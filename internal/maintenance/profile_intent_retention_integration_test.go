@@ -15,7 +15,8 @@ func TestTransientRetentionDeletesExpiredProfileIntentActorSessionWithoutLosingR
 	ctx := context.Background()
 	userID, sessionID, enrolmentID, assignmentID, receiptID := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	channelID := "retention-profile-" + uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed actor: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp() - interval '2 years', clock_timestamp() - interval '2 years', clock_timestamp() - interval '2 years', clock_timestamp() - interval '2 years' + interval '1 hour', clock_timestamp() - interval '2 years' + interval '1 hour')`, sessionID, userID, bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)); err != nil {

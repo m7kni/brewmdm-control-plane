@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicemessage"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
@@ -75,7 +76,7 @@ func (routes agentNoticeRoutes) authorizedBody(writer http.ResponseWriter, reque
 		agentAuthenticationFailure(writer)
 		return nil, nil, false
 	}
-	if err != nil || !canonicalUUID(deviceID) {
+	if err != nil || !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Dependency: ErrAgentSessionUnavailable})
 		return nil, nil, false
 	}
@@ -142,7 +143,7 @@ func (routes agentNoticeRoutes) pendingNativeUpdates(w http.ResponseWriter, r *h
 	switch {
 	case errors.Is(err, pkgcatalogue.ErrForbidden):
 		agentAuthenticationFailure(w)
-	case err != nil || !canonicalUUID(deviceID):
+	case err != nil || !canonicalid.Valid(deviceID):
 		writeFailure(w, FailureSet{Dependency: pkgcatalogue.ErrDeliveryUnavailable})
 	default:
 		SetTrustedRequestDevice(r.Context(), deviceID)

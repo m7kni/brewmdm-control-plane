@@ -416,6 +416,14 @@ export async function deactivateIssuer(): Promise<void> {
   parseIssuer(await response.json(), ['retired'])
 }
 
+export async function discardIssuerDraft(draftId: string): Promise<void> {
+  if (!uuidPattern.test(draftId)) throw ConsoleAPIError.invalidResponse()
+  await request(`${externalPath}/drafts/${draftId}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
 export async function downloadIssuerChain(): Promise<string> {
   const chain = await (
     await request(`${externalPath}/chain`, {}, 'application/x-pem-file')
@@ -432,6 +440,7 @@ export const enrolmentIssuerApi = {
   test: testIssuer,
   activate: activateIssuer,
   deactivate: deactivateIssuer,
+  discardDraft: discardIssuerDraft,
   chain: downloadIssuerChain,
 }
 export type EnrolmentIssuerApi = typeof enrolmentIssuerApi

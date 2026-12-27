@@ -27,6 +27,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/devicename"
@@ -356,7 +357,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	// Apple Settings items are delegated by capability, and only for iPhone and
-	// iPad. Non-Settings commands keep the Owner gate.
+	// iPad. Non-Settings commands require administrative access.
 	useCapability := r.Command == CommandSettings && r.ExpectedDeviceID == ""
 	requireAuthority := func() error {
 		if session.AgentGrant != nil {
@@ -371,7 +372,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 			return e
 		}
 		if !useCapability {
-			if e = auth.RequireNativeOwnerSession(ctx, tx, actor, sessionID, now); e != nil {
+			if e = auth.RequireNativeAdministrativeSession(ctx, tx, actor, sessionID, now); e != nil {
 				return ErrForbidden
 			}
 			return nil
@@ -396,7 +397,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 		case useCapability:
 			err = auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.MDMRemoteOperations)
 		default:
-			err = auth.RequireOIDCOwnerSessionRead(ctx, tx, actor, sessionID, now)
+			err = auth.RequireOIDCAdministrativeSessionRead(ctx, tx, actor, sessionID, now)
 		}
 		if err != nil {
 			return Receipt{}, ErrForbidden
@@ -447,11 +448,27 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 		if rename {
 			// A scope assignment may have committed since route admission.
 			// Recheck the enrolment after taking the same lease as that writer.
-			var admitted bool
-			if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment($1,$2)`, actor, enrolment).Scan(&admitted); err != nil {
+			principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, actor, auth.LockNone)
+			if err != nil {
+				if errors.Is(err, auth.ErrSessionUnavailable) {
+					return ErrForbidden
+				}
 				return err
 			}
-			if !admitted {
+			var op auth.Operation
+			if useCapability && target.OS == "iOS" {
+				op = auth.OperationFor("mdm.settings.rename", authz.MDMRemoteOperations)
+			} else {
+				op = auth.Operation{
+					Key:   "mdm.settings.rename.owner",
+					AnyOf: []auth.Requirement{{Presets: authz.AdministrativePresets()}},
+				}
+			}
+			decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, op, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+			if err != nil {
+				return err
+			}
+			if decision.Result != auth.Permit {
 				return ErrForbidden
 			}
 			restricted, err := secrettarget.NameRestricted(ctx, tx, actor.String(), target.OS == "macOS")
@@ -467,7 +484,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 		}
 		if useCapability && target.OS != "iOS" {
 			// The same Settings union includes Mac rename. Once we have the
-			// persisted target under lock, use the original Owner predicate
+			// persisted target under lock, use the administrative predicate
 			// here and at all remaining authority checks for that target.
 			useCapability = false
 			return requireAuthority()

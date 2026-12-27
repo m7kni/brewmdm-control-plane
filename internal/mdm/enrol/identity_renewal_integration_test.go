@@ -404,7 +404,7 @@ func TestIdentityRenewalFailureRaisesEarlyExpiryAlarm(t *testing.T) {
 	// Fix the fleet warning to one day without relying on the shipped default.
 	// The test supplies an ordinary saved setting; it does not exercise editing it.
 	_, err := f.pool.Exec(f.ctx, `WITH actor AS (
- INSERT INTO users(id,role,state) VALUES(gen_random_uuid(),'owner','active') RETURNING id
+ INSERT INTO users(id,state) VALUES(gen_random_uuid(),'active') RETURNING id), assigned AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM actor
  ) INSERT INTO runtime_settings(key,value,revision,updated_by_user_id,updated_by_session_id,updated_at)
  SELECT 'mdm.inventory.certificateExpiryThresholdDays',to_jsonb($1::integer),1,id,gen_random_uuid(),clock_timestamp() FROM actor`, warningDays)
 	if err != nil {
@@ -542,7 +542,7 @@ func renewalAttempts(t *testing.T, f *identityFixture, enrolment uuid.UUID) int 
 func saveRenewalWindowDays(t *testing.T, f *identityFixture, days int) {
 	t.Helper()
 	if _, err := f.pool.Exec(f.ctx, `WITH actor AS (
- INSERT INTO users(id,role,state) VALUES(gen_random_uuid(),'owner','active') RETURNING id
+ INSERT INTO users(id,state) VALUES(gen_random_uuid(),'active') RETURNING id), assigned AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM actor
  ) INSERT INTO runtime_settings(key,value,revision,updated_by_user_id,updated_by_session_id,updated_at)
  SELECT 'mdm.enrolment.identityRenewalDays',to_jsonb($1::integer),1,id,gen_random_uuid(),clock_timestamp() FROM actor
  ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,revision=runtime_settings.revision+1,

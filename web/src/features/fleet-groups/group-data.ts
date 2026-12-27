@@ -6,6 +6,7 @@ import type {
 } from '../fleet/device-groups-api'
 import { loadChoices } from '../mdm-cohorts/cohort-api'
 import { ConsoleAPIError } from '../../lib/console-api-error'
+import { exactKeys } from '../../lib/wire-json'
 import {
   assignedItemsByGroup,
   isAssignedItemKind,
@@ -100,7 +101,7 @@ export async function loadAssignedItems(
     const key = `${kind}:${id}:${relation}`
     if (seen.has(key)) throw ConsoleAPIError.invalidResponse()
     seen.add(key)
-    return { key, kind, name, relation }
+    return { id, key, kind, name, relation }
   })
   return { items, restricted: outer.restricted, truncated: outer.truncated }
 }
@@ -109,15 +110,8 @@ function assignmentRecord(
   value: unknown,
   keys: readonly string[],
 ): Record<string, unknown> {
-  if (
-    value === null ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    Object.keys(value).length !== keys.length ||
-    keys.some((key) => !Object.hasOwn(value, key))
-  )
-    throw ConsoleAPIError.invalidResponse()
-  return value as Record<string, unknown>
+  if (!exactKeys(value, keys)) throw ConsoleAPIError.invalidResponse()
+  return value
 }
 
 export interface GroupAssignments {

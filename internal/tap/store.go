@@ -16,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
@@ -82,7 +81,7 @@ func (store *Store) create(ctx context.Context, input CreateInput, resolver Targ
 		if err != nil || now.Unix() < 0 {
 			return ErrUnavailable
 		}
-		if err := command.RequireOperationWriteAuthority(ctx, tx, input.Agent, ownerID, sessionID, now, authz.OperationsCreate); err != nil {
+		if err := command.RequireTapRouteAuthority(ctx, tx, input.Agent, ownerID, sessionID, now); err != nil {
 			if errors.Is(err, auth.ErrSessionUnavailable) {
 				return ErrForbidden
 			}

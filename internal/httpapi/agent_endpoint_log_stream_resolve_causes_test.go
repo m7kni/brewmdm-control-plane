@@ -43,7 +43,8 @@ func TestAgentEndpointLogStreamResolveCauses(t *testing.T) {
 	pool := harness.ApplicationPool()
 	ctx := t.Context()
 	actor, sessionID := uuid.NewString(), uuid.NewString()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp())`, actor); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor); err != nil {
 		t.Fatal(err)
 	}
 	tokenDigest := sha256.Sum256([]byte("fixture-owner-token"))

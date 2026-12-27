@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/micromdm/plist"
@@ -471,7 +472,7 @@ func staleTokens(ctx context.Context, t *testing.T) movedTarget {
 	moved.seedCapabilityCursor(ctx, t)
 	holder := moved.hold(ctx, t)
 	// A holder that has evaluated the manifest itself does not stop the record.
-	if err := recomputeManifest(ctx, mdmdb.New(holder), pgUUID(moved.id), true); err != nil {
+	if err := recomputeManifest(ctx, mdmdb.New(holder), pgconv.ZeroToNullUUID(moved.id), true); err != nil {
 		t.Fatal(err)
 	}
 	manifest, err := moved.engine.manifest(ctx, moved.id, false)
@@ -717,7 +718,7 @@ func TestOtherEvaluationsKeepAStaleTokensReadOwed(t *testing.T) {
 		moved := staleTokens(ctx, t)
 		moved.exec(ctx, t, `UPDATE mdm_enrolments SET checked_out=true WHERE id=$1`, moved.id)
 		tx := moved.hold(ctx, t)
-		if err := recomputeManifest(ctx, mdmdb.New(tx), pgUUID(moved.id), true); err != nil {
+		if err := recomputeManifest(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(moved.id), true); err != nil {
 			t.Fatal(err)
 		}
 		if err := tx.Commit(ctx); err != nil {

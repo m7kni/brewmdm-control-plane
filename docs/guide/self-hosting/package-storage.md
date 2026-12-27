@@ -63,7 +63,14 @@ node clears the warning. Restarting the node also clears its record of the failu
 ## Use a bucket
 
 The server address must be an HTTPS origin with no path. Plain HTTP works only for a numeric loopback
-address. The server puts the bucket name in the path, not in the host name. Give the access key these
+address. The server connects directly, without an outbound proxy, and does not follow redirects. It
+refuses unspecified, link-local, multicast and this-network addresses, including when a hostname
+resolves to one. Private and loopback addresses are otherwise allowed. The server puts the bucket name
+in the path, not in the host name.
+
+Before upgrading, replace a bucket address that needs a proxy, redirect or refused address with a
+directly reachable endpoint. Otherwise package transfers fail after the upgrade, although a node can
+still serve packages already copied locally. Give the access key these
 permissions on the bucket, and nothing else:
 
 - read, write and delete objects;
@@ -88,17 +95,18 @@ Devices cannot check in while the nodes are stopped in step 3. Back up the packa
 
 1. Save the bucket in Settings > Features > Package storage. The running nodes keep using the directories.
 2. Copy the packages. Run the command inside a running node's container, which has the configuration and the
-   directories it needs:
+    directories it needs:
 
-   ```sh
-   /usr/local/bin/brewmdmd copy-packages-to-bucket
-   ```
+    ```sh
+    /usr/local/bin/brewmdmd copy-packages-to-bucket
+    ```
 
-   It checks each file against its name, uploads it, reads it back and checks the digest again. It
-   prints one line for each store with the number of packages `copied`, the number `alreadyPresent` and
-   the names of any `damaged` files, which it does not copy. It exits with an error if any file is
-   damaged or the copy stops. You can run it again at any time. If nodes have separate
-   directories, run it on each one.
+    It checks each file against its name, uploads it, reads it back and checks the digest again. It
+    prints one line for each store with the number of packages `copied`, the number `alreadyPresent` and
+    the names of any `damaged` files, which it does not copy. It exits with an error if any file is
+    damaged or the copy stops. You can run it again at any time. If nodes have separate
+    directories, run it on each one.
+
 3. Upload no packages from here on. Run the command once more to pick up packages stored since, then stop every node.
 4. Start one node. It adopts the bucket and logs a warning that says so. Check that a package stored before
    the move still downloads.

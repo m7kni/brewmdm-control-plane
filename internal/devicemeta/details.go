@@ -126,12 +126,15 @@ func (service *Service) WithAppleBusiness(server applebusiness.MDMServerID) *Ser
 // ReadDetails returns the device's operator details beside what Apple Business
 // reports for it.
 func (service *Service) ReadDetails(ctx context.Context, session auth.Session, deviceID string) (DeviceDetails, error) {
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		return DeviceDetails{}, ErrInvalidInput
 	}
 	result := DeviceDetails{DeviceID: deviceID}
 	err := service.readSnapshot(ctx, session, func(tx pgx.Tx) error {
 		if err := service.authorizeRead(ctx, tx, session, authz.FleetMetadataRead); err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.details.read", authz.FleetMetadataRead); err != nil {
 			return err
 		}
 		if err := requireDevice(ctx, tx, deviceID, false); err != nil {
@@ -227,7 +230,7 @@ func (service *Service) SetDetails(ctx context.Context, session auth.Session, de
 		}
 		*field = &value
 	}
-	if !canonicalUUID(deviceID) || !validIdempotencyKey(idempotencyKey) {
+	if !canonicalid.Valid(deviceID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
 	return service.mutate(ctx, session, mutationRequest{action: "details.set", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("details.set", deviceID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {

@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 )
 
@@ -30,8 +31,8 @@ func MountMDMCommandCancelRoutes(router chi.Router, config MDMCommandCancelRoute
 		return func(writer http.ResponseWriter, request *http.Request) {
 			enrolment := chi.URLParam(request, "enrolmentId")
 			commandUUID := chi.URLParam(request, "commandUuid")
-			if !canonicalUUID(enrolment) || enrolment == uuid.Nil.String() ||
-				(!all && (!canonicalUUID(commandUUID) || commandUUID == uuid.Nil.String())) ||
+			if !canonicalid.Valid(enrolment) || enrolment == uuid.Nil.String() ||
+				(!all && (!canonicalid.Valid(commandUUID) || commandUUID == uuid.Nil.String())) ||
 				request.URL.RawQuery != "" || request.URL.ForceQuery || !browser.validSchemaRequest(request) ||
 				headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") {
 				writeFailure(writer, FailureSet{Schema: errInvalidRequest})

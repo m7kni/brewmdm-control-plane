@@ -104,7 +104,8 @@ func (service *ErasureService) Erase(ctx context.Context, request ErasureRequest
 			return ErrDeviceErasureUnavailable
 		}
 		// Only built-in Owners and Admins have app-data erasure authority.
-		// A structural agent grant rechecks the live built-in Owner issuer;
+		// A structural agent grant rechecks the live built-in Owner or Admin
+		// issuer when the route operation declares AdministrativePresets();
 		// device.destructive is for MDM commands and does not grant erasure here.
 		var authorityErr error
 		if delegated {

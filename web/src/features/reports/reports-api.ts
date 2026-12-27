@@ -462,7 +462,6 @@ function parseMetadata(value: unknown): ReportMetadata {
   ])
   if (
     !reportTypeArray(metadata.types) ||
-    metadata.types.length === 0 ||
     new Set(metadata.types).size !== metadata.types.length
   )
     invalidResponse()

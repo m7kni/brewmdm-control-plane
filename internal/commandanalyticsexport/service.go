@@ -89,7 +89,7 @@ func NewService(pool *pgxpool.Pool) (*Service, error) {
 }
 
 func (service *Service) Export(ctx context.Context, actorUserID string, scope Scope, format Format) (Artifact, error) {
-	if service == nil || service.pool == nil || service.now == nil || ctx == nil || !validUUID(actorUserID) || !scope.valid() || (format != JSON && format != CSV) {
+	if service == nil || service.pool == nil || service.now == nil || ctx == nil || !canonicalid.Valid(actorUserID) || !scope.valid() || (format != JSON && format != CSV) {
 		return Artifact{}, ErrInvalidRequest
 	}
 	scope = scope.canonical()
@@ -304,8 +304,6 @@ func nullableTime(value *time.Time) string {
 	}
 	return value.Format(time.RFC3339Nano)
 }
-
-func validUUID(value string) bool { return canonicalid.Valid(value) }
 
 func (scope Scope) valid() bool {
 	if len(scope.DeviceIDs) == 0 || len(scope.DeviceIDs) > MaximumDeviceIDs ||

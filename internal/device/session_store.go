@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicedb"
 	"github.com/m7kni/brewmdm-protocol/go/deviceauthv2"
 )
@@ -61,7 +62,7 @@ func ResolveActiveSession(ctx context.Context, tx pgx.Tx, tokenDigest endpoint.S
 		if idleExpiresAt.After(locked.AbsoluteExpiry) {
 			idleExpiresAt = locked.AbsoluteExpiry
 		}
-		touched, err := devicedb.New(tx).TouchActiveDeviceSession(ctx, devicedb.TouchActiveDeviceSessionParams{LastSeenAt: pgTime(lastSeenAt), IdleExpiresAt: pgTime(idleExpiresAt), ID: pgUUID(id)})
+		touched, err := devicedb.New(tx).TouchActiveDeviceSession(ctx, devicedb.TouchActiveDeviceSessionParams{LastSeenAt: pgconv.Timestamptz(lastSeenAt.UTC()), IdleExpiresAt: pgconv.Timestamptz(idleExpiresAt.UTC()), ID: pgconv.UUID(id)})
 		if err != nil || !touched.LastSeenAt.Valid || !touched.IdleExpiresAt.Valid || !touched.AbsoluteExpiresAt.Valid {
 			return Session{}, classifySessionStoreError(err)
 		}

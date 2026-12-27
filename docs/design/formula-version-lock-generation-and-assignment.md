@@ -488,13 +488,26 @@ activation (`Service.Activate` in `internal/brewfile/service.go`) already take:
    Brewfile publication and fleet apply lock Brewfile rows before `policy_state`, so this matches.
    Fleet apply locks every Brewfile row `FOR UPDATE` (`lockNamespace`) before it locks any endpoint,
    so this lock also keeps an assignment and an apply from both getting past this step at once.
-4. **`policy_state` `FOR UPDATE`** (assignment only). Policy activation takes it straight after its
-   authority rows, Brewfile publication after its Brewfile rows (`CompilePublishedTx`), and the
-   agent's policy fetch before its endpoint, key and session rows (`Effective` in
-   `internal/policy/effective.go`, then `deviceauthority.ResolveActiveSession`). Operation creation
-   (`internal/command/store.go`) and tap operation creation (`lockTargetSnapshot` in
-   `internal/tap/store.go`) take it before their endpoint rows `FOR UPDATE`. So assignment,
-   activation, fetch and creation serialise on it, and none sees a half-reissued fleet.
+4. **`policy_state` fairness gate and lock** (`internal/policy/state_gate.go`). Every locker takes a
+   fixed-key advisory transaction lock (`pg_advisory_xact_lock_shared` for readers,
+   `pg_advisory_xact_lock` for writers) immediately before locking `policy_state`, because
+   PostgreSQL admits new `FOR SHARE` row locks ahead of a waiting `FOR UPDATE` and would otherwise
+   starve writers. One mode per transaction: no transaction takes the shared lock and later
+   upgrades to exclusive.
+   - **Exclusive (`FOR UPDATE`)**: assignment, policy activation (straight after its authority rows),
+     Brewfile publication (after its Brewfile rows in `CompilePublishedTx`), fleet apply (after its
+     group and Brewfile rows), key rotation and retirement, first enrolment while the signing epoch
+     is still 0, and operation and tap operation creation (`internal/command/store.go`,
+     `lockTargetSnapshot` in `internal/tap/store.go`).
+   - **Shared (`FOR SHARE`)**: the agent's policy fetch (`Effective` in `internal/policy/effective.go`,
+     before its endpoint, key and session rows), trust bootstrap (`internal/policy/bootstrap.go`),
+     tap trust report (`internal/policy/tap_trust_report.go`), effective-policy explainer
+     (`internal/policy/effective_explainer.go`), enrolment once a signing root exists
+     (`internal/policy/enrollment.go`), script work (`internal/scriptwork/service.go`) and
+     managed-script ingress (`internal/managedscript/ingest.go`). Readers of `policy_signing_roots`
+     take the active or retiring root `FOR SHARE`; `ChangeSigningKey` keeps `FOR UPDATE`.
+   Writers and readers therefore serialise on `policy_state` so no reader sees a half-reissued
+   fleet, while concurrent device reads run in parallel without queueing behind each other.
 5. **The selector head row `FOR UPDATE`**, created first with an insert that ignores a conflict, as
    `EnsurePolicyDeviceHead` does.
 6. **Endpoint foreign keys and policy device heads, only after `policy_state`.** The assignment row's endpoint foreign key (device
@@ -557,7 +570,9 @@ retries at the same `expectedSelectorRevision`.
 | Assignment and fleet apply | Fleet apply takes every group and every Brewfile `FOR UPDATE` before any endpoint or `policy_state`. An assignment holds its group `FOR KEY SHARE` (group selector) and its Brewfile `FOR SHARE` before `policy_state`. Whichever runs second waits at a group or Brewfile row while holding nothing the first needs, so they never cycle. |
 | Assignment and Brewfile activation | Both take the group, then the Brewfile, then `policy_state`. They serialise on the Brewfile when it is the same one, otherwise on `policy_state`. |
 | Assignment and policy activation | Serialised on `policy_state`. Whichever runs second resolves the other's result, because every issuance resolves at issue time. |
-| Assignment and an agent's policy fetch | Serialised on `policy_state`, which the fetch takes before any endpoint, key or session row and the assignment takes before any endpoint row. The fetch returns either the old or the reissued bundle, never a bundle signed against a half-written assignment. |
+| Assignment and an agent's policy fetch | Serialised on `policy_state` (the assignment takes the exclusive gate and `FOR UPDATE`, the fetch takes the shared gate and `FOR SHARE`, both before any endpoint, key or session row). The fetch returns either the old or the reissued bundle, never a bundle signed against a half-written assignment. |
+| Two agent policy fetches | Both take the shared gate, `policy_state` `FOR SHARE` and the signing root `FOR SHARE`, so different endpoints run concurrently. Two fetches for the same endpoint still serialise on its endpoint row and policy device head. |
+| Overlapping fetches and a waiting writer | Advisory locks queue in order, so fetches arriving after a waiting writer queue behind its exclusive gate until the writer commits, preventing starvation. |
 | Assignment and operation or tap operation creation | Serialised on `policy_state`, which both take before any endpoint row. |
 | Assignment and a tap operation start or an agent catalogue call | Serialised on `policy_state`, which those paths now take before any endpoint, key or session row (the second cycle above). |
 | Assignment and a Brewfile edit | Serialised on the Brewfile row. If the edit commits first the assignment refuses `stale-source`; if second, the assignment stands and is shown stale. |

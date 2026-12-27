@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 )
 
 // A stored file observation has exactly one evidence kind. Measured metadata
@@ -30,7 +31,7 @@ const (
 
 // DefinitionEvidenceAge is how long a reading can admit the patcher. It is the
 // same limit as for the patcher's own progress reports.
-const DefinitionEvidenceAge = time.Hour
+const DefinitionEvidenceAge = observation.DefinitionEvidenceAge
 
 // ObservedFile is one stored entry. Owner, group and mode appear only in
 // measured metadata: a digest-and-size entry has no such keys at all.
@@ -45,7 +46,7 @@ type ObservedFile struct {
 
 // Fixed lists the packaged files, then the helper where the review has one.
 func (p DefinitionPayload) Fixed() []DefinitionFile {
-	files := append(make([]DefinitionFile, 0, len(p.Files)+1), p.Files[:]...)
+	files := append(make([]DefinitionFile, 0, len(p.Files)+1), p.Files...)
 	if p.Helper.Path != "" {
 		files = append(files, p.Helper)
 	}
@@ -59,7 +60,7 @@ func (p DefinitionPayload) Fixed() []DefinitionFile {
 // helper shows: sending the package again cannot repair the helper.
 func (p DefinitionPayload) Compare(kind string, raw []byte) (state string, packaged bool) {
 	var entries []ObservedFile
-	if (kind != EvidenceDigestSize && kind != EvidenceFileMetadata) || json.Unmarshal(raw, &entries) != nil {
+	if len(p.Files) == 0 || (kind != EvidenceDigestSize && kind != EvidenceFileMetadata) || json.Unmarshal(raw, &entries) != nil {
 		return DefinitionFilesDifferent, false
 	}
 	reviewed := make(map[string]DefinitionFile, len(p.Files)+1)

@@ -210,7 +210,8 @@ func TestOwnerInventoryAndApplicationUseTransactionEntryCustody(t *testing.T) {
 				t.Fatal(err)
 			}
 			user, session := uuid.NewString(), uuid.NewString()
-			if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+			if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
 				t.Fatal(err)
 			}
 			token, csrf := sha256.Sum256([]byte("token:"+session)), sha256.Sum256([]byte("csrf:"+session))
@@ -363,7 +364,8 @@ func TestDocumentedIOSAuthenticateAllowsDeviceInformationEnqueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	user, session := uuid.NewString(), uuid.NewString()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("token:"+session)), sha256.Sum256([]byte("csrf:"+session))

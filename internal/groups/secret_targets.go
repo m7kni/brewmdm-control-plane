@@ -21,9 +21,9 @@ import (
 // (#2297) because it carries no fresh browser authority.
 //
 // A group that a live self-service offer without approval targets (#1573) also
-// follows ordinary group management. An agent grant has its Owner's authority
+// follows ordinary group management. An agent grant has its issuer's authority
 // over both kinds of group: device-groups.manage is the control, and each change
-// is audited against the credential and its Owner.
+// is audited against the credential and its issuer.
 
 // requireEligibleGrantTargets keeps already configured device-scope grants
 // and unattended offers on an eligible roster. Their native and read-only
@@ -33,7 +33,8 @@ import (
 // old, eligible rosters until they try to publish a new one themselves.
 func requireEligibleGrantTargets(ctx context.Context, tx pgx.Tx, groupID uuid.UUID) error {
 	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_device_group_scope_groups WHERE group_id=$1)
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM access_assignment_groups WHERE group_id=$1)
+		OR EXISTS (SELECT 1 FROM access_mapping_groups WHERE group_id=$1)
 		OR EXISTS (SELECT 1 FROM mdm_self_service_offers WHERE group_id=$1 AND withdrawn_at IS NULL AND approval='not-required')`, groupID).Scan(&exists); err != nil {
 		return ErrUnavailable
 	}
@@ -109,9 +110,21 @@ func requireGroupEdit(ctx context.Context, tx pgx.Tx, groupID, actor uuid.UUID) 
 // RequireGroupScopeEdit protects the group and its dependants under the
 // writer lease. Git-owned groups use their own ownership check.
 func RequireGroupScopeEdit(ctx context.Context, tx pgx.Tx, groupID, actor uuid.UUID) error {
+	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, actor, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	ids, err := auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("groups.scope-edit", authz.DeviceGroupsManage))
+	if err != nil {
+		return ErrForbidden
+	}
 	var restricted bool
-	if err := tx.QueryRow(ctx, secrettarget.GroupDependentsCTE+`SELECT device_scope_restricts($2::uuid) AND EXISTS(
- SELECT 1 FROM user_device_group_scope_groups g JOIN dependants d ON d.id=g.group_id::text)`, groupID, actor).Scan(&restricted); err != nil {
+	if err := tx.QueryRow(ctx, secrettarget.GroupDependentsCTE+`SELECT public.access_restricted($2::uuid, $3::uuid[], false, NULL::uuid[]) AND EXISTS(
+ SELECT FROM dependants d WHERE EXISTS (SELECT FROM access_assignment_groups g WHERE d.id=g.group_id::text)
+ OR EXISTS (SELECT FROM access_mapping_groups g WHERE d.id=g.group_id::text))`, groupID, actor, ids).Scan(&restricted); err != nil {
 		return ErrUnavailable
 	}
 	if restricted {
@@ -142,8 +155,8 @@ func requireCheckPolicyAuthority(ctx context.Context, tx pgx.Tx, groupID, userID
 		return ErrUnavailable
 	}
 	// The policy's membership chooses which devices a (possibly reduced) check set
-	// applies to. An agent grant writes a policy with its Owner's identity.manage
-	// and no step-up, and a browser with a fresh native Owner session holding it.
+	// applies to. An agent grant writes a policy with its issuer's identity.manage
+	// and no step-up, and a browser with a fresh administrative session holding it.
 	if sessionID == uuid.Nil {
 		if err := auth.RequireAgentOperation(ctx, tx, userID, authz.DeviceGroupsManage, false, authz.IdentityManage); err != nil {
 			return refused(err)
@@ -157,7 +170,7 @@ func requireCheckPolicyAuthority(ctx context.Context, tx pgx.Tx, groupID, userID
 	if err := auth.RequireFreshSessionCapability(ctx, tx, userID, sessionID, now, authz.IdentityManage); err != nil {
 		return refused(err)
 	}
-	if err := auth.RequireFreshNativeOwnerSession(ctx, tx, userID, sessionID, now); err != nil {
+	if err := auth.RequireFreshNativeAdministrativeSession(ctx, tx, userID, sessionID, now); err != nil {
 		return refused(err)
 	}
 	return nil

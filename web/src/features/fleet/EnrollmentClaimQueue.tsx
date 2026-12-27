@@ -431,7 +431,7 @@ export function EnrollmentClaimQueue({
           </div>
         </header>
         <p className="fleet-page__description">
-          Only an Owner can review or decide enrolment claims.
+          Only an Owner or Admin can review or decide enrolment claims.
         </p>
       </Panel>
     )

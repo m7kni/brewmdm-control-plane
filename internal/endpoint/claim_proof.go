@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/agentrollout"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
 )
@@ -215,18 +216,18 @@ func VerifyPendingClaimProofTransition(ctx context.Context, tx pgx.Tx, request C
 			return terminalizePreauthorizedProofRefusal(ctx, tx, queries, preauthorized, "revoked", now)
 		}
 	}
-	if rows, err := queries.MarkClaimProofVerified(ctx, endpointdb.MarkClaimProofVerifiedParams{ID: claimID, VerifiedAt: pgTime(now)}); err != nil {
+	if rows, err := queries.MarkClaimProofVerified(ctx, endpointdb.MarkClaimProofVerifiedParams{ID: claimID, VerifiedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 		return false, err
 	} else if rows != 1 {
 		return false, ErrClaimUnavailable
 	}
-	if rows, err := queries.ConsumeDeviceAuthenticationChallenge(ctx, endpointdb.ConsumeDeviceAuthenticationChallengeParams{ID: locked.ChallengeID, ConsumedAt: pgTime(now)}); err != nil {
+	if rows, err := queries.ConsumeDeviceAuthenticationChallenge(ctx, endpointdb.ConsumeDeviceAuthenticationChallengeParams{ID: locked.ChallengeID, ConsumedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 		return false, err
 	} else if rows != 1 {
 		return false, ErrClaimUnavailable
 	}
 	if preauthorizedErr == nil {
-		stamp := pgTime(now)
+		stamp := pgconv.Timestamptz(now.UTC())
 		if command, err := tx.Exec(ctx, `UPDATE preauthorized_enrollment_authorization_uses SET state='proof-verified',key_possession_verified_at=$2 WHERE id=$1 AND state='reserved'`, preauthorized.useID, now); err != nil || command.RowsAffected() != 1 {
 			return false, claimFailure(err)
 		}
@@ -235,7 +236,7 @@ func VerifyPendingClaimProofTransition(ctx context.Context, tx pgx.Tx, request C
 		}
 		fingerprint := sha256.Sum256(request.UnsignedBody)
 		idempotency := sha256.Sum256(append([]byte("brewmdm.pre-authorisation-approval.v1\x00"), preauthorized.useID.Bytes[:]...))
-		if _, err := tx.Exec(ctx, `INSERT INTO device_enrollment_approvals (receipt_id,claim_id,owner_user_id,approval_source,authorization_use_id,decision,decided_at,idempotency_digest,request_fingerprint) VALUES ($1,$2,NULL,'preauthorized',$3,'approved',$4,$5,$6)`, pgUUID(uuid.New()), claimID, preauthorized.useID, stamp, idempotency[:], fingerprint[:]); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO device_enrollment_approvals (receipt_id,claim_id,owner_user_id,approval_source,authorization_use_id,decision,decided_at,idempotency_digest,request_fingerprint) VALUES ($1,$2,NULL,'preauthorized',$3,'approved',$4,$5,$6)`, pgconv.UUID(uuid.New()), claimID, preauthorized.useID, stamp, idempotency[:], fingerprint[:]); err != nil {
 			return false, claimFailure(err)
 		}
 		if rows, err := queries.SetEnrollmentClaimDecision(ctx, endpointdb.SetEnrollmentClaimDecisionParams{ID: claimID, Status: "approved"}); err != nil || rows != 1 {

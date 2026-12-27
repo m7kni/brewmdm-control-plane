@@ -151,7 +151,7 @@ func (service *Service) PreviewAppRemovals(ctx context.Context, input AppRemoval
 // ruleMembers evaluates a new rule for a group, once. The rule the group already
 // has edits nothing, and nobody leaves an empty group, so neither is evaluated.
 func (service *Service) ruleMembers(ctx context.Context, tx pgx.Tx, actor auth.Session, now time.Time, group uuid.UUID, rule Rule) (members []uuid.UUID, changed bool, err error) {
-	if err := requireRuleReads(ctx, tx, actor, now, rule); err != nil {
+	if err := requireRuleReads(ctx, tx, actor, now, rule, authz.DeviceGroupsManage); err != nil {
 		return nil, false, err
 	}
 	raw, err := json.Marshal(rule)

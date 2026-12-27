@@ -35,7 +35,20 @@ func TestMDMEnrolmentReadRejectsMalformedCursorAndCrossOrigin(t *testing.T) {
 	if err := MountMDMDeviceRoutes(router, MDMDeviceRoutesConfig{Sessions: mdmDeviceRouteSessions{}, Service: &mdmDeviceRouteService{}, ExpectedOrigin: "https://console.example.test", ResponseBytes: 4096}); err != nil {
 		t.Fatal(err)
 	}
-	for _, url := range []string{"/api/v1/mdm/enrolments?cursor=", "/api/v1/mdm/enrolments?cursor=11111111-1111-4111-8111-111111111111&cursor=11111111-1111-4111-8111-111111111111", "/api/v1/mdm/enrolments?other=1", "/api/v1/mdm/enrolment-rebind-refusals?cursor=", "/api/v1/mdm/enrolment-rebind-refusals?cursor=bad", "/api/v1/mdm/enrolment-rebind-refusals?state=all", "/api/v1/mdm/enrolment-rebind-refusals?cursor=aa&cursor=bb"} {
+	for _, url := range []string{
+		"/api/v1/mdm/enrolments?cursor=",
+		"/api/v1/mdm/enrolments?cursor=11111111-1111-4111-8111-111111111111&cursor=11111111-1111-4111-8111-111111111111",
+		"/api/v1/mdm/enrolments?other=1",
+		"/api/v1/mdm/enrolments/11111111-1111-4111-8111-111111111111?",
+		"/api/v1/mdm/enrolments/11111111-1111-4111-8111-111111111111?view=",
+		"/api/v1/mdm/enrolments/11111111-1111-4111-8111-111111111111?view=other",
+		"/api/v1/mdm/enrolments/11111111-1111-4111-8111-111111111111?view=eligibility&view=eligibility",
+		"/api/v1/mdm/enrolments/11111111-1111-4111-8111-111111111111?other=1",
+		"/api/v1/mdm/enrolment-rebind-refusals?cursor=",
+		"/api/v1/mdm/enrolment-rebind-refusals?cursor=bad",
+		"/api/v1/mdm/enrolment-rebind-refusals?state=all",
+		"/api/v1/mdm/enrolment-rebind-refusals?cursor=aa&cursor=bb",
+	} {
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, mdmDeviceRouteRequest(http.MethodGet, url))
 		if response.Code != http.StatusBadRequest {
@@ -51,7 +64,8 @@ func TestMountedScopedMDMEnrolmentReads(t *testing.T) {
 	defer cancel()
 	pool := h.ApplicationPool()
 	operator, owner := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES ($1,'operator','active'), ($2,'owner','active')`, operator, owner); err != nil {
+	if _, err := pool.Exec(ctx, `WITH people AS (INSERT INTO users(id,state) VALUES($1,'active'),($2,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,CASE WHEN id=$1 THEN 'operator' ELSE 'owner' END,false FROM people`, operator, owner); err != nil {
 		t.Fatal(err)
 	}
 	identity := testdb.EnsureIdentity(ctx, t, pool, operator)
@@ -159,6 +173,11 @@ SELECT id,1,name,sha256(convert_to(name,'UTF8')),$3::uuid,now() FROM device_grou
 		if err := json.Unmarshal(response.Body.Bytes(), &detail); response.Code != http.StatusOK || err != nil || detail.Enrolment.EnrolmentID != id || detail.Enrolment.Correlation != correlation {
 			t.Fatalf("detail %s: HTTP %d, decode %v, got %s/%s, want %s/%s", id, response.Code, err, detail.Enrolment.EnrolmentID, detail.Enrolment.Correlation, id, correlation)
 		}
+		eligResponse := get(path + "/" + id + "?view=eligibility")
+		var elig deviceread.EnrolmentEligibility
+		if err := json.Unmarshal(eligResponse.Body.Bytes(), &elig); eligResponse.Code != http.StatusOK || err != nil || !reflect.DeepEqual(elig.Enrolment, detail.Enrolment) || !reflect.DeepEqual(elig.Actions, detail.Actions) {
+			t.Fatalf("eligibility %s: HTTP %d, decode %v, got %+v, want %+v", id, eligResponse.Code, err, elig, detail.Enrolment)
+		}
 	}
 
 	assertList("unscoped", directIn, directOut, conflict, highIn)
@@ -169,18 +188,20 @@ SELECT id,1,name,sha256(convert_to(name,'UTF8')),$3::uuid,now() FROM device_grou
 
 	// Change only the persisted scope of the same authenticated Operator.
 	if _, err := pool.Exec(ctx, `WITH assignment AS (
-    INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES ($1,$2,now()) RETURNING user_id
+    UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1 RETURNING id
 )
-INSERT INTO user_device_group_scope_groups(user_id,group_id) SELECT user_id,$3::uuid FROM assignment`, operator, owner, groupIn); err != nil {
+INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$3::uuid FROM assignment`, operator, owner, groupIn); err != nil {
 		t.Fatal(err)
 	}
 	assertList("scoped", directIn)
 	assertDetail(verifiedIn, "verified")
 	// A suggested link does not bring an enrolment into the scope of its agent (#4899).
 	for _, id := range []string{directOut, verifiedOut, highIn, conflict} {
-		response := get(path + "/" + id)
-		if response.Code != http.StatusNotFound || strings.Contains(response.Body.String(), id) {
-			t.Errorf("out-of-scope detail %s: HTTP %d, want 404 without the enrolment: %s", id, response.Code, response.Body)
+		for _, suffix := range []string{"", "?view=eligibility"} {
+			response := get(path + "/" + id + suffix)
+			if response.Code != http.StatusNotFound || strings.Contains(response.Body.String(), id) {
+				t.Errorf("out-of-scope detail %s%s: HTTP %d, want 404 without the enrolment: %s", id, suffix, response.Code, response.Body)
+			}
 		}
 	}
 }
@@ -199,7 +220,8 @@ func TestMDMEnrolmentReadAgentlessHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), sid)
 	ids := []string{"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"}
@@ -717,6 +739,14 @@ func (mdmEnrolmentFixtureService) RebindRefusals(context.Context, auth.Session, 
 func (mdmEnrolmentFixtureService) Enrolment(context.Context, auth.Session, string) (deviceread.EnrolmentDetail, error) {
 	return mdmEnrolmentFixtureDetail(), nil
 }
+func (mdmEnrolmentFixtureService) EnrolmentEligibilityWithRuntime(context.Context, auth.Session, string, deviceread.EnrolmentRuntime) (deviceread.EnrolmentEligibility, error) {
+	detail := mdmEnrolmentFixtureDetail()
+	return deviceread.EnrolmentEligibility{
+		Enrolment: detail.Enrolment,
+		Actions:   detail.Actions,
+		LostMode:  detail.LostMode,
+	}, nil
+}
 func mdmEnrolmentFixtureDetail() deviceread.EnrolmentDetail {
 	platform, family, version, serial := "ios", "iPhone", "26.1", "SYNTHETIC-SERIAL"
 	at := time.Date(2026, 10, 13, 10, 0, 0, 0, time.UTC)
@@ -836,5 +866,46 @@ func TestMDMEnrolmentOpenAPIPaths(t *testing.T) {
 	schema := state["schema"].(map[string]any)
 	if !reflect.DeepEqual(schema["enum"], []string{"active", "disabled", "checked-out", "retired", "all"}) || schema["default"] != "active" {
 		t.Errorf("list state schema = %v", schema)
+	}
+	var viewParam map[string]any
+	for _, parameter := range paths["/api/v1/mdm/enrolments/{enrolmentId}"].(map[string]any)["get"].(map[string]any)["parameters"].([]map[string]any) {
+		if parameter["name"] == "view" {
+			viewParam = parameter
+		}
+	}
+	if viewParam == nil || viewParam["in"] != "query" || viewParam["required"] != false || !reflect.DeepEqual(viewParam["schema"].(map[string]any)["enum"], []string{"eligibility"}) {
+		t.Fatalf("detail view parameter = %v", viewParam)
+	}
+	if document["components"].(map[string]any)["schemas"].(map[string]any)["MDMFleetEnrolmentEligibility"] == nil {
+		t.Fatal("missing MDMFleetEnrolmentEligibility schema")
+	}
+}
+
+func TestMDMEnrolmentEligibilityHTTPValidatesOpenAPI(t *testing.T) {
+	t.Parallel()
+	router := composeFullManifestRouter(t, oidcOnlyManifestConfig(t))
+	document := fetchOpenAPIDocument(t, router)
+
+	deviceRouter := chi.NewRouter()
+	service := &mdmEnrolmentFixtureService{}
+	if err := MountMDMDeviceRoutes(deviceRouter, MDMDeviceRoutesConfig{Sessions: mdmDeviceRouteSessions{}, Service: service, ExpectedOrigin: "https://console.example.test", ResponseBytes: 1 << 20}); err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	deviceRouter.ServeHTTP(response, mdmDeviceRouteRequest(http.MethodGet, "/api/v1/mdm/enrolments/11111111-1111-4111-8111-111111111111?view=eligibility"))
+	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("eligibility HTTP %d headers=%v body=%s", response.Code, response.Header(), response.Body)
+	}
+	if err := validateLayerResponse(t, document, "/api/v1/mdm/enrolments/{enrolmentId}", "get", "200", response.Body.Bytes()); err != nil {
+		t.Fatalf("eligibility response rejected by OpenAPI schema: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, omitted := range []string{"inventory", "certificates", "enrolmentHistory", "installedApplications", "deviceFacts", "declarativeChannel", "settingsCommands", "channelHold"} {
+		if _, present := raw[omitted]; present {
+			t.Errorf("eligibility response unexpectedly included %s", omitted)
+		}
 	}
 }

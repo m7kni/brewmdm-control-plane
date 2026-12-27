@@ -9,6 +9,7 @@
       "revisionId": "10000000-0000-4000-8000-000000000004",
       "targetVersion": "1.2.3",
       "deviceId": "10000000-0000-4000-8000-000000000005",
+      "deviceDisplayName": "Example Mac",
       "enrolmentId": "10000000-0000-4000-8000-000000000006",
       "localUid": 501,
       "approval": "required",

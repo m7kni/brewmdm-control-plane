@@ -1,6 +1,10 @@
 import limits from '../../../../api/remediation-limits.v1.json' with { type: 'json' }
+import { apiJSONRequest } from '../../lib/api-request'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import { readCSRFCookie } from '../../lib/csrf-cookie'
+import {
+  consolePollHeaders,
+  type ConsoleReadOptions,
+} from '../../lib/console-poll'
 
 export type RemediationRing = 'canary' | 'early' | 'broad'
 export interface RingSetting {
@@ -72,27 +76,7 @@ export interface MaintenanceWindowInput {
   readonly endMinute?: number
   readonly scope: MaintenanceWindowScope
 }
-function csrf(): string {
-  const value = readCSRFCookie(document.cookie)
-  if (!value) throw ConsoleAPIError.fromHTTPStatus(401)
-  return value
-}
-async function request(
-  path: string,
-  init: RequestInit = {},
-): Promise<Response> {
-  const headers = new Headers(init.headers)
-  headers.set('Accept', 'application/json')
-  headers.set('X-CSRF-Token', csrf())
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    redirect: 'error',
-    ...init,
-    headers,
-  })
-  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
-  return response
-}
+
 function record(
   value: unknown,
   fields: readonly string[],
@@ -201,7 +185,7 @@ export async function getMaintenanceWindows(): Promise<
   readonly MaintenanceWindow[]
 > {
   const v = record(
-    await (await request('/api/v1/maintenance-windows')).json(),
+    await (await apiJSONRequest('/api/v1/maintenance-windows')).json(),
     ['items'],
   )
   if (!Array.isArray(v.items)) throw ConsoleAPIError.invalidResponse()
@@ -213,7 +197,7 @@ export async function createMaintenanceWindow(
 ): Promise<MaintenanceWindow> {
   const v = record(
     await (
-      await request('/api/v1/maintenance-windows', {
+      await apiJSONRequest('/api/v1/maintenance-windows', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
@@ -230,7 +214,7 @@ export async function setMaintenanceWindowEnabled(
 ): Promise<MaintenanceWindow> {
   const v = record(
     await (
-      await request(`/api/v1/maintenance-windows/${id}`, {
+      await apiJSONRequest(`/api/v1/maintenance-windows/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled }),
@@ -242,14 +226,16 @@ export async function setMaintenanceWindowEnabled(
 }
 
 export async function deleteMaintenanceWindow(id: string): Promise<void> {
-  await request(`/api/v1/maintenance-windows/${id}`, { method: 'DELETE' })
+  await apiJSONRequest(`/api/v1/maintenance-windows/${id}`, {
+    method: 'DELETE',
+  })
 }
 
 export async function overrideMaintenanceSchedule(
   scheduleId: string,
   reason: string,
 ): Promise<void> {
-  await request(
+  await apiJSONRequest(
     `/api/v1/operation-schedules/${scheduleId}/maintenance-override`,
     {
       method: 'POST',
@@ -261,14 +247,19 @@ export async function overrideMaintenanceSchedule(
     },
   )
 }
-export async function getRemediationSettings(): Promise<
+export async function getRemediationSettings(
+  options?: ConsoleReadOptions,
+): Promise<
   RemediationSettings & {
     readonly promotedRings: readonly RemediationRing[]
     readonly excludedPackages: readonly string[]
     readonly excludedGroupIds: readonly string[]
   }
 > {
-  const v = record(await (await request('/api/v1/remediation')).json(), [
+  const response = await apiJSONRequest('/api/v1/remediation', {
+    headers: consolePollHeaders(options?.background),
+  })
+  const v = record(await response.json(), [
     'globalEnabled',
     'minimumSeverity',
     'minimumConfidence',
@@ -319,7 +310,7 @@ export async function getRemediationSettings(): Promise<
 export async function setGlobalRemediation(
   input: GlobalControls,
 ): Promise<void> {
-  await request('/api/v1/remediation/global', {
+  await apiJSONRequest('/api/v1/remediation/global', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
@@ -332,7 +323,7 @@ export async function setRemediationRing(
   rateWindowSeconds: number,
   expectedRevision: number,
 ): Promise<void> {
-  await request(`/api/v1/remediation/rings/${ring}`, {
+  await apiJSONRequest(`/api/v1/remediation/rings/${ring}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -347,7 +338,7 @@ export async function setPromotion(
   ring: Exclude<RemediationRing, 'canary'>,
   enabled: boolean,
 ): Promise<void> {
-  await request(`/api/v1/remediation/promotions/${ring}`, {
+  await apiJSONRequest(`/api/v1/remediation/promotions/${ring}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ enabled, reason: 'Owner-reviewed ring promotion' }),
@@ -357,7 +348,7 @@ export async function setPackageExclusion(
   identity: string,
   excluded: boolean,
 ): Promise<void> {
-  await request('/api/v1/remediation/package-exclusions', {
+  await apiJSONRequest('/api/v1/remediation/package-exclusions', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ identity, excluded }),
@@ -367,14 +358,14 @@ export async function setGroupExclusion(
   groupId: string,
   excluded: boolean,
 ): Promise<void> {
-  await request('/api/v1/remediation/group-exclusions', {
+  await apiJSONRequest('/api/v1/remediation/group-exclusions', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ groupId, excluded }),
   })
 }
 export async function clearFailureHalt(): Promise<void> {
-  await request('/api/v1/remediation/failure-halt/clear', {
+  await apiJSONRequest('/api/v1/remediation/failure-halt/clear', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
   })

@@ -7,7 +7,13 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, useLocation, useParams, useSearchParams } from 'react-router'
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router'
 import { Button } from '@m7kni/ui'
 import { actionClassName } from '../../components/action-class-name'
 import {
@@ -23,9 +29,21 @@ import {
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
 import { consoleHref } from '../../lib/console-links'
+import { leftOutText } from '../../lib/left-out-macs'
 import {
+  createIntentKeyHolder,
+  submitWithIntentKey,
+} from '../../lib/intent-idempotency-key'
+import {
+  OperationRetryError,
+  buildRetryOperationRequest,
   canCancelOperation,
+  canRetryOperation,
+  collectRetryableOperationTargets,
   operationErrorMessage,
+  operationRetryErrorMessage,
+  retryOperationActionLabel,
+  retryOperationBreakdown,
 } from './operation-presentation'
 import {
   createOperationsApiClient,
@@ -34,6 +52,8 @@ import {
   type OperationDetailV1,
   type OperationTargetListFilters,
   type OperationTargetListSort,
+  type OperationTargetV1,
+  type OperationsApiClient,
 } from './operations-api'
 import {
   OperationDetailActions,
@@ -42,6 +62,7 @@ import {
   OperationNotFound,
   OperationTargetFilters,
   OperationsPermissionDenied,
+  operationLabel,
   type ViewLoadState,
 } from './operation-view'
 import { listFailure } from './list-query-state'
@@ -50,13 +71,24 @@ import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { mergePolledFirstPage } from '../../lib/poll-refresh'
 import './operations.css'
 
-export function OperationDetailPage() {
+type RetryDialogTarget =
+  | { readonly kind: 'all' }
+  | { readonly kind: 'single'; readonly target: OperationTargetV1 }
+
+export function OperationDetailPage({
+  api: providedApi,
+}: { readonly api?: OperationsApiClient } = {}) {
   const { operationId } = useParams()
   const { state: navigationState } = useLocation()
+  const navigate = useNavigate()
   const [parameters, setParameters] = useSearchParams()
   const { hasCapability } = useCapabilities()
-  const api = useMemo(() => createOperationsApiClient(), [])
+  const api = useMemo(
+    () => providedApi ?? createOperationsApiClient(),
+    [providedApi],
+  )
   const mayRead = hasCapability('operations.read')
+  const mayCreate = hasCapability('operations.create')
   const mayCancel = hasCapability('operations.cancel')
   const [state, setState] = useState<ViewLoadState>('loading')
   const [operation, setOperation] = useState<OperationDetailV1 | null>(null)
@@ -80,6 +112,11 @@ export function OperationDetailPage() {
   const [targetLoading, setTargetLoading] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
+  const [retryDialog, setRetryDialog] = useState<RetryDialogTarget | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  const [retryError, setRetryError] = useState('')
+  const retryIntentKey = useRef(createIntentKeyHolder())
+  const collectedRetryTargets = useRef<readonly string[] | null>(null)
   const requestGeneration = useRef(0)
   const readsInFlight = useRef(0)
   const routeIdentity =
@@ -258,6 +295,11 @@ export function OperationDetailPage() {
       requestGeneration.current++
       cancellationGeneration.current++
       setCancelling(false)
+      setConfirmCancel(false)
+      setRetryDialog(null)
+      setRetryError('')
+      setRetrying(false)
+      collectedRetryTargets.current = null
     }
   }, [load])
 
@@ -266,7 +308,8 @@ export function OperationDetailPage() {
     !targetLoading &&
       operation?.state !== 'terminal' &&
       operation?.state !== 'cancelled' &&
-      !cancelling,
+      !cancelling &&
+      !retrying,
   )
 
   if (!mayRead) return <OperationsPermissionDenied title="Operation detail" />
@@ -335,13 +378,105 @@ export function OperationDetailPage() {
 
   const loadedOperation = displayedOperation
   const showCancel = mayCancel && canCancelOperation(loadedOperation)
-  const busy = state === 'loading' || cancelling || targetLoading
+  const showRetry = mayCreate && canRetryOperation(loadedOperation)
+  const retryableCount =
+    loadedOperation.targetCounts.failed + loadedOperation.targetCounts.expired
+  const busy = state === 'loading' || cancelling || retrying || targetLoading
+  const retriedFromOperationId =
+    origin !== null &&
+    typeof origin === 'object' &&
+    'retriedFromOperationId' in origin &&
+    typeof origin.retriedFromOperationId === 'string' &&
+    origin.retriedFromOperationId !== loadedOperation.operationId
+      ? origin.retriedFromOperationId
+      : null
+  const createdLeftOut =
+    origin !== null &&
+    typeof origin === 'object' &&
+    'createdLeftOut' in origin &&
+    typeof origin.createdLeftOut === 'string'
+      ? origin.createdLeftOut
+      : null
   const targetSort = {
     key: targetFilters.sort ?? 'endpointId',
     direction:
       (targetFilters.direction ?? 'asc') === 'asc'
         ? ('ascending' as const)
         : ('descending' as const),
+  }
+
+  function openRetryDialog(target: RetryDialogTarget) {
+    if (!mayCreate || !canRetryOperation(loadedOperation) || busy) return
+    retryIntentKey.current = createIntentKeyHolder()
+    collectedRetryTargets.current = null
+    setRetryError('')
+    setRetryDialog(target)
+  }
+
+  async function confirmRetry() {
+    if (!mayCreate || retryDialog === null || retrying) return
+    const dialogTarget = retryDialog
+    const sourceOperation = loadedOperation
+    const operationRequest = requestGeneration.current
+    const sourceID = sourceOperation.operationId
+    setRetrying(true)
+    setRetryError('')
+    try {
+      const endpointIds =
+        dialogTarget.kind === 'single'
+          ? [dialogTarget.target.endpointId]
+          : (collectedRetryTargets.current ??
+            (await collectRetryableOperationTargets(api, sourceOperation)))
+      if (endpointIds.length === 0)
+        throw new OperationRetryError(
+          'No failed or expired targets remain to retry.',
+        )
+      if (dialogTarget.kind === 'all')
+        collectedRetryTargets.current = endpointIds
+      const body = buildRetryOperationRequest(
+        sourceOperation.operation,
+        endpointIds,
+      )
+      const created = await submitWithIntentKey(
+        retryIntentKey.current,
+        JSON.stringify(body),
+        (key) => api.createOperation(body, key),
+      )
+      if (
+        requestGeneration.current !== operationRequest ||
+        operationRef.current?.operationId !== sourceID
+      )
+        return
+      setRetryDialog(null)
+      const baseState =
+        navigationState !== null && typeof navigationState === 'object'
+          ? navigationState
+          : {}
+      const leftOutNotice = leftOutText(created.leftOut)
+      void navigate(
+        `/activity/operations/${encodeURIComponent(created.operationId)}`,
+        {
+          state: {
+            ...baseState,
+            retriedFromOperationId: sourceID,
+            ...(leftOutNotice === null
+              ? {}
+              : { createdLeftOut: leftOutNotice }),
+          },
+        },
+      )
+    } catch (error) {
+      if (
+        requestGeneration.current !== operationRequest ||
+        operationRef.current?.operationId !== sourceID
+      )
+        return
+      setRetryError(
+        operationRetryErrorMessage(error, sourceOperation.operation),
+      )
+    } finally {
+      setRetrying(false)
+    }
   }
 
   async function cancel() {
@@ -437,8 +572,12 @@ export function OperationDetailPage() {
             <OperationDetailActions
               operation={loadedOperation}
               canCancel={mayCancel}
+              canRetry={mayCreate}
               busy={busy}
               onRefresh={() => void load()}
+              onRetryFailed={() => {
+                if (showRetry) openRetryDialog({ kind: 'all' })
+              }}
               onCancel={() => {
                 if (showCancel) setConfirmCancel(true)
               }}
@@ -447,6 +586,17 @@ export function OperationDetailPage() {
         }
         facts={<OperationFacts operation={loadedOperation} />}
       >
+        {retriedFromOperationId === null ? null : (
+          <p className="operations-page__status" role="status">
+            Operation recorded from retry of{' '}
+            <Link
+              to={`/activity/operations/${encodeURIComponent(retriedFromOperationId)}`}
+            >
+              {retriedFromOperationId}
+            </Link>
+            .{createdLeftOut === null ? '' : ` ${createdLeftOut}`}
+          </p>
+        )}
         {lastUpdated === null ? null : (
           <p className="operations-page__status" role="status">
             Outcomes last read from the operation service{' '}
@@ -471,8 +621,10 @@ export function OperationDetailPage() {
         <OperationDetailPanels
           operation={loadedOperation}
           mayReadFleet={hasCapability('fleet.read')}
+          canRetry={mayCreate}
           targetSort={targetSort}
           targetBusy={targetLoading || state === 'loading'}
+          retryBusy={cancelling || retrying}
           targetControls={
             <OperationTargetFilters
               filters={targetFilters}
@@ -487,6 +639,9 @@ export function OperationDetailPage() {
               direction: next.direction === 'ascending' ? 'asc' : 'desc',
             }
             applyTargetFilters(filters)
+          }}
+          onRetryTarget={(target) => {
+            if (showRetry) openRetryDialog({ kind: 'single', target })
           }}
         />
         {loadedOperation.nextCursor === null ? null : (
@@ -523,6 +678,45 @@ export function OperationDetailPage() {
         onCancel={() => setConfirmCancel(false)}
         onConfirm={() => void cancel()}
       />
+      <ConfirmWithBlastRadius
+        open={retryDialog !== null}
+        title={
+          retryDialog?.kind === 'single'
+            ? 'Retry operation on device'
+            : retryOperationActionLabel(loadedOperation.targetCounts)
+        }
+        actionLabel={retrying ? 'Retrying…' : 'Retry operation'}
+        object={{
+          kind: `${loadedOperation.operation.target.kind === 'cask' ? 'Cask' : 'Formula'} ${operationLabel(loadedOperation.operation.kind).toLowerCase()}`,
+          name: loadedOperation.operation.target.identity,
+        }}
+        blastRadius={
+          retryDialog?.kind === 'single'
+            ? `Device ${retryDialog.target.endpointId} from operation ${loadedOperation.operationId}.`
+            : `${retryableCount.toLocaleString('en-GB')} ${retryableCount === 1 ? 'device' : 'devices'} (${retryOperationBreakdown(loadedOperation.targetCounts)}) from operation ${loadedOperation.operationId}. Succeeded, cancelled, and authority-revoked targets are left out.`
+        }
+        impact={{
+          kind: 'fleet-change',
+          description:
+            'caskUpgradePolicy' in loadedOperation.operation
+              ? `Creates a new operation with the same command, package, and cask upgrade policy (${loadedOperation.operation.caskUpgradePolicy}).`
+              : 'Creates a new operation with the same command and package for only the chosen devices.',
+        }}
+        busy={retrying}
+        onCancel={() => {
+          if (!retrying) {
+            setRetryDialog(null)
+            setRetryError('')
+          }
+        }}
+        onConfirm={() => void confirmRetry()}
+      >
+        {retryError === '' ? null : (
+          <p className="operations-page__status" role="alert">
+            {retryError}
+          </p>
+        )}
+      </ConfirmWithBlastRadius>
     </>
   )
 }

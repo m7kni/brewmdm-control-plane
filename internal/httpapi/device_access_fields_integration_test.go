@@ -19,9 +19,10 @@ func TestAccessGroupDeviceRoutes(t *testing.T) {
 	ctx := t.Context()
 	h := startLedgerSchemaHarness(t)
 	pool := h.ApplicationPool()
-	actor, credentials := seedReadScopeSession(ctx, t, h, authz.Admin)
+	actor, credentials := seedReadScopeSession(ctx, t, h, authz.Operator)
 	owner, _ := seedReadScopeSession(ctx, t, h, authz.Owner)
 	device := seedReadScopeDevice(ctx, t, h, owner.UserID, "Access fields", time.Now().UTC())
+	outside := seedReadScopeDevice(ctx, t, h, owner.UserID, "Outside access group", time.Now().UTC())
 	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
 	const origin = "https://console.example.test"
 	limits := devicemeta.Limits{DetailImportRows: 10, PageItems: 10, CursorUTF8Bytes: 1024, ResponseBytes: 1 << 20, CustodianLabelUTF8Bytes: 100, NoteBodyUTF8Bytes: 100}
@@ -59,6 +60,7 @@ func TestAccessGroupDeviceRoutes(t *testing.T) {
 	}
 	testdb.SetAccessRule(t, h, owner.UserID, group, `{"all":[{"predicate":{"fact":"department","op":"equals","value":"Office"}},{"predicate":{"fact":"operator.tags","op":"contains","value":"Team"}},{"predicate":{"fact":"custodian","op":"equals","value":"Desk"}},{"predicate":{"fact":"notes","op":"equals","value":"Office"}},{"predicate":{"fact":"assigned_directory_title","op":"equals","value":"Staff"}}]}`)
 	post(base+"/details", `{"assetTag":null,"department":null,"location":"Leeds"}`, http.StatusOK)
+	post("/api/v1/devices/"+outside+"/details", `{"assetTag":null,"department":null,"location":"Leeds"}`, http.StatusNotFound)
 	post(base+"/details", `{"assetTag":null,"department":"Office","location":"Leeds"}`, http.StatusForbidden)
 	post(base+"/custodians", `{"label":"Desk"}`, http.StatusForbidden)
 	post(base+"/notes", `{"body":"Office"}`, http.StatusForbidden)

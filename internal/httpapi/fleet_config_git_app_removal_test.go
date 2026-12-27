@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
@@ -243,10 +244,16 @@ WHERE e.event_type='mdm.remote-operation.requested' AND e.subject_id=$1 AND rece
 		must(pool.QueryRow(f.ctx, `SELECT count(*) FROM mdm_managed_app_removal_checks a JOIN mdm_enrolment_queue q ON q.id=a.queue_id WHERE q.enrolment_id=$1`, moved).Scan(&n))
 		return n
 	}
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, admin.UserID, f.owner.UserID)
-	exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, admin.UserID, lab)
+	// An Admin cannot retain the preset and take a group limit. The same
+	// token must also stop working after a move to a limited Operator.
+	var constraint *pgconn.PgError
+	if _, err := pool.Exec(f.ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, admin.UserID, f.owner.UserID); !errors.As(err, &constraint) || constraint.Code != "23514" {
+		t.Fatalf("limited Admin = %v, want check violation", err)
+	}
+	exec(`UPDATE access_assignments SET role='operator',limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, admin.UserID, f.owner.UserID)
+	exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, admin.UserID, lab)
 	if err := applyAs("limited-01"); !errors.As(err, &refusal) || refusal.Status != http.StatusForbidden {
-		t.Errorf("apply for an Admin limited to the group: %v, want 403", err)
+		t.Errorf("apply for an Operator limited to the group: %v, want 403", err)
 	}
 	if n := checks(); n != 0 {
 		t.Errorf("the refused apply queued %d removals", n)
@@ -271,7 +278,8 @@ WHERE e.event_type='mdm.remote-operation.requested' AND e.subject_id=$1 AND rece
 	if skipped, err := queueAs(uuid.MustParse(f.owner.UserID)); err != nil || skipped != 1 {
 		t.Errorf("removal of an app the device still gets: skipped %d, %v, want 1", skipped, err)
 	}
-	exec(`DELETE FROM user_device_group_scopes WHERE user_id=$1`, admin.UserID)
+	exec(`WITH restored AS (UPDATE access_assignments SET role='admin',custom_role_id=NULL,limited=false,set_by_user_id=NULL,set_at=NULL WHERE user_id=$1 RETURNING id)
+		DELETE FROM access_assignment_groups WHERE assignment_id IN (SELECT id FROM restored)`, admin.UserID)
 	if err := applyAs("allowed-01"); err != nil {
 		t.Errorf("apply for an Admin with every device: %v", err)
 	}

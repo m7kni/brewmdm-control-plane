@@ -202,7 +202,7 @@ AND NOT EXISTS(SELECT 1 FROM mdm_declaration_assignments WHERE declaration_id=$4
 				t.Fatalf("revoked admitted use replay: %v", err)
 			}
 			cohortSession(t, h, "owner")
-			if _, err := h.MigrationPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, owner.UserID); err != nil {
+			if _, err := h.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, owner.UserID); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := w.WithdrawAll(otherCtx, otherActor, request, key); !errors.Is(err, ErrForbidden) {

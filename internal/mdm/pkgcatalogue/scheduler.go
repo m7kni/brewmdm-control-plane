@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/cataloguewake"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -227,7 +228,7 @@ func (worker *AssignmentSweep) step(ctx context.Context) (bool, error) {
 				return nil
 			}
 			n, err := q.BeginMDMCatalogueSweepRound(ctx, mdmdb.BeginMDMCatalogueSweepRoundParams{
-				RoundID: hostedUUID(uuid.New()), UpperItemID: upper.item, UpperEnrolmentID: upper.enrolment,
+				RoundID: pgconv.ZeroToNullUUID(uuid.New()), UpperItemID: upper.item, UpperEnrolmentID: upper.enrolment,
 			})
 			more = true
 			return sweptOne(n, err)
@@ -374,6 +375,9 @@ func (worker *AssignmentSweep) reconcilePair(ctx context.Context, tx pgx.Tx, ite
 	if err != nil || len(assignments) == 0 {
 		return err
 	}
+	if err := worker.catalogue.prepareBuilds(ctx, tx, item); err != nil {
+		return err
+	}
 	if err := checkStandingHistoryBudget(ctx, tx, item, enrolment, worker.limits); err != nil {
 		return err
 	}
@@ -491,7 +495,7 @@ func (worker *AssignmentSweep) requestInventoryAfter(ctx context.Context, tx pgx
    JOIN mdm_enrolments e ON e.id=proof.enrolment_id AND e.device_channel_id=proof.device_channel_id
    WHERE proof.queue_id=q.id AND proof.enrolment_id=q.enrolment_id AND proof.command_id=q.command_id
      AND proof.raw_payload IS NOT NULL AND proof.authentication_generation<>$3)))`,
-		enrolment, now.Add(-worker.limits.SweepInventoryRetry), hostedUUID(generation), after).Scan(&recent); err != nil || recent {
+		enrolment, now.Add(-worker.limits.SweepInventoryRetry), pgconv.ZeroToNullUUID(generation), after).Scan(&recent); err != nil || recent {
 		return err
 	}
 	_, err := worker.catalogue.inventory.RequestInstalledApplicationsTx(ctx, tx, scope, enrolment)

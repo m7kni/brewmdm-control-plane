@@ -19,7 +19,8 @@ func TestOIDCMintedOwnerSessionAuthorizesCustomAttributeReadsAndWrites(t *testin
 	harness := startCustomAttributeAuthorizationSchema(t)
 	ctx := context.Background()
 	ownerID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, ownerID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, ownerID); err != nil {
 		t.Fatalf("seed OIDC owner: %v", err)
 	}
 	identityID := testdb.EnsureIdentity(ctx, t, harness.ApplicationPool(), ownerID)

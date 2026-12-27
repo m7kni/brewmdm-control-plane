@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-protocol/go/agentdiagnostics"
 
@@ -16,6 +15,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/diagnosticsdb"
 )
@@ -171,7 +172,7 @@ func (s *Service) Resolve(ctx context.Context, deviceID string) (Configuration, 
 	}
 	now := s.now().UTC()
 	c := defaultConfiguration(now)
-	row, err := diagnosticsdb.New(s.pool).ResolveDiagnosticsLevels(ctx, diagnosticsdb.ResolveDiagnosticsLevelsParams{DeviceID: pgUUID(id), ObservedAt: pgTime(now)})
+	row, err := diagnosticsdb.New(s.pool).ResolveDiagnosticsLevels(ctx, diagnosticsdb.ResolveDiagnosticsLevelsParams{DeviceID: pgconv.UUID(id), ObservedAt: pgconv.Timestamptz(now.UTC())})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, nil
 	}
@@ -210,12 +211,12 @@ func (s *Service) SetGroup(ctx context.Context, session auth.Session, groupID st
 	}
 	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := s.now().UTC()
-		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now)
+		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now, devicescope.Target{Kind: devicescope.TargetGroup, ID: id})
 		if e != nil {
 			return e
 		}
 		queries := diagnosticsdb.New(tx)
-		exists, e := queries.DiagnosticsGroupExists(ctx, pgUUID(id))
+		exists, e := queries.DiagnosticsGroupExists(ctx, pgconv.UUID(id))
 		if e != nil {
 			return ErrUnavailable
 		}
@@ -223,7 +224,7 @@ func (s *Service) SetGroup(ctx context.Context, session auth.Session, groupID st
 			return ErrNotFound
 		}
 		expires := now.Add(time.Duration(seconds) * time.Second) // #nosec G115 -- validDuration bounds seconds to the protocol maximum.
-		if e = queries.UpsertGroupDiagnosticsLevels(ctx, diagnosticsdb.UpsertGroupDiagnosticsLevelsParams{GroupID: pgUUID(id), DaemonLevel: string(levels.Daemon), ContainmentLevel: string(levels.Containment), RootHelperLevel: string(levels.RootHelper), IssuedAt: pgTime(now), ExpiresAt: pgTime(expires), SetByUserID: pgUUID(actor)}); e != nil {
+		if e = queries.UpsertGroupDiagnosticsLevels(ctx, diagnosticsdb.UpsertGroupDiagnosticsLevelsParams{GroupID: pgconv.UUID(id), DaemonLevel: string(levels.Daemon), ContainmentLevel: string(levels.Containment), RootHelperLevel: string(levels.RootHelper), IssuedAt: pgconv.Timestamptz(now.UTC()), ExpiresAt: pgconv.Timestamptz(expires.UTC()), SetByUserID: pgconv.UUID(actor)}); e != nil {
 			return ErrUnavailable
 		}
 		if auth.RecordAgentResource(ctx, tx, id.String()) != nil {
@@ -238,7 +239,11 @@ func (s *Service) set(ctx context.Context, session auth.Session, device *uuid.UU
 	}
 	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := s.now().UTC()
-		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now)
+		var targets []devicescope.Target
+		if device != nil {
+			targets = []devicescope.Target{{Kind: devicescope.TargetEndpoint, ID: *device}}
+		}
+		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now, targets...)
 		if e != nil {
 			return e
 		}
@@ -247,10 +252,10 @@ func (s *Service) set(ctx context.Context, session auth.Session, device *uuid.UU
 		if device == nil {
 			e = queries.UpsertFleetDiagnosticsLevels(ctx, diagnosticsdb.UpsertFleetDiagnosticsLevelsParams{
 				DaemonLevel: string(levels.Daemon), ContainmentLevel: string(levels.Containment), RootHelperLevel: string(levels.RootHelper),
-				IssuedAt: pgTime(now), ExpiresAt: pgTime(expires), SetByUserID: pgUUID(actor),
+				IssuedAt: pgconv.Timestamptz(now.UTC()), ExpiresAt: pgconv.Timestamptz(expires.UTC()), SetByUserID: pgconv.UUID(actor),
 			})
 		} else {
-			exists, lookupErr := queries.ActiveDiagnosticsDeviceExists(ctx, pgUUID(*device))
+			exists, lookupErr := queries.ActiveDiagnosticsDeviceExists(ctx, pgconv.UUID(*device))
 			e = lookupErr
 			if e != nil {
 				return ErrUnavailable
@@ -259,8 +264,8 @@ func (s *Service) set(ctx context.Context, session auth.Session, device *uuid.UU
 				return ErrNotFound
 			}
 			e = queries.UpsertDeviceDiagnosticsLevels(ctx, diagnosticsdb.UpsertDeviceDiagnosticsLevelsParams{
-				DeviceID: pgUUID(*device), DaemonLevel: string(levels.Daemon), ContainmentLevel: string(levels.Containment), RootHelperLevel: string(levels.RootHelper),
-				IssuedAt: pgTime(now), ExpiresAt: pgTime(expires), SetByUserID: pgUUID(actor),
+				DeviceID: pgconv.UUID(*device), DaemonLevel: string(levels.Daemon), ContainmentLevel: string(levels.Containment), RootHelperLevel: string(levels.RootHelper),
+				IssuedAt: pgconv.Timestamptz(now.UTC()), ExpiresAt: pgconv.Timestamptz(expires.UTC()), SetByUserID: pgconv.UUID(actor),
 			})
 		}
 		if e != nil {
@@ -289,19 +294,19 @@ func (s *Service) ClearGroup(ctx context.Context, session auth.Session, groupID 
 	}
 	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := s.now().UTC()
-		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now)
+		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now, devicescope.Target{Kind: devicescope.TargetGroup, ID: id})
 		if e != nil {
 			return e
 		}
 		queries := diagnosticsdb.New(tx)
-		exists, e := queries.DiagnosticsGroupExists(ctx, pgUUID(id))
+		exists, e := queries.DiagnosticsGroupExists(ctx, pgconv.UUID(id))
 		if e != nil {
 			return ErrUnavailable
 		}
 		if !exists {
 			return ErrNotFound
 		}
-		if e = queries.DeleteGroupDiagnosticsLevels(ctx, pgUUID(id)); e != nil {
+		if e = queries.DeleteGroupDiagnosticsLevels(ctx, pgconv.UUID(id)); e != nil {
 			return ErrUnavailable
 		}
 		if auth.RecordAgentResource(ctx, tx, id.String()) != nil {
@@ -316,7 +321,11 @@ func (s *Service) clear(ctx context.Context, session auth.Session, device *uuid.
 	}
 	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := s.now().UTC()
-		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now)
+		var targets []devicescope.Target
+		if device != nil {
+			targets = []devicescope.Target{{Kind: devicescope.TargetEndpoint, ID: *device}}
+		}
+		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now, targets...)
 		if e != nil {
 			return e
 		}
@@ -324,7 +333,7 @@ func (s *Service) clear(ctx context.Context, session auth.Session, device *uuid.
 		if device == nil {
 			e = queries.DeleteFleetDiagnosticsLevels(ctx)
 		} else {
-			e = queries.DeleteDeviceDiagnosticsLevels(ctx, pgUUID(*device))
+			e = queries.DeleteDeviceDiagnosticsLevels(ctx, pgconv.UUID(*device))
 		}
 		if e != nil {
 			return ErrUnavailable
@@ -356,7 +365,7 @@ func (s *Service) Group(ctx context.Context, session auth.Session, id string) (C
 		return Configuration{}, ErrInvalidInput
 	}
 	now := s.now().UTC()
-	row, e := diagnosticsdb.New(s.pool).ResolveGroupDiagnosticsLevels(ctx, diagnosticsdb.ResolveGroupDiagnosticsLevelsParams{GroupID: pgUUID(groupID), ObservedAt: pgTime(now)})
+	row, e := diagnosticsdb.New(s.pool).ResolveGroupDiagnosticsLevels(ctx, diagnosticsdb.ResolveGroupDiagnosticsLevelsParams{GroupID: pgconv.UUID(groupID), ObservedAt: pgconv.Timestamptz(now.UTC())})
 	if errors.Is(e, pgx.ErrNoRows) {
 		return defaultConfiguration(now), nil
 	}
@@ -372,7 +381,7 @@ func (s *Service) Group(ctx context.Context, session auth.Session, id string) (C
 func (s *Service) fleet(ctx context.Context) (Configuration, error) {
 	now := s.now().UTC()
 	c := defaultConfiguration(now)
-	row, e := diagnosticsdb.New(s.pool).ResolveFleetDiagnosticsLevels(ctx, pgTime(now))
+	row, e := diagnosticsdb.New(s.pool).ResolveFleetDiagnosticsLevels(ctx, pgconv.Timestamptz(now.UTC()))
 	if errors.Is(e, pgx.ErrNoRows) {
 		return c, nil
 	}
@@ -389,10 +398,6 @@ func (s *Service) fleet(ctx context.Context) (Configuration, error) {
 	return c, nil
 }
 
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
-}
 func (s *Service) readAuthorized(ctx context.Context, session auth.Session) error {
 	if s == nil || s.pool == nil || ctx == nil {
 		return ErrInvalidInput
@@ -409,10 +414,11 @@ func current(ctx context.Context, tx pgx.Tx, session auth.Session, capability au
 	return canonicalid.Read(session.UserID)
 }
 
-// fresh resolves the write authority: a fresh browser session, or an
-// admitted agent grant issued by an Owner, rechecked in this transaction with
-// the token and issuer share-locked until commit.
-func fresh(ctx context.Context, tx pgx.Tx, session auth.Session, capability authz.Capability, now time.Time) (uuid.UUID, error) {
+// fresh resolves the write authority: a browser session covering targets (or
+// fleet-wide when targets is empty), or an admitted agent grant issued by an
+// Owner, rechecked in this transaction with the token and issuer share-locked
+// until commit.
+func fresh(ctx context.Context, tx pgx.Tx, session auth.Session, capability authz.Capability, now time.Time, targets ...devicescope.Target) (uuid.UUID, error) {
 	if session.AgentGrant != nil {
 		u, e := canonicalid.Read(session.UserID)
 		if e != nil || auth.RequireAgentGrant(ctx, tx, session, capability, true) != nil {
@@ -425,7 +431,13 @@ func fresh(ctx context.Context, tx pgx.Tx, session auth.Session, capability auth
 	if e != nil || se != nil || session.Scope != authz.GeneralSession {
 		return uuid.Nil, ErrForbidden
 	}
-	if auth.RequireRoutineSessionCapability(ctx, tx, u, sid, now, capability) != nil {
+	if len(targets) == 0 {
+		if auth.RequireFleetSessionCapability(ctx, tx, u, sid, now, capability, false) != nil {
+			return uuid.Nil, ErrForbidden
+		}
+		return u, nil
+	}
+	if auth.RequireTargetedSessionCapability(ctx, tx, u, sid, now, capability, false, targets...) != nil {
 		return uuid.Nil, ErrForbidden
 	}
 	return u, nil

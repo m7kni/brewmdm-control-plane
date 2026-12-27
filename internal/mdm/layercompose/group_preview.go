@@ -45,8 +45,32 @@ func (a *Authoring) PreviewGroupProfile(ctx context.Context, session auth.Sessio
 		if err := auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.OperationsCreate, authz.FleetRead, false); err != nil {
 			return standingReadFailure(err)
 		}
+		if err := requireLayerScopeTx(ctx, tx, session, "group", uuid.Nil, group, nil, authz.FleetRead, authz.DeviceGroupsRead); err != nil {
+			return err
+		}
 		if err := checkStandingExclusionGroups(ctx, tx, session, []uuid.UUID{group}, false); err != nil {
 			return err
+		}
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockNone)
+		if err != nil {
+			return standingReadFailure(err)
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.layer.group-preview", authz.OperationsCreate, authz.FleetRead, authz.DeviceGroupsRead))
+		if err != nil {
+			return standingReadFailure(err)
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if err != nil {
+			return err
+		}
+		if restricted {
+			visible, err := profiles.ProfileVisibleTx(ctx, tx, actor.Principal.UserID, qualified, profile)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
 		}
 		var dynamic bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM device_group_rules WHERE group_id=$1)`, group).Scan(&dynamic); err != nil {
@@ -82,41 +106,33 @@ func (a *Authoring) PreviewGroupProfile(ctx context.Context, session auth.Sessio
 		if uint64(len(members)) > limits.Targets {
 			return ErrConflict
 		}
-		valid := make(map[schema.Target]bool)
+		ids := make([]uuid.UUID, 0, len(members))
 		for _, id := range members {
-			if id == nil {
-				result.Unlinked++
-				continue
+			if id != nil {
+				ids = append(ids, *id)
 			}
-			input, found, err := profiles.ReadLayerRouteInputsTx(ctx, tx, *id, a.routing)
-			if err != nil {
-				return err
-			}
-			if !found {
+		}
+		audience, err := a.readProfilePreviewAudience(ctx, tx, ids)
+		if err != nil {
+			return err
+		}
+		result.Unlinked = len(members) - len(ids)
+		valid := make(map[schema.Target]bool)
+		for _, id := range ids {
+			member := audience[id]
+			if member.platform == "" || !member.persistable {
 				result.Ineligible++
 				continue
 			}
-			decision, err := profiles.SelectRoute(input)
-			if err != nil {
-				return err
+			if _, ok := valid[member.target]; !ok {
+				_, err := a.validator.Validate(raw, member.target)
+				valid[member.target] = err == nil
 			}
-			platform, err := profiles.StandingProfilePlatformTx(ctx, tx, *id, input, decision)
-			if err != nil {
-				return err
-			}
-			if platform == "" || !decision.Persistable {
+			if !valid[member.target] {
 				result.Ineligible++
 				continue
 			}
-			if _, ok := valid[input.Target]; !ok {
-				_, err := a.validator.Validate(raw, input.Target)
-				valid[input.Target] = err == nil
-			}
-			if !valid[input.Target] {
-				result.Ineligible++
-				continue
-			}
-			switch input.Target.ModelFamily {
+			switch member.target.ModelFamily {
 			case "Mac":
 				result.MacOS++
 			case "iPhone":

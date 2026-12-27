@@ -19,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/emailaddress"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/authdb"
 )
@@ -65,32 +66,31 @@ type DeviceGroupScopeGroup struct {
 
 type User struct {
 	access.LifecyclePolicy
+	access.AssignmentProjection
 	LastSignInMethod *string `json:"lastSignInMethod"`
 	ID               string  `json:"id"`
 	DisplayName      *string `json:"displayName"`
 	Email            *string `json:"email"`
-	// PendingEmail is an Owner-entered selector, not a sign-in method or contact.
+	// PendingEmail is an administrator-entered selector, not a sign-in method or contact.
 	PendingEmail      *string     `json:"pendingEmail,omitempty"`
 	DirectoryUsername *string     `json:"directoryUsername,omitempty"`
 	SSOProfile        *SSOProfile `json:"ssoProfile"`
 	SignInMethods     []string    `json:"signInMethods"`
 	LastSignInAt      *time.Time  `json:"lastSignInAt"`
-	// Role is nil for a user with no console role (a directory user whose
-	// groups map to none).
+	// Single-role details are absent for people with zero or several grants.
+	// Assignments carries the source and scope of every role.
 	Role *authz.Role `json:"role"`
 	// RoleSource is how the current role was set: local, scim, jit or
 	// emergency. It is nil for a role that predates provenance (never inferred).
 	RoleSource *string `json:"roleSource"`
 	// DirectoryManaged is true for a user the directory provisions in the active
-	// namespace: an explicit directory update can reinstate it after a Disable.
+	// namespace. Local lifecycle and assignment edits are unavailable.
 	DirectoryManaged bool `json:"directoryManaged"`
 	// CustomRoleID and CustomRoleName identify the custom role of a user whose
 	// Role is "custom".
 	CustomRoleID   *string `json:"customRoleId"`
 	CustomRoleName *string `json:"customRoleName"`
-	// DeviceGroupScope is nil when the person is fleet-wide, or points to the
-	// assigned scope groups (empty once every scope group has been deleted)
-	// when a device-group scope restricts them (#2927).
+	// DeviceGroupScope names the groups of a single limited assignment.
 	DeviceGroupScope *[]DeviceGroupScopeGroup `json:"deviceGroupScope,omitempty"`
 	// RemovedAt is the terminal tombstone an Access Remove leaves.
 	RemovedAt  *time.Time `json:"removedAt"`
@@ -128,17 +128,17 @@ func (service *Service) ListUsers(ctx context.Context, session auth.Session, cur
 				return queryErr
 			}
 			for _, row := range queryRows {
-				rows = append(rows, accessUserLifecycleRow{ID: row.ID, Role: row.Role, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
+				rows = append(rows, accessUserLifecycleRow{ID: row.ID, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
 			}
 		} else {
 			queryRows, queryErr := queries.ListAccessUsersBefore(ctx, authdb.ListAccessUsersBeforeParams{
-				BeforeCreatedAt: pgTime(*decoded.createdAt), BeforeUserID: pgUUID(*decoded.id), PageSize: service.queryLimit(),
+				BeforeCreatedAt: pgconv.Timestamptz(decoded.createdAt.UTC()), BeforeUserID: pgconv.UUID(*decoded.id), PageSize: service.queryLimit(),
 			})
 			if queryErr != nil {
 				return queryErr
 			}
 			for _, row := range queryRows {
-				rows = append(rows, accessUserLifecycleRow{ID: row.ID, Role: row.Role, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
+				rows = append(rows, accessUserLifecycleRow{ID: row.ID, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
 			}
 		}
 		for _, row := range rows {
@@ -185,8 +185,16 @@ func (service *Service) withAuthorized(ctx context.Context, session auth.Session
 		if queryErr != nil {
 			return ErrForbidden
 		}
-		queryErr = auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.AccessRead)
+		actor, queryErr := auth.ResolveActorForSession(ctx, tx, session, now, authz.AccessRead, auth.LockNone)
 		if queryErr != nil {
+			return ErrForbidden
+		}
+		// People and roles is global even when the service is called without route metadata.
+		decision, queryErr := auth.Decide(ctx, tx, actor, auth.OperationFor("access.users.read", authz.AccessRead))
+		if queryErr != nil {
+			return ErrUnavailable
+		}
+		if decision.Result != auth.Permit {
 			return ErrForbidden
 		}
 		return operation(tx, userID)
@@ -200,7 +208,6 @@ func (service *Service) queryLimit() int64 {
 // accessUserLifecycleRow closes the lifecycle projection independently of generated table models.
 type accessUserLifecycleRow struct {
 	ID                pgtype.UUID
-	Role              pgtype.Text
 	State             string
 	CreatedAt         pgtype.Timestamptz
 	DisabledAt        pgtype.Timestamptz
@@ -209,14 +216,10 @@ type accessUserLifecycleRow struct {
 
 func userProjection(row accessUserLifecycleRow) (User, error) {
 	id, err := canonicalPGUUID(row.ID)
-	if err != nil || (row.Role.Valid && !authz.ValidRole(authz.Role(row.Role.String)) && authz.Role(row.Role.String) != authz.Custom) || (row.State != "active" && row.State != "disabled") || !row.CreatedAt.Valid || row.CreatedAt.Time.IsZero() {
+	if err != nil || (row.State != "active" && row.State != "disabled") || !row.CreatedAt.Valid || row.CreatedAt.Time.IsZero() {
 		return User{}, ErrUnavailable
 	}
 	item := User{ID: id.String(), SignInMethods: []string{}, State: row.State, CreatedAt: row.CreatedAt.Time.UTC(), DirectoryUsername: row.DirectoryUsername}
-	if row.Role.Valid {
-		role := authz.Role(row.Role.String)
-		item.Role = &role
-	}
 	if row.DisabledAt.Valid {
 		value := row.DisabledAt.Time.UTC()
 		item.DisabledAt = &value
@@ -233,36 +236,37 @@ func (service *Service) enrichUser(ctx context.Context, tx pgx.Tx, session auth.
 		return ErrUnavailable
 	}
 	user.LifecyclePolicy = policy
-	var roleSource, customRoleID, customRoleName pgtype.Text
-	var removedAt pgtype.Timestamptz
-	if err := tx.QueryRow(ctx, `SELECT u.role_source, u.custom_role_id::text, c.name, u.removed_at, EXISTS(SELECT 1 FROM scim_identities s JOIN oidc_connections o ON o.id=s.connection_id AND o.state='active' WHERE s.user_id=u.id) FROM users u LEFT JOIN custom_roles c ON c.id=u.custom_role_id WHERE u.id=$1`, user.ID).Scan(&roleSource, &customRoleID, &customRoleName, &removedAt, &user.DirectoryManaged); err != nil {
+	user.AssignmentProjection, err = access.ReadAssignments(ctx, tx, user.ID)
+	if err != nil {
 		return ErrUnavailable
 	}
-	if roleSource.Valid {
-		user.RoleSource = &roleSource.String
+	var singleID *string
+	if len(user.Assignments) == 1 {
+		a := user.Assignments[0]
+		singleID = &a.ID
+		user.RoleSource = a.Source
+		role := a.Role
+		if a.CustomRoleID != "" {
+			role = authz.Custom
+			user.CustomRoleID = &a.CustomRoleID
+		}
+		user.Role = &role
 	}
-	if customRoleID.Valid {
-		user.CustomRoleID = &customRoleID.String
-	}
-	if customRoleName.Valid {
-		user.CustomRoleName = &customRoleName.String
+	var removedAt pgtype.Timestamptz
+	var scopeGroupsJSON []byte
+	if err := tx.QueryRow(ctx, `SELECT c.name,u.removed_at,
+ EXISTS(SELECT 1 FROM scim_identities s JOIN oidc_connections o ON o.id=s.connection_id AND o.state='active' WHERE s.user_id=u.id)
+ OR (EXISTS(SELECT 1 FROM access_assignments WHERE user_id=u.id AND role_source='scim') AND NOT EXISTS(SELECT 1 FROM scim_identities WHERE user_id=u.id)),
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('id',g.id::text,'name',g.name) ORDER BY g.name,g.id)
+ FROM access_assignment_groups s JOIN device_groups g ON g.id=s.group_id WHERE s.assignment_id=a.id),'[]'::jsonb)
+ FROM users u LEFT JOIN access_assignments a ON a.user_id=u.id AND a.id=$2 LEFT JOIN custom_roles c ON c.id=a.custom_role_id WHERE u.id=$1`, user.ID, singleID).Scan(&user.CustomRoleName, &removedAt, &user.DirectoryManaged, &scopeGroupsJSON); err != nil {
+		return ErrUnavailable
 	}
 	if removedAt.Valid {
 		value := removedAt.Time.UTC()
 		user.RemovedAt = &value
 	}
-	var deviceGroupScoped bool
-	var scopeGroupsJSON []byte
-	if err := tx.QueryRow(ctx, `SELECT device_scope_restricts($1::uuid),
-		COALESCE((
-			SELECT jsonb_agg(jsonb_build_object('id', g.id::text, 'name', g.name) ORDER BY g.name, g.id)
-			FROM user_device_group_scope_groups AS s
-			JOIN device_groups AS g ON g.id = s.group_id
-			WHERE s.user_id = $1::uuid
-		), '[]'::jsonb)`, user.ID).Scan(&deviceGroupScoped, &scopeGroupsJSON); err != nil {
-		return ErrUnavailable
-	}
-	if deviceGroupScoped {
+	if len(user.Assignments) == 1 && user.Assignments[0].Scope.Kind == "groups" {
 		groups := []DeviceGroupScopeGroup{}
 		if err := json.Unmarshal(scopeGroupsJSON, &groups); err != nil {
 			return ErrUnavailable
@@ -408,12 +412,6 @@ func canonicalPGUUID(value pgtype.UUID) (uuid.UUID, error) {
 		return uuid.Nil, ErrUnavailable
 	}
 	return parsed, nil
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
-
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func classify(err error) error {

@@ -558,9 +558,9 @@ func (service *Service) completeIdentity(ctx context.Context, connectionID uuid.
 		if err := service.requireCurrentStartupBinding(ctx, tx, connectionID); err != nil {
 			return err
 		}
-		var assignment uuid.UUID
+		var assignments []uuid.UUID
 		if identity.hasRole {
-			assignment, err = pendingRoleUse(ctx, tx, connectionID, identity)
+			assignments, err = pendingRoleUses(ctx, tx, connectionID, identity)
 			if err != nil {
 				return err
 			}
@@ -599,8 +599,10 @@ func (service *Service) completeIdentity(ctx context.Context, connectionID uuid.
 		if err := service.auditor.Append(ctx, tx, entry); err != nil {
 			return unavailable(obs.CauseAuditAppendFailed)
 		}
-		if assignment != uuid.Nil {
-			return service.recordRoleUse(ctx, tx, identity, assignment)
+		for _, assignment := range assignments {
+			if err := service.recordRoleUse(ctx, tx, identity, assignment); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -666,8 +668,8 @@ FOR UPDATE`, connectionID, identity.Issuer, identity.Subject).Scan(&identityID, 
 		if candidate != nil && !candidate.jit {
 			return lockedOIDCIdentity{}, unavailable(obs.CauseIdentityLookupFailed)
 		}
-		// A just-in-time user is created with no console role: a console role
-		// comes only from an explicit assignment (an Owner's role change, or a
+		// Outside startup-bound admission a JIT user gets no console role.
+		// Access then needs an explicit assignment (an Owner's role change, or a
 		// SCIM group mapping). Both paths do the same. Only the fixture supplies
 		// the IDs already bound into the sealed snapshot.
 		if candidate == nil {
@@ -690,8 +692,7 @@ RETURNING id`, connectionID, identity.Issuer, identity.Subject, userID).Scan(&id
 		return lockedOIDCIdentity{}, unavailable(obs.CauseIdentityLookupFailed)
 	}
 	var lockedUserID pgtype.UUID
-	var hasRole bool
-	err = tx.QueryRow(ctx, `SELECT id, role IS NOT NULL FROM users WHERE id = $1 AND state = 'active' FOR UPDATE`, userID).Scan(&lockedUserID, &hasRole)
+	err = tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 AND state = 'active' AND removed_at IS NULL FOR UPDATE`, userID).Scan(&lockedUserID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The locked identity has a foreign key to this user. A successful
 		// lookup with no active row means the known account is inactive.
@@ -700,7 +701,19 @@ RETURNING id`, connectionID, identity.Issuer, identity.Subject, userID).Scan(&id
 	if err != nil || !lockedUserID.Valid {
 		return lockedOIDCIdentity{}, unavailable(obs.CauseUserInactive)
 	}
+	hasRole, err := hasAssignment(ctx, tx, uuid.UUID(lockedUserID.Bytes))
+	if err != nil {
+		return lockedOIDCIdentity{}, unavailable(obs.CauseIdentityLookupFailed)
+	}
 	return lockedOIDCIdentity{identityID: uuid.UUID(identityID.Bytes), userID: uuid.UUID(lockedUserID.Bytes), hasRole: hasRole}, nil
+}
+
+// Read after acquiring the user lock: a writer that held it may have removed
+// the assignment without updating the user row itself.
+func hasAssignment(ctx context.Context, tx pgx.Tx, user uuid.UUID) (bool, error) {
+	var assigned bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM access_assignments WHERE user_id=$1)`, user).Scan(&assigned)
+	return assigned, err
 }
 
 func (service *Service) databaseNow(ctx context.Context) (time.Time, error) {

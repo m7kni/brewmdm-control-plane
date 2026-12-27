@@ -131,7 +131,7 @@ func TestADEEnrolFixtureWebMinimumOSResponses(t *testing.T) {
 			args  []any
 		}{
 			{"INSERT INTO oidc_connections (id,issuer,client_id,client_secret_reference,client_secret_version_locator,token_endpoint_auth_method,redirect_uri,discovery_document_uri,discovery_document_digest,authorization_endpoint,token_endpoint,jwks_uri,config_revision,config_digest) VALUES ($1,'https://issuer.example.test','client','secret://oidc/test','version/1','client_secret_basic','https://console.example.test/callback','https://issuer.example.test/discovery',sha256('d'),'https://issuer.example.test/authorize','https://issuer.example.test/token','https://issuer.example.test/jwks',1,sha256('c'))", []any{connection}},
-			{"INSERT INTO users(id,role,state) VALUES ($1,NULL,'active')", []any{user}},
+			{"INSERT INTO users(id,state) VALUES($1,'active')", []any{user}},
 			{"INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) VALUES ($1,$2,'https://issuer.example.test','person',$3)", []any{identity, connection, user}},
 			{`INSERT INTO mdm_ade_sign_in_attempts(id,server_id,serial_number,claimed_udid,profile_uuid,machineinfo_sha256,machineinfo_cms,state,user_id,oidc_identity_id,authority_digest,started_at,expires_at,authenticated_at)
  SELECT $1,server_id,serial_number,claimed_udid,profile_uuid,machineinfo_sha256,'cms','authenticated',$2,$3,sha256('proof'),clock_timestamp(),clock_timestamp()+interval '10 minutes',clock_timestamp()
@@ -185,7 +185,7 @@ func configureWebProfile(t *testing.T, f *platformSSOFixture) {
 	t.Helper()
 	host := f.config.ServerURL.Host
 	origin := "https://" + host
-	_, err := f.h.MigrationPool().Exec(f.ctx, `WITH editor AS (INSERT INTO users(role,state) VALUES(NULL,'active') RETURNING id),
+	_, err := f.h.MigrationPool().Exec(f.ctx, `WITH editor AS (INSERT INTO users(state) VALUES('active') RETURNING id),
  profile AS (UPDATE mdm_ade_profiles SET definition=definition||jsonb_build_object('configuration_web_url',$1::text) WHERE server_id='server' AND profile_uuid='profile' RETURNING server_id,profile_uuid)
  INSERT INTO mdm_ade_sign_in_policies(server_id,profile_uuid,prefill_primary_account,lock_primary_account,revision,updated_by,updated_at)
  SELECT server_id,profile_uuid,false,false,1,editor.id,now() FROM profile CROSS JOIN editor`, origin+ADEWebPath)

@@ -41,7 +41,7 @@ func everyCapability() []authz.Capability {
 }
 
 type customRoleSeed struct {
-	creator, role, user, session uuid.UUID
+	creator, role, user, session, assignment uuid.UUID
 }
 
 // seedCustomRoleSession creates a live custom role holding stored, a custom
@@ -51,7 +51,7 @@ func seedCustomRoleSession(ctx context.Context, t *testing.T, h *testdb.Harness,
 	t.Helper()
 	seed := customRoleSeed{creator: uuid.New(), role: uuid.New(), user: uuid.New(), session: uuid.New()}
 	app := h.ApplicationPool()
-	mustExec(ctx, t, app, `INSERT INTO users (id, role, state) VALUES ($1, 'admin', 'active')`, seed.creator)
+	mustExec(ctx, t, app, seedPresetSQL, seed.creator, "admin")
 	name := "Fleet readers " + seed.role.String()[:8]
 	// One transaction, so the role and its first set commit at revision 1.
 	tx, err := app.Begin(ctx)
@@ -67,7 +67,9 @@ VALUES ($1, $2, 1, $3, clock_timestamp(), $3, clock_timestamp())`, seed.role, na
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(ctx, t, app, `INSERT INTO users (id, role, state, custom_role_id) VALUES ($1, 'custom', 'active', $2)`, seed.user, seed.role)
+	mustExec(ctx, t, app, `INSERT INTO users(id) VALUES($1)`, seed.user)
+	mustExec(ctx, t, app, `INSERT INTO access_assignments(user_id,role,custom_role_id,limited) VALUES($1,'custom',$2,false)`, seed.user, seed.role)
+	seed.assignment = storedAssignmentID(t, h, seed.user)
 	mustExec(ctx, t, app, `INSERT INTO sessions (
     id, user_id, scope, token_digest, csrf_digest, fresh_at,
     created_at, last_seen_at, idle_expires_at, absolute_expires_at
@@ -201,12 +203,13 @@ func requireCustomPrincipal(t *testing.T, r resolution, seed customRoleSeed, rev
 		t.Fatalf("%s: custom role did not resolve: %v", r.label, r.err)
 	}
 	p := r.principal
-	if p.UserID != seed.user || p.Role != customRoleValue || p.CustomRoleID != (uuid.NullUUID{UUID: seed.role, Valid: true}) || p.RoleRevision != revision {
-		t.Fatalf("%s: principal identity = user %s role %q id %+v revision %d, want user %s role custom id %s revision %d",
-			r.label, p.UserID, p.Role, p.CustomRoleID, p.RoleRevision, seed.user, seed.role, revision)
+	if p.UserID != seed.user || len(p.Assignments) != 1 || p.Assignments[0].ID != seed.assignment ||
+		p.Assignments[0].Role != customRoleValue || p.Assignments[0].CustomRoleID != (uuid.NullUUID{UUID: seed.role, Valid: true}) || p.Assignments[0].RoleRevision != revision {
+		t.Fatalf("%s: principal identity = user %s assignments %+v, want user %s role custom id %s revision %d",
+			r.label, p.UserID, p.Assignments, seed.user, seed.role, revision)
 	}
 	for _, capability := range everyCapability() {
-		if want := slices.Contains(held, capability); p.Capabilities.Has(capability) != want {
+		if want := slices.Contains(held, capability); p.Assignments[0].Capabilities.Has(capability) != want {
 			t.Errorf("%s: Has(%s) = %t, want %t", r.label, capability, !want, want)
 		}
 	}
@@ -252,7 +255,7 @@ func TestCustomRolePrincipalIgnoresNonGrantableStoredCapabilities(t *testing.T) 
 	}
 	mustExec(ctx, t, h.AdminPool(), `ALTER TABLE custom_role_capabilities DROP CONSTRAINT custom_role_capabilities_capability_check`)
 	planted := []string{
-		string(authz.AccessMutate), string(authz.GovernanceMutate), string(authz.DeviceSecretsReveal), string(authz.FleetConfigApply), // preset only
+		string(authz.AccessMutate), string(authz.GovernanceMutate), string(authz.MDMRemoteOperations), string(authz.FleetConfigApply), // preset only
 		string(authz.DeviceRevoke), string(authz.EndpointSecretsManage), // Owner reserved
 		string(authz.ManageAuthenticators), string(authz.ApproveDeviceEnrollment), // unprojected atoms
 		"invented.capability", "", "FLEET.READ", "fleet.read ", // not capabilities at all
@@ -538,12 +541,14 @@ func TestCustomRolePrincipalLeavesPresetsUnchanged(t *testing.T) {
 		userID, sessionID := seedSignedInSession(ctx, t, h, string(role))
 		preset := authz.Preset(role)
 		for _, r := range resolveEveryWay(ctx, t, h, userID, sessionID) {
-			if r.err != nil || r.principal.UserID != userID || r.principal.Role != role || r.principal.CustomRoleID.Valid || r.principal.RoleRevision != 0 {
+			if r.err != nil || r.principal.UserID != userID || len(r.principal.Assignments) != 1 ||
+				r.principal.Assignments[0].ID != storedAssignmentID(t, h, userID) || r.principal.Assignments[0].Role != role ||
+				r.principal.Assignments[0].CustomRoleID.Valid || r.principal.Assignments[0].RoleRevision != 0 {
 				t.Fatalf("%s %s: %+v, %v", role, r.label, r.principal, r.err)
 			}
 			for _, capability := range everyCapability() {
-				if r.principal.Capabilities.Has(capability) != preset.Has(capability) {
-					t.Errorf("%s %s: Has(%s) = %t, preset says %t", role, r.label, capability, r.principal.Capabilities.Has(capability), preset.Has(capability))
+				if r.principal.Assignments[0].Capabilities.Has(capability) != preset.Has(capability) {
+					t.Errorf("%s %s: Has(%s) = %t, preset says %t", role, r.label, capability, r.principal.Assignments[0].Capabilities.Has(capability), preset.Has(capability))
 				}
 			}
 		}

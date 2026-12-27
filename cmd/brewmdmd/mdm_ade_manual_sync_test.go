@@ -62,7 +62,7 @@ func TestADEManualSyncCooldownAndActorAudit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.MigrationPool().Exec(ctx, `UPDATE users SET role='owner' WHERE id=$1`, session.UserID); err != nil {
+		if _, err := h.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='owner',current_role_event_id=NULL WHERE user_id=$1`, session.UserID); err != nil {
 			t.Fatal(err)
 		}
 		return credentials, session.UserID
@@ -102,7 +102,7 @@ func TestADEManualSyncCooldownAndActorAudit(t *testing.T) {
 	}
 	agent, narrow := mint(apitoken.AgentOperations), mint(apitoken.FleetRead)
 	setIssuerRole := func(ctx context.Context, role string) error {
-		_, err := h.MigrationPool().Exec(ctx, `UPDATE users SET role=$1 WHERE id=$2`, role, issuer.UserID)
+		_, err := h.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role=$1,current_role_event_id=NULL WHERE user_id=$2`, role, issuer.UserID)
 		return err
 	}
 	if _, err := h.MigrationPool().Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp()-interval '30 minutes' WHERE id=$1`, issuer.ID); err != nil {
@@ -139,7 +139,7 @@ WHERE a.event_type=$1 AND a.actor_user_id=$2 AND a.subject_id IS NULL AND a.data
 					agentLinkedBeforeExchange.Store(err == nil && count > 0)
 				}
 				if demoteIssuer.Load() {
-					if err := setIssuerRole(r.Context(), "admin"); err != nil {
+					if err := setIssuerRole(r.Context(), "operator"); err != nil {
 						return nil, err
 					}
 				}
@@ -205,7 +205,7 @@ WHERE a.event_type=$1 AND a.actor_user_id=$2 AND a.subject_id IS NULL AND a.data
 	first, second := router(server, "generation-one"), router(server, "generation-one")
 	choiceBody := `{"serialNumber":"SYNTHETICBETA02","policyMode":"disallow","operatingSystem":"macOS","programme":""}`
 	if refused := browserRequest(first, operator, http.MethodPost, "/api/v1/mdm/beta-choice", strings.NewReader(choiceBody)); refused.Code != http.StatusForbidden || exchanges.Load() != 0 {
-		t.Fatalf("non-Owner beta choice got HTTP %d; want 403 without provider traffic", refused.Code)
+		t.Fatalf("Operator beta choice got HTTP %d; want 403 without provider traffic", refused.Code)
 	}
 	t.Run("beta-choice", func(t *testing.T) {
 		const channel = "beta-choice-channel"
@@ -235,7 +235,7 @@ WHERE a.event_type=$1 AND a.actor_user_id=$2 AND a.subject_id IS NULL AND a.data
 		}
 	})
 	if refused := post(first, operator); refused.Code != http.StatusForbidden || exchanges.Load() != 0 {
-		t.Fatalf("non-Owner got HTTP %d and made %d provider exchanges", refused.Code, exchanges.Load())
+		t.Fatalf("Operator got HTTP %d and made %d provider exchanges", refused.Code, exchanges.Load())
 	}
 	start := make(chan struct{})
 	type result struct {
@@ -327,15 +327,18 @@ WHERE a.event_type=$1 AND a.actor_user_id=$2 AND a.subject_id IS NULL AND a.data
 		t.Fatalf("after cooldown refusals: linked events %d (%v), exchanges %d; want one linked event and no new exchanges", count, err, exchanges.Load())
 	}
 
-	// If the issuer loses Owner after the first exchange, do not send the
-	// device fetch. A new request by that credential is also refused.
+	// The existing full credential can still start a sync as Admin. If the
+	// issuer then loses administrative access, stop before fetching devices.
+	if err := setIssuerRole(ctx, "admin"); err != nil {
+		t.Fatal(err)
+	}
 	demoteIssuer.Store(true)
 	interrupted := router("synthetic-interrupted-server", "generation-five")
 	if w := bearer(interrupted, agent.Secret, `{}`, false); w.Code != http.StatusUnauthorized || exchanges.Load() != 9 {
 		t.Fatalf("issuer demoted during sync: HTTP %d, exchanges %d; want 401 and only the session exchange", w.Code, exchanges.Load())
 	}
 	if w := bearer(interrupted, agent.Secret, `{}`, false); w.Code != http.StatusForbidden || exchanges.Load() != 9 {
-		t.Fatalf("issuer no longer Owner: HTTP %d, exchanges %d; want 403 and no new exchanges", w.Code, exchanges.Load())
+		t.Fatalf("issuer no longer administrative: HTTP %d, exchanges %d; want 403 and no new exchanges", w.Code, exchanges.Load())
 	}
 	assertLimited(post(interrupted, ownerA))
 	if count, err := linkedAudits(ctx); err != nil || count != 2 || exchanges.Load() != 9 {

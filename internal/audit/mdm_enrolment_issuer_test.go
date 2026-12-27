@@ -22,6 +22,7 @@ func TestMDMEnrolmentIssuerEventsNameTheHostAndTheRootOnly(t *testing.T) {
 		MDMEnrolmentIssuerSaved:     NewMDMEnrolmentIssuerSaved(actor, issuer, host, anchor),
 		MDMEnrolmentIssuerActivated: NewMDMEnrolmentIssuerActivated(actor, issuer, uuid.Nil, host, anchor),
 		MDMEnrolmentIssuerRetired:   NewMDMEnrolmentIssuerRetired(actor, issuer, host, anchor),
+		MDMEnrolmentIssuerDiscarded: NewMDMEnrolmentIssuerDiscarded(actor, issuer, host, anchor),
 	} {
 		if !slices.Contains(KnownFoundationEventNames(), string(name)) {
 			t.Fatalf("%s is not in the admitted vocabulary", name)
@@ -44,13 +45,14 @@ func TestMDMEnrolmentIssuerEventsNameTheHostAndTheRootOnly(t *testing.T) {
 	}
 
 	for name, entry := range map[string]Entry{
-		"no actor":                     NewMDMEnrolmentIssuerSaved(uuid.Nil, issuer, host, anchor),
-		"no issuer":                    NewMDMEnrolmentIssuerSaved(actor, uuid.Nil, host, anchor),
-		"no host":                      NewMDMEnrolmentIssuerSaved(actor, issuer, "", anchor),
-		"host over the bound":          NewMDMEnrolmentIssuerRetired(actor, issuer, strings.Repeat("h", mdmEnrolmentIssuerHostBytes+1), anchor),
-		"issuer replaces itself":       NewMDMEnrolmentIssuerActivated(actor, issuer, issuer, host, anchor),
-		"saved with a previous issuer": mdmEnrolmentIssuerEntry{name: MDMEnrolmentIssuerSaved, actor: actor, issuer: issuer, previous: previous, host: host, anchor: anchor},
-		"unknown fact":                 mdmEnrolmentIssuerEntry{name: "mdm.enrolment-issuer.replaced", actor: actor, issuer: issuer, host: host, anchor: anchor},
+		"no actor":                         NewMDMEnrolmentIssuerSaved(uuid.Nil, issuer, host, anchor),
+		"no issuer":                        NewMDMEnrolmentIssuerSaved(actor, uuid.Nil, host, anchor),
+		"no host":                          NewMDMEnrolmentIssuerSaved(actor, issuer, "", anchor),
+		"host over the bound":              NewMDMEnrolmentIssuerRetired(actor, issuer, strings.Repeat("h", mdmEnrolmentIssuerHostBytes+1), anchor),
+		"issuer replaces itself":           NewMDMEnrolmentIssuerActivated(actor, issuer, issuer, host, anchor),
+		"saved with a previous issuer":     mdmEnrolmentIssuerEntry{name: MDMEnrolmentIssuerSaved, actor: actor, issuer: issuer, previous: previous, host: host, anchor: anchor},
+		"discarded with a previous issuer": mdmEnrolmentIssuerEntry{name: MDMEnrolmentIssuerDiscarded, actor: actor, issuer: issuer, previous: previous, host: host, anchor: anchor},
+		"unknown fact":                     mdmEnrolmentIssuerEntry{name: "mdm.enrolment-issuer.replaced", actor: actor, issuer: issuer, host: host, anchor: anchor},
 	} {
 		if _, err := postgresEvent(entry); err == nil {
 			t.Errorf("%s: an invalid issuer fact was accepted", name)

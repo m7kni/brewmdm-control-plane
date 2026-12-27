@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -145,20 +146,20 @@ const liveQueuePrioritySQL = `
 const liveQueueHeadSQL = `SELECT q.id, q.state, q.created_at ` + liveQueueCandidatesSQL + liveQueuePrioritySQL
 
 // Earlier MDM writers already stored the admitted use for some commands.
-// Its issuer must still be an Owner. Missing use evidence grants nothing.
+// Its issuer must still be an Owner or Admin. Missing use evidence grants nothing.
 const lockNextCommandSQL = `SELECT q.id,q.enrolment_id,q.state,q.attempts,c.id,c.command_uuid,c.request_type,c.raw_payload,c.expires_at,
  COALESCE(c.request_authority,CASE WHEN c.agent_use_id IS NOT NULL THEN 'native_owner' END),
- c.agent_use_id IS NOT NULL, requester.user_id IS NULL OR device_scope_admits_enrolment(requester.user_id,q.enrolment_id),
  ` + auth.DeliveryPrincipalSQL + " " + liveQueueTablesSQL + `
  CROSS JOIN LATERAL (SELECT COALESCE(c.requested_by_user_id,
      (SELECT actor_user_id FROM api_token_audit_events WHERE id=c.agent_use_id AND operation='use')) AS user_id,
-     c.agent_use_id, COALESCE(c.request_authority IN ('secret-owner','device-secrets.reveal'),false) AS secrets) requester ` +
+     c.agent_use_id, COALESCE(c.request_authority IN ('secret-owner','device-secrets.reveal'),false) AS secrets,
+     NULL::uuid AS endpoint_id, q.enrolment_id) requester ` +
 	liveQueueFilterSQL + ` AND q.id <> ALL($5::uuid[])` + liveQueuePrioritySQL + ` FOR UPDATE OF q`
 
 func lockNextCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, now time.Time, held []uuid.UUID, access *deliveryAccess) (next mdmdb.LockNextMDMCommandForEnrolmentRow, err error) {
 	err = tx.QueryRow(ctx, lockNextCommandSQL, enrolment, now, priorityRequestTypes, ordinaryHoldCutoff(now), held).Scan(
 		&next.QueueID, &next.EnrolmentID, &next.State, &next.Attempts, &next.CommandID, &next.CommandUuid,
-		&next.RequestType, &next.RawPayload, &next.ExpiresAt, &access.authority, &access.delegated, &access.inScope, &access.person)
+		&next.RequestType, &next.RawPayload, &next.ExpiresAt, &access.authority, &access.person)
 	return next, err
 }
 
@@ -319,10 +320,10 @@ func (queue *PostgresQueue) Enqueue(ctx context.Context, origin commandorigin.Or
 		return err
 	}
 	queries := mdmdb.New(queue.pool).WithTx(tx)
-	if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, toPGUUID(command.EnrolmentID)); err != nil {
+	if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, pgconv.UUID(command.EnrolmentID)); err != nil {
 		return err
 	}
-	position, err := queries.NextMDMQueuePosition(ctx, toPGUUID(command.EnrolmentID))
+	position, err := queries.NextMDMQueuePosition(ctx, pgconv.UUID(command.EnrolmentID))
 	if err != nil {
 		return err
 	}
@@ -331,7 +332,7 @@ func (queue *PostgresQueue) Enqueue(ctx context.Context, origin commandorigin.Or
 		return err
 	}
 	if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{
-		QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(command.EnrolmentID), CommandID: toPGUUID(commandID), QueuePosition: int64(position),
+		QueueID: pgconv.UUID(queueID), EnrolmentID: pgconv.UUID(command.EnrolmentID), CommandID: pgconv.UUID(commandID), QueuePosition: int64(position),
 	}); err != nil {
 		return err
 	}
@@ -443,8 +444,8 @@ type pollBudget struct {
 
 func parkExpiredForPoll(ctx context.Context, tx pgx.Tx, enrolmentID uuid.UUID, now time.Time) (map[uuid.UUID]bool, error) {
 	parkedExpired, err := mdmdb.New(tx).ParkExpiredMDMCommandsForEnrolment(ctx, mdmdb.ParkExpiredMDMCommandsForEnrolmentParams{
-		EnrolmentID: toPGUUID(enrolmentID),
-		Now:         toPGTime(now),
+		EnrolmentID: pgconv.UUID(enrolmentID),
+		Now:         pgconv.Timestamptz(now.UTC()),
 	})
 	if err != nil {
 		return nil, err
@@ -550,7 +551,7 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 		return Reply{}, err
 	}
 	if result.CommandUUID != "" {
-		row, lookupErr := queries.LockMDMCommandResultForEnrolment(ctx, mdmdb.LockMDMCommandResultForEnrolmentParams{EnrolmentID: toPGUUID(enrolmentID), CommandUuid: result.CommandUUID})
+		row, lookupErr := queries.LockMDMCommandResultForEnrolment(ctx, mdmdb.LockMDMCommandResultForEnrolmentParams{EnrolmentID: pgconv.UUID(enrolmentID), CommandUuid: result.CommandUUID})
 		if errors.Is(lookupErr, pgx.ErrNoRows) {
 			return Reply{}, ErrUnknownCommand
 		}
@@ -752,7 +753,7 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 				return Reply{}, err
 			}
 		}
-		if _, err := queries.InsertMDMCommandResultHistory(ctx, mdmdb.InsertMDMCommandResultHistoryParams{ID: toPGUUID(uuid.New()), QueueID: row.QueueID, Status: result.Status, RawPayload: append([]byte(nil), result.Raw...), ReceivedAt: toPGTime(now)}); err != nil {
+		if _, err := queries.InsertMDMCommandResultHistory(ctx, mdmdb.InsertMDMCommandResultHistoryParams{ID: pgconv.UUID(uuid.New()), QueueID: row.QueueID, Status: result.Status, RawPayload: append([]byte(nil), result.Raw...), ReceivedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 			return Reply{}, err
 		}
 		if closed && !lateOutcome {
@@ -762,7 +763,7 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 		// result stays the one that settled the command: readers take it together
 		// with the queue state.
 		if !contradictsSettled(State(row.State), settled) {
-			if err := queries.UpsertMDMCommandResult(ctx, mdmdb.UpsertMDMCommandResultParams{QueueID: row.QueueID, EnrolmentID: row.EnrolmentID, CommandID: row.CommandID, Status: result.Status, RawPayload: append([]byte(nil), result.Raw...), ReceivedAt: toPGTime(now)}); err != nil {
+			if err := queries.UpsertMDMCommandResult(ctx, mdmdb.UpsertMDMCommandResultParams{QueueID: row.QueueID, EnrolmentID: row.EnrolmentID, CommandID: row.CommandID, Status: result.Status, RawPayload: append([]byte(nil), result.Raw...), ReceivedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 				return Reply{}, err
 			}
 		}
@@ -780,7 +781,7 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 				// the install must never go back to the selectable queue.
 				_, err = tx.Exec(ctx, `UPDATE mdm_enrolment_queue SET state='cancelled',updated_at=$2 WHERE id=$1 AND state='in_flight'`, row.QueueID, now)
 			} else {
-				requeued, err = queries.RequeueMDMCommandNotNow(ctx, mdmdb.RequeueMDMCommandNotNowParams{QueueID: row.QueueID, UpdatedAt: toPGTime(now)})
+				requeued, err = queries.RequeueMDMCommandNotNow(ctx, mdmdb.RequeueMDMCommandNotNowParams{QueueID: row.QueueID, UpdatedAt: pgconv.Timestamptz(now.UTC())})
 			}
 			if err != nil {
 				return Reply{}, err
@@ -822,7 +823,7 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 			if settled == "Acknowledged" {
 				state = string(StateAcknowledged)
 			}
-			marked, err := queries.MarkMDMCommandTerminal(ctx, mdmdb.MarkMDMCommandTerminalParams{QueueID: row.QueueID, State: state, UpdatedAt: toPGTime(now)})
+			marked, err := queries.MarkMDMCommandTerminal(ctx, mdmdb.MarkMDMCommandTerminalParams{QueueID: row.QueueID, State: state, UpdatedAt: pgconv.Timestamptz(now.UTC())})
 			if err != nil {
 				return Reply{}, err
 			}
@@ -919,7 +920,19 @@ selectNext:
 		}
 		// Every send needs current access, including Idle repeats
 		// and retries after NotNow. Closing frees the in-flight slot.
-		if !access.allowed() {
+		accessAllowed := access.allowed()
+		if next.RequestType == "InstallEnterpriseApplication" {
+			result, err := packageHandoff(ctx, tx, enrolmentID, fromPGUUID(next.CommandID), accessAllowed, next.Attempts == 0, next.ExpiresAt.Time, now)
+			if err != nil {
+				return Reply{}, err
+			}
+			if result == auth.Defer {
+				held = append(held, fromPGUUID(next.QueueID))
+				continue
+			}
+			accessAllowed = result == auth.Allow
+		}
+		if !accessAllowed {
 			id := fromPGUUID(next.QueueID)
 			if _, err := tx.Exec(ctx, `UPDATE mdm_enrolment_queue SET state='cancelled',closed_reason='requester-ended',updated_at=$2 WHERE id=$1`, id, now); err != nil {
 				return Reply{}, err
@@ -988,7 +1001,7 @@ selectNext:
 			return Reply{}, err
 		}
 		if !allowed {
-			if _, err := queries.MarkMDMCommandTerminal(ctx, mdmdb.MarkMDMCommandTerminalParams{QueueID: next.QueueID, State: string(StateFailed), UpdatedAt: toPGTime(now)}); err != nil {
+			if _, err := queries.MarkMDMCommandTerminal(ctx, mdmdb.MarkMDMCommandTerminalParams{QueueID: next.QueueID, State: string(StateFailed), UpdatedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 				return Reply{}, err
 			}
 			continue
@@ -1131,7 +1144,7 @@ selectNext:
 		sends = queries.WithTx(attempt)
 	}
 	if next.State == string(StateQueued) {
-		sent, err := sends.MarkMDMCommandSent(ctx, mdmdb.MarkMDMCommandSentParams{QueueID: next.QueueID, SentAt: toPGTime(now), UpdatedAt: toPGTime(now)})
+		sent, err := sends.MarkMDMCommandSent(ctx, mdmdb.MarkMDMCommandSentParams{QueueID: next.QueueID, SentAt: pgconv.Timestamptz(now.UTC()), UpdatedAt: pgconv.Timestamptz(now.UTC())})
 		if err != nil {
 			return Reply{}, err
 		}
@@ -1169,7 +1182,7 @@ selectNext:
 			if err := refusal.record(ctx, tx); err != nil {
 				return Reply{}, err
 			}
-			failed, err := queries.MarkMDMCommandTerminal(ctx, mdmdb.MarkMDMCommandTerminalParams{QueueID: next.QueueID, State: string(StateFailed), UpdatedAt: toPGTime(now)})
+			failed, err := queries.MarkMDMCommandTerminal(ctx, mdmdb.MarkMDMCommandTerminalParams{QueueID: next.QueueID, State: string(StateFailed), UpdatedAt: pgconv.Timestamptz(now.UTC())})
 			if err != nil {
 				return Reply{}, err
 			}
@@ -1318,7 +1331,7 @@ func (queue *PostgresQueue) ParkExpired(ctx context.Context) ([]Alarm, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	now := queue.now().UTC()
-	rows, err := mdmdb.New(tx).ParkExpiredMDMCommands(ctx, toPGTime(now))
+	rows, err := mdmdb.New(tx).ParkExpiredMDMCommands(ctx, pgconv.Timestamptz(now.UTC()))
 	if err != nil {
 		return nil, err
 	}
@@ -1357,17 +1370,11 @@ func wakeUncoveredSuccessor(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID,
 	return err
 }
 
-func toPGUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
-
 func fromPGUUID(value pgtype.UUID) uuid.UUID {
 	if !value.Valid {
 		return uuid.Nil
 	}
 	return uuid.UUID(value.Bytes)
-}
-
-func toPGTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 const enterpriseVerificationDeadline = 2 * time.Hour

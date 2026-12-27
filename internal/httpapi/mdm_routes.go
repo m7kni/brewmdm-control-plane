@@ -78,6 +78,7 @@ func MountMDMRoutes(router chi.Router, config MDMRoutesConfig) error {
 		router.Method("POST", "/mdm/v1/acme/new-account", config.ACME)
 		router.Method("POST", "/mdm/v1/acme/new-order", config.ACME)
 		router.Method("POST", "/mdm/v1/acme/account/{acmeId}", config.ACME)
+		router.Method("POST", "/mdm/v1/acme/account/{acmeId}/orders", config.ACME)
 		router.Method("POST", "/mdm/v1/acme/order/{acmeId}", config.ACME)
 		router.Method("POST", "/mdm/v1/acme/authz/{acmeId}", config.ACME)
 		router.Method("POST", "/mdm/v1/acme/chall/{acmeId}", config.ACME)

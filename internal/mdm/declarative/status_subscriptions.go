@@ -12,6 +12,7 @@ import (
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -129,14 +130,14 @@ func reconcileStatusSubscriptions(ctx context.Context, queries *mdmdb.Queries, e
 		{"configuration", statusSubscriptionType, identifier, payload},
 		{"activation", "com.apple.activation.simple", identifier + ".activation", activation},
 	} {
-		stored, err := queries.UpsertMDMStatusSubscriptionDeclaration(ctx, mdmdb.UpsertMDMStatusSubscriptionDeclarationParams{ID: pgUUID(uuid.New()), DeclarationClass: declaration.class, DeclarationType: declaration.kind, Identifier: declaration.identifier})
+		stored, err := queries.UpsertMDMStatusSubscriptionDeclaration(ctx, mdmdb.UpsertMDMStatusSubscriptionDeclarationParams{ID: pgconv.ZeroToNullUUID(uuid.New()), DeclarationClass: declaration.class, DeclarationType: declaration.kind, Identifier: declaration.identifier})
 		if err != nil {
 			return err
 		}
 		revision, err := queries.GetMDMDeclarationOperatorRevisionByPayload(ctx, mdmdb.GetMDMDeclarationOperatorRevisionByPayloadParams{DeclarationID: stored.ID, Payload: declaration.payload})
 		var revisionID pgtype.UUID
 		if errors.Is(err, pgx.ErrNoRows) {
-			revisionID = pgUUID(uuid.New())
+			revisionID = pgconv.ZeroToNullUUID(uuid.New())
 			if _, err := queries.CreateMDMDeclarationRevision(ctx, mdmdb.CreateMDMDeclarationRevisionParams{ID: revisionID, DeclarationID: stored.ID, Payload: declaration.payload}); err != nil {
 				return err
 			}
@@ -150,7 +151,7 @@ func reconcileStatusSubscriptions(ctx context.Context, queries *mdmdb.Queries, e
 				return err
 			}
 		}
-		if err := queries.CreateMDMDeclarationAssignment(ctx, mdmdb.CreateMDMDeclarationAssignmentParams{ID: pgUUID(uuid.New()), DeclarationID: stored.ID, EnrolmentID: enrolmentID}); err != nil {
+		if err := queries.CreateMDMDeclarationAssignment(ctx, mdmdb.CreateMDMDeclarationAssignmentParams{ID: pgconv.ZeroToNullUUID(uuid.New()), DeclarationID: stored.ID, EnrolmentID: enrolmentID}); err != nil {
 			return err
 		}
 	}

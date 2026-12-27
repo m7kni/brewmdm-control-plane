@@ -19,8 +19,8 @@ type agentInventoryEntry struct {
 	gap          string
 }
 
-// personOnlyRoutes is every console route an Owner's agent credential cannot
-// use, and why. Ruling R7 gives a credential its Owner's authority everywhere
+// personOnlyRoutes is every console route an Owner's or Admin's agent credential cannot
+// use, and why. Ruling R7 gives a credential its issuer's authority everywhere
 // else, and agentAdmission opens a new route to it by default. Adding a line
 // here narrows that ruling, so it needs one of its reasons.
 var personOnlyRoutes = map[string]personOnlyReason{
@@ -45,7 +45,7 @@ func TestPersonOnlyRoutesAreDeliberate(t *testing.T) {
 	t.Parallel()
 	for key, decl := range routeAuthorityManifest {
 		if want := personOnlyRoutes[key]; decl.personOnly != want {
-			t.Errorf("%s is person-only for %q, want %q: an agent credential has its Owner's authority on every other route (ruling R7)", key, decl.personOnly, want)
+			t.Errorf("%s is person-only for %q, want %q: an agent credential has its issuer's authority on every other route (ruling R7)", key, decl.personOnly, want)
 		}
 	}
 	for key := range personOnlyRoutes {
@@ -68,9 +68,9 @@ func TestNewConsoleRouteAdmitsAgentCredentialsByDefault(t *testing.T) {
 		invalid    bool
 	}{
 		{"capability", needs(authz.PolicyActivate), authz.PolicyActivate, true, false},
-		{"Owner", ownerOnly(), "", true, false},
-		{"Owner with a capability", ownerOnly(authz.IdentityManage), authz.IdentityManage, true, false},
-		{"person-only", ownerOnly().forPersonOnly(personIdentityBinding), "", false, false},
+		{"Owner or Admin", administrative(), "", true, false},
+		{"Owner or Admin with a capability", administrative(authz.IdentityManage), authz.IdentityManage, true, false},
+		{"person-only", administrative().forPersonOnly(personIdentityBinding), "", false, false},
 		{"browser session", browserSessionOnly, "", false, false},
 		{"portal", portalSession, "", false, false},
 		{"device", devicePrincipal, "", false, false},
@@ -83,7 +83,7 @@ func TestNewConsoleRouteAdmitsAgentCredentialsByDefault(t *testing.T) {
 			t.Errorf("%s: capability %q grant %q admitted %t error %v, want %q admitted %t invalid %t", test.name, capability, grant, admitted, err, test.capability, test.admitted, test.invalid)
 		}
 	}
-	if _, _, _, err := agentAdmission(ownerOnly().forPersonOnly(personIdentityBinding), agentOperation{"", handler}); err == nil {
+	if _, _, _, err := agentAdmission(administrative().forPersonOnly(personIdentityBinding), agentOperation{"", handler}); err == nil {
 		t.Error("a person-only route was accepted as an agent operation")
 	}
 }
@@ -137,6 +137,8 @@ func assertPublishedAgentCredentialDiscovery(t *testing.T, handler http.Handler,
 			}
 		} else {
 			want, _, _ := strings.Cut(entry.availability, "+")
+			// The inventory's legacy owner marker denotes the empty capability.
+			// The operation's presets decide the issuer's eligibility.
 			if want == "owner" {
 				want = ""
 			}
@@ -211,16 +213,28 @@ func assertAgentCredentialAvailability(t *testing.T, handler http.Handler, docum
 				t.Errorf("%s is mounted without an inventory entry", key)
 				return nil
 			}
-			if declaration.agentOwnerOnly && (!enabled || capability != "") {
-				t.Errorf("%s must use its declared structural Owner bearer authority", key)
+			if declaration.agentStructural && (!enabled || capability != "") {
+				t.Errorf("%s must use its declared structural bearer authority", key)
 			}
 			actual := "unavailable"
 			if enabled {
 				actual = string(capability)
 				if actual == "" {
 					actual = "owner"
-					if !declaration.agentOwnerOnly && (declaration.kind != routeStructural || len(declaration.capabilities) != 0) {
-						t.Errorf("%s uses structural Owner instead of the declared browser authority", key)
+					var owner, admin bool
+					for _, clause := range buildRouteOperation(key, declaration).AnyOf {
+						if !clause.PersonOnly {
+							for _, preset := range clause.Presets {
+								owner = owner || preset == authz.Owner
+								admin = admin || preset == authz.Admin
+							}
+						}
+					}
+					if !owner || !admin {
+						t.Errorf("%s does not admit both Owner and Admin issuers", key)
+					}
+					if !declaration.agentStructural && (declaration.kind != routeStructural || len(declaration.capabilities) != 0) {
+						t.Errorf("%s uses structural authority instead of the declared browser authority", key)
 					}
 				}
 				if grant != "" {

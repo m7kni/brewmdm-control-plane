@@ -37,7 +37,8 @@ func TestEnrolmentDestructiveActionsFollowTheResolvedCapabilitySet(t *testing.T)
 	}
 	service.WithDestructiveRuntime(true)
 	creator := uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'admin','active')`, creator)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, creator)
 	const authorityRefusal = "Fresh credential-backed authentication is required."
 	for _, tc := range []struct {
 		name      string
@@ -51,7 +52,8 @@ func TestEnrolmentDestructiveActionsFollowTheResolvedCapabilitySet(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			user, sid := uuid.New(), uuid.New()
 			if tc.stored == nil {
-				exec(`INSERT INTO users(id,role,state) VALUES($1,'admin','active')`, user)
+				exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, user)
 			} else {
 				role := uuid.New()
 				name := "Responders " + role.String()[:8]
@@ -59,7 +61,8 @@ func TestEnrolmentDestructiveActionsFollowTheResolvedCapabilitySet(t *testing.T)
 				for _, capability := range tc.stored {
 					exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, role, string(capability))
 				}
-				exec(`INSERT INTO users(id,role,state,custom_role_id) VALUES($1,'custom','active',$2)`, user, role)
+				exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited,custom_role_id) SELECT id,'custom',false,$2 FROM person`, user, role)
 			}
 			token, csrf := sha256.Sum256(sid[:]), sha256.Sum256(user[:])
 			exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp()-interval '1 day',clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])

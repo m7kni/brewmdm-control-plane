@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmschema "github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -718,7 +719,7 @@ func TestSharedEnrolmentManifestRetainsBothConcurrentDeclarationRevisions(t *tes
 		}
 	}
 
-	rows, err := mdmdb.New(harness.ApplicationPool()).GetMDMDeclarativeManifest(ctx, pgUUID(enrolmentID))
+	rows, err := mdmdb.New(harness.ApplicationPool()).GetMDMDeclarativeManifest(ctx, pgconv.ZeroToNullUUID(enrolmentID))
 	if err != nil {
 		t.Fatalf("read current declaration rows: %v", err)
 	}

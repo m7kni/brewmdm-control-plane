@@ -106,7 +106,8 @@ func seedSelectableContacts(ctx context.Context, t *testing.T, harness *testdb.H
 		group := []string{}
 		for index := start; index < min(start+3, n); index++ {
 			user, contact := uuid.New(), uuid.New()
-			if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, user); err != nil {
+			if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+				INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, user); err != nil {
 				t.Fatal(err)
 			}
 			seedOIDCContact(ctx, t, harness, user, contact, "verified", make([]byte, 12), []byte("x"), make([]byte, 16))
@@ -147,7 +148,8 @@ func TestRecipientDirectoryPagesReachEveryContactInAStableOrder(t *testing.T) {
 		retireContact(ctx, t, harness, uuid.MustParse(id))
 	}
 	user, added := uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, user); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	seedOIDCContact(ctx, t, harness, user, added, "verified", make([]byte, 12), []byte("x"), make([]byte, 16))

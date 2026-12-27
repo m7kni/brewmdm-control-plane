@@ -105,9 +105,9 @@ func (service *Service) ReadAgentRollout(ctx context.Context, session auth.Sessi
 // a change whatever expectedRevision says; any other save must name the
 // current revision (0 for a setting never saved).
 //
-// A person must be an Owner who has just confirmed their sign-in: the setting
+// A person must be an Owner or Admin who has just confirmed their sign-in: the setting
 // lets devices enrol and join a group with no further approval. An agent
-// credential needs its issuing Owner's enrolment approval and group
+// credential needs its issuer's enrolment approval and group
 // management authority, and skips only the confirmation.
 func (service *Service) SaveAgentRollout(ctx context.Context, session auth.Session, group string, enabled bool, target *string, expectedRevision uint64) (AgentRolloutChange, error) {
 	if !service.valid() || ctx == nil {
@@ -189,7 +189,7 @@ func (service *Service) SaveAgentRollout(ctx context.Context, session auth.Sessi
 // holds it through commit.
 func requireAgentRolloutSave(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) error {
 	if session.AgentGrant != nil {
-		// A grant rechecks its issuing Owner's exact authority. It has no
+		// A grant rechecks its issuer's exact authority. It has no
 		// browser confirmation to verify.
 		if err := auth.RequireAgentGrant(ctx, tx, session, authz.ApproveDeviceEnrollment, true, authz.DeviceGroupsManage); errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
@@ -207,9 +207,9 @@ func requireAgentRolloutSave(ctx context.Context, tx pgx.Tx, session auth.Sessio
 	} else if err != nil {
 		return ErrUnavailable
 	}
-	// Group management alone also admits Admins. Only a confirmed Owner may
+	// Group management alone is not enough. Only a confirmed Owner or Admin may
 	// let devices enrol with no further approval.
-	if err := auth.RequireOwnerSession(ctx, tx, session.UserID, session.ID); errors.Is(err, auth.ErrOwnerSessionForbidden) || errors.Is(err, auth.ErrOwnerSessionUnavailable) {
+	if err := auth.RequireAdministrativeSession(ctx, tx, session.UserID, session.ID); errors.Is(err, auth.ErrOwnerSessionForbidden) || errors.Is(err, auth.ErrOwnerSessionUnavailable) {
 		return ErrForbidden
 	} else if err != nil {
 		return ErrUnavailable

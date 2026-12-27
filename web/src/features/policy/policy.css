@@ -12,13 +12,11 @@
 
 .policy-editor__notice,
 .policy-editor__status,
-.policy-history__meta,
 .policy-read-only__empty {
   margin: 0;
 }
 
 .policy-editor__notice,
-.policy-history__meta,
 .policy-read-only__empty {
   color: var(--color-fg-soft);
   line-height: 1.5;

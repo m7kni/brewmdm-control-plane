@@ -57,13 +57,37 @@ func TestRoleFirstUseConcurrentCallbacks(t *testing.T) {
 	}
 }
 
+func TestRoleFirstUseAllDirectoryAssignments(t *testing.T) {
+	t.Parallel()
+	h := newDirectoryHarness(t)
+	h.setJIT(true)
+	const subject = "two-directory-roles"
+	person := h.provision(subject)
+	id, _, _ := h.userFor(subject)
+	h.members("operators", person.ID)
+	h.members("auditors", person.ID)
+	h.admitted("both directory roles", subject)
+	h.admitted("repeat sign-in", subject)
+	if h.count(`SELECT count(DISTINCT a.data->>'preset') FROM audit_events f JOIN audit_events a ON f.data->>'assignmentEventId'=a.id::text
+ WHERE f.subject_id=$1 AND f.event_type='oidc.role-first-used' AND a.data->>'source'='directory' AND a.data->>'preset' IN ('operator','auditor')`, id) != 2 || h.count(`SELECT count(*) FROM audit_events WHERE subject_id=$1 AND event_type='oidc.role-first-used'`, id) != 2 || h.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND current_role_event_id IS NULL`, id) != 2 {
+		t.Fatal("each independent grant must be consumed exactly once")
+	}
+	h.members("operators")
+	h.admitted("surviving assignment", subject)
+	h.members("auditors")
+	h.refused("last assignment lost with JIT enabled", subject)
+	if h.liveSessions(id) != 0 || h.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1`, id) != 0 {
+		t.Fatal("withdrawal left authority or revived a JIT role")
+	}
+}
+
 func TestRoleFirstUseReplacementAndWithdrawal(t *testing.T) {
 	t.Parallel()
 	h := newDirectoryHarness(t)
 	const subject = "edited-assignment"
 	assigned := h.preassign(subject, authz.Operator)
 	finish := h.beginSignIn(subject)
-	if err := h.access.Mutate(h.ctx, h.owner.session, assigned.UserID, access.ChangeRole, authz.Auditor); err != nil {
+	if err := changePreset(h.ctx, h.db.ApplicationPool(), h.access, h.owner.session, assigned.UserID, authz.Auditor); err != nil {
 		t.Fatal(err)
 	}
 	if response := finish(); response.Code != http.StatusSeeOther || sessionCookie(response) == "" {
@@ -79,7 +103,7 @@ func TestRoleFirstUseReplacementAndWithdrawal(t *testing.T) {
 	if response := finish(); response.Code != http.StatusUnauthorized || sessionCookie(response) != "" || h.liveSessions(id) != 0 {
 		t.Fatal("withdrawn mapping admitted a session")
 	}
-	if h.count(`SELECT count(*) FROM users WHERE id=$1 AND current_role_event_id IS NULL AND role IS NULL`, id) != 1 {
+	if h.count(`SELECT count(*) FROM users WHERE id=$1 AND NOT EXISTS(SELECT FROM access_assignments WHERE user_id=$1)`, id) != 1 {
 		t.Fatal("withdrawal retained an assignment")
 	}
 	h.members("auditors", directory.ID)
@@ -136,7 +160,7 @@ func TestRoleFirstUseConflictingSelector(t *testing.T) {
  FROM oidc_identities WHERE user_id=$1 RETURNING id`, assigned.UserID, h.owner.session.UserID, authz.Operator).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.db.AdminPool().Exec(h.ctx, `UPDATE users SET current_role_event_id=$2 WHERE id=$1`, assigned.UserID, pending); err != nil {
+	if _, err := h.db.AdminPool().Exec(h.ctx, `UPDATE access_assignments SET current_role_event_id=$2 WHERE user_id=$1`, assigned.UserID, pending); err != nil {
 		t.Fatal(err)
 	}
 	h.refused("conflicting selector", subject)
@@ -182,7 +206,7 @@ func TestRoleFirstUseOrdersConcurrentAssignerEdit(t *testing.T) {
 	t.Parallel()
 	h := newDirectoryHarness(t)
 	const subject = "custom-before-edit"
-	assigned, err := h.access.Preassign(h.ctx, h.owner.session, access.PreassignRequest{Subject: subject, CustomRoleID: h.firstUseCustomRole(t).String()})
+	assigned, err := h.access.Preassign(h.ctx, h.owner.session, access.PreassignRequest{Subject: subject, CustomRoleID: h.firstUseCustomRole(t).String(), Scope: access.Scope{Kind: "fleet"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +219,7 @@ func TestRoleFirstUseOrdersConcurrentAssignerEdit(t *testing.T) {
 	})
 	edited := make(chan error, 1)
 	go func() {
-		edited <- h.access.Mutate(h.ctx, h.owner.session, assigned.UserID, access.ChangeRole, authz.Operator)
+		edited <- changePreset(h.ctx, h.db.ApplicationPool(), h.access, h.owner.session, assigned.UserID, authz.Operator)
 	}()
 	h.waitBlocked(1)
 	signedIn := make(chan *httptest.ResponseRecorder, 1)
@@ -225,7 +249,7 @@ func TestRoleFirstUseCustomGrant(t *testing.T) {
 	role := h.firstUseCustomRole(t)
 	admin := h.seedSession(string(authz.Admin), true)
 	assign := func(subject string) string {
-		got, err := h.access.Preassign(h.ctx, admin.session, access.PreassignRequest{Subject: subject, CustomRoleID: role.String()})
+		got, err := h.access.Preassign(h.ctx, admin.session, access.PreassignRequest{Subject: subject, CustomRoleID: role.String(), Scope: access.Scope{Kind: "fleet"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +261,7 @@ func TestRoleFirstUseCustomGrant(t *testing.T) {
 	if h.count(`SELECT count(*) FROM audit_events a JOIN audit_events f ON f.data->>'assignmentEventId'=a.id::text WHERE a.subject_id=$1 AND a.actor_user_id=$2 AND a.data->>'customRoleId'=$3 AND a.data->>'source'='explicit' AND f.event_type='oidc.role-first-used'`, used, admin.session.UserID, role.String()) != 1 {
 		t.Fatal("missing current custom role assignment")
 	}
-	if err := h.access.Mutate(h.ctx, h.owner.session, admin.session.UserID, access.Disable, ""); err != nil {
+	if err := h.access.ChangeLifecycle(h.ctx, h.owner.session, admin.session.UserID, "disable"); err != nil {
 		t.Fatal(err)
 	}
 	h.refused("stale custom preassignment", "pending-custom")

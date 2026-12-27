@@ -80,50 +80,6 @@ func TestSoftwareUpdateClassificationUsesNumericVersionsAndValidEvidence(t *test
 		t.Fatalf("exact supplemental compliance lost: %s %v", got, err)
 	}
 }
-func TestSoftwareUpdateProgressUsesOriginalReceiptsAndSkipHistory(t *testing.T) {
-	facts := ordinaryFacts(t, "27.0.1", "BASE")
-	start := facts.At.Add(-time.Minute)
-	disposition := DispositionEnforced
-	context := CampaignEvidenceContext{Target: TargetChoice{ProductVersion: "27.0.1", BuildSelection: "version-only"}, Phase: PhaseTarget, Disposition: &disposition, PhaseStartedAt: &start}
-	result, err := BuildUpdateStatus(facts, context)
-	if err != nil || result.Completion != "observed-target" {
-		t.Fatalf("post-phase target evidence missing: %+v %v", result, err)
-	}
-	// Historical reapplication may change observedAt, never the original receipt.
-	for id := range facts.ReportReceivedAt {
-		facts.ReportReceivedAt[id] = start.Add(-time.Second)
-	}
-	for i := range facts.DeviceFacts.Items {
-		if facts.DeviceFacts.Items[i].ObservedAt != nil {
-			facts.DeviceFacts.Items[i].ObservedAt = &facts.At
-		}
-	}
-	result, err = BuildUpdateStatus(facts, context)
-	if err != nil || result.Compliance != "observed-target" || result.Completion == "observed-target" {
-		t.Fatalf("historical replay became campaign completion: %+v %v", result, err)
-	}
-	disposition = DispositionAlreadyNewer
-	context.Phase = PhaseAlreadyNewer
-	result, err = BuildUpdateStatus(facts, context)
-	if err != nil || result.Compliance == "observed-target" || result.Completion == "observed-target" {
-		t.Fatalf("persisted skip counted later target evidence: %+v %v", result, err)
-	}
-	facts = reportedFacts(map[string]any{})
-	result, err = BuildUpdateStatus(facts, context)
-	if err != nil || result.Compliance != "unknown" || result.Completion != "unknown" {
-		t.Fatalf("stored skip fabricated current evidence: %+v %v", result, err)
-	}
-}
-func TestSoftwareUpdateBasePhaseAttributionUsesPrerequisiteBuild(t *testing.T) {
-	facts := reportedFacts(map[string]any{"softwareupdate.install-state": "prepared", "softwareupdate.install-reason": statusfacts.InstallReason{Reason: []string{"declaration"}, DeclarationID: pointer("owned.base")}, "softwareupdate.pending-version": statusfacts.PendingVersion{OSVersion: "27.0.1", BuildVersion: "BASE", TargetLocalDateTime: pointer("2026-10-01T09:00:00")}})
-	start := facts.At.Add(-time.Minute)
-	disposition := DispositionEnforced
-	context := CampaignEvidenceContext{Target: TargetChoice{ProductVersion: "27.0.1", BuildSelection: "supplemental-build", Build: pointer("SUPPLEMENT"), ProductVersionExtra: pointer("(a)"), PrerequisiteBuild: pointer("BASE")}, Phase: PhaseBase, Disposition: &disposition, PhaseStartedAt: &start, ConfigurationIdentifier: pointer("owned.base"), TargetLocalDateTime: "2026-10-01T09:00:00"}
-	result, err := BuildUpdateStatus(facts, context)
-	if err != nil || result.Attribution != "matched" || result.InstallState.Value == nil || *result.InstallState.Value != "prepared" {
-		t.Fatalf("base install progress not attributed to prerequisite: %+v %v", result, err)
-	}
-}
 
 // Constructed from the accepted softwareupdate.* status contract, not recorded
 // from a device. Exercise actual ingestion, PostgreSQL reader and public JSON.
@@ -143,9 +99,6 @@ func TestSoftwareUpdateInstallStateProgressFromTransactionBoundary(t *testing.T)
 	if err := engine.Enable(ctx, id, "update-status-test"); err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now().UTC().Add(-time.Minute)
-	disposition := DispositionEnforced
-	evidenceContext := CampaignEvidenceContext{Target: TargetChoice{ProductVersion: "27.0.1", BuildSelection: "supplemental-build", Build: pointer("SUPPLEMENT"), ProductVersionExtra: pointer("(a)"), PrerequisiteBuild: pointer("BASE")}, Phase: PhaseBase, Disposition: &disposition, PhaseStartedAt: &start, ConfigurationIdentifier: pointer("owned.base"), TargetLocalDateTime: "2026-10-01T09:00:00"}
 	signerDER := seedCanonicalStatusSigner(ctx, t, h, channel)
 	ingest := func(raw string) {
 		t.Helper()
@@ -153,7 +106,16 @@ func TestSoftwareUpdateInstallStateProgressFromTransactionBoundary(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	read := func() (DeviceUpdateFacts, UpdateStatus, []byte) {
+	type observedProgress struct {
+		facts         DeviceUpdateFacts
+		factsJSON     []byte
+		installState  Evidence[string]
+		installReason Evidence[statusfacts.InstallReason]
+		pending       Evidence[statusfacts.PendingVersion]
+		failureReason Evidence[statusfacts.FailureReason]
+		stateJSON     []byte
+	}
+	read := func() observedProgress {
 		t.Helper()
 		tx, err := h.ApplicationPool().Begin(ctx)
 		if err != nil {
@@ -176,57 +138,87 @@ func TestSoftwareUpdateInstallStateProgressFromTransactionBoundary(t *testing.T)
 		if err != nil || !bytes.Equal(batchJSON, singleJSON) {
 			t.Fatalf("batch facts differ from single-device facts: %v", err)
 		}
-		status, err := BuildUpdateStatus(facts, evidenceContext)
+		document, err := validatedDocument(facts)
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := json.Marshal(status)
+		installState, err := itemEvidence[string](document, "softwareupdate.install-state")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return facts, status, raw
+		installReason, err := itemEvidence[statusfacts.InstallReason](document, "softwareupdate.install-reason")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pending, err := itemEvidence[statusfacts.PendingVersion](document, "softwareupdate.pending-version")
+		if err != nil {
+			t.Fatal(err)
+		}
+		failureReason, err := itemEvidence[statusfacts.FailureReason](document, "softwareupdate.failure-reason")
+		if err != nil {
+			t.Fatal(err)
+		}
+		stateJSON, err := json.Marshal(installState)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return observedProgress{
+			facts:         facts,
+			factsJSON:     singleJSON,
+			installState:  installState,
+			installReason: installReason,
+			pending:       pending,
+			failureReason: failureReason,
+			stateJSON:     stateJSON,
+		}
 	}
 	body := `{"StatusItems":{"softwareupdate.install-state":"downloading","softwareupdate.install-reason":{"reason":["declaration"],"declaration-id":"owned.base"},"softwareupdate.pending-version":{"os-version":"27.0.1","build-version":"BASE","target-local-date-time":"2026-10-01T09:00:00"}},"Errors":[]}`
 	ingest(body)
-	firstFacts, first, firstJSON := read()
-	if first.InstallState.State != "reported" || first.InstallState.Value == nil || *first.InstallState.Value != "downloading" || first.Attribution != "matched" || first.Completion == "observed-target" {
-		t.Fatalf("downloading evidence not preserved: %+v", first)
+	first := read()
+	if first.installState.State != "reported" || first.installState.Value == nil || *first.installState.Value != "downloading" {
+		t.Fatalf("downloading evidence not preserved: %+v", first.installState)
 	}
-	if !bytes.Contains(firstJSON, []byte(`"installState":{"state":"reported","value":"downloading"`)) {
-		t.Fatalf("public JSON lost current install-state: %s", firstJSON)
+	if first.installReason.State != "reported" || first.installReason.Value == nil || first.installReason.Value.DeclarationID == nil || *first.installReason.Value.DeclarationID != "owned.base" {
+		t.Fatalf("install-reason not preserved: %+v", first.installReason)
 	}
-	receipt := firstFacts.ReportReceivedAt[*first.InstallState.ReportID]
+	if first.pending.State != "reported" || first.pending.Value == nil || first.pending.Value.OSVersion != "27.0.1" || first.pending.Value.BuildVersion != "BASE" {
+		t.Fatalf("pending-version not preserved: %+v", first.pending)
+	}
+	if !bytes.Contains(first.stateJSON, []byte(`"state":"reported","value":"downloading"`)) {
+		t.Fatalf("evidence JSON lost current install-state: %s", first.stateJSON)
+	}
+	receipt := first.facts.ReportReceivedAt[*first.installState.ReportID]
 	if receipt.IsZero() {
 		t.Fatal("real reader lost immutable original receipt")
 	}
 	ingest(body)
-	replayFacts, _, replayJSON := read()
-	if !bytes.Equal(firstJSON, replayJSON) || !replayFacts.ReportReceivedAt[*first.InstallState.ReportID].Equal(receipt) {
+	replay := read()
+	if !bytes.Equal(first.factsJSON, replay.factsJSON) || !bytes.Equal(first.stateJSON, replay.stateJSON) || !replay.facts.ReportReceivedAt[*replay.installState.ReportID].Equal(receipt) {
 		t.Fatal("immediate replay refreshed progress or receipt")
 	}
 	// The accepted typed projector invalidates contradictory reason/identifier
-	// dictionaries. Invalid current evidence must remain unknown, not matched.
+	// dictionaries. Invalid current evidence must remain invalid with nil value.
 	ingest(`{"StatusItems":{"softwareupdate.install-state":"installing","softwareupdate.install-reason":{"reason":["mdm"],"declaration-id":"owned.base"}},"Errors":[]}`)
-	_, installing, installingJSON := read()
-	if installing.InstallState.Value == nil || *installing.InstallState.Value != "installing" || installing.InstallReason.State != "invalid" || installing.InstallReason.Value != nil || installing.Attribution != "unknown" || installing.Completion == "observed-target" {
-		t.Fatalf("invalid reason created attributed install-state: %+v", installing)
+	installing := read()
+	if installing.installState.Value == nil || *installing.installState.Value != "installing" || installing.installReason.State != "invalid" || installing.installReason.Value != nil {
+		t.Fatalf("invalid reason created attributed install-state: state=%+v reason=%+v", installing.installState, installing.installReason)
 	}
-	if !bytes.Contains(installingJSON, []byte(`"value":"installing"`)) {
-		t.Fatal("public JSON lost installing progress")
+	if !bytes.Contains(installing.stateJSON, []byte(`"value":"installing"`)) {
+		t.Fatalf("evidence JSON lost installing progress: %s", installing.stateJSON)
 	}
 	ingest(`{"StatusItems":{"softwareupdate.install-state":"failed","softwareupdate.failure-reason":{"count":1,"reason":"Constructed failure"}},"Errors":[]}`)
-	_, failed, _ := read()
-	if failed.InstallState.Value == nil || *failed.InstallState.Value != "failed" || failed.FailureReason.Value == nil || failed.FailureReason.Value.Count != 1 || failed.Completion == "observed-target" {
-		t.Fatalf("failed progress lost or became completion: %+v", failed)
+	failed := read()
+	if failed.installState.Value == nil || *failed.installState.Value != "failed" || failed.failureReason.Value == nil || failed.failureReason.Value.Count != 1 {
+		t.Fatalf("failed progress lost: state=%+v reason=%+v", failed.installState, failed.failureReason)
 	}
 	ingest(`{"StatusItems":{"softwareupdate.install-state":"prepared"},"Errors":[{"StatusItem":"softwareupdate.install-state"}]}`)
-	_, invalid, invalidJSON := read()
-	if invalid.InstallState.State != "invalid" || invalid.InstallState.Value != nil || !bytes.Contains(invalidJSON, []byte(`"installState":{"state":"invalid","value":null`)) {
+	invalid := read()
+	if invalid.installState.State != "invalid" || invalid.installState.Value != nil || !bytes.Contains(invalid.stateJSON, []byte(`"state":"invalid","value":null`)) {
 		t.Fatal("explicit error retained usable stale progress")
 	}
 	ingest(`{"StatusItems":{},"Errors":[],"FullReport":true}`)
-	_, omitted, omittedJSON := read()
-	if omitted.InstallState.State != "unreported" || omitted.InstallState.Value != nil || omitted.InstallState.ReportID != nil || !bytes.Contains(omittedJSON, []byte(`"installState":{"state":"unreported","value":null`)) {
+	omitted := read()
+	if omitted.installState.State != "unreported" || omitted.installState.Value != nil || omitted.installState.ReportID != nil || !bytes.Contains(omitted.stateJSON, []byte(`"state":"unreported","value":null`)) {
 		t.Fatal("full omission retained progress or provenance")
 	}
 }

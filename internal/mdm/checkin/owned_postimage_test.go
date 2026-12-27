@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -34,7 +35,7 @@ func TestOwnedRTSPostimagesRejectSchemaValidRewrite(t *testing.T) {
 			}
 			if which == "audit-data" {
 				data, _ := json.Marshal(map[string]any{"schemaVersion": 1, "actorKind": "mdm-enrolment", "planId": plan.String(), "enabled": true, "reason": "consumed", "bootstrapIncluded": true, "fullEraseFallback": false})
-				row, e := mdmdb.New(tx).InsertMDMReturnToServiceAudit(f.ctx, mdmdb.InsertMDMReturnToServiceAuditParams{EventType: "mdm.return-to-service.answered", EnrolmentID: pgUUID(id), Data: data})
+				row, e := mdmdb.New(tx).InsertMDMReturnToServiceAudit(f.ctx, mdmdb.InsertMDMReturnToServiceAuditParams{EventType: "mdm.return-to-service.answered", EnrolmentID: pgconv.UUID(id), Data: data})
 				if e != nil {
 					_ = tx.Rollback(f.ctx)
 					t.Fatal(e)
@@ -47,7 +48,7 @@ func TestOwnedRTSPostimagesRejectSchemaValidRewrite(t *testing.T) {
 			} else {
 				signer := sha256.Sum256(cert.Raw)
 				body := sha256.Sum256([]byte("declared-native-body"))
-				if _, e := mdmdb.New(tx).ConsumeMDMReturnToServicePlan(f.ctx, mdmdb.ConsumeMDMReturnToServicePlanParams{PlanID: pgUUID(plan), EnrolmentID: pgUUID(id), DeviceChannelID: "postimage", CertificateSha256: signer[:], CertificateDer: cert.Raw, BodySha256: body[:]}); e != nil {
+				if _, e := mdmdb.New(tx).ConsumeMDMReturnToServicePlan(f.ctx, mdmdb.ConsumeMDMReturnToServicePlanParams{PlanID: pgconv.UUID(plan), EnrolmentID: pgconv.UUID(id), DeviceChannelID: "postimage", CertificateSha256: signer[:], CertificateDer: cert.Raw, BodySha256: body[:]}); e != nil {
 					_ = tx.Rollback(f.ctx)
 					t.Fatal(e)
 				}

@@ -11,6 +11,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/onboarding"
 )
 
@@ -138,7 +139,7 @@ func (routes mdmPushOnboardingRoutes) importCertificate(writer http.ResponseWrit
 	id := chi.URLParam(request, "id")
 	certificate, certificateOK := decodeJSONString(fields["certificate"])
 	hint, hintOK := decodeJSONString(fields["accountHint"])
-	if !canonicalUUID(id) || !certificateOK || !hintOK || len(certificate) > onboarding.MaxCSRBytes*2 || strings.ContainsAny(certificate, "\r\n") {
+	if !canonicalid.Valid(id) || !certificateOK || !hintOK || len(certificate) > onboarding.MaxCSRBytes*2 || strings.ContainsAny(certificate, "\r\n") {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

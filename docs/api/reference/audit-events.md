@@ -71,7 +71,7 @@ Set the continuous audit log destination: an HTTPS endpoint receiving JSON lines
 - Agent credential: `audit.export`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `endpoint` (required), `kind` (required), `secret`.
-- Responses: 200 The destination; 400 Bad Request; 401 Unauthorized; 403 step-up-required: the signed-in Owner must recently confirm with the identity provider before the destination can be saved; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+- Responses: 200 The destination; 400 Bad Request; 401 Unauthorized; 403 step-up-required: the signed-in Owner or Admin must recently confirm with the identity provider before the destination can be saved; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/audit-events/stream/pause`
 

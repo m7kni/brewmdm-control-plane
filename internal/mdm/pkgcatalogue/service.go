@@ -47,6 +47,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/titles"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher/aaprelease"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -114,6 +115,9 @@ type Service struct {
 	// definitionSource is the reviewed file tree a definitions package must
 	// hold exactly (definition_admission.go).
 	definitionSource func() thirdpartypatcher.DefinitionPayload
+	// Reader support is independent of which package is open for admission.
+	legacyDefinitionReader thirdpartypatcher.DefinitionPayload
+	sharedDefinitionReader thirdpartypatcher.DefinitionPayload
 	// patcherNeedsReview reports whether an App Auto-Patch assignment that covers
 	// the Mac needs a new review, which holds new patcher work for it.
 	patcherNeedsReview func(context.Context, pgx.Tx, uuid.UUID) (bool, error)
@@ -128,7 +132,8 @@ func NewService(pool *pgxpool.Pool) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{pool: pool, appender: audit.NewPostgresAppender(), definitionSource: thirdpartypatcher.CurrentDefinitionSource, patcherNeedsReview: reviews.NeedsReviewTx}
+	s := &Service{pool: pool, appender: audit.NewPostgresAppender(), definitionSource: thirdpartypatcher.CurrentDefinitionSource,
+		legacyDefinitionReader: thirdpartypatcher.LegacyDefinitionSource(), sharedDefinitionReader: thirdpartypatcher.SharedDefinitionSourceV1(), patcherNeedsReview: reviews.NeedsReviewTx}
 	if _, err := rand.Read(s.managedCursorKey[:]); err != nil {
 		return nil, err
 	}
@@ -312,13 +317,15 @@ type Download struct {
 type actor struct {
 	user, session, token uuid.UUID
 	agent                *auth.Session
+	// Only the release checker can stage under a saved policy, never promote.
+	scheduled *curatedAdmission
 	// apply is set for a fleet configuration apply, which has no session.
 	apply *codeownership.ApplyActor
 }
 
 func browserActor(session auth.Session) (actor, error) {
 	user, userErr := canonicalid.Read(session.UserID)
-	if userErr != nil {
+	if userErr != nil || session.SelectedGrant != nil {
 		return actor{}, ErrForbidden
 	}
 	if session.AgentGrant != nil {
@@ -339,13 +346,39 @@ func agentUseOf(session auth.Session) pgtype.UUID {
 	if session.AgentGrant == nil {
 		return pgtype.UUID{}
 	}
-	return hostedUUID(session.AgentGrant.UseID)
+	return pgconv.ZeroToNullUUID(session.AgentGrant.UseID)
 }
 
-// requireFresh checks the authority to use the catalogue: assign, offer and
-// install what is approved, and change how it is shown or withdrawn.
+// requireFresh checks fleet-wide operations.create authority for catalogue
+// edits, assignments, offers, retirements and reconciliation. Scoped installs
+// and retries use resolveScope instead.
 func (a actor) requireFresh(ctx context.Context, tx pgx.Tx) (time.Time, error) {
-	return a.requireCapability(ctx, tx, authz.OperationsCreate)
+	now, err := storepkg.DatabaseNow(ctx, tx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if a.apply != nil {
+		if err := a.apply.Require(ctx, tx, authz.OperationsCreate, authz.FleetRead); errors.Is(err, codeownership.ErrForbidden) {
+			return time.Time{}, ErrForbidden
+		} else if err != nil {
+			return time.Time{}, err
+		}
+		return now, nil
+	}
+	if a.agent != nil {
+		if err := auth.RequireAgentGrant(ctx, tx, *a.agent, authz.OperationsCreate, true); errors.Is(err, auth.ErrSessionUnavailable) {
+			return time.Time{}, ErrForbidden
+		} else if err != nil {
+			return time.Time{}, err
+		}
+		return now, nil
+	}
+	if err := auth.RequireFleetSessionCapabilities(ctx, tx, a.user, a.session, now, false, authz.OperationsCreate); errors.Is(err, auth.ErrSessionUnavailable) {
+		return time.Time{}, ErrForbidden
+	} else if err != nil {
+		return time.Time{}, err
+	}
+	return now, nil
 }
 
 // requireSoftware checks the authority to decide what may run on a Mac: every
@@ -378,7 +411,23 @@ func (a actor) requireCapability(ctx context.Context, tx pgx.Tx, capability auth
 		}
 		return now, nil
 	}
-	for _, needed := range append([]authz.Capability{capability}, also...) {
+	required := append([]authz.Capability{capability}, also...)
+	fleetOnly := false
+	for _, needed := range required {
+		if needed == authz.SoftwareManage || needed == authz.ScriptsManage {
+			fleetOnly = true
+			break
+		}
+	}
+	if fleetOnly {
+		if err := auth.RequireFleetSessionCapabilities(ctx, tx, a.user, a.session, now, false, required...); errors.Is(err, auth.ErrSessionUnavailable) {
+			return time.Time{}, ErrForbidden
+		} else if err != nil {
+			return time.Time{}, err
+		}
+		return now, nil
+	}
+	for _, needed := range required {
 		if err := auth.RequireRoutineSessionCapability(ctx, tx, a.user, a.session, now, needed); errors.Is(err, auth.ErrSessionUnavailable) {
 			return time.Time{}, ErrForbidden
 		} else if err != nil {
@@ -684,11 +733,7 @@ func (s *Service) admit(ctx context.Context, who actor, itemID uuid.UUID, target
 	var revision Revision
 	created := false
 	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		recorded, err := who.requireSoftware(ctx, tx)
-		if err != nil {
-			return err
-		}
-		current, err := loadLiveTarget(ctx, tx, itemID, true)
+		current, recorded, err := who.lockAdmission(ctx, tx, itemID)
 		if err != nil {
 			return err
 		}
@@ -696,14 +741,14 @@ func (s *Service) admit(ctx context.Context, who actor, itemID uuid.UUID, target
 			return ErrConflict
 		}
 		finish := func() error {
-			if source.curated == nil || source.curated.before.title == "" {
+			if who.scheduled != nil || source.curated == nil || source.curated.before.title == "" {
 				return nil
 			}
 			return s.advanceCurated(ctx, tx, who, current, *source.curated, &revision, created, q.digest)
 		}
 		revision, err = readRevision(ctx, tx, itemID, "r.package_sha256 = $2", q.digest[:])
 		if err == nil {
-			if revision.PackageSize != q.size {
+			if who.scheduled != nil || revision.PackageSize != q.size {
 				return ErrConflict
 			}
 			return finish()
@@ -754,6 +799,9 @@ VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7::text,''),$8,$9,$10,$11,$12,$13,$14,$15,$16,
 		archiveOrigin, requestedURLDigest, archiveDigest, minimum, minimumSource, definitionFiles, verdict.TargetShortVersion); err != nil {
 		return mapUnique(err)
 	}
+	if who.scheduled != nil {
+		return s.recordScheduledStage(ctx, tx, *who.scheduled, recorded, id, q.digest[:], "")
+	}
 	return s.append(ctx, tx, audit.MDMPackageCatalogue{Event: audit.MDMPackageCatalogueRevisionAdmitted, Actor: who.user, Session: who.session, AgentCredential: who.token, Item: itemID,
 		Revision: id, RevisionNumber: number, PackageSHA256: q.digest[:], PackageSize: q.size, At: recorded})
 }
@@ -768,6 +816,10 @@ func truncate(value string) string {
 
 // refuse records a refused upload and returns its RefusedError.
 func (s *Service) refuse(ctx context.Context, who actor, item uuid.UUID, reason string, digest []byte) error {
+	if who.scheduled != nil {
+		// The worker records a single scheduled outcome, not a browser upload.
+		return RefusedError{Reason: reason}
+	}
 	err := storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := who.requireSoftware(ctx, tx)
 		if err != nil {
@@ -960,7 +1012,7 @@ func (s *Service) ReadCatalogue(ctx context.Context, session auth.Session) (Cata
 // SearchCatalogue applies a literal, case-insensitive match on visible item
 // fields before the same bounded read used for browsing.
 func (s *Service) SearchCatalogue(ctx context.Context, session auth.Session, search string) (Catalogue, error) {
-	who, err := browserActor(session)
+	who, err := packageActor(session)
 	if err != nil {
 		return Catalogue{}, err
 	}
@@ -990,16 +1042,32 @@ func (s *Service) SearchCatalogue(ctx context.Context, session auth.Session, sea
 	}
 	out := Catalogue{Admission: s.admission(ctx), Items: []Item{}, CuratedTitles: listed}
 	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := who.requireRead(ctx, tx); err != nil {
+		_, sc, err := who.resolveScope(ctx, tx, session, opCatalogueList, authz.FleetRead, auth.LockNone)
+		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+itemColumns+itemFrom+`
+		var rows pgx.Rows
+		if sc.restricted {
+			out.CuratedTitles = []titles.Title{}
+			rows, err = tx.Query(ctx, `WITH `+visibleEnrolmentsCTE("$3", "$4", "$5")+`
+SELECT `+itemColumns+itemFrom+` AND `+visibleRevisionSQL()+`
+ WHERE i.retired_at IS NULL
+   AND `+visibleItemSQL()+`
+   AND ($2::text = ''
+     OR strpos(lower(i.display_name), lower($2)) > 0
+     OR strpos(lower(i.installer_identifier), lower($2)) > 0
+     OR strpos(lower(i.target_bundle_identifier), lower($2)) > 0
+     OR strpos(i.id::text, lower($2)) > 0)
+ ORDER BY i.display_name, i.id LIMIT $1`, pageItems+1, search, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg())
+		} else {
+			rows, err = tx.Query(ctx, `SELECT `+itemColumns+itemFrom+`
  WHERE $2::text = ''
     OR strpos(lower(i.display_name), lower($2)) > 0
     OR strpos(lower(i.installer_identifier), lower($2)) > 0
     OR strpos(lower(i.target_bundle_identifier), lower($2)) > 0
     OR strpos(i.id::text, lower($2)) > 0
  ORDER BY i.display_name, i.id LIMIT $1`, pageItems+1, search)
+		}
 		if err != nil {
 			return err
 		}
@@ -1022,7 +1090,7 @@ func (s *Service) SearchCatalogue(ctx context.Context, session auth.Session, sea
 // ReadItem returns one item with its revisions newest first, starting below
 // revision number before when it is set, at most pageItems at a time.
 func (s *Service) ReadItem(ctx context.Context, session auth.Session, itemID uuid.UUID, before *int64) (ItemDetail, error) {
-	who, err := browserActor(session)
+	who, err := packageActor(session)
 	if err != nil {
 		return ItemDetail{}, err
 	}
@@ -1035,10 +1103,27 @@ func (s *Service) ReadItem(ctx context.Context, session auth.Session, itemID uui
 	}
 	out := ItemDetail{Revisions: []Revision{}, Promotions: []Promotion{}}
 	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := who.requireRead(ctx, tx); err != nil {
+		_, sc, err := who.resolveScope(ctx, tx, session, opCatalogueItem, authz.FleetRead, auth.LockNone)
+		if err != nil {
 			return err
 		}
-		item, err := scanItem(tx.QueryRow(ctx, `SELECT `+itemColumns+itemFrom+` WHERE i.id = $1`, itemID))
+		if sc.restricted {
+			visible, err := itemVisibleToScope(ctx, tx, sc, itemID)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
+		}
+		var row pgx.Row
+		if sc.restricted {
+			row = tx.QueryRow(ctx, `WITH `+visibleEnrolmentsCTE("$2", "$3", "$4")+`
+SELECT `+itemColumns+itemFrom+` AND `+visibleRevisionSQL()+` WHERE i.id = $1`, itemID, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg())
+		} else {
+			row = tx.QueryRow(ctx, `SELECT `+itemColumns+itemFrom+` WHERE i.id = $1`, itemID)
+		}
+		item, err := scanItem(row)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -1058,8 +1143,17 @@ func (s *Service) ReadItem(ctx context.Context, session auth.Session, itemID uui
 		if before != nil {
 			bound = *before
 		}
-		rows, err := tx.Query(ctx, `SELECT `+revisionColumns+` FROM mdm_package_catalogue_revisions r JOIN mdm_package_catalogue_items i ON i.id = r.item_id
+		var rows pgx.Rows
+		if sc.restricted {
+			rows, err = tx.Query(ctx, `WITH `+visibleEnrolmentsCTE("$4", "$5", "$6")+`
+SELECT `+revisionColumns+` FROM mdm_package_catalogue_revisions r JOIN mdm_package_catalogue_items i ON i.id = r.item_id
+ WHERE r.item_id = $1 AND r.revision_number < $2
+   AND `+visibleRevisionSQL()+`
+ ORDER BY r.revision_number DESC LIMIT $3`, itemID, bound, pageItems+1, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg())
+		} else {
+			rows, err = tx.Query(ctx, `SELECT `+revisionColumns+` FROM mdm_package_catalogue_revisions r JOIN mdm_package_catalogue_items i ON i.id = r.item_id
  WHERE r.item_id = $1 AND r.revision_number < $2 ORDER BY r.revision_number DESC LIMIT $3`, itemID, bound, pageItems+1)
+		}
 		if err != nil {
 			return err
 		}
@@ -1073,6 +1167,47 @@ func (s *Service) ReadItem(ctx context.Context, session auth.Session, itemID uui
 			out.NextRevisionsBefore = &next
 		}
 		out.Revisions = append(out.Revisions, revisions...)
+		if sc.restricted {
+			visibleRevIDs := make(map[string]bool, len(out.Revisions))
+			for _, rev := range out.Revisions {
+				visibleRevIDs[rev.ID] = true
+			}
+			rows, err = tx.Query(ctx, `WITH `+visibleEnrolmentsCTE("$3", "$4", "$5")+`
+SELECT p.revision_id, p.previous_revision_id, p.promoted_at, p.promoted_by_user_id
+ FROM mdm_package_catalogue_promotions p
+ JOIN mdm_package_catalogue_items i ON i.id = p.item_id
+ JOIN mdm_package_catalogue_revisions r ON r.item_id = p.item_id AND r.id = p.revision_id
+  AND r.approved_at IS NOT NULL AND r.retired_at IS NULL
+ WHERE p.item_id = $1 AND `+visibleRevisionSQL()+`
+ ORDER BY p.promoted_at DESC, p.id DESC LIMIT $2`, itemID, pageItems+1, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg())
+			if err != nil {
+				return err
+			}
+			promotions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Promotion, error) {
+				var p Promotion
+				var revision, by uuid.UUID
+				var previous pgtype.UUID
+				if err := row.Scan(&revision, &previous, &p.PromotedAt, &by); err != nil {
+					return Promotion{}, err
+				}
+				p.RevisionID, p.PromotedByUserID = revision.String(), by.String()
+				if previous.Valid {
+					value := uuid.UUID(previous.Bytes).String()
+					if visibleRevIDs[value] {
+						p.PreviousRevisionID = &value
+					}
+				}
+				return p, nil
+			})
+			if err != nil {
+				return err
+			}
+			if len(promotions) > pageItems {
+				promotions, out.PromotionsTruncated = promotions[:pageItems], true
+			}
+			out.Promotions = append(out.Promotions, promotions...)
+			return nil
+		}
 		rows, err = tx.Query(ctx, `SELECT revision_id, previous_revision_id, promoted_at, promoted_by_user_id FROM mdm_package_catalogue_promotions
  WHERE item_id = $1 ORDER BY promoted_at DESC, id DESC LIMIT $2`, itemID, pageItems+1)
 		if err != nil {
@@ -1138,7 +1273,7 @@ func (s *Service) OpenRevision(ctx context.Context, session auth.Session, itemID
 		return Download{}, ErrObjectUnavailable
 	}
 	copy(digest[:], raw)
-	file, err := s.store.open(ctx, digest, revision.PackageSize)
+	file, err := s.openRevisionObject(ctx, itemID, revisionID, digest, revision.PackageSize)
 	if err != nil {
 		return Download{}, err
 	}

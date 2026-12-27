@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 )
 
 // A classified Apple TV, Apple Watch or Apple Vision completes enrolment
@@ -101,7 +102,7 @@ func TestTokenUpdateTargetExpectationMatchesTheViewOnEveryPlatform(t *testing.T)
 					lifecycle: []byte(`{}`),
 					enrolment: escrowEnrolment{present: true, id: id, projection: projection},
 				}
-				expected, err := expectTokenUpdate(f.ctx, tx, prepared, id, pgTime(time.Now()), false, false)
+				expected, err := expectTokenUpdate(f.ctx, tx, prepared, id, pgconv.Timestamptz(time.Now().UTC()), false, false)
 				if err != nil {
 					t.Fatal(err)
 				}

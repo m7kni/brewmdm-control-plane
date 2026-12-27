@@ -44,7 +44,7 @@ func addIntuneSettingsOpenAPI(paths map[string]any, security, readParameters []m
 		},
 		"put": map[string]any{
 			"summary":     "Connect, replace credentials or disconnect Intune",
-			"description": "An Owner with in-session step-up, or an Owner's agent credential. If no connection is saved, omit expectedConnectionId or send null. To replace credentials or disconnect, supply the current connectionId as expectedConnectionId. Restart after a save; disconnect stops new reads immediately.",
+			"description": "An Owner or Admin with in-session step-up, or an issuer's agent credential. If no connection is saved, omit expectedConnectionId or send null. To replace credentials or disconnect, supply the current connectionId as expectedConnectionId. Restart after a save; disconnect stops new reads immediately.",
 			"security":    security,
 			"parameters":  append(append([]map[string]any{}, readParameters...), map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string", "format": "uri"}}),
 			"requestBody": map[string]any{"required": true, "content": content(mutation)},

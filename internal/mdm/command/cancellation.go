@@ -10,6 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -79,7 +80,7 @@ func (c *Cancellation) cancel(ctx context.Context, session auth.Session, enrolme
 			if clockErr != nil {
 				return clockErr
 			}
-			err = auth.RequireSessionCapability(ctx, tx, actor, sid, now, authz.MDMCommandsCancel)
+			err = auth.RequireTargetedSessionCapability(ctx, tx, actor, sid, now, authz.MDMCommandsCancel, false, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
 		}
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrCancelForbidden

@@ -52,6 +52,8 @@ import {
   campaignPresentation,
   canCancelOperation,
   canCancelOperationSummary,
+  canRetryOperation,
+  canRetryOperationTarget,
   newTapHint,
   newTapRefusal,
   operationErrorMessage,
@@ -59,6 +61,7 @@ import {
   operationStatePresentation,
   outputManifestPresentation,
   outputSummaryPresentation,
+  retryOperationActionLabel,
   singleOperationDeviceLimit,
   targetOutcomeEvidence,
   terminalDispositionPresentation,
@@ -1069,19 +1072,23 @@ export function OperationFacts({
   )
 }
 
-/** Refresh, and Cancel only while the server would accept it. */
+/** Refresh, Retry failed targets, and Cancel only while the server would accept it. */
 export function OperationDetailActions({
   operation,
   canCancel,
+  canRetry = false,
   busy,
   onCancel,
   onRefresh,
+  onRetryFailed,
 }: {
   readonly operation: OperationDetailV1
   readonly canCancel: boolean
+  readonly canRetry?: boolean
   readonly busy: boolean
   readonly onCancel: () => void
   readonly onRefresh: () => void
+  readonly onRetryFailed?: () => void
 }) {
   return (
     <div className="operations-page__detail-actions">
@@ -1094,6 +1101,19 @@ export function OperationDetailActions({
         <Icon name="refresh-target" />
         Refresh
       </PublishedButton>
+      {canRetry &&
+      onRetryFailed !== undefined &&
+      canRetryOperation(operation) ? (
+        <PublishedButton
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onRetryFailed}
+          disabled={busy}
+        >
+          {retryOperationActionLabel(operation.targetCounts)}
+        </PublishedButton>
+      ) : null}
       {canCancelOperation(operation) ? (
         <PublishedButton
           variant="destructive"
@@ -1110,19 +1130,25 @@ export function OperationDetailActions({
 export function OperationDetailPanels({
   operation,
   mayReadFleet,
+  canRetry = false,
   targetSort,
   targetBusy,
+  retryBusy = false,
   targetControls,
   onTargetSortChange,
+  onRetryTarget,
 }: {
   readonly operation: OperationDetailV1
   readonly mayReadFleet: boolean
+  readonly canRetry?: boolean
   readonly targetSort: TableSort<OperationTargetListSort>
   readonly targetBusy: boolean
+  readonly retryBusy?: boolean
   readonly targetControls?: ReactNode
   readonly onTargetSortChange: (
     sort: TableSort<OperationTargetListSort>,
   ) => void
+  readonly onRetryTarget?: (target: OperationTargetV1) => void
 }) {
   return (
     <>
@@ -1150,9 +1176,13 @@ export function OperationDetailPanels({
         <Table
           caption="Operation target outcomes"
           columns={targetColumns(
-            operation.operationId,
-            operation.operation.target,
+            operation,
             mayReadFleet,
+            canRetry &&
+              onRetryTarget !== undefined &&
+              canRetryOperation(operation)
+              ? { busy: targetBusy || retryBusy, onRetryTarget }
+              : undefined,
           )}
           rows={operation.targets}
           rowKey={(target) => target.endpointId}
@@ -1173,9 +1203,14 @@ export function OperationDetailPanels({
 }
 
 const targetColumns = (
-  operationId: string,
-  packageRef: OperationDetailV1['operation']['target'],
+  operation: Pick<OperationDetailV1, 'operationId' | 'state'> & {
+    readonly operation: Pick<OperationDetailV1['operation'], 'target'>
+  },
   mayReadFleet: boolean,
+  retry?: {
+    readonly busy: boolean
+    readonly onRetryTarget: (target: OperationTargetV1) => void
+  },
 ): readonly TableColumn<OperationTargetV1, OperationTargetListSort>[] => [
   {
     key: 'endpointId',
@@ -1192,7 +1227,7 @@ const targetColumns = (
                 { deviceId: target.endpointId },
                 {
                   tab: 'activity',
-                  deviceOperationsSearch: operationId,
+                  deviceOperationsSearch: operation.operationId,
                 },
               )}
             >
@@ -1218,8 +1253,8 @@ const targetColumns = (
               { deviceId: target.endpointId },
               {
                 tab: 'software',
-                inventorySearch: packageRef.identity,
-                inventoryKind: packageRef.kind,
+                inventorySearch: operation.operation.target.identity,
+                inventoryKind: operation.operation.target.kind,
               },
             )}
           >
@@ -1264,6 +1299,29 @@ const targetColumns = (
       </div>
     ),
   },
+  ...(retry === undefined
+    ? []
+    : [
+        {
+          key: 'outputSummary' as const,
+          header: 'Actions',
+          label: 'Actions',
+          render: (target: OperationTargetV1) =>
+            canRetryOperationTarget(operation, target) ? (
+              <PublishedButton
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={retry.busy}
+                onClick={() => retry.onRetryTarget(target)}
+              >
+                Retry
+              </PublishedButton>
+            ) : (
+              '—'
+            ),
+        },
+      ]),
 ]
 
 export function OperationTargetFilters({

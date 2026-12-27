@@ -107,11 +107,12 @@ func TestFleetCertificatesReadCurrentMaskedReceipts(t *testing.T) {
 		t.Fatalf("private values left the projection: %s (%v)", body, err)
 	}
 	operator, operationSession := uuid.New(), uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, operator)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, operator)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
  VALUES($1,$2,'general',sha256(uuid_send($1)),sha256(uuid_send($2)),$3,$3,$4,$5)`, operationSession, operator, now, now.Add(time.Hour), now.Add(2*time.Hour))
 	testdb.SignIn(ctx, t, h.MigrationPool(), operationSession)
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,$3)`, operator, actor, now)
+	exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=$3 WHERE user_id=$1`, operator, actor, now)
 	scoped := auth.Session{ID: operationSession.String(), UserID: operator.String(), Scope: authz.GeneralSession}
 	masked, err := service.FleetCertificates(ctx, scoped, FleetCertificateFilter{Issuer: issuerRef}, limits, settings, threshold)
 	if err != nil || len(masked.Items) != 1 || masked.Items[0].SubjectCN != nil || masked.Items[0].IssuerCN != nil || masked.Items[0].Issuer == nil || *masked.Items[0].Issuer != issuerRef {

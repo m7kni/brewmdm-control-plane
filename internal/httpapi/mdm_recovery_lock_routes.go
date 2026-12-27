@@ -27,7 +27,7 @@ const (
 
 // MountMDMRecoveryLockRoutes registers the value-free Recovery Lock status,
 // the combined lock-credential readiness, the Owner change request and the
-// Owner reveal. Changes and reveals need a fresh native Owner session, each
+// Owner reveal. Changes and reveals need a fresh native Owner or Admin session, each
 // re-proved inside its own transaction; the reveal response is never cached.
 func MountMDMRecoveryLockRoutes(router chi.Router, config MDMRecoveryLockRoutesConfig) error {
 	if router == nil || config.Sessions == nil || config.Service == nil || !validHTTPSOrigin(config.ExpectedOrigin) {
@@ -229,7 +229,7 @@ func addMDMRecoveryLockOpenAPI(document map[string]any) {
 			"operation":    map[string]any{"type": "string", "enum": []string{recoverylock.OperationSet, recoverylock.OperationRotate, recoverylock.OperationClear, recoverylock.OperationVerify, recoverylock.OperationAdopt}},
 			"credentialId": map[string]any{"type": "string", "format": "uuid", "description": "Required for verify and adopt only."},
 		}}}}},
-		"responses": errorsFor(map[string]any{"202": map[string]any{"description": "Queued receipt (enrolmentId, credentialId, commandUuid, operation, state, requestedAt)"}, "403": map[string]any{"description": "Fresh native Owner session required"}}),
+		"responses": errorsFor(map[string]any{"202": map[string]any{"description": "Queued receipt (enrolmentId, credentialId, commandUuid, operation, state, requestedAt)"}, "403": map[string]any{"description": "Fresh native Owner or Admin session required"}}),
 	}}
 	paths[mdmRecoveryLockRevealPath] = map[string]any{"post": map[string]any{
 		"summary":     "Reveal one Recovery Lock custody version's password",
@@ -242,6 +242,6 @@ func addMDMRecoveryLockOpenAPI(document map[string]any) {
 			"enrolmentId": map[string]any{"type": "string", "format": "uuid"}, "credentialId": map[string]any{"type": "string", "format": "uuid"},
 			"password": map[string]any{"type": "string", "minLength": 1, "maxLength": 64}, "state": map[string]any{"type": "string", "enum": []string{recoverylock.StatePending, recoverylock.StateVerifying, recoverylock.StateCurrent, recoverylock.StateUncertain, recoverylock.StateRetiring}},
 			"generationCurrent": map[string]any{"type": "boolean"},
-		})}}}, "403": map[string]any{"description": "Fresh native Owner session required"}}),
+		})}}}, "403": map[string]any{"description": "Fresh native Owner or Admin session required"}}),
 	}}
 }

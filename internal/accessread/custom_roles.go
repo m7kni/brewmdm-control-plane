@@ -2,6 +2,7 @@ package accessread
 
 import (
 	"context"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -35,8 +36,7 @@ type CustomRoleList struct {
 func (service *Service) ListCustomRolesForConsole(ctx context.Context, session auth.Session) (CustomRoleList, error) {
 	result := CustomRoleList{Items: []CustomRole{}}
 	err := service.withAuthorized(ctx, session, func(tx pgx.Tx, userID uuid.UUID) error {
-		var held authz.CapabilitySet
-		assigner := false
+		var assigners []authz.CapabilitySet
 		if session.AgentGrant == nil && session.ReadGrant == nil {
 			sessionID, err := canonicalUUID(session.ID)
 			if err != nil {
@@ -50,7 +50,17 @@ func (service *Service) ListCustomRolesForConsole(ctx context.Context, session a
 			if err != nil {
 				return ErrForbidden
 			}
-			held, assigner = principal.Capabilities, principal.Capabilities.Has(authz.AccessMutate)
+			decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("accessread.custom-roles.assignable", authz.AccessMutate))
+			if err != nil {
+				return ErrUnavailable
+			}
+			if decision.Result == auth.Permit {
+				for _, assignment := range principal.Assignments {
+					if assignment.ID != uuid.Nil && slices.Contains(decision.Qualified, assignment.ID) && assignment.Capabilities.Has(authz.AccessMutate) {
+						assigners = append(assigners, assignment.Capabilities)
+					}
+				}
+			}
 		}
 		rows, err := tx.Query(ctx, `SELECT r.id, r.name, r.revision,
 COALESCE(array_agg(c.capability ORDER BY c.capability) FILTER (WHERE c.capability IS NOT NULL), '{}')
@@ -67,7 +77,9 @@ WHERE r.retired_at IS NULL GROUP BY r.id ORDER BY r.name_fold, r.id`)
 				return err
 			}
 			role.ID = id.String()
-			role.AssignableByMe = assigner && access.WithinCeiling(held, role.Capabilities)
+			role.AssignableByMe = slices.ContainsFunc(assigners, func(held authz.CapabilitySet) bool {
+				return access.WithinCeiling(held, role.Capabilities)
+			})
 			result.Items = append(result.Items, role)
 		}
 		return rows.Err()

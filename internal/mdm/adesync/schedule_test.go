@@ -25,7 +25,8 @@ func TestADEScheduleTwoReplicasClockAndFailureAlarm(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp())`, []any{owner}},
+		{`WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner}},
 		{`INSERT INTO notification_sinks(id,kind,destination_source,created_by_user_id,created_at) VALUES($1,'email','process-configuration',$2,clock_timestamp())`, []any{sink, owner}},
 		{`INSERT INTO notification_subscriptions(id,sink_id,event_type,created_by_user_id,created_at) VALUES($1,$2,'mdm.ade.sync-failed',$3,clock_timestamp())`, []any{subscription, sink, owner}},
 	} {
@@ -163,7 +164,8 @@ func TestADEScheduleCancellationRecordsNoFailureAlarm(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp())`, []any{owner}},
+		{`WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner}},
 		{`INSERT INTO notification_sinks(id,kind,destination_source,created_by_user_id,created_at) VALUES($1,'email','process-configuration',$2,clock_timestamp())`, []any{sink, owner}},
 		{`INSERT INTO notification_subscriptions(id,sink_id,event_type,created_by_user_id,created_at) VALUES($1,$2,'mdm.ade.sync-failed',$3,clock_timestamp())`, []any{subscription, sink, owner}},
 	} {

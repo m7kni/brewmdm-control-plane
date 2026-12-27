@@ -47,7 +47,7 @@ const portalFixtureRedirect = firstOwnerOrigin + portalFixtureCallbackPath
 func linkPortalFixtureAccount(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	user := uuid.New()
-	if _, err := pool.Exec(t.Context(), `INSERT INTO users(id,role,state) VALUES ($1,NULL,'active')`, user); err != nil {
+	if _, err := pool.Exec(t.Context(), `INSERT INTO users(id,state) VALUES ($1,'active')`, user); err != nil {
 		t.Fatal(err)
 	}
 	linked, err := pool.Exec(t.Context(), `INSERT INTO oidc_identities(connection_id,issuer,subject,user_id)

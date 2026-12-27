@@ -50,7 +50,7 @@ func TestS1cProspectiveRoleRevokesBeforePersistingRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	var currentRole string
-	if err := tx.QueryRow(f.ctx, `SELECT role FROM users WHERE id=$1`, minter).Scan(&currentRole); err != nil || currentRole != "owner" {
+	if err := tx.QueryRow(f.ctx, `SELECT role FROM access_assignments WHERE user_id=$1`, minter).Scan(&currentRole); err != nil || currentRole != "owner" {
 		t.Fatalf("prospective check changed/read back role: %q %v", currentRole, err)
 	}
 	if err := tx.Commit(f.ctx); err != nil {

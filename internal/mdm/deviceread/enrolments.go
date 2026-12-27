@@ -404,6 +404,46 @@ func (item *EnrolmentSummary) scan(row pgx.Row, list bool) error {
 	return nil
 }
 
+// Match the masked device read: names, serial numbers and raw inventory
+// terms are neither returned nor searchable with a selected credential.
+func (item *EnrolmentSummary) maskSelected() {
+	item.DeviceName, item.LogicalName, item.SerialNumber, item.InventorySearch = nil, nil, nil, nil
+}
+
+// Keep selected access local to the enrolment list and detail. Other fleet
+// readers (including command history) must not inherit this admission.
+func (service *Service) withEnrolmentRead(ctx context.Context, session auth.Session, read func(pgx.Tx, auth.Actor) error) error {
+	if session.SelectedGrant != nil {
+		if service == nil || service.pool == nil || ctx == nil {
+			return ErrForbidden
+		}
+		return store.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			actor, err := auth.ResolveSelectedActor(ctx, tx, session, "fleet:read")
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			if err != nil {
+				return ErrUnavailable
+			}
+			return read(tx, actor)
+		})
+	}
+	return service.withFleetRead(ctx, session, func(tx pgx.Tx) error {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return ErrUnavailable
+		}
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return ErrForbidden
+		}
+		if err != nil {
+			return ErrUnavailable
+		}
+		return read(tx, actor)
+	})
+}
+
 // Enrolments lists the same projection as SearchEnrolments without a text filter.
 func (service *Service) Enrolments(ctx context.Context, session auth.Session, cursor string, state EnrolmentListState, limits adminapi.Limits) (EnrolmentPage, error) {
 	return service.SearchEnrolments(ctx, session, cursor, state, "", limits)
@@ -419,26 +459,25 @@ func (service *Service) SearchEnrolments(ctx context.Context, session auth.Sessi
 	if uint64(len(search)) > limits.CursorUTF8Bytes || !utf8.ValidString(search) || strings.ContainsRune(search, 0) {
 		return page, ErrInvalidInput
 	}
-	if _, valid := ParseEnrolmentListState(string(state)); !valid || limits.PageItems == 0 || limits.PageItems >= math.MaxInt32 || limits.ResponseBytes == 0 || (cursor != "" && (!canonicalUUID(cursor) || uint64(len(cursor)) > limits.CursorUTF8Bytes)) {
+	if _, valid := ParseEnrolmentListState(string(state)); !valid || limits.PageItems == 0 || limits.PageItems >= math.MaxInt32 || limits.ResponseBytes == 0 || (cursor != "" && (!canonicalid.Valid(cursor) || uint64(len(cursor)) > limits.CursorUTF8Bytes)) {
 		return page, ErrInvalidInput
 	}
 	after := uuid.Nil
 	if cursor != "" {
 		after, _ = canonicalid.Read(cursor)
 	}
-	args := []any{after, limits.PageItems + 1, string(state), mdminventory.AdditionalInformationPaths(), strings.TrimSpace(search), session.ReadGrant == nil}
-	scopeFilter := ""
-	if devicescope.Narrowed(ctx) {
-		// A device-group scoped person (#2927) lists only enrolments in scope.
-		user, err := canonicalid.Read(session.UserID)
+	err := service.withEnrolmentRead(ctx, session, func(tx pgx.Tx, actor auth.Actor) error {
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.deviceread.enrolments.list", authz.FleetRead))
 		if err != nil {
-			return page, ErrUnavailable
+			return ErrForbidden
 		}
-		scopeFilter = " AND device_scope_admits_enrolment($7::uuid, e.id)"
-		args = append(args, user)
-	}
-	err := service.withFleetRead(ctx, session, func(tx pgx.Tx) error {
-		includeInactivity := session.ReadGrant == nil && (state == EnrolmentListActive || state == EnrolmentListAll)
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
+		includeExtra := session.ReadGrant == nil && session.SelectedGrant == nil
+		args := []any{after, limits.PageItems + 1, string(state), mdminventory.AdditionalInformationPaths(), strings.TrimSpace(search), includeExtra, actor.Principal.UserID, qualified, actor.TokenGroups, session.SelectedGrant == nil}
+		includeInactivity := includeExtra && (state == EnrolmentListActive || state == EnrolmentListAll)
 		var policy enrolmentactivity.Policy
 		if includeInactivity {
 			var err error
@@ -450,7 +489,7 @@ func (service *Service) SearchEnrolments(ctx context.Context, session auth.Sessi
 		// Select visible active channels in UUID order before reading the
 		// validation view and inventory. A channel has at most one correlation.
 		from := " FROM mdm_enrolments e"
-		if state == EnrolmentListActive && search == "" && scopeFilter == "" {
+		if state == EnrolmentListActive && search == "" && !restricted {
 			from = ` FROM (SELECT e.id, e.device_channel_id, e.user_channel_id, e.enabled, e.checked_out,
                e.last_seen_at, e.created_at, e.enrolment_type, e.supervised, e.ade
         FROM mdm_enrolments e
@@ -460,17 +499,25 @@ func (service *Service) SearchEnrolments(ctx context.Context, session auth.Sessi
             WHERE link.device_channel_id=e.device_channel_id), false)
         ORDER BY e.id LIMIT $2) e`
 		}
-		rows, err := tx.Query(ctx, `SELECT `+enrolmentSummaryColumns+`, inventory.terms`+from+enrolmentSummaryJoins+`
+		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+  SELECT fleet, group_id FROM public.access_rows($7::uuid, $8::uuid[], false, $9::uuid[])
+)
+SELECT `+enrolmentSummaryColumns+`, inventory.terms`+from+enrolmentSummaryJoins+`
  CROSS JOIN LATERAL (SELECT ARRAY(
    SELECT term FROM (SELECT `+mdminventory.InformationSearchText+` AS term FROM mdm_inventory_facts f`+mdminventory.AcknowledgedInformationJoins+`
    WHERE f.enrolment_id=e.id AND f.request_type='DeviceInformation' AND f.path=ANY($4::text[])) observed
    WHERE term IS NOT NULL ORDER BY term) AS terms) inventory
  WHERE e.id>$1 AND e.user_channel_id IS NULL AND ($3::text='all' OR `+enrolmentStateExpression+`=$3::text)
- AND (c.agent_device_id IS NULL OR c.status<>'verified')`+scopeFilter+`
+ AND (c.agent_device_id IS NULL OR c.status<>'verified')
+ AND (
+   EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+   OR EXISTS (SELECT 1 FROM access_scope sc JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_enrolment_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE dm.enrolment_id=e.id)
+   OR EXISTS (SELECT 1 FROM mdm_agent_device_correlations corr JOIN access_scope sc ON NOT sc.fleet JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE corr.device_channel_id=e.device_channel_id AND corr.status='verified' AND dm.endpoint_id=corr.agent_device_id)
+ )
  AND ($5::text='' OR strpos(lower(COALESCE(target.model_family, 'Unknown platform') || ' · ' || e.id::text),lower($5))>0
-      OR strpos(lower(names.device_name),lower($5))>0 OR strpos(lower(names.logical_name),lower($5))>0
+      OR ($10::boolean AND (strpos(lower(names.device_name),lower($5))>0 OR strpos(lower(names.logical_name),lower($5))>0))
       OR strpos(lower(names.model_name),lower($5))>0 OR strpos(lower(target.os_version),lower($5))>0
-      OR (e.enrolment_type NOT IN ('user-enrollment-device','user-enrollment') AND strpos(lower(device.serial_number),lower($5))>0)
+      OR ($10::boolean AND e.enrolment_type NOT IN ('user-enrollment-device','user-enrollment') AND strpos(lower(device.serial_number),lower($5))>0)
       OR ($6::boolean AND EXISTS (SELECT 1 FROM unnest(inventory.terms) AS observed(term) WHERE strpos(lower(term),lower($5))>0)))
  ORDER BY e.id LIMIT $2`, args...)
 		if err != nil {
@@ -481,6 +528,9 @@ func (service *Service) SearchEnrolments(ctx context.Context, session auth.Sessi
 			var item EnrolmentSummary
 			if err := item.scan(rows, true); err != nil {
 				return ErrUnavailable
+			}
+			if session.SelectedGrant != nil {
+				item.maskSelected()
 			}
 			if includeInactivity {
 				item.Inactivity = policy.Classify(item.State == "active", item.LastSeenAt)
@@ -495,7 +545,7 @@ func (service *Service) SearchEnrolments(ctx context.Context, session auth.Sessi
 			last := page.Enrolments[len(page.Enrolments)-1].EnrolmentID
 			page.NextCursor = &last
 		}
-		if err := attachEnrolmentMetadata(ctx, tx, session, page.Enrolments); err != nil {
+		if err := attachEnrolmentMetadata(ctx, tx, session, actor, page.Enrolments); err != nil {
 			return err
 		}
 		return boundEnrolmentPage(&page, limits.ResponseBytes)
@@ -505,8 +555,8 @@ func (service *Service) SearchEnrolments(ctx context.Context, session auth.Sessi
 
 // Keep assignment and operator fields behind their separate capability even
 // when the caller may read the underlying fleet row.
-func attachEnrolmentMetadata(ctx context.Context, tx pgx.Tx, session auth.Session, items []EnrolmentSummary) error {
-	if len(items) == 0 {
+func attachEnrolmentMetadata(ctx context.Context, tx pgx.Tx, session auth.Session, actor auth.Actor, items []EnrolmentSummary) error {
+	if len(items) == 0 || session.SelectedGrant != nil {
 		return nil
 	}
 	now, err := store.DatabaseNow(ctx, tx)
@@ -516,11 +566,22 @@ func attachEnrolmentMetadata(ctx context.Context, tx pgx.Tx, session auth.Sessio
 	if err = auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.FleetRead, authz.FleetMetadataRead, false); err != nil {
 		return nil
 	}
-	ids := make([]uuid.UUID, len(items))
+	ids := make([]uuid.UUID, 0, len(items))
 	byID := make(map[uuid.UUID]*EnrolmentSummary, len(items))
 	for i := range items {
-		ids[i] = uuid.MustParse(items[i].EnrolmentID)
-		byID[ids[i]] = &items[i]
+		id := uuid.MustParse(items[i].EnrolmentID)
+		permitted, err := enrolmentActionPermitted(ctx, tx, actor, id, "mdm.deviceread.enrolments.metadata", authz.FleetRead, authz.FleetMetadataRead)
+		if err != nil {
+			return err
+		}
+		if !permitted {
+			continue
+		}
+		ids = append(ids, id)
+		byID[id] = &items[i]
+	}
+	if len(ids) == 0 {
+		return nil
 	}
 	rows, err := tx.Query(ctx, `SELECT e.id,d.asset_tag,d.department,d.location,
  CASE WHEN a.kind='shared' THEN 'Shared device' WHEN s.active AND u.state='active' AND i.state='active' AND c.state='active'
@@ -570,8 +631,81 @@ func boundEnrolmentPage(page *EnrolmentPage, maximum uint64) error {
 	}
 }
 
+// EnrolmentEligibility is the lighter read of an enrolment's identity and
+// action availability (including Lost Mode actions), without inventory,
+// certificates, command history or declarative evidence.
+type EnrolmentEligibility struct {
+	Enrolment EnrolmentSummary   `json:"enrolment"`
+	Actions   []EnrolmentAction  `json:"actions"`
+	LostMode  *EnrolmentLostMode `json:"lostMode"`
+}
+
 func (service *Service) Enrolment(ctx context.Context, session auth.Session, enrolmentID string) (EnrolmentDetail, error) {
 	return service.EnrolmentWithRuntime(ctx, session, enrolmentID, EnrolmentRuntime{})
+}
+
+func (service *Service) EnrolmentEligibility(ctx context.Context, session auth.Session, enrolmentID string) (EnrolmentEligibility, error) {
+	return service.EnrolmentEligibilityWithRuntime(ctx, session, enrolmentID, EnrolmentRuntime{})
+}
+
+func readEnrolmentBase(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID, summary *EnrolmentSummary) (mdminventory.IssuedRights, mdmschema.Target, error) {
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("mdm.deviceread.enrolment", authz.FleetRead),
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: id})
+	if err != nil {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
+	}
+	if decision.Result == auth.Invisible {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrNotFound
+	}
+	if decision.Result != auth.Permit {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrForbidden
+	}
+	err = summary.scan(tx.QueryRow(ctx, `SELECT `+enrolmentSummaryColumns+` FROM mdm_enrolments e`+enrolmentSummaryJoins+`
+ WHERE e.id=$1 AND e.user_channel_id IS NULL`, id), false)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrNotFound
+	}
+	if err != nil {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
+	}
+	var issued mdminventory.IssuedRights
+	if err := tx.QueryRow(ctx, `SELECT rights_kind,rights_mask FROM mdm_issued_access_rights WHERE enrolment_id=$1`, id).Scan(&issued.Kind, &issued.Mask); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
+	}
+	target, err := validationtarget.Read(ctx, mdmdb.New(tx), id)
+	if err != nil {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
+	}
+	return issued, target, nil
+}
+
+// EnrolmentEligibilityWithRuntime reads only the enrolment identity and
+// action availability, applying the same device scope and eligibility rules as
+// EnrolmentWithRuntime while skipping inventory, history, certificates and
+// declarative evidence.
+func (service *Service) EnrolmentEligibilityWithRuntime(ctx context.Context, session auth.Session, enrolmentID string, runtime EnrolmentRuntime) (EnrolmentEligibility, error) {
+	id, err := parseUUID(enrolmentID)
+	if err != nil {
+		return EnrolmentEligibility{}, err
+	}
+	if session.SelectedGrant != nil {
+		return EnrolmentEligibility{}, ErrForbidden
+	}
+	result := EnrolmentEligibility{Actions: []EnrolmentAction{}}
+	err = service.withEnrolmentRead(ctx, session, func(tx pgx.Tx, actor auth.Actor) error {
+		issued, target, err := readEnrolmentBase(ctx, tx, actor, id, &result.Enrolment)
+		if err != nil {
+			return err
+		}
+		eligibilityRuntime := EnrolmentRuntime{RemoteOperations: runtime.RemoteOperations}
+		result.Actions, err = service.enrolmentActions(ctx, tx, session, actor, id, result.Enrolment.State, target, issued, eligibilityRuntime)
+		if err != nil {
+			return err
+		}
+		result.LostMode, err = service.enrolmentLostMode(ctx, tx, session, actor, id, result.Enrolment.State, target, issued.Mask, false)
+		return err
+	})
+	return result, err
 }
 
 // EnrolmentWithRuntime reads the enrolment record with the optional routes the
@@ -586,38 +720,22 @@ func (service *Service) EnrolmentWithRuntime(ctx context.Context, session auth.S
 		return EnrolmentDetail{}, ErrUnavailable
 	}
 	result := EnrolmentDetail{Inventory: EnrolmentInventory{Status: "unavailable", Items: []EnrolmentInventoryItem{}}, DeclarativeStatus: "unavailable", DeviceFacts: statusfacts.Unreported(), Actions: []EnrolmentAction{}, Certificates: unavailableCertificates()}
-	err = service.withFleetRead(ctx, session, func(tx pgx.Tx) error {
-		// Read current group membership in the same snapshot as the detail.
-		// The HTTP boundary's earlier verdict is not the read's authority.
-		var scopeUserID *uuid.UUID
-		if session.AgentGrant == nil && session.ReadGrant == nil {
-			userID, _, err := auth.OperationIdentity(session)
-			if err != nil {
-				return ErrForbidden
-			}
-			scopeUserID = &userID
-		}
-		err := result.Enrolment.scan(tx.QueryRow(ctx, `SELECT `+enrolmentSummaryColumns+` FROM mdm_enrolments e`+enrolmentSummaryJoins+`
- WHERE e.id=$1 AND e.user_channel_id IS NULL AND device_scope_admits_enrolment($2::uuid, e.id)`, id, scopeUserID), false)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
+	err = service.withEnrolmentRead(ctx, session, func(tx pgx.Tx, actor auth.Actor) error {
+		issued, target, err := readEnrolmentBase(ctx, tx, actor, id, &result.Enrolment)
+		// A selected fleet read returns the authorised identity, never the
+		// issuer's action eligibility, personal roster or command evidence.
 		if err != nil {
-			return ErrUnavailable
+			return err
+		}
+		if session.SelectedGrant != nil {
+			result.Enrolment.maskSelected()
+			return nil
 		}
 		result.History, result.HistoryTruncated, err = readEnrolmentHistory(ctx, tx, id, limits.PageItems)
 		if err != nil {
 			return err
 		}
-		var issued mdminventory.IssuedRights
-		if err := tx.QueryRow(ctx, `SELECT rights_kind,rights_mask FROM mdm_issued_access_rights WHERE enrolment_id=$1`, id).Scan(&issued.Kind, &issued.Mask); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return ErrUnavailable
-		}
 		rights := issued.Mask
-		target, err := validationtarget.Read(ctx, mdmdb.New(tx), id)
-		if err != nil {
-			return ErrUnavailable
-		}
 		if rights != nil && result.Enrolment.State == "active" {
 			if target.ADE {
 				template := runtimesettings.ADEDeviceNameTemplate.GetOrDefault(ctx, runtimesettings.NewStore(service.pool, runtimesettings.Shipped).InTx(tx))
@@ -688,28 +806,26 @@ func (service *Service) EnrolmentWithRuntime(ctx context.Context, session auth.S
 			}
 		}
 		result.DeviceFacts = platformDeviceFacts(result.DeviceFacts, target)
-		result.Actions, err = service.enrolmentActions(ctx, tx, session, id, result.Enrolment.State, target, issued, runtime)
+		result.Actions, err = service.enrolmentActions(ctx, tx, session, actor, id, result.Enrolment.State, target, issued, runtime)
 		if err != nil {
 			return err
 		}
 		if runtime.RemoteOperations && session.ReadGrant == nil {
-			now, err := store.DatabaseNow(ctx, tx)
-			if err != nil {
-				return ErrUnavailable
-			}
-			principal, err := auth.ObserveActorPrincipal(ctx, tx, session, now)
-			if err != nil {
-				return ErrUnavailable
-			}
-			if remoteops.CanRemoveManagement(principal) {
-				status, err := remoteops.ReadRemoveManagement(ctx, tx, id, result.Enrolment.State, target, rights)
+			if remoteops.CanRemoveManagement(actor.Principal) {
+				permitted, err := enrolmentActionPermitted(ctx, tx, actor, id, "mdm.remoteops.remove-management", authz.DeviceDestructive)
 				if err != nil {
-					return ErrUnavailable
+					return err
 				}
-				result.RemoveManagement = &status
+				if permitted {
+					status, err := remoteops.ReadRemoveManagement(ctx, tx, id, result.Enrolment.State, target, rights)
+					if err != nil {
+						return ErrUnavailable
+					}
+					result.RemoveManagement = &status
+				}
 			}
 		}
-		result.LostMode, err = service.enrolmentLostMode(ctx, tx, session, id, result.Enrolment.State, target, rights)
+		result.LostMode, err = service.enrolmentLostMode(ctx, tx, session, actor, id, result.Enrolment.State, target, rights, true)
 		if err != nil {
 			return err
 		}
@@ -734,7 +850,7 @@ func (service *Service) EnrolmentWithRuntime(ctx context.Context, session auth.S
 		if result.TimeZoneAtEnrolment, err = readTimeZoneAtEnrolment(ctx, tx, id); err != nil {
 			return ErrUnavailable
 		}
-		result.SettingsCommands, err = service.enrolmentSettingsCommands(ctx, tx, session, result.Enrolment.State, target, rights)
+		result.SettingsCommands, err = service.enrolmentSettingsCommands(ctx, tx, session, actor, id, result.Enrolment.State, target, rights)
 		if err != nil || result.Enrolment.State == "retired" {
 			return err
 		}
@@ -802,18 +918,35 @@ func returnChoicesRefusal(err error) string {
 	return "Return to Service availability could not be checked."
 }
 
-func (service *Service) enrolmentActions(ctx context.Context, tx pgx.Tx, session auth.Session, id uuid.UUID, state string, target mdmschema.Target, issued mdminventory.IssuedRights, runtime EnrolmentRuntime) ([]EnrolmentAction, error) {
+func enrolmentActionPermitted(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID, opKey string, capabilities ...authz.Capability) (bool, error) {
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor(opKey, capabilities...),
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: id})
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	return decision.Result == auth.Permit, nil
+}
+
+func (service *Service) enrolmentActions(ctx context.Context, tx pgx.Tx, session auth.Session, actor auth.Actor, id uuid.UUID, state string, target mdmschema.Target, issued mdminventory.IssuedRights, runtime EnrolmentRuntime) ([]EnrolmentAction, error) {
 	rights := issued.Mask
 	if session.ReadGrant != nil {
 		return []EnrolmentAction{}, nil
 	}
-	now, err := store.DatabaseNow(ctx, tx)
+	canDestructive, err := enrolmentActionPermitted(ctx, tx, actor, id, "mdm.destructive", authz.DeviceDestructive)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
-	principal, err := auth.ObserveActorPrincipal(ctx, tx, session, now)
+	canRemoteOps, err := enrolmentActionPermitted(ctx, tx, actor, id, "mdm.remoteops", authz.MDMRemoteOperations)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
+	}
+	canShutdown, err := enrolmentActionPermitted(ctx, tx, actor, id, "mdm.remoteops.shutdown", authz.MDMRemoteOperations, authz.DeviceDestructive)
+	if err != nil {
+		return nil, err
+	}
+	canOperationsCreate, err := enrolmentActionPermitted(ctx, tx, actor, id, "mdm.inventory.refresh", authz.OperationsCreate)
+	if err != nil {
+		return nil, err
 	}
 	var ddmEnabled bool
 	var token *string
@@ -828,7 +961,7 @@ func (service *Service) enrolmentActions(ctx context.Context, tx pgx.Tx, session
 	for _, action := range list {
 		if command, destructiveAction := destructiveActionCommands[action]; destructiveAction {
 			// Hidden, not merely disabled, without device.destructive.
-			if !principal.Capabilities.Has(authz.DeviceDestructive) {
+			if !canDestructive {
 				continue
 			}
 			reason := ""
@@ -857,9 +990,9 @@ func (service *Service) enrolmentActions(ctx context.Context, tx pgx.Tx, session
 			// These action rows are required by the enrolment response contract.
 			// Keep them disabled without authority rather than omitting them.
 			switch {
-			case !principal.Capabilities.Has(authz.MDMRemoteOperations):
+			case !canRemoteOps:
 				reason = "MDM remote operations permission is required."
-			case action == "shutdown" && !principal.Capabilities.Has(authz.DeviceDestructive):
+			case action == "shutdown" && !canShutdown:
 				reason = "Device shutdown permission is required."
 			case isMac:
 				reason = remoteops.MacOperationRefusal(powerCommand, target, rights)
@@ -874,7 +1007,7 @@ func (service *Service) enrolmentActions(ctx context.Context, tx pgx.Tx, session
 			// This is preflight readback only. Keep it out of destructiveActionCommands:
 			// ordinary Erase is not a way to deliver a Return to Service request.
 			switch {
-			case !principal.Capabilities.Has(authz.DeviceDestructive):
+			case !canDestructive:
 				reason = "Device erase permission is required."
 			case runtime.ReturnToService == nil || session.ReadGrant != nil:
 				reason = returnToServiceReadback(target, rights)
@@ -890,9 +1023,9 @@ func (service *Service) enrolmentActions(ctx context.Context, tx pgx.Tx, session
 			reason = "Declarative management is not enabled. Enable it before sending the agent package."
 		case action == "inventory" && !service.inventoryRuntime || action == "declarative-sync" && !service.declarativeRuntime:
 			reason = "Action runtime is unavailable."
-		case action == "inventory" && !principal.Capabilities.Has(authz.OperationsCreate):
+		case action == "inventory" && !canOperationsCreate:
 			reason = "Operations create permission is required."
-		case action == "declarative-sync" && !principal.Capabilities.Has(authz.MDMRemoteOperations):
+		case action == "declarative-sync" && !canRemoteOps:
 			reason = "MDM remote operations permission is required."
 		case action == "inventory":
 			err := issued.RefreshQueryEligibility("DeviceInformation", target)
@@ -923,19 +1056,18 @@ func (service *Service) enrolmentActions(ctx context.Context, tx pgx.Tx, session
 	return actions, nil
 }
 
-func (service *Service) enrolmentLostMode(ctx context.Context, tx pgx.Tx, session auth.Session, id uuid.UUID, state string, target mdmschema.Target, rights *int64) (*EnrolmentLostMode, error) {
+func (service *Service) enrolmentLostMode(ctx context.Context, tx pgx.Tx, session auth.Session, actor auth.Actor, id uuid.UUID, state string, target mdmschema.Target, rights *int64, includeParked bool) (*EnrolmentLostMode, error) {
 	if session.ReadGrant != nil || !service.lostModeRuntime || target.OS != "iOS" {
 		return nil, nil
 	}
-	now, err := store.DatabaseNow(ctx, tx)
+	manage, err := enrolmentActionPermitted(ctx, tx, actor, id, "mdm.lost-mode.manage", authz.MDMLostModeManage)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
-	principal, err := auth.ObserveActorPrincipal(ctx, tx, session, now)
+	read, err := enrolmentActionPermitted(ctx, tx, actor, id, "mdm.location.read", authz.MDMLocationRead)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
-	manage, read := principal.Capabilities.Has(authz.MDMLostModeManage), principal.Capabilities.Has(authz.MDMLocationRead)
 	if !manage && !read {
 		return nil, nil
 	}
@@ -972,6 +1104,9 @@ func (service *Service) enrolmentLostMode(ctx context.Context, tx pgx.Tx, sessio
 		}
 		result.Actions = append(result.Actions, action)
 	}
+	if !includeParked {
+		return result, nil
+	}
 	rows, err := tx.Query(ctx, `SELECT command.command_uuid,command.request_type,q.parked_at FROM mdm_enrolment_queue q JOIN mdm_commands command ON command.id=q.command_id
  WHERE q.enrolment_id=$1 AND q.state='parked' AND q.park_reason='lost-mode' ORDER BY q.parked_at DESC, command.command_uuid LIMIT $2`, id, service.maximumItems)
 	if err != nil {
@@ -995,7 +1130,7 @@ func (service *Service) enrolmentLostMode(ctx context.Context, tx pgx.Tx, sessio
 // enrolmentSettingsCommands mirrors routine authority and settings.Eligible
 // against the persisted target and issued rights. Enqueue rechecks both under
 // locks and reserves Mac naming and non-Settings commands to the Owner.
-func (service *Service) enrolmentSettingsCommands(ctx context.Context, tx pgx.Tx, session auth.Session, state string, target mdmschema.Target, rights *int64) (*EnrolmentSettingsCommands, error) {
+func (service *Service) enrolmentSettingsCommands(ctx context.Context, tx pgx.Tx, session auth.Session, actor auth.Actor, id uuid.UUID, state string, target mdmschema.Target, rights *int64) (*EnrolmentSettingsCommands, error) {
 	if session.ReadGrant != nil || !service.settingsCommandsRuntime || (target.OS != "iOS" && target.OS != "macOS" && target.OS != "tvOS" && target.OS != "visionOS") {
 		return nil, nil
 	}
@@ -1007,15 +1142,11 @@ func (service *Service) enrolmentSettingsCommands(ctx context.Context, tx pgx.Tx
 		if target.OS != "iOS" {
 			return nil, nil
 		}
-		now, err := store.DatabaseNow(ctx, tx)
+		permitted, err := enrolmentActionPermitted(ctx, tx, actor, id, "mdm.settings.command", authz.MDMRemoteOperations)
 		if err != nil {
-			return nil, ErrUnavailable
+			return nil, err
 		}
-		principal, err := auth.ObserveActorPrincipal(ctx, tx, session, now)
-		if err != nil {
-			return nil, ErrUnavailable
-		}
-		if !principal.Capabilities.Has(authz.MDMRemoteOperations) {
+		if !permitted {
 			return nil, nil
 		}
 	}

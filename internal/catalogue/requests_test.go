@@ -98,7 +98,7 @@ func TestRequestServiceRefusesAProhibitedPackageUnderItsOtherName(t *testing.T) 
 			t.Fatal(err)
 		}
 		digest := sha256.Sum256(canonical)
-		active, err := baselinePayload(cataloguedb.LockCurrentCataloguePolicyBaselineRow{ID: pgUUIDText(baselineID), Revision: 1, CanonicalPayload: canonical, CanonicalPayloadDigest: digest[:]})
+		active, err := baselinePayload(cataloguedb.LockCurrentCataloguePolicyBaselineRow{ID: canonicalUUID(baselineID), Revision: 1, CanonicalPayload: canonical, CanonicalPayloadDigest: digest[:]})
 		if err != nil {
 			t.Fatal(err)
 		}

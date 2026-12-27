@@ -202,7 +202,7 @@ function AddWorkloadDialog({
 }
 
 export function MDMCohortsPage() {
-  const { ownerAuthority, hasCapability } = useCapabilities()
+  const { administrativeAuthority, hasCapability } = useCapabilities()
   const [choices, setChoices] = useState<api.Choices | null>(null)
   const [workloads, setWorkloads] = useState<api.Workload[]>([])
   const [preview, setPreview] = useState<api.Preview | null>(null)
@@ -220,7 +220,7 @@ export function MDMCohortsPage() {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<api.Workload>()
   const [detail, setDetail] = useState<api.Decision | null>(null)
-  const owner = ownerAuthority
+  const owner = administrativeAuthority
   const canPublish = hasCapability('operations.create')
   const canReadGroups = hasCapability('device-groups.read')
   const canOpenEnrolments = hasCapability('fleet.read')

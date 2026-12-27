@@ -442,6 +442,27 @@ test(
           page.getByText('The audit events could not be loaded'),
         ).toBeVisible()
         await expect(table).toHaveCount(0)
+
+        await search.fill('operation')
+        await expect(rows).toHaveCount(events.length)
+        // Type and delete a letter before the router shows the first address.
+        await search.evaluate(async (input) => {
+          const { set } = Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            'value',
+          )
+          for (const value of ['operationx', 'operation']) {
+            set.call(input, value)
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          await new Promise((resolve) => setTimeout(resolve, 500))
+        })
+        await expect(search).toHaveValue('operation')
+        assert.equal(
+          new URL(page.url()).searchParams.get('search'),
+          'operation',
+          'the address must hold the text shown in the search field',
+        )
       },
     )
   },

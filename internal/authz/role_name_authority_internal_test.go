@@ -55,13 +55,8 @@ type roleNameSite struct {
 // the presentation checks S7 removes. S1c removed the report-schedule gate.
 const (
 	reasonVocabulary       = "authz vocabulary: the role enum and the legacy role switch (section 2.1; S2a folds the legacy names)"
-	reasonNativeStepUp     = "native Owner step-up (section 2.3, RequireFreshNativeOwnerSession)"
 	reasonOwnerSession     = "command analytics user-origin control (section 2.3, RequireOwnerSession)"
-	reasonActivation       = "Homebrew policy activation (section 2.3)"
-	reasonFleetApply       = "fleet-config apply (section 2.3)"
-	reasonOnboarding       = "onboarding read and dismiss (section 2.3)"
 	reasonCohort           = "MDM cohort profile roles and overrides (section 2.3)"
-	reasonDisplayName      = "native display names (section 2.3)"
 	reasonInvariant        = "Owner invariants: last active Owner (section 2.3)"
 	reasonSCIM             = "SCIM cannot grant or mutate an Owner; mapping priority over built-in roles (section 2.3)"
 	reasonNotRole          = "not a role: the declaration origin vocabulary also has \"operator\""
@@ -78,7 +73,6 @@ const (
 	reasonConsoleVocab     = "console role vocabulary: type unions, role pickers and labels (section 3.5; S7 reworks)"
 	reasonConsoleParser    = "console role vocabulary parser (section 7 item 8 keeps the session parser)"
 	reasonPreassignCeiling = "preassignment never grants Owner: an Owner comes only from the configured emergency selector (#1667; #1656 public contracts); a grant ceiling, not request authority"
-	reasonAdmissionOwner   = "the just-in-time admission policy write needs an elevated structural Owner (#1667; #1656 public contracts)"
 	reasonJITAuditor       = "just-in-time admission assigns only Auditor (#1667 AC1); an assignment, not request authority"
 	reasonRotationSource   = "not authority: FileVault rotation requester provenance, owner or schedule (BMC-0441; the gate is RequireFreshNativeOwnerSession)"
 )
@@ -92,6 +86,8 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/advisory/nvd_applicability.go", "<package>", 2, "not a role: the NVD API's own `operator` JSON key on configurations and nodes, decoded not decided"},
 	{"internal/authz/authz.go", "IsStructuralOwner", 1, "the structural Owner predicate: agent credential issuance and the console's server-issued ownerAuthority session member are this answer (section 3.5)"},
 	{"internal/authz/authz.go", "CanEraseDeviceData", 2, "retired app-data erasure requires a built-in Owner or Admin with fresh OIDC proof (#255); shared by RequireFreshOIDCDeviceErasureSession and the session's server-issued deviceDataErasureAuthority member"},
+	{"internal/authz/authz.go", "StructuralOwnerPresets", 1, "structural Owner preset slice used by auth.Requirement clauses for Owner-only routes and services (#83)"},
+	{"internal/authz/authz.go", "AdministrativePresets", 2, "administrative preset slice (Owner, Admin) used by auth.Requirement clauses (#83)"},
 
 	// Schema fragments, keyed by file. Fragments are append-only, so a new
 	// fragment that spells a role fails until it is listed here.
@@ -195,28 +191,31 @@ var roleNameAllowlist = []roleNameSite{
 	{"db/schema/000000001694_delivery_evidence.sql", "<file>", 1, "reader confirmation withdrawal requires an active structural Owner for both session and agent attribution (section 2.3; #4134)"},
 	{episodeMaterialFragment, "<file>", 2, "not a role: configuration and activation declaration origins, both checked below"},
 	{custodyBatchAuditFragment, "<file>", 9, reasonAuditSchema + " (8, the same inherited invitation audit data predicates, not custody, token, lock, CA, unassignment, hold, scope or route authority); an Owner is always fleet-wide, so a device-group scope marker never restricts one (1, #2927)"},
+	{"db/schema/000000001786_access_foundation.sql", "<file>", 4, "release A upgrade snapshot and coverage views preserve the Owner fleet-wide scope invariant (2) and SCIM directory mapping precedence (2); replaced in release B"},
+
+	{"db/schema/000000001788_access_assignments.sql", "<file>", 21, "assignment and mapping role vocabulary, stopped comparison, emergency and first Owner invariants, role evidence and reader confirmation guard"},
 
 	// Go, keyed by enclosing function.
-	{"internal/access/custom_role_change.go", "Service.changeToCustomRole", 1, reasonInvariant},
-	{"internal/access/device_scope.go", "Service.SetDeviceGroupScope", 1, "an Owner is always fleet-wide: a device-group scope never applies to one (#2927)"},
 	{"internal/access/email_preassignment.go", "canChangeRoleWhileEmailPending", 1, reasonPreassignCeiling},
 	{"internal/access/lifecycle_policy.go", "ReadLifecyclePolicy", 5, reasonInvariant + "; the role list is the lifecycle option vocabulary"},
 	{"internal/access/preassign.go", "ValidPreassignRequest", 1, reasonPreassignCeiling},
-	{"internal/access/service.go", "Service.Mutate", 3, reasonInvariant},
-	{"internal/access/service.go", "Service.SetNativeDisplayName", 1, reasonDisplayName},
-	{"internal/access/service.go", "Service.apply", 1, "records role provenance, never authority: the directory cannot manage an Owner (#1667)"},
 	{"internal/access/service.go", "authorized", 6, reasonLifecycleS6},
 	{"internal/accessread/service.go", "roleCapabilitySets", 4, reasonProjection},
+	{"internal/auth/browser_sessions.go", "displayRole", 4, reasonProjection + " (display only, matching the People sort key)"},
+	{"db/queries/auth/browser_sessions.sql", "ListAccessUsers", 4, reasonProjection + " (People sort key)"},
+	{"db/queries/auth/browser_sessions.sql", "ListAccessUsersBefore", 4, reasonProjection + " (People sort key)"},
+	{"db/queries/auth/browser_sessions.sql", "ListAccessUsersForConsole", 4, reasonProjection + " (People sort key)"},
+	{"internal/dbquery/queries_generated.go", "<package>", 12, reasonProjection + " (generated query inventory mirroring the three People sort-key queries in db/queries/auth/browser_sessions.sql)"},
 	{"internal/auth/fresh_authority.go", "requireOIDCOwnerSession", 1, "structural Owner under OIDC session authority (#1668), the replacement of the native Owner check"},
 	{"internal/auth/owner_invariant.go", "CountActiveOwners", 1, reasonInvariant},
 	{"internal/auth/owner_session.go", "RequireOwnerSession", 1, reasonOwnerSession},
 	{"internal/authz/authz.go", "<package>", 8, reasonVocabulary},
-	{"internal/authz/authz.go", "Allows", 1, reasonVocabulary},
 	{"internal/authz/capability_tiers.go", "OwnerAssigned", 1, reasonVocabulary},
 	{"internal/authz/authz.go", "ValidRole", 4, reasonVocabulary},
 	{"internal/fleetsim/fleet.go", "Fleet.seedOwner", 1, reasonFleetsim},
-	{"internal/httpapi/access_lifecycle_routes.go", "addAccessLifecycleOpenAPI", 10, reasonProjection + " (lifecycle 4; preassignment request and answer enums 6)"},
-	{"internal/httpapi/operator_openapi.go", "addOperatorOpenAPI", 3, reasonProjection + " (SCIM group mapping enum)"},
+	{"internal/httpapi/access_lifecycle_openapi.go", "accessChoiceSchema", 4, reasonProjection + " (assignment and preassignment request enums)"},
+	{"internal/httpapi/access_lifecycle_openapi.go", "addAccessLifecycleOpenAPI", 3, reasonProjection + " (preassignment answer enum)"},
+	{"internal/httpapi/scim_openapi.go", "mappingChoiceSchema", 3, reasonProjection + " (SCIM mapping and preview presets)"},
 	{"internal/httpapi/router.go", "addBrowserSessionOpenAPI", 4, reasonProjection},
 	{"internal/httpapi/wave5_openapi.go", "addWaveFiveReadOpenAPI", 21, reasonProjection},
 	{"internal/httpapi/wave5_read_routes.go", "waveFiveReadRoutes.userQuery", 4, reasonProjection},
@@ -227,43 +226,37 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/mdm/cohort/choices.go", "Service.Choices", 1, reasonNotRole},
 	{"internal/mdm/cohort/capture_reads.go", "Service.readNativeDeclarations", 2, reasonNotRole},
 	{"internal/mdm/cohort/native_conflicts.go", "Service.nativeConfigurationGuard", 1, reasonNotRole},
-	{"internal/mdm/cohort/role.go", "requireOwnerRole", 1, reasonCohort},
-	{"internal/mdm/cohort/service.go", "Service.publish", 3, reasonCohort + "; exact deadline extensions additionally require Owner/Admin acknowledgement"},
+	{"internal/mdm/cohort/role.go", "requireOwnerRole", 2, reasonCohort},
 	{"internal/mdm/cohort/withdraw_all.go", "resolveWithdrawalConfiguration", 1, reasonNotRole},
 	{"internal/mdm/cohort/snapshot.go", "Service.resolveBody", 1, reasonNotRole},
-	{"internal/mdm/cohort_authority.go", "RequireAcceptedCohortAuthorityTx", 1, reasonCohort},
 	{"internal/mdm/declarative/asset_revision.go", "PrepareAndSealAssetRevision", 1, reasonNotRole},
 	{"internal/mdm/declarative/cohort.go", "PostgresEngine.ReadCohortDeclarationTx", 1, reasonNotRole},
 	{"internal/mdm/declarative/display_name.go", "OperatorService.Rename", 1, reasonNotRole},
 	{"internal/mdm/declarative/document.go", "OperatorService.ReadProductivityDocument", 1, reasonNotRole},
 	{"internal/mdm/declarative/save.go", "PostgresEngine.saveTx", 1, reasonNotRole},
 	{"internal/mdm/declarative/save.go", "PostgresEngine.saveTxWithOrigin", 3, reasonNotRole},
-	{"internal/mdm/deviceread/filevault_rotation.go", "readerIsOwner", 1, reasonNativeStepUp + "; read-only FileVault rotation, Setup Assistant release and iOS Settings command action offers mirror their existing POSTs' Owner predicate; advisory only, each POST re-proves authority"},
 	{"internal/mdm/filevault/rotation/rotation.go", "ownerRequester.record", 1, reasonRotationSource},
 	{"internal/mdm/remoteops/remove_management.go", "CanRemoveManagement", 2, "exact RemoveManagement browser intent reserves device.destructive to Owner and Admin under the owner ruling; live step-up is checked separately"},
 	{"internal/mdm/updateenforcement/continuity.go", "RequireAcknowledgingRole", 2, "exact update-deadline acknowledgement by live Owner/Admin; ordinary OperationsCreate authority remains required"},
 	{"internal/mdm/schema/extensible_sso_editor_generated.go", "<package>", 4, "not a role: Apple Platform SSO local account Admin mode, two help descriptions and two enum values; not BrewMDM authority"},
-	{"internal/oidc/admission_http.go", "PostgresAdmission.Set", 1, reasonAdmissionOwner},
 	{"internal/oidc/email_preassignment.go", "pendingEmailClaim.consume", 1, reasonPreassignCeiling},
 	{"internal/oidc/admission_policy.go", "insertJITUser", 1, reasonJITAuditor},
-	{"internal/oidc/emergency.go", "Service.lockOrCreateProtectedOwner", 1, "configured emergency Owner bootstrap (#1666): the first qualifying sign-in of the reserved subject creates the protected Owner; an assignment, not request authority"},
+	{"internal/oidc/emergency.go", "Service.lockOrCreateProtectedOwner", 2, "configured emergency Owner bootstrap and locked validation of the reserved assignment"},
 	{"internal/oidc/first_owner.go", "Service.completeFirstOwner", 2, "first everyday Owner bootstrap (#2533): check for an ordinary Owner and make the one-time assignment; neither is request authority"},
-	{"internal/onboarding/service.go", "Service.Dismiss", 1, reasonOnboarding},
-	{"internal/onboarding/service.go", "Service.Read", 1, reasonOnboarding},
-	{"internal/policy/activation.go", "lockSessionOwnerAuthority", 1, reasonActivation},
-	{"internal/policy/fleet_apply.go", "lockFleetApplyAuthority", 1, reasonFleetApply},
-	{"internal/scim/service.go", "<package>", 5, reasonSCIM},
+	{"internal/scim/mapping.go", "GroupMappingChoice.validate", 1, "mapped Admin access must cover the fleet"},
+	{"internal/scim/service.go", "<package>", 3, reasonSCIM},
 	{"internal/scim/service.go", "ProvisionedRole.valid", 3, reasonSCIM},
 	{"internal/scim/service.go", "Service.DeactivateUser", 1, reasonSCIM},
 	{"internal/scim/service.go", "Service.upsertUser", 1, reasonSCIM},
 	{"internal/scim/service.go", "protectedSCIMRole", 1, reasonSCIM},
+	{"internal/scim/upgrade_projection.go", "RoleRank", 3, reasonSCIM},
 	{"internal/testdb/harness.go", "poolLabel", 1, reasonNotRoleDB},
 
 	// Console, keyed by file.
 	{"web/src/auth-client.ts", "<file>", 4, reasonConsoleVocab + ": shared wire values used by the session parser"},
 	{"web/src/features/access/AccessPage.tsx", "<file>", 4, reasonConsoleVocab},
 	{"web/src/features/access/AssignUserPanel.tsx", "<file>", 4, reasonConsoleVocab + ": the preassignment role picker and its default"},
-	{"web/src/features/access/access-api.ts", "<file>", 7, reasonConsoleParser + " (4); " + reasonConsoleS7 + " (1); " + reasonPreassignCeiling + ", restated in the console type and answer parser (2)"},
+	{"web/src/features/access/access-api.ts", "<file>", 8, reasonConsoleParser + " (4); " + reasonConsoleS7 + " (1); " + reasonPreassignCeiling + ", restated in the console type and answer parser (2); release-gains Admin projection parser (1)"},
 	{"web/src/features/fleet/FleetPage.tsx", "<file>", 1, reasonConsoleVocab + " (a label)"},
 	{"web/src/features/fleet/device-actions-menu.tsx", "<file>", 1, reasonConsoleS7},
 	{"web/src/features/fleet/device-groups-panel.tsx", "<file>", 1, reasonNotRoleLabel},
@@ -1161,6 +1154,7 @@ var capabilityNearMisses = map[string]string{
 	"fleet:read":           "API token scope, not fleet.read",
 	"vulnerabilities:read": "API token scope, not vulnerabilities.read",
 	"policy:read":          "API token scope, not policy.read",
+	"scripts:run":          "API token selected action, not scripts.run",
 }
 
 // closedCapabilityValues reads every Capability constant in authz.go, the

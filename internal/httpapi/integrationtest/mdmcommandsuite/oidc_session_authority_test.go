@@ -216,7 +216,7 @@ func TestOIDCRemoteOperationsRoleAndProofMatrix(t *testing.T) {
 			if tc.restart {
 				send(t, "RestartDevice", "routine-missing-target", "/api/v1/mdm/enrolments/"+uuid.NewString()+"/remote-operations", http.StatusConflict, false)
 			}
-			if tc.role != "owner" {
+			if tc.role != "owner" && tc.role != "admin" {
 				send(t, "DeviceConfigured", "release-reserved-0001", "", http.StatusForbidden, false)
 			}
 			if tc.restart {
@@ -233,7 +233,7 @@ func TestOIDCRemoteOperationsRoleAndProofMatrix(t *testing.T) {
 			}
 			if tc.role == "admin" {
 				// An existing receipt is not authority after the database role changes.
-				oidcExec(t, h, `UPDATE users SET role='auditor' WHERE id=$1`, actor)
+				oidcExec(t, h, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, actor)
 				send(t, "RestartDevice", "routine-restart-0001", "", http.StatusForbidden, false)
 			}
 			assertRemoteEffects(t, h, effects)
@@ -300,7 +300,7 @@ func TestOIDCDestructiveCommandStepUpPolicy(t *testing.T) {
 			oidcAge(t, f.h, f.user, 30*time.Minute)
 			assertPost(destructiveBrowserEraseBody, eraseKey, http.StatusForbidden, true, 2)
 			// A receipt cannot be replayed after the session loses its role authority.
-			oidcExec(t, f.h, `UPDATE users SET role='auditor' WHERE id=$1`, f.user)
+			oidcExec(t, f.h, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, f.user)
 			assertPost(destructiveBrowserLockBody, lockKey, http.StatusForbidden, false, 2)
 		})
 	}
@@ -455,7 +455,7 @@ func TestOIDCRoutineAuthoringRunsThirtyMinutesAfterSignIn(t *testing.T) {
 		t.Fatalf("default composition 30 minutes after sign-in = %d %s", response.Code, response.Body)
 	}
 	assertSettingsEffects(t, h, 2)
-	oidcExec(t, h, `UPDATE users SET role = 'auditor' WHERE id = $1`, user)
+	oidcExec(t, h, `UPDATE access_assignments SET role = 'auditor' WHERE user_id= $1`, user)
 	if code, cause := refusal(settingsSend(prospective, token, csrf, body, "oidc-routine-denied-00001")); code < 400 || cause == stepUpRequired {
 		t.Fatalf("auditor = %d %q, want an unprompted refusal", code, cause)
 	}
@@ -478,20 +478,21 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 				if code := browser.signIn(provider, "break-glass-subject", true); code != http.StatusSeeOther {
 					t.Fatalf("Owner sign-in = %d, want 303", code)
 				}
-				actor, _ = browser.session(true, true)["userId"].(string)
+				actor, _ = browser.session(h, true, true)["userId"].(string)
 				if actor == "" {
 					t.Fatal("Owner session did not identify its actor")
 				}
 			} else {
 				actor = uuid.NewString()
 				subject := "settings-" + tc.role
-				oidcExec(t, h, `INSERT INTO users (id, role) VALUES ($1, $2)`, actor, tc.role)
+				oidcExec(t, h, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, actor, tc.role)
 				oidcExec(t, h, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id)
 					SELECT id, issuer, $2, $1 FROM oidc_connections WHERE state = 'active'`, actor, subject)
 				if code := browser.signIn(provider, subject, nil); code != http.StatusSeeOther {
 					t.Fatalf("sign-in = %d, want 303", code)
 				}
-				if view := browser.session(false, false); view["role"] != tc.role || view["userId"] != actor {
+				if view := browser.session(h, tc.role == "admin", tc.role == "admin"); view["role"] != tc.role || view["userId"] != actor {
 					t.Fatalf("session did not identify the %s actor", tc.role)
 				}
 			}
@@ -555,7 +556,7 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 					if item.Action == "data-roaming" {
 						roaming = &item
 					}
-					if tc.role != "owner" && (item.Action == "refresh-cellular-plans" || item.Action == "clear-restrictions-password") {
+					if tc.role != "owner" && tc.role != "admin" && (item.Action == "refresh-cellular-plans" || item.Action == "clear-restrictions-password") {
 						t.Fatalf("reserved command offered: %v", item)
 					}
 				}
@@ -578,7 +579,7 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 				send(settingsTestBody, key, http.StatusBadRequest)
 			}
 			oidcExec(t, h, `UPDATE mdm_issued_access_rights SET rights_mask=8191`)
-			if tc.role != "owner" {
+			if tc.role != "owner" && tc.role != "admin" {
 				send(`{"command":"ClearRestrictionsPassword","confirmation":"`+settings.ConfirmationPhrase(receipt.EnrolmentID)+`"}`, uuid.NewString(), http.StatusForbidden)
 				send(`{"command":"RefreshCellularPlans","esimServerUrl":"https://carrier.example.test"}`, uuid.NewString(), http.StatusForbidden)
 				oidcExec(t, h, `UPDATE mdm_devices SET platform='macos',model_family='Mac',operating_system='macOS'`)
@@ -587,7 +588,7 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 				}
 				send(`{"command":"Settings","item":"DeviceName","deviceName":"Fixture Mac"}`, uuid.NewString(), http.StatusForbidden)
 				oidcExec(t, h, `UPDATE mdm_devices SET platform='ios',model_family=$1,operating_system='iOS'`, tc.model)
-				oidcExec(t, h, `UPDATE users SET role='auditor' WHERE id=$1`, actor)
+				oidcExec(t, h, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, actor)
 				send(settingsTestBody, key, http.StatusForbidden)
 			}
 			assertSettingsEffectsWithOutboxBaseline(t, h, 1, signInOutbox)
@@ -596,7 +597,7 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 }
 
 // Device revocation through its real route is routine (owner decision P4): a
-// live OIDC Owner revokes at any proof age, its terminal state and audit in
+// live OIDC Owner or Admin revokes at any proof age, its terminal state and audit in
 // one transaction. Every other actor changes nothing.
 func TestOIDCOwnerRevokesADeviceAtAnyProofAge(t *testing.T) {
 	t.Parallel()
@@ -612,7 +613,8 @@ func TestOIDCOwnerRevokesADeviceAtAnyProofAge(t *testing.T) {
 		user := uuid.NewString()
 		token, csrf := bytes.Repeat([]byte{marker}, 32), bytes.Repeat([]byte{marker + 0x80}, 32)
 		tokenDigest, csrfDigest := profileRemovalHTTPDigest("brewmdm.session-token/v1", token), profileRemovalHTTPDigest("brewmdm.session-csrf/v1", csrf)
-		oidcExec(t, h, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+		oidcExec(t, h, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 		oidcExec(t, h, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, uuid.New(), user, tokenDigest[:], csrfDigest[:])
 		return user, token, csrf
 	}
@@ -666,7 +668,13 @@ func TestOIDCOwnerRevokesADeviceAtAnyProofAge(t *testing.T) {
 	}
 	local, localToken, localCSRF := actor("owner")
 	refused("unproved Owner", local, localToken, localCSRF)
-	for _, role := range []string{"admin", "operator", "auditor"} {
+	admin, token, csrf := actor("admin")
+	oidcSessions(t, h, admin, 30*time.Minute)
+	id := endpoint()
+	if code, cause := revoke(token, csrf, id); code != http.StatusOK || status(id) != "revoked" || audits(admin, id) != 1 {
+		t.Fatalf("Admin = %d %q, status=%s audits=%d", code, cause, status(id), audits(admin, id))
+	}
+	for _, role := range []string{"operator", "auditor"} {
 		user, token, csrf := actor(role)
 		oidcSessions(t, h, user, 0)
 		refused(role, user, token, csrf)

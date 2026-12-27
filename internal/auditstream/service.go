@@ -118,7 +118,7 @@ func (service *Service) Get(ctx context.Context) (View, error) {
 	err := store.WithTx(ctx, service.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		current, err := scanRow(tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM audit_stream_destinations WHERE singleton"))
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
+			return store.ExpectedRollback(ErrNotFound)
 		}
 		if err != nil {
 			return err
@@ -209,7 +209,7 @@ func validSecret(secret string) bool {
 }
 
 // Configure creates the destination or replaces it. It seals a shared secret,
-// so it needs the fresh native Owner session the other secret writes need
+// so it needs the fresh administrative session the other secret writes need
 // (ErrStepUpRequired otherwise). The stream starts at the present: only events
 // committed after the destination exists are queued (an export covers
 // history). Replacing keeps the queue, so a rotated secret or a moved endpoint
@@ -524,14 +524,13 @@ func (service *Service) record(ctx context.Context, tx pgx.Tx, fact audit.AuditS
 	return service.audit.Append(ctx, tx, entry)
 }
 
-// requireFreshOwner is the step-up for sealing a secret: the session must be a
-// freshly proved native Owner session, rechecked inside the write transaction.
+// Recheck the Owner or Admin inside the transaction that seals the secret.
 func requireOwner(ctx context.Context, tx pgx.Tx, session auth.Session) error {
 	now, err := store.DatabaseNow(ctx, tx)
 	if err != nil {
 		return ErrUnavailable
 	}
-	if err := auth.RequireActorOwner(ctx, tx, session, now, auth.StepUp); err != nil {
+	if err := auth.RequireActorAdministrative(ctx, tx, session, now, auth.StepUp); err != nil {
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			if session.AgentGrant != nil {
 				return err

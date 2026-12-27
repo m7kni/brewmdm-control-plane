@@ -419,7 +419,7 @@ func (s *Service) available(ctx context.Context, session auth.Session) (save, pu
 		if err != nil {
 			return ErrUnavailable
 		}
-		save, publish = principal.Capabilities.Has(SaveCapability), principal.Capabilities.Has(PublishCapability)
+		save, publish = principal.HasCompleteCapability(SaveCapability), principal.HasCompleteCapability(PublishCapability)
 		return nil
 	}))
 	return save, publish, err

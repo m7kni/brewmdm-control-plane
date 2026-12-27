@@ -18,6 +18,7 @@ import (
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	nanomdm "github.com/micromdm/nanomdm/mdm"
 )
 
@@ -174,7 +175,7 @@ func (f *escrowFixture) plan(t *testing.T, enrolment uuid.UUID, wifi []byte, app
 	t.Helper()
 	id, actor := uuid.New(), uuid.New()
 	signer := sha256.Sum256(f.cert.Raw)
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+	if _, err := rolefixture.Create(f.ctx, f.h.MigrationPool(), rolefixture.RoleSpec{UserID: actor, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	var digest []byte

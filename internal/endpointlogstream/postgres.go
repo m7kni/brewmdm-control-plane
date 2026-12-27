@@ -22,7 +22,9 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointlogstreamdb"
 )
@@ -200,12 +202,12 @@ func (p *PostgresRepository) Commit(ctx context.Context, supplied Custody, batch
 			return ErrInvalid
 		}
 		inserted, err := endpointlogstreamdb.New(tx).InsertEndpointLogBatch(ctx, endpointlogstreamdb.InsertEndpointLogBatchParams{
-			ID: rowUUID(rowID), InstanceID: rowUUID(instanceUUID), DeviceID: rowUUID(deviceUUID),
-			BatchID: rowUUID(batchID), FirstSequence: firstSequence, LastSequence: lastSequence,
+			ID: pgconv.UUID(rowID), InstanceID: pgconv.UUID(instanceUUID), DeviceID: pgconv.UUID(deviceUUID),
+			BatchID: pgconv.UUID(batchID), FirstSequence: firstSequence, LastSequence: lastSequence,
 			RecordCount: recordCount, Payload: batch.Raw, BatchSha256: rawHash[:],
 			PayloadSha256: batch.PayloadDigest, LossLedgerSha256: batch.LossDigest,
 			Signature: mustDecode(batch.Envelope.Signature.Value), RetentionClass: retention,
-			ReceivedAt: pgtype.Timestamptz{Time: result.ReceivedAt, Valid: true}, ReceiptID: rowUUID(receiptID),
+			ReceivedAt: pgtype.Timestamptz{Time: result.ReceivedAt, Valid: true}, ReceiptID: pgconv.UUID(receiptID),
 		})
 		if err != nil || !inserted.ReceiptID.Valid || inserted.ReceiptID.Bytes != receiptID ||
 			!inserted.ReceivedAt.Valid || !inserted.ReceivedAt.Time.Equal(result.ReceivedAt) {
@@ -287,7 +289,7 @@ func (p *PostgresRepository) OwnerConfiguration(ctx context.Context, session aut
 	}
 	var result Configuration
 	err := store.WithTx(ctx, p.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if _, err := freshOwner(ctx, tx, session, authz.DiagnosticsManage); err != nil {
+		if _, err := freshOwner(ctx, tx, session, authz.DiagnosticsManage, deviceID); err != nil {
 			return err
 		}
 		var activeDeviceID string
@@ -322,7 +324,7 @@ func (p *PostgresRepository) SetConfigurationResult(ctx context.Context, session
 	}
 	var result Configuration
 	err := store.WithTx(ctx, p.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		actor, err := freshOwner(ctx, tx, session, authz.DiagnosticsManage)
+		actor, err := freshOwner(ctx, tx, session, authz.DiagnosticsManage, configuration.DeviceID)
 		if err != nil {
 			return err
 		}
@@ -418,7 +420,7 @@ func (p *PostgresRepository) Query(ctx context.Context, session auth.Session, qu
 		options.IsoLevel = pgx.RepeatableRead
 	}
 	err := store.WithTx(ctx, p.pool, options, func(tx pgx.Tx) error {
-		actor, err := freshOwner(ctx, tx, session, authz.DiagnosticsManage)
+		actor, err := freshOwner(ctx, tx, session, authz.DiagnosticsManage, query.DeviceID)
 		if err != nil {
 			return err
 		}
@@ -495,10 +497,11 @@ func (P1363Verifier) Verify(_ context.Context, publicKey, signed, signature []by
 	return nil
 }
 
-// freshOwner resolves a fresh browser session, or an admitted agent grant
-// issued by an Owner, rechecked here with its token and issuer share-locked
-// until commit. Every caller writes (configuration or audit) in this tx.
-func freshOwner(ctx context.Context, tx pgx.Tx, session auth.Session, capability authz.Capability) (uuid.UUID, error) {
+// freshOwner resolves a browser session covering deviceID, or an admitted
+// agent grant issued by an Owner, rechecked here with its token and issuer
+// share-locked until commit. Every caller writes (configuration or audit) in
+// this tx.
+func freshOwner(ctx context.Context, tx pgx.Tx, session auth.Session, capability authz.Capability, deviceID string) (uuid.UUID, error) {
 	if session.AgentGrant != nil {
 		actor, err := canonicalid.Read(session.UserID)
 		if err != nil || auth.RequireAgentGrant(ctx, tx, session, capability, true) != nil {
@@ -514,13 +517,16 @@ func freshOwner(ctx context.Context, tx pgx.Tx, session auth.Session, capability
 	if err != nil {
 		return uuid.Nil, ErrRefused
 	}
+	deviceUUID, err := canonicalid.Read(deviceID)
+	if err != nil {
+		return uuid.Nil, ErrRefused
+	}
 	now, err := store.DatabaseNow(ctx, tx)
-	if err != nil || auth.RequireRoutineSessionCapability(ctx, tx, actor, sid, now, capability) != nil {
+	if err != nil || auth.RequireTargetedSessionCapability(ctx, tx, actor, sid, now, capability, false, devicescope.Target{Kind: devicescope.TargetEndpoint, ID: deviceUUID}) != nil {
 		return uuid.Nil, ErrRefused
 	}
 	return actor, nil
 }
-func rowUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
 func flatten(resources []contract.ResourceLogsV1) []Record {
 	var records []Record
 	for _, resource := range resources {

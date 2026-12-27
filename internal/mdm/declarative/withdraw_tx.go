@@ -13,6 +13,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -46,14 +47,14 @@ func (service *OperatorService) UnassignInWithdrawalTx(ctx context.Context, tx p
 		return classifyOperatorMutation(err)
 	}
 	queries := mdmdb.New(service.pool).WithTx(tx)
-	if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(declaration)); err != nil {
+	if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(declaration)); err != nil {
 		return classifyOperatorMutation(err)
 	}
-	origin, err := queries.GetMDMDeclarationOrigin(ctx, pgUUID(declaration))
+	origin, err := queries.GetMDMDeclarationOrigin(ctx, pgconv.ZeroToNullUUID(declaration))
 	if err != nil {
 		return classifyOperatorMutation(err)
 	}
-	current, err := queries.GetMDMDeclarationOperatorRevision(ctx, pgUUID(declaration))
+	current, err := queries.GetMDMDeclarationOperatorRevision(ctx, pgconv.ZeroToNullUUID(declaration))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrOperatorConflict
 	} else if err != nil {

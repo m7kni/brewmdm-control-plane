@@ -47,6 +47,7 @@ function usableCredential(token: APIToken, ownerId: string) {
     token.createdByUserId === ownerId &&
     token.revokedAt === null &&
     Date.parse(token.expiresAt) > Date.now() &&
+    token.scopes !== undefined &&
     token.scopes.includes('agent:operations') &&
     token.scopes.includes('agent:device-secrets')
   )

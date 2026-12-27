@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -19,6 +20,7 @@ import (
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/activationlock"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/m7kni/brewmdm-protocol/go/accesscontrol"
 )
 
@@ -148,7 +150,7 @@ func TestWindowRevealReprovesAfterCustodyOpens(t *testing.T) {
 	}{
 		{"proof aged out or ended", `UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 hour' WHERE user_id=$1`, activationlock.ErrForbidden, true},
 		{"session revoked", `UPDATE sessions SET revoked_at=clock_timestamp() WHERE user_id=$1`, activationlock.ErrForbidden, false},
-		{"role lost", `UPDATE users SET role='operator' WHERE id=$1`, activationlock.ErrForbidden, false},
+		{"role lost", `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, activationlock.ErrForbidden, false},
 		{"identity disabled", `UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp() WHERE user_id=$1`, activationlock.ErrForbidden, false},
 		{"newer code escrowed", `UPDATE mdm_activation_lock_bypass_escrow SET id=gen_random_uuid() WHERE $1::uuid IS NOT NULL`, activationlock.ErrConflict, false},
 	} {
@@ -294,5 +296,76 @@ func TestWindowRevealAuditsNothingWhenItCannotReveal(t *testing.T) {
 	}
 	if n := f.revealAudits(t, "step-up-window"); n != 0 {
 		t.Fatalf("failed window reveals audited %d", n)
+	}
+}
+
+// Issue #84 AC8: a group-limited custom role holding device-secrets.reveal and
+// fleet.read reveals Activation Lock bypass codes inside its fresh step-up
+// window for covered enrolments, refuses stale proofs, and is refused after the
+// enrolment moves out of the group.
+func TestWindowRevealCustomRoleGroupScope(t *testing.T) {
+	t.Parallel()
+	f := escrowedFixture(t)
+	service, custody := f.windowService()
+
+	groupID := uuid.New()
+	if err := pgx.BeginFunc(t.Context(), f.h.MigrationPool(), func(tx pgx.Tx) error {
+		if _, err := tx.Exec(t.Context(), `INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Bypass group',1,$2,clock_timestamp(),clock_timestamp())`, groupID, f.owner.UserID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(t.Context(), `INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Bypass group',$2,$3,clock_timestamp())`, groupID, make([]byte, 32), f.owner.UserID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(t.Context(), `INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2)`, groupID, f.enrolment)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	roleID, userID, sid := uuid.New(), uuid.New(), uuid.New()
+	f.exec(t, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Scoped bypass desk',1,$2,clock_timestamp(),$2,clock_timestamp())`, roleID, f.owner.UserID)
+	f.exec(t, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read'),($1,'device-secrets.reveal')`, roleID)
+	f.exec(t, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited,custom_role_id) SELECT id,$2,false,$3 FROM person`, userID, string(authz.Custom), roleID)
+	f.exec(t, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, userID, f.owner.UserID)
+	f.exec(t, `INSERT INTO access_assignment_groups(assignment_id,group_id) VALUES((SELECT id FROM access_assignments WHERE user_id=$1),$2)`, userID, groupID)
+	f.exec(t, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp()-interval '1 hour',clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, sid, userID, digest32("token", sid), digest32("csrf", sid))
+	testdb.SignIn(context.Background(), t, f.h.MigrationPool(), sid)
+	session := auth.Session{ID: sid.String(), UserID: userID.String(), Scope: auth.GeneralSession}
+
+	// Stale step-up proof is refused before custody opens.
+	staleCtx := auth.WithStepUpSignal(context.Background())
+	got, err := service.RevealInWindow(staleCtx, session, f.enrolment, "device_recovery")
+	refuseWindow(staleCtx, t, got, err, true)
+	if n := custody.opens.Load(); n != 0 {
+		t.Fatalf("stale custom reveal opened custody %d times", n)
+	}
+
+	// Fresh step-up proof succeeds while the enrolment is in the covered group.
+	f.exec(t, `UPDATE sessions SET fresh_at=clock_timestamp() WHERE id=$1`, sid)
+	got, err = service.RevealInWindow(context.Background(), session, f.enrolment, "device_recovery")
+	if err != nil || got.BypassCode != bypassSentinel {
+		t.Fatalf("covered custom reveal failed (value omitted): %v", err)
+	}
+
+	// Moving the enrolment out of the group refuses further reveals without opening custody.
+	if err := pgx.BeginFunc(t.Context(), f.h.MigrationPool(), func(tx pgx.Tx) error {
+		if _, err := tx.Exec(t.Context(), `INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,2,1,'Bypass group',$2,$3,clock_timestamp())`, groupID, make([]byte, 32), f.owner.UserID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(t.Context(), `UPDATE device_groups SET current_revision=2,updated_at=clock_timestamp() WHERE id=$1`, groupID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(t.Context(), `SELECT end_device_group_memberships($1,2,NULL,NULL)`, groupID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	afterCtx := auth.WithStepUpSignal(context.Background())
+	got, err = service.RevealInWindow(afterCtx, session, f.enrolment, "device_recovery")
+	refuseWindow(afterCtx, t, got, err, false)
+	if n := custody.opens.Load(); n != 1 {
+		t.Fatalf("out-of-scope custom reveal opened custody (%d total, want 1)", n)
 	}
 }

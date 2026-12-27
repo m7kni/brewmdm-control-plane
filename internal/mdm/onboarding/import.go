@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -63,7 +64,7 @@ func (custody *PostgresCustody) ImportExisting(ctx context.Context, keyDER, cert
 			if err != nil || version != fullCustodyVersion {
 				return ErrConflict
 			}
-			row, err := mdmdb.New(tx).GetMDMPushCustody(ctx, pgUUID(id))
+			row, err := mdmdb.New(tx).GetMDMPushCustody(ctx, pgconv.ZeroToNullUUID(id))
 			if err != nil || validateCustodyRow(row) != nil || row.CustodyVersion != fullCustodyVersion || !bytes.Equal(row.PublicKeyDer, publicDER) {
 				return ErrConflict
 			}

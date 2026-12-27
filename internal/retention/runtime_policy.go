@@ -18,7 +18,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
-	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
 )
@@ -443,7 +443,7 @@ func (service *RuntimePolicyService) Update(ctx context.Context, request Runtime
 			HistoryRetentionDays:      int64(selection.HistoryRetentionDays),      // #nosec G115 -- Update revalidates the bounded selection before this transaction.
 			MaintenanceCadenceSeconds: int64(selection.MaintenanceCadenceSeconds), // #nosec G115 -- Update revalidates the bounded selection before this transaction.
 			MaintenanceBatchSize:      int64(selection.MaintenanceBatchSize),      // #nosec G115 -- Update revalidates the bounded selection before this transaction.
-			ActorOwnerUserID:          runtimePolicyPGUUID(request.ownerUserID), UpdatedAt: runtimePolicyPGTime(now),
+			ActorOwnerUserID:          pgconv.UUID(request.ownerUserID), UpdatedAt: pgconv.Timestamptz(now.UTC()),
 			ExpectedRevision: int64(request.expectedRevision), // #nosec G115 -- request construction and Update bound the revision to MaxInt64.
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -462,10 +462,10 @@ func (service *RuntimePolicyService) Update(ctx context.Context, request Runtime
 			return ErrUnavailable
 		}
 		if err := queries.InsertRetentionRuntimePolicyReceipt(ctx, retentiondb.InsertRetentionRuntimePolicyReceiptParams{
-			IdempotencyDigest: idempotencyDigest, RequestFingerprint: fingerprint, ActorOwnerUserID: runtimePolicyPGUUID(request.ownerUserID),
+			IdempotencyDigest: idempotencyDigest, RequestFingerprint: fingerprint, ActorOwnerUserID: pgconv.UUID(request.ownerUserID),
 			RawEvidenceRetentionDays: advanced.RawEvidenceRetentionDays, HistoryRetentionDays: advanced.HistoryRetentionDays,
 			MaintenanceCadenceSeconds: advanced.MaintenanceCadenceSeconds, MaintenanceBatchSize: advanced.MaintenanceBatchSize,
-			Revision: advanced.Revision, UpdatedAt: runtimePolicyPGTime(now),
+			Revision: advanced.Revision, UpdatedAt: pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return ErrUnavailable
 		}
@@ -518,14 +518,6 @@ func validRuntimePolicySelection(selection RuntimePolicySelection) bool {
 	})
 }
 
-func canonicalRuntimePolicyUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrInvalidInput
-	}
-	return parsed, nil
-}
-
 func validVisibleRuntimePolicyKey(value string) bool {
 	if value == "" || strings.Contains(value, ",") {
 		return false
@@ -554,20 +546,16 @@ func runtimePolicyRequestFingerprint(expectedRevision uint64, selection RuntimeP
 	return digest[:]
 }
 
-func runtimePolicyPGUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
-}
-
-func runtimePolicyPGTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
-}
-
 func requireRuntimePolicySessionCapability(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, capability authz.Capability) error {
 	if tx == nil || userID == uuid.Nil || sessionID == uuid.Nil || now.IsZero() || !authz.ValidCapability(capability) {
 		return ErrRuntimePolicyForbidden
 	}
 	principal, err := auth.ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, auth.LockUpdate)
-	if err != nil || !principal.Capabilities.Has(capability) {
+	if err != nil {
+		return ErrRuntimePolicyForbidden
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("retention.runtime-policy."+string(capability), capability))
+	if err != nil || decision.Result != auth.Permit {
 		return ErrRuntimePolicyForbidden
 	}
 	return nil
@@ -590,7 +578,11 @@ func RequireGovernanceMutation(ctx context.Context, tx pgx.Tx, userID, sessionID
 // (owner decision P4, #1550), and never marks the read step-up-required.
 func GovernanceWriteAvailable(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) bool {
 	principal, err := auth.ObserveActorPrincipal(ctx, tx, session, now)
-	return err == nil && principal.Capabilities.Has(authz.GovernanceMutate)
+	if err != nil {
+		return false
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.OperationFor("retention.governance.write", authz.GovernanceMutate))
+	return err == nil && decision.Result == auth.Permit
 }
 
 // checkFreshGovernanceMutation is the shared retention authority (its name
@@ -601,7 +593,11 @@ func checkFreshGovernanceMutation(ctx context.Context, tx pgx.Tx, userID, sessio
 		return ErrRuntimePolicyForbidden
 	}
 	principal, err := auth.ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, mode)
-	if err != nil || !principal.Capabilities.Has(authz.GovernanceMutate) {
+	if err != nil {
+		return ErrRuntimePolicyForbidden
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("retention.governance.write", authz.GovernanceMutate))
+	if err != nil || decision.Result != auth.Permit {
 		return ErrRuntimePolicyForbidden
 	}
 	return nil
@@ -612,8 +608,8 @@ func requireRuntimePolicyRead(ctx context.Context, tx pgx.Tx, userID, sessionID 
 	if actor.AgentGrant != nil {
 		return auth.RequireAgentGrant(ctx, tx, actor, authz.GovernanceRead, true)
 	}
-	user, userErr := canonicalRuntimePolicyUUID(userID)
-	session, sessionErr := canonicalRuntimePolicyUUID(sessionID)
+	user, userErr := parseID(userID)
+	session, sessionErr := parseID(sessionID)
 	if userErr != nil || sessionErr != nil {
 		return ErrRuntimePolicyForbidden
 	}

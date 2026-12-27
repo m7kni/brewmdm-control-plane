@@ -11,10 +11,17 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
+func seedGroupManager(ctx context.Context, t *testing.T, h *testdb.Harness, owner auth.Session) auth.Session {
+	t.Helper()
+	manager := seedGroupSession(ctx, t, h, "operator")
+	testdb.AssignCustomRole(t, h, owner.UserID, manager.UserID, "fleet.read", "fleet.metadata.read", "device-groups.read", "device-groups.manage")
+	return manager
+}
+
 // A static group targeted by a live compliance check policy chooses which
 // devices a (possibly reduced) check set applies to, so its membership moves
-// only with the authority that writes the policy: a fresh native Owner session, or
-// an agent grant of an Owner.
+// only with the authority that writes the policy: a fresh administrative
+// session or an administrative agent grant.
 func TestCheckPolicyTargetedGroupRefusesChangesWithoutPolicyAuthority(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -48,17 +55,18 @@ func TestCheckPolicyTargetedGroupRefusesChangesWithoutPolicyAuthority(t *testing
 		return err
 	}
 
-	// An Admin holds device-groups.manage only: refused, rows unchanged.
+	// Group management alone does not confer policy authority.
+	manager := seedGroupManager(ctx, t, h, owner)
 	before := membershipRows(ctx, t, h.ApplicationPool())
-	if err := reviseAs(admin.UserID, admin.ID, targeted, "admin-targeted"); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("admin revise of a policy-targeted group = %v, want forbidden", err)
+	if err := reviseAs(manager.UserID, manager.ID, targeted, "manager-targeted"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("group manager revise of a policy-targeted group = %v, want forbidden", err)
 	}
 	if after := membershipRows(ctx, t, h.ApplicationPool()); !reflect.DeepEqual(before, after) {
-		t.Fatal("the admin refusal changed group rows")
+		t.Fatal("the group manager refusal changed group rows")
 	}
 	// The refusal follows the policy, not the role.
-	if err := reviseAs(admin.UserID, admin.ID, untargeted, "admin-untargeted"); err != nil {
-		t.Fatalf("admin revise of an untargeted group: %v", err)
+	if err := reviseAs(manager.UserID, manager.ID, untargeted, "manager-untargeted"); err != nil {
+		t.Fatalf("group manager revise of an untargeted group: %v", err)
 	}
 	// A fresh native Owner may change it.
 	if err := reviseAs(owner.UserID, owner.ID, targeted, "owner-targeted"); err != nil {
@@ -75,10 +83,13 @@ func TestCheckPolicyTargetedGroupRefusesChangesWithoutPolicyAuthority(t *testing
 	if got := currentMembers(ctx, t, h, targeted); !reflect.DeepEqual(got, []string{first}) {
 		t.Fatalf("members after the agent revise = %v", got)
 	}
+	if err := reviseAs(admin.UserID, admin.ID, targeted, "admin-targeted"); err != nil {
+		t.Fatalf("Admin revise of a policy-targeted group: %v", err)
+	}
 	// Once the policy is retired the group is ordinary again.
 	exec(`UPDATE compliance_check_policies SET retired_at = clock_timestamp(), current_revision = 2 WHERE id = $1`, policy)
-	if err := reviseAs(admin.UserID, admin.ID, targeted, "admin-after-retire"); err != nil {
-		t.Fatalf("admin revise after the policy is retired: %v", err)
+	if err := reviseAs(manager.UserID, manager.ID, targeted, "manager-after-retire"); err != nil {
+		t.Fatalf("group manager revise after the policy is retired: %v", err)
 	}
 }
 

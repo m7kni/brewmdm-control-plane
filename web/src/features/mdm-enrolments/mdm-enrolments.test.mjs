@@ -171,7 +171,7 @@ test('refusals are plain words for each status and name the reasons behind the o
     // the refusal names the current Owner session, not a fresh one.
     assert.match(
       refusal(action, 403),
-      /^Not authorised\..*Owner role.*current session/,
+      /^Not authorised\..*Owner or Admin role.*current session/,
     )
     assert.doesNotMatch(refusal(action, 403), /fresh/)
     assert.match(refusal(action, 400), /rejected as invalid/)
@@ -500,7 +500,7 @@ test('inactive retirement refusals never claim an unknown outcome did not happen
   // Inactive retirement is routine since owner decision P4 (#1550).
   assert.match(
     failure('retire', 403),
-    /^Not authorised\..*Owner role.*current session/,
+    /^Not authorised\..*Owner or Admin role.*current session/,
   )
   assert.doesNotMatch(failure('retire', 403), /passkey/)
   assert.doesNotMatch(failure('retire', 403), /fresh/)
@@ -831,7 +831,7 @@ test('an open change disables every request and says why, and an unsupported Mac
     assert.equal(enabledButtons(unsupported, `${name} Recovery Lock`), 0)
 })
 
-test('only an Owner is offered a change or a reveal, and a status render never holds a password', () => {
+test('only an Owner or Admin is offered a change or a reveal, and a status render never holds a password', () => {
   const status = lockStatus({
     enabled: true,
     observedAt: '2026-10-21T09:00:00Z',
@@ -841,7 +841,7 @@ test('only an Owner is offered a change or a reveal, and a status render never h
   const other = renderLock(status, { owner: false })
   assert.match(
     other,
-    /Changing or revealing the Recovery Lock is for Owners only/,
+    /Changing or revealing the Recovery Lock is for Owners and Admins only/,
   )
   assert.doesNotMatch(
     other,
@@ -902,7 +902,7 @@ test('a change refusal names its cause and sends the session refusals to sign-in
   assert.equal(refuse('set', 403).session, true)
   assert.match(
     refuse('set', 403).message,
-    /Only Owners can change the Recovery Lock.*Nothing was queued/,
+    /Only Owners and Admins can change the Recovery Lock.*Nothing was queued/,
   )
   assert.equal(refuse('rotate', 401).session, true)
   assert.match(refuse('rotate', 401).message, /no longer active/)
@@ -1378,6 +1378,7 @@ function enrolmentSectionBoundary(
   authority = {
     role: 'owner',
     ownerAuthority: true,
+    administrativeAuthority: true,
     hasCapability: (capability) =>
       capability === 'fleet.read' ||
       capability === 'device-secrets.reveal' ||
@@ -1403,7 +1404,10 @@ function enrolmentSectionBoundary(
       return value
     }
     internals.H = {
-      useContext: () => authority,
+      useContext: () => ({
+        administrativeAuthority: authority.ownerAuthority,
+        ...authority,
+      }),
       useId: () => 'test-enrolment-section',
       useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
       useRef: (value) => (slots[cursor++] ??= { current: value }),
@@ -1767,8 +1771,27 @@ test('Activation Lock says why organisation-linked Activation Lock is unavailabl
     'device-not-linked': 'not yet linked in Apple Business',
     'enrolment-inactive': 'not active',
   }
-  const markup = (node) =>
-    renderToStaticMarkup(createElement(MemoryRouter, null, node))
+  const markup = (node, limited) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'member',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            capabilities: ['fleet.read', 'governance.read'],
+            assignments: [
+              { limited: false, capabilities: ['fleet.read'] },
+              { limited, capabilities: ['governance.read'] },
+            ],
+          },
+          node,
+        ),
+      ),
+    )
   for (const [reason, text] of Object.entries(reasons)) {
     const api = createOwnerApiClient({
       cookies: () => '__Host-brewmdm-csrf=test-csrf-token',
@@ -1788,7 +1811,10 @@ test('Activation Lock says why organisation-linked Activation Lock is unavailabl
       () => summary.type(summary.props),
       api,
     )(enrolmentId).find((node) => node.props.reason === reason)
-    const html = markup(notice)
+    const scoped = markup(notice, true)
+    assert.match(scoped, new RegExp(text), reason)
+    assert.doesNotMatch(scoped, /href="\/settings#apple-business-connection"/u)
+    const html = markup(notice, false)
     assert.match(html, new RegExp(text), reason)
     // Only the missing connection points an admin to Settings, Setup.
     assert.equal(
@@ -1876,6 +1902,7 @@ test('Activation Lock offers the organisation lock to whoever may change its set
       {
         role,
         ownerAuthority: false,
+        administrativeAuthority: role === 'admin',
         hasCapability: (capability) => capabilities.includes(capability),
       },
     )
@@ -1889,7 +1916,7 @@ test('Activation Lock offers the organisation lock to whoever may change its set
   const enable = /Enable organisation-linked Activation Lock/
   const admin = await markupFor('admin', ['fleet.read', 'governance.mutate'])
   assert.match(admin, enable)
-  assert.doesNotMatch(admin, /User Activation Lock/)
+  assert.match(admin, /User Activation Lock/)
   assert.doesNotMatch(await markupFor('operator', ['fleet.read']), enable)
 })
 
@@ -2139,7 +2166,7 @@ test('Recovery Lock section follows server ownerAuthority rather than the role n
   assert.equal(nonAuthorityOwner.ownerProp, false)
   assert.match(
     nonAuthorityOwner.markup,
-    /Changing or revealing the Recovery Lock is for Owners only/,
+    /Changing or revealing the Recovery Lock is for Owners and Admins only/,
   )
   assert.doesNotMatch(
     nonAuthorityOwner.markup,
@@ -2154,7 +2181,7 @@ test('Recovery Lock section follows server ownerAuthority rather than the role n
   assert.equal(customAuthority.ownerProp, true)
   assert.doesNotMatch(
     customAuthority.markup,
-    /Changing or revealing the Recovery Lock is for Owners only/,
+    /Changing or revealing the Recovery Lock is for Owners and Admins only/,
   )
   assert.equal(
     enabledButtons(customAuthority.markup, 'Rotate Recovery Lock'),
@@ -2300,7 +2327,7 @@ test('Recovery Lock section follows server ownerAuthority rather than the role n
   assert.equal(nonAuthorityOwner.ownerProp, false)
   assert.match(
     nonAuthorityOwner.markup,
-    /Changing or revealing the Recovery Lock is for Owners only/,
+    /Changing or revealing the Recovery Lock is for Owners and Admins only/,
   )
   assert.doesNotMatch(
     nonAuthorityOwner.markup,
@@ -2315,7 +2342,7 @@ test('Recovery Lock section follows server ownerAuthority rather than the role n
   assert.equal(customAuthority.ownerProp, true)
   assert.doesNotMatch(
     customAuthority.markup,
-    /Changing or revealing the Recovery Lock is for Owners only/,
+    /Changing or revealing the Recovery Lock is for Owners and Admins only/,
   )
   assert.equal(
     enabledButtons(customAuthority.markup, 'Rotate Recovery Lock'),

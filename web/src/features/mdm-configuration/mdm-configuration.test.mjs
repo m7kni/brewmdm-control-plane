@@ -520,9 +520,13 @@ test(
       await expect(
         page.getByRole('heading', { name: 'Copy of Fixture profile' }),
       ).toBeVisible()
+      const target = page.getByRole('combobox', { name: 'Individual device' })
+      await expect(target).toHaveValue('')
       await expect(
-        page.getByRole('combobox', { name: 'Individual device' }),
-      ).toHaveValue('')
+        target.getByRole('option', {
+          name: /Fixture workbench.*FIXTURE-MAC-SERIAL/u,
+        }),
+      ).toHaveAttribute('value', targetID(1))
       await page.getByText('Copied settings', { exact: true }).click()
       await expect(page.getByText(/app\.example\.extension/u)).toBeVisible()
       await expect(
@@ -800,7 +804,7 @@ test(
         .fill('example.test.targets')
       await page.getByRole('button', { name: 'Next: targets' }).click()
       const direct = page.getByRole('checkbox', {
-        name: new RegExp(`^${targetID(1)}\\s*include\\s*Mac$`, 'u'),
+        name: /^Fixture workbench · FIXTURE-MAC-SERIAL\s*include\s*Mac$/u,
       })
       await direct.check()
       const include = page.getByRole('checkbox', {
@@ -996,10 +1000,13 @@ test(
   () =>
     withRelayBuilder(async ({ page, button, endpoint, identifier }) => {
       const device = page.getByRole('checkbox', {
-        name: /00000000-0000-4000-8000-000000000001/,
+        name: /^Mac\s*include\s*Mac$/u,
       })
       await button('Next: targets').click()
       await device.check()
+      await expect(
+        page.getByRole('region', { name: 'Preview before publish' }),
+      ).toContainText(targetID(1))
       await button('‹ Configure').click()
       await expect(endpoint).toHaveValue('https://relay.invalid/')
 
@@ -1072,13 +1079,16 @@ for (const { title, kind, fields, file } of credentialCases) {
         const fileName = page.getByText('fixture-bytes.txt', { exact: true })
         const next = button('Next: targets')
         const publish = button('Publish to 1 device')
+        const macDevice = () =>
+          page.getByRole('checkbox', {
+            name: /^Mac\s*include\s*Mac$/u,
+          })
         const toTargets = async () => {
           await next.click()
-          await page
-            .getByRole('checkbox', {
-              name: /00000000-0000-4000-8000-000000000001/,
-            })
-            .check()
+          await macDevice().check()
+          await expect(
+            page.getByRole('region', { name: 'Preview before publish' }),
+          ).toContainText(targetID(1))
         }
         await page
           .getByRole('link', { name: 'New configuration' })
@@ -1110,11 +1120,7 @@ for (const { title, kind, fields, file } of credentialCases) {
         // The fake receiver independently sees the built asset, not just input
         // values. It refuses every credential write, leaving the draft unsaved.
         await next.click()
-        await expect(
-          page.getByRole('checkbox', {
-            name: /00000000-0000-4000-8000-000000000001/,
-          }),
-        ).toBeChecked()
+        await expect(macDevice()).toBeChecked()
         await publish.click()
         await expect(root).toHaveAttribute(
           'data-fixture-credential-save',
@@ -1213,8 +1219,11 @@ test(
       const next = button('Next: targets')
       await next.click()
       await page
-        .getByRole('checkbox', { name: /00000000-0000-4000-8000-000000000001/ })
+        .getByRole('checkbox', { name: /^Mac\s*include\s*Mac$/u })
         .check()
+      await expect(
+        page.getByRole('region', { name: 'Preview before publish' }),
+      ).toContainText(targetID(1))
       await button('Publish to 1 device').click()
       await expect(page.locator('#root')).toHaveAttribute(
         'data-fixture-save',
@@ -1329,7 +1338,7 @@ test(
       const checkDevice = () =>
         page
           .getByRole('checkbox', {
-            name: /00000000-0000-4000-8000-000000000001/,
+            name: /^Mac\s*include\s*Mac$/u,
           })
           .check()
       const publish = () => click('Publish to 1 device')
@@ -1845,6 +1854,391 @@ test(
         'data-direct-attempts',
         JSON.stringify([`1:${targetID(1)}`, `1:${targetID(1)}`]),
       )
+    })
+  },
+)
+
+test(
+  'all four Mac starting points open the editor prefilled and save cleanly including FileVault',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?starters', async (page) => {
+      const evidence = page.locator('html')
+      const starterSection = page.getByRole('region', {
+        name: 'Starting points',
+      })
+      for (const title of ['FileVault', 'Firewall', 'Gatekeeper', 'Passcode']) {
+        await expect(
+          starterSection.getByRole('button', { name: title, exact: true }),
+        ).toBeVisible()
+      }
+
+      // 1. Passcode starting point
+      await starterSection
+        .getByRole('button', { name: 'Passcode', exact: true })
+        .click()
+      await expect(
+        page.getByRole('heading', { name: 'New Passcode:Settings' }),
+      ).toBeVisible()
+      await expect(page.locator('#field-RequirePasscode')).toBeChecked()
+      await expect(page.locator('#field-MinimumLength')).toHaveValue('8')
+      await expect(
+        page.locator('#field-MaximumInactivityInMinutes'),
+      ).toHaveValue('15')
+      await expect(
+        page.locator('#field-RequireComplexPasscode'),
+      ).not.toBeChecked()
+      await expect(page.locator('#field-MaximumPasscodeAgeInDays')).toHaveValue(
+        '',
+      )
+      await expect(page.locator('#field-MaximumFailedAttempts')).toHaveValue('')
+      await expect(evidence).toHaveAttribute('data-declaration-writes', '0')
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('com.example.starter-passcode')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      await (await targetDevice(page, 'Mac')).check()
+      await page
+        .getByRole('button', { name: 'Publish to 1 device', exact: true })
+        .click()
+      await expect(evidence).toHaveAttribute('data-declaration-writes', '1')
+      const savedDeclaration = JSON.parse(
+        await evidence.getAttribute('data-last-declaration'),
+      )
+      assert.deepEqual(savedDeclaration, {
+        type: 'com.apple.configuration.passcode.settings',
+        identifier: 'com.example.starter-passcode',
+        payload: {
+          RequirePasscode: true,
+          MinimumLength: 8,
+          MaximumInactivityInMinutes: 15,
+        },
+        enrolmentIds: [targetID(1)],
+      })
+    })
+
+    // 2. Firewall starting point
+    await withTargetBuilder('?starters', async (page) => {
+      const evidence = page.locator('html')
+      await page
+        .getByRole('region', { name: 'Starting points' })
+        .getByRole('button', { name: 'Firewall', exact: true })
+        .click()
+      await expect(
+        page.getByRole('heading', { name: 'New Firewall' }),
+      ).toBeVisible()
+      await expect(page.locator('#field-EnableFirewall')).toBeChecked()
+      await expect(page.locator('#field-EnableStealthMode')).not.toBeChecked()
+      await expect(page.locator('#field-BlockAllIncoming')).not.toBeChecked()
+      const preview = page.getByLabel('Configuration preview')
+      await expect(preview).toContainText('<key>EnableFirewall</key><true/>')
+      await expect(preview).toContainText(
+        '<key>EnableStealthMode</key><false/>',
+      )
+      await expect(preview).toContainText('<key>BlockAllIncoming</key><false/>')
+      await expect(evidence).toHaveAttribute('data-profile-writes', '0')
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('com.example.starter-firewall')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      await (await targetDevice(page, 'Mac')).check()
+      await page
+        .getByRole('button', { name: 'Publish to 1 device', exact: true })
+        .click()
+      await expect(evidence).toHaveAttribute('data-profile-writes', '1')
+      const savedProfile = JSON.parse(
+        await evidence.getAttribute('data-last-profile'),
+      )
+      assert.equal(savedProfile.enrolmentId, targetID(1))
+      assert.match(savedProfile.contents, /com\.apple\.security\.firewall/u)
+      assert.match(savedProfile.contents, /<key>EnableFirewall<\/key><true\/>/u)
+      assert.match(
+        savedProfile.contents,
+        /<key>EnableStealthMode<\/key><false\/>/u,
+      )
+      assert.match(
+        savedProfile.contents,
+        /<key>BlockAllIncoming<\/key><false\/>/u,
+      )
+    })
+
+    // 3. Gatekeeper starting point
+    await withTargetBuilder('?starters', async (page) => {
+      const evidence = page.locator('html')
+      await page
+        .getByRole('region', { name: 'Starting points' })
+        .getByRole('button', { name: 'Gatekeeper', exact: true })
+        .click()
+      await expect(
+        page.getByRole('heading', { name: 'New System Policy Control' }),
+      ).toBeVisible()
+      await expect(page.locator('#field-EnableAssessment')).toBeChecked()
+      await expect(
+        page.locator('#field-AllowIdentifiedDevelopers'),
+      ).toBeChecked()
+      const preview = page.getByLabel('Configuration preview')
+      await expect(preview).toContainText('<key>EnableAssessment</key><true/>')
+      await expect(preview).toContainText(
+        '<key>AllowIdentifiedDevelopers</key><true/>',
+      )
+      await expect(evidence).toHaveAttribute('data-profile-writes', '0')
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('com.example.starter-gatekeeper')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      await (await targetDevice(page, 'Mac')).check()
+      await page
+        .getByRole('button', { name: 'Publish to 1 device', exact: true })
+        .click()
+      await expect(evidence).toHaveAttribute('data-profile-writes', '1')
+      const savedProfile = JSON.parse(
+        await evidence.getAttribute('data-last-profile'),
+      )
+      assert.equal(savedProfile.enrolmentId, targetID(1))
+      assert.match(savedProfile.contents, /com\.apple\.systempolicy\.control/u)
+      assert.match(
+        savedProfile.contents,
+        /<key>EnableAssessment<\/key><true\/>/u,
+      )
+      assert.match(
+        savedProfile.contents,
+        /<key>AllowIdentifiedDevelopers<\/key><true\/>/u,
+      )
+    })
+
+    // 4. FileVault starting point opens FileVaultEditor and saves through the FileVault editor route
+    await withTargetBuilder('?starters', async (page) => {
+      const evidence = page.locator('html')
+      await page
+        .getByRole('region', { name: 'Starting points' })
+        .getByRole('button', { name: 'FileVault', exact: true })
+        .click()
+      await expect(
+        page.getByRole('heading', { name: 'New FileVault profile' }),
+      ).toBeVisible()
+      await expect(page.locator('main, body').first()).toContainText(
+        'Enable On, Defer true, UseRecoveryKey true',
+      )
+      await expect(evidence).toHaveAttribute('data-file-vault-writes', '0')
+      await expect(evidence).toHaveAttribute('data-profile-writes', '0')
+      await page.locator('#filevault-enrolment').selectOption(targetID(1))
+      await expect(page.locator('#filevault-mode')).toHaveValue('enforce')
+      await expect(page.locator('#filevault-location')).toHaveValue(
+        'Managed by BrewMDM',
+      )
+      await expect(
+        page.locator('#filevault-deferForceAtUserLoginMaxBypassAttempts'),
+      ).toHaveValue('0')
+      await expect(
+        page.locator('#filevault-deferDontAskAtUserLogout'),
+      ).not.toBeChecked()
+      await expect(page.locator('#filevault-showRecoveryKey')).not.toBeChecked()
+      await expect(evidence).toHaveAttribute('data-file-vault-writes', '0')
+      await page
+        .locator('#filevault-profile-id')
+        .fill('com.example.starter-filevault')
+      await page
+        .getByRole('button', { name: 'Save FileVault policy', exact: true })
+        .click()
+      await expect(evidence).toHaveAttribute('data-file-vault-writes', '1')
+      await expect(evidence).toHaveAttribute('data-profile-writes', '0')
+      await expect(evidence).toHaveAttribute('data-router-url', '/library')
+      const savedFileVault = JSON.parse(
+        await evidence.getAttribute('data-last-file-vault'),
+      )
+      assert.deepEqual(savedFileVault, {
+        enrolmentId: targetID(1),
+        displayName: 'FileVault recovery custody',
+        profileIdentifier: 'com.example.starter-filevault',
+        payload: {
+          mode: 'enforce',
+          location: 'Managed by BrewMDM',
+          deferForceAtUserLoginMaxBypassAttempts: 0,
+          deferDontAskAtUserLogout: false,
+          showRecoveryKey: false,
+        },
+      })
+    })
+  },
+)
+
+test(
+  'builder pickers let an untouched FileVault draft leave without a warning',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?starters-anomaly', async (page) => {
+      await page.getByRole('button', { name: 'FileVault', exact: true }).click()
+      await expect(
+        page.getByRole('heading', { name: 'New FileVault profile' }),
+      ).toBeVisible()
+      await page.getByRole('link', { name: 'Back to library' }).click()
+      await expect(
+        page.locator('html'),
+        'untouched FileVault must not block navigation',
+      ).toHaveAttribute('data-router-url', '/library')
+    })
+  },
+)
+
+test(
+  'builder pickers retry failed reads and offer only named Mac device enrolments in FileVault and privacy',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?picker-retry', async (page) => {
+      await expect(
+        page.getByRole('heading', {
+          name: 'The configuration types could not be loaded',
+        }),
+      ).toBeVisible()
+      const retry = page.getByRole('button', { name: 'Try again', exact: true })
+      await retry.click()
+      await page.getByRole('button', { name: 'FileVault', exact: true }).click()
+      await expect(
+        page.getByText('The device list could not be loaded.', {
+          exact: false,
+        }),
+      ).toBeVisible()
+      await retry.click()
+      const expectMacOptions = async (id) => {
+        await expect(
+          page.getByText('2 Choose device and configure', { exact: true }),
+        ).toBeVisible()
+        await expect(
+          page.getByText('3 Targets and preview', { exact: true }),
+        ).toHaveCount(0)
+        const picker = page.locator(id)
+        await expect(
+          picker.getByRole('option', {
+            name: /Fixture workbench.*FIXTURE-MAC-SERIAL/u,
+          }),
+        ).toHaveAttribute('value', targetID(11))
+        await expect(picker.locator('option')).toHaveCount(2)
+        await picker.selectOption(targetID(11))
+      }
+      await expectMacOptions('#filevault-enrolment')
+      await page.getByRole('button', { name: /Choose type/u }).click()
+      await page
+        .getByRole('button', { name: 'Profile payloads', exact: true })
+        .click()
+      await page
+        .getByRole('button', { name: /Fixture privacy preferences/u })
+        .click()
+      await expectMacOptions('#pppc-enrolment')
+      await page
+        .getByRole('button', { name: 'Load editor', exact: true })
+        .click()
+      await page
+        .getByLabel('Profile name', { exact: true })
+        .fill('Edited fixture privacy profile')
+      await page.getByRole('link', { name: 'Back to library' }).click()
+      const dialog = page.getByRole('dialog', {
+        name: 'Discard unsaved changes?',
+      })
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(
+        page.getByLabel('Profile name', { exact: true }),
+      ).toHaveValue('Edited fixture privacy profile')
+    })
+  },
+)
+
+test(
+  'builder pickers keep checked direct targets when searching by serial number',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?picker-retry', async (page) => {
+      const retry = page.getByRole('button', { name: 'Try again', exact: true })
+      await retry.click()
+      await page
+        .getByRole('button', { name: 'Profile payloads', exact: true })
+        .click()
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      await retry.click()
+      const mac = page.getByRole('checkbox', {
+        name: /Fixture workbench.*FIXTURE-MAC-SERIAL/u,
+      })
+      await mac.check()
+      const search = page.getByRole('searchbox', {
+        name: 'Search individual devices',
+      })
+      await search.fill('does-not-match')
+      await expect(mac).toHaveCount(0)
+      await expect(
+        page.getByRole('button', { name: 'Publish to 1 device', exact: true }),
+      ).toBeVisible()
+      await search.fill('FIXTURE-MAC-SERIAL')
+      await expect(mac).toBeChecked()
+      await expect(
+        page.getByRole('checkbox', { name: /include\s*iPad$/u }),
+      ).toHaveCount(0)
+    })
+  },
+)
+
+test(
+  'resolving a FileVault escrow anomaly stays on the builder and preserves the unsaved draft',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?starters-anomaly', async (page) => {
+      const evidence = page.locator('html')
+      await page
+        .getByRole('region', { name: 'Starting points' })
+        .getByRole('button', { name: 'FileVault', exact: true })
+        .click()
+      await page.locator('#filevault-enrolment').selectOption(targetID(1))
+      await page
+        .locator('#filevault-profile-id')
+        .fill('com.example.starter-filevault-anomaly')
+      await page
+        .getByRole('button', { name: 'Resolve anomaly', exact: true })
+        .click()
+      await page
+        .getByRole('button', { name: 'Confirm resolution', exact: true })
+        .click()
+      await expect(evidence).toHaveAttribute('data-anomaly-resolves', '1')
+      await expect(evidence).toHaveAttribute('data-file-vault-writes', '0')
+      await expect(
+        page.getByText(/Anomaly resolved\. Custody status was recomputed/u),
+      ).toBeVisible()
+      await expect(page.locator('#filevault-profile-id')).toHaveValue(
+        'com.example.starter-filevault-anomaly',
+      )
+      await expect(evidence).toHaveAttribute(
+        'data-router-url',
+        '/library/configuration/new',
+      )
+
+      // Leaving before saving still prompts via UnsavedChangesGuard.
+      await page.getByRole('link', { name: 'Back to library' }).click()
+      const dialog = page.getByRole('dialog', {
+        name: 'Discard unsaved changes?',
+      })
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('#filevault-profile-id')).toHaveValue(
+        'com.example.starter-filevault-anomaly',
+      )
+
+      // Choosing a different type also drops the editor without a route change.
+      await page.getByRole('button', { name: /Choose type/u }).click()
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(page.locator('#filevault-profile-id')).toHaveValue(
+        'com.example.starter-filevault-anomaly',
+      )
+
+      // Saving the FileVault policy itself clears the guard and navigates.
+      await page
+        .getByRole('button', { name: 'Save FileVault policy', exact: true })
+        .click()
+      await expect(evidence).toHaveAttribute('data-file-vault-writes', '1')
+      await expect(evidence).toHaveAttribute('data-router-url', '/library')
     })
   },
 )

@@ -2,6 +2,7 @@ package gaterecipe
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -33,6 +34,83 @@ func TestCIImagePublicationWaitsForCompilation(t *testing.T) {
 	step := ciStep(t, ".github/workflows/ci.yml", "go-build", "Build")
 	if step.Run != "just build </dev/null" || step.If != "" {
 		t.Errorf("the publishing dependency must compile every Go package: %+v", step)
+	}
+}
+
+// Run the post-build publisher against two local commits, without a Git tag,
+// Docker daemon or registry. Record the verification and the only allowed write.
+func TestImageReleaseTag(t *testing.T) {
+	t.Parallel()
+	const workflow = ".github/workflows/ci-image.yml"
+	step := ciStep(t, workflow, "image", "Tag the verified release index")
+	if step.If != "${{ env.PUBLISH == 'true' }}" || step.Env["DIGEST"] != "${{ steps.rebuild.outputs.digest || steps.build.outputs.digest }}" {
+		t.Fatal("release tagging must be publish-only and use the successful build digest")
+	}
+	const image = "registry.example.invalid/example/control-plane"
+	const subject = "chore(main): release 1.2.3 (#42)"
+	for _, tc := range []struct {
+		name, version, title, registry string
+		verify, push, fail             bool
+	}{
+		{"release", "1.2.3", subject, "missing", true, true, false},
+		{"ordinary push", "1.2.2", "fix: ordinary change", "missing", false, false, false},
+		{"subject alone", "1.2.2", subject, "missing", false, false, false},
+		{"existing tag", "1.2.3", subject, "existing", true, false, true},
+		{"lookup failed", "1.2.3", subject, "error", true, false, true},
+		{"verification failed", "1.2.3", subject, "invalid", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFastFixture(t, nil, false)
+			commit := func(version, title string) {
+				f.put(t, ".release-please-manifest.json", fmt.Sprintf(`{".":%q}`, version))
+				f.put(t, "CHANGELOG.md", "# Changelog\n\n## ["+version+"](https://example.invalid)\n")
+				f.git(t, "add", ".release-please-manifest.json", "CHANGELOG.md")
+				f.git(t, "commit", "--allow-empty", "-qm", title)
+			}
+			commit("1.2.2", "previous")
+			commit(tc.version, tc.title)
+			sha := prMergeGit(t, f, "rev-parse", "HEAD")
+			for name, script := range map[string]string{
+				"just": `echo "$*" >> calls
+[ "$REGISTRY_STATE" != invalid ]`,
+				"docker": `case "$*" in
+  "buildx imagetools inspect --raw $IMAGE:v1.2.3")
+    if [ -f pushed ]; then printf index; exit 0; fi
+    case "$REGISTRY_STATE" in
+      existing) printf different; exit 0 ;;
+      error) echo denied >&2 ;;
+      *) echo "ERROR: $IMAGE:v1.2.3: not found" >&2 ;;
+    esac
+    exit 1 ;;
+  *) echo "$*" >> calls; touch pushed ;;
+esac`,
+			} {
+				if err := os.WriteFile(filepath.Join(f.dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { // #nosec G306 -- executable fixture in a private test directory.
+					t.Fatal(err)
+				}
+			}
+			f.put(t, "calls", "")
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "bash", "-c", step.Run) // #nosec G204 -- checked-in workflow with isolated fixtures.
+			cmd.Dir = f.dir
+			digest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("index")))
+			cmd.Env = []string{"PATH=" + f.dir + ":" + os.Getenv("PATH"), "IMAGE=" + image, "DIGEST=" + digest, "FULL_SHA=" + sha, "REGISTRY_STATE=" + tc.registry, "GITHUB_STEP_SUMMARY=" + filepath.Join(f.dir, "summary")}
+			log, err := cmd.CombinedOutput()
+			if (err != nil) != tc.fail || ctx.Err() != nil {
+				t.Fatalf("release step: %v\n%s", err, log)
+			}
+			want := ""
+			if tc.verify {
+				want = "image-verify " + image + "@" + digest + " " + sha + "\n"
+			}
+			if tc.push {
+				want += "buildx imagetools create --tag " + image + ":v1.2.3 " + image + "@" + digest + "\n"
+			}
+			if got, err := os.ReadFile(filepath.Join(f.dir, "calls")); err != nil || string(got) != want { // #nosec G304 -- private fixture.
+				t.Fatalf("calls %q (%v), want %q", got, err, want)
+			}
+		})
 	}
 }
 

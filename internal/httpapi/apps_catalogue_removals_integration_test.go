@@ -24,10 +24,10 @@ import (
 	"github.com/micromdm/plist"
 )
 
-type removalScopeLookup func(context.Context, []byte, ...devicescope.Target) (devicescope.Verdict, error)
+type removalScopeLookup func(context.Context, []byte, auth.Operation, ...devicescope.Target) (devicescope.Verdict, error)
 
-func (lookup removalScopeLookup) DeviceGroupScope(ctx context.Context, token []byte, targets ...devicescope.Target) (devicescope.Verdict, error) {
-	return lookup(ctx, token, targets...)
+func (lookup removalScopeLookup) DeviceGroupScope(ctx context.Context, token []byte, op auth.Operation, targets ...devicescope.Target) (devicescope.Verdict, error) {
+	return lookup(ctx, token, op, targets...)
 }
 
 func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
@@ -43,7 +43,8 @@ func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
 	user, sid := uuid.New(), uuid.New()
 	token := profileRemovalHTTPDigest("brewmdm.session-token/v1", bytes.Repeat([]byte{0x41}, 32))
 	csrf := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", bytes.Repeat([]byte{0x42}, 32))
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'admin','active')`, user)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, user)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
  VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), sid)
@@ -59,8 +60,8 @@ func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
 	// Use the real scope resolver and place the scope update exactly between
 	// a successful HTTP scope check and the service transaction.
 	var afterScopedAdmission func()
-	lookup := removalScopeLookup(func(ctx context.Context, token []byte, targets ...devicescope.Target) (devicescope.Verdict, error) {
-		verdict, err := sessions.DeviceGroupScope(ctx, token, targets...)
+	lookup := removalScopeLookup(func(ctx context.Context, token []byte, op auth.Operation, targets ...devicescope.Target) (devicescope.Verdict, error) {
+		verdict, err := sessions.DeviceGroupScope(ctx, token, op, targets...)
 		if err == nil && verdict.Restricted && verdict.Admitted && len(targets) > 0 && afterScopedAdmission != nil {
 			after := afterScopedAdmission
 			afterScopedAdmission = nil
@@ -167,28 +168,30 @@ func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
 		return result.RequestID
 	}
 
-	exec(`UPDATE users SET role='auditor' WHERE id=$1`, user)
+	exec(`UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, user)
 	request(http.MethodPost, removals, fmt.Sprintf(`{"bundleIdentifier":%q,"targetKind":"group","targetId":%q}`, bundle, group), http.StatusForbidden)
-	exec(`UPDATE users SET role='admin' WHERE id=$1`, user)
+	exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, user)
 
 	// Narrow from the requested group to a group containing only one of its
 	// devices. Neither the review nor confirmation may use the stale scope,
 	// disclose the out-of-scope enrolments or queue a partial removal.
 	scopeSetter := uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, scopeSetter)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, scopeSetter)
+	removalRole := seedProfileScopeCustomRole(ctx, t, h.ApplicationPool(), scopeSetter.String(), "Scoped removals", authz.FleetRead, authz.DeviceDestructive, authz.DeviceGroupsRead, authz.DeviceGroupsManage, authz.OperationsRead, authz.OperationsCreate, authz.SoftwareManage)
 	exec(`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2)`, protectingGroup, fixtures[3].id)
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, user, scopeSetter)
+	exec(`UPDATE access_assignments SET role='custom',custom_role_id=$3,limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, user, scopeSetter, removalRole)
 	assignRequestedScope := func() {
 		t.Helper()
-		exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, user, group)
+		exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, user, group)
 	}
 	narrow := func() {
 		t.Helper()
 		if err := pgx.BeginFunc(ctx, h.ApplicationPool(), func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `DELETE FROM user_device_group_scope_groups WHERE user_id=$1`, user); err != nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM access_assignment_groups WHERE assignment_id=(SELECT id FROM access_assignments WHERE user_id=$1)`, user); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, user, protectingGroup)
+			_, err := tx.Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, user, protectingGroup)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -201,18 +204,19 @@ func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
 	if afterScopedAdmission != nil || bytes.Contains(body, []byte(fixtures[0].id.String())) {
 		t.Fatal("scope changed after HTTP admission, but preview disclosed a target or did not reach the transaction")
 	}
-	exec(`DELETE FROM user_device_group_scope_groups WHERE user_id=$1`, user)
+	exec(`DELETE FROM access_assignment_groups WHERE assignment_id=(SELECT id FROM access_assignments WHERE user_id=$1)`, user)
 	assignRequestedScope()
 	afterScopedAdmission = narrow
 	confirmedPost("group", group, reviewed, http.StatusForbidden)
 	if afterScopedAdmission != nil {
 		t.Fatal("confirmation did not reach the transaction after HTTP admission")
 	}
-	exec(`DELETE FROM user_device_group_scopes WHERE user_id=$1`, user)
+	exec(`WITH restored AS (UPDATE access_assignments SET role='admin',custom_role_id=NULL,limited=false,set_by_user_id=NULL,set_at=NULL WHERE user_id=$1 RETURNING id)
+		DELETE FROM access_assignment_groups WHERE assignment_id IN (SELECT id FROM restored)`, user)
 
-	exec(`UPDATE users SET role='auditor' WHERE id=$1`, user)
+	exec(`UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, user)
 	confirmedPost("group", group, reviewed, http.StatusForbidden)
-	exec(`UPDATE users SET role='admin' WHERE id=$1`, user)
+	exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, user)
 	exec(`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2)`, group, fixtures[4].id)
 	confirmedPost("group", group, reviewed, http.StatusConflict)
 	exec(`DELETE FROM device_group_enrolment_membership_spans WHERE group_id=$1 AND added_revision=1 AND enrolment_id=$2`, group, fixtures[4].id)
@@ -248,7 +252,7 @@ func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
 		t.Helper()
 		exec(`INSERT INTO mdm_apps_books_group_assignments(id,unit_id,adam_id,pricing_param,group_id,assigned_by_user_id,assigned_at) VALUES($1,$2,'123456','STDQ',$3,$4,clock_timestamp())`, appAssignment, unit, protectingGroup, user)
 	}
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, user, scopeSetter)
+	exec(`UPDATE access_assignments SET role='custom',custom_role_id=$3,limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, user, scopeSetter, removalRole)
 	assignRequestedScope()
 	groupReceipt := accept("group", group, len(fixtures)-1)
 	groupPath := removals + "/" + groupReceipt.String()
@@ -261,7 +265,8 @@ func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
 			t.Fatalf("unexpected pending outcome: %+v", row)
 		}
 	}
-	exec(`DELETE FROM user_device_group_scopes WHERE user_id=$1`, user)
+	exec(`WITH restored AS (UPDATE access_assignments SET role='admin',custom_role_id=NULL,limited=false,set_by_user_id=NULL,set_at=NULL WHERE user_id=$1 RETURNING id)
+		DELETE FROM access_assignment_groups WHERE assignment_id IN (SELECT id FROM restored)`, user)
 	queue := command.NewPostgresQueue(h.ApplicationPool())
 	poll := func(i int, input command.Result) command.Reply {
 		t.Helper()
@@ -361,8 +366,8 @@ func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
 
 	// The same session and receipt can outlive the scope that admitted the
 	// request. Its readback must use the current scope, not the old selection.
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, user, scopeSetter)
-	exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, user, protectingGroup)
+	exec(`UPDATE access_assignments SET role='custom',custom_role_id=$3,limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, user, scopeSetter, removalRole)
+	exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, user, protectingGroup)
 	var scoped []appsbooks.RemovalOutcome
 	wire := request(http.MethodGet, groupPath, "", http.StatusOK)
 	if err := json.Unmarshal(wire, &scoped); err != nil || len(scoped) != 1 || scoped[0].EnrolmentID != fixtures[3].id || scoped[0].State != "blocked" {
@@ -371,6 +376,6 @@ func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
 	request(http.MethodGet, removals+"/"+directReceipt.String(), "", http.StatusNotFound)
 
 	// A scope with no groups still restricts the caller.
-	exec(`DELETE FROM user_device_group_scope_groups WHERE user_id=$1`, user)
+	exec(`DELETE FROM access_assignment_groups WHERE assignment_id=(SELECT id FROM access_assignments WHERE user_id=$1)`, user)
 	request(http.MethodGet, groupPath, "", http.StatusNotFound)
 }

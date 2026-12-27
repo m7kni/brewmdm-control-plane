@@ -64,6 +64,7 @@ jobs:
         uses: ./.github/actions/go-test-env
         with:
           cache-mode: plain
+          test-runtime: 'false'
       - name: Generate the notices
         run: just gen-notices </dev/null
       # A head that is already a notices commit is never committed to again, so output that did

@@ -119,7 +119,7 @@ func newEmergencyHarness(t *testing.T, failFirst int, events ...EventType) (cont
 	ctx, f := newAutomationFixture(t)
 	h := &emergencyHarness{automationFixture: f, pool: f.harness.ApplicationPool(), receiver: newEmergencyReceiver(t, failFirst), user: uuid.New()}
 	f.dispatcher.sender = h.receiver.sender(t)
-	if _, err := h.pool.Exec(ctx, "INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp())", h.user); err != nil {
+	if _, err := h.pool.Exec(ctx, "WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id) INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person", h.user); err != nil {
 		t.Fatal(err)
 	}
 	if len(events) > 0 {

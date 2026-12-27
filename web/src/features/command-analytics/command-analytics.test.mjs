@@ -302,7 +302,7 @@ test('command analytics page preserves empty and error truth and discloses trunc
   assert.match(page, /No command analytics are available for this selection/)
   assert.match(page, /No observed commands for this device/)
   assert.match(page, /User-origin analytics unavailable/)
-  assert.match(page, /ownerAuthority \?/)
+  assert.match(page, /administrativeAuthority \?/)
   assert.doesNotMatch(page, /role === 'owner'/)
   assert.match(page, /Disable user-origin analytics/)
   assert.match(

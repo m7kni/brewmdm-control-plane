@@ -2,6 +2,7 @@ package enrol
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -20,6 +22,8 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 	jose "github.com/go-jose/go-jose/v4"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/machineinfo"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/suppliedkey/suppliedkeytest"
 	"github.com/smallstep/scep"
@@ -303,5 +307,187 @@ func TestACMEADEAdmission(t *testing.T) {
 		if !known || acmeADEEligible(device, machineinfo.Metadata{Product: tc.product, OSVersion: tc.version}) != tc.want {
 			t.Errorf("unexpected eligibility for %s on %s", tc.product, tc.version)
 		}
+	}
+}
+
+func TestACMEAccountReturnsOrdersURLAndListsOrders(t *testing.T) {
+	t.Parallel()
+	f := newDeviceIdentityFixture(t, time.Hour, true)
+	enrolIssuer, err := NewACMEIssuer("https://device.example.test", &f.authority, f.store, f.manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serviceIdentifier := acmeToken()
+	serviceDigest := sha256.Sum256([]byte(serviceIdentifier))
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO mdm_service_ca_issuance_tokens(token_sha256,enrolment_id,configuration_id,revision,generation,protocol,expires_at)
+ VALUES($1,$2,$3,1,1,'acme',clock_timestamp()+interval '1 hour')`, serviceDigest[:], uuid.New(), uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	serviceIssuer, err := NewServiceACMEIssuer("https://device.example.test", f.pool, f.manager, func(context.Context, pgx.Tx, []byte, string, *x509.CertificateRequest) (*x509.Certificate, *x509.Certificate, error) {
+		return nil, nil, ErrIdentityRefused
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name       string
+		issuer     *ACMEIssuer
+		identifier string
+		service    bool
+	}{
+		{"enrolment", enrolIssuer, f.challenge, false},
+		{"service-ca", serviceIssuer, serviceIdentifier, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			tc.issuer.ServeHTTP(w, httptest.NewRequest(http.MethodHead, tc.issuer.base+"new-nonce", nil))
+			nonce := w.Header().Get("Replay-Nonce")
+			if nonce == "" || w.Code != http.StatusOK {
+				t.Fatalf("new-nonce = %d, nonce=%q", w.Code, nonce)
+			}
+
+			post := func(signerKey *ecdsa.PrivateKey, url, kid string, body any) *httptest.ResponseRecorder {
+				t.Helper()
+				opts := (&jose.SignerOptions{EmbedJWK: kid == ""}).WithHeader("url", url).WithHeader("nonce", nonce)
+				if kid != "" {
+					opts.WithHeader("kid", kid)
+				}
+				signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: signerKey}, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw := []byte{}
+				if body != nil {
+					raw, err = json.Marshal(body)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				signed, err := signer.Sign(raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req := httptest.NewRequest(http.MethodPost, url, strings.NewReader(signed.FullSerialize()))
+				req.Header.Set("Content-Type", "application/jose+json")
+				res := httptest.NewRecorder()
+				tc.issuer.ServeHTTP(res, req)
+				if next := res.Header().Get("Replay-Nonce"); next != "" {
+					nonce = next
+				}
+				return res
+			}
+
+			accountKey := acmeTestKey(t)
+			created := post(accountKey, tc.issuer.base+"new-account", "", acmeJSON{})
+			if created.Code != http.StatusCreated {
+				t.Fatalf("new-account = %d %s, want 201", created.Code, created.Body.String())
+			}
+			accountURL := created.Header().Get("Location")
+			if !strings.HasPrefix(accountURL, tc.issuer.base+"account/") {
+				t.Fatalf("new-account Location = %q, want prefix %q", accountURL, tc.issuer.base+"account/")
+			}
+			wantOrders := accountURL + "/orders"
+
+			var acct struct {
+				Status string `json:"status"`
+				Orders string `json:"orders"`
+			}
+			if err := json.Unmarshal(created.Body.Bytes(), &acct); err != nil || acct.Status != "valid" || acct.Orders != wantOrders {
+				t.Errorf("new-account body = %s (err=%v), want status=valid and orders=%q", created.Body.String(), err, wantOrders)
+			}
+
+			existing := post(accountKey, tc.issuer.base+"new-account", "", acmeJSON{"onlyReturnExisting": true})
+			if existing.Code != http.StatusOK || existing.Header().Get("Location") != accountURL {
+				t.Fatalf("onlyReturnExisting new-account = %d Location=%q, want 200 %q", existing.Code, existing.Header().Get("Location"), accountURL)
+			}
+			acct = struct {
+				Status string `json:"status"`
+				Orders string `json:"orders"`
+			}{}
+			if err := json.Unmarshal(existing.Body.Bytes(), &acct); err != nil || acct.Status != "valid" || acct.Orders != wantOrders {
+				t.Errorf("onlyReturnExisting body = %s (err=%v), want status=valid and orders=%q", existing.Body.String(), err, wantOrders)
+			}
+
+			fetched := post(accountKey, accountURL, accountURL, nil)
+			if fetched.Code != http.StatusOK {
+				t.Fatalf("POST-as-GET %s = %d %s, want 200", accountURL, fetched.Code, fetched.Body.String())
+			}
+			acct = struct {
+				Status string `json:"status"`
+				Orders string `json:"orders"`
+			}{}
+			if err := json.Unmarshal(fetched.Body.Bytes(), &acct); err != nil || acct.Status != "valid" || acct.Orders != wantOrders {
+				t.Errorf("account body = %s (err=%v), want status=valid and orders=%q", fetched.Body.String(), err, wantOrders)
+			}
+
+			emptyOrders := post(accountKey, wantOrders, accountURL, nil)
+			if emptyOrders.Code != http.StatusOK {
+				t.Fatalf("POST-as-GET %s = %d %s, want 200", wantOrders, emptyOrders.Code, emptyOrders.Body.String())
+			}
+			var orderList struct {
+				Orders []string `json:"orders"`
+			}
+			if err := json.Unmarshal(emptyOrders.Body.Bytes(), &orderList); err != nil || orderList.Orders == nil || len(orderList.Orders) != 0 {
+				t.Fatalf("empty orders = %s (err=%v), want {\"orders\":[]}", emptyOrders.Body.String(), err)
+			}
+
+			orderRes := post(accountKey, tc.issuer.base+"new-order", accountURL, acmeJSON{"identifiers": []acmeJSON{{"type": "permanent-identifier", "value": tc.identifier}}})
+			if orderRes.Code != http.StatusCreated {
+				t.Fatalf("new-order = %d %s, want 201", orderRes.Code, orderRes.Body.String())
+			}
+			orderURL := orderRes.Header().Get("Location")
+			if !strings.HasPrefix(orderURL, tc.issuer.base+"order/") {
+				t.Fatalf("new-order Location = %q, want prefix %q", orderURL, tc.issuer.base+"order/")
+			}
+
+			populated := post(accountKey, wantOrders, accountURL, nil)
+			if populated.Code != http.StatusOK {
+				t.Fatalf("POST-as-GET %s after order = %d %s, want 200", wantOrders, populated.Code, populated.Body.String())
+			}
+			orderList = struct {
+				Orders []string `json:"orders"`
+			}{}
+			if err := json.Unmarshal(populated.Body.Bytes(), &orderList); err != nil || len(orderList.Orders) != 1 || orderList.Orders[0] != orderURL {
+				t.Fatalf("orders after new-order = %s (err=%v), want [%q]", populated.Body.String(), err, orderURL)
+			}
+
+			nonEmpty := post(accountKey, wantOrders, accountURL, acmeJSON{"unexpected": true})
+			if nonEmpty.Code != http.StatusBadRequest || !strings.Contains(nonEmpty.Body.String(), "urn:ietf:params:acme:error:malformed") {
+				t.Errorf("non-empty payload on orders = %d %s, want 400 malformed", nonEmpty.Code, nonEmpty.Body.String())
+			}
+
+			otherKey := acmeTestKey(t)
+			otherCreated := post(otherKey, tc.issuer.base+"new-account", "", acmeJSON{})
+			if otherCreated.Code != http.StatusCreated {
+				t.Fatalf("other new-account = %d %s, want 201", otherCreated.Code, otherCreated.Body.String())
+			}
+			otherKid := otherCreated.Header().Get("Location")
+			foreign := post(otherKey, wantOrders, otherKid, nil)
+			if foreign.Code != http.StatusForbidden || !strings.Contains(foreign.Body.String(), "urn:ietf:params:acme:error:unauthorized") {
+				t.Errorf("foreign account on orders = %d %s, want 403 unauthorized", foreign.Code, foreign.Body.String())
+			}
+
+			orderID := strings.TrimPrefix(orderURL, tc.issuer.base+"order/")
+			if tc.service {
+				if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE mdm_service_acme_orders SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, orderID); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE mdm_acme_orders SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, orderID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			afterExpiry := post(accountKey, wantOrders, accountURL, nil)
+			if afterExpiry.Code != http.StatusOK {
+				t.Fatalf("POST-as-GET %s after expiry = %d %s, want 200", wantOrders, afterExpiry.Code, afterExpiry.Body.String())
+			}
+			orderList = struct {
+				Orders []string `json:"orders"`
+			}{}
+			if err := json.Unmarshal(afterExpiry.Body.Bytes(), &orderList); err != nil || orderList.Orders == nil || len(orderList.Orders) != 0 {
+				t.Fatalf("orders after expiry = %s (err=%v), want {\"orders\":[]}", afterExpiry.Body.String(), err)
+			}
+		})
 	}
 }

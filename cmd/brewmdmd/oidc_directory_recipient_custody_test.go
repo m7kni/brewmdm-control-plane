@@ -42,7 +42,7 @@ func TestDirectoryRecipientYieldsToVerifiedWriterAndSuppressesFrozenDelivery(t *
 	users := map[string]uuid.UUID{ordinaryOIDCOwnerSubject: ownerID}
 	for _, subject := range []string{olderSubject, currentWriter, olderWriter} {
 		user := uuid.New()
-		_, err := pool.Exec(ctx, `INSERT INTO users(id, role) VALUES ($1, 'operator')`, user)
+		_, err := pool.Exec(ctx, insertFixtureAssignment, user, "operator")
 		must(err)
 		_, err = pool.Exec(ctx, `INSERT INTO oidc_identities(connection_id, issuer, subject, user_id)
 SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active'`, subject, user)

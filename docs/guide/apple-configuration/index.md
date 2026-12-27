@@ -17,6 +17,54 @@ for the format and ownership rules, and
 [profile layering](../../mdm-profile-layering.md#selection-and-conflict-rule)
 for how overlapping assignments select a winning claim.
 
+Choose **New configuration** to open the builder. Its **Starting points** offer
+reviewed Mac configurations for FileVault, Firewall, Gatekeeper and Passcode.
+Each opens in its editor for you to review before saving or assigning it.
+The Passcode starting point is a declaration; the others are profiles.
+
+On an eligible profile's detail page, choose **Save as a new item for my
+groups** to create a profile with a new identifier for selected static groups.
+The action requires `operations.create`, `operations.read` and
+`device-groups.read`. It is offered for a non-retired library profile with one
+payload, except custom preferences.
+
+The dialog loads the saved revision's settings and scope. Review the JSON and
+select your groups before saving. A successful read of the saved profile is audited. If the
+saved settings are unavailable or cannot be copied safely, the dialog reports
+that nothing changed and prevents saving. This includes profiles with sensitive
+fields, masked values or credential references. Choose another eligible source
+or create a configuration separately. BrewMDM treats the copy as a new profile
+for delivery to eligible devices, so there is no reinstall choice. The original
+profile and its assignments stay unchanged.
+
+### Manage a standing group assignment
+
+On a saved profile's detail page, choose **Assign to a group** and select a
+static group. The group needs a configuration priority; set it on the group,
+or in Git if Git manages that priority. Review the eligibility preview before
+assigning. The assignment follows group membership and pins the selected
+profile revision, even if you later replace the profile.
+
+Open **Library > Configuration** and choose **Profile history and policy
+tools** to see standing group assignments. You can also open an assignment
+from **Assigned items** on its group page.
+Choose **View delivery** to see current and removed members and their latest
+delivery states. If the read fails, choose **Try again**. A pending state is
+not proof that the device has applied or removed the profile.
+
+To stop one ordinary standing assignment, choose **Unassign** on its row and
+confirm the group. Other assignments and the saved profile remain. Devices
+stop receiving that assignment, but removal may take time and another
+assignment can still apply settings. If the assignment changed, close the
+dialog and review it again before retrying. A group publication must be
+changed through its publication. For a Git-owned assignment, follow the
+[ownership instructions](../../configuration-from-git.md) before removing it.
+
+When a device's profile evaluation is withheld by a layer conflict, delivery
+history shows the blocking key and claimants, including group priorities.
+Use those details to review the overlapping assignments and the
+[selection rule](../../mdm-profile-layering.md#selection-and-conflict-rule).
+
 A profile is still a profile when delivered through Declarative Device
 Management (DDM). The server chooses between the imperative command and a
 managed declaration pair from the target, DDM capability and profile host
@@ -142,10 +190,13 @@ re-fetch a declaration revision or profile they already hold.
 releases in Apple's public or managed catalogue, using the members' hardware
 to determine what they can install. The delay sets the enforcement deadline,
 not when the update is offered. Missing catalogue or hardware evidence does
-not justify guessing a new target.
+not justify guessing a new target. Enter a device-local deadline time for each
+intent; the form applies no default time.
 
-Macs retain their laptop and server cohorts and the **Cohorts** publication
-step. For iPhone and iPad, review and publish the stored hardware group from
+Macs retain their laptop and server cohorts and the **Group assignments** publication
+step. In a Mac cohort, **Devices without a target** links each addressable device
+to its enrolment record. A device remains listed if its name cannot be loaded.
+For iPhone and iPad, review and publish the stored hardware group from
 **OS updates**. These devices need supervised device enrolment, iOS or iPadOS
 17 or later, and declarative management with reported support. User Enrolment
 and unsupervised devices are not eligible for this workflow.
@@ -161,7 +212,7 @@ programme on an enrolled device leaves the choice of OS build separate.
 BrewMDM stores the programme token for you. Keep it out of ordinary declarations.
 See [Apple beta support](../../apple-beta-support.md) for the supported schemas.
 
-1. As an Owner, open **Devices > Enrolment > Automated** and choose
+1. As an Owner, open **Devices > Automated** and choose
    **Sync ADE devices**. After a successful sync BrewMDM checks which
    programmes Apple offers your organisation. A failed lookup keeps the
    last list. An empty list or disabled access retires the programmes.

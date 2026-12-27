@@ -126,7 +126,7 @@ func (s *Service) capture(ctx context.Context, tx pgx.Tx, request Request, now t
 			}
 			// A target that keeps its earlier library revision receives nothing
 			// new, so the proposed file is not validated against it.
-			if decisions[i].Class == Included && s.materializer != nil && canonicalUUID(d.EnrolmentID) && !libraryRevisionRetained(decisions[i]) {
+			if decisions[i].Class == Included && s.materializer != nil && canonicalid.Valid(d.EnrolmentID) && !libraryRevisionRetained(decisions[i]) {
 				body := out.Bodies[i]
 				preflight, err := s.validateTarget(ctx, tx, reads, body, uuid.MustParse(d.EnrolmentID), d.Profile.issuedRightsMask)
 				if err != nil {
@@ -162,7 +162,7 @@ func (s *Service) capture(ctx context.Context, tx pgx.Tx, request Request, now t
 
 		}
 		retained := []reservation{}
-		if canonicalUUID(d.EnrolmentID) {
+		if canonicalid.Valid(d.EnrolmentID) {
 			held, err := reads.reservations.get(ctx, tx, uuid.MustParse(d.EnrolmentID))
 			if err != nil {
 				return err

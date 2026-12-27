@@ -191,13 +191,13 @@ export function ShellHealthReadsProvider({
   const alarms =
     !appleMDMDisabled &&
     !deviceGroupScoped &&
-    hasCapability(shellHealthReadCapabilities.alarms)
+    hasCapability(shellHealthReadCapabilities.alarms, 'fleet')
   const notificationSinks =
     !deviceGroupScoped &&
-    hasCapability(shellHealthReadCapabilities.notificationSinks)
+    hasCapability(shellHealthReadCapabilities.notificationSinks, 'fleet')
   const maintenanceHealth =
     !deviceGroupScoped &&
-    hasCapability(shellHealthReadCapabilities.maintenanceHealth)
+    hasCapability(shellHealthReadCapabilities.maintenanceHealth, 'fleet')
   const granted = { alarms, notificationSinks, maintenanceHealth }
   const [state, setState] = useState<ShellHealthState>(() =>
     shellHealthState(sessionIdentity, granted),

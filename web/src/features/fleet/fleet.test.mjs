@@ -129,12 +129,10 @@ const { mayReviewLinks } = await server.ssrLoadModule(
 )
 
 test('Mac link review uses server Owner authority or the Admin preset', () => {
-  assert.equal(mayReviewLinks('owner', true, false, false), false)
-  assert.equal(mayReviewLinks('owner', true, false, true), true)
-  assert.equal(mayReviewLinks('admin', true, false, false), true)
-  assert.equal(mayReviewLinks('admin', false, false, false), false)
-  assert.equal(mayReviewLinks('admin', true, true, false), false)
-  assert.equal(mayReviewLinks('custom', true, false, false), false)
+  assert.equal(mayReviewLinks(true, false, false), false)
+  assert.equal(mayReviewLinks(true, false, true), true)
+  assert.equal(mayReviewLinks(false, false, true), false)
+  assert.equal(mayReviewLinks(true, true, true), false)
 })
 
 const { CapabilityProvider } = await server.ssrLoadModule(
@@ -1208,7 +1206,11 @@ test('every endpoint detail panel is rendered under exactly one record tab', () 
     ],
     compliance: ['ADEPanel', 'MDMDevicePanel', 'ComplianceSection'],
     activity: ['TimelineSection', 'OperationsSection'],
-    attributes: ['DeviceMetadataPanel', 'DiagnosticsLevelsPanel'],
+    attributes: [
+      'DeviceMetadataPanel',
+      'DiagnosticsLevelsPanel',
+      'DeviceLogStreamPanel',
+    ],
   }
   // The panels the record rendered across its tabs before the regroup.
   const everyPanel = [
@@ -1227,6 +1229,7 @@ test('every endpoint detail panel is rendered under exactly one record tab', () 
     'TimelineSection',
     'OperationsSection',
     'DiagnosticsLevelsPanel',
+    'DeviceLogStreamPanel',
   ]
   const rendered = {}
   for (const [tab, panels] of Object.entries(panelsByTab)) {
@@ -2072,7 +2075,10 @@ test('unavailable rule options remain visible through selection and creation wit
         if (readFailure) throw ConsoleAPIError.fromHTTPStatus(503)
         return compositeRule
       },
-      create: async () => result,
+      create: async () => {
+        writes++
+        return result
+      },
       appRemovals: async () => ({ apps: [], atLeast: false }),
       setRule: async () => {
         writes++
@@ -2118,7 +2124,17 @@ test('unavailable rule options remain visible through selection and creation wit
   ).props.onClick()
   tree = harness.render(props)
   await settle()
+  field('device-group-kind').props.onChange({ target: { value: 'dynamic' } })
+  field('device-group-name').props.onChange({ target: { value: 'Cohort' } })
+  tree = harness.render(props)
   assertUnavailable()
+  const submit = () =>
+    findElement(tree, (node) => node.type === 'form').props.onSubmit({
+      preventDefault() {},
+    })
+  submit()
+  await settle()
+  assert.equal(writes, 0)
   field('device-group-editing').props.onChange({ target: { value: groupId } })
   await settle()
   assertUnavailable()
@@ -2140,28 +2156,23 @@ test('unavailable rule options remain visible through selection and creation wit
   )
   field('device-group-editing').props.onChange({ target: { value: '' } })
   await settle()
-  assertUnavailable()
   field('device-group-name').props.onChange({ target: { value: 'Cohort' } })
   tree = harness.render(props)
-  findElement(tree, (node) => node.type === 'form').props.onSubmit({
-    preventDefault() {},
-  })
+  submit()
   await settle()
   assertUnavailable()
-  assert.match(
-    renderRoutedMarkup(tree),
-    /Group created\. Define and save its dynamic rule/,
-  )
-  assert.equal(writes, 0)
+  assert.match(renderRoutedMarkup(tree), /Saved group revision/)
+  assert.equal(writes, 1)
 })
 
-test('group creation proceeds to the complete rule editor, evaluates server membership and refuses failed inspection', async () => {
+test('group creation previews the draft, evaluates server membership and refuses failed inspection', async () => {
   const groupId = '22222222-2222-4222-8222-222222222222'
   const endpointId = '11111111-1111-4111-8111-111111111111'
   const dateFact = 'custom_attribute.33333333-3333-4333-8333-333333333333'
   let savedRule = null
   let readFailure = null
   let saveFailure = false
+  let evaluations = 0
   const revision = {
     groupId,
     revision: 1,
@@ -2225,15 +2236,18 @@ test('group creation proceeds to the complete rule editor, evaluates server memb
         unknownReasons: { missingOrInvalid: 2, stale: 1, unsupported: 0 },
       }
     },
-    evaluateRule: async () => ({
-      revision: {
-        ...revision,
-        revision: 2,
-        endpointIds: [endpointId],
-        mdmMembers: [],
-      },
-      changed: true,
-    }),
+    evaluateRule: async () => {
+      evaluations++
+      return {
+        revision: {
+          ...revision,
+          revision: 2,
+          endpointIds: [endpointId],
+          mdmMembers: [],
+        },
+        changed: true,
+      }
+    },
   }
   const props = {
     canManage: true,
@@ -2258,14 +2272,9 @@ test('group creation proceeds to the complete rule editor, evaluates server memb
   button('New group').props.onClick()
   await settle()
   field('device-group-name').props.onChange({ target: { value: 'Cohort' } })
+  field('device-group-kind').props.onChange({ target: { value: 'dynamic' } })
   tree = harness.render(props)
-  findElement(tree, (node) => node.type === 'form').props.onSubmit({
-    preventDefault() {},
-  })
-  await settle()
-  assert.deepEqual(writes, [{ name: 'Cohort', endpointIds: [] }])
-  assert.equal(field('device-group-editing').props.value, groupId)
-  let editor = findElement(tree, (node) => node.type === DynamicRuleEditor)
+  const editor = findElement(tree, (node) => node.type === DynamicRuleEditor)
   assert.equal(editor.props.disabled, false)
   editor.props.onChange(compositeRule)
   tree = harness.render(props)
@@ -2295,7 +2304,7 @@ test('group creation proceeds to the complete rule editor, evaluates server memb
     /Enter a date and time with a time zone/,
   )
   assert.doesNotMatch(renderRoutedMarkup(tree), /3 devices unknown/)
-  assert.equal(button('Save dynamic rule').props.disabled, false)
+  assert.equal(button('Create group').props.disabled, false)
   const validDate = await previewDate(
     'greater_than',
     '2026-01-01T8:15:00,5+01:00',
@@ -2311,11 +2320,25 @@ test('group creation proceeds to the complete rule editor, evaluates server memb
     compositeRule,
   )
   tree = harness.render(props)
-  assert.equal(button('Save dynamic rule').props.disabled, false)
-  button('Save dynamic rule').props.onClick()
+  assert.deepEqual(writes, [])
+  assert.equal(button('Create group').props.disabled, false)
+  findElement(tree, (node) => node.type === 'form').props.onSubmit({
+    preventDefault() {},
+  })
   await settle()
+  assert.deepEqual(writes, [{ name: 'Cohort', endpointIds: [] }])
+  assert.equal(field('device-group-editing').props.value, groupId)
   assert.deepEqual(savedRule, compositeRule)
+  assert.equal(evaluations, 1)
+  assert.match(
+    renderRoutedMarkup(tree),
+    /Published membership revision 2\. Matched 1 device\./,
+  )
   saveFailure = true
+  findElement(tree, (node) => node.type === DynamicRuleEditor).props.onChange(
+    presence,
+  )
+  tree = harness.render(props)
   button('Save dynamic rule').props.onClick()
   await settle()
   assert.match(
@@ -2332,16 +2355,11 @@ test('group creation proceeds to the complete rule editor, evaluates server memb
     false,
   )
   assert.deepEqual(savedRule, compositeRule)
-  button('Evaluate membership').props.onClick()
-  await settle()
+  assert.equal(evaluations, 1, 'a failed save must not evaluate the old rule')
   assert.deepEqual(
     findElement(tree, (node) => node.props?.id === 'device-group-endpoints')
       .props.selectedIdentifiers,
     [endpointId],
-  )
-  assert.match(
-    renderRoutedMarkup(tree),
-    /Published membership revision 2\. Matched 1 device\./,
   )
   field('device-group-editing').props.onChange({ target: { value: groupId } })
   await settle()
@@ -2811,9 +2829,14 @@ function mountReadPage(
   contexts.set(CapabilityContext, {
     role,
     ownerAuthority,
+    administrativeAuthority:
+      ownerAuthority || (role === 'admin' && !deviceGroupScoped),
     deviceGroupScoped,
     capabilities,
     hasCapability: (capability) => capabilities.includes(capability),
+    hasFleetCapability: (capability) =>
+      !deviceGroupScoped && capabilities.includes(capability),
+    hasOperation: (...keys) => keys.every((key) => capabilities.includes(key)),
     sessionIdentity: {},
   })
   const baseFetch = pageFetch
@@ -3199,7 +3222,7 @@ test('All devices keeps scoped agent and MDM rows without fleet-wide evidence', 
     '',
     undefined,
     'operator',
-    ['fleet.read'],
+    ['fleet.read', 'fleet.metadata.read', 'mdm.enrolment-links.manage'],
     false,
     true,
   )
@@ -3213,8 +3236,57 @@ test('All devices keeps scoped agent and MDM rows without fleet-wide evidence', 
   assert.ok(before.includes(agentHref) && before.includes(phoneHref))
   assert.ok(after.includes(agentHref), 'scoped agent row remains visible')
   assert.ok(after.includes(phoneHref), 'scoped MDM-only row remains visible')
+  for (const href of [
+    '/devices/enrolment/mdm?view=links',
+    '/devices/details',
+    '/settings/diagnostics',
+  ])
+    assert.ok(
+      !after.includes(`href="${href}"`),
+      `unexpected fleet-only link: ${href}`,
+    )
   assert.deepEqual(fleetWideReads, [])
 })
+
+for (const grants of [
+  ['diagnostics.manage'],
+  ['endpoint.update.read'],
+  ['endpoint.update.read', 'diagnostics.manage'],
+  ['fleet.metadata.read', 'diagnostics.manage', 'mdm.enrolment-links.manage'],
+]) {
+  test(`scoped Devices opens Diagnostics with ${grants.join(' and ')}`, async (t) => {
+    const render = mountReadPage(
+      t,
+      FleetPage,
+      '/devices',
+      {},
+      async (request) => {
+        switch (request.split('?')[0]) {
+          case '/api/v1/devices':
+            return defaultFleetPage([])
+          case '/api/v1/mdm/enrolments':
+            return Response.json({ enrolments: [], nextCursor: null })
+          default:
+            return new Response(null, { status: 404 })
+        }
+      },
+      '',
+      undefined,
+      'custom',
+      ['fleet.read', ...grants],
+      false,
+      true,
+    )
+    await settleRead()
+    const html = renderRoutedMarkup(render())
+    assert.match(
+      html,
+      /href="\/settings\/diagnostics"/u,
+      'missing scoped Diagnostics shortcut',
+    )
+    assert.doesNotMatch(html, /href="\/devices\/(?:details|enrolment\/mdm)/u)
+  })
+}
 
 test('the All devices toolbar offers a real link-manager destination to enrolment-capable Admins', async (t) => {
   const render = mountReadPage(
@@ -7507,6 +7579,15 @@ test('bulk inventory reports eligible, skipped and submitted targets separately'
   assert.match(review.props.blastRadius, /Eligible: 2\. Skipped: 1\./)
   assert.deepEqual(submitted, [])
   review.props.onConfirm()
+  await settleRead()
+  const sending = findElement(
+    harness.render(props),
+    (node) =>
+      node.props?.role === 'status' &&
+      typeof node.props.children === 'string' &&
+      node.props.children.includes('Sending MDM commands'),
+  )
+  assert.match(sending?.props.children ?? '', /1 of 2 devices processed/)
   // A filter can change the checked rows while the reviewed request settles.
   harness.render({ ...props, rows: [rows.find((row) => row.agent !== null)] })
   pending.resolve(commandUuid)
@@ -7520,12 +7601,8 @@ test('bulk inventory reports eligible, skipped and submitted targets separately'
   assert.deepEqual(queuedReceiptHrefs(links), [
     `/devices/enrolments/${mac.enrolmentId}?tab=activity&amp;command=${commandUuid}`,
   ])
-  const receipt = findElement(
-    links,
-    (node) => node.props?.commandUuid === commandUuid,
-  )
-  const delivery = createDeviceFactsHookHarness(receipt.type)
-  const renderDelivery = () => delivery.render(receipt.props)
+  const delivery = createDeviceFactsHookHarness(links.type)
+  const renderDelivery = () => delivery.render(links.props)
   const refresh = async () => {
     clickLabel(renderDelivery(), 'Refresh delivery')
     await settleRead()
@@ -7558,6 +7635,14 @@ function queuedReceiptHrefs(links) {
   return [...markup.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)
 }
 
+function bulkOutcomeRows(view) {
+  const list = renderRoutedMarkup(view).match(
+    /<ul aria-label="Bulk MDM command results">(.*?)<\/ul>/s,
+  )
+  assert.ok(list, 'renders a bulk results list')
+  return [...list[1].matchAll(/<li>(.*?)<\/li>/gs)].map(([, item]) => item)
+}
+
 test('bulk command review overlaps a bounded set of reads and stops scheduling when cancelled', async () => {
   const rows = allDevicesModel.mergeAllDevices({
     agents: [],
@@ -7578,7 +7663,8 @@ test('bulk command review overlaps a bounded set of reads and stops scheduling w
     resultComplete: false,
     permissions: { restart: true, shutdown: false, lostMode: false },
     api: {
-      async getMDMEnrolment(id) {
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         reads.push(id)
         await pending.promise
         return {
@@ -7637,7 +7723,8 @@ test('bulk Lost Mode reviews the complete result and links only queued command r
     resultComplete: false,
     permissions: { restart: false, shutdown: false, lostMode: true },
     api: {
-      async getMDMEnrolment(id) {
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         if (id === extraPhones[0].enrolmentId)
           return {
             lostMode: {
@@ -7712,15 +7799,8 @@ test('bulk Lost Mode reviews the complete result and links only queued command r
     renderRoutedMarkup(outcome),
     /Eligible at review: 2\. Skipped: 100\. Submitted: 2\./,
   )
-  const results = findElement(
-    outcome,
-    (node) => node.props?.['aria-label'] === 'Bulk MDM command results',
-  )
-  const outcomeFor = (id) =>
-    findElement(
-      results,
-      (node) => node.type === 'li' && node.props.children.join('').includes(id),
-    )?.props.children.join('')
+  const results = bulkOutcomeRows(outcome)
+  const outcomeFor = (id) => results.find((item) => item.includes(id))
   assert.match(outcomeFor(iPhone.enrolmentId), /Queued/)
   assert.match(outcomeFor(iPad.enrolmentId), /Refused/)
   assert.match(
@@ -7731,15 +7811,9 @@ test('bulk Lost Mode reviews the complete result and links only queued command r
     outcomeFor(extraPhones[99].enrolmentId),
     /Skipped.*Requires a supervised/,
   )
-  const markup = renderToStaticMarkup(
-    createElement(MemoryRouter, null, results),
-  )
-  assert.deepEqual(
-    [...markup.matchAll(/href="([^"]+)"/g)].map(([, href]) => href),
-    [
-      `/devices/enrolments/${iPhone.enrolmentId}?tab=activity&amp;command=${commandUuid}`,
-    ],
-  )
+  assert.deepEqual(queuedReceiptHrefs(outcome), [
+    `/devices/enrolments/${iPhone.enrolmentId}?tab=activity&amp;command=${commandUuid}`,
+  ])
 })
 
 test('bulk power commands keep the role split and stop after declined step-up', async (t) => {
@@ -7777,7 +7851,8 @@ test('bulk power commands keep the role split and stop after declined step-up', 
     resultComplete: false,
     permissions: { restart: true, shutdown: false, lostMode: false },
     api: {
-      async getMDMEnrolment(id) {
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         reads.push(id)
         return {
           enrolment: { platform: 'macos' },
@@ -7835,27 +7910,21 @@ test('bulk power commands keep the role split and stop after declined step-up', 
       command: 'ShutDownDevice',
     },
   ])
-  const results = findElement(
-    harness.render(refreshed),
-    (node) => node.props?.['aria-label'] === 'Bulk MDM command results',
-  )
+  const results = bulkOutcomeRows(harness.render(refreshed))
+  assert.match(results[0], /Refused: sign-in confirmation did not complete/)
   assert.match(
-    results.props.children[0].props.children.join(''),
-    /Refused: sign-in confirmation did not complete/,
-  )
-  assert.match(
-    results.props.children[1].props.children.join(''),
+    results[1],
     /Not sent after a session or sign-in confirmation refusal/,
   )
 })
 
-test('bulk restart queues only the confirmed mobile enrolments that the current read permits', async (t) => {
+test('bulk restart rechecks the dual-channel identity and queues only the confirmed enrolments that are still eligible', async (t) => {
   const refused = {
     ...iPhone,
     enrolmentId: '30303030-3030-4030-8030-303030303030',
   }
   const rows = allDevicesModel.mergeAllDevices({
-    agents: [],
+    agents: [dualAgent],
     mdm: [iPhone, iPad, refused],
     ade: [],
     compliance: null,
@@ -7888,6 +7957,23 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
     )
   })
   let refusedNowEligible = false
+  const originalMac = '12121212-1212-4212-8212-121212121212'
+  const reboundMac = '13131313-1313-4313-8313-131313131313'
+  let macEnrolment = originalMac
+  const identityRequests = []
+  const { getDeviceMDMIdentity } = createOwnerApiClient({
+    fetch: async (path, options) => {
+      identityRequests.push([options.method, path])
+      return Response.json({
+        deviceId: dualAgent.id,
+        enrolmentId: macEnrolment,
+      })
+    },
+  })
+  const identityRequest = [
+    'GET',
+    `/api/v1/devices/${dualAgent.id}/mdm?view=identity`,
+  ]
   const props = {
     checkedRows: [],
     resultRows: rows,
@@ -7895,10 +7981,13 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
     resultComplete: true,
     permissions: { restart: true, shutdown: false, lostMode: false },
     api: {
-      async getMDMEnrolment(id) {
-        const available = receipts.has(id) || refusedNowEligible
+      getDeviceMDMIdentity,
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
+        const mac = id === macEnrolment
+        const available = mac || receipts.has(id) || refusedNowEligible
         return {
-          enrolment: { platform: 'ios' },
+          enrolment: { platform: mac ? 'macos' : 'ios' },
           actions: [
             {
               action: 'restart',
@@ -7916,7 +8005,7 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
   const harness = createDeviceFactsHookHarness(bulkBar.FleetMDMBulkActions)
   clickLabel(
     harness.render(props),
-    'Review all 3 devices in the current filter result',
+    'Review all 4 devices in the current filter result',
   )
   const restart = findElement(
     harness.render(props),
@@ -7933,11 +8022,14 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
     harness.render(props),
     (node) => node.props?.open && node.props?.actionLabel === 'Queue Restart',
   )
-  assert.match(review.props.blastRadius, /3 devices/)
-  assert.match(review.props.blastRadius, /Eligible: 2\. Skipped: 1\./)
+  assert.match(review.props.blastRadius, /4 devices/)
+  assert.match(review.props.blastRadius, /Eligible: 3\. Skipped: 1\./)
+  assert.deepEqual(identityRequests, [identityRequest])
   assert.deepEqual(sent, [])
   refusedNowEligible = true
+  macEnrolment = reboundMac
   await review.props.onConfirm()
+  assert.deepEqual(identityRequests, [identityRequest, identityRequest])
   assert.deepEqual(
     sent.sort((a, b) => a.enrolmentId.localeCompare(b.enrolmentId)),
     [...receipts.keys()]
@@ -7949,24 +8041,15 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
         body: { command: 'RestartDevice' },
       })),
   )
-  const results = findElement(
-    harness.render(props),
-    (node) => node.props?.['aria-label'] === 'Bulk MDM command results',
-  )
-  assert.equal(results.props.children.length, 3)
+  const outcome = harness.render(props)
+  const results = bulkOutcomeRows(outcome)
+  assert.equal(results.length, 4)
   assert.match(
-    results.props.children
-      .find((item) =>
-        item.props.children.join('').includes(refused.enrolmentId),
-      )
-      .props.children.join(''),
+    results.find((item) => item.includes(refused.enrolmentId)),
     /Skipped: Issued access rights do not permit this action/,
   )
-  const markup = renderToStaticMarkup(
-    createElement(MemoryRouter, null, results),
-  )
   assert.deepEqual(
-    [...markup.matchAll(/href="([^"]+)"/g)].map(([, href]) => href).sort(),
+    queuedReceiptHrefs(outcome).sort(),
     [...receipts]
       .map(
         ([id, uuid]) =>
@@ -8234,7 +8317,8 @@ test('destructive dialogs require the displayed serial and post only to the revi
       rows,
       hasCapability: (capability) => capability === 'device.destructive',
       api: {
-        async getMDMEnrolment() {
+        async getMDMEnrolment(_id, options) {
+          assert.deepEqual(options, { view: 'eligibility' })
           return { enrolment: { ...iPhone, serialNumber: serial } }
         },
         async queueDestructiveCommand(id, { confirmationSerial, ...request }) {
@@ -8319,10 +8403,15 @@ test('a bulk destructive command takes one confirmation that states the count', 
     await server.ssrLoadModule(
       '/src/features/fleet/device-bulk-destructive.tsx',
     )
-  const second = { ...iPhone, enrolmentId: iPad.enrolmentId }
+  const second = {
+    ...iPhone,
+    platform: 'macos',
+    modelFamily: 'Mac',
+    enrolmentId: iPad.enrolmentId,
+  }
   const rows = allDevicesModel.mergeAllDevices({
-    agents: [],
-    mdm: [iPhone, second],
+    agents: [dualAgent],
+    mdm: [second],
     ade: [],
     compliance: null,
     groups: null,
@@ -8334,16 +8423,29 @@ test('a bulk destructive command takes one confirmation that states the count', 
   const submitted = []
   const detailReads = []
   const firstRead = deferred()
+  const identityRequests = []
+  const { getDeviceMDMIdentity } = createOwnerApiClient({
+    cookies: () => '__Host-brewmdm-csrf=test-csrf',
+    fetch: async (path, options) => {
+      identityRequests.push([options.method, path])
+      return Response.json({
+        deviceId: dualAgent.id,
+        enrolmentId: iPhone.enrolmentId,
+      })
+    },
+  })
   const props = {
     rows,
     hasCapability: (capability) => capability === 'device.destructive',
     api: {
-      async getMDMEnrolment(id) {
+      getDeviceMDMIdentity,
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         detailReads.push(id)
-        if (id === rows[0].mdm.enrolmentId) await firstRead.promise
+        if (id === iPhone.enrolmentId) await firstRead.promise
         return {
           enrolment: {
-            ...iPhone,
+            ...second,
             enrolmentId: id,
             serialNumber: serials.get(id),
           },
@@ -8375,8 +8477,17 @@ test('a bulk destructive command takes one confirmation that states the count', 
   await settleRead()
   assert.deepEqual(
     started,
-    rows.map(({ mdm }) => mdm.enrolmentId),
+    [iPhone.enrolmentId, second.enrolmentId],
     'review overlaps enrolment reads',
+  )
+  const identityRequest = [
+    'GET',
+    `/api/v1/devices/${dualAgent.id}/mdm?view=identity`,
+  ]
+  assert.deepEqual(
+    identityRequests,
+    [identityRequest, identityRequest],
+    'destructive review rereads the dual-channel identity after the selection read',
   )
   const selected = findElement(
     bar.render(props),
@@ -8446,7 +8557,8 @@ test('bulk erase refuses the whole selection when a fresh serial is invalid', as
     rows,
     hasCapability: (capability) => capability === 'device.destructive',
     api: {
-      async getMDMEnrolment(id) {
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         if (id === iPad.enrolmentId) await read.promise
         return {
           enrolment: {
@@ -8589,7 +8701,8 @@ test('a destructive review is discarded when its selection or permission is with
     hasCapability: (capability) =>
       hasInventory(capability) || capability === 'device.destructive',
     api: {
-      getMDMEnrolment: (id) => {
+      getMDMEnrolment: (id, options) => {
+        assert.deepEqual(options, { view: 'eligibility' })
         reads.push(id)
         return enrolmentRead
       },
@@ -8928,7 +9041,7 @@ test('bulk bar offers tag changes to those who manage fleet metadata', async () 
   assert.doesNotMatch(render('fleet.metadata.read'), /Add tag|Remove tag/)
 })
 
-test('bulk bar offers Run script now for active Macs only to those with scripts.run fleet-wide', async () => {
+test('bulk bar offers Run script now for active Macs to fleet and scoped script runners', async () => {
   const bulkScripts = await server.ssrLoadModule(
     '/src/features/fleet/device-bulk-run-script.tsx',
   )
@@ -8957,7 +9070,7 @@ test('bulk bar offers Run script now for active Macs only to those with scripts.
         null,
         createElement(bulkBar.DevicesBulkBar, {
           rows: [macRow],
-          hasCapability: (value) => value === capability,
+          hasCapability: (value) => [capability].flat().includes(value),
           deviceGroupScoped,
           api: {},
           groupsAPI: {},
@@ -8967,7 +9080,7 @@ test('bulk bar offers Run script now for active Macs only to those with scripts.
       ),
     )
   assert.match(render('scripts.run'), /Run script now/)
-  // The library is fleet-wide, so a scoped person could not choose a script.
+  assert.match(render(['scripts.run', 'fleet.read'], true), /Run script now/)
   assert.doesNotMatch(render('scripts.run', true), /Run script now/)
   assert.doesNotMatch(render('fleet.read'), /Run script now/)
 })
@@ -9202,37 +9315,19 @@ test('repair r1: an ambiguous posture link gives no compliance verdict', () => {
   assert.equal(index.byEnrolmentId.get('e2').state, 'non-compliant')
 })
 
-test('repair r1: MDM targets come from the device MDM read for dual rows, never from DDM or posture hints', async () => {
+test('MDM targets come from the identity view for dual rows, never from DDM or posture hints', async () => {
   const rows = unifiedRows()
   const reads = []
-  const read = (status, channels) => ({
-    deviceId: 'x',
-    agent: null,
-    mdm: {
-      status: 'observed',
-      correlation: { status },
-      declarative: { status: 'observed', channels },
+  let enrolmentId = '12121212-1212-4212-8212-121212121212'
+  const api = createOwnerApiClient({
+    cookies: () => '__Host-brewmdm-csrf=test-csrf',
+    fetch: async (path) => {
+      reads.push(path)
+      return Response.json({ deviceId: dualAgent.id, enrolmentId })
     },
   })
-  const result = await allDevicesSources.resolveMDMTargets(
-    {
-      async getDeviceMDM(id) {
-        reads.push(id)
-        return read('verified', [
-          {
-            channel: 'device',
-            enrolmentId: '12121212-1212-4212-8212-121212121212',
-          },
-          {
-            channel: 'user',
-            enrolmentId: '13131313-1313-4313-8313-131313131313',
-          },
-        ])
-      },
-    },
-    rows,
-  )
-  assert.deepEqual(reads, [dualAgent.id])
+  const result = await allDevicesSources.resolveMDMTargets(api, rows)
+  assert.deepEqual(reads, [`/api/v1/devices/${dualAgent.id}/mdm?view=identity`])
   assert.deepEqual(
     result.targets.map((item) => item.enrolmentId),
     [
@@ -9242,26 +9337,12 @@ test('repair r1: MDM targets come from the device MDM read for dual rows, never 
     ],
   )
   assert.equal(result.unresolved, 0)
+  enrolmentId = null
   const missing = await allDevicesSources.resolveMDMTargets(
-    {
-      async getDeviceMDM() {
-        return read('pending', [])
-      },
-    },
+    api,
     rows.filter((row) => row.managementValue === 'both'),
   )
   assert.deepEqual(missing, { targets: [], unresolved: 1 })
-  const suggested = await allDevicesSources.resolveMDMTargets(
-    {
-      async getDeviceMDM() {
-        return read('high', [
-          { channel: 'device', enrolmentId: iPhone.enrolmentId },
-        ])
-      },
-    },
-    rows.filter((row) => row.managementValue === 'both'),
-  )
-  assert.deepEqual(suggested, { targets: [], unresolved: 1 })
 })
 
 test('repair r1: secondary data is withheld at once when its capability is gone', () => {
@@ -9391,31 +9472,18 @@ test('Devices keeps ADE rows with conflicting or distinct enrolment evidence', (
   )
 })
 
-test('repair r2: MDM target resolution is cached per device until the cache is cleared', async () => {
+test('MDM target resolution caches a settled identity but retries a refused or mismatched read', async () => {
   const rows = unifiedRows().filter((row) => row.managementValue === 'both')
+  const enrolmentId = '12121212-1212-4212-8212-121212121212'
   let reads = 0
-  const api = {
-    async getDeviceMDM() {
+  let response = () => Response.json({ deviceId: dualAgent.id, enrolmentId })
+  const api = createOwnerApiClient({
+    cookies: () => '__Host-brewmdm-csrf=test-csrf',
+    fetch: async () => {
       reads += 1
-      return {
-        deviceId: 'x',
-        agent: null,
-        mdm: {
-          status: 'observed',
-          correlation: { status: 'verified' },
-          declarative: {
-            status: 'observed',
-            channels: [
-              {
-                channel: 'device',
-                enrolmentId: '12121212-1212-4212-8212-121212121212',
-              },
-            ],
-          },
-        },
-      }
+      return response()
     },
-  }
+  })
   const cache = new Map()
   await allDevicesSources.resolveMDMTargets(api, rows, cache)
   await allDevicesSources.resolveMDMTargets(api, rows, cache)
@@ -9423,10 +9491,31 @@ test('repair r2: MDM target resolution is cached per device until the cache is c
   cache.clear()
   const again = await allDevicesSources.resolveMDMTargets(api, rows, cache)
   assert.equal(reads, 2)
-  assert.equal(
-    again.targets[0].enrolmentId,
-    '12121212-1212-4212-8212-121212121212',
+  assert.equal(again.targets[0].enrolmentId, enrolmentId)
+
+  cache.clear()
+  const unresolved = { targets: [], unresolved: 1 }
+  response = () => Response.json({ deviceId: unifiedAgent().id, enrolmentId })
+  assert.deepEqual(
+    await allDevicesSources.resolveMDMTargets(api, rows, cache),
+    unresolved,
   )
+  response = () => new Response(null, { status: 403 })
+  assert.deepEqual(
+    await allDevicesSources.resolveMDMTargets(api, rows, cache),
+    unresolved,
+  )
+  assert.equal(reads, 4, 'failed reads are retried')
+  response = () => new Response(null, { status: 404 })
+  assert.deepEqual(
+    await allDevicesSources.resolveMDMTargets(api, rows, cache),
+    unresolved,
+  )
+  assert.deepEqual(
+    await allDevicesSources.resolveMDMTargets(api, rows, cache),
+    unresolved,
+  )
+  assert.equal(reads, 5, 'HTTP 404 is cached as missing')
 })
 
 const { MDMDevicePanel } = await server.ssrLoadModule(
@@ -10677,8 +10766,9 @@ test('Devices search lets a checked MDM review span platforms and pages', async 
     return review.render({
       ...bulk.props,
       api: {
-        async getMDMEnrolment(id) {
+        async getMDMEnrolment(id, options) {
           assert.equal(id, mac.enrolmentId)
+          assert.deepEqual(options, { view: 'eligibility' })
           return {
             enrolment: mac,
             actions: [{ action: 'shutdown', available: true }],
@@ -10836,7 +10926,7 @@ for (const [name, role, isOwner, grants, expectedControls] of [
         checkedMenu.render(checked.props),
         (node) => node.props?.children === 'Set device name',
       )
-      assert.equal(rename !== null, isOwner)
+      assert.equal(rename !== null, isOwner || role === 'admin')
       const sync = findElement(
         checkedMenu.render(checked.props),
         (node) => node.props?.children === 'Request declarative sync',
@@ -10845,6 +10935,69 @@ for (const [name, role, isOwner, grants, expectedControls] of [
     }
   })
 }
+
+test('FleetPage bulk MDM review requests ?view=eligibility through scopedReadAPI', async (t) => {
+  const phone = { ...enrolmentWire.enrolment, enrolmentId: iPhone.enrolmentId }
+  const requested = []
+  const render = mountReadPage(
+    t,
+    FleetPage,
+    '/devices',
+    {},
+    async (request) => {
+      const [path] = request.split('?')
+      switch (path) {
+        case '/api/v1/devices':
+          return defaultFleetPage([])
+        case '/api/v1/policy-assignment-state':
+          return Response.json({ items: [], noPolicyAssignedCount: 0 })
+        case '/api/v1/mdm/enrolments':
+          return Response.json({ enrolments: [phone], nextCursor: null })
+        case '/api/v1/mdm/ade-devices':
+          return emptyADEPage()
+        case `/api/v1/mdm/enrolments/${phone.enrolmentId}`:
+          requested.push(request)
+          return Response.json({
+            enrolment: phone,
+            actions: enrolmentWire.actions.map((item) =>
+              item.action === 'restart'
+                ? { ...item, available: true, reason: null }
+                : item,
+            ),
+            lostMode: enrolmentWire.lostMode,
+          })
+        default:
+          return new Response(null, { status: 404 })
+      }
+    },
+    '?management=mdm',
+    undefined,
+    'owner',
+    ['fleet.read', 'mdm.remote-operations'],
+    true,
+  )
+  await settleRead()
+  const bulk = findElement(
+    render(),
+    (node) => node.type === bulkBar.FleetMDMBulkActions,
+  )
+  const harness = createDeviceFactsHookHarness(bulk.type)
+  clickLabel(
+    harness.render(bulk.props),
+    'Review 1 device in the current filter result',
+  )
+  clickLabel(harness.render(bulk.props), 'Restart')
+  await settleRead()
+  assert.deepEqual(requested, [
+    `/api/v1/mdm/enrolments/${phone.enrolmentId}?view=eligibility`,
+  ])
+  const dialog = findElement(
+    harness.render(bulk.props),
+    (node) => node.props?.open && node.props?.actionLabel === 'Queue Restart',
+  )
+  assert.ok(dialog)
+  assert.match(dialog.props.blastRadius, /Eligible: 1\. Skipped: 0\./)
+})
 
 test('Fleet MDM channel failure retains stale rows and never implies an empty fleet', async (t) => {
   const refuse = () => new Response(null, { status: 503 })
@@ -10984,10 +11137,11 @@ test('the Automated enrolment surface offers Apple Business device actions only 
   )
   const { contexts } = fleetPageFixture(t, '/devices/enrolment/automated')
   const page = async (owner, connected) => {
+    const hasFleetCapability = (capability) =>
+      capability === 'fleet.read' || (owner && capability === 'mdm.ade.manage')
     contexts.set(CapabilityContext, {
-      hasCapability: (capability) =>
-        capability === 'fleet.read' ||
-        (owner && capability === 'mdm.ade.manage'),
+      hasCapability: hasFleetCapability,
+      hasFleetCapability,
     })
     const body = createDeviceFactsHookHarness(
       EnrolmentHubPage,
@@ -11572,8 +11726,18 @@ test('each grouped panel keeps its group and the role that may see it', () => {
       'DeviceAttachmentsPanel',
       'DeviceMetadataPanel',
     ],
-    logs: ['DiagnosticsLevelsPanel'],
+    logs: ['DiagnosticsLevelsPanel', 'DeviceLogStreamPanel'],
   })
+  assert.deepEqual(
+    groups('attributes', (capability) => capability === 'endpoint.update.read')
+      .logs,
+    ['DiagnosticsLevelsPanel'],
+  )
+  assert.deepEqual(
+    groups('attributes', (capability) => capability === 'diagnostics.manage')
+      .logs,
+    ['DeviceLogStreamPanel'],
+  )
   assert.deepEqual(groups('attributes', none), {
     records: ['DeviceAttributeObservations'],
   })

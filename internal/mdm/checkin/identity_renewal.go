@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -79,18 +80,18 @@ func attachIdentityRenewal(ctx context.Context, tx pgx.Tx, channel mdmboundary.E
 				return mdmboundary.AuthenticateOutcome{}, true, ErrUnauthenticated
 			}
 		}
-		if err := revokeSupersededProfileIdentities(ctx, tx, channel.DeviceChannelID, digest[:], pgTime(now)); err != nil {
+		if err := revokeSupersededProfileIdentities(ctx, tx, channel.DeviceChannelID, digest[:], pgconv.Timestamptz(now.UTC())); err != nil {
 			return mdmboundary.AuthenticateOutcome{}, true, err
 		}
 		deleted, err := tx.Exec(ctx, `DELETE FROM mdm_certificate_auth_associations WHERE device_channel_id=$1 AND certificate_sha256=$2`, channel.DeviceChannelID, predecessor)
 		if err != nil || deleted.RowsAffected() != 1 {
 			return mdmboundary.AuthenticateOutcome{}, true, ErrUnauthenticated
 		}
-		if err := mdmdb.New(tx).InsertMDMCertificateAssociation(ctx, mdmdb.InsertMDMCertificateAssociationParams{DeviceChannelID: channel.DeviceChannelID, CertificateSha256: digest[:], CreatedAt: pgTime(now)}); err != nil {
+		if err := mdmdb.New(tx).InsertMDMCertificateAssociation(ctx, mdmdb.InsertMDMCertificateAssociationParams{DeviceChannelID: channel.DeviceChannelID, CertificateSha256: digest[:], CreatedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 			return mdmboundary.AuthenticateOutcome{}, true, err
 		}
 	}
 	return mdmboundary.AuthenticateOutcome{KnownChannel: true, Witness: mdmboundary.AuthenticationWitness{
-		DeviceChannelID: channel.DeviceChannelID, EnrolmentID: pgUUID(enrolment), Generation: pgUUID(generation), SignerSHA256: digest,
+		DeviceChannelID: channel.DeviceChannelID, EnrolmentID: pgconv.UUID(enrolment), Generation: pgconv.UUID(generation), SignerSHA256: digest,
 	}}, true, nil
 }

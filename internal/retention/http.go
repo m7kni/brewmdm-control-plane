@@ -183,10 +183,10 @@ func (routes runtimePolicyHTTPRoutes) authorize(writer http.ResponseWriter, requ
 	if err != nil {
 		return refuse()
 	}
-	if _, err := canonicalRuntimePolicyUUID(session.ID); err != nil {
+	if _, err := parseID(session.ID); err != nil {
 		return refuse()
 	}
-	if _, err := canonicalRuntimePolicyUUID(session.UserID); err != nil {
+	if _, err := parseID(session.UserID); err != nil {
 		return refuse()
 	}
 	return session, true

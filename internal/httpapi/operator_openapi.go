@@ -8,7 +8,6 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/onboarding"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/retention"
-	"github.com/m7kni/brewmdm-control-plane/internal/scim"
 	"github.com/m7kni/brewmdm-control-plane/internal/update"
 )
 
@@ -92,8 +91,9 @@ func addOperatorOpenAPI(document map[string]any, config RouterConfig) {
 		rotate := waveSixBrowserOperation("Rotate the SCIM bearer and display it once", nil, wireObject(map[string]any{"token": str, "notice": str}), "201")
 		delete(rotate["responses"].(map[string]any), "409")
 		paths["/api/v1/scim/credentials/rotate"] = map[string]any{"post": rotate}
-		body := closedOpenAPIObject([]string{"role"}, map[string]any{"role": map[string]any{"type": "string", "enum": []scim.ProvisionedRole{scim.RoleAdmin, scim.RoleOperator, scim.RoleAuditor}}})
+		body := mappingChoiceSchema("expectedVersion", accessVersionSchema())
 		op := waveSixBrowserOperation("Set the role for an external SCIM group", body, nil, "204")
+		op["responses"].(map[string]any)["404"] = map[string]any{"description": "Resource not found"}
 		paths["/api/v1/scim/group-mappings/{externalGroupId}"] = withPathParameter(map[string]any{"put": op}, "externalGroupId", str)
 	}
 	addBrowserSessionPaths(document, paths)

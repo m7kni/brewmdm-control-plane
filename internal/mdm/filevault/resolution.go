@@ -35,7 +35,7 @@ func ResolveAnomaly(ctx context.Context, pool *pgxpool.Pool, device string, anom
 	if delegated {
 		err = auth.RequireAgentOperation(ctx, tx, owner, "", false)
 	} else {
-		err = auth.RequireFreshNativeOwnerSession(ctx, tx, owner, session, now)
+		err = auth.RequireFreshNativeAdministrativeSession(ctx, tx, owner, session, now)
 	}
 	if err != nil {
 		return AnomalyResolution{}, err

@@ -14,7 +14,7 @@ func addUserEnrolmentOpenAPI(document map[string]any) {
 	organisation["description"] = "Saved organisation details. Unset fields are omitted; without an admitted enrolment session this object is empty."
 	schemas["UserEnrolmentPage"] = closedOpenAPIObject([]string{"schemaVersion", "open", "organisation", "signedIn", "expiresAt", "profile", "agent", "agentVersion"}, map[string]any{
 		"schemaVersion": map[string]any{"const": 1},
-		"open":          map[string]any{"type": "boolean", "description": "Whether an Owner has the enrolment page on"},
+		"open":          map[string]any{"type": "boolean", "description": "Whether an Owner or Admin has the enrolment page on"},
 		"organisation":  organisation,
 		"signedIn":      map[string]any{"type": "boolean"},
 		"expiresAt":     map[string]any{"oneOf": []any{map[string]any{"type": "string", "format": "date-time"}, map[string]any{"type": "null"}}},

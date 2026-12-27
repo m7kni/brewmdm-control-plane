@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrol"
@@ -483,6 +485,58 @@ func TestActivationNeedsAPassingTestAndKeepsOneActiveIssuer(t *testing.T) {
 	}
 	if _, err := f.service.Deactivate(ctx, auth.Session{}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("unauthorised deactivation = %v", err)
+	}
+}
+
+func TestDiscardDraftLeavesActiveIssuerUntouchedAndRefusesStaleOrMissingDraft(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newFixture(t, aesCapabilities)
+	active := f.activate(t)
+
+	if _, err := f.service.DiscardDraft(ctx, testOwner, uuid.Nil); invalidParameter(err) != "draftId" {
+		t.Fatalf("discard with nil id = %v", err)
+	}
+	if _, err := f.service.DiscardDraft(ctx, testOwner, uuid.New()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("discard with no draft = %v", err)
+	}
+
+	first, err := f.service.SaveDraft(ctx, testOwner, f.input())
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := f.input()
+	replacement.DisplayName, replacement.Challenge = "Replacement draft CA", ""
+	second, err := f.service.SaveDraft(ctx, testOwner, replacement)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Discarding the replaced draft or without authority leaves both the newer
+	// draft and the active issuer untouched.
+	if _, err := f.service.DiscardDraft(ctx, testOwner, uuid.MustParse(first.ID)); !errors.Is(err, ErrConflict) {
+		t.Fatalf("discarding a replaced draft = %v", err)
+	}
+	if _, err := f.service.DiscardDraft(ctx, auth.Session{}, uuid.MustParse(second.ID)); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("unauthorised discard = %v", err)
+	}
+	if f.store.draft == nil || f.store.draft.ID.String() != second.ID || f.store.active == nil || f.store.active.ID.String() != active.ID {
+		t.Fatalf("refused discards changed state: draft=%v active=%v", f.store.draft, f.store.active)
+	}
+
+	discarded, err := f.service.DiscardDraft(ctx, testOwner, uuid.MustParse(second.ID))
+	if err != nil || discarded.ID != second.ID || discarded.State != StateDraft {
+		t.Fatalf("discard = %+v, %v", discarded, err)
+	}
+	if f.store.draft != nil || f.store.active == nil || f.store.active.ID.String() != active.ID {
+		t.Fatalf("after discard: draft=%v active=%v", f.store.draft, f.store.active)
+	}
+	reservation, ok, err := f.relay.ActiveExternalIssuer(ctx, nil)
+	if err != nil || !ok || reservation.IssuerID.String() != active.ID {
+		t.Fatalf("active reservation after discard = %+v, %t, %v", reservation, ok, err)
+	}
+	if _, err := f.service.DiscardDraft(ctx, testOwner, uuid.MustParse(second.ID)); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second discard = %v", err)
 	}
 }
 

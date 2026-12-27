@@ -5,8 +5,12 @@ import { consoleHref } from '../../lib/console-links'
 export type ApplePlatform = 'mac' | 'ios' | 'tv' | 'vision'
 export type AddDevicePlatform = ApplePlatform | 'linux'
 
-/** How it gets enrolled. The sign-in page is for Macs only. */
-export type AddDeviceMethod = 'agent' | 'profile' | 'portal' | 'automated'
+/**
+ * How it gets enrolled. The sign-in page is for Macs only; account-driven
+ * enrolment is for Mac, iPhone and iPad.
+ */
+export type AddDeviceMethod =
+  'agent' | 'profile' | 'portal' | 'account-driven' | 'automated'
 
 export interface AddDeviceSelection {
   readonly platform?: AddDevicePlatform
@@ -46,6 +50,11 @@ export const addDeviceMethods: Readonly<
     label: 'Sign-in page',
     summary: 'Eligible people sign in with their work account to enrol a Mac.',
   },
+  'account-driven': {
+    label: 'Account-driven enrolment',
+    summary:
+      'People sign in with a Managed Apple Account in System Settings or Settings.',
+  },
   automated: {
     label: 'Automated',
     summary:
@@ -56,8 +65,8 @@ export const addDeviceMethods: Readonly<
 const methodsByPlatform: Readonly<
   Record<AddDevicePlatform, readonly AddDeviceMethod[]>
 > = {
-  mac: ['agent', 'profile', 'portal', 'automated'],
-  ios: ['profile', 'automated'],
+  mac: ['agent', 'profile', 'portal', 'account-driven', 'automated'],
+  ios: ['profile', 'account-driven', 'automated'],
   // Automated enrolment of these is not offered by the server yet.
   tv: ['profile'],
   vision: ['profile'],

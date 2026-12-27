@@ -137,7 +137,7 @@ func (s *ConnectionService) view(ctx context.Context, tx pgx.Tx) (ConnectionView
 	return view, nil
 }
 
-// Update requires fresh Owner proof in the current session and audits the
+// Update requires administrative authority and fresh browser proof. It audits the
 // resulting action in the same transaction. Secret material is never audited.
 func (s *ConnectionService) Update(ctx context.Context, session auth.Session, change ConnectionMutation) (ConnectionView, error) {
 	actor, sessionID, err := auth.OperationIdentity(session)
@@ -172,10 +172,10 @@ func (s *ConnectionService) Update(ctx context.Context, session auth.Session, ch
 		if err != nil {
 			return err
 		}
-		if err := auth.RequireActorOwner(ctx, tx, session, now, auth.StepUp); err != nil {
+		if err := auth.RequireActorAdministrative(ctx, tx, session, now, auth.StepUp); err != nil {
 			return runtimesettings.ErrForbidden
 		}
-		// The active slot is shared by Owners, including when it is empty.
+		// The active slot is shared by Owners and Admins, including when it is empty.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('brewmdm.intune.settings', 0))`); err != nil {
 			return err
 		}

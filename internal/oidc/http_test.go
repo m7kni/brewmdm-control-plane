@@ -558,7 +558,8 @@ func seedHTTPAuthoritySession(ctx context.Context, t *testing.T, harness *testdb
 	t.Helper()
 	userID := uuid.New()
 	sessionID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES ($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("insert authority user: %v", err)
 	}
 	freshAt := time.Unix(1, 0).UTC()

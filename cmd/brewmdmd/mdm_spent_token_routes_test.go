@@ -315,10 +315,10 @@ var (
 		"POST " + enrol.WatchEnrollmentPath, "POST /mdm/v1/ade/enroll", "PUT " + mdm.CheckInPath, "PUT " + mdm.ConnectPath,
 		"GET /mdm/v1/applications/{manifestId}/manifest",
 		"GET /mdm/v1/scep", "POST /mdm/v1/scep",
-		"POST /mdm/v1/acme/new-account", "POST /mdm/v1/acme/new-order", "POST /mdm/v1/acme/account/{acmeId}", "POST /mdm/v1/acme/order/{acmeId}",
+		"POST /mdm/v1/acme/new-account", "POST /mdm/v1/acme/new-order", "POST /mdm/v1/acme/account/{acmeId}", "POST /mdm/v1/acme/account/{acmeId}/orders", "POST /mdm/v1/acme/order/{acmeId}",
 		"POST /mdm/v1/acme/authz/{acmeId}", "POST /mdm/v1/acme/chall/{acmeId}", "POST /mdm/v1/acme/order/{acmeId}/finalize", "POST /mdm/v1/acme/cert/{acmeId}",
 		"POST " + enrol.ServiceACMEPath + "new-account", "POST " + enrol.ServiceACMEPath + "new-order",
-		"POST " + enrol.ServiceACMEPath + "account/{acmeId}", "POST " + enrol.ServiceACMEPath + "order/{acmeId}", "POST " + enrol.ServiceACMEPath + "authz/{acmeId}",
+		"POST " + enrol.ServiceACMEPath + "account/{acmeId}", "POST " + enrol.ServiceACMEPath + "account/{acmeId}/orders", "POST " + enrol.ServiceACMEPath + "order/{acmeId}", "POST " + enrol.ServiceACMEPath + "authz/{acmeId}",
 		"POST " + enrol.ServiceACMEPath + "chall/{acmeId}", "POST " + enrol.ServiceACMEPath + "order/{acmeId}/finalize", "POST " + enrol.ServiceACMEPath + "cert/{acmeId}",
 		"GET " + servicecert.ServiceSCEPPath, "POST " + servicecert.ServiceSCEPPath,
 		"GET " + servicecert.ServiceCAIssuerPathPrefix + "{issuerId}" + servicecert.ServiceCACRLSuffix,
@@ -489,6 +489,9 @@ VALUES($1,'external-scep','active','Fixture CA','https','ca.example.test',1,1,de
 					if response := client.post(t, resource+value, client.kid, nil); response.Code < http.StatusBadRequest {
 						t.Errorf("%s%s = HTTP %d, want a refusal", client.base, resource, response.Code)
 					}
+				}
+				if response := client.post(t, "account/"+value+"/orders", client.kid, nil); response.Code < http.StatusBadRequest {
+					t.Errorf("%saccount orders = HTTP %d, want a refusal", client.base, response.Code)
 				}
 				if response := client.post(t, "order/"+value+"/finalize", client.kid, map[string]string{"csr": value}); response.Code < http.StatusBadRequest {
 					t.Errorf("%sorder finalize = HTTP %d, want a refusal", client.base, response.Code)

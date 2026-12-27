@@ -752,7 +752,7 @@ func TestOperationLifecyclePostgres(t *testing.T) {
 		}
 		testdb.SignIn(ctx, t, harness.AdminPool(), sessionID)
 		for _, role := range []string{"owner", "admin", "operator", "auditor"} {
-			if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role=$2 WHERE id=$1`, ownerID, role); err != nil {
+			if _, err := harness.AdminPool().Exec(ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, ownerID, role); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := service.List(ctx, ListInput{OwnerUserID: ownerID, SessionID: sessionID, PageItems: operationReadTestPageItems}); err != nil {
@@ -2142,21 +2142,24 @@ func TestOperationLifecyclePostgres(t *testing.T) {
 			t.Fatalf("changed failure replay = %v", err)
 		}
 		var targetState, targetDisposition, attemptState, attemptDisposition string
-		var failures, acknowledgements, starts, results, audits, outbox int
+		var failures, acknowledgements, starts, results, audits, deliveries, outbox int
 		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT target.state,target.terminal_disposition,attempt.state,attempt.terminal_disposition,
 			(SELECT count(*) FROM operation_failure_receipts),
 			(SELECT count(*) FROM operation_acknowledgements),
 			(SELECT count(*) FROM operation_starts),
 			(SELECT count(*) FROM operation_result_receipts),
 			(SELECT count(*) FROM audit_events WHERE event_type='operation.target.terminal'),
+			(SELECT count(*) FROM audit_events a JOIN outbox_events o ON (o.payload->>'auditEventId')::uuid=a.id
+			 WHERE a.event_type='access.delivery.decision' AND a.subject_id=target.operation_id
+			 AND a.data->>'target'=target.endpoint_id::text AND a.data->>'reason'='allowed'),
 			(SELECT count(*) FROM outbox_events)
 			FROM operation_targets target JOIN operation_delivery_attempts attempt ON attempt.id=target.current_delivery_attempt_id
 			WHERE target.operation_id=$1 AND target.endpoint_id=$2`, created.Request.OperationID, binding.EndpointID).Scan(
-			&targetState, &targetDisposition, &attemptState, &attemptDisposition, &failures, &acknowledgements, &starts, &results, &audits, &outbox); err != nil {
+			&targetState, &targetDisposition, &attemptState, &attemptDisposition, &failures, &acknowledgements, &starts, &results, &audits, &deliveries, &outbox); err != nil {
 			t.Fatal(err)
 		}
-		if targetState != "failed" || targetDisposition != "policy-changed" || attemptState != "completed" || attemptDisposition != "policy-changed" || failures != 1 || acknowledgements != 0 || starts != 0 || results != 0 || audits != 1 || outbox != 2 {
-			t.Fatalf("failure effects target=%s/%s attempt=%s/%s evidence=%d/%d/%d/%d audit/outbox=%d/%d", targetState, targetDisposition, attemptState, attemptDisposition, failures, acknowledgements, starts, results, audits, outbox)
+		if targetState != "failed" || targetDisposition != "policy-changed" || attemptState != "completed" || attemptDisposition != "policy-changed" || failures != 1 || acknowledgements != 0 || starts != 0 || results != 0 || audits != 1 || deliveries != 1 || outbox != 3 {
+			t.Fatalf("failure effects target=%s/%s attempt=%s/%s evidence=%d/%d/%d/%d terminal/delivery/outbox=%d/%d/%d", targetState, targetDisposition, attemptState, attemptDisposition, failures, acknowledgements, starts, results, audits, deliveries, outbox)
 		}
 		wrong := binding
 		wrong.KeyID = uuid.NewString()
@@ -2530,8 +2533,9 @@ func seedOperationUser(ctx context.Context, t *testing.T, harness *testdb.Harnes
 	t.Helper()
 	var userID, sessionID string
 	token, csrf := digestBytes(uuid.NewString()), digestBytes(uuid.NewString())
-	err := harness.ApplicationPool().QueryRow(ctx, `WITH user_record AS (
-		INSERT INTO users (role,state) VALUES ($1,'active') RETURNING id
+	err := harness.ApplicationPool().QueryRow(ctx, `WITH person AS (INSERT INTO users(state) VALUES ('active') RETURNING id),
+		user_record AS (
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,$1,false FROM person RETURNING user_id AS id
 	) INSERT INTO sessions (user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
 		SELECT id,'general',$2,$3,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour'
 		FROM user_record RETURNING user_id::text,id::text`, role, token, csrf).Scan(&userID, &sessionID)

@@ -166,6 +166,17 @@ test(
       const context = await browser.newContext({ serviceWorkers: 'block' })
       const page = await context.newPage()
       page.setDefaultTimeout(7_500)
+      await page.addInitScript((fixtureOrigin) => {
+        if (window.location.origin !== fixtureOrigin) return
+        // Capture the copy action without touching the operating-system clipboard.
+        Object.defineProperty(navigator, 'clipboard', {
+          value: {
+            writeText: async (text) => {
+              document.body.dataset.copiedDigest = text
+            },
+          },
+        })
+      }, origin)
       // Canned responses, not a second implementation of the policy store.
       let saved = false
       let published = false
@@ -211,14 +222,41 @@ test(
                         deliveryReady: false,
                         activeMacs: 2,
                       },
+                      {
+                        id: '99999999-8888-4888-8888-888888888888',
+                        targetKind: 'enrolment',
+                        targetId: selectedMac,
+                        name: 'Named Direct Mac',
+                        effect: 'include',
+                        publicationPolicy: 'fixed',
+                        contentSha256: 'd'.repeat(64),
+                        needsReview: false,
+                        settings: {},
+                        deliveryReady: true,
+                        activeMacs: 1,
+                      },
+                      {
+                        id: '99999999-7777-4777-8777-777777777777',
+                        targetKind: 'enrolment',
+                        targetId: reviewMac,
+                        name: '',
+                        effect: 'exclude',
+                        publicationPolicy: '',
+                        contentSha256: '',
+                        needsReview: false,
+                        settings: {},
+                        deliveryReady: false,
+                        activeMacs: 0,
+                      },
                     ]
                   : [],
                 macs: included
                   ? [
                       {
                         enrolmentId: selectedMac,
-                        state: 'rollout-disabled',
-                        contentSha256: '',
+                        deviceName: 'Named Scope Mac',
+                        state: 'assigned',
+                        contentSha256: 'e'.repeat(64),
                         rolloutState: 'held',
                         rolloutReason: 'inventory-required',
                         rolloutFailure: null,
@@ -231,6 +269,7 @@ test(
                       },
                       {
                         enrolmentId: reviewMac,
+                        deviceName: '',
                         state: 'review-required',
                         contentSha256: '',
                         rolloutState: 'eligible',
@@ -245,6 +284,7 @@ test(
                       },
                       {
                         enrolmentId: leftBehindMac,
+                        deviceName: '',
                         state: 'unassigned',
                         contentSha256: '',
                         rolloutState: 'held',
@@ -662,8 +702,11 @@ test(
           .getByRole('row')
           .filter({ hasText: /without BrewMDM's preferences/ }),
       ).toContainText(leftBehindMac)
+      const effectiveScope = appAutoPatch.getByRole('table', {
+        name: 'Effective scope by Mac',
+      })
       await expect(
-        appAutoPatch.getByRole('row').filter({ hasText: reviewMac }),
+        effectiveScope.getByRole('row').filter({ hasText: reviewMac }),
       ).toContainText('Held. The assignment needs a new review')
       await expect(appAutoPatch.getByText(/another manager/)).toHaveCount(0)
       expect(changes[0]).toEqual({
@@ -684,8 +727,68 @@ test(
           /Longest deferral 1440 minutes\. Deadline 3 days into a weekly cycle\. Notifications hidden\./,
         ),
       ).toBeVisible()
+      const currentAssignments = appAutoPatch.getByRole('table', {
+        name: 'Current assignments',
+      })
+      await expect(
+        currentAssignments.getByRole('link', {
+          name: 'Named Direct Mac',
+          exact: true,
+        }),
+      ).toHaveAttribute('href', `/devices/enrolments/${selectedMac}`)
+      await expect(
+        currentAssignments.getByRole('link', {
+          name: reviewMac,
+          exact: true,
+        }),
+      ).toHaveAttribute('href', `/devices/enrolments/${reviewMac}`)
+      await expect(
+        currentAssignments.getByRole('row').filter({ hasText: 'Fixture Macs' }),
+      ).toContainText('d'.repeat(12))
+      await expect(currentAssignments.getByText('d'.repeat(64))).toHaveCount(0)
+      await currentAssignments
+        .getByRole('row')
+        .filter({ hasText: 'Fixture Macs' })
+        .getByRole('button', { name: 'Copy content digest', exact: true })
+        .click()
+      await expect
+        .poll(() =>
+          page.evaluate(() => document.body.dataset.copiedDigest ?? ''),
+        )
+        .toBe('d'.repeat(64))
+
+      await expect(
+        effectiveScope.getByRole('link', {
+          name: 'Named Scope Mac',
+          exact: true,
+        }),
+      ).toHaveAttribute('href', `/devices/enrolments/${selectedMac}`)
+      await expect(
+        effectiveScope.getByRole('link', {
+          name: leftBehindMac,
+          exact: true,
+        }),
+      ).toHaveAttribute('href', `/devices/enrolments/${leftBehindMac}`)
+      await expect(
+        effectiveScope.getByRole('row').filter({ hasText: 'Named Scope Mac' }),
+      ).toContainText('e'.repeat(12))
+      await expect(effectiveScope.getByText('e'.repeat(64))).toHaveCount(0)
+      await effectiveScope
+        .getByRole('row')
+        .filter({ hasText: 'Named Scope Mac' })
+        .getByRole('button', { name: 'Copy content digest', exact: true })
+        .click()
+      await expect
+        .poll(() =>
+          page.evaluate(() => document.body.dataset.copiedDigest ?? ''),
+        )
+        .toBe('e'.repeat(64))
+
       const withdrawing = await reviewChange(
-        appAutoPatch.getByRole('button', { name: 'Withdraw', exact: true }),
+        currentAssignments
+          .getByRole('row')
+          .filter({ hasText: 'Fixture Macs' })
+          .getByRole('button', { name: 'Withdraw', exact: true }),
         'Withdraw this assignment?',
         'Device group: Fixture Macs',
         'At least 2 active Macs in the group now, and any that join later.',

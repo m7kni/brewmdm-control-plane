@@ -10,6 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -24,7 +25,7 @@ func (engine *PostgresEngine) EnableAutomatically(ctx context.Context, tx pgx.Tx
 		return err
 	}
 	queries := mdmdb.New(tx)
-	id := pgUUID(enrolment)
+	id := pgconv.ZeroToNullUUID(enrolment)
 	if _, err := queries.GetMDMEnrolmentDeclarativeState(ctx, id); !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}

@@ -55,6 +55,11 @@ func (f deliveryFixture) cataloguePolicyRouter(t *testing.T, e uuid.UUID) (http.
 
 func (f deliveryFixture) catalogueCall(t *testing.T, router http.Handler, sessionID string) func(string, string, string, int, any) {
 	t.Helper()
+	return f.catalogueCallAt(t, router, sessionID, "/api/v1/mdm/package-catalogue/items/"+f.item.String())
+}
+
+func (f deliveryFixture) catalogueCallAt(t *testing.T, router http.Handler, sessionID, basePath string) func(string, string, string, int, any) {
+	t.Helper()
 	token, csrf := sha256.Sum256([]byte("session:"+sessionID)), sha256.Sum256([]byte("csrf:"+sessionID))
 	tokenDigest, csrfDigest := auth.SessionCredentialDigests(token[:], csrf[:])
 	f.exec(t, `UPDATE sessions SET token_digest=$2,csrf_digest=$3,
@@ -62,7 +67,7 @@ func (f deliveryFixture) catalogueCall(t *testing.T, router http.Handler, sessio
 	csrfValue := base64.RawURLEncoding.EncodeToString(csrf[:])
 	return func(method, path, body string, want int, out any) {
 		t.Helper()
-		req := httptest.NewRequestWithContext(t.Context(), method, policyConsoleOrigin+"/api/v1/mdm/package-catalogue/items/"+f.item.String()+path, strings.NewReader(body))
+		req := httptest.NewRequestWithContext(t.Context(), method, policyConsoleOrigin+basePath+path, strings.NewReader(body))
 		req.AddCookie(&http.Cookie{Name: "__Host-brewmdm-session", Value: base64.RawURLEncoding.EncodeToString(token[:]), Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		req.AddCookie(&http.Cookie{Name: "__Host-brewmdm-csrf", Value: csrfValue, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		req.Header.Set("X-CSRF-Token", csrfValue)
@@ -75,7 +80,7 @@ func (f deliveryFixture) catalogueCall(t *testing.T, router http.Handler, sessio
 		res := httptest.NewRecorder()
 		router.ServeHTTP(res, req)
 		if res.Code != want {
-			t.Fatalf("%s %s = %d %s; want %d", method, path, res.Code, res.Body, want)
+			t.Fatalf("%s %s = %d %s; want %d", method, req.URL.Path, res.Code, res.Body, want)
 		}
 		if out != nil {
 			if err := json.Unmarshal(res.Body.Bytes(), out); err != nil {

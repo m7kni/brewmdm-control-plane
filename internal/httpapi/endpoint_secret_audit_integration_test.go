@@ -61,7 +61,8 @@ func newEndpointAuditFixture(t *testing.T) *endpointAuditFixture {
 		t.Fatal(err)
 	}
 	f.h = testdb.StartWithSchema(t, source)
-	f.exec(t, `INSERT INTO users(id,role,state) VALUES('11111111-1111-4111-8111-111111111111','owner','active')`)
+	f.exec(t, `WITH person AS (INSERT INTO users(id,state) VALUES('11111111-1111-4111-8111-111111111111','active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`)
 	token := bytes.Repeat([]byte{0x11}, int(browserauth.BrowserAuthGeneralSessionTokenBytes))
 	csrf := bytes.Repeat([]byte{0x22}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes))
 	td := sha256.Sum256(append([]byte("brewmdm.session-token/v1\x00"), token...))

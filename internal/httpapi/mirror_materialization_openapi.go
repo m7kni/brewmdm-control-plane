@@ -118,7 +118,7 @@ func addMirrorMaterializationOpenAPI(document map[string]any) {
 		"description": "Issue a mirror materialiser credential for up to 24 hours. When an agent credential issues it, it expires no later than that credential and stops working as soon as the issuing credential is revoked.",
 		"parameters":  browserParameters, "requestBody": jsonBodySchema(emptyRequest), "responses": map[string]any{
 			"201": map[string]any{"description": "Materialiser credential issued", "content": map[string]any{"application/json": map[string]any{"schema": credentialResponse}}},
-			"400": map[string]any{"description": "Invalid request"}, "401": map[string]any{"description": "Owner authority with a fresh passkey proof required (minting reveals a bearer token)"}, "503": map[string]any{"description": "Service unavailable"},
+			"400": map[string]any{"description": "Invalid request"}, "401": map[string]any{"description": "Owner or Admin authority with a fresh passkey proof required (minting reveals a bearer token)"}, "503": map[string]any{"description": "Service unavailable"},
 		},
 	}}
 	paths["/api/v1/homebrew-mirror-materialiser-credentials/{credentialId}/revoke"] = map[string]any{"post": map[string]any{
@@ -126,14 +126,14 @@ func addMirrorMaterializationOpenAPI(document map[string]any) {
 		"parameters":  append([]any{map[string]any{"name": "credentialId", "in": "path", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}}}, browserParameters...),
 		"requestBody": jsonBodySchema(emptyRequest), "responses": map[string]any{
 			"204": map[string]any{"description": "Materialiser credential revoked"}, "400": map[string]any{"description": "Invalid request"},
-			"401": map[string]any{"description": "Owner authority required"}, "409": map[string]any{"description": "Credential is absent, already revoked, or belongs to another owner"}, "503": map[string]any{"description": "Service unavailable"},
+			"401": map[string]any{"description": "Owner or Admin authority required"}, "409": map[string]any{"description": "Credential is absent, already revoked, or belongs to another owner"}, "503": map[string]any{"description": "Service unavailable"},
 		},
 	}}
 	paths["/api/v1/homebrew-mirror-materialisation-jobs"] = map[string]any{"post": map[string]any{
 		"summary": "Create an immutable server-authored mirror materialisation job", "security": browserSecurity,
 		"parameters": browserParameters, "requestBody": jsonBodySchema(jobRequest), "responses": map[string]any{
 			"201": map[string]any{"description": "Materialisation job created", "content": map[string]any{"application/json": map[string]any{"schema": jobResponse}}},
-			"400": map[string]any{"description": "Invalid request"}, "401": map[string]any{"description": "Owner authority required"},
+			"400": map[string]any{"description": "Invalid request"}, "401": map[string]any{"description": "Owner or Admin authority required"},
 			"409": map[string]any{"description": "Assignment coordinates are no longer current or the job already exists"}, "503": map[string]any{"description": "Service unavailable"},
 		},
 	}}

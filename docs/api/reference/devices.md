@@ -195,9 +195,9 @@ Read the latest endpoint update assignment, or null if none exists
 
 Erase collected data for one retired or revoked device
 
-Permanently deletes one revoked device record and its collected device-scoped data (inventory, facts, analytics, logs, notes, details, command and operation history, keys and sessions) in one transaction, appending one device.erased audit event while preserving prior audit events and raw audit exports. Browser requests require a built-in Owner or Admin session with fresh identity-provider step-up proof (returns 403 step-up-required when only the confirmation window has elapsed), paired session and CSRF cookies, an exact matching X-CSRF-Token header and canonical same-origin JSON. Bearer requests require an agent:operations credential issued by a live built-in Owner and omit browser authentication and transport headers. Both modes require confirmDeviceName to equal the stored device name and reject Content-Encoding and Idempotency-Key. Refuses without mutation when the device still holds active authority, when pre-authorised enrolment recovery still names it, when MDM still manages it, when a Brewfile targets it, or when unfinished work still references it. A repeat returns 404.
+Permanently deletes one revoked device record and its collected device-scoped data (inventory, facts, analytics, logs, notes, details, command and operation history, keys and sessions) in one transaction, appending one device.erased audit event while preserving prior audit events and raw audit exports. Browser requests require a built-in Owner or Admin session with fresh identity-provider step-up proof (returns 403 step-up-required when only the confirmation window has elapsed), paired session and CSRF cookies, an exact matching X-CSRF-Token header and canonical same-origin JSON. Bearer requests require an agent:operations credential whose issuer is currently a built-in Owner or Admin. Omit browser authentication and transport headers for these requests. Both modes require confirmDeviceName to equal the stored device name and reject Content-Encoding and Idempotency-Key. Refuses without mutation when the device still holds active authority, when pre-authorised enrolment recovery still names it, when MDM still manages it, when a Brewfile targets it, or when unfinished work still references it. A repeat returns 404.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `deviceId` (path, required).
 - Request body: `application/json` with `confirmDeviceName` (required).
 - Responses: 200 Device data erased; 400 Invalid request, disallowed header or missing confirmation name; 401 Invalid browser session, CSRF or bearer credential; 403 Insufficient authority; returns step-up-required when only the browser confirmation window has elapsed; 404 Device not found or already erased; 405 Method Not Allowed; 409 Device still active, typed confirmation mismatch, pre-authorised enrolment recovery still open, or blocking references remain; 429 Bearer credential rate limit exceeded; 503 Service Unavailable.
@@ -249,8 +249,8 @@ Read device MDM channels and typed device-reported facts
 Existing authorized device read. Each declarative channel includes the typed registry of its platform: the complete v5 registry for an iPhone, and the presentation-only v6 Mac view (the v5 items without the iOS-only ones) for a Mac; retained v2 remains independently documented/readable; absent evidence is explicitly unreported with null provenance. Observation timestamps are server receipt/application time, not device measurement time or channel lastReportAt. Partial/invalid lists cannot prove absence; managed certificates/accounts are not exhaustive inventories and declarative packages are not Homebrew inventory. Certificate DER is excluded from the typed document; raw statusFacts remain unchanged; only SecurityInfo/SecurityInfo/FirewallSettings has a new closed v1 inventory envelope. Background-task values report registration, never execution or enforcement; launchd program arguments are excluded from the safe projection. Response-byte budgeting includes typed bytes and does not truncate device facts. Agent package history is bounded and current-first, with truncation indicated separately. No device-recorded/live proof is implied. Status subscription authoring and typed ingestion ship on with MDM.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `deviceId` (path, required).
-- Responses: 200 Authorized device view, with unchanged channel metadata and raw evidence plus required typed facts; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Device not found; 409 Conflict; 429 Too Many Requests; 503 Read unavailable or byte budget exceeded.
+- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `deviceId` (path, required), `view` (query).
+- Responses: 200 Authorised full device view, or device identity when view=identity; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Device not found; 409 Conflict; 429 Too Many Requests; 503 Read unavailable or byte budget exceeded.
 
 ## `GET /api/v1/devices/{deviceId}/mdm/security-baseline`
 
@@ -325,7 +325,7 @@ Read required-package adoption and provenance
 
 Revoke all authority for a managed endpoint
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `deviceId` (path, required).
 - Request body: `application/json`.
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 405 Method Not Allowed; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
@@ -336,7 +336,7 @@ Read a device's recorded script runs. The first unfiltered page includes scripts
 
 - Agent credential: `scripts.run`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `beforeDeviceId` (query), `beforeRunId` (query), `before` (query), `deviceId` (path, required), `failed` (query), `limit` (query).
-- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `GET /api/v1/devices/{deviceId}/setup-progress`
 

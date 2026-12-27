@@ -55,7 +55,8 @@ func (f lostModeHarness) session(t *testing.T, role string) auth.Session {
 	t.Helper()
 	user, identity, session := uuid.New(), uuid.New(), uuid.New()
 	token, csrf := sha256.Sum256([]byte("token"+session.String())), sha256.Sum256([]byte("csrf"+session.String()))
-	f.exec(t, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+	f.exec(t, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 	testdb.SeedStartupBoundIdentity(t.Context(), t, f.h.MigrationPool(), identity, user)
 	f.exec(t, `INSERT INTO sessions(id,user_id,scope,oidc_identity_id,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,$5,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, user, identity, token[:], csrf[:])
 	return auth.Session{ID: session.String(), UserID: user.String(), Scope: authz.GeneralSession}

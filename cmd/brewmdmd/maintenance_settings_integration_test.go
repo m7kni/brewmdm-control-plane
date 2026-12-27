@@ -46,7 +46,7 @@ VALUES ('transient', $1, $2)`, []any{initialDue, initialDue.Add(runtimesettings.
 		{`INSERT INTO materialized_export_jobs (id, created_by_user_id, idempotency_digest, model, source_at, row_count, created_at, expires_at)
 SELECT gen_random_uuid(), users.id, sha256(n::text::bytea), 'devices', clock_timestamp() - interval '1 day', 0,
        clock_timestamp() - interval '1 day', clock_timestamp() - interval '1 hour'
-FROM users CROSS JOIN generate_series(1, 3) n WHERE users.role = 'owner'`, nil},
+FROM users JOIN access_assignments a ON a.user_id=users.id CROSS JOIN generate_series(1, 3) n WHERE a.role = 'owner'`, nil},
 	} {
 		if _, err := pool.Exec(ctx, fixture.sql, fixture.args...); err != nil {
 			t.Fatal(err)
@@ -99,7 +99,7 @@ SELECT 1 FROM maintenance_domain_runs WHERE completed_at IS NOT NULL AND domain 
 	}
 
 	viewerID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'auditor', 'active')`, viewerID); err != nil {
+	if _, err := pool.Exec(ctx, insertFixtureAssignment, viewerID, "auditor"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id, state)

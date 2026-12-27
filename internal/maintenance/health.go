@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/retention"
 	"github.com/m7kni/brewmdm-control-plane/internal/retentionpolicy"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -418,7 +419,7 @@ func receiptIndicatesBacklog(ctx context.Context, queries *maintenancedb.Queries
 		parent := uuid.UUID(row.CompletedRunID.Bytes)
 		ids := make([]pgtype.UUID, len(classes))
 		for index, class := range classes {
-			ids[index] = pgUUID(uuid.NewSHA1(parent, []byte(class)))
+			ids[index] = pgconv.UUID(uuid.NewSHA1(parent, []byte(class)))
 		}
 		receipts, err := queries.RetentionMaintenanceReceipts(ctx, ids)
 		if err != nil {
@@ -437,8 +438,8 @@ func receiptIndicatesBacklog(ctx context.Context, queries *maintenancedb.Queries
 			if _, ok := expected[receipt.RetentionClass]; !ok {
 				return false, healthUnavailable(ctx, row.Domain, "retention-receipt-class", "actual", receipt.RetentionClass, "expected_classes", expected)
 			}
-			if !samePGUUID(receipt.RunID, pgUUID(child)) {
-				return false, healthUnavailable(ctx, row.Domain, "retention-receipt-run-id", "class", receipt.RetentionClass, "actual", receipt.RunID, "expected", pgUUID(child))
+			if !samePGUUID(receipt.RunID, pgconv.UUID(child)) {
+				return false, healthUnavailable(ctx, row.Domain, "retention-receipt-run-id", "class", receipt.RetentionClass, "actual", receipt.RunID, "expected", pgconv.UUID(child))
 			}
 			if receipt.PolicyAuthorityRevision != row.RetentionPolicyRevision.Int64 {
 				return false, healthUnavailable(ctx, row.Domain, "retention-receipt-authority-revision", "class", receipt.RetentionClass, "actual", receipt.PolicyAuthorityRevision, "expected", row.RetentionPolicyRevision.Int64)
@@ -465,7 +466,7 @@ func receiptIndicatesBacklog(ctx context.Context, queries *maintenancedb.Queries
 func undrainedClass(ctx context.Context, queries *maintenancedb.Queries, row maintenancedb.MaintenanceHealthRowsRow, parent uuid.UUID, classes []retention.Class, batch func(retention.Class) int64) (bool, error) {
 	ids := make([]pgtype.UUID, len(classes))
 	for index, class := range classes {
-		ids[index] = pgUUID(drainPassRunID(parent, class, retentionDrainPasses))
+		ids[index] = pgconv.UUID(drainPassRunID(parent, class, retentionDrainPasses))
 	}
 	receipts, err := queries.RetentionMaintenanceReceipts(ctx, ids)
 	if err != nil {

@@ -81,7 +81,12 @@ func TestMirrorReportKeepsObjectsReferencedByCurrentRequests(t *testing.T) {
 
 	before := importTree(t, previous.mirror)
 	binary := filepath.Join(t.TempDir(), "brewmdm-mirror")
-	buildCtx, cancelBuild := context.WithTimeout(t.Context(), time.Minute)
+	// Bound the build from the test binary's own deadline rather than a fixed
+	// minute: a cold build cache on a busy 4-CPU runner can pass 60s.
+	buildCtx, cancelBuild := t.Context(), func() {}
+	if deadline, ok := t.Deadline(); ok {
+		buildCtx, cancelBuild = context.WithDeadline(t.Context(), time.Now().Add(time.Until(deadline)/2))
+	}
 	defer cancelBuild()
 	build := exec.CommandContext(buildCtx, "go", "build", "-o", binary, "../../cmd/brewmdm-mirror") // #nosec G204 -- fixed build into a test-owned directory.
 	if output, err := build.CombinedOutput(); err != nil {

@@ -70,7 +70,7 @@ func TestDeviceFileVaultRotationMetadataIsReadOnlyAndUsesPersistedAuthority(t *t
 		name, change, restore string
 		hidden                bool
 	}{
-		{"non-Owner", `UPDATE users SET role='operator' WHERE id=$1`, `UPDATE users SET role='owner' WHERE id=$1`, true},
+		{"non-Owner", `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, true},
 		// Rotation is step-up (#1550), but the console confirms the proof in
 		// place when the action is chosen, so the offer does not depend on its
 		// age.

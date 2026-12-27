@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/versionlock"
 	protocolversionlock "github.com/m7kni/brewmdm-protocol/go/versionlock"
@@ -48,7 +49,7 @@ func (routes versionLockReceiptRoutes) accept(writer http.ResponseWriter, reques
 		agentAuthenticationFailure(writer)
 		return
 	}
-	if device, err := routes.authority.Authorize(request.Context(), endpoint.SessionTokenDigest(digest)); err != nil || !canonicalUUID(device) {
+	if device, err := routes.authority.Authorize(request.Context(), endpoint.SessionTokenDigest(digest)); err != nil || !canonicalid.Valid(device) {
 		if errors.Is(err, ErrAgentSessionUnauthorized) {
 			agentAuthenticationFailure(writer)
 		} else {

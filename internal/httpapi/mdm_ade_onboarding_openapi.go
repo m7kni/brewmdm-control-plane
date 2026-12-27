@@ -60,7 +60,7 @@ func addMDMADEOnboardingOpenAPI(document map[string]any) {
 			}
 			responses[status] = map[string]any{"description": "Closed sanitized ADE onboarding refusal; early authentication may be bare", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 		}
-		op := map[string]any{"summary": "Manage an ADE token", "description": "Requires fresh browser authority or an Owner-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.", "security": []any{map[string]any{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}}, "parameters": parameters, "responses": responses, "x-capability": "mdm.ade.manage"}
+		op := map[string]any{"summary": "Manage an ADE token", "description": "Requires fresh browser authority or an Owner- or Admin-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.", "security": []any{map[string]any{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}}, "parameters": parameters, "responses": responses, "x-capability": "mdm.ade.manage"}
 		if o.method == "post" {
 			var schema map[string]any
 			if o.request != "" {

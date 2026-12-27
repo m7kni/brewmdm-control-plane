@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher/aaprelease"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
@@ -48,6 +49,7 @@ type AssignmentSummary struct {
 // AssignmentMac is one current Mac, regardless of how many scopes matched.
 type AssignmentMac struct {
 	EnrolmentID   string `json:"enrolmentId"`
+	DeviceName    string `json:"deviceName"`
 	State         string `json:"state"`
 	ContentSHA256 string `json:"contentSha256"`
 	// What the rollout last recorded for this Mac's current enrolment, empty
@@ -99,6 +101,21 @@ func (a storedAssignment) accepts(p AppAutoPatchPreview) bool {
 	}
 }
 
+// Existing Audacity assignments still name their three-file package. Only
+// replay that exact review here, never when recording a new assignment.
+func (a storedAssignment) replay(p AppAutoPatchPreview) (AppAutoPatchPreview, bool) {
+	if a.accepts(p) {
+		return p, true
+	}
+	legacy := LegacyDefinitionSource()
+	if len(p.Titles) != 1 || p.definitions == nil || p.definitions.CanonicalLabel != legacy.CanonicalLabel || !p.definitions.SameSource(CurrentDefinitionSource()) {
+		return AppAutoPatchPreview{}, false
+	}
+	p.definitions = &legacy
+	p.ContentSHA256 = p.contentDigest()
+	return p, a.accepts(p)
+}
+
 // Within one snapshot, identical review inputs need only one catalogue read,
 // even for many direct enrolments. The cache never spans transactions.
 func (s *Service) resolveContent(ctx context.Context, tx pgx.Tx, a storedAssignment, cache map[string]AppAutoPatchPreview) (string, error) {
@@ -119,7 +136,8 @@ func (s *Service) resolveContent(ctx context.Context, tx pgx.Tx, a storedAssignm
 	if err != nil {
 		return "", err
 	}
-	if !a.accepts(p) {
+	p, ok := a.replay(p)
+	if !ok {
 		return "", nil
 	}
 	cache[a.ContentSHA256] = p
@@ -278,7 +296,10 @@ func (s *Service) Assignments(ctx context.Context, session auth.Session) (Assign
 		if err := showRolloutFailures(ctx, tx, out.Macs); err != nil {
 			return err
 		}
-		return showDefinitionFiles(ctx, tx, out.Macs, now)
+		if err := showDefinitionFiles(ctx, tx, out.Macs, now); err != nil {
+			return err
+		}
+		return nameAssignments(ctx, tx, out.Assignments, out.Macs)
 	})
 	if err != nil {
 		return AssignmentSnapshot{}, err
@@ -342,4 +363,44 @@ func resolveMac(id string, ids []string, matches map[string]string, optedIn bool
 		mac.ContentSHA256 = matches[ids[0]]
 	}
 	return mac
+}
+
+func nameAssignments(ctx context.Context, tx pgx.Tx, assignments []AssignmentSummary, macs []AssignmentMac) error {
+	ids := make([]string, 0, len(assignments)+len(macs))
+	for _, a := range assignments {
+		if a.TargetKind == "enrolment" {
+			ids = append(ids, a.TargetID)
+		}
+	}
+	for _, mac := range macs {
+		ids = append(ids, mac.EnrolmentID)
+	}
+	slices.Sort(ids)
+	display, err := inventory.ReadEnrolmentDisplay(ctx, tx, slices.Compact(ids))
+	if err != nil {
+		return err
+	}
+	for i := range assignments {
+		if assignments[i].TargetKind == "enrolment" {
+			assignments[i].Name = displayMacName(display[assignments[i].TargetID])
+		}
+	}
+	for i := range macs {
+		macs[i].DeviceName = displayMacName(display[macs[i].EnrolmentID])
+	}
+	return nil
+}
+
+func displayMacName(display inventory.EnrolmentDisplay) string {
+	if display.DeviceName != nil {
+		if name := strings.TrimSpace(*display.DeviceName); name != "" {
+			return name
+		}
+	}
+	if display.LogicalName != nil {
+		if name := strings.TrimSpace(*display.LogicalName); name != "" {
+			return name
+		}
+	}
+	return ""
 }

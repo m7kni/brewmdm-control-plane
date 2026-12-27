@@ -7,9 +7,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -135,11 +138,37 @@ func TestConnectionShape(t *testing.T) {
 	if !valid.Valid() {
 		t.Fatal("the ordinary connection is refused")
 	}
+	for name, endpoint := range map[string]string{
+		"private IPv4 HTTPS":     "https://10.1.2.3:9000",
+		"private 172.16 HTTPS":   "https://172.16.0.1:9000",
+		"private 192.168 HTTPS":  "https://192.168.250.10:9000",
+		"private IPv6 ULA HTTPS": "https://[fd12::1]:9000",
+		"loopback HTTPS":         "https://127.0.0.1:9000",
+		"loopback IPv4 HTTP":     "http://127.0.0.1:9000",
+		"loopback IPv6 HTTP":     "http://[::1]:9000",
+	} {
+		allowed := valid
+		allowed.Endpoint = endpoint
+		if !allowed.Valid() {
+			t.Errorf("%s (%s) is refused", name, endpoint)
+		}
+	}
 	for name, change := range map[string]func(*packagebucket.Connection){
 		"plain HTTP to another host": func(c *packagebucket.Connection) { c.Endpoint = "http://storage.example.test" },
 		"plain HTTP by name":         func(c *packagebucket.Connection) { c.Endpoint = "http://localhost:9000" },
 		"path in the endpoint":       func(c *packagebucket.Connection) { c.Endpoint = "https://storage.example.test/bucket" },
 		"user in the address":        func(c *packagebucket.Connection) { c.Endpoint = "https://user@storage.example.test" },
+		"link-local IPv4":            func(c *packagebucket.Connection) { c.Endpoint = "https://169.254.169.254" },
+		"link-local IPv4 with port":  func(c *packagebucket.Connection) { c.Endpoint = "https://169.254.1.2:9000" },
+		"link-local IPv6":            func(c *packagebucket.Connection) { c.Endpoint = "https://[fe80::1]" },
+		"zoned link-local IPv6":      func(c *packagebucket.Connection) { c.Endpoint = "https://[fe80::1%25eth0]" },
+		"mapped link-local IPv6":     func(c *packagebucket.Connection) { c.Endpoint = "https://[::ffff:169.254.169.254]" },
+		"unspecified IPv4":           func(c *packagebucket.Connection) { c.Endpoint = "https://0.0.0.0" },
+		"this-network IPv4":          func(c *packagebucket.Connection) { c.Endpoint = "https://0.1.2.3" },
+		"unspecified IPv6":           func(c *packagebucket.Connection) { c.Endpoint = "https://[::]" },
+		"mapped unspecified IPv6":    func(c *packagebucket.Connection) { c.Endpoint = "https://[::ffff:0.0.0.0]" },
+		"multicast IPv4":             func(c *packagebucket.Connection) { c.Endpoint = "https://224.0.0.1" },
+		"multicast IPv6":             func(c *packagebucket.Connection) { c.Endpoint = "https://[ff02::1]" },
 		"no endpoint":                func(c *packagebucket.Connection) { c.Endpoint = "" },
 		"no region":                  func(c *packagebucket.Connection) { c.Region = "" },
 		"bucket with a path":         func(c *packagebucket.Connection) { c.Bucket = "packages/other" },
@@ -153,6 +182,45 @@ func TestConnectionShape(t *testing.T) {
 		if changed.Valid() {
 			t.Errorf("%s is accepted", name)
 		}
+	}
+}
+
+func TestClientRefusesRedirects(t *testing.T) {
+	for _, status := range []int{
+		http.StatusMovedPermanently,
+		http.StatusFound,
+		http.StatusTemporaryRedirect,
+		http.StatusPermanentRedirect,
+	} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			var targetHits atomic.Int32
+			target := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				targetHits.Add(1)
+				writer.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(target.Close)
+
+			redirector := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				http.Redirect(writer, request, target.URL+"/object", status)
+			}))
+			t.Cleanup(redirector.Close)
+
+			bucket := open(t, packagebucket.Connection{
+				Endpoint:        redirector.URL,
+				Region:          "test-1",
+				Bucket:          "packages",
+				Prefix:          "brewmdm/packages",
+				AccessKeyID:     "synthetic-access-key",
+				SecretAccessKey: "synthetic-secret-key",
+			})
+			err := bucket.Probe(t.Context())
+			if !errors.Is(err, packagebucket.ErrUnavailable) {
+				t.Fatalf("probe against HTTP %d redirect = %v, want %v", status, err, packagebucket.ErrUnavailable)
+			}
+			if hits := targetHits.Load(); hits != 0 {
+				t.Fatalf("storage client followed HTTP %d redirect (%d requests reached target)", status, hits)
+			}
+		})
 	}
 }
 

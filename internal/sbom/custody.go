@@ -51,7 +51,7 @@ func ValidateAttestationWrappingProvider(ctx context.Context, provider Attestati
 		return ErrAttestationUnavailable
 	}
 	source, err := provider.SourceID(ctx)
-	if err != nil || !canonicalUUID(source) {
+	if err != nil || !canonicalid.Valid(source) {
 		return ErrAttestationUnavailable
 	}
 	ref, key, err := provider.Active(ctx)
@@ -106,7 +106,7 @@ func GenerateSealedSigningKey(ctx context.Context, provider AttestationWrappingK
 }
 
 func OpenSealedSigningKey(ctx context.Context, provider AttestationWrappingKeyProvider, instanceID, authorityID uuid.UUID, sealed SealedSigningKey) (*ecdsa.PrivateKey, error) {
-	if ctx == nil || provider == nil || instanceID == uuid.Nil || authorityID == uuid.Nil || sealed.Epoch == 0 || !canonicalUUID(sealed.SourceID) || !validReference(sealed.WrappingKeyReference) || len(sealed.PublicKey) != 65 || len(sealed.KeyFingerprint) != 32 || len(sealed.Nonce) != 12 || len(sealed.Ciphertext) != 32 || len(sealed.Tag) != 16 {
+	if ctx == nil || provider == nil || instanceID == uuid.Nil || authorityID == uuid.Nil || sealed.Epoch == 0 || !canonicalid.Valid(sealed.SourceID) || !validReference(sealed.WrappingKeyReference) || len(sealed.PublicKey) != 65 || len(sealed.KeyFingerprint) != 32 || len(sealed.Nonce) != 12 || len(sealed.Ciphertext) != 32 || len(sealed.Tag) != 16 {
 		return nil, ErrAttestationUnavailable
 	}
 	source, err := provider.SourceID(ctx)
@@ -200,7 +200,6 @@ func AttestationAAD(instanceID, authorityID uuid.UUID, epoch uint64, sourceID, r
 func validReference(v string) bool {
 	return strings.HasPrefix(v, AttestationWrappingKeyNamespace) && len(v) <= 255 && len(v) > len(AttestationWrappingKeyNamespace) && utf8.ValidString(v)
 }
-func canonicalUUID(v string) bool { return canonicalid.Valid(v) }
 func wipe(v []byte) {
 	for i := range v {
 		v[i] = 0

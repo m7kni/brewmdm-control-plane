@@ -253,6 +253,11 @@ func TestSelfServiceRequestWaitsForApprovalAndIsConfirmedOnlyByTheExpectedVersio
 	t.Parallel()
 	f := newSelfServiceFixture(t)
 	e := f.mac(t, 8191)
+	nameQuery, err := inventory.NewService(f.h.ApplicationPool()).Enqueue(f.ctx, f.owner, e.String(), "DeviceInformation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, e, nameQuery.CommandUUID, map[string]any{"QueryResponses": map[string]any{"DeviceName": "Example Mac", "ProductName": "MacBookPro18,1", "OSVersion": "26.0", "IsSupervised": true}})
 	token, deviceID := f.agentMac(t, e)
 	offer := f.offer(t, f.groupOf(t, e), pkgcatalogue.ApprovalRequired)
 
@@ -1405,7 +1410,7 @@ func TestSelfServiceOfferOutlivesItsCreatorUntilWithdrawn(t *testing.T) {
 		token, _ := f.agentMac(t, e)
 		return token, e, f.groupOf(t, e)
 	}
-	for _, loss := range []string{`UPDATE users SET role='auditor' WHERE id=$1`, `UPDATE users SET state='disabled' WHERE id=$1`} {
+	for _, loss := range []string{`UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, `UPDATE users SET state='disabled' WHERE id=$1`} {
 		creator := session(f.ctx, t, f.h, "owner")
 		token, e, group := asks()
 		offer, _, err := f.service.SetSelfServiceOffer(f.ctx, creator, f.item, pkgcatalogue.OfferInput{GroupID: group.String(), VersionPolicy: pkgcatalogue.PolicyFixed, RevisionID: f.first.ID, Approval: pkgcatalogue.ApprovalNotRequired})

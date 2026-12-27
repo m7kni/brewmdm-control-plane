@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/deviceread"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 )
@@ -27,7 +28,7 @@ func MountMDMSecurityBaselineRoutes(router chi.Router, config MDMDeviceRoutesCon
 	}
 	routes := mdmDeviceRoutes{config: config, browser: ownerEnrollmentRoutes{sessions: config.Sessions, expectedOrigin: config.ExpectedOrigin}}
 	router.Method(http.MethodGet, "/api/v1/devices/{deviceId}/mdm/security-baseline", agentOperation{authz.FleetRead, func(writer http.ResponseWriter, request *http.Request) {
-		if !routes.validGET(request) || !canonicalUUID(chi.URLParam(request, "deviceId")) {
+		if !routes.validGET(request) || !canonicalid.Valid(chi.URLParam(request, "deviceId")) {
 			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 			return
 		}

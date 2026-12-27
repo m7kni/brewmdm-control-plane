@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"testing"
 	"time"
 
@@ -68,7 +69,7 @@ func TestScheduledAlarmOrderingAcrossApplicationAndDatabaseClocks(t *testing.T) 
 			defer func() { _ = tx.Rollback(ctx) }()
 			// Use the production audited first-epoch path with a freshly signed-in Owner.
 			owner, session := uuid.New(), uuid.New()
-			if _, err = tx.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner); err != nil {
+			if _, err = rolefixture.Create(ctx, tx, rolefixture.RoleSpec{UserID: owner, Role: "owner"}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = tx.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',decode(repeat('03',32),'hex'),decode(repeat('04',32),'hex'),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, owner); err != nil {

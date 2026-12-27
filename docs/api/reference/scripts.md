@@ -26,7 +26,7 @@ Create a script and its first immutable revision, up to the request bound in the
 
 ## `GET /api/v1/scripts/{scriptId}`
 
-Read a script with its revisions and assignments
+Read a script with its revisions, live assignments and any most recent publish-ended assignments (previousAssignments)
 
 - Agent credential: `scripts.run`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `scriptId` (path, required).
@@ -52,7 +52,7 @@ Replace group assignments. Set approvedRevision to the current revision on each 
 
 ## `POST /api/v1/scripts/{scriptId}/revisions`
 
-Add an immutable revision and clear the script's assignments, because approval never carries over
+Add an immutable revision and clear the script's assignments, because approval never carries over; previousAssignments holds the ended batch for review
 
 - Agent credential: `scripts.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `scriptId` (path, required).
@@ -69,9 +69,26 @@ Read a script's recorded runs. The first unfiltered page includes Macs waiting f
 
 ## `POST /api/v1/scripts/{scriptId}/runs`
 
-Run now on one device or a selection of devices. Set approvedRevision to the current revision. A caller with scripts.manage approves that revision for this request. Any other caller gets 403 unless an assignment already approves it. A request with agentUpdateNeeded reaches a Mac only once its agent is updated.
+Run now or schedule a future one-off run on one device or a selection of devices. Set approvedRevision to the current revision. For each target device, you need one role assignment that covers it and grants both fleet.read and scripts.run. A live script assignment approving this revision counts even if it targets a different group. Without a live approval, you need one fleet-wide role assignment granting fleet.read, scripts.run and scripts.manage to approve the revision for this request alone. When startsAt is set to a future timestamp, the Mac cannot receive the run before startsAt, expiry is counted from startsAt, and the request never joins another run. The request returns 403 if you lack the required rights. A request with agentUpdateNeeded reaches a Mac only once its agent is updated.
 
 - Agent credential: `scripts.run`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `scriptId` (path, required).
-- Request body: `application/json` with `approvedRevision` (required), `deviceIds` (required).
+- Request body: `application/json` with `approvedRevision` (required), `deviceIds` (required), `startsAt`.
 - Responses: 201 Created; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+
+## `GET /api/v1/scripts/{scriptId}/scheduled-runs`
+
+List pending scheduled one-off runs for a script, ordered by startsAt ascending, id ascending, excluding runs already handed out, completed or expired
+
+- Agent credential: `scripts.run`.
+- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `afterId` (query), `after` (query), `limit` (query), `scriptId` (path, required).
+- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+
+## `POST /api/v1/scripts/{scriptId}/scheduled-runs/{requestId}/cancel`
+
+Cancel one pending scheduled one-off run before handoff. Returns 409 if already handed out, completed or expired.
+
+- Agent credential: `scripts.run`.
+- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `requestId` (path, required), `scriptId` (path, required).
+- Request body: `application/json`.
+- Responses: 204 No Content; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.

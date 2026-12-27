@@ -45,6 +45,7 @@ JOIN oidc_identities AS identity ON identity.id = session.oidc_identity_id AND i
 JOIN oidc_connections AS connection ON connection.id = identity.connection_id AND connection.issuer = identity.issuer
 WHERE session.id = $1
   AND session.user_id = $2
+  AND EXISTS (SELECT FROM access_assignments WHERE user_id=session.user_id`+assignmentSetHaving+`)
   AND identity.state = 'active'
   AND connection.state = 'active'
   AND connection.trust_digest IS NOT NULL`, sessionID, userID).Scan(&found.identityID, &found.provedAt)
@@ -141,8 +142,9 @@ func requireOIDCSessionAuthority(ctx context.Context, tx pgx.Tx, userID, session
 	if err != nil {
 		return false, now, err
 	}
-	if !principal.Capabilities.Has(capability) {
-		return false, principal.observedAt, nil
+	allowed, err := decidePrincipalCapability(ctx, tx, principal, uuid.NullUUID{}, capability, fresh)
+	if err != nil {
+		return false, principal.observedAt, err
 	}
-	return freshEnough(ctx, fresh, principal.oidc.provedAt, principal.observedAt), principal.observedAt, nil
+	return allowed, principal.observedAt, nil
 }

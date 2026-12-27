@@ -3,7 +3,7 @@ import { NativeSelect, Input } from '@m7kni/ui'
 import { Link, useParams } from 'react-router'
 import { createOwnerApiClient, type OwnerApiClient } from '../../admin-api'
 import { NotFoundPage } from '../../app/NotFoundPage'
-import { useCapability } from '../../auth/CapabilityContext'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Badge,
   Button,
@@ -20,10 +20,12 @@ import {
   PermissionState,
   RefreshButton,
   Table,
+  type TableColumn,
   Timestamp,
   agentDeviceSource,
   validateUUIDIdentifier,
 } from '../../components'
+import { durationUnits, exactSeconds } from '../../components/duration-picker'
 import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
@@ -41,6 +43,7 @@ import {
   formatDurationMilliseconds,
   frequencyLabel,
   managedScriptLimits,
+  parseFutureStartTime,
   runNowNotice,
   runRequestSummary,
   runsOnMacs,
@@ -60,6 +63,8 @@ import {
   AgentFactGroupsWarning,
   HomebrewPathWarning,
 } from './RootScriptWarnings'
+import { RunTimingFields, type RunTimingMode } from './RunScriptNowDialog'
+import { ScheduledRunsPanel } from './ScheduledRunsPanel'
 import { ScriptDraftFields } from './ScriptDraftFields'
 import { SignedInUserNote } from './ScriptRunAsField'
 import { ScriptRunsPanel } from './ScriptRunsPanel'
@@ -70,11 +75,25 @@ type AssignmentDraft = Omit<
   ManagedScriptAssignmentInput,
   'intervalSeconds' | 'approvedRevision'
 > & {
-  readonly intervalSeconds: string
+  readonly amount: string
+  readonly unit: keyof typeof durationUnits
 }
 
-const defaultIntervalDraft = String(
-  Math.max(3600, managedScriptLimits.protocol.intervalSecondsMinimum),
+function intervalDraft(
+  seconds: number,
+): Pick<AssignmentDraft, 'amount' | 'unit'> {
+  const unit =
+    (['days', 'hours', 'minutes'] as const).find(
+      (name) => seconds % durationUnits[name] === 0,
+    ) ?? 'seconds'
+  return { amount: String(seconds / durationUnits[unit]), unit }
+}
+
+const defaultIntervalDraft = intervalDraft(
+  Math.max(
+    durationUnits.hours,
+    managedScriptLimits.protocol.intervalSecondsMinimum,
+  ),
 )
 
 function toAssignmentDrafts(
@@ -83,10 +102,9 @@ function toAssignmentDrafts(
   return list.map((item) => ({
     groupId: item.groupId,
     frequency: item.frequency,
-    intervalSeconds:
-      item.intervalSeconds === null
-        ? defaultIntervalDraft
-        : String(item.intervalSeconds),
+    ...(item.intervalSeconds === null
+      ? defaultIntervalDraft
+      : intervalDraft(item.intervalSeconds)),
     retryCount: item.retryCount,
   }))
 }
@@ -95,26 +113,33 @@ export function ScriptAssignmentsEditor({
   scriptId,
   archived,
   canEdit = true,
+  scopedRunner = false,
+  approvedForRun = false,
   libraryOnly = false,
   runAs,
   approvedRevision,
   assignments,
+  previousAssignments = [],
   client,
   onSaved,
 }: {
   readonly scriptId: string
   readonly archived: boolean
   readonly canEdit?: boolean
+  readonly scopedRunner?: boolean
+  readonly approvedForRun?: boolean
   readonly libraryOnly?: boolean
   readonly runAs: ManagedScriptExecutionContext
   readonly approvedRevision: number
   readonly assignments: readonly ManagedScriptAssignment[]
+  readonly previousAssignments?: readonly ManagedScriptAssignment[]
   readonly client: Pick<ManagedScriptsApiClient, 'setAssignments'>
   readonly onSaved: (notice: string) => void
 }) {
   const headingId = useId()
   const directory = useGroupDirectory()
   const [editing, setEditing] = useState(false)
+  const [prefilledFromPrevious, setPrefilledFromPrevious] = useState(false)
   const [rows, setRows] = useState<AssignmentDraft[]>(() =>
     toAssignmentDrafts(assignments),
   )
@@ -125,12 +150,29 @@ export function ScriptAssignmentsEditor({
     directory.kind === 'loaded' ? directory.directory.groups : []
   const groupNames = new Map<string, string>([
     ...knownGroups.map((group) => [group.id, group.name] as const),
+    ...previousAssignments.map(
+      (item) => [item.groupId, item.groupName] as const,
+    ),
     ...assignments.map((item) => [item.groupId, item.groupName] as const),
   ])
+  const canPrefillPrevious =
+    canEdit &&
+    !archived &&
+    !libraryOnly &&
+    assignments.length === 0 &&
+    previousAssignments.length > 0
 
   function openEditor() {
     setRows(toAssignmentDrafts(assignments))
     setError('')
+    setPrefilledFromPrevious(false)
+    setEditing(true)
+  }
+
+  function loadPreviousAssignments() {
+    setRows(toAssignmentDrafts(previousAssignments))
+    setError('')
+    setPrefilledFromPrevious(true)
     setEditing(true)
   }
 
@@ -143,7 +185,7 @@ export function ScriptAssignmentsEditor({
       {
         groupId: nextGroup?.id ?? '',
         frequency: 'once',
-        intervalSeconds: '',
+        ...defaultIntervalDraft,
         retryCount: 0,
       },
     ])
@@ -155,28 +197,23 @@ export function ScriptAssignmentsEditor({
         if (position !== index) return item
         const next = { ...item, ...patch }
         if (next.frequency === 'on-demand') {
-          return { ...next, intervalSeconds: '', retryCount: 0 }
+          return { ...next, ...defaultIntervalDraft, retryCount: 0 }
         }
-        if (next.frequency === 'once') {
-          return { ...next, intervalSeconds: '' }
-        }
-        return item.frequency === 'recurring'
-          ? next
-          : { ...next, intervalSeconds: defaultIntervalDraft }
+        return next.frequency === 'once'
+          ? { ...next, ...defaultIntervalDraft }
+          : next
       }),
     )
   }
 
   async function save() {
-    const inputs = rows.map((row) => ({
+    const inputs = rows.map(({ amount, unit, ...row }) => ({
       ...row,
       approvedRevision,
       intervalSeconds:
-        row.frequency !== 'recurring'
-          ? 0
-          : row.intervalSeconds === ''
-            ? Number.NaN
-            : Number(row.intervalSeconds),
+        row.frequency === 'recurring'
+          ? Number(exactSeconds(amount, durationUnits[unit]) ?? Number.NaN)
+          : 0,
     }))
     const validation = validateAssignmentInputs(inputs)
     if (validation !== null) {
@@ -188,6 +225,7 @@ export function ScriptAssignmentsEditor({
     try {
       await client.setAssignments(scriptId, inputs)
       setEditing(false)
+      setPrefilledFromPrevious(false)
       onSaved(
         rows.length === 0
           ? 'Cleared all group assignments.'
@@ -249,9 +287,26 @@ export function ScriptAssignmentsEditor({
             </Button>
           ) : null}
           {canEdit && !archived && !libraryOnly && !editing ? (
-            <Button variant="secondary" size="sm" onClick={openEditor}>
-              Review assignments
-            </Button>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 'var(--space-2)',
+              }}
+            >
+              {canPrefillPrevious ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={loadPreviousAssignments}
+                >
+                  Load previous assignments
+                </Button>
+              ) : null}
+              <Button variant="secondary" size="sm" onClick={openEditor}>
+                Review assignments
+              </Button>
+            </div>
           ) : null}
         </div>
 
@@ -269,11 +324,24 @@ export function ScriptAssignmentsEditor({
 
         {!editing ? (
           assignments.length === 0 ? (
-            <p className="ui-text-secondary" style={{ margin: 0 }}>
-              {archived
-                ? 'No active assignments.'
-                : 'No groups are assigned yet.'}
-            </p>
+            <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
+              <p className="ui-text-secondary" style={{ margin: 0 }}>
+                {archived
+                  ? 'No active assignments.'
+                  : scopedRunner && approvedForRun
+                    ? 'No groups in your scope are scheduled to run this script automatically. This revision is approved for Run now on Macs in your scope.'
+                    : 'No groups are assigned yet.'}
+              </p>
+              {canPrefillPrevious ? (
+                <p
+                  role="note"
+                  className="ui-text-secondary"
+                  style={{ margin: 0 }}
+                >
+                  {`Publishing ended ${previousAssignments.length} group ${previousAssignments.length === 1 ? 'assignment' : 'assignments'} (${previousAssignments.map((item) => item.groupName || groupNames.get(item.groupId) || item.groupId).join(', ')}). Load them to review before approving revision ${approvedRevision}.`}
+                </p>
+              ) : null}
+            </div>
           ) : (
             <ul style={{ display: 'grid', gap: 'var(--space-2)', margin: 0 }}>
               {assignments.map((assignment) => (
@@ -308,6 +376,15 @@ export function ScriptAssignmentsEditor({
           )
         ) : (
           <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
+            {prefilledFromPrevious ? (
+              <p
+                role="note"
+                className="ui-text-secondary"
+                style={{ margin: 0 }}
+              >
+                {`Prefilled ${previousAssignments.length} previous ${previousAssignments.length === 1 ? 'assignment' : 'assignments'}. Nothing is saved or approved until you click Approve revision ${approvedRevision}.`}
+              </p>
+            ) : null}
             {directory.kind === 'failed' ? (
               <p role="alert">
                 Could not load groups. Reload to choose more groups.
@@ -321,7 +398,7 @@ export function ScriptAssignmentsEditor({
                 style={{
                   display: 'grid',
                   gridTemplateColumns:
-                    'minmax(10rem, 1.5fr) minmax(8rem, 1fr) minmax(8rem, 1fr) minmax(6rem, 0.7fr) auto',
+                    'repeat(auto-fit, minmax(min(100%, 8rem), 1fr))',
                   gap: 'var(--space-2)',
                   alignItems: 'end',
                 }}
@@ -365,23 +442,41 @@ export function ScriptAssignmentsEditor({
                   </NativeSelect>
                 </Field>
 
-                <Field
-                  id={`assign-interval-${index}`}
-                  label="Interval (seconds)"
-                >
+                <Field id={`assign-interval-${index}`} label="Interval">
                   <Input
                     type="number"
-                    min={managedScriptLimits.protocol.intervalSecondsMinimum}
-                    max={managedScriptLimits.protocol.intervalSecondsMaximum}
-                    disabled={saving || row.frequency !== 'recurring'}
-                    value={
-                      row.frequency === 'recurring' ? row.intervalSeconds : ''
+                    step="any"
+                    min={
+                      managedScriptLimits.protocol.intervalSecondsMinimum /
+                      durationUnits[row.unit]
                     }
-                    placeholder="—"
+                    max={
+                      managedScriptLimits.protocol.intervalSecondsMaximum /
+                      durationUnits[row.unit]
+                    }
+                    disabled={saving || row.frequency !== 'recurring'}
+                    value={row.frequency === 'recurring' ? row.amount : ''}
                     onChange={(event) =>
-                      updateRow(index, { intervalSeconds: event.target.value })
+                      updateRow(index, { amount: event.target.value })
                     }
                   />
+                </Field>
+                <Field id={`assign-unit-${index}`} label="Interval unit">
+                  <NativeSelect
+                    disabled={saving || row.frequency !== 'recurring'}
+                    value={row.unit}
+                    onChange={(event) =>
+                      updateRow(index, {
+                        unit: event.target.value as AssignmentDraft['unit'],
+                      })
+                    }
+                  >
+                    {Object.keys(durationUnits).map((unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    ))}
+                  </NativeSelect>
                 </Field>
 
                 <Field id={`assign-retry-${index}`} label="Retries">
@@ -434,6 +529,16 @@ export function ScriptAssignmentsEditor({
               >
                 Add group
               </Button>
+              {canPrefillPrevious && rows.length === 0 ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={saving}
+                  onClick={loadPreviousAssignments}
+                >
+                  Load previous assignments
+                </Button>
+              ) : null}
               <Button
                 variant="primary"
                 size="sm"
@@ -450,6 +555,7 @@ export function ScriptAssignmentsEditor({
                 disabled={saving}
                 onClick={() => {
                   setEditing(false)
+                  setPrefilledFromPrevious(false)
                   setError('')
                 }}
               >
@@ -473,58 +579,74 @@ export function RunRequestReceipts({
 }: {
   readonly requests: readonly ManagedScriptRunRequest[]
 }) {
+  const hasScheduled = requests.some(
+    (request) => request.startsAt !== undefined && request.startsAt !== null,
+  )
+  const columns: TableColumn<ManagedScriptRunRequest>[] = [
+    {
+      key: 'deviceId',
+      header: 'Mac',
+      primary: true,
+      render: (request) => (
+        <Link to={`/devices/${encodeURIComponent(request.deviceId)}`}>
+          {request.deviceId}
+        </Link>
+      ),
+    },
+    {
+      key: 'scriptRevision',
+      header: 'Revision',
+      render: (request) => `r${request.scriptRevision}`,
+    },
+    {
+      key: 'id',
+      header: 'Request ID',
+      render: (request) => <code>{request.id}</code>,
+    },
+  ]
+  if (hasScheduled) {
+    columns.push({
+      key: 'startsAt',
+      header: 'Starts',
+      render: (request) =>
+        request.startsAt !== undefined && request.startsAt !== null ? (
+          <Timestamp value={{ kind: 'rfc3339', value: request.startsAt }} />
+        ) : (
+          'Now'
+        ),
+    })
+  }
+  columns.push(
+    {
+      key: 'expiresAt',
+      header: 'Expires',
+      render: (request) => (
+        <Timestamp value={{ kind: 'rfc3339', value: request.expiresAt }} />
+      ),
+    },
+    {
+      key: 'agentUpdateNeeded',
+      header: 'Agent',
+      render: (request) =>
+        request.agentUpdateNeeded ? (
+          <Badge tone="warn">Update the agent to run scripts</Badge>
+        ) : (
+          'Has a script runner'
+        ),
+    },
+  )
   return (
     <Panel>
       <h2>Run now receipts</h2>
       <p className="ui-text-secondary">
-        A repeat request can keep its original expiry. These receipts show what
-        the server accepted, not the current status.
+        A repeat immediate request can keep its original expiry. These receipts
+        show what the server accepted, not the current status.
       </p>
       <Table<ManagedScriptRunRequest>
         caption="Run now receipts"
         rows={requests}
         rowKey={(request) => request.id}
-        columns={[
-          {
-            key: 'deviceId',
-            header: 'Mac',
-            primary: true,
-            render: (request) => (
-              <Link to={`/devices/${encodeURIComponent(request.deviceId)}`}>
-                {request.deviceId}
-              </Link>
-            ),
-          },
-          {
-            key: 'scriptRevision',
-            header: 'Revision',
-            render: (request) => `r${request.scriptRevision}`,
-          },
-          {
-            key: 'id',
-            header: 'Request ID',
-            render: (request) => <code>{request.id}</code>,
-          },
-          {
-            key: 'expiresAt',
-            header: 'Expires',
-            render: (request) => (
-              <Timestamp
-                value={{ kind: 'rfc3339', value: request.expiresAt }}
-              />
-            ),
-          },
-          {
-            key: 'agentUpdateNeeded',
-            header: 'Agent',
-            render: (request) =>
-              request.agentUpdateNeeded ? (
-                <Badge tone="warn">Update the agent to run scripts</Badge>
-              ) : (
-                'Has a script runner'
-              ),
-          },
-        ]}
+        columns={columns}
       />
     </Panel>
   )
@@ -558,8 +680,10 @@ function ScriptDetail({
   readonly ownerApi:
     Pick<OwnerApiClient, 'listDevices' | 'getDevice'> | undefined
 }) {
-  const canRead = useCapability('scripts.run')
-  const canManage = useCapability('scripts.manage')
+  const { hasCapability, hasFleetCapability } = useCapabilities()
+  const canRead = hasCapability('scripts.run')
+  const deviceGroupScoped = !hasFleetCapability('scripts.run')
+  const canManage = hasFleetCapability('scripts.manage')
   const macSource = useMemo(
     () =>
       agentDeviceSource(ownerApi ?? createOwnerApiClient(), {
@@ -592,6 +716,8 @@ function ScriptDetail({
     [],
   )
   const [pasteDraft, setPasteDraft] = useState('')
+  const [runTimingMode, setRunTimingMode] = useState<RunTimingMode>('now')
+  const [runStartAtLocal, setRunStartAtLocal] = useState('')
   const [runNowBusy, setRunNowBusy] = useState(false)
   const [runNowError, setRunNowError] = useState('')
 
@@ -662,7 +788,7 @@ function ScriptDetail({
       setReviseDraft({
         interpreter: latest.interpreter,
         executionContext: latest.executionContext,
-        body: latest.body,
+        body: latest.body ?? '',
         parameters: latest.parameters,
         timeoutMilliseconds: latest.timeoutMilliseconds,
         outputBytesPerStream: latest.outputBytesPerStream,
@@ -723,6 +849,15 @@ function ScriptDetail({
 
   async function submitRunNow() {
     if (!runnable || selectedDeviceIds.length === 0 || runNowBusy) return
+    let startsAt: string | undefined
+    if (runTimingMode === 'scheduled') {
+      const parsed = parseFutureStartTime(runStartAtLocal)
+      if ('error' in parsed) {
+        setRunNowError(parsed.error)
+        return
+      }
+      startsAt = parsed.iso
+    }
     setRunNowBusy(true)
     setRunNowError('')
     try {
@@ -730,10 +865,13 @@ function ScriptDetail({
         script.id,
         selectedDeviceIds,
         script.latestRevision,
+        startsAt,
       )
       setRunNowOpen(false)
       setSelectedDeviceIds([])
       setPasteDraft('')
+      setRunTimingMode('now')
+      setRunStartAtLocal('')
       setReceipts(response.requests)
       setNotice(runRequestSummary(script, response.requests))
       if (response.requests[0]?.scriptRevision !== script.latestRevision)
@@ -910,7 +1048,7 @@ function ScriptDetail({
           <HomebrewPathWarning
             runAs={script.executionContext}
             texts={[
-              latest.body,
+              ...(latest.body === undefined ? [] : [latest.body]),
               ...latest.parameters.map((parameter) => parameter.value),
             ]}
           />
@@ -936,14 +1074,23 @@ function ScriptDetail({
               (item) =>
                 `${item.groupId}:${item.frequency}:${item.intervalSeconds ?? ''}:${item.retryCount}`,
             ),
+            ...(archived ? [] : (script.previousAssignments ?? [])).map(
+              (item) =>
+                `prev:${item.groupId}:${item.frequency}:${item.intervalSeconds ?? ''}:${item.retryCount}`,
+            ),
           ].join(',')}
           canEdit={canManage}
+          scopedRunner={deviceGroupScoped && !canManage}
+          approvedForRun={script.latestRevisionApproved}
           libraryOnly={!runsOnMacs(script)}
           runAs={script.executionContext}
           approvedRevision={script.latestRevision}
           scriptId={script.id}
           archived={archived}
           assignments={archived ? [] : script.assignmentList}
+          previousAssignments={
+            archived ? [] : (script.previousAssignments ?? [])
+          }
           client={client}
           onSaved={(message) => {
             setNotice(message)
@@ -961,7 +1108,7 @@ function ScriptDetail({
               Every change creates a new revision. Prior revisions stay
               unchanged for audit and run provenance.
             </p>
-            {script.revisions.map((revision) => (
+            {script.revisions.map((revision, index) => (
               <details
                 key={revision.revision}
                 open={revision.revision === script.latestRevision}
@@ -987,28 +1134,94 @@ function ScriptDetail({
                     value={{ kind: 'rfc3339', value: revision.createdAt }}
                   />
                 </summary>
-                <ScriptRevisionContent revision={revision} />
+                <ScriptRevisionContent
+                  revision={revision}
+                  previousRevision={script.revisions[index + 1]}
+                />
               </details>
             ))}
           </section>
         </Panel>
 
+        {!archived ? (
+          <ScheduledRunsPanel
+            scriptId={script.id}
+            client={client}
+            refreshToken={runsRefresh}
+            onCancelled={(message) => {
+              setNotice(message)
+              setRunsRefresh((value) => value + 1)
+            }}
+          />
+        ) : null}
+
         <ScriptRunsPanel
           scope={{ kind: 'script', scriptId: script.id }}
           client={client}
+          script={
+            archived
+              ? { ...script, archivedAt: script.archivedAt ?? 'archived' }
+              : script
+          }
+          canRun={runnable}
           refreshToken={runsRefresh}
+          onQueued={(message, requests) => {
+            setReceipts(requests)
+            setNotice(message)
+          }}
         />
 
         <CreateDialog
           open={revising}
           title={`New revision for ${script.name}`}
-          description="Saves a new immutable revision and clears the group assignments. Review the new revision before you approve it for a group."
+          description="Saves a new immutable revision. Approval never carries over, so review the new revision before you approve it for a group."
           submitLabel="Publish revision"
           busy={reviseBusy}
           error={reviseError || undefined}
           onClose={() => setRevising(false)}
           onSubmit={() => void submitRevise()}
         >
+          <div
+            role="note"
+            style={{
+              display: 'grid',
+              gap: 'var(--space-2)',
+              padding: 'var(--space-3)',
+              borderRadius: 'var(--radius-md)',
+              border: 'var(--border-width) solid var(--color-border)',
+              background:
+                script.assignmentList.length > 0
+                  ? 'var(--color-warn-light)'
+                  : 'var(--surface-inset)',
+            }}
+          >
+            {script.assignmentList.length === 0 ? (
+              <p style={{ margin: 0 }}>
+                No live group assignments will end on publish.
+              </p>
+            ) : (
+              <>
+                <strong style={{ margin: 0 }}>
+                  {`Publishing ends ${script.assignmentList.length} live group ${script.assignmentList.length === 1 ? 'assignment' : 'assignments'}:`}
+                </strong>
+                <ul style={{ margin: 0, paddingLeft: 'var(--space-4)' }}>
+                  {script.assignmentList.map((assignment) => (
+                    <li key={assignment.id}>
+                      {assignment.groupName || assignment.groupId} (
+                      {frequencyLabel(
+                        assignment.frequency,
+                        assignment.intervalSeconds,
+                      )}
+                      {assignment.frequency === 'on-demand'
+                        ? ''
+                        : `, retries: ${assignment.retryCount}`}
+                      )
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
           <ScriptDraftFields
             draft={reviseDraft}
             busy={reviseBusy}
@@ -1041,12 +1254,22 @@ function ScriptDetail({
 
         <Dialog
           open={runNowOpen && runnable}
-          title={`Run "${script.name}" (r${script.latestRevision}) now`}
+          title={
+            runTimingMode === 'scheduled'
+              ? `Schedule "${script.name}" (r${script.latestRevision})`
+              : `Run "${script.name}" (r${script.latestRevision}) now`
+          }
           busy={runNowBusy}
-          dirty={selectedDeviceIds.length > 0 || pasteDraft !== ''}
+          dirty={
+            selectedDeviceIds.length > 0 ||
+            pasteDraft !== '' ||
+            runTimingMode === 'scheduled'
+          }
           onClose={() => {
             setSelectedDeviceIds([])
             setPasteDraft('')
+            setRunTimingMode('now')
+            setRunStartAtLocal('')
             setRunNowError('')
             setRunNowOpen(false)
           }}
@@ -1065,7 +1288,9 @@ function ScriptDetail({
                 disabled={selectedDeviceIds.length === 0}
                 onClick={() => void submitRunNow()}
               >
-                Run now ({selectedDeviceIds.length})
+                {runTimingMode === 'scheduled'
+                  ? `Schedule run (${selectedDeviceIds.length})`
+                  : `Run now (${selectedDeviceIds.length})`}
               </Button>
             </>
           )}
@@ -1076,6 +1301,19 @@ function ScriptDetail({
               {managedScriptLimits.runNowDevices}).{' '}
               {runNowNotice(canManage, script.executionContext)}
             </p>
+            <RunTimingFields
+              mode={runTimingMode}
+              startAt={runStartAtLocal}
+              disabled={runNowBusy}
+              onModeChange={(nextMode) => {
+                setRunTimingMode(nextMode)
+                setRunNowError('')
+              }}
+              onStartAtChange={(nextValue) => {
+                setRunStartAtLocal(nextValue)
+                setRunNowError('')
+              }}
+            />
             <DevicePicker
               label="Target Macs"
               source={macSource}

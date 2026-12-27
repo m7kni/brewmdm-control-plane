@@ -169,6 +169,7 @@ func TestGitPlanPublishesADEDefinitions(t *testing.T) {
 	// A console change queued after review wins the one place Apple allows.
 	source.definitions = append(source.definitions, gitDefinition("c-kiosk", "Kiosk Macs", "FileVault"))
 	reviewed := plan("a-office=noop b-lab=noop c-kiosk=create", "")
+	c.seed(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, c.owner)
 	decode[adeprofile.Change](c, c.request(ownerSession, http.MethodPost, "/api/v1/mdm/ade-profiles", definition(uuid.New(), nil)), http.StatusAccepted)
 	var refusal fleetconfig.GitReferenceRefusal
 	if err := apply(reviewed); !errors.As(err, &refusal) || !strings.Contains(refusal.Error(), "one at a time") {
@@ -184,23 +185,19 @@ func TestGitPlanPublishesADEDefinitions(t *testing.T) {
 	}
 
 	// An Admin applies definitions from Git too. Apple is called only while the
-	// minter may still apply, and the console writer stays the Owner's.
+	// minter may still apply, including when using the console.
 	c.apple.nextProfile = "PROFILE-CONSOLE"
 	c.run(true)
-	c.seed(`UPDATE users SET role='admin' WHERE id=$1`, c.owner)
-	if refused := c.request(ownerSession, http.MethodPost, "/api/v1/mdm/ade-profiles", definition(uuid.New(), nil)); refused.Code != http.StatusForbidden {
-		t.Fatalf("Admin console definition = %d, want 403", refused.Code)
-	}
 	if err := apply(plan("a-office=noop b-lab=noop c-kiosk=create", "")); err != nil {
 		t.Fatalf("Admin apply of an ADE definition = %v", err)
 	}
-	c.seed(`UPDATE users SET role='operator' WHERE id=$1`, c.owner)
+	c.seed(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, c.owner)
 	defined := len(c.apple.defined)
 	c.run(true)
 	if len(c.apple.defined) != defined {
 		t.Fatal("Apple was called for an administrator who may no longer apply")
 	}
-	c.seed(`UPDATE users SET role='admin' WHERE id=$1`, c.owner)
+	c.seed(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, c.owner)
 	c.apple.nextProfile = "PROFILE-KIOSK"
 	must(apply(plan("a-office=noop b-lab=noop c-kiosk=update", "c-kiosk=failed:authority-lost")))
 	c.run(true)

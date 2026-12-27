@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
   Button,
   Field,
@@ -12,6 +12,7 @@ import { useBusyOverlay } from '../../components/unsaved-changes'
 import { CreateDrawer } from '../../components/create-drawer'
 import { toConsoleAPIError } from '../../lib/console-api-error'
 import { useConsoleQuery } from '../../lib/use-console-query'
+import './apps-catalogue.css'
 import {
   appConfigurationChannelLabels,
   appConfigurationStateLabels,
@@ -131,6 +132,25 @@ function ConfigurationCoveragePage({
   )
 }
 
+type ListFocusTarget =
+  | { readonly kind: 'refresh' }
+  | { readonly kind: 'assignments'; readonly bundle: string }
+  | { readonly kind: 'revise'; readonly bundle: string }
+  | { readonly kind: 'new' }
+
+const xmlInstructions =
+  'Values are write-only. Paste an Apple XML plist or a dictionary starting with <dict>. Template variables stay as written.'
+
+const configurationTargetViews: readonly {
+  readonly id: AppConfigurationView
+  readonly label: string
+}[] = [
+  { id: 'assignments', label: 'Assignments' },
+  { id: 'deliveries', label: 'Delivery status' },
+  { id: 'groups', label: 'Choose a group' },
+  { id: 'enrolments', label: 'Choose a device' },
+]
+
 export function AppConfigurations({
   api,
   onClose,
@@ -148,6 +168,15 @@ export function AppConfigurations({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<AppConfiguration | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const bundleInputRef = useRef<HTMLInputElement>(null)
+  const xmlInputRef = useRef<HTMLTextAreaElement>(null)
+  const pendingListFocus = useRef<ListFocusTarget | null>(null)
+  const pendingSaveRefocus = useRef(false)
+  const subView =
+    selected !== null ? 'targets' : draft !== null ? 'form' : 'list'
+  const previousSubView = useRef(subView)
+  const previousAfter = useRef(after)
   const query = useConsoleQuery({
     key: `app-configurations:${after}`,
     load: () => api.readConfigurations(after),
@@ -155,6 +184,58 @@ export function AppConfigurations({
     count: (page) => page.configurations.length,
   })
   const editable = query.state.status === 'ready' && !query.state.refreshing
+  function focusListButton(target: ListFocusTarget) {
+    const container = listRef.current
+    if (!container) return
+    const candidates: string[] = []
+    if (target.kind === 'assignments' || target.kind === 'revise') {
+      candidates.push(`${target.kind}:${target.bundle}`)
+    }
+    if (target.kind === 'new' || target.kind === 'revise') {
+      candidates.push('new')
+    }
+    candidates.push('refresh')
+    const wrappers = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-config-action]'),
+    )
+    for (const action of candidates) {
+      const wrapper = wrappers.find(
+        (element) => element.dataset.configAction === action,
+      )
+      const button = wrapper?.querySelector<HTMLButtonElement>(
+        'button:not([disabled])',
+      )
+      if (button) {
+        button.focus()
+        return
+      }
+    }
+  }
+  useEffect(() => {
+    const previous = previousSubView.current
+    previousSubView.current = subView
+    if (previous === subView) return
+    if (subView === 'form') {
+      if (draft?.revision === 0) bundleInputRef.current?.focus()
+      else xmlInputRef.current?.focus()
+      return
+    }
+    if (subView === 'list') {
+      const target = pendingListFocus.current ?? { kind: 'refresh' }
+      pendingListFocus.current = null
+      focusListButton(target)
+    }
+  }, [subView, draft?.revision])
+  useEffect(() => {
+    if (previousAfter.current === after) return
+    previousAfter.current = after
+    if (subView === 'list') focusListButton({ kind: 'refresh' })
+  }, [after, subView])
+  useEffect(() => {
+    if (subView !== 'form' || busy || !pendingSaveRefocus.current) return
+    pendingSaveRefocus.current = false
+    xmlInputRef.current?.focus()
+  }, [busy, subView])
   function edit(row: typeof draft) {
     setDraft(row)
     setPlist('')
@@ -165,6 +246,7 @@ export function AppConfigurations({
     event.preventDefault()
     if (!draft || busy) return
     setBusy(true)
+    pendingSaveRefocus.current = true
     setError(null)
     try {
       const result = await api.saveConfiguration(
@@ -172,6 +254,11 @@ export function AppConfigurations({
         draft.revision,
         plist,
       )
+      pendingSaveRefocus.current = false
+      pendingListFocus.current = {
+        kind: 'assignments',
+        bundle: result.bundleIdentifier,
+      }
       edit(null)
       setSaved(result)
       query.reload()
@@ -189,6 +276,10 @@ export function AppConfigurations({
       setBusy(false)
     }
   }
+  const xmlHint =
+    draft && draft.revision !== 0
+      ? `Replacing revision ${draft.revision}. Paste the complete replacement dictionary. Existing assignments will receive the new revision. ${xmlInstructions}`
+      : xmlInstructions
   return (
     <CreateDrawer
       open
@@ -206,18 +297,28 @@ export function AppConfigurations({
           key={selected.bundleIdentifier}
           api={api}
           bundle={selected.bundleIdentifier}
-          onBack={() => setSelected(null)}
+          onBack={() => {
+            pendingListFocus.current = {
+              kind: 'assignments',
+              bundle: selected.bundleIdentifier,
+            }
+            setSelected(null)
+          }}
         />
       ) : draft === null ? (
-        <>
-          <div className="ui-panel__actions">
-            <RefreshButton onClick={query.reload} />
-            <Button
-              disabled={!editable}
-              onClick={() => edit({ bundleIdentifier: '', revision: 0 })}
-            >
-              New configuration
-            </Button>
+        <div ref={listRef}>
+          <div className="ui-panel__actions apps-catalogue__config-views">
+            <span data-config-action="refresh">
+              <RefreshButton onClick={query.reload} />
+            </span>
+            <span data-config-action="new">
+              <Button
+                disabled={!editable}
+                onClick={() => edit({ bundleIdentifier: '', revision: 0 })}
+              >
+                New configuration
+              </Button>
+            </span>
           </div>
           {saved && (
             <p role="status">
@@ -228,7 +329,10 @@ export function AppConfigurations({
             state={query.state}
             subject="App configurations"
             capability="operations.create"
-            onRetry={query.reload}
+            onRetry={() => {
+              focusListButton({ kind: 'refresh' })
+              query.reload()
+            }}
             empty={{ when: () => false, view: null }}
           >
             {(page) => (
@@ -244,12 +348,22 @@ export function AppConfigurations({
                       header: 'Bundle identifier',
                       primary: true,
                       render: (row) => (
-                        <Button
-                          variant="secondary"
-                          onClick={() => setSelected(row)}
+                        <span
+                          data-config-action={`assignments:${row.bundleIdentifier}`}
                         >
-                          Assignments for {row.bundleIdentifier}
-                        </Button>
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              pendingListFocus.current = {
+                                kind: 'assignments',
+                                bundle: row.bundleIdentifier,
+                              }
+                              setSelected(row)
+                            }}
+                          >
+                            Assignments for {row.bundleIdentifier}
+                          </Button>
+                        </span>
                       ),
                     },
                     {
@@ -258,13 +372,17 @@ export function AppConfigurations({
                       render: (row) => (
                         <>
                           {row.revision}{' '}
-                          <Button
-                            variant="secondary"
-                            disabled={!editable}
-                            onClick={() => edit(row)}
+                          <span
+                            data-config-action={`revise:${row.bundleIdentifier}`}
                           >
-                            Revise {row.bundleIdentifier}
-                          </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={!editable}
+                              onClick={() => edit(row)}
+                            >
+                              Revise {row.bundleIdentifier}
+                            </Button>
+                          </span>
                         </>
                       ),
                     },
@@ -292,11 +410,12 @@ export function AppConfigurations({
               First page
             </Button>
           )}
-        </>
+        </div>
       ) : (
         <form autoComplete="off" onSubmit={(event) => void save(event)}>
           <Field id="app-config-bundle" label="Bundle identifier">
             <input
+              ref={bundleInputRef}
               required
               readOnly={draft.revision !== 0}
               disabled={busy}
@@ -306,19 +425,9 @@ export function AppConfigurations({
               }
             />
           </Field>
-          {draft.revision !== 0 && (
-            <p>
-              Replacing revision {draft.revision}. Paste the complete
-              replacement dictionary. Existing assignments will receive the new
-              revision.
-            </p>
-          )}
-          <p>
-            Values are write-only. Paste an Apple XML plist or a dictionary
-            starting with &lt;dict&gt;. Template variables stay as written.
-          </p>
-          <Field id="app-config-xml" label="Configuration XML">
+          <Field id="app-config-xml" label="Configuration XML" hint={xmlHint}>
             <textarea
+              ref={xmlInputRef}
               rows={12}
               autoComplete="off"
               spellCheck={false}
@@ -340,6 +449,10 @@ export function AppConfigurations({
             variant="secondary"
             disabled={busy}
             onClick={() => {
+              pendingListFocus.current =
+                draft.revision !== 0
+                  ? { kind: 'revise', bundle: draft.bundleIdentifier }
+                  : { kind: 'new' }
               edit(null)
               query.reload()
             }}
@@ -367,6 +480,33 @@ function ConfigurationTargets({
   useBusyOverlay(busy)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const assignmentsRef = useRef<HTMLSpanElement>(null)
+  const pendingAssignFocus = useRef<'assignments' | 'heading' | null>(null)
+  const paginated = useRef(false)
+  useEffect(() => {
+    headingRef.current?.focus()
+  }, [])
+  useEffect(() => {
+    if (!paginated.current) return
+    paginated.current = false
+    headingRef.current?.focus()
+  }, [after])
+  useEffect(() => {
+    if (busy || pendingAssignFocus.current === null) return
+    const target = pendingAssignFocus.current
+    pendingAssignFocus.current = null
+    if (target === 'assignments') {
+      const button = assignmentsRef.current?.querySelector<HTMLButtonElement>(
+        'button:not([disabled])',
+      )
+      if (button) {
+        button.focus()
+        return
+      }
+    }
+    headingRef.current?.focus()
+  }, [busy, view])
   const query = useConsoleQuery({
     key: `app-configuration:${bundle}:${view}:${after}`,
     load: () => api.readConfigurationTargets(bundle, view, after),
@@ -388,17 +528,20 @@ function ConfigurationTargets({
   ) {
     if (!ready || busy) return
     setBusy(true)
+    headingRef.current?.focus()
     setError(null)
     setNotice(null)
     try {
       await api.assignConfiguration(bundle, kind, id, assigned)
       change('assignments')
+      pendingAssignFocus.current = 'assignments'
       setNotice(
         assigned
           ? 'Assignment saved. See delivery status for device results.'
           : 'Assignment removed. Devices still covered by another assignment keep their configuration.',
       )
     } catch (failure) {
+      pendingAssignFocus.current = 'heading'
       const cause = toConsoleAPIError(failure)?.cause
       setError(
         cause?.kind === 'http-status' && cause.status === 409 && cause.detail
@@ -459,39 +602,45 @@ function ConfigurationTargets({
         ]
   return (
     <>
-      <p>{bundle}</p>
-      <div className="ui-panel__actions">
+      <h3
+        ref={headingRef}
+        tabIndex={-1}
+        className="apps-catalogue__config-heading"
+      >
+        {bundle}
+      </h3>
+      <div className="ui-panel__actions apps-catalogue__config-views">
         <Button variant="secondary" disabled={busy} onClick={onBack}>
           Back to configurations
         </Button>
-        <Button
-          variant="secondary"
-          disabled={busy || view === 'assignments'}
-          onClick={() => change('assignments')}
+        <div
+          role="group"
+          aria-label="Configuration target views"
+          className="apps-catalogue__config-views"
         >
-          Assignments
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={busy || view === 'deliveries'}
-          onClick={() => change('deliveries')}
-        >
-          Delivery status
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={busy || view === 'groups'}
-          onClick={() => change('groups')}
-        >
-          Choose a group
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={busy || view === 'enrolments'}
-          onClick={() => change('enrolments')}
-        >
-          Choose a device
-        </Button>
+          {configurationTargetViews.map((option) => {
+            const button = (
+              <Button
+                key={option.id}
+                variant="secondary"
+                disabled={busy}
+                aria-current={view === option.id ? 'true' : undefined}
+                onClick={() => {
+                  if (view !== option.id) change(option.id)
+                }}
+              >
+                {option.label}
+              </Button>
+            )
+            return option.id === 'assignments' ? (
+              <span key={option.id} ref={assignmentsRef}>
+                {button}
+              </span>
+            ) : (
+              button
+            )
+          })}
+        </div>
         <RefreshButton onClick={query.reload} />
       </div>
       {error && <p role="alert">{error}</p>}
@@ -506,7 +655,10 @@ function ConfigurationTargets({
         state={query.state}
         subject="App configuration targets"
         capability="operations.create"
-        onRetry={query.reload}
+        onRetry={() => {
+          headingRef.current?.focus()
+          query.reload()
+        }}
         empty={{ when: () => false, view: null }}
       >
         {(page) => (
@@ -547,7 +699,10 @@ function ConfigurationTargets({
             {page.next && (
               <Button
                 disabled={!ready || busy}
-                onClick={() => setAfter(page.next ?? '')}
+                onClick={() => {
+                  paginated.current = true
+                  setAfter(page.next ?? '')
+                }}
               >
                 Next page
               </Button>
@@ -559,7 +714,10 @@ function ConfigurationTargets({
         <Button
           variant="secondary"
           disabled={busy}
-          onClick={() => setAfter('')}
+          onClick={() => {
+            paginated.current = true
+            setAfter('')
+          }}
         >
           First page
         </Button>

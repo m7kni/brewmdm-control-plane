@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
@@ -208,8 +207,7 @@ func (store *PostgresStore) currentRoutePermitsActionTx(ctx context.Context, tx 
 	if err := loadPresentation(ctx, tx, assignment, &input); err != nil {
 		return false, err
 	}
-	input.Templated = configvariable.HasXMLMarker(raw)
-	decision, err := SelectRoute(input)
+	decision, err := input.selectForProfile(raw)
 	if err != nil || !decision.Persistable {
 		return false, nil
 	}
@@ -238,18 +236,27 @@ func (store *PostgresStore) PreviewLayerRouteInputsTx(ctx context.Context, tx pg
 // PreviewLayerRouteInputsManyTx is PreviewLayerRouteInputsTx for many enrolments
 // in two statements. An enrolment that isn't active is absent from the result.
 func (store *PostgresStore) PreviewLayerRouteInputsManyTx(ctx context.Context, tx pgx.Tx, enrolments []uuid.UUID) (map[uuid.UUID]RouteInputs, error) {
+	return ReadLayerRouteInputsManyTx(ctx, tx, enrolments, store.routing)
+}
+
+// ReadLayerRouteInputsManyTx reads route inputs in the caller's snapshot.
+// Inactive enrolments are omitted; a missing target for an active enrolment is an error.
+func ReadLayerRouteInputsManyTx(ctx context.Context, tx pgx.Tx, enrolments []uuid.UUID, routing RoutingConfig) (map[uuid.UUID]RouteInputs, error) {
+	result := make(map[uuid.UUID]RouteInputs, len(enrolments))
+	if len(enrolments) == 0 {
+		return result, nil
+	}
 	rows, err := tx.Query(ctx, `SELECT enrolment.id,EXISTS(SELECT 1 FROM mdm_enrolment_declarative_state WHERE enrolment_id=enrolment.id),`+statusfacts.CurrentCapabilitiesExpression("enrolment")+`
 FROM mdm_enrolments enrolment JOIN mdm_devices device ON device.device_channel_id=enrolment.device_channel_id WHERE enrolment.id=ANY($1::uuid[]) AND enrolment.enabled AND NOT enrolment.checked_out`, enrolments)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	result := make(map[uuid.UUID]RouteInputs, len(enrolments))
 	active := make([]uuid.UUID, 0, len(enrolments))
 	for rows.Next() {
 		var id uuid.UUID
 		var capabilities []byte
-		input := RouteInputs{DeclarativeRouteEnabled: store.routing.DeclarativeEnabled, ProfileHostReady: store.routing.ProfileHostReady}
+		input := RouteInputs{DeclarativeRouteEnabled: routing.DeclarativeEnabled, ProfileHostReady: routing.ProfileHostReady}
 		if err = rows.Scan(&id, &input.DDMEnabled, &capabilities); err != nil {
 			return nil, err
 		}

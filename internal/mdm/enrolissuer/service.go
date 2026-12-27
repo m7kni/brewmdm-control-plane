@@ -336,6 +336,19 @@ func (service *Service) Activate(ctx context.Context, session auth.Session) (str
 	return ResultOK, *viewOf(&activated), nil
 }
 
+// DiscardDraft removes the named draft issuer without touching the active
+// issuer. It returns ErrConflict when there is no draft or it was replaced.
+func (service *Service) DiscardDraft(ctx context.Context, session auth.Session, draft uuid.UUID) (View, error) {
+	if draft == uuid.Nil {
+		return View{}, invalid("draftId")
+	}
+	discarded, err := service.store.DiscardDraft(ctx, session, draft)
+	if err != nil {
+		return View{}, err
+	}
+	return *viewOf(&discarded), nil
+}
+
 // Deactivate retires the active issuer. New identities return to the built-in
 // CA; identities its CA already issued keep working until they are renewed.
 func (service *Service) Deactivate(ctx context.Context, session auth.Session) (View, error) {

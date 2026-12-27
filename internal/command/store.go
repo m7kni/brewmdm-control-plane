@@ -14,6 +14,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/versionceiling"
 
 	"github.com/google/uuid"
@@ -24,7 +25,9 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/scheduledb"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -100,6 +103,9 @@ func (service *Store) CreateRevalidated(ctx context.Context, input CreateInput, 
 	}
 	var result CreateResult
 	err = store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(encode($1::bytea,'hex'),0))`, input.IdempotencyDigest); err != nil {
 			return ErrUnavailable
 		}
@@ -124,6 +130,9 @@ func (service *Store) CreateRevalidated(ctx context.Context, input CreateInput, 
 			}
 			return ErrUnavailable
 		}
+		if err := requireOperationTargetScope(ctx, tx, input.Agent, ownerID, sessionID, now, nil, targetIDs); err != nil {
+			return err
+		}
 		if replayed {
 			result, err = loadCreateResult(ctx, tx, storedOperation)
 			if err == nil {
@@ -134,10 +143,13 @@ func (service *Store) CreateRevalidated(ctx context.Context, input CreateInput, 
 		if err := service.LockMaterializationInTx(ctx, tx); err != nil {
 			return err
 		}
-		var coordinates RevalidationCoordinates
-		if err := tx.QueryRow(ctx, `SELECT current_baseline_revision,active_signing_epoch
-			FROM policy_state WHERE singleton FOR UPDATE`).Scan(&coordinates.BaselineRevision, &coordinates.SigningEpoch); err != nil || coordinates.BaselineRevision <= 0 || coordinates.SigningEpoch <= 0 {
+		state, err := policyservice.LockStateForUpdate(ctx, tx)
+		if err != nil || state.CurrentBaselineRevision <= 0 || state.ActiveSigningEpoch <= 0 {
 			return ErrUnavailable
+		}
+		coordinates := RevalidationCoordinates{
+			BaselineRevision: state.CurrentBaselineRevision,
+			SigningEpoch:     state.ActiveSigningEpoch,
 		}
 		if err := requireNoLinuxTarget(ctx, tx, targetIDs); err != nil {
 			return err
@@ -188,6 +200,9 @@ func (service *Store) create(ctx context.Context, input CreateInput, resolver Ta
 
 	var result CreateResult
 	err = store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		now, err := store.DatabaseNow(ctx, tx)
 		if err != nil || now.Unix() < 0 {
 			return ErrUnavailable
@@ -220,6 +235,19 @@ func (service *Store) create(ctx context.Context, input CreateInput, resolver Ta
 			}
 			materialize.GroupProvenance = provenance
 		}
+		if materialize.GroupProvenance != nil || len(materialize.TargetEndpointIDs) > 0 {
+			scopeTargets := make([]uuid.UUID, 0, len(materialize.TargetEndpointIDs))
+			if materialize.GroupProvenance == nil {
+				_, parsedTargets, err := normalizeMaterialization(materialize)
+				if err != nil {
+					return err
+				}
+				scopeTargets = parsedTargets
+			}
+			if err := requireOperationTargetScope(ctx, tx, input.Agent, ownerID, sessionID, now, materialize.GroupProvenance, scopeTargets); err != nil {
+				return err
+			}
+		}
 		// A direct request may use a session or a full-access agent
 		// credential. Both passed the same operation grant check above.
 		direct := resolver == nil
@@ -243,6 +271,55 @@ func (service *Store) create(ctx context.Context, input CreateInput, resolver Ta
 		return CreateResult{}, err
 	}
 	return result, nil
+}
+
+func resolveOperationActor(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time) (auth.Actor, error) {
+	if agent != nil {
+		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, owner, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return auth.Actor{}, ErrForbidden
+			}
+			return auth.Actor{}, ErrUnavailable
+		}
+		return auth.Actor{Principal: principal, TokenUse: agent.AgentUseID()}, nil
+	}
+	principal, err := auth.ResolveSessionPrincipal(ctx, tx, owner, session, now, auth.LockNone)
+	if err != nil {
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return auth.Actor{}, ErrForbidden
+		}
+		return auth.Actor{}, ErrUnavailable
+	}
+	return auth.Actor{Principal: principal}, nil
+}
+
+func requireOperationTargetScope(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, provenance *GroupProvenance, targetIDs []uuid.UUID) error {
+	actor, err := resolveOperationActor(ctx, tx, agent, owner, session, now)
+	if err != nil {
+		return err
+	}
+	var targets []devicescope.Target
+	if provenance != nil {
+		groupID, err := canonicalUUID(provenance.GroupID)
+		if err != nil {
+			return ErrInvalid
+		}
+		targets = []devicescope.Target{{Kind: devicescope.TargetGroupRevision, ID: groupID, Revision: provenance.Revision}}
+	} else {
+		targets = make([]devicescope.Target, len(targetIDs))
+		for i, id := range targetIDs {
+			targets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}
+		}
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("operations.create", authz.OperationsCreate), targets...)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
+	}
+	return nil
 }
 
 func (service *Store) requireInstall(ctx context.Context, tx pgx.Tx, input CreateInput, owner, session uuid.UUID, now time.Time, targets []uuid.UUID) error {
@@ -506,7 +583,7 @@ func (service *Store) persistPreparedMaterialization(ctx context.Context, tx pgx
 		}
 	}
 	inserted, err := scheduledb.New(tx).InsertOperation(ctx, scheduledb.InsertOperationParams{
-		ID: operationPGUUID(operationID), CreatorUserID: operationPGUUID(creatorID),
+		ID: pgconv.UUID(operationID), CreatorUserID: pgconv.UUID(creatorID),
 		CommandKind: commandKind(input.Operation), PackageKind: string(input.Target.Kind), PackageIdentity: input.Target.Identity,
 		CaskUpgradePolicy: commandPolicyText(input.CaskUpgradePolicy), TargetSnapshotDigest: snapshotDigest[:],
 		TargetSnapshotJson: snapshotJSON, RequestDigest: requestDigest[:], RequestJson: requestJSON,

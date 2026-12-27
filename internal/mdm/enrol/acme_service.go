@@ -70,6 +70,12 @@ func serviceOrderResource(ctx context.Context, tx pgx.Tx, account uuid.UUID, kin
  AND CASE $2::text WHEN 'authz' THEN o.authz_id WHEN 'chall' THEN o.challenge_id ELSE o.id END=$3`, account, kind, id)
 }
 
+func serviceAccountOrders(ctx context.Context, pool *pgxpool.Pool, account uuid.UUID) (pgx.Rows, error) {
+	return pool.Query(ctx, `SELECT id FROM mdm_service_acme_orders
+ WHERE account_id=$1 AND expires_at>clock_timestamp()
+ ORDER BY expires_at DESC, id DESC LIMIT $2`, account, acmeIngressLimits.AccountOrdersLimit)
+}
+
 func (s *ACMEIssuer) finalizeService(ctx context.Context, o acmeOrder, csr *x509.CertificateRequest) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		digest := sha256.Sum256([]byte(o.identifier))

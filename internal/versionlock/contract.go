@@ -171,7 +171,7 @@ func CanonicalManifest(input Manifest) ([]byte, string, error) {
 }
 
 func validateManifest(value Manifest) error {
-	if value.SchemaID != ManifestSchemaID || value.SchemaVersion != 1 || !validUUID(value.ManifestID) || !validTime(value.CreatedAt) || value.GeneratorVersion == "" || !digest(value.BrewfileSourceDigest) || value.Snapshot.ID == "" || value.Snapshot.TapCommit == "" || len(value.Platforms) == 0 || len(value.Formulae) == 0 {
+	if value.SchemaID != ManifestSchemaID || value.SchemaVersion != 1 || !canonicalid.Valid(value.ManifestID) || !validTime(value.CreatedAt) || value.GeneratorVersion == "" || !digest(value.BrewfileSourceDigest) || value.Snapshot.ID == "" || value.Snapshot.TapCommit == "" || len(value.Platforms) == 0 || len(value.Formulae) == 0 {
 		return ErrInvalidContract
 	}
 	platforms := map[string]bool{}
@@ -256,7 +256,7 @@ func RefuseUnsupportedConsumer(value Assignment, capabilities []string) bool {
 }
 
 func ValidateReceipt(value Receipt) error {
-	if value.SchemaID != ReceiptSchemaID || value.SchemaVersion != 1 || !validUUID(value.ReceiptID) || value.EffectiveRevision == 0 || value.EffectiveRevision > math.MaxInt64 || !digest(value.ManifestDigest) || !validTime(value.OccurredAt) || (value.Outcome != "applied" && value.Outcome != "refused" && value.Outcome != "failed") {
+	if value.SchemaID != ReceiptSchemaID || value.SchemaVersion != 1 || !canonicalid.Valid(value.ReceiptID) || value.EffectiveRevision == 0 || value.EffectiveRevision > math.MaxInt64 || !digest(value.ManifestDigest) || !validTime(value.OccurredAt) || (value.Outcome != "applied" && value.Outcome != "refused" && value.Outcome != "failed") {
 		return ErrInvalidContract
 	}
 	return nil
@@ -268,7 +268,6 @@ func validateAssignment(value Assignment) error {
 	}
 	return nil
 }
-func validUUID(value string) bool { return canonicalid.Valid(value) }
 func validTime(value string) bool { _, err := time.Parse(time.RFC3339, value); return err == nil }
 func digest(value string) bool {
 	decoded, err := hex.DecodeString(value)

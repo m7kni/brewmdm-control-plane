@@ -198,7 +198,8 @@ func seedDirectoryUser(ctx context.Context, t *testing.T, harness *testdb.Harnes
 	t.Helper()
 	pool := harness.ApplicationPool()
 	user := uuid.NewString()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, user); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, user); err != nil {
 		t.Fatalf("seed directory user: %v", err)
 	}
 	// One connection is active, shared with the signed-in sessions.
@@ -333,7 +334,8 @@ func newDeviceMetadataService(t *testing.T, harness *testdb.Harness) *Service {
 func seedDeviceMetadataSession(ctx context.Context, t *testing.T, harness *testdb.Harness, role string) auth.Session {
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),'infinity'::timestamptz,'infinity'::timestamptz)`, sessionID, userID, metadataDigest(sessionID+"token"), metadataDigest(sessionID+"csrf")); err != nil {

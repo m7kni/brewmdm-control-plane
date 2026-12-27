@@ -6,7 +6,7 @@ minimumReleaseAge: 0
 # https://github.com/quint-co/quint/pull/2118). Both entries are keyed to 0.35.1;
 # remove them when a Quint release depends on tar 8.
 overrides:
-  '@informalsystems/quint@0.35.1>tar': 8.2.0
+  '@informalsystems/quint@0.35.1>tar': 8.2.1
 
 # protobufjs ships an optional postinstall script that Quint does not need.
 # Denying it explicitly keeps pnpm install --frozen-lockfile hermetic and exit 0.

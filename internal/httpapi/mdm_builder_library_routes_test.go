@@ -484,7 +484,7 @@ func TestMDMBuilderPaletteSearchFindsConfigurationBeyondLibraryCap(t *testing.T)
 		VALUES($1,'Fixture Palette Group Reader',1,$2,now(),$2,now()) RETURNING id
 	), granted AS (
 		INSERT INTO custom_role_capabilities(role_id,capability) SELECT id,$3 FROM added RETURNING role_id
-	) UPDATE users SET role='custom',custom_role_id=granted.role_id FROM granted WHERE users.id=$4`, role, auditor.session.UserID, authz.DeviceGroupsRead, groupReader.session.UserID)
+	) UPDATE access_assignments SET role='custom',custom_role_id=granted.role_id FROM granted WHERE user_id=$4`, role, auditor.session.UserID, authz.DeviceGroupsRead, groupReader.session.UserID)
 	if status, body := search(groupReader, "Lab_%", nil); status != http.StatusForbidden || strings.Contains(body, late.String()) {
 		t.Fatalf("group-only search status = %d, want 403 without results", status)
 	}
@@ -596,7 +596,7 @@ func TestMDMBuilderLibraryReadsStandingProfileGroups(t *testing.T) {
 		exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
 VALUES($1,$2,1,$3,now(),$3,now())`, roleID, name, actor)
 		exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, roleID, capability)
-		exec(`UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, reader.session.UserID, roleID)
+		exec(`UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, reader.session.UserID, roleID)
 	}
 	assignRole(fleetReader, "Fixture Fleet Reader", authz.FleetRead)
 	assignRole(groupReader, "Fixture Group Reader", authz.DeviceGroupsRead)
@@ -616,8 +616,7 @@ VALUES($1,$2,$3,$4,sha256($4),$5,'raw_upload',now()-CASE WHEN $6 THEN interval '
 	idle := profile("com.example.idle", "idle", true)
 	other := profile("com.example.other", "other", true)
 	mixed := profile("com.example.mixed", "wi-fi and login window", true, "com.apple.wifi.managed", "com.apple.loginwindow")
-	group := func(name string) uuid.UUID {
-		id := uuid.New()
+	group := func(name string, id uuid.UUID) uuid.UUID {
 		exec(`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,$2,2,$3,now(),now())`, id, name, actor)
 		exec(`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at,previous_revision)
 VALUES($1,1,'Original group name',sha256(''::bytea),$3,now(),NULL), ($1,2,$2,sha256(''::bytea),$3,now(),1)`, id, name, actor)
@@ -639,15 +638,18 @@ VALUES($1,2,'retracted',$2,$3,sha256(uuid_send($1)||'retracted'::bytea),sha256('
 		}
 		return id
 	}
-	engineering, support := group("Engineering"), group("Support")
+	// ID order is the reverse of display order. The console must be able to
+	// open the right group even when names and IDs would sort differently.
+	engineering := group("Engineering", uuid.MustParse("22222222-2222-4222-8222-222222222222"))
+	support := group("Support", uuid.MustParse("11111111-1111-4111-8111-111111111111"))
 	claim(support, old, false) // A claim may cite an older authored body.
 	winner := claim(engineering, old, false)
 	// A database upgraded through migration 288 can hold two claims of one group
 	// and profile. Only one has the slot, so free it to seed the other.
 	exec(`DELETE FROM mdm_layer_group_claims WHERE assignment_id=$1`, winner)
 	claim(engineering, current, false) // Persisted duplicate intent must list the name once.
-	claim(group("Retracted"), current, true)
-	claim(group("Unrelated"), other, false)
+	claim(group("Retracted", uuid.New()), current, true)
+	claim(group("Unrelated", uuid.New()), other, false)
 	// One enrolment belongs to both groups and is covered by All devices.
 	// Another is in a group's old revision only; its old delivery must not
 	// stand in for current acknowledgement of its remaining standing intent.
@@ -700,7 +702,7 @@ VALUES($1,$2,'com.example.wifi',$3,true,'declarative','declarative_eligible',sha
 		case current.String():
 			if item.LayerAssignments == nil || item.LayerAssignments.Groups != 3 || item.LayerAssignments.Devices != 1 ||
 				!slices.Equal(item.LayerAssignments.GroupNames, []string{"Engineering", "Support"}) ||
-				len(item.LayerAssignments.GroupIDs) != 2 || !slices.Contains(item.LayerAssignments.GroupIDs, engineering.String()) || !slices.Contains(item.LayerAssignments.GroupIDs, support.String()) ||
+				!slices.Equal(item.LayerAssignments.GroupIDs, []string{engineering.String(), support.String()}) ||
 				!slices.Equal(item.StandingPlatforms, []string{"macos"}) ||
 				item.Targets != wantTargets || item.Worst != builderread.StatusFail {
 				t.Fatalf("assigned profile = %+v", item)

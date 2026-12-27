@@ -45,7 +45,7 @@ export const challengeExpiry = `The enrolment challenge in this profile expires 
 const failureNotice =
   'Request was not accepted. Refresh availability and authenticate again if required.'
 
-// Issuance is Owner-only and fresh-session-only on the server; the server
+// Issuance requires an Owner or Admin with a fresh session on the server; the server
 // decides. The console only offers the downloads to a session that holds the
 // identity-management capability. Each download states its challenge expiry
 // beside it. By default every platform is offered; `platform` narrows the

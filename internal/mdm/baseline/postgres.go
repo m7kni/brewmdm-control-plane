@@ -15,13 +15,14 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmbaselinedb"
 )
 
 // Capabilities. Tenant binding revisions hold private values, so saving and
-// reading one needs the fresh Owner-only endpoint-secret custody capability;
-// saving one also needs a fresh native Owner session (authorizeSave).
+// reading one needs the fresh administrative endpoint-secret custody capability;
+// saving one in a browser also needs a confirmed Owner or Admin (authorizeSave).
 // The deterministic export, diff and revision list are configuration exports,
 // which the Owner and Admin fleet-config export capability already names.
 const (
@@ -40,8 +41,6 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 var _ Repository = (*PostgresRepository)(nil)
 
 func (p *PostgresRepository) usable() bool { return p != nil && p.pool != nil }
-
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
 
 // authorize resolves the session's database-held capability inside tx. Only
 // row identities participate; nothing browser-projected does.
@@ -82,9 +81,8 @@ func authorize(ctx context.Context, tx pgx.Tx, session auth.Session, capability 
 	return actor, now, nil
 }
 
-// authorizeSave is the binding write authority: a fresh native Owner session
-// (the exact active native Owner credential that minted it) plus fresh
-// endpoint-secrets.manage. The native predicate runs first because it takes
+// authorizeSave checks the issuer's grant or a confirmed Owner or Admin
+// session with endpoint-secrets.manage. The session check runs first because it takes
 // the principal's row locks for update; the capability check then reads under
 // the same locks.
 func authorizeSave(ctx context.Context, tx pgx.Tx, session auth.Session) (uuid.UUID, time.Time, error) {
@@ -108,7 +106,7 @@ func authorizeSave(ctx context.Context, tx pgx.Tx, session auth.Session) (uuid.U
 	if err != nil {
 		return uuid.Nil, time.Time{}, ErrUnavailable
 	}
-	if auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sessionID, now) != nil {
+	if auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, sessionID, now) != nil {
 		return uuid.Nil, time.Time{}, ErrForbidden
 	}
 	return authorize(ctx, tx, session, bindingCapability, true)
@@ -203,10 +201,10 @@ func (p *PostgresRepository) insertBinding(ctx context.Context, session auth.Ses
 			return errRevisionMoved
 		}
 		row, err := queries.InsertBaselineBindingRevision(ctx, mdmbaselinedb.InsertBaselineBindingRevisionParams{
-			ID: pgUUID(id), Revision: revision, DekGeneration: int32(sealed.DEKGeneration), AadVersion: int16(sealed.AADVersion), // #nosec G115 -- the table checks both equal 1.
+			ID: pgconv.UUID(id), Revision: revision, DekGeneration: int32(sealed.DEKGeneration), AadVersion: int16(sealed.AADVersion), // #nosec G115 -- the table checks both equal 1.
 			Nonce: sealed.Nonce, Ciphertext: sealed.Ciphertext, Tag: sealed.Tag,
 			ValueCount: int32(values), GrantCount: int32(grants), // #nosec G115 -- bounded by MaxBindingValues and MaxBindingGrants.
-			CreatedByUserID: pgUUID(actor), CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
+			CreatedByUserID: pgconv.UUID(actor), CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
 		})
 		if err != nil || !row.CreatedAt.Valid {
 			return ErrUnavailable

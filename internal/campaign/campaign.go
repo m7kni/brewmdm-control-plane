@@ -42,12 +42,6 @@ type Stage struct {
 	EndTarget             uint64
 }
 
-// TerminalCounts contains only states used by automatic-halt evaluation.
-// Cancelled is retained explicitly to prove it is excluded from the ratio.
-type TerminalCounts struct {
-	Succeeded, Failed, Expired, AuthorityRevoked, Cancelled uint64
-}
-
 func ResolveStages(targetCount uint64, cumulativeBasisPoints []uint64) ([]Stage, error) {
 	denominator := protocol.OperationCampaignV1StagedRatioBasisPointsDenominator
 	if targetCount == 0 || targetCount > MaximumTargets() ||
@@ -81,22 +75,4 @@ func ResolveStages(targetCount uint64, cumulativeBasisPoints []uint64) ([]Stage,
 		return nil, ErrInvalid
 	}
 	return result, nil
-}
-
-func ShouldAutomaticallyHalt(counts TerminalCounts) bool {
-	values := [...]uint64{counts.Succeeded, counts.Failed, counts.Expired, counts.AuthorityRevoked, counts.Cancelled}
-	var all uint64
-	for _, value := range values {
-		if value > MaximumTargets() || all > MaximumTargets()-value {
-			return false
-		}
-		all += value
-	}
-	failures := counts.Failed + counts.Expired + counts.AuthorityRevoked
-	eligible := counts.Succeeded + failures
-	if eligible == 0 {
-		return false
-	}
-	return failures*protocol.OperationCampaignV1StagedRatioBasisPointsDenominator >=
-		eligible*protocol.OperationCampaignV1AutomaticHaltFailureRatioBasisPoints
 }

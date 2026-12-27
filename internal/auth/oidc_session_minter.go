@@ -47,7 +47,12 @@ FOR UPDATE`, identityID, connectionID, userID).Scan(&lockedIdentity); err != nil
 		return OIDCGeneralSessionV1{}, ErrSessionUnavailable
 	}
 	var locked uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 AND state = 'active' FOR UPDATE`, userID).Scan(&locked); err != nil || locked != userID {
+	if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 AND state = 'active' AND removed_at IS NULL FOR UPDATE`, userID).Scan(&locked); err != nil || locked != userID {
+		return OIDCGeneralSessionV1{}, ErrSessionUnavailable
+	}
+	// A writer may have replaced the assignment while the user lock waited.
+	var assigned bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM access_assignments WHERE user_id=$1`+assignmentSetHaving+`)`, userID).Scan(&assigned); err != nil || !assigned {
 		return OIDCGeneralSessionV1{}, ErrSessionUnavailable
 	}
 	now, err := storepkg.DatabaseNow(ctx, tx)

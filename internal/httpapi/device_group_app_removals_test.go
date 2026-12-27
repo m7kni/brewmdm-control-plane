@@ -69,7 +69,8 @@ func (g *groupEditConsole) person(role string, customRole any) (uuid.UUID, http.
 	user, session := uuid.New(), uuid.New()
 	token, csrf := mountedSyncSecretDigest("fixture-token", user[:]), mountedSyncSecretDigest("fixture-csrf", user[:])
 	tokenDigest, csrfDigest := mountedSyncSecretDigest("brewmdm.session-token/v1", token[:]), mountedSyncSecretDigest("brewmdm.session-csrf/v1", csrf[:])
-	g.seed(`INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, user, role, customRole)
+	g.seed(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,custom_role_id,limited) SELECT id,$2,$3,false FROM person`, user, role, customRole)
 	g.seed(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, user, tokenDigest[:], csrfDigest[:])
 	testdb.SignIn(g.ctx, g.t, g.h.ApplicationPool(), session)
 	encodedCSRF := base64.RawURLEncoding.EncodeToString(csrf[:])
@@ -257,9 +258,9 @@ func TestGroupEditRemovalsFollowTheRightsOfTheEdit(t *testing.T) {
 	g.ask(groupsOnly, group, rule, http.StatusForbidden)
 
 	_, auditor := g.person("auditor", nil)
-	scopedUser, scoped := g.person("admin", nil)
-	g.seed(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, scopedUser, g.owner.UserID)
-	g.seed(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, scopedUser, group)
+	scopedUser, scoped := g.person("custom", role)
+	g.seed(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, scopedUser, g.owner.UserID)
+	g.seed(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, scopedUser, group)
 	for name, header := range map[string]http.Header{"an auditor": auditor, "a person limited to this group": scoped} {
 		if body := g.ask(header, group, membersBody(), http.StatusForbidden); strings.Contains(body, "EXAMPLE") || strings.Contains(body, groupEditBundle) {
 			t.Errorf("the refusal to %s names what it protects: %s", name, body)

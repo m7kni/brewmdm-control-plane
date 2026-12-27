@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/setupprogress"
 )
 
@@ -69,7 +70,7 @@ func (r mdmSetupProgressRoutes) device(w http.ResponseWriter, req *http.Request)
 
 func (r mdmSetupProgressRoutes) read(w http.ResponseWriter, req *http.Request, parameter string, read func(context.Context, auth.Session, string) (setupprogress.Progress, error)) {
 	id := chi.URLParam(req, parameter)
-	if !r.get.validGET(req) || !canonicalUUID(id) {
+	if !r.get.validGET(req) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

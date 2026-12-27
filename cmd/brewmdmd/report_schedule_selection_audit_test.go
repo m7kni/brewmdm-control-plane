@@ -56,7 +56,7 @@ func TestMountedReportScheduleSelectionAudit(t *testing.T) {
 	// the browser session and its paired cookies.
 	const subject = "schedule-audit-fixture-admin"
 	actor := uuid.New()
-	_, err = pool.Exec(ctx, `INSERT INTO users(id,role,state,role_source) VALUES($1,'admin','active','local')`, actor)
+	_, err = pool.Exec(ctx, insertFixtureAssignment, actor, "admin")
 	must(err)
 	linked, err := pool.Exec(ctx, `INSERT INTO oidc_identities(connection_id,issuer,subject,user_id,state)
 SELECT id,issuer,$1,$2,'active' FROM oidc_connections WHERE state='active' AND trust_digest IS NOT NULL`, subject, actor)
@@ -72,8 +72,11 @@ SELECT id,issuer,$1,$2,'active' FROM oidc_connections WHERE state='active' AND t
 	for i := range ids {
 		ids[i] = uuid.NewString()
 		_, err := pool.Exec(ctx, `
-WITH account AS (
-    INSERT INTO users(role,state) VALUES('auditor','active') RETURNING id
+WITH person AS (
+    INSERT INTO users(state) VALUES('active') RETURNING id
+), account AS (
+    INSERT INTO access_assignments(user_id,role,role_source,limited)
+    SELECT id,'auditor','local',false FROM person RETURNING user_id AS id
 ), provider AS (
     INSERT INTO oidc_identities(connection_id,issuer,subject,user_id)
     SELECT c.id,c.issuer,'audit-fixture-' || a.id::text,a.id FROM oidc_connections c CROSS JOIN account a WHERE c.state='active'

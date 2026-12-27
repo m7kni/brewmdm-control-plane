@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -127,24 +128,24 @@ ORDER BY id`, activationIdentifiers)
 			if i > 0 && lockIDs[i-1] == id {
 				continue
 			}
-			if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(id)); err != nil {
+			if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(id)); err != nil {
 				return err
 			}
 		}
-		if err := lockEnrolmentManifests(ctx, queries, []pgtype.UUID{pgUUID(enrolmentID)}); err != nil {
+		if err := lockEnrolmentManifests(ctx, queries, []pgtype.UUID{pgconv.ZeroToNullUUID(enrolmentID)}); err != nil {
 			return err
 		}
 		for _, id := range activationIDs {
-			if _, err := queries.DeleteMDMDeclarationAssignment(ctx, mdmdb.DeleteMDMDeclarationAssignmentParams{DeclarationID: pgUUID(id), EnrolmentID: pgUUID(enrolmentID)}); err != nil {
+			if _, err := queries.DeleteMDMDeclarationAssignment(ctx, mdmdb.DeleteMDMDeclarationAssignmentParams{DeclarationID: pgconv.ZeroToNullUUID(id), EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID)}); err != nil {
 				return err
 			}
 		}
 		for _, id := range configIDs {
-			if _, err := queries.DeleteMDMDeclarationAssignment(ctx, mdmdb.DeleteMDMDeclarationAssignmentParams{DeclarationID: pgUUID(id), EnrolmentID: pgUUID(enrolmentID)}); err != nil {
+			if _, err := queries.DeleteMDMDeclarationAssignment(ctx, mdmdb.DeleteMDMDeclarationAssignmentParams{DeclarationID: pgconv.ZeroToNullUUID(id), EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID)}); err != nil {
 				return err
 			}
 		}
-		stored, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, pgUUID(enrolmentID))
+		stored, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(enrolmentID))
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -165,7 +166,7 @@ ORDER BY id`, activationIdentifiers)
 					return fmt.Errorf("encode declarative manifest: %w", err)
 				}
 				if _, err := queries.UpsertMDMEnrolmentDeclarationManifest(ctx, mdmdb.UpsertMDMEnrolmentDeclarationManifestParams{
-					EnrolmentID:        pgUUID(enrolmentID),
+					EnrolmentID:        pgconv.ZeroToNullUUID(enrolmentID),
 					DeclarationsToken:  updated.DeclarationsToken,
 					Manifest:           encoded,
 					ManifestGeneration: 1,

@@ -84,7 +84,7 @@ func TestS1cMountedPresetAuthorityAndFieldFiltering(t *testing.T) {
 		{"owner", 200, 200, true}, {"admin", 200, 200, true}, {"operator", 401, 403, false}, {"auditor", 200, 403, true},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
-			if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role=$2 WHERE id=$1`, f.session.UserID, tc.role); err != nil {
+			if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, f.session.UserID, tc.role); err != nil {
 				t.Fatal(err)
 			}
 			projection := f.request(t, r, http.MethodGet, "/api/v1/session", "")
@@ -102,7 +102,7 @@ func TestS1cMountedPresetAuthorityAndFieldFiltering(t *testing.T) {
 				}
 				canEditTerms = canEditTerms || capability == authz.PolicyActivate
 			}
-			if canEditTerms != (tc.role == "owner") {
+			if canEditTerms != (tc.role == "owner" || tc.role == "admin") {
 				t.Fatalf("%s terms edit visibility drifted", tc.role)
 			}
 			for _, path := range []string{"/api/v1/reports", "/api/v1/report-schedules", "/api/v1/report-schedules/next-run?scheduleKind=weekly&localTime=09:00&localWeekday=1&timeZone=Europe/London"} {

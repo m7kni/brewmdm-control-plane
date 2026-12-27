@@ -480,7 +480,7 @@ func TestMDMSettingsCommandsEnrolmentReadAvailability(t *testing.T) {
 	}
 	// An Admin is offered routine Settings items on an iPhone (#1668); a role
 	// without the capability is offered none.
-	settingsExec(t, h, `UPDATE oidc_identities SET state='active',disabled_at=NULL; UPDATE sessions SET fresh_at=clock_timestamp(); UPDATE users SET role='auditor'`)
+	settingsExec(t, h, `UPDATE oidc_identities SET state='active',disabled_at=NULL; UPDATE sessions SET fresh_at=clock_timestamp(); UPDATE access_assignments SET role='auditor'`)
 	if read(true) != nil {
 		t.Fatal("Settings actions listed for an Auditor")
 	}
@@ -576,9 +576,10 @@ func TestAccessGroupIPadName(t *testing.T) {
 	router, token, csrf, h := settingsCommandsRouter(t)
 	ctx := t.Context()
 	_, actor, _ := settingsNamedService(ctx, t, h)
-	settingsExec(t, h, `UPDATE mdm_enrolments SET supervised=true; UPDATE mdm_devices SET model_family='iPad'; UPDATE users SET role='operator'`)
+	settingsExec(t, h, `UPDATE mdm_enrolments SET supervised=true; UPDATE mdm_devices SET model_family='iPad'; UPDATE access_assignments SET role='operator'`)
 	owner := uuid.NewString()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner); err != nil {
 		t.Fatal(err)
 	}
 	group := testdb.EnrolmentAccessGroup(t, h, owner, actor.UserID, settingsTestEnrolment)
@@ -618,7 +619,7 @@ func TestAccessGroupIPadName(t *testing.T) {
 	if code := settingsSend(router, token, csrf, settingsTestBody, uuid.NewString()).Code; code != 202 {
 		t.Errorf("unrelated item: %d", code)
 	}
-	settingsExec(t, h, `DELETE FROM user_device_group_scope_groups; DELETE FROM user_device_group_scopes`)
+	settingsExec(t, h, `DELETE FROM access_assignment_groups; UPDATE access_assignments SET limited=false,set_by_user_id=NULL,set_at=NULL`)
 	if code := rename("Office"); code != 202 {
 		t.Errorf("fleet-wide rename: %d", code)
 	}

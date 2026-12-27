@@ -1,5 +1,6 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record } from '../../lib/wire-json'
 
 export type DriftStatus =
   'exact' | 'missing' | 'different' | 'unexpected' | 'unproven'
@@ -317,9 +318,6 @@ function formulaVersion(value: unknown): value is FormulaVersion {
     typeof value.revision === 'string' &&
     /^(0|[1-9][0-9]*)$/.test(value.revision)
   )
-}
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 function positive(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0

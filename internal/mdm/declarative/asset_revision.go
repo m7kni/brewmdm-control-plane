@@ -14,6 +14,7 @@ import (
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -196,7 +197,7 @@ func (engine *PostgresEngine) ServeSealedAssetDeclaration(ctx context.Context, r
 		if err != nil {
 			return err
 		}
-		row, err := servedRow(ctx, mdmdb.New(tx), pgUUID(request.EnrolmentID), identifier)
+		row, err := servedRow(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(request.EnrolmentID), identifier)
 		if err != nil {
 			return err
 		}
@@ -241,7 +242,7 @@ func RecordIssuedAssetRevision(ctx context.Context, tx pgx.Tx, scope *mdmboundar
 	digest := sha256.Sum256(request.SignerCertificateDER)
 	channel := request.Channel
 	if _, err := mdmdb.New(tx).GetMDMDeclarationStatusSigner(ctx, mdmdb.GetMDMDeclarationStatusSignerParams{
-		EnrolmentID: pgUUID(request.EnrolmentID), NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID,
+		EnrolmentID: pgconv.ZeroToNullUUID(request.EnrolmentID), NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID,
 		EnrolmentType: channel.Type, CertificateSha256: digest[:], CertificateDer: request.SignerCertificateDER,
 		RequireIssuedIdentity: request.RequireIssuedIdentity,
 	}); err != nil {

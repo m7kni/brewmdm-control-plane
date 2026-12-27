@@ -62,7 +62,8 @@ func TestMonthlyScheduleAdvancesAcrossStoreRestart(t *testing.T) {
 	want := utcInstant(t, "2024-02-29T09:00:00Z")
 	// The creator row satisfies the foreign key only. This test does not use
 	// sign-in, a recipient, a provider, or the delivery path.
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id,role,created_at) VALUES ($1,'admin',$2)`, creator, created); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,created_at) VALUES ($1,$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, creator, created); err != nil {
 		t.Fatal(err)
 	}
 	// Seed an active lease independently of database wall time. The schedule

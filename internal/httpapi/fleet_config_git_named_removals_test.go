@@ -208,11 +208,7 @@ func TestGitWithdrawalFollowsTheRemovalLimitOfAPlan(t *testing.T) {
 	if _, _, removals := d.applyGit("withdraw"); removals != limit {
 		t.Errorf("the largest allowed plan names %d app removals, want %d", removals, limit)
 	}
-	var queued int
-	d.must(d.h.ApplicationPool().QueryRow(d.ctx, `SELECT count(DISTINCT (q.enrolment_id,a.bundle_identifier)) FROM mdm_managed_app_removal_checks a JOIN mdm_enrolment_queue q ON q.id=a.queue_id`).Scan(&queued))
-	if queued != limit {
-		t.Errorf("%d app removals were queued, want %d", queued, limit)
-	}
+	d.requireQueuedRemovals(limit)
 }
 
 // Every role that can apply can also remove apps today, so this calls the writer

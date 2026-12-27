@@ -13,6 +13,7 @@ import (
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/aderefusal"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/micromdm/nanomdm/mdm"
 )
@@ -106,7 +107,7 @@ func (service *PostgresService) tokenUpdateOwnedOnce(ctx context.Context, cert *
 	if err = tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&instant); err != nil {
 		return err
 	}
-	now := pgTime(instant)
+	now := pgconv.Timestamptz(instant.UTC())
 	choice := p.candidate
 	if p.bundle.enrolment.present {
 		choice = p.bundle.enrolment.id
@@ -128,7 +129,7 @@ func (service *PostgresService) tokenUpdateOwnedOnce(ctx context.Context, cert *
 		return err
 	}
 	var expectedRights []byte
-	if err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT to_jsonb(r) FROM mdm_issued_access_rights r WHERE enrolment_id=$1),jsonb_build_object('enrolment_id',$1::uuid,'rights_mask',$2::bigint,'issued_at',$3::timestamptz,'rights_kind',$4::text))`, pgUUID(choice), rights, now, rightsKind).Scan(&expectedRights); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT to_jsonb(r) FROM mdm_issued_access_rights r WHERE enrolment_id=$1),jsonb_build_object('enrolment_id',$1::uuid,'rights_mask',$2::bigint,'issued_at',$3::timestamptz,'rights_kind',$4::text))`, pgconv.UUID(choice), rights, now, rightsKind).Scan(&expectedRights); err != nil {
 		return err
 	}
 	if channel.UserChannelID != "" {
@@ -137,7 +138,7 @@ func (service *PostgresService) tokenUpdateOwnedOnce(ctx context.Context, cert *
 		if err = tx.QueryRow(ctx, `SELECT $1::jsonb->'user',$2::jsonb->'user'<>'null'::jsonb`, expected.lifecycle, p.bundle.lifecycle).Scan(&expectedUser, &existingUser); err != nil {
 			return err
 		}
-		created, userErr := q.UpsertMDMUser(ctx, mdmdb.UpsertMDMUserParams{UserChannelID: channel.UserChannelID, DeviceChannelID: channel.DeviceChannelID, ShortName: pgText(message.UserShortName), LongName: pgText(message.UserLongName), UpdatedAt: now})
+		created, userErr := q.UpsertMDMUser(ctx, mdmdb.UpsertMDMUserParams{UserChannelID: channel.UserChannelID, DeviceChannelID: channel.DeviceChannelID, ShortName: pgconv.EmptyToNullText(message.UserShortName), LongName: pgconv.EmptyToNullText(message.UserLongName), UpdatedAt: now})
 		if userErr != nil {
 			return userErr
 		}
@@ -149,7 +150,7 @@ func (service *PostgresService) tokenUpdateOwnedOnce(ctx context.Context, cert *
 			return err
 		}
 	}
-	updated, err := q.UpsertMDMEnrolmentTokenUpdate(ctx, mdmdb.UpsertMDMEnrolmentTokenUpdateParams{ID: pgUUID(choice), NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID, UserChannelID: pgText(channel.UserChannelID), EnrolmentType: channel.Type, Topic: pgText(message.Topic), PushMagic: pgText(message.PushMagic), TokenHex: pgText(message.Token.String()), LastSeenAt: now, AccessRights: []byte("[]"), ServerCapabilities: []byte("[]"), DdmClientCapabilities: []byte("{}"), Supervised: pgtype.Bool{Bool: true, Valid: provisional}, UpdatedAt: now})
+	updated, err := q.UpsertMDMEnrolmentTokenUpdate(ctx, mdmdb.UpsertMDMEnrolmentTokenUpdateParams{ID: pgconv.UUID(choice), NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID, UserChannelID: pgconv.EmptyToNullText(channel.UserChannelID), EnrolmentType: channel.Type, Topic: pgconv.EmptyToNullText(message.Topic), PushMagic: pgconv.EmptyToNullText(message.PushMagic), TokenHex: pgconv.EmptyToNullText(message.Token.String()), LastSeenAt: now, AccessRights: []byte("[]"), ServerCapabilities: []byte("[]"), DdmClientCapabilities: []byte("{}"), Supervised: pgtype.Bool{Bool: true, Valid: provisional}, UpdatedAt: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrUnauthenticated
 	}
@@ -173,7 +174,7 @@ func (service *PostgresService) tokenUpdateOwnedOnce(ctx context.Context, cert *
 	// Both producer identity and channel conjunction are checked. No preselected
 	// candidate or later readback is passed to the bridge as an upsert witness.
 	var conjunction bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_enrolments WHERE id=$1 AND normalised_id=$2 AND device_channel_id=$3 AND user_channel_id IS NOT DISTINCT FROM $4::text AND enrolment_type=$5)`, updated.ID, channel.NormalisedID, channel.DeviceChannelID, pgText(channel.UserChannelID), channel.Type).Scan(&conjunction); err != nil || !conjunction {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_enrolments WHERE id=$1 AND normalised_id=$2 AND device_channel_id=$3 AND user_channel_id IS NOT DISTINCT FROM $4::text AND enrolment_type=$5)`, updated.ID, channel.NormalisedID, channel.DeviceChannelID, pgconv.EmptyToNullText(channel.UserChannelID), channel.Type).Scan(&conjunction); err != nil || !conjunction {
 		return ErrUnauthenticated
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO mdm_issued_access_rights(enrolment_id,rights_mask,issued_at,rights_kind) VALUES($1,$2,$3,$4) ON CONFLICT(enrolment_id) DO NOTHING`, updated.ID, rights, now, rightsKind); err != nil {
@@ -270,7 +271,7 @@ func expectTokenUpdate(ctx context.Context, tx pgx.Tx, p *preparedTokenUpdate, c
 		base = p.bundle.enrolment.projection
 	}
 	err := tx.QueryRow(ctx, `WITH old AS (SELECT COALESCE($1::jsonb,to_jsonb(jsonb_populate_record(NULL::mdm_enrolments,jsonb_build_object('checked_out',false,'token_update_tally',0,'ddm_client_capabilities','{}'::jsonb,'ade',false)))))
- SELECT (coalesce || jsonb_build_object('id',$2::uuid,'normalised_id',$3::text,'device_channel_id',$4::text,'user_channel_id',$5::text,'enrolment_type',$6::text,'topic',$7::text,'push_magic',$8::text,'token_hex',$9::text,'enabled',true,'token_update_tally',(coalesce->>'token_update_tally')::integer+1,'last_seen_at',$10::timestamptz,'access_rights','[]'::jsonb,'server_capabilities','[]'::jsonb,'ddm_declarations_token',NULL,'updated_at',$10::timestamptz,'ade',(coalesce->>'ade')::boolean OR $11::boolean)) FROM old`, base, choice, c.NormalisedID, c.DeviceChannelID, pgText(c.UserChannelID), c.Type, m.Topic, m.PushMagic, m.Token.String(), now, activatesADE).Scan(&expected.enrolment.projection)
+ SELECT (coalesce || jsonb_build_object('id',$2::uuid,'normalised_id',$3::text,'device_channel_id',$4::text,'user_channel_id',$5::text,'enrolment_type',$6::text,'topic',$7::text,'push_magic',$8::text,'token_hex',$9::text,'enabled',true,'token_update_tally',(coalesce->>'token_update_tally')::integer+1,'last_seen_at',$10::timestamptz,'access_rights','[]'::jsonb,'server_capabilities','[]'::jsonb,'ddm_declarations_token',NULL,'updated_at',$10::timestamptz,'ade',(coalesce->>'ade')::boolean OR $11::boolean)) FROM old`, base, choice, c.NormalisedID, c.DeviceChannelID, pgconv.EmptyToNullText(c.UserChannelID), c.Type, m.Topic, m.PushMagic, m.Token.String(), now, activatesADE).Scan(&expected.enrolment.projection)
 	if err != nil {
 		return expected, err
 	}
@@ -302,7 +303,7 @@ func expectTokenUpdate(ctx context.Context, tx pgx.Tx, p *preparedTokenUpdate, c
 	if c.UserChannelID != "" {
 		// Creation time is retained for existing users; new defaults are bound
 		// only to the actual successful UpsertMDMUser outcome.
-		err = tx.QueryRow(ctx, `SELECT $1::jsonb || jsonb_build_object('user',COALESCE(NULLIF($1::jsonb->'user','null'::jsonb),to_jsonb(jsonb_populate_record(NULL::mdm_users,'{}'::jsonb))) || jsonb_build_object('user_channel_id',$2::text,'device_channel_id',$3::text,'short_name',$4::text,'long_name',$5::text,'updated_at',$6::timestamptz))`, expected.lifecycle, c.UserChannelID, c.DeviceChannelID, pgText(m.UserShortName), pgText(m.UserLongName), now).Scan(&expected.lifecycle)
+		err = tx.QueryRow(ctx, `SELECT $1::jsonb || jsonb_build_object('user',COALESCE(NULLIF($1::jsonb->'user','null'::jsonb),to_jsonb(jsonb_populate_record(NULL::mdm_users,'{}'::jsonb))) || jsonb_build_object('user_channel_id',$2::text,'device_channel_id',$3::text,'short_name',$4::text,'long_name',$5::text,'updated_at',$6::timestamptz))`, expected.lifecycle, c.UserChannelID, c.DeviceChannelID, pgconv.EmptyToNullText(m.UserShortName), pgconv.EmptyToNullText(m.UserLongName), now).Scan(&expected.lifecycle)
 	}
 	return expected, err
 }

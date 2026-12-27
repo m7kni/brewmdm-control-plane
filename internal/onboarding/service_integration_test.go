@@ -3,35 +3,65 @@ package onboarding
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
-	"testing/fstest"
 
 	"github.com/google/uuid"
+	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
-	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
+func TestChecklistRechecksAdministrativeAssignments(t *testing.T) {
+	ctx := t.Context()
+	source, err := dbschema.Source()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := testdb.StartWithSchema(t, source).ApplicationPool()
+	actor := uuid.New()
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES ($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, actor); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(pool, audit.NewPostgresAppender())
+	session := auth.Session{UserID: actor.String(), Scope: authz.GeneralSession}
+	denied := func() {
+		t.Helper()
+		if _, err := service.Read(ctx, session); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("read without administrative authority: %v", err)
+		}
+		if err := service.Dismiss(ctx, session); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("dismiss without administrative authority: %v", err)
+		}
+	}
+	denied()
+	if _, err := pool.Exec(ctx, `INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'admin','local',false)`, actor); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Dismiss(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := service.Read(ctx, session); err != nil || !view.Dismissed {
+		t.Fatalf("Admin checklist: %+v, %v", view, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET state='disabled',disabled_at=clock_timestamp() WHERE id=$1`, actor); err != nil {
+		t.Fatal(err)
+	}
+	denied()
+}
+
 func TestChecklistReadsRealStateAndDismissesAtomicallyWithAudit(t *testing.T) {
 	ctx := context.Background()
-	files := fstest.MapFS{}
-	for _, name := range []string{"000000000000_common.sql", "000000000010_crypto.sql", "000000000020_auth.sql", "000000000030_audit_outbox.sql", "000000000040_endpoint_device.sql", "000000000060_policy.sql", "000000001672_policy_upgrade_safety.sql", "000000000070_oidc.sql", "000000000111_notification_catalogue.sql", "000000000112_notification_sinks.sql", "000000000149_onboarding_checklist.sql", "000000000150_audit_event_vocabulary.sql"} {
-		content, err := os.ReadFile("../../db/schema/" + name) // #nosec G304 -- fixed test fixture list.
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[name] = &fstest.MapFile{Data: content}
-	}
-	source, err := appschema.Build(files)
+	source, err := dbschema.Source()
 	if err != nil {
 		t.Fatal(err)
 	}
 	harness := testdb.StartWithSchema(t, source)
 	ownerID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, ownerID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES ($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,r,false FROM person CROSS JOIN (VALUES ('auditor'),('owner')) AS roles(r)`, ownerID); err != nil {
 		t.Fatal(err)
 	}
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())

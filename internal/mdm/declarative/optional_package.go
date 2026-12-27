@@ -14,6 +14,7 @@ import (
 	mdm "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -73,7 +74,7 @@ func (engine *PostgresEngine) PublishOptionalPackageTx(ctx context.Context, tx p
 			return err
 		}
 	}
-	return engine.finishPackagePairManifest(ctx, mdmdb.New(tx), pgUUID(enrolment), identifier, ErrOptionalPackageUnavailable)
+	return engine.finishPackagePairManifest(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(enrolment), identifier, ErrOptionalPackageUnavailable)
 }
 
 // RefreshOptionalPackageTx revises the configuration without changing the offer,
@@ -113,7 +114,7 @@ func (engine *PostgresEngine) RefreshOptionalPackageTx(ctx context.Context, tx p
 		Identifier: identifier, Payload: body, optionalPackage: true, deferredManifests: &affected}, scope); err != nil {
 		return err
 	}
-	return engine.finishPackagePairManifest(ctx, mdmdb.New(tx), pgUUID(enrolment), identifier, ErrOptionalPackageUnavailable)
+	return engine.finishPackagePairManifest(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(enrolment), identifier, ErrOptionalPackageUnavailable)
 }
 
 // WithdrawOptionalPackageTx removes both assignments and queues an ordinary DDM sync.
@@ -135,7 +136,7 @@ func (engine *PostgresEngine) optionalPackagePayload(ctx context.Context, tx pgx
 	if !reserved || engine.optionalPackage == nil || request.Channel.UserChannelID != "" {
 		return nil, ErrDeclarationNotFound
 	}
-	basis, err := readEligibility(ctx, mdmdb.New(tx), pgUUID(request.EnrolmentID))
+	basis, err := readEligibility(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(request.EnrolmentID))
 	if errors.Is(err, errEligibilityUnavailable) {
 		return nil, ErrDeclarationNotFound
 	}
@@ -153,7 +154,7 @@ func (engine *PostgresEngine) optionalPackagePayload(ctx context.Context, tx pgx
 	digest := sha256.Sum256(certificate.Raw)
 	channel := request.Channel
 	if _, err := mdmdb.New(tx).GetMDMDeclarationStatusSigner(ctx, mdmdb.GetMDMDeclarationStatusSignerParams{
-		EnrolmentID: pgUUID(request.EnrolmentID), NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID,
+		EnrolmentID: pgconv.ZeroToNullUUID(request.EnrolmentID), NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID,
 		EnrolmentType: channel.Type, CertificateSha256: digest[:], CertificateDer: certificate.Raw, RequireIssuedIdentity: request.RequireIssuedIdentity,
 	}); errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrDeclarationNotFound

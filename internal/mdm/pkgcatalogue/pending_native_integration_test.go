@@ -2,8 +2,11 @@ package pkgcatalogue_test
 
 import (
 	"bytes"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	wire "github.com/m7kni/brewmdm-protocol/go/companionnotices"
 )
 
@@ -272,4 +276,27 @@ func pendingNativeFixtureState(t *testing.T, f deliveryFixture, enrolment, devic
 		t.Fatal(err)
 	}
 	return raw
+}
+
+func TestReadPendingNativeUpdatesRefusalsAreExpectedRollbacks(t *testing.T) {
+	t.Parallel()
+	f, _ := newHostedFixture(t)
+	e := f.mac(t, 8191)
+	token, _ := f.silentMac(t, e)
+	var logs bytes.Buffer
+	ctx := obs.WithLogger(f.ctx, slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	if _, _, err := f.service.ReadPendingNativeUpdates(ctx, make([]byte, 32)); !errors.Is(err, pkgcatalogue.ErrForbidden) {
+		t.Fatalf("unknown session error = %v, want ErrForbidden", err)
+	}
+	bare, err := pkgcatalogue.NewService(f.h.ApplicationPool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := bare.ReadPendingNativeUpdates(ctx, token); !errors.Is(err, pkgcatalogue.ErrDeliveryUnavailable) {
+		t.Fatalf("disabled delivery error = %v, want ErrDeliveryUnavailable", err)
+	}
+	if strings.Contains(logs.String(), string(obs.EventTransactionFailed)) || logs.Len() != 0 {
+		t.Fatalf("expected rollback logged store failure: %s", logs.String())
+	}
 }

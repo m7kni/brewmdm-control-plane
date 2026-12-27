@@ -35,6 +35,17 @@ func q4AssignmentID(enrolment uuid.UUID, identifier string) uuid.UUID {
 }
 
 func (a *Authoring) UpsertProfile(ctx context.Context, session auth.Session, enrolmentID string, raw []byte, source, key, fingerprintExtra string, finish func(pgx.Tx, profiles.Delivery, bool) error) (profiles.Delivery, error) {
+	return a.upsertProfile(ctx, session, enrolmentID, raw, source, key, fingerprintExtra, false, finish)
+}
+
+// UpsertCustomPreference persists a server-validated typed custom preference
+// profile on operations.create without broadening FromSettingsForm for raw
+// profile uploads.
+func (a *Authoring) UpsertCustomPreference(ctx context.Context, session auth.Session, enrolmentID string, raw []byte, key string) (profiles.Delivery, error) {
+	return a.upsertProfile(ctx, session, enrolmentID, raw, "raw_upload", key, "", true, nil)
+}
+
+func (a *Authoring) upsertProfile(ctx context.Context, session auth.Session, enrolmentID string, raw []byte, source, key, fingerprintExtra string, typedCustomPreference bool, finish func(pgx.Tx, profiles.Delivery, bool) error) (profiles.Delivery, error) {
 	var result profiles.Delivery
 	enrolment, err := canonicalid.Read(enrolmentID)
 	if a == nil || a.pool == nil || a.validator == nil || err != nil || !validKey(key) || (source != "raw_upload" && source != "editor_pppc" && source != "editor_filevault" && source != "editor_sysext") || len(raw) == 0 {
@@ -59,10 +70,7 @@ func (a *Authoring) UpsertProfile(ctx context.Context, session auth.Session, enr
 	if err != nil {
 		return result, profiles.ErrForbidden
 	}
-	if session.AgentGrant != nil {
-		key = session.AgentGrant.TokenID.String() + "\x00" + key
-	}
-	digest, fingerprint, err := mutationDigests("q4-upsert", key, actor, struct {
+	digest, fingerprint, err := mutationDigests("q4-upsert", agentScopedKey(session, key), actor, struct {
 		Enrolment uuid.UUID
 		RawDigest [32]byte
 		Source    string
@@ -71,8 +79,10 @@ func (a *Authoring) UpsertProfile(ctx context.Context, session auth.Session, enr
 	if err != nil {
 		return result, profiles.ErrInvalidDelivery
 	}
-	// A restored backup is a file, whatever it holds.
-	custom := source == "raw_upload" && (fingerprintExtra == "restore-backup" || !profiles.FromSettingsForm(raw))
+	// Raw saves and restores follow FromSettingsForm regardless of origin.
+	// Typed custom preferences stay on operations.create through their own
+	// validated server path.
+	custom := source == "raw_upload" && !typedCustomPreference && !profiles.FromSettingsForm(raw)
 	requireUpload := func(tx pgx.Tx) error {
 		if custom {
 			return profiles.RequireCustomProfileAuthority(ctx, tx, session)
@@ -97,14 +107,7 @@ func (a *Authoring) UpsertProfile(ctx context.Context, session auth.Session, enr
 		if err := profiles.RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
 			return err
 		}
-		var channel string
-		if err := tx.QueryRow(ctx, `SELECT device_channel_id FROM mdm_enrolments WHERE id=$1`, enrolment).Scan(&channel); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return profiles.ErrNotFound
-			}
-			return err
-		}
-		if err := mdm.LockDeviceChannel(ctx, tx, channel); err != nil {
+		if err := lockAuthoringChannel(ctx, tx, enrolment); err != nil {
 			return err
 		}
 		if session.AgentGrant != nil && source != "editor_filevault" {
@@ -113,26 +116,14 @@ func (a *Authoring) UpsertProfile(ctx context.Context, session auth.Session, enr
 			}
 		}
 		if source == "editor_filevault" {
-			if err := requireFileVaultEditorAuthor(ctx, tx, session, actor, sessionID); err != nil {
+			if err := requireFileVaultEditorAuthor(ctx, tx, session); err != nil {
 				return profileAdapterError(err)
 			}
 			if err := guardFileVaultSingletonTx(ctx, tx, enrolment, q4AssignmentID(enrolment, profile.ProfileIdentifier)); err != nil {
 				return profileAdapterError(err)
 			}
 		}
-		var target schema.Target
-		var rights int64
-		err = tx.QueryRow(ctx, `SELECT rights.rights_mask
-FROM mdm_enrolments enrolment JOIN mdm_devices device ON device.device_channel_id=enrolment.device_channel_id
-JOIN mdm_issued_access_rights rights ON rights.enrolment_id=enrolment.id
-WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out FOR UPDATE OF enrolment,device`, enrolment).Scan(&rights)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return profiles.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		target, err = validationtarget.Read(ctx, mdmdb.New(tx), enrolment)
+		target, rights, err := lockDeviceProfileTarget(ctx, tx, enrolment)
 		if err != nil {
 			return err
 		}
@@ -148,13 +139,9 @@ WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out FOR UP
 		if !schema.AllowsAccessRight(rights, "AllowInstallationRemoval") {
 			return profiles.ErrForbidden
 		}
-		if err := lockDigest(ctx, tx, digest); err != nil {
-			return err
-		}
 		id := q4AssignmentID(enrolment, profile.ProfileIdentifier)
-		var current int64
-		err = tx.QueryRow(ctx, `SELECT current_revision FROM mdm_layer_assignments WHERE id=$1 AND authoring_kind='profile' AND selector_kind='device' AND enrolment_id=$2 FOR UPDATE`, id, enrolment).Scan(&current)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		current, err := lockDeviceProfileRevision(ctx, tx, session, enrolment, id, profile.ProfileIdentifier, digest)
+		if err != nil {
 			return err
 		}
 		if current > 0 {
@@ -209,7 +196,11 @@ WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out FOR UP
 			return profileAdapterError(err)
 		}
 		if source == "raw_upload" && !custom {
-			if err := profiles.RequireReplaceAuthority(ctx, tx, session, profile.ProfileIdentifier); err != nil {
+			if typedCustomPreference {
+				if err := profiles.RequireReplaceAuthorityForCustomPreference(ctx, tx, session, profile.ProfileIdentifier); err != nil {
+					return err
+				}
+			} else if err := profiles.RequireReplaceAuthority(ctx, tx, session, profile.ProfileIdentifier); err != nil {
 				return err
 			}
 		}
@@ -310,28 +301,10 @@ WHERE r.assignment_id=$1 AND r.revision=$2 AND r.state='claim'`, id, current).Sc
 			return err
 		}
 		next := current + 1
-		if current == 0 {
-			if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_assignments(id,authoring_kind,selector_kind,enrolment_id,display_name,current_revision,created_by_user_id,created_at) VALUES($1,'profile','device',$2,$3,1,$4,$5)`, id, enrolment, profile.DisplayName, actor, now); err != nil {
-				return err
-			}
-		}
-		if session.AgentGrant != nil {
-			_, err = tx.Exec(ctx, `INSERT INTO mdm_layer_assignment_revisions(assignment_id,revision,state,profile_id,actor_user_id,agent_use_id,idempotency_digest,request_fingerprint,created_at) VALUES($1,$2,'claim',$3,$4,$5,$6,$7,$8)`, id, next, profileID, actor, session.AgentGrant.UseID, digest[:], fingerprint[:], now)
-		} else {
-			err = insertRevision(ctx, tx, id, next, "claim", profileID, nil, actor, sessionID, digest, fingerprint, now)
-		}
-		if err != nil {
-			return err
-		}
-		if current > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE mdm_layer_assignments SET current_revision=$2 WHERE id=$1`, id, next); err != nil {
-				return err
-			}
-		}
-		if err := auditAssignmentChange(ctx, tx, session, id, next, "claim", now); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id,assignment_id) VALUES('assignment',$1,$2)`, enrolment, id); err != nil {
+		if err := writeDeviceProfileRevision(ctx, tx, session, deviceProfileRevision{
+			enrolment: enrolment, assignment: id, revision: next, state: "claim", displayName: profile.DisplayName, profileID: profileID,
+			actor: actor, sessionID: sessionID, digest: digest, fingerprint: fingerprint, now: now,
+		}); err != nil {
 			return err
 		}
 		if err := recordAgentProfileEffect(ctx, tx, id); err != nil {
@@ -442,10 +415,7 @@ func (a *Authoring) RetractProfile(ctx context.Context, session auth.Session, en
 	if err != nil {
 		return result, false, profiles.ErrForbidden
 	}
-	if session.AgentGrant != nil {
-		key = session.AgentGrant.TokenID.String() + "\x00" + key
-	}
-	digest, fingerprint, err := mutationDigests("q4-retract", key, actor, struct {
+	digest, fingerprint, err := mutationDigests("q4-retract", agentScopedKey(session, key), actor, struct {
 		Enrolment  uuid.UUID
 		Identifier string
 	}{enrolment, identifier})
@@ -471,26 +441,10 @@ func (a *Authoring) RetractProfile(ctx context.Context, session auth.Session, en
 		if err := profiles.RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
 			return err
 		}
-		var channel string
-		if err := tx.QueryRow(ctx, `SELECT device_channel_id FROM mdm_enrolments WHERE id=$1`, enrolment).Scan(&channel); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return profiles.ErrNotFound
-			}
+		if err := lockAuthoringChannel(ctx, tx, enrolment); err != nil {
 			return err
 		}
-		if err := mdm.LockDeviceChannel(ctx, tx, channel); err != nil {
-			return err
-		}
-		var target schema.Target
-		var rights int64
-		err = tx.QueryRow(ctx, `SELECT rights.rights_mask FROM mdm_enrolments enrolment JOIN mdm_devices device ON device.device_channel_id=enrolment.device_channel_id JOIN mdm_issued_access_rights rights ON rights.enrolment_id=enrolment.id WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out FOR UPDATE OF enrolment,device`, enrolment).Scan(&rights)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return profiles.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		target, err = validationtarget.Read(ctx, mdmdb.New(tx), enrolment)
+		target, rights, err := lockDeviceProfileTarget(ctx, tx, enrolment)
 		if err != nil {
 			return err
 		}
@@ -590,21 +544,10 @@ func (a *Authoring) RetractProfile(ctx context.Context, session auth.Session, en
 			return err
 		}
 		next := current + 1
-		if session.AgentGrant != nil {
-			_, err = tx.Exec(ctx, `INSERT INTO mdm_layer_assignment_revisions(assignment_id,revision,state,actor_user_id,agent_use_id,idempotency_digest,request_fingerprint,created_at) VALUES($1,$2,'retracted',$3,$4,$5,$6,$7)`, id, next, actor, session.AgentGrant.UseID, digest[:], fingerprint[:], now)
-		} else {
-			err = insertRevision(ctx, tx, id, next, "retracted", nil, nil, actor, sessionID, digest, fingerprint, now)
-		}
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE mdm_layer_assignments SET current_revision=$2 WHERE id=$1`, id, next); err != nil {
-			return err
-		}
-		if err := auditAssignmentChange(ctx, tx, session, id, next, "retracted", now); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id,assignment_id) VALUES('assignment',$1,$2)`, enrolment, id); err != nil {
+		if err := writeDeviceProfileRevision(ctx, tx, session, deviceProfileRevision{
+			enrolment: enrolment, assignment: id, revision: next, state: "retracted",
+			actor: actor, sessionID: sessionID, digest: digest, fingerprint: fingerprint, now: now,
+		}); err != nil {
 			return err
 		}
 		found = true
@@ -732,8 +675,8 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 	}
 	err = store.WithTx(ctx, a.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		// FileVault exclusion uses the same authority-before-target prefix; the
-		// repeated Owner check below must still observe expiry during a wait.
-		if err := requireFileVaultEditorAuthor(ctx, tx, session, actor, sessionID); err != nil {
+		// repeated confirmation check must still observe expiry during a wait.
+		if err := requireFileVaultEditorAuthor(ctx, tx, session); err != nil {
 			return profileAdapterError(err)
 		}
 		if _, err := mdm.LockTargetMutationScope(ctx, tx, mdm.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{enrolment}}); errors.Is(err, pgx.ErrNoRows) {
@@ -741,7 +684,7 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 		} else if err != nil {
 			return err
 		}
-		if err := requireFileVaultEditorAuthor(ctx, tx, session, actor, sessionID); err != nil {
+		if err := requireFileVaultEditorAuthor(ctx, tx, session); err != nil {
 			return err
 		}
 		if err := profiles.RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
@@ -775,12 +718,8 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 		if err := guardOneDeviceIdentity(ctx, tx, enrolment, identifier, id); err != nil {
 			return err
 		}
-		if err := lockDigest(ctx, tx, digest); err != nil {
-			return err
-		}
-		var current int64
-		err = tx.QueryRow(ctx, `SELECT current_revision FROM mdm_layer_assignments WHERE id=$1 AND authoring_kind='profile' AND selector_kind='device' AND enrolment_id=$2 FOR UPDATE`, id, enrolment).Scan(&current)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		current, err := lockDeviceProfileRevision(ctx, tx, session, enrolment, id, identifier, digest)
+		if err != nil {
 			return err
 		}
 		if current > 0 {
@@ -811,24 +750,11 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 		if err != nil {
 			return err
 		}
-		if current == 0 {
-			if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_assignments(id,authoring_kind,selector_kind,enrolment_id,display_name,current_revision,created_by_user_id,created_at) VALUES($1,'profile','device',$2,$3,1,$4,$5)`, id, enrolment, displayName, actor, now); err != nil {
-				return err
-			}
-		}
 		next := current + 1
-		if err := insertAuthoredRevision(ctx, tx, session, id, next, "claim", nil, []string{"filevault"}, actor, sessionID, digest, fingerprint, now); err != nil {
-			return err
-		}
-		if current > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE mdm_layer_assignments SET current_revision=$2 WHERE id=$1`, id, next); err != nil {
-				return err
-			}
-		}
-		if err := auditAssignmentChange(ctx, tx, session, id, next, "claim", now); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id,assignment_id) VALUES('assignment',$1,$2)`, enrolment, id); err != nil {
+		if err := writeDeviceProfileRevision(ctx, tx, session, deviceProfileRevision{
+			enrolment: enrolment, assignment: id, revision: next, state: "claim", displayName: displayName, absentKeys: []string{"filevault"},
+			actor: actor, sessionID: sessionID, digest: digest, fingerprint: fingerprint, now: now,
+		}); err != nil {
 			return err
 		}
 		if err := recordAgentProfileEffect(ctx, tx, id); err != nil {
@@ -840,10 +766,7 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 	return result, profileAdapterError(err)
 }
 
-func requireFileVaultEditorAuthor(ctx context.Context, tx pgx.Tx, session auth.Session, actor, sid uuid.UUID) error {
-	if session.AgentGrant == nil {
-		return requireFileVaultOwnerTx(ctx, tx, actor, sid)
-	}
+func requireFileVaultEditorAuthor(ctx context.Context, tx pgx.Tx, session auth.Session) error {
 	err := filevault.RequireEditorOwner(ctx, tx, session)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden
@@ -892,15 +815,76 @@ func recordAgentProfileEffect(ctx context.Context, tx pgx.Tx, assignment uuid.UU
 	return err
 }
 
-// Record the author's decision before composition chooses a delivery route.
-// Replays return the original revision without adding another event.
-func auditAssignmentChange(ctx context.Context, tx pgx.Tx, session auth.Session, assignment uuid.UUID, revision int64, state string, now time.Time) error {
-	entry, err := audit.NewMDMProfileAssignmentChanged(session.UserID, assignment, revision, state, now)
+func lockDeviceProfileTarget(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID) (schema.Target, int64, error) {
+	var rights int64
+	err := tx.QueryRow(ctx, `SELECT rights.rights_mask
+FROM mdm_enrolments enrolment JOIN mdm_devices device ON device.device_channel_id=enrolment.device_channel_id
+JOIN mdm_issued_access_rights rights ON rights.enrolment_id=enrolment.id
+WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out FOR UPDATE OF enrolment,device`, enrolment).Scan(&rights)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return schema.Target{}, 0, profiles.ErrNotFound
+	}
+	if err != nil {
+		return schema.Target{}, 0, err
+	}
+	target, err := validationtarget.Read(ctx, mdmdb.New(tx), enrolment)
+	return target, rights, err
+}
+
+func lockDeviceProfileRevision(ctx context.Context, tx pgx.Tx, session auth.Session, enrolment, id uuid.UUID, identifier string, digest [32]byte) (int64, error) {
+	if err := lockDigest(ctx, tx, digest); err != nil {
+		return 0, err
+	}
+	if err := profiles.LockLibraryIdentifier(ctx, tx, identifier); err != nil {
+		return 0, err
+	}
+	if err := profiles.RequireLocalDeviceProfileEditAuthorityTx(ctx, tx, session, identifier, enrolment); err != nil {
+		return 0, err
+	}
+	var current int64
+	err := tx.QueryRow(ctx, `SELECT current_revision FROM mdm_layer_assignments WHERE id=$1 AND authoring_kind='profile' AND selector_kind='device' AND enrolment_id=$2 FOR UPDATE`, id, enrolment).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return current, err
+}
+
+type deviceProfileRevision struct {
+	enrolment, assignment uuid.UUID
+	revision              int64
+	state, displayName    string
+	profileID             *uuid.UUID
+	absentKeys            []string
+	actor, sessionID      uuid.UUID
+	digest, fingerprint   [32]byte
+	now                   time.Time
+}
+
+// Only new revisions advance the assignment, record the author's decision
+// and trigger composition. Replays return before this write.
+func writeDeviceProfileRevision(ctx context.Context, tx pgx.Tx, session auth.Session, r deviceProfileRevision) error {
+	if r.revision == 1 {
+		if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_assignments(id,authoring_kind,selector_kind,enrolment_id,display_name,current_revision,created_by_user_id,created_at) VALUES($1,'profile','device',$2,$3,1,$4,$5)`, r.assignment, r.enrolment, r.displayName, r.actor, r.now); err != nil {
+			return err
+		}
+	}
+	if err := insertAuthoredRevision(ctx, tx, session, r.assignment, r.revision, r.state, r.profileID, r.absentKeys, r.actor, r.sessionID, r.digest, r.fingerprint, r.now); err != nil {
+		return err
+	}
+	if r.revision > 1 {
+		if _, err := tx.Exec(ctx, `UPDATE mdm_layer_assignments SET current_revision=$2 WHERE id=$1`, r.assignment, r.revision); err != nil {
+			return err
+		}
+	}
+	entry, err := audit.NewMDMProfileAssignmentChanged(session.UserID, r.assignment, r.revision, r.state, r.now)
 	if err != nil {
 		return err
 	}
 	if session.AgentGrant != nil {
 		ctx = audit.WithAgentUse(ctx, session.AgentGrant.UseID)
 	}
-	return audit.NewPostgresAppender().Append(ctx, tx, entry)
+	if err := audit.NewPostgresAppender().Append(ctx, tx, entry); err != nil {
+		return err
+	}
+	return queueAssignmentExpansion(ctx, tx, "device", &r.enrolment, nil, r.assignment)
 }

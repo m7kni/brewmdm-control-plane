@@ -589,7 +589,7 @@ func TestFirstOwnerSetsARuntimeValueThatSurvivesARestart(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{"INSERT INTO users(id, role, state) VALUES ($1, 'auditor', 'active')", []any{viewer}},
+		{insertFixtureAssignment, []any{viewer, "auditor"}},
 		{"INSERT INTO oidc_identities(connection_id, issuer, subject, user_id, state) SELECT id, issuer, 'viewer-subject', $1, 'active' FROM oidc_connections WHERE state = 'active'", []any{viewer}},
 	} {
 		if _, err := harness.ApplicationPool().Exec(ctx, statement.sql, statement.args...); err != nil {

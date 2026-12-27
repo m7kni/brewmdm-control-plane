@@ -222,7 +222,7 @@ func deviceAgentParamsAllowed(pattern string, match *chi.Context) bool {
 		return true
 	}
 	name, _, ok := strings.Cut(param, "}")
-	return ok && canonicalUUID(match.URLParam(name))
+	return ok && canonicalid.Valid(match.URLParam(name))
 }
 
 // deviceHost is fail-closed by construction (D-L200-42): it does not parse
@@ -279,9 +279,11 @@ func deviceHostRouteAllowed(request *http.Request) bool {
 			}
 			kind, value, _ := strings.Cut(rest, "/")
 			switch kind {
+			case "account":
+				value = strings.TrimSuffix(value, "/orders")
 			case "order":
 				value = strings.TrimSuffix(value, "/finalize")
-			case "account", "authz", "chall", "cert":
+			case "authz", "chall", "cert":
 			default:
 				return false
 			}
@@ -296,7 +298,7 @@ func deviceHostRouteAllowed(request *http.Request) bool {
 	// The app's read receipt names one notice by canonical id, with no query.
 	if rest, ok := strings.CutPrefix(path, appNoticesPath+"/"); ok && request.Method == http.MethodPost {
 		id, found := strings.CutSuffix(rest, "/read")
-		return found && canonicalUUID(id) && request.URL.RawQuery == "" && !request.URL.ForceQuery
+		return found && canonicalid.Valid(id) && request.URL.RawQuery == "" && !request.URL.ForceQuery
 	}
 	if request.Method == http.MethodPost && path == accountdriven.EnrollmentPath {
 		return request.URL.RawQuery == "" && !request.URL.ForceQuery

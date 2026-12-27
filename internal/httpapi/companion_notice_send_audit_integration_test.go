@@ -29,7 +29,8 @@ func TestCompanionNoticeSendRouteAuditsInTheQueueTransaction(t *testing.T) {
 	ctx := t.Context()
 	pool := h.ApplicationPool()
 	owner := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner); err != nil {
 		t.Fatal(err)
 	}
 	identity := testdb.EnsureIdentity(ctx, t, pool, owner)

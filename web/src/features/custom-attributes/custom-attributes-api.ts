@@ -1,5 +1,5 @@
+import { apiRequest } from '../../lib/api-request'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import { readCSRFCookie } from '../../lib/csrf-cookie'
 import {
   parseSkippedTargets,
   type SkippedTarget,
@@ -52,39 +52,27 @@ export async function writeCustomAttributeValue(change: {
   readonly definitionId: string
   readonly value: CustomAttributeValue['value']
 }): Promise<void> {
-  await request('/api/v1/custom-attributes/values', {
+  await apiRequest('/api/v1/custom-attributes/values', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
     body: JSON.stringify(change),
   })
 }
 
 export async function importCustomAttributeValues(csv: string): Promise<void> {
-  await request('/api/v1/custom-attributes/values/import', {
+  await apiRequest('/api/v1/custom-attributes/values/import', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
     body: JSON.stringify({ csv }),
   })
 }
 
-function csrf(): string {
-  const value = readCSRFCookie(document.cookie)
-  if (!value) throw ConsoleAPIError.fromHTTPStatus(401)
-  return value
-}
-async function request(path: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      'X-CSRF-Token': csrf(),
-      ...init?.headers,
-    },
-  })
-  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
-  return response
-}
 export function listCustomAttributes() {
   return readCustomAttributes('/api/v1/custom-attributes')
 }
@@ -113,7 +101,15 @@ export async function deviceAttributeObservations(
 }
 
 async function readCustomAttributes(path: string, init?: RequestInit) {
-  const value: unknown = await (await request(path, init)).json()
+  const value: unknown = await (
+    await apiRequest(path, {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...init?.headers,
+      },
+    })
+  ).json()
   if (
     !value ||
     typeof value !== 'object' ||
@@ -137,9 +133,12 @@ export async function createCustomAttributes(
   definitions: readonly CustomAttributeDefinition[],
 ): Promise<CustomAttributeDefinitions> {
   const value: unknown = await (
-    await request('/api/v1/custom-attributes', {
+    await apiRequest('/api/v1/custom-attributes', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify({
         expectedRevision,
         definitions: definitions.map((definition) => ({

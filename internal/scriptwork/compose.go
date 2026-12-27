@@ -25,7 +25,8 @@ import (
 // candidate is one approved entry before the document's limits are applied. Its
 // NotAfter is zero until the document has an issue time.
 type candidate struct {
-	entry protocol.ScriptWorkEntryV1
+	entry   protocol.ScriptWorkEntryV1
+	handoff managedscript.Handoff
 	// expires is when a request lapses. It is nil for an assignment.
 	expires *time.Time
 	// reported is when this Mac last reported the revision, if it ever did.
@@ -37,13 +38,10 @@ type candidate struct {
 	unread bool
 }
 
-// renew signs a new document if the held one no longer answers the Mac. It
-// returns the held document when nothing changed.
-func (s *Service) renew(ctx context.Context, tx pgx.Tx, mac device, held *current, floor time.Time) (*current, error) {
-	candidates, err := s.candidates(ctx, tx, mac.id)
-	if err != nil {
-		return nil, err
-	}
+// renewWithCandidates signs a new document if the held one no longer answers
+// the Mac, using the candidates already checked for this fetch. It returns the
+// held document when nothing changed.
+func (s *Service) renewWithCandidates(ctx context.Context, tx pgx.Tx, mac device, held *current, floor time.Time, candidates []candidate) (*current, error) {
 	if held == nil && len(candidates) == 0 {
 		return nil, nil
 	}
@@ -92,13 +90,10 @@ func (s *Service) renew(ctx context.Context, tx pgx.Tx, mac device, held *curren
 	return next, nil
 }
 
-// withdrawn reports whether the held document still offers something the Mac may
-// no longer run. A one-off run that the Mac has reported is not a withdrawal.
-func (s *Service) withdrawn(ctx context.Context, tx pgx.Tx, mac, document uuid.UUID) (bool, error) {
-	candidates, err := s.candidates(ctx, tx, mac)
-	if err != nil {
-		return false, err
-	}
+// withdrawnCandidates reports whether the held document still offers something
+// the Mac may no longer run against the already-evaluated candidates. A
+// one-off run that the Mac has reported is not a withdrawal.
+func (s *Service) withdrawnCandidates(ctx context.Context, tx pgx.Tx, document uuid.UUID, candidates []candidate) (bool, error) {
 	allowed := make(map[string]uint64, len(candidates))
 	for _, item := range candidates {
 		allowed[item.entry.EntryID] = item.entry.Revision
@@ -227,7 +222,7 @@ func scriptCandidate(purpose string, script managedscript.Work) candidate {
 	if script.IntervalSeconds != nil {
 		schedule = protocol.ScriptWorkScheduleV1{Kind: protocol.ManagedScriptV1ScheduleRecurring, IntervalSeconds: script.IntervalSeconds}
 	}
-	return candidate{expires: script.Expires, sources: sources, entry: protocol.ScriptWorkEntryV1{
+	return candidate{handoff: script.Handoff, expires: script.Expires, sources: sources, entry: protocol.ScriptWorkEntryV1{
 		EntryID: script.EntryID.String(), ScriptID: script.ScriptID.String(), Revision: script.Revision,
 		Purpose: purpose, Trigger: script.Trigger, RunAs: script.RunAs,
 		Interpreter: script.Interpreter, Body: script.Body, Parameters: parameters, Schedule: schedule,

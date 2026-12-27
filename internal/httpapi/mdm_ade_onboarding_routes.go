@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/ade"
 )
 
@@ -204,7 +205,7 @@ func (r mdmADEOnboardingRoutes) validate(w http.ResponseWriter, q *http.Request)
 	}
 	defer clear(raw)
 	id := chi.URLParam(q, "id")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		adeRouteError(w, ade.ErrOnboardingInvalid)
 		return
 	}
@@ -248,7 +249,7 @@ func (r mdmADEOnboardingRoutes) activate(w http.ResponseWriter, q *http.Request)
 	}
 	defer clear(raw)
 	id := chi.URLParam(q, "id")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		adeRouteError(w, ade.ErrOnboardingInvalid)
 		return
 	}
@@ -271,7 +272,7 @@ func (r mdmADEOnboardingRoutes) abandon(w http.ResponseWriter, q *http.Request) 
 	}
 	defer clear(raw)
 	id := chi.URLParam(q, "id")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		adeRouteError(w, ade.ErrOnboardingInvalid)
 		return
 	}

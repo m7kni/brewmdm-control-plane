@@ -20,6 +20,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
@@ -39,9 +40,10 @@ var (
 // StatusCapability gates the value-free custody status.
 const StatusCapability = authz.FleetRead
 
-// RevealCapability gates a bypass-code reveal (Owner and Admin presets only);
-// each reveal also needs the session's shared step-up window. The Activation Lock policy stays Owner-only under fresh native
-// Owner step-up.
+// RevealCapability gates a bypass-code reveal (Owner, Admin or delegated custom
+// role with fleet.read); each reveal also needs the session's shared step-up
+// window and enrolment scope. Changing Activation Lock policy requires
+// fresh confirmation from an Owner or Admin.
 const RevealCapability = authz.DeviceSecretsReveal
 
 // LockCapability gates locking one device to the organisation. It is the
@@ -124,9 +126,7 @@ func sessionIdentity(session auth.Session) (uuid.UUID, uuid.UUID, error) {
 	return actor, sessionID, nil
 }
 
-// requireOwnerStepUp is the existing fresh native Owner predicate (the
-// passkey-backed Owner credential that minted the session, locked through
-// commit). It gates the Owner-only Activation Lock policy.
+// requireOwnerStepUp locks the confirmed Owner or Admin session through commit.
 func requireOwnerStepUp(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.UUID) error {
 	if sessionID == uuid.Nil {
 		return requireDeviceSecrets(ctx, tx, actor, "")
@@ -135,7 +135,7 @@ func requireOwnerStepUp(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.UU
 	if err != nil {
 		return err
 	}
-	if err = auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sessionID, now); err != nil {
+	if err = auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, sessionID, now); err != nil {
 		return ErrForbidden
 	}
 	return nil
@@ -163,7 +163,7 @@ func requireLockAuthority(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.
 // proof that is only too old marks the request step-up-required. The capability
 // check decides which sessions qualify (#1668): this function adds no rule of
 // its own.
-func requireRevealWindow(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.UUID) error {
+func requireRevealWindow(ctx context.Context, tx pgx.Tx, actor, sessionID, enrolment uuid.UUID) error {
 	if sessionID == uuid.Nil {
 		return requireDeviceSecrets(ctx, tx, actor, RevealCapability)
 	}
@@ -171,7 +171,7 @@ func requireRevealWindow(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.U
 	if err != nil {
 		return err
 	}
-	if err = auth.RequireFreshSessionCapability(ctx, tx, actor, sessionID, now, RevealCapability); err != nil {
+	if err = auth.RequireTargetedSessionCapability(ctx, tx, actor, sessionID, now, RevealCapability, true, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment}); err != nil {
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}
@@ -319,7 +319,7 @@ func (s *Service) RevealInWindow(ctx context.Context, session auth.Session, enro
 	}
 	var held heldEscrow
 	err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if err := requireRevealWindow(ctx, tx, actor, sessionID); err != nil {
+		if err := requireRevealWindow(ctx, tx, actor, sessionID, enrolment); err != nil {
 			return err
 		}
 		channel, err := enrolmentChannel(ctx, tx, enrolment)
@@ -342,7 +342,7 @@ func (s *Service) RevealInWindow(ctx context.Context, session auth.Session, enro
 		return Reveal{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err = requireRevealWindow(ctx, tx, actor, sessionID); err != nil {
+	if err = requireRevealWindow(ctx, tx, actor, sessionID, enrolment); err != nil {
 		return Reveal{}, err
 	}
 	channel, err := enrolmentChannel(ctx, tx, enrolment)
@@ -357,7 +357,7 @@ func (s *Service) RevealInWindow(ctx context.Context, session auth.Session, enro
 	if err != nil {
 		return Reveal{}, err
 	}
-	if err = requireRevealWindow(ctx, tx, actor, sessionID); err != nil {
+	if err = requireRevealWindow(ctx, tx, actor, sessionID, enrolment); err != nil {
 		return Reveal{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -456,7 +456,7 @@ func (s *Service) readHeldEscrow(ctx context.Context, tx pgx.Tx, channel string,
 }
 
 // SetPolicy queues Settings MDMOptions.ActivationLockAllowedWhileSupervised for
-// a supervised device under fresh native Owner step-up. Allowing user-linked
+// a supervised device under fresh administrative authority. Allowing user-linked
 // Activation Lock is refused until a bypass code is escrowed: Apple requires
 // the server to "fetch a bypass code that the device creates and store it
 // before allowing the user to turn on Activation Lock".

@@ -114,6 +114,9 @@ const (
 // reserves before anything records it belongs here too.
 func KnownFoundationEventNames() []string {
 	return []string{
+		string(AccessDeliveryDecision),
+		string(AccessPlanConfirmed),
+		string(AccessReleaseGains),
 		string(CustomRoleCreated),
 		string(CustomRoleRetired),
 		string(CustomRoleUpdated),
@@ -239,6 +242,7 @@ func KnownFoundationEventNames() []string {
 		string(MDMDirectoryAssignmentEnded),
 		string(MDMDirectoryAssignmentSet),
 		string(MDMEnrolmentIssuerActivated),
+		string(MDMEnrolmentIssuerDiscarded),
 		string(MDMEnrolmentIssuerRetired),
 		string(MDMEnrolmentIssuerSaved),
 		string(MDMEnrolmentLinkCreated),
@@ -304,6 +308,7 @@ func KnownFoundationEventNames() []string {
 		string(MDMPackageCatalogueRevisionPromoted),
 		string(MDMPackageCatalogueRevisionRefused),
 		string(MDMPackageCatalogueRevisionRetired),
+		string(MDMPackageCatalogueScheduledStage),
 		string(MDMPackageCatalogueScriptsChanged),
 		"mdm.profile-removal.requested",
 		string(MDMProfileArchived),
@@ -749,10 +754,6 @@ func NewUserRemoved(actorUserID, subjectUserID string) (Entry, error) {
 
 func NewExportDownloaded(actorUserID, exportID string) (Entry, error) {
 	return authEvent(ExportDownloaded, actorUserID, exportID)
-}
-
-func NewSensitiveValueRead(actorUserID, subjectID string) (Entry, error) {
-	return NewEndpointSecretMetadataDetail(actorUserID, subjectID)
 }
 
 func NewOnboardingDismissed(actorUserID string) (Entry, error) {
@@ -1286,11 +1287,7 @@ func validMDMProfileRemovalPayloadIdentifier(value string) bool {
 }
 
 func parseCanonicalAuditUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, errors.New("audit identity is invalid")
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, errors.New("audit identity is invalid"))
 }
 
 func (authEntry) auditEntry()                          {}
@@ -1457,6 +1454,12 @@ func postgresEvent(entry Entry) (postgresAuditRecord, error) {
 	case customRoleEntry:
 		return typed.record()
 	case userDeviceScopeEntry:
+		return typed.record()
+	case accessDeliveryDecisionEntry:
+		return typed.record()
+	case accessPlanConfirmedEntry:
+		return typed.record()
+	case accessReleaseGainsEntry:
 		return typed.record()
 	case sessionElevationEndedEntry:
 		return typed.record()

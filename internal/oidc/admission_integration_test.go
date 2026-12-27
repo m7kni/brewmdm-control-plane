@@ -37,7 +37,8 @@ type ownerSession struct {
 func (h *emergencyHarness) seedSession(role string, elevated bool) ownerSession {
 	h.t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
-	if _, err := h.db.AdminPool().Exec(h.ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, role); err != nil {
+	if _, err := h.db.AdminPool().Exec(h.ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		h.t.Fatal(err)
 	}
 	tokenSeed, csrfSeed := sha256.Sum256([]byte("token:"+sessionID)), sha256.Sum256([]byte("csrf:"+sessionID))
@@ -77,7 +78,7 @@ func newAdmissionHarness(t *testing.T) *admissionHarness {
 
 func (h *admissionHarness) preassign(subject string, role authz.Role) access.PreassignResult {
 	h.t.Helper()
-	got, err := h.access.Preassign(h.ctx, h.owner.session, access.PreassignRequest{Subject: subject, Role: role})
+	got, err := h.access.Preassign(h.ctx, h.owner.session, access.PreassignRequest{Subject: subject, Role: role, Scope: access.Scope{Kind: "fleet"}})
 	if err != nil {
 		h.t.Fatalf("preassign %q: %v", subject, err)
 	}
@@ -114,7 +115,7 @@ func (h *admissionHarness) admitted(name, subject string) {
 func (h *admissionHarness) userFor(subject string) (id uuid.UUID, role, source string) {
 	h.t.Helper()
 	var roleValue, sourceValue *string
-	if err := h.db.AdminPool().QueryRow(h.ctx, `SELECT u.id, u.role, u.role_source FROM users u JOIN oidc_identities i ON i.user_id = u.id WHERE i.subject = $1`, subject).Scan(&id, &roleValue, &sourceValue); err != nil {
+	if err := h.db.AdminPool().QueryRow(h.ctx, `SELECT u.id, a.role, a.role_source FROM users u LEFT JOIN access_assignments a ON a.user_id=u.id JOIN oidc_identities i ON i.user_id = u.id WHERE i.subject = $1`, subject).Scan(&id, &roleValue, &sourceValue); err != nil {
 		h.t.Fatalf("user for %q: %v", subject, err)
 	}
 	if roleValue != nil {
@@ -173,7 +174,7 @@ func TestJITAdmitsOnlyAnAuditorAndNeverRecreatesADisabledOrRemovedBinding(t *tes
 	if role != string(authz.Auditor) || source != "jit" {
 		t.Fatalf("JIT user role %q source %q, want an Auditor admitted by JIT", role, source)
 	}
-	if h.count(`SELECT count(*) FROM users WHERE id = $1 AND custom_role_id IS NULL AND state = 'active'`, id) != 1 || h.liveSessions(id) != 1 {
+	if h.count(`SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1 AND a.custom_role_id IS NULL AND NOT a.limited AND u.state='active'`, id) != 1 || h.liveSessions(id) != 1 {
 		t.Fatal("JIT admission is not one active Auditor with one session")
 	}
 	h.admitted("the same subject again", "newcomer")
@@ -188,12 +189,12 @@ func TestJITAdmitsOnlyAnAuditorAndNeverRecreatesADisabledOrRemovedBinding(t *tes
 	}
 	// A disabled user stays denied too.
 	disabledUser := h.preassign("disabled-user", authz.Operator)
-	if err := h.access.Mutate(h.ctx, h.owner.session, disabledUser.UserID, access.Disable, ""); err != nil {
+	if err := h.access.ChangeLifecycle(h.ctx, h.owner.session, disabledUser.UserID, "disable"); err != nil {
 		t.Fatal(err)
 	}
 	// A removed user is a tombstone: JIT never reinstates or recreates it.
 	removedUser := h.preassign("removed-user", authz.Operator)
-	if err := h.access.Mutate(h.ctx, h.owner.session, removedUser.UserID, access.Remove, ""); err != nil {
+	if err := h.access.ChangeLifecycle(h.ctx, h.owner.session, removedUser.UserID, "remove"); err != nil {
 		t.Fatal(err)
 	}
 	users, identities := h.count(`SELECT count(*) FROM users`), h.count(`SELECT count(*) FROM oidc_identities`)
@@ -223,7 +224,7 @@ func TestEmergencyOwnerIsRecordedAsEmergencyProvenance(t *testing.T) {
 	if recorder := h.signIn(emergencyClaims(emergencyTestSubject, true)); recorder.Code != http.StatusSeeOther {
 		t.Fatalf("emergency sign-in = %d", recorder.Code)
 	}
-	if h.count(`SELECT count(*) FROM users WHERE id = $1 AND role_source = 'emergency'`, h.protectedOwner()) != 1 {
+	if h.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role_source='emergency' AND NOT limited`, h.protectedOwner()) != 1 {
 		t.Fatal("the protected Owner does not record emergency provenance")
 	}
 }
@@ -273,7 +274,7 @@ func (h *admissionHarness) callAdmission(router chi.Router, call admissionReques
 	return recorder
 }
 
-func TestAdmissionRoutesRequireAnElevatedOwnerAndARevision(t *testing.T) {
+func TestAdmissionRoutesRequireAnElevatedOwnerOrAdminAndARevision(t *testing.T) {
 	t.Parallel()
 	h := newAdmissionHarness(t)
 	router := h.admissionRoutes()
@@ -312,13 +313,23 @@ func TestAdmissionRoutesRequireAnElevatedOwnerAndARevision(t *testing.T) {
 	if recorder := h.callAdmission(router, admissionRequest{method: http.MethodGet, session: &operator}); recorder.Code != http.StatusForbidden {
 		t.Fatalf("a session without access.read reads the policy: %d", recorder.Code)
 	}
-	if recorder := h.callAdmission(router, admissionRequest{method: http.MethodPut, body: enable, session: &admin}); recorder.Code != http.StatusForbidden {
-		t.Fatalf("an Admin changes the policy: %d", recorder.Code)
+	for _, delegated := range []authpkg.Session{
+		{ID: admin.session.ID, UserID: admin.session.UserID, Scope: authpkg.GeneralSession, AgentGrant: &authpkg.AgentGrant{}},
+		{ID: admin.session.ID, UserID: admin.session.UserID, Scope: authpkg.GeneralSession, ReadGrant: &authpkg.ReadGrant{}},
+	} {
+		if _, err := h.admission.Set(h.ctx, delegated, AdmissionUpdate{ExpectedRevision: 1}); !errors.Is(err, ErrHTTPForbidden) {
+			t.Fatalf("delegated admission change: %v", err)
+		}
+		unchanged("delegated admission change")
+	}
+	agedAdmin := h.seedSession("admin", false)
+	if recorder := h.callAdmission(router, admissionRequest{method: http.MethodPut, body: enable, session: &agedAdmin}); recorder.Code != http.StatusForbidden {
+		t.Fatalf("Admin without fresh confirmation changes the policy: %d", recorder.Code)
 	}
 
 	for name, call := range map[string]admissionRequest{
 		"anonymous":        {method: http.MethodPut, body: enable},
-		"non-Owner":        {method: http.MethodPut, body: enable, session: &operator},
+		"operator":         {method: http.MethodPut, body: enable, session: &operator},
 		"aged proof":       {method: http.MethodPut, body: enable, session: &aged},
 		"foreign origin":   {method: http.MethodPut, body: enable, session: &owner, origin: "https://elsewhere.example.test"},
 		"no confirmation":  {method: http.MethodPut, body: `{"jitEnabled":true,"expectedRevision":1,"providerAssignmentRestricted":false}`, session: &owner},
@@ -329,7 +340,7 @@ func TestAdmissionRoutesRequireAnElevatedOwnerAndARevision(t *testing.T) {
 		"trailing content": {method: http.MethodPut, body: enable + `{}`, session: &owner},
 	} {
 		recorder := h.callAdmission(router, call)
-		want := map[string]int{"anonymous": 401, "non-Owner": 403, "aged proof": 403, "foreign origin": 400, "no confirmation": 400, "missing field": 400, "unknown field": 400, "zero revision": 400, "stale revision": 409, "trailing content": 400}[name]
+		want := map[string]int{"anonymous": 401, "operator": 403, "aged proof": 403, "foreign origin": 400, "no confirmation": 400, "missing field": 400, "unknown field": 400, "zero revision": 400, "stale revision": 409, "trailing content": 400}[name]
 		if recorder.Code != want {
 			t.Errorf("%s: PUT = %d %q, want %d", name, recorder.Code, recorder.Body.String(), want)
 		}
@@ -348,9 +359,13 @@ func TestAdmissionRoutesRequireAnElevatedOwnerAndARevision(t *testing.T) {
 	if replay := put(&owner, enable); replay.Code != http.StatusConflict {
 		t.Fatalf("replayed PUT = %d, want 409", replay.Code)
 	}
-	off := put(&owner, `{"jitEnabled":false,"expectedRevision":2,"providerAssignmentRestricted":false}`)
+	off := put(&admin, `{"jitEnabled":false,"expectedRevision":2,"providerAssignmentRestricted":false}`)
 	if off.Code != http.StatusOK || strings.TrimSpace(off.Body.String()) != `{"jitEnabled":false,"revision":3}` {
 		t.Fatalf("disable = %d %q", off.Code, off.Body.String())
+	}
+	if h.count(`SELECT count(*) FROM oidc_admission_policy WHERE NOT jit_enabled AND revision=3 AND updated_by_user_id=$1 AND updated_by_session_id=$2`, admin.session.UserID, admin.session.ID) != 1 ||
+		h.count(`SELECT count(*) FROM audit_events WHERE event_type='oidc.admission.changed' AND actor_user_id=$1 AND data='{"jitEnabled":false,"revision":3}'::jsonb`, admin.session.UserID) != 1 {
+		t.Fatal("Admin admission change lost its actor, session or audit fact")
 	}
 }
 
@@ -366,7 +381,7 @@ func TestAdmissionSetRechecksAuthorityAfterThePolicyWait(t *testing.T) {
 		{"proof lost", 1, `UPDATE sessions SET fresh_at='2000-01-01' WHERE id=$1`},
 		{"session expired", 1, `UPDATE sessions SET idle_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`},
 		{"session revoked", 1, `UPDATE sessions SET revoked_at=clock_timestamp() WHERE id=$1`},
-		{"role lost before the stale revision is reported", 2, `UPDATE users SET role='auditor' WHERE id=(SELECT user_id FROM sessions WHERE id=$1)`},
+		{"role lost before the stale revision is reported", 2, `UPDATE access_assignments SET role='auditor' WHERE user_id=(SELECT user_id FROM sessions WHERE id=$1)`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(h.ctx, 45*time.Second)

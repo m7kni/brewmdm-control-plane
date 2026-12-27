@@ -77,6 +77,38 @@ func (p postureHarness) session(role string) auth.Session {
 	return session
 }
 
+// scopedOperator seeds an active Operator whose role assignment is limited to
+// one named static device group.
+func (p postureHarness) scopedOperator() auth.Session {
+	p.t.Helper()
+	ctx := context.Background()
+	session := p.session("operator")
+	pool := p.h.ApplicationPool()
+	groupID := uuid.New()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	name := "Scoped " + groupID.String()[:8]
+	if _, err := tx.Exec(ctx, `INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,$2,1,$3,clock_timestamp(),clock_timestamp())`, groupID, name, p.owner.UserID); err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,$2,$3,$4,clock_timestamp())`, groupID, name, make([]byte, 32), p.owner.UserID); err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, session.UserID, p.owner.UserID); err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, session.UserID, groupID); err != nil {
+		p.t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		p.t.Fatal(err)
+	}
+	return session
+}
+
 // unsignedSession seeds a live session row that no provider sign-in proved, so
 // it carries no authority.
 func (p postureHarness) unsignedSession(role string) auth.Session {
@@ -84,7 +116,8 @@ func (p postureHarness) unsignedSession(role string) auth.Session {
 	ctx := context.Background()
 	user, session := uuid.New(), uuid.New()
 	pool := p.h.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role); err != nil {
 		p.t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',sha256($3),sha256($4),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, session, user, []byte(session.String()), []byte(user.String())); err != nil {
@@ -321,11 +354,11 @@ func TestPostureExceptionsAreOwnerOnlyBoundedAuditedAndOneWay(t *testing.T) {
 	grant := GrantRequest{EnrolmentID: enrolment.String(), RuleID: "storage-encryption", ExpiresAt: now.Add(30 * 24 * time.Hour)}
 
 	if _, err := p.service.Grant(ctx, p.reader, grant); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("a non-Owner grant = %v, want forbidden", err)
+		t.Fatalf("an Operator grant = %v, want forbidden", err)
 	}
 	admin := p.session("admin")
-	if _, err := p.service.Grant(ctx, admin, grant); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("an Admin grant = %v, want forbidden", err)
+	if _, err := p.service.Grant(ctx, p.unsignedSession("admin"), grant); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("an unsigned Admin grant = %v, want forbidden", err)
 	}
 	for name, request := range map[string]GrantRequest{
 		"unknown rule":      {EnrolmentID: enrolment.String(), RuleID: "kernel-extensions", ExpiresAt: grant.ExpiresAt},
@@ -348,8 +381,8 @@ func TestPostureExceptionsAreOwnerOnlyBoundedAuditedAndOneWay(t *testing.T) {
 	if _, err := p.service.Grant(ctx, p.owner, GrantRequest{EnrolmentID: enrolment.String(), RuleID: "passcode-required", ExpiresAt: grant.ExpiresAt}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("an iOS rule on a Mac = %v, want invalid", err)
 	}
-	phoneGrant, err := p.service.Grant(ctx, p.owner, GrantRequest{EnrolmentID: phone.String(), RuleID: "os-current", ExpiresAt: grant.ExpiresAt})
-	if err != nil || phoneGrant.PolicyID != "ios" {
+	phoneGrant, err := p.service.Grant(ctx, admin, GrantRequest{EnrolmentID: phone.String(), RuleID: "os-current", ExpiresAt: grant.ExpiresAt})
+	if err != nil || phoneGrant.PolicyID != "ios" || phoneGrant.GrantedBy != admin.UserID {
 		t.Fatalf("an iOS grant = %+v, %v", phoneGrant, err)
 	}
 	phoneView, err := p.service.Device(ctx, p.reader, phone.String())

@@ -74,7 +74,7 @@ func closeBrowserPublicationWriter(ctx context.Context, tx pgx.Tx, actor, sid uu
 		return auth.Principal{}, ErrForbidden
 	}
 	principal, err := auth.ResolveSessionPrincipal(ctx, tx, actor, sid, finished, auth.LockNone)
-	if err != nil || !principal.Capabilities.Has(authz.OperationsCreate) {
+	if err != nil || !principal.HasCompleteCapability(authz.OperationsCreate) {
 		return auth.Principal{}, ErrForbidden
 	}
 	if err := closingProvenance(ctx, tx, expires); err != nil {

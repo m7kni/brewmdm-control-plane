@@ -2,6 +2,7 @@ package authz_test
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,51 +17,33 @@ func TestConsoleCapabilitiesMatchTheFrozenRoleMatrix(t *testing.T) {
 	endpointUpdateRead := authz.EndpointUpdateRead
 	endpointUpdateManage := authz.EndpointUpdateManage
 
+	administrative := []authz.Capability{
+		authz.FleetConfigExport, authz.FleetConfigPlan, authz.FleetConfigApply,
+		authz.FleetRead, authz.VulnerabilitiesRead, authz.FleetMetadataRead, authz.FleetMetadataManage, authz.FleetMetadataRedact,
+		authz.DeviceGroupsRead, authz.DeviceGroupsManage,
+		fleetRingRead, fleetRingManage, endpointUpdateRead, endpointUpdateManage, authz.DeviceApprove, authz.DeviceRevoke,
+		authz.OperationsRead, authz.OperationsCreate, authz.OperationsCancel, authz.SoftwareManage,
+		authz.PolicyRead, authz.PolicyActivate,
+		authz.AccessRead, authz.AccessMutate,
+		authz.GovernanceRead, authz.GovernanceMutate,
+		authz.CatalogueRequestsRead, authz.CatalogueRequestsManage,
+		authz.ReportsRead, authz.ReportsManage,
+		authz.BrewConfigurationRead, authz.BrewConfigurationManage,
+		authz.CommandsRead, authz.CommandsRun,
+		authz.CustomAttributesRead, authz.CustomAttributesManage,
+		authz.EndpointSecretsManage, authz.ConformanceRead, authz.DiagnosticsManage, authz.VettedCommandsManage,
+		authz.NotificationsManage, authz.BrewfilesManage, authz.AuditExport, authz.SBOMExport, authz.SBOMVerifierMetadata, authz.IdentityManage, authz.RemediationManage, authz.ManageADECredential,
+		authz.MDMLostModeManage, authz.MDMLocationRead, authz.MDMRemoteOperations, authz.MDMEnrolmentLinksManage,
+		authz.DeviceDestructive, authz.DeviceSecretsReveal,
+		authz.AuditRead, authz.VettedCommandsRun, authz.MDMCommandsCancel,
+		authz.ScriptsManage, authz.ScriptsRun,
+	}
 	tests := []struct {
 		role authz.Role
 		want []authz.Capability
 	}{
-		{authz.Owner, []authz.Capability{
-			authz.FleetConfigExport, authz.FleetConfigPlan, authz.FleetConfigApply,
-			authz.FleetRead, authz.VulnerabilitiesRead, authz.FleetMetadataRead, authz.FleetMetadataManage, authz.FleetMetadataRedact,
-			authz.DeviceGroupsRead, authz.DeviceGroupsManage,
-			fleetRingRead, fleetRingManage, endpointUpdateRead, endpointUpdateManage, authz.DeviceApprove, authz.DeviceRevoke,
-			authz.OperationsRead, authz.OperationsCreate, authz.OperationsCancel, authz.SoftwareManage,
-			authz.PolicyRead, authz.PolicyActivate,
-			authz.AccessRead, authz.AccessMutate,
-			authz.GovernanceRead, authz.GovernanceMutate,
-			authz.CatalogueRequestsRead, authz.CatalogueRequestsManage,
-			authz.ReportsRead, authz.ReportsManage,
-			authz.BrewConfigurationRead, authz.BrewConfigurationManage,
-			authz.CommandsRead, authz.CommandsRun,
-			authz.CustomAttributesRead, authz.CustomAttributesManage,
-			authz.EndpointSecretsManage, authz.ConformanceRead, authz.DiagnosticsManage, authz.VettedCommandsManage,
-			authz.NotificationsManage, authz.BrewfilesManage, authz.AuditExport, authz.SBOMExport, authz.SBOMVerifierMetadata, authz.IdentityManage, authz.RemediationManage, authz.ManageADECredential,
-			authz.MDMLostModeManage, authz.MDMLocationRead, authz.MDMRemoteOperations, authz.MDMEnrolmentLinksManage,
-			authz.DeviceDestructive, authz.DeviceSecretsReveal,
-			authz.AuditRead, authz.VettedCommandsRun, authz.MDMCommandsCancel,
-			authz.ScriptsManage, authz.ScriptsRun,
-		}},
-		{authz.Admin, []authz.Capability{
-			authz.FleetConfigExport, authz.FleetConfigPlan, authz.FleetConfigApply,
-			authz.FleetRead, authz.VulnerabilitiesRead, authz.FleetMetadataRead, authz.FleetMetadataManage, authz.FleetMetadataRedact,
-			authz.DeviceGroupsRead, authz.DeviceGroupsManage,
-			fleetRingRead, fleetRingManage, endpointUpdateRead, endpointUpdateManage,
-			authz.OperationsRead, authz.OperationsCreate, authz.OperationsCancel, authz.SoftwareManage,
-			authz.PolicyRead,
-			authz.AccessRead, authz.AccessMutate,
-			authz.GovernanceRead, authz.GovernanceMutate,
-			authz.CatalogueRequestsRead, authz.CatalogueRequestsManage,
-			authz.ReportsRead, authz.ReportsManage,
-			authz.BrewConfigurationRead, authz.BrewConfigurationManage,
-			authz.CommandsRead, authz.CommandsRun,
-			authz.CustomAttributesRead, authz.CustomAttributesManage,
-			authz.ConformanceRead, authz.DiagnosticsManage,
-			authz.MDMLostModeManage, authz.MDMLocationRead, authz.MDMRemoteOperations, authz.MDMEnrolmentLinksManage,
-			authz.DeviceDestructive, authz.DeviceSecretsReveal,
-			authz.AuditRead, authz.VettedCommandsRun, authz.MDMCommandsCancel,
-			authz.ScriptsManage, authz.ScriptsRun,
-		}},
+		{authz.Owner, administrative},
+		{authz.Admin, administrative},
 		{authz.Operator, []authz.Capability{
 			authz.FleetRead, authz.VulnerabilitiesRead, authz.FleetMetadataRead, authz.FleetMetadataManage, authz.DeviceGroupsRead,
 			authz.OperationsRead, authz.OperationsCreate, authz.OperationsCancel,
@@ -129,28 +112,42 @@ func allFrozenCapabilities(fleetRingRead, fleetRingManage, endpointUpdateRead, e
 		authz.FleetConfigExport, authz.FleetConfigPlan, authz.FleetConfigApply,
 		authz.MDMLostModeManage, authz.MDMLocationRead, authz.MDMRemoteOperations,
 		authz.DeviceDestructive, authz.DeviceSecretsReveal, authz.MDMCommandsCancel, authz.MDMEnrolmentLinksManage,
+		authz.AuditRead, authz.VettedCommandsRun,
 		authz.ScriptsManage, authz.ScriptsRun,
 	}
 }
 
-// Only Owner and Admin put new software in reach of a Mac. Preset-only keeps it
-// out of custom roles, whatever a stored row says.
-func TestSoftwareManageIsOwnerAndAdminOnly(t *testing.T) {
+// Issue #84 (step 03 of roles-and-scoped-access): Owner and Admin hold
+// software.manage as presets, and custom roles may explicitly receive it when
+// fleet.read is also granted. Reserved content checks stay on Owner and Admin.
+func TestSoftwareManageIsGrantableWithFleetReadPrerequisite(t *testing.T) {
 	t.Parallel()
 	for role, want := range map[authz.Role]bool{authz.Owner: true, authz.Admin: true, authz.Operator: false, authz.Auditor: false} {
 		if got := authz.Allows(role, authz.SoftwareManage); got != want {
 			t.Fatalf("Allows(%q, software.manage) = %v, want %v", role, got, want)
 		}
 	}
-	if authz.CustomRoleSet([]string{string(authz.SoftwareManage), string(authz.OperationsCreate)}).Has(authz.SoftwareManage) {
-		t.Fatal("a custom role must not confer software.manage")
+	if !authz.Grantable().Has(authz.SoftwareManage) || authz.PresetOnly().Has(authz.SoftwareManage) || authz.OwnerReserved().Has(authz.SoftwareManage) {
+		t.Fatal("software.manage must be explicitly grantable")
+	}
+	if authz.CheckImplications([]authz.Capability{authz.SoftwareManage}) == nil {
+		t.Fatal("software.manage without fleet.read was admitted")
+	}
+	if err := authz.CheckImplications([]authz.Capability{authz.SoftwareManage, authz.FleetRead}); err != nil {
+		t.Fatalf("software.manage with fleet.read was refused: %v", err)
+	}
+	if authz.EffectiveCustomRoleSet([]string{string(authz.SoftwareManage)}).Has(authz.SoftwareManage) {
+		t.Fatal("an incomplete custom role without fleet.read must not convey software.manage")
+	}
+	if !authz.EffectiveCustomRoleSet([]string{string(authz.SoftwareManage), string(authz.FleetRead)}).Has(authz.SoftwareManage) {
+		t.Fatal("a complete custom role with fleet.read must convey software.manage")
 	}
 }
 
-// #359 AC3: Owner and Admin edit diagnostics levels; Auditor reads them through
-// endpoint.update.read and never edits. diagnostics.manage is preset-only, so
-// no custom role can hold it.
-func TestDiagnosticsManageIsOwnerAndAdminOnlyAndAuditorReads(t *testing.T) {
+// Issue #84 (step 03 of roles-and-scoped-access): Owner and Admin edit
+// diagnostics levels; Auditor reads them through endpoint.update.read; custom
+// roles may explicitly receive diagnostics.manage when fleet.read is granted.
+func TestDiagnosticsManageIsGrantableWithFleetReadAndAuditorReads(t *testing.T) {
 	t.Parallel()
 	for role, want := range map[authz.Role]bool{authz.Owner: true, authz.Admin: true, authz.Operator: false, authz.Auditor: false} {
 		if got := authz.Allows(role, authz.DiagnosticsManage); got != want {
@@ -160,11 +157,17 @@ func TestDiagnosticsManageIsOwnerAndAdminOnlyAndAuditorReads(t *testing.T) {
 	if !authz.Allows(authz.Auditor, authz.EndpointUpdateRead) {
 		t.Fatal("Auditor must read diagnostics levels through endpoint.update.read")
 	}
-	if !authz.PresetOnly().Has(authz.DiagnosticsManage) || authz.Grantable().Has(authz.DiagnosticsManage) || authz.OwnerReserved().Has(authz.DiagnosticsManage) {
-		t.Fatal("diagnostics.manage must be preset-only")
+	if !authz.Grantable().Has(authz.DiagnosticsManage) || authz.PresetOnly().Has(authz.DiagnosticsManage) || authz.OwnerReserved().Has(authz.DiagnosticsManage) {
+		t.Fatal("diagnostics.manage must be explicitly grantable")
 	}
-	if authz.CustomRoleSet([]string{string(authz.DiagnosticsManage)}).Has(authz.DiagnosticsManage) {
-		t.Fatal("a custom role must not confer diagnostics.manage")
+	if authz.CheckImplications([]authz.Capability{authz.DiagnosticsManage}) == nil {
+		t.Fatal("diagnostics.manage without fleet.read was admitted")
+	}
+	if err := authz.CheckImplications([]authz.Capability{authz.DiagnosticsManage, authz.FleetRead}); err != nil {
+		t.Fatalf("diagnostics.manage with fleet.read was refused: %v", err)
+	}
+	if authz.EffectiveCustomRoleSet([]string{string(authz.DiagnosticsManage)}).Has(authz.DiagnosticsManage) {
+		t.Fatal("an incomplete custom role without fleet.read must not convey diagnostics.manage")
 	}
 }
 
@@ -194,14 +197,35 @@ func TestDeviceDestructiveIsOwnerAdminAndImpliesFleetRead(t *testing.T) {
 	}
 }
 
-func TestADECapabilityRequiresNativeOwner(t *testing.T) {
-	for _, role := range []authz.Role{authz.Owner, authz.Admin, authz.Operator, authz.Auditor} {
-		if authz.Allows(role, authz.ManageADECredential) != (role == authz.Owner) {
-			t.Fatal("ADE authority widened or lost")
+func TestAdminCapabilityGainsKeepOwnerAndServerBoundaries(t *testing.T) {
+	t.Parallel()
+	want := []authz.Capability{
+		authz.DeviceApprove, authz.DeviceRevoke, authz.PolicyActivate, authz.EndpointSecretsManage,
+		authz.ManageADECredential, authz.VettedCommandsManage, authz.NotificationsManage,
+		authz.BrewfilesManage, authz.IdentityManage, authz.RemediationManage,
+		authz.AuditExport, authz.SBOMExport, authz.SBOMVerifierMetadata, authz.ApproveDeviceEnrollment,
+	}
+	slices.Sort(want)
+	if got := authz.AdminCapabilityGains().Values(); !slices.Equal(got, want) {
+		t.Fatalf("Admin gains = %v, want %v", got, want)
+	}
+	for _, capability := range want {
+		projected := capability != authz.ApproveDeviceEnrollment
+		if authz.SessionProjectedCapability(capability) != projected || authz.PresetOnly().Has(capability) != projected {
+			t.Errorf("%s: expected projected preset-only = %t", capability, projected)
+		}
+		if authz.CustomRoleSet([]string{string(capability)}).Has(capability) || authz.AllowsSession("recovery", capability) {
+			t.Errorf("custom role or recovery scope admitted %s", capability)
+		}
+		for _, role := range []authz.Role{authz.Owner, authz.Admin, authz.Operator, authz.Auditor, authz.Custom} {
+			admin := role == authz.Owner || role == authz.Admin
+			if authz.Allows(role, capability) != admin || authz.Preset(role).Has(capability) != admin {
+				t.Errorf("%s: expected %s = %t", role, capability, admin)
+			}
 		}
 	}
-	if authz.AllowsSession(authz.SessionScope("recovery"), authz.ManageADECredential) {
-		t.Fatal("recovery scope admitted")
+	if !slices.Equal(authz.StructuralOwnerPresets(), []authz.Role{authz.Owner}) || !authz.IsStructuralOwner(authz.Owner) || authz.IsStructuralOwner(authz.Admin) {
+		t.Fatal("feature parity must not confer ownership")
 	}
 }
 
@@ -249,7 +273,7 @@ func TestRolesHaveClosedLeastPrivilegeCapabilities(t *testing.T) {
 		allowed    bool
 	}{
 		{authz.Owner, authz.ApproveDeviceEnrollment, true},
-		{authz.Admin, authz.ApproveDeviceEnrollment, false},
+		{authz.Admin, authz.ApproveDeviceEnrollment, true},
 		{authz.Operator, authz.AuditRead, false},
 		{authz.Auditor, authz.AuditRead, true},
 		{authz.Auditor, authz.AccessMutate, false},

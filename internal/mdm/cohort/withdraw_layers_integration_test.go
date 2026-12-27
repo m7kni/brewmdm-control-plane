@@ -212,8 +212,8 @@ func TestWithdrawAllRefusesWithOneClaimItMayNotRetract(t *testing.T) {
 		want          error
 	}{
 		{"the credential of a former Owner and a FileVault claim", agent, vault,
-			[]string{document, `UPDATE users SET role='admin' WHERE $1::uuid IS NOT NULL AND $2::uuid IS NOT NULL AND id='` + f.owner.UserID + `'`},
-			[]string{undocument, `UPDATE users SET role='owner' WHERE $1::uuid IS NOT NULL AND $2::uuid IS NOT NULL AND id='` + f.owner.UserID + `'`}, ErrForbidden},
+			[]string{document, `UPDATE access_assignments SET role='operator' WHERE $1::uuid IS NOT NULL AND $2::uuid IS NOT NULL AND user_id='` + f.owner.UserID + `'`},
+			[]string{undocument, `UPDATE access_assignments SET role='owner' WHERE $1::uuid IS NOT NULL AND $2::uuid IS NOT NULL AND user_id='` + f.owner.UserID + `'`}, ErrForbidden},
 		{"a FileVault claim on a group", f.owner, group, []string{document}, []string{undocument}, ErrBlocked},
 		{"a FileVault claim on a device that is not a Mac", f.owner, vault,
 			[]string{document, `UPDATE mdm_devices SET operating_system='iOS' WHERE device_channel_id=(SELECT device_channel_id FROM mdm_enrolments WHERE id=$1) AND $2::uuid IS NOT NULL`},

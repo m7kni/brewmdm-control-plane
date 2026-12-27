@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
@@ -32,7 +33,7 @@ func (s *Service) WithMaterializer(m Materializer) *Service { s.materializer = &
 // result and completion receipt share the transaction. No browser freshness is
 // manufactured, no group membership is re-evaluated, and no network is called.
 func (s *Service) MaterialiseOne(ctx context.Context, id string) error {
-	if !canonicalUUID(id) || s.materializer == nil {
+	if !canonicalid.Valid(id) || s.materializer == nil {
 		return ErrInvalid
 	}
 	ctx, cancel := s.operationContext(ctx)

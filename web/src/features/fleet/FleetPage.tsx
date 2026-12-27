@@ -21,6 +21,8 @@ import {
   type DeviceSummary,
   type FleetCheckInWindow,
   type LivenessEvaluation,
+  type MDMFleetEnrolmentDetail,
+  type MDMFleetEnrolmentEligibility,
   type OwnerApiClient,
 } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -52,7 +54,7 @@ import {
   consoleAPIErrorRetryable,
   toConsoleAPIError,
 } from '../../lib/console-api-error'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { enrolmentLinksHref } from '../add-device/enrolment-links'
 import { EndpointUpdateVariantBadge } from '../endpoint-update-variant'
 import { MatchingExportButton } from '../export/MatchingExportPanel'
@@ -910,22 +912,28 @@ function agentFleetQueryKey(
 }
 
 export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
+  const session = useCapabilities()
   const {
-    role,
-    deviceGroupScoped,
+    administrativeAuthority,
+    hasFleetCapability,
+    hasOperation,
     hasCapability,
     appleMDMDisabled,
-    ownerAuthority,
     sessionIdentity,
-  } = useCapabilities()
+  } = session
+  const canAddDevice = consoleLinkVisible('fleet-enrollment', session)
+  const canOpenGroup = consoleLinkVisible('fleet-group-detail', session)
+  const deviceGroupScoped = !hasFleetCapability('fleet.read')
   const canReview = mayReviewLinks(
-    role,
-    hasCapability('device-groups.manage'),
+    hasFleetCapability('device-groups.manage'),
     deviceGroupScoped,
-    ownerAuthority,
+    administrativeAuthority,
   )
   const canBulkRestart = hasCapability('mdm.remote-operations')
-  const canBulkShutdown = canBulkRestart && hasCapability('device.destructive')
+  const canBulkShutdown = hasOperation(
+    'mdm.remote-operations',
+    'device.destructive',
+  )
   // Lost Mode also needs the exact action advertised on each enrolment.
   const canBulkLostMode = hasCapability('mdm.lost-mode.manage')
   const operator = operatorPreferenceKey(sessionIdentity)
@@ -1287,22 +1295,49 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     'ADE records',
     sortCanAdvance && includesADE ? agentPageLimit : undefined,
   )
-  const scopedReadAPI = useMemo(
-    (): OwnerApiClient => ({
+  const scopedReadAPI = useMemo((): OwnerApiClient => {
+    function getMDMEnrolment(
+      id: string,
+      options: ConsoleReadOptions & {
+        readonly view: 'eligibility'
+        readonly signal?: AbortSignal
+      },
+    ): Promise<MDMFleetEnrolmentEligibility>
+    function getMDMEnrolment(
+      id: string,
+      options?: ConsoleReadOptions & {
+        readonly returnToServiceChoices?: true
+        readonly signal?: AbortSignal
+      },
+    ): Promise<MDMFleetEnrolmentDetail>
+    function getMDMEnrolment(
+      id: string,
+      options?: ConsoleReadOptions & {
+        readonly view?: 'eligibility'
+        readonly returnToServiceChoices?: true
+        readonly signal?: AbortSignal
+      },
+    ): Promise<MDMFleetEnrolmentDetail | MDMFleetEnrolmentEligibility> {
+      return readFleetEvidence(() =>
+        options?.view === 'eligibility'
+          ? ownerApi.getMDMEnrolment(id, options)
+          : ownerApi.getMDMEnrolment(id, options),
+      )
+    }
+    return {
       ...ownerApi,
       getDevice: (id) => readFleetEvidence(() => ownerApi.getDevice(id)),
-      getDeviceMDM: (id) => readFleetEvidence(() => ownerApi.getDeviceMDM(id)),
-      getMDMEnrolment: (id) =>
-        readFleetEvidence(() => ownerApi.getMDMEnrolment(id)),
+      getDeviceMDMIdentity: (id) =>
+        readFleetEvidence(() => ownerApi.getDeviceMDMIdentity(id)),
+      getMDMEnrolment,
       getMDMCommandHistory: (id, query) =>
         readFleetEvidence(() => ownerApi.getMDMCommandHistory(id, query)),
       listDevices: (query) =>
         readFleetEvidence(() => ownerApi.listDevices(query)),
       getMDMDeclarationDrift: (cursor) =>
         readFleetEvidence(() => ownerApi.getMDMDeclarationDrift(cursor)),
-    }),
-    [readFleetEvidence],
-  )
+    }
+  }, [readFleetEvidence])
   // Only a rule that uses an enrolment link or a verdict can change which
   // rows survive the filter. A compliance sort also needs the whole index.
   const needsFleetPosture =
@@ -1992,6 +2027,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const deviceTable =
     visibleRows.length > 0 ? (
       <DeviceTable
+        canOpenGroup={canOpenGroup}
         fleetSearch={searchParameters.toString()}
         rows={visibleRows}
         checkInWindow={
@@ -2039,18 +2075,22 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
               Suggested links
             </Button>
           ) : null}
-          {hasCapability('mdm.enrolment-links.manage') ? (
+          {consoleLinkVisible('mdm-enrolments', session) &&
+          hasFleetCapability('mdm.enrolment-links.manage') ? (
             <Button variant="secondary" href={enrolmentLinksHref}>
               Enrolment links
             </Button>
           ) : null}
-          {hasCapability('fleet.metadata.read') ? (
-            <Button variant="secondary" href="/devices/details">
+          {consoleLinkVisible('device-details', session) ? (
+            <Button variant="secondary" href={consoleHref('device-details')}>
               Device details
             </Button>
           ) : null}
-          {hasCapability('endpoint.update.read') ? (
-            <Button variant="secondary" href="/settings/diagnostics">
+          {/* Settings navigation is fleet-only, but Diagnostics also offers
+              scoped lookups and overrides independently of fleet defaults. */}
+          {hasCapability('endpoint.update.read') ||
+          hasCapability('diagnostics.manage') ? (
+            <Button variant="secondary" href={consoleHref('diagnostics-level')}>
               Diagnostics
             </Button>
           ) : null}
@@ -2078,14 +2118,12 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           filters={fleetFilters}
           linuxOnly={linuxOnly}
           canReadGroups={canReadGroups}
+          canBrowseGroups={consoleLinkVisible('fleet-groups', session)}
           canReadMetadata={canReadMetadata}
           canReadRing={canReadRing}
           canReadReleases={canReadReleases}
           groups={shownSecondary.groupList}
           scopedGroup={scopedGroup?.group ?? null}
-          // Only before the first result: a control disabled during its own
-          // refresh loses focus, and with it the rest of what is being typed.
-          busy={loadState === 'loading' && deviceResult === null}
           onApply={(update) =>
             setSearchParameters((current) =>
               fleetFiltersToSearchParams(
@@ -2260,13 +2298,17 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             ) : (
               <p>
                 Group:{' '}
-                <Link
-                  to={consoleHref('fleet-group-detail', {
-                    groupId: scopedGroup.group.id,
-                  })}
-                >
-                  {scopedGroup.group.name}
-                </Link>
+                {canOpenGroup ? (
+                  <Link
+                    to={consoleHref('fleet-group-detail', {
+                      groupId: scopedGroup.group.id,
+                    })}
+                  >
+                    {scopedGroup.group.name}
+                  </Link>
+                ) : (
+                  scopedGroup.group.name
+                )}
                 . Only loaded devices in this membership revision are shown.
               </p>
             )}
@@ -2465,7 +2507,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             hasCapability={hasCapability}
             deviceGroupScoped={deviceGroupScoped}
             tagsLocked={deviceResult?.readOnlyFields.includes('tags') === true}
-            offerRename={ownerAuthority}
+            offerRename={administrativeAuthority}
             api={scopedReadAPI}
             groupsAPI={deviceGroupsAPI}
             groups={shownSecondary.groupList}
@@ -2568,12 +2610,12 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
               description={
                 moreSecondaryRows || (sortAcrossPages && hasUnreadDevicePages)
                   ? 'No devices in the loaded pages. Load more to extend the view.'
-                  : hasCapability('device.approve')
+                  : canAddDevice
                     ? 'No devices are enrolled yet. Add a device to start the list.'
                     : 'No devices are enrolled yet. A device appears here after an Owner approves its enrolment.'
               }
               action={
-                hasCapability('device.approve') ? (
+                canAddDevice ? (
                   <Button href={consoleHref('fleet-enrollment')}>
                     Add a device
                   </Button>
@@ -2738,23 +2780,23 @@ function FleetFilters({
   filters,
   linuxOnly,
   canReadGroups,
+  canBrowseGroups,
   canReadMetadata,
   canReadRing,
   canReadReleases,
   groups = [],
   scopedGroup = null,
-  busy,
   onApply,
 }: {
   readonly filters: FleetListFilters
   readonly linuxOnly: boolean
   readonly canReadGroups: boolean
+  readonly canBrowseGroups: boolean
   readonly canReadMetadata: boolean
   readonly canReadRing: boolean
   readonly canReadReleases: boolean
   readonly groups?: readonly DeviceGroup[]
   readonly scopedGroup?: DeviceGroup | null
-  readonly busy: boolean
   readonly onApply: (
     update: (filters: FleetListFilters) => FleetListFilters,
   ) => void
@@ -2894,7 +2936,6 @@ function FleetFilters({
             id="fleet-search"
             type="search"
             value={search}
-            disabled={busy}
             onChange={(event) => updateSearch(event.target.value)}
             placeholder="Name, model, serial, ID, or device details"
           />
@@ -2910,7 +2951,6 @@ function FleetFilters({
               <NativeSelect
                 id="fleet-authority"
                 value={filters.authorityStatus ?? ''}
-                disabled={busy}
                 onChange={(event) =>
                   update(
                     'authorityStatus',
@@ -2930,7 +2970,6 @@ function FleetFilters({
               <NativeSelect
                 id="fleet-platform"
                 value={filters.platform ?? ''}
-                disabled={busy}
                 onChange={(event) =>
                   update(
                     'platform',
@@ -2955,7 +2994,6 @@ function FleetFilters({
                 <NativeSelect
                   id="fleet-management"
                   value={filters.management ?? ''}
-                  disabled={busy}
                   onChange={(event) =>
                     update(
                       'management',
@@ -2980,7 +3018,6 @@ function FleetFilters({
               <NativeSelect
                 id="fleet-liveness"
                 value={filters.liveness ?? ''}
-                disabled={busy}
                 onChange={(event) =>
                   update(
                     'liveness',
@@ -3005,7 +3042,6 @@ function FleetFilters({
               <FleetDraftInput
                 id="fleet-os-version"
                 applied={filters.osVersion}
-                disabled={busy}
                 onCommit={(value) => update('osVersion', value)}
               />
             </Field>
@@ -3014,7 +3050,6 @@ function FleetFilters({
                 <NativeSelect
                   id="fleet-supervised"
                   value={filters.supervised ?? ''}
-                  disabled={busy}
                   onChange={(event) =>
                     update(
                       'supervised',
@@ -3039,7 +3074,6 @@ function FleetFilters({
                 <NativeSelect
                   id="fleet-enrolment-type"
                   value={filters.enrolmentType ?? ''}
-                  disabled={busy}
                   onChange={(event) =>
                     update(
                       'enrolmentType',
@@ -3067,7 +3101,6 @@ function FleetFilters({
                 <NativeSelect
                   id="fleet-group"
                   value={filters.group ?? ''}
-                  disabled={busy}
                   onChange={(event) =>
                     update('group', event.target.value || undefined)
                   }
@@ -3086,7 +3119,6 @@ function FleetFilters({
                 <FleetDraftInput
                   id="fleet-user"
                   applied={filters.user}
-                  disabled={busy}
                   onCommit={(value) => update('user', value)}
                 />
               </Field>
@@ -3097,7 +3129,6 @@ function FleetFilters({
                   <FleetDraftInput
                     id="fleet-tag"
                     applied={filters.tag}
-                    disabled={busy}
                     onCommit={(value) => update('tag', value)}
                   />
                 </Field>
@@ -3105,7 +3136,6 @@ function FleetFilters({
                   <ExpiryWindowSelect
                     id="fleet-warranty-window"
                     value={filters.warrantyEndsWithinDays}
-                    disabled={busy}
                     onChange={(value) =>
                       update('warrantyEndsWithinDays', value)
                     }
@@ -3115,7 +3145,6 @@ function FleetFilters({
                   <ExpiryWindowSelect
                     id="fleet-lease-window"
                     value={filters.leaseEndsWithinDays}
-                    disabled={busy}
                     onChange={(value) => update('leaseEndsWithinDays', value)}
                   />
                 </Field>
@@ -3125,7 +3154,6 @@ function FleetFilters({
               <Input
                 id="fleet-placement"
                 value={placement}
-                disabled={busy}
                 onChange={(event) => updatePlacement(event.target.value)}
               />
             </Field>
@@ -3134,7 +3162,6 @@ function FleetFilters({
                 <NativeSelect
                   id="fleet-ring"
                   value={filters.ring ?? ''}
-                  disabled={busy}
                   onChange={(event) =>
                     update(
                       'ring',
@@ -3154,7 +3181,6 @@ function FleetFilters({
                 <input
                   type="checkbox"
                   checked={filters.agentReleaseMismatch === true}
-                  disabled={busy}
                   onChange={(event) =>
                     update(
                       'agentReleaseMismatch',
@@ -3169,7 +3195,6 @@ function FleetFilters({
               <input
                 type="checkbox"
                 checked={filters.policyDeviation === true}
-                disabled={busy}
                 onChange={(event) =>
                   update(
                     'policyDeviation',
@@ -3183,7 +3208,6 @@ function FleetFilters({
               <input
                 type="checkbox"
                 checked={filters.retired === true}
-                disabled={busy}
                 onChange={(event) =>
                   update('retired', event.target.checked ? true : undefined)
                 }
@@ -3191,7 +3215,7 @@ function FleetFilters({
               Retired only
             </label>
           </div>
-          {canReadGroups ? (
+          {canBrowseGroups ? (
             <p className="fleet-muted">
               <Link to={consoleHref('fleet-groups')}>Browse device groups</Link>{' '}
               to see the full membership of any group.
@@ -3214,12 +3238,10 @@ function expiryWindowLabel(days: string): string {
 function ExpiryWindowSelect({
   id,
   value,
-  disabled,
   onChange,
 }: {
   readonly id: string
   readonly value: string | undefined
-  readonly disabled: boolean
   readonly onChange: (value: string | undefined) => void
 }) {
   const options: readonly string[] =
@@ -3231,7 +3253,6 @@ function ExpiryWindowSelect({
     <NativeSelect
       id={id}
       value={value ?? ''}
-      disabled={disabled}
       onChange={(event) => onChange(event.target.value || undefined)}
     >
       <NativeSelectOption value="">Any time</NativeSelectOption>
@@ -3247,12 +3268,10 @@ function ExpiryWindowSelect({
 function FleetDraftInput({
   id,
   applied,
-  disabled,
   onCommit,
 }: {
   readonly id: string
   readonly applied: string | undefined
-  readonly disabled: boolean
   readonly onCommit: (value: string | undefined) => void
 }) {
   const [draft, setDraft] = useState(applied ?? '')
@@ -3271,7 +3290,6 @@ function FleetDraftInput({
     <Input
       id={id}
       value={draft}
-      disabled={disabled}
       onChange={(event) => {
         const value = event.target.value
         setDraft(value)
@@ -3301,6 +3319,7 @@ function agentCell(
 }
 
 function DeviceTable({
+  canOpenGroup,
   fleetSearch,
   rows,
   checkInWindow,
@@ -3318,6 +3337,7 @@ function DeviceTable({
   onSortChange,
   onRingChanged,
 }: {
+  readonly canOpenGroup: boolean
   readonly fleetSearch: string
   readonly rows: readonly AllDevicesRow[]
   readonly checkInWindow: FleetCheckInWindow | undefined
@@ -3517,9 +3537,13 @@ function DeviceTable({
             {row.groups.map(({ id, name }, index) => (
               <Fragment key={id}>
                 {index === 0 ? '' : '; '}
-                <Link to={consoleHref('fleet-group-detail', { groupId: id })}>
-                  {name}
-                </Link>
+                {canOpenGroup ? (
+                  <Link to={consoleHref('fleet-group-detail', { groupId: id })}>
+                    {name}
+                  </Link>
+                ) : (
+                  name
+                )}
               </Fragment>
             ))}
             {row.groupMembershipPartial ? partialGroupMembership : null}

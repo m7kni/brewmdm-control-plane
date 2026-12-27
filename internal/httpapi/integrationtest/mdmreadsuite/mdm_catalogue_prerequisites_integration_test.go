@@ -25,7 +25,7 @@ func TestMDMPackageCatalogueAssignmentPrerequisiteRoutes(t *testing.T) {
 	}
 	tool, helper := item("Example Tool", "com.example.tool"), item("Example Helper", "com.example.helper")
 	group := uuid.New()
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `WITH actor AS (SELECT id FROM users WHERE role='operator' LIMIT 1), inserted AS (
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `WITH actor AS (SELECT user_id AS id FROM access_assignments WHERE role='operator' LIMIT 1), inserted AS (
  INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
  SELECT $1,'Example group',1,id,clock_timestamp(),clock_timestamp() FROM actor RETURNING id,created_by_user_id
  ) INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)

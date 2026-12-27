@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/micromdm/nanomdm/mdm"
 )
@@ -121,7 +122,7 @@ func (service *PostgresService) setBootstrapTokenOnce(ctx context.Context, cert 
 	if err = tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&instant); err != nil {
 		return err
 	}
-	now := pgTime(instant)
+	now := pgconv.Timestamptz(instant.UTC())
 	expected := p.bundle
 	expected.token, err = expectedEscrowToken(ctx, tx, p.bundle.channel.DeviceChannelID, "bootstrap", p.sealed, now)
 	if err != nil {

@@ -569,6 +569,7 @@ const withCapabilities = (granted, element) =>
       {
         value: {
           role: 'custom',
+          administrativeAuthority: false,
           hasCapability: (name) => granted.includes(name),
         },
       },

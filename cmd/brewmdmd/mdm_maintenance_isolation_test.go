@@ -126,7 +126,7 @@ func TestMDMMaintenanceAppConfigurationPassesFailedTarget(t *testing.T) {
 		}
 	}
 	actor := uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+	exec(insertFixtureAssignment, actor, "owner")
 	exec(`INSERT INTO mdm_app_config_revisions(bundle_identifier,revision,created_by_user_id,nonce,ciphertext,tag)
 	VALUES('test.example.app',1,$1,decode(repeat('01',12),'hex'),'sealed',decode(repeat('02',16),'hex'))`, actor)
 	for i, name := range []string{"first", "second"} {

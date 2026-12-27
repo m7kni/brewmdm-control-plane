@@ -2,7 +2,6 @@ package oidc
 
 import (
 	"bytes"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -73,7 +72,8 @@ VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())`,
 			connection, legacy.EmergencySubject, legacy.EmergencyClaim, generation, owner, identity); err != nil {
 			return err
 		}
-		minted, err := NewAuthGeneralSessionMinter(rand.Reader).MintGeneralSession(ctx, tx, owner, identity)
+		// Step 184 predates the assignment check in the current auth minter.
+		minted, err := (testGeneralSessionMinter{}).MintGeneralSession(ctx, tx, owner, identity)
 		clear(minted.SessionToken)
 		clear(minted.CSRFToken)
 		session = minted.ID

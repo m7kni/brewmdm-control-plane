@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicefacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -57,7 +58,7 @@ func (routes deviceFactsRoutes) report(writer http.ResponseWriter, request *http
 		agentAuthenticationFailure(writer)
 		return
 	}
-	if err != nil || !canonicalUUID(deviceID) {
+	if err != nil || !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Dependency: ErrAgentSessionUnavailable})
 		return
 	}
@@ -97,7 +98,7 @@ func (routes deviceFactsRoutes) current(writer http.ResponseWriter, request *htt
 		return
 	}
 	deviceID := chi.URLParam(request, "deviceId")
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

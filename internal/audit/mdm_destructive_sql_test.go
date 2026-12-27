@@ -55,7 +55,12 @@ func TestMDMDestructiveAuditSQLSessionKind(t *testing.T) {
 				t.Fatal(err)
 			}
 			actor, subject := uuid.New(), uuid.New()
-			if _, err = h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, actor); err != nil {
+			seed := `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+				INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`
+			if mode == "forward" {
+				seed = `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`
+			}
+			if _, err = h.ApplicationPool().Exec(ctx, seed, actor); err != nil {
 				t.Fatal(err)
 			}
 			insert := func(data string) error {

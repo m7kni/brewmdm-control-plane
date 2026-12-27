@@ -40,7 +40,8 @@ func TestRemediationStatementsDoNotGrowWithDevices(t *testing.T) {
 		}
 	}
 	owner, sessionID := uuid.New(), uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
 		VALUES($1,$2,'general',sha256($3),sha256($4),now(),now()+interval '1 hour',now()+interval '2 hours')`,
 		sessionID, owner, []byte(sessionID.String()), []byte(owner.String()))

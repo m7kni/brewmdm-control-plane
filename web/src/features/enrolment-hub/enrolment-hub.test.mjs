@@ -174,7 +174,8 @@ test('the link manager resolves on the enrolment route for Admin without opening
     'mdm.enrolment-links.manage',
   ])
   assert.match(admin, /<h1[^>]*>Enrolment links<\/h1>/)
-  assert.match(admin, /name="expiresAt"/)
+  assert.match(admin, /name="expiryPreset"/)
+  assert.match(admin, /value="custom"/)
   assert.match(admin, /name="maxUses"/)
   assert.match(admin, /name="requireSignIn"/)
   assert.doesNotMatch(

@@ -219,13 +219,12 @@ WHERE a.event_type='mdm.remote-operation.requested' AND a.subject_id=$1
 	oidcExec(t, h, `ALTER TABLE api_agent_domain_events DROP CONSTRAINT fixture_refuse_mobile_power_link`)
 	assertMobilePowerQueued(t, h, user, "ShutDownDevice", post(shutdown, rollbackKey))
 
-	// Admin retains both browser capabilities, but cannot lend Owner authority.
-	oidcExec(t, h, `UPDATE users SET role='admin' WHERE id=$1`, user)
-	assertStatus(t, "demoted Owner restart replay", post(restart, restartKey), http.StatusForbidden)
-	for _, key := range []string{shutdownKey, uuid.NewString()} {
-		assertStatus(t, "demoted Owner shutdown", post(shutdown, key), http.StatusForbidden)
-	}
-	oidcExec(t, h, `UPDATE users SET role='owner' WHERE id=$1`, user)
+	// The same credential follows the issuer to Admin, including on replay.
+	oidcExec(t, h, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, user)
+	assertStatus(t, "Admin restart replay", post(restart, restartKey), http.StatusAccepted)
+	assertStatus(t, "Admin shutdown replay", post(shutdown, shutdownKey), http.StatusAccepted)
+	assertMobilePowerQueued(t, h, user, "ShutDownDevice", post(shutdown, uuid.NewString()))
+	oidcExec(t, h, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, user)
 	oidcAge(t, h, user, 0)
 	revoke := ownerLogRequestWithCredentials(http.MethodDelete, "/api/v1/access/api-tokens/"+ownerGrant.Token.ID, nil, token, csrf)
 	operationFixtureBrowserHeaders(revoke)
@@ -236,7 +235,7 @@ WHERE a.event_type='mdm.remote-operation.requested' AND a.subject_id=$1
 	for _, key := range []string{shutdownKey, uuid.NewString()} {
 		assertStatus(t, "revoked credential shutdown", post(shutdown, key), http.StatusUnauthorized)
 	}
-	assertRemoteEffects(t, h, 3)
+	assertRemoteEffects(t, h, 4)
 }
 
 func mobilePowerGET(router http.Handler, token, csrf []byte, suffix string) *httptest.ResponseRecorder {

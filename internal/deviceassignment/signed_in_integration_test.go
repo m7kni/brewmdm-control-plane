@@ -15,7 +15,7 @@ func TestASignedInPersonIsAVerifiedHolderWhileActive(t *testing.T) {
 	f := newFixture(t)
 	signedIn := func(subject string) (user, identity string) {
 		user, identity = uuid.NewString(), uuid.NewString()
-		f.exec(`INSERT INTO users(id,role,state) VALUES($1,NULL,'active')`, user)
+		f.exec(`INSERT INTO users(id,state) VALUES ($1,'active')`, user)
 		f.exec(`INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) SELECT $1,id,issuer,$2,$3 FROM oidc_connections`, identity, subject, user)
 		return user, identity
 	}

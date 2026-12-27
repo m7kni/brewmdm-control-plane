@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/retention"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	limits "github.com/m7kni/brewmdm-protocol/go/maintenance"
@@ -21,7 +22,8 @@ import (
 func seedExpiredExports(ctx context.Context, t *testing.T, harness *testdb.Harness, count int) {
 	t.Helper()
 	pool, user := harness.ApplicationPool(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, user); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	for range count {
@@ -229,7 +231,7 @@ WHERE receipt.run_id = $1`, runID).Scan(&replayedReceipt, &bound, &completed, &a
 				t.Fatal("retry rewrote the receipt or removed more expired rows")
 			}
 			if tc.corrupt {
-				if bound.Valid || completed.Valid || !samePGUUID(attached, pgUUID(runID)) {
+				if bound.Valid || completed.Valid || !samePGUUID(attached, pgconv.UUID(runID)) {
 					t.Fatal("invalid receipt was bound or its pending run was lost")
 				}
 				return

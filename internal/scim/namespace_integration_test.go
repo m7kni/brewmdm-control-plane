@@ -40,7 +40,8 @@ FROM oidc_connections RETURNING id`).Scan(&active); err != nil {
 		t.Fatal(err)
 	}
 	currentUser, currentIdentity := uuid.New(), uuid.New()
-	if _, err := app.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, currentUser); err != nil {
+	if _, err := app.Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, currentUser); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.Exec(ctx, `INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id,state,created_at) SELECT $1,id,issuer,'same-subject',$2,'active',clock_timestamp() FROM oidc_connections WHERE id=$3`, currentIdentity, currentUser, active); err != nil {

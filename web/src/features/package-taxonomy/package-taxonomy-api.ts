@@ -1,6 +1,7 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import type { PackageTaxonomyTag } from './PackageTaxonomyFilter'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record } from '../../lib/wire-json'
 
 export interface TaxonomyPackageView {
   readonly kind: 'formula' | 'cask'
@@ -152,9 +153,6 @@ function stringList(value: unknown): boolean {
   return Array.isArray(value) && value.every((tag) => typeof tag === 'string')
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
 function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }

@@ -618,7 +618,7 @@ func seedOperatorSyncStateForTest(t *testing.T, fixture operatorFixture) error {
 
 func setSyncRole(role string) func(context.Context, operatorFixture) error {
 	return func(ctx context.Context, fixture operatorFixture) error {
-		_, err := fixture.harness.AdminPool().Exec(ctx, `UPDATE users SET role=$1 WHERE id=$2`, role, fixture.session.UserID)
+		_, err := fixture.harness.AdminPool().Exec(ctx, `UPDATE access_assignments SET role=$1 WHERE user_id=$2`, role, fixture.session.UserID)
 		return err
 	}
 }

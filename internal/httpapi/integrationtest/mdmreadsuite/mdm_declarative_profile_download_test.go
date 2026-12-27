@@ -136,10 +136,10 @@ INSERT INTO mdm_profile_deliveries(id,profile_id,enrolment_id,command_uuid,sourc
 	}
 
 	sessionDigest := profileRemovalHTTPDigest("brewmdm.session-token/v1", token)
-	exec(`UPDATE users SET role='auditor' WHERE id=(SELECT user_id FROM sessions WHERE token_digest=$1)`, sessionDigest[:])
+	exec(`UPDATE access_assignments SET role='auditor' WHERE user_id=(SELECT user_id FROM sessions WHERE token_digest=$1)`, sessionDigest[:])
 	refuse(delivery)
 	listed(false)
-	exec(`UPDATE users SET role='admin' WHERE id=(SELECT user_id FROM sessions WHERE token_digest=$1)`, sessionDigest[:])
+	exec(`UPDATE access_assignments SET role='admin' WHERE user_id=(SELECT user_id FROM sessions WHERE token_digest=$1)`, sessionDigest[:])
 	exec(`UPDATE mdm_profile_assignments SET generation=2 WHERE id=$1`, assignment)
 	listed(true) // The old fetch is historical, not the current assignment's file.
 	// A deferred apply can have an action and a receipt but no delivery row.

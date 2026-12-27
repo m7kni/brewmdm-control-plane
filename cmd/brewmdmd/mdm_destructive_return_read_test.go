@@ -74,7 +74,7 @@ func TestMountedADEReturnChoices(t *testing.T) {
 	}
 	owner := seedAuditStreamOwnerFreshness(ctx, t, f.h, "clock_timestamp()")
 	auditor := seedAuditStreamOwnerFreshness(ctx, t, f.h, "clock_timestamp()")
-	exec(`UPDATE users SET role='auditor' WHERE id=$1`, auditor.UserID)
+	exec(`UPDATE access_assignments SET role='auditor',current_role_event_id=NULL WHERE user_id=$1`, auditor.UserID)
 	sessions := auth.NewStore(f.pool)
 	commands, materialiser, err := newMDMDestructiveRuntime(f.process, f.pool, sessions, f.factory)
 	if err != nil {

@@ -16,6 +16,8 @@ func AcquireOwnerInvariantLock(ctx context.Context, tx pgx.Tx) error {
 // CountActiveOwners reads the global count, never a filtered console page.
 func CountActiveOwners(ctx context.Context, tx pgx.Tx) (int64, error) {
 	var owners int64
-	err := tx.QueryRow(ctx, `SELECT count(*) FROM users WHERE role='owner' AND state='active'`).Scan(&owners)
+	err := tx.QueryRow(ctx, `SELECT count(DISTINCT u.id) FROM users u JOIN access_assignments a ON a.user_id=u.id
+WHERE a.role='owner' AND u.state='active' AND u.removed_at IS NULL AND NOT a.limited
+ AND EXISTS (SELECT FROM access_assignments WHERE user_id=u.id`+assignmentSetHaving+`)`).Scan(&owners)
 	return owners, err
 }

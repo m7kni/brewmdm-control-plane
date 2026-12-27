@@ -157,8 +157,11 @@ func (service *Service) CreateTx(ctx context.Context, tx pgx.Tx, scope *mdmbound
 }
 
 func (service *Service) createTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, session auth.Session, input Input, agent *AgentDelivery, catalogue catalogueAuthority, accepted ...*mdmboundary.AcceptedCohortAuthority) (Delivery, error) {
-	if service == nil || service.pool == nil || !canonicalUUID(input.EnrolmentID) || input.BundleIdentifier == "" || len(input.BundleIdentifier) > 255 || input.ExpectedVersion == "" || len(input.ExpectedVersion) > 255 || input.Package.Validate() != nil {
+	if service == nil || service.pool == nil || !canonicalid.Valid(input.EnrolmentID) || input.BundleIdentifier == "" || len(input.BundleIdentifier) > 255 || input.ExpectedVersion == "" || len(input.ExpectedVersion) > 255 || input.Package.Validate() != nil {
 		return Delivery{}, ErrInvalidDelivery
+	}
+	if session.SelectedGrant != nil && (!catalogue.checked || catalogue.assigned || catalogue.scheduled || catalogue.selfService || agent != nil || len(accepted) != 0) {
+		return Delivery{}, ErrForbidden
 	}
 	// The catalogue delivers what an Owner or Admin approved. Any other package
 	// comes from the caller, who then needs the authority to add software.
@@ -316,7 +319,7 @@ func (service *Service) createTx(ctx context.Context, tx pgx.Tx, scope *mdmbound
 		case catalogue.scheduled:
 			origin = catalogue.origin
 		case receipt.user != nil:
-			origin = commandorigin.Personal(*receipt.user, session.AgentUseID(), capability)
+			origin = commandorigin.Personal(*receipt.user, session.TokenUseID(), capability)
 		default:
 			return ErrForbidden
 		}
@@ -465,13 +468,12 @@ func validManifestID(id string) bool {
 }
 
 func installCommand(commandUUID, manifestURL string) ([]byte, error) {
-	if !canonicalUUID(commandUUID) || !validOrigin(strings.TrimSuffix(manifestURL, "/manifest")) {
+	if !canonicalid.Valid(commandUUID) || !validOrigin(strings.TrimSuffix(manifestURL, "/manifest")) {
 		return nil, ErrInvalidDelivery
 	}
 	return plist.Marshal(map[string]any{"CommandUUID": commandUUID, "Command": map[string]any{"RequestType": "InstallEnterpriseApplication", "ManifestURL": manifestURL}})
 }
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }
-func validOrigin(value string) bool   { parsed, err := urlParse(value); return err == nil && parsed }
+func validOrigin(value string) bool { parsed, err := urlParse(value); return err == nil && parsed }
 func urlParse(value string) (bool, error) {
 	// Keep the same strict URL contract as Package without accepting paths,
 	// credentials, queries or fragments for a server-origin setting.
@@ -490,6 +492,12 @@ func requireCreate(ctx context.Context, tx pgx.Tx, session auth.Session, capabil
 	now, err := storepkg.DatabaseNow(ctx, tx)
 	if err != nil {
 		return fmt.Errorf("enterprise application authority unavailable: %w", err)
+	}
+	if capability == authz.SoftwareManage {
+		if err := auth.RequireFleetSessionCapability(ctx, tx, user, sid, now, authz.SoftwareManage, false); err != nil {
+			return ErrForbidden
+		}
+		return nil
 	}
 	if err := auth.RequireRoutineSessionCapability(ctx, tx, user, sid, now, capability); err != nil {
 		return ErrForbidden

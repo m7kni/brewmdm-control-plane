@@ -89,7 +89,7 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 	}
 	actionProperties := action["properties"].(map[string]any)
 	actionProperties["wifiProfiles"] = returnChoices("Current Library choices for mode ade only. Present only on an available return-to-service action with the choices preference and a qualified unattended ADE path. Use the stored profile ID as returnToService.wifiProfileId. Command admission rechecks eligibility.")
-	actionProperties["profileWifiProfiles"] = returnChoices("Current Library choices for mode profile only. Present only on an available return-to-service action with the choices preference, Owner profile issuance and destructive authority, and a qualified predecessor. This does not depend on ADE choice availability. Use the stored profile ID as returnToService.wifiProfileId. Command admission rechecks eligibility.")
+	actionProperties["profileWifiProfiles"] = returnChoices("Current Library choices for mode profile only. Present only on an available return-to-service action with the choices preference, Owner or Admin profile issuance and destructive authority, and a qualified predecessor. This does not depend on ADE choice availability. Use the stored profile ID as returnToService.wifiProfileId. Command admission rechecks eligibility.")
 	lostModeAction := closedOpenAPIObject([]string{"action", "available", "reason"}, map[string]any{"action": map[string]any{"enum": []string{"enable-lost-mode", "play-lost-mode-sound", "request-location", "disable-lost-mode", "read-location"}}, "available": map[string]any{"type": "boolean"}, "reason": nullableString})
 	parked := closedOpenAPIObject([]string{"commandUuid", "command", "parkedAt"}, map[string]any{"commandUuid": map[string]any{"type": "string"}, "command": map[string]any{"type": "string"}, "parkedAt": timestamp})
 	lostMode := map[string]any{"oneOf": []any{closedOpenAPIObject([]string{"actions", "parked"}, map[string]any{"actions": map[string]any{"type": "array", "items": lostModeAction}, "parked": map[string]any{"type": "array", "items": parked}}), map[string]any{"type": "null"}}, "description": "Null unless the target is an iPhone or iPad, Lost Mode routes are composed and the role holds mdm.lost-mode.manage or mdm.location.read. Parked lists commands the device refused with 12078 while in Lost Mode; they are parked, never retried."}
@@ -97,7 +97,7 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 		closedOpenAPIObject([]string{"state", "heldUntil"}, map[string]any{"state": map[string]any{"enum": []string{"open", "held"}}, "heldUntil": map[string]any{"type": "null"}}),
 		closedOpenAPIObject([]string{"state", "heldUntil"}, map[string]any{"state": map[string]any{"const": "awaiting-token-update"}, "heldUntil": timestamp}),
 		map[string]any{"type": "null"},
-	}, "description": "Whether the device channel refuses an Authenticate from another enrolment profile lineage, exactly as the check-in guard enforces it. open: a newly installed profile may enrol the device. held: refused until CheckOut, an Owner release or retirement. awaiting-token-update: a profile installed after CheckOut or release has Authenticated but not completed its first TokenUpdate; refused until heldUntil, 15 minutes after that profile's SCEP issuance, which retries do not extend. Null for a retired enrolment."}
+	}, "description": "Whether the device channel refuses an Authenticate from another enrolment profile lineage, exactly as the check-in guard enforces it. open: a newly installed profile may enrol the device. held: refused until CheckOut, an administrative release or retirement. awaiting-token-update: a profile installed after CheckOut or release has Authenticated but not completed its first TokenUpdate; refused until heldUntil, 15 minutes after that profile's SCEP issuance, which retries do not extend. Null for a retired enrolment."}
 	refusal := closedOpenAPIObject([]string{"subjectKind", "subjectId", "enrolmentId", "reason", "lastRefusedAt", "channelHold"}, map[string]any{
 		"subjectKind": map[string]any{"enum": []string{"enrolment", "device-channel"}}, "subjectId": id,
 		"enrolmentId": map[string]any{"type": []string{"string", "null"}, "format": "uuid"},
@@ -168,7 +168,7 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 	certificates["description"] = "The device's certificate inventory, soonest expiry first. expiry is expired at or after notAfter, expiring when notAfter is within expiryWarningSeconds of evaluatedAt (the server clock), otherwise valid. observed once either source has reported; unavailable before that or for an enrolment that is not active."
 	fileVaultReveal := closedOpenAPIObject([]string{"deviceChannelId"}, map[string]any{
 		"deviceChannelId":              map[string]any{"type": "string", "minLength": 1, "maxLength": 255},
-		"agentRevealApprovalAvailable": map[string]any{"type": "boolean", "description": "Present and true only for an eligible Owner's browser when single-device agent approval is mounted. Not proof of eligible custody."},
+		"agentRevealApprovalAvailable": map[string]any{"type": "boolean", "description": "Present and true only for an eligible issuer's browser when single-device agent approval is mounted. Not proof of eligible custody."},
 	})
 	proof := "a current step-up window or a per-reveal passkey assertion"
 	if oidcOnly {
@@ -176,7 +176,7 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 	}
 	fileVaultReveal["description"] = "Optional. The FileVault recovery key reveal locator: present only while the reveal routes are composed, for a browser session holding device-secrets.reveal, on the one current Mac device enrolment of its channel. Absent for bearer and agent callers. It never depends on escrow state and is not authority: the reveal route rechecks the session, " + proof + ", and custody."
 	settingsAction := closedOpenAPIObject([]string{"action", "available", "reason"}, map[string]any{"action": map[string]any{"enum": []string{"device-name", "time-zone", "wallpaper", "data-roaming", "personal-hotspot", "refresh-cellular-plans", "clear-restrictions-password"}}, "available": map[string]any{"type": "boolean"}, "reason": nullableString})
-	settingsCommands := map[string]any{"oneOf": []any{closedOpenAPIObject([]string{"actions"}, map[string]any{"actions": map[string]any{"type": "array", "items": settingsAction}}), map[string]any{"type": "null"}}, "description": "Null unless the Settings commands route is composed and the browser user may request Settings for this target. On iPhone and iPad, mdm.remote-operations on a signed-in OIDC session offers the Settings items. Only Owner sees the stand-alone commands and Mac device-name. The mutation rechecks authority and availability."}
+	settingsCommands := map[string]any{"oneOf": []any{closedOpenAPIObject([]string{"actions"}, map[string]any{"actions": map[string]any{"type": "array", "items": settingsAction}}), map[string]any{"type": "null"}}, "description": "Null unless the Settings commands route is composed and the browser user may request Settings for this target. On iPhone and iPad, mdm.remote-operations on a signed-in OIDC session offers the Settings items. Only an Owner or Admin sees the stand-alone commands and Mac device-name. The mutation rechecks authority and availability."}
 	enrolledBy := closedOpenAPIObject([]string{"provider", "subjectId", "userName", "signedInAt"}, map[string]any{
 		"provider": map[string]any{"type": "string"}, "subjectId": map[string]any{"type": "string"},
 		"userName": nullableString, "signedInAt": timestamp,
@@ -212,7 +212,7 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 		"status":        map[string]any{"enum": []string{"not-requested", "queued", "sent", "awaiting-check-out", "checked-out", "released", "unconfirmed"}},
 		"reason":        nullableString,
 		"observedAt":    nullableTimestamp,
-		"releaseUsable": map[string]any{"type": "boolean", "description": "Whether server-side release is a possible fallback. Release still requires separate Owner authority."},
+		"releaseUsable": map[string]any{"type": "boolean", "description": "Whether server-side release is a possible fallback. Release still requires separate Owner or Admin authority."},
 	})
 	removeManagement["description"] = "Optional. Browser Owner/Admin availability and last retained request. Null reason means eligible. A command acknowledgement or a server release does not confirm device CheckOut."
 	enrolmentHistory := map[string]any{
@@ -241,6 +241,11 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 		"enrolmentHistory":          enrolmentHistory,
 		"enrolmentHistoryTruncated": map[string]any{"const": true, "description": "Present if more retained events exist than can be shown."},
 	})
+	schemas["MDMFleetEnrolmentEligibility"] = closedOpenAPIObject([]string{"enrolment", "actions", "lostMode"}, map[string]any{
+		"enrolment": summary,
+		"actions":   map[string]any{"type": "array", "items": action},
+		"lostMode":  lostMode,
+	})
 	operation := func(summary, description, schema string) map[string]any {
 		responses := map[string]any{"200": map[string]any{"description": "Authorized enrolment read", "headers": map[string]any{"Cache-Control": map[string]any{"schema": map[string]any{"const": "no-store"}}}, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/" + schema}}}}}
 		for code, description := range map[string]string{"400": "Invalid request", "401": "Unauthorized", "403": "Forbidden", "404": "Enrolment not found", "503": "Unavailable or response budget exceeded"} {
@@ -259,10 +264,16 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 	refusals := operation("Read refused MDM re-enrolments", "FleetRead is reauthorized in a read-only repeatable-read snapshot. Each page scans at most pageItems device channels, including correlated devices, and reports their latest retained rebind-refused audit. A page may be empty with a nextCursor; continue until null. The opaque SHA-256 scan cursor is never a channel name or an enrolment UUID. Audit subjectKind/subjectId retain the actual subject. enrolmentId is the current real device enrolment, or null before its first TokenUpdate; never use subjectId as a release target. channelHold is current, not the state at refusal, and null for retirement. lastRefusedAt is the latest retained audit time, not every retry: refusal audits are deduplicated per certificate/subject/hour. A released hold does not un-revoke a refused certificate; install a freshly issued profile. The complete response envelope is responseBytes bounded with adaptive cutting; an unfit row is unavailable. Strict browser GET rules apply; only an optional singleton cursor is accepted. No raw channel names, certificate digests or identity material are exposed.", "MDMEnrolmentRebindRefusalPage")
 	refusals["parameters"] = append(refusals["parameters"].([]map[string]any), map[string]any{"name": "cursor", "in": "query", "required": false, "schema": map[string]any{"type": "string", "maxLength": limits.CursorUTF8Bytes, "pattern": "^[0-9a-f]{64}$"}})
 	paths["/api/v1/mdm/enrolment-rebind-refusals"] = map[string]any{"get": refusals}
-	detail := operation("Read an exact MDM device enrolment", "Exact enrolment UUID, never serial matching or agent ownership. FleetRead and strict browser GET rules match the list. Disabled/retired enrolments remain readable with actions disabled. Inventory requires exact current acknowledged queue/result ownership. UUID survives Authenticate, and retained typed DDM facts lack a provable generation witness, so declarativeStatus is unavailable with the unreported typed shape. Availability includes canonical generated schema, issued rights, fresh session and composed runtime. Mutations reauthorize their own guards. Generic iOS remote actions are unavailable; supervised Lost Mode actions are listed under lostMode and use their own routes.", "MDMFleetEnrolmentDetail")
+	detail := operation("Read an exact MDM device enrolment", "Exact enrolment UUID, never serial matching or agent ownership. FleetRead and strict browser GET rules match the list. Disabled/retired enrolments remain readable with actions disabled. Inventory requires exact current acknowledged queue/result ownership. UUID survives Authenticate, and retained typed DDM facts lack a provable generation witness, so declarativeStatus is unavailable with the unreported typed shape. Availability includes canonical generated schema, issued rights, fresh session and composed runtime. Mutations reauthorize their own guards. Generic iOS remote actions are unavailable; supervised Lost Mode actions are listed under lostMode and use their own routes. Pass view=eligibility to read only enrolment, actions and lostMode without inventory, certificates, command history or declarative evidence.", "MDMFleetEnrolmentDetail")
 	detail["parameters"] = append(detail["parameters"].([]map[string]any),
 		map[string]any{"name": "enrolmentId", "in": "path", "required": true, "schema": id},
+		map[string]any{"name": "view", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"eligibility"}}, "description": "Select the lighter eligibility and identity projection without inventory, certificates, command history or declarative evidence."},
 		map[string]any{"name": "Prefer", "in": "header", "required": false, "schema": map[string]any{"const": returnToServiceChoicesPreference}, "description": "Request the Return to Service readback on the existing action. ADE and profile re-enrolment are qualified independently. The action gives eligible stored Wi-Fi choices for each available mode, or a bounded refusal if neither is available. This GET does not queue a command, issue a profile or refresh evidence."})
+	detailContent := detail["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
+	detailContent["schema"] = map[string]any{"oneOf": []any{
+		map[string]any{"$ref": "#/components/schemas/MDMFleetEnrolmentDetail"},
+		map[string]any{"$ref": "#/components/schemas/MDMFleetEnrolmentEligibility"},
+	}}
 	paths["/api/v1/mdm/enrolments/{enrolmentId}"] = map[string]any{"get": detail}
 
 	failure := closedOpenAPIObject([]string{"domain", "code", "reason"}, map[string]any{

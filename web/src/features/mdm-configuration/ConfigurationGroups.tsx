@@ -1,3 +1,5 @@
+import { Link } from 'react-router'
+import { groupDetailPath } from '../fleet-groups/group-model'
 import { AssignedGroups } from '../library-assignments/AssignedGroups'
 import type { AssignedGroupsState } from '../library-assignments/use-assigned-groups'
 import type { LibraryItem } from './builder-client'
@@ -14,6 +16,7 @@ export function ConfigurationGroups({
   if (standing !== null && standing.length === 0)
     return <AssignedGroups state={cohorts} sourceId={item.id} />
 
+  const groupIds = item.layerAssignments?.groupIds
   const showCohorts =
     cohorts.kind !== 'loaded' ||
     (cohorts.bySource.get(item.id)?.length ?? 0) > 0
@@ -25,9 +28,26 @@ export function ConfigurationGroups({
         <div>
           <span className="text-ink-muted">Standing groups</span>
           <ul className="m-0 flex list-none flex-wrap gap-x-2 p-0">
-            {standing.map((name) => (
-              <li key={name}>{name}</li>
-            ))}
+            {standing.map((name, index) => {
+              const groupId =
+                groupIds?.length === standing.length
+                  ? groupIds[index]
+                  : undefined
+              return (
+                <li key={name}>
+                  {groupId === undefined ? (
+                    name
+                  ) : (
+                    <Link
+                      className="ui-inline-link"
+                      to={groupDetailPath(groupId)}
+                    >
+                      {name}
+                    </Link>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}

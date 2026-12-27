@@ -212,7 +212,7 @@ VALUES ('fixture-staff',$1,clock_timestamp())`, directoryID)
 	var consoleSessions, portalSessions int
 	var roleless bool
 	if err := harness.AdminPool().QueryRow(ctx, `SELECT (SELECT count(*) FROM sessions),
-(SELECT count(*) FROM user_enrolment_sign_ins), role IS NULL FROM users WHERE id=$1`, person.UserID).Scan(&consoleSessions, &portalSessions, &roleless); err != nil {
+(SELECT count(*) FROM user_enrolment_sign_ins), NOT EXISTS(SELECT FROM access_assignments WHERE user_id=$1) FROM users WHERE id=$1`, person.UserID).Scan(&consoleSessions, &portalSessions, &roleless); err != nil {
 		t.Fatal(err)
 	}
 	if consoleSessions != 0 || portalSessions != 0 || !roleless {

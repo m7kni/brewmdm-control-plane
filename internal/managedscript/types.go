@@ -102,11 +102,12 @@ func ParameterSources() []string {
 	return []string{SourceDeviceName, SourceSerialNumber, SourceUserEmail}
 }
 
-// Draft is the content of one revision.
+// Draft is the content of one revision. Body is omitted in detail responses
+// served to group-limited script runners.
 type Draft struct {
 	Interpreter          string      `json:"interpreter"`
 	ExecutionContext     string      `json:"executionContext"`
-	Body                 string      `json:"body"`
+	Body                 string      `json:"body,omitempty"`
 	Parameters           []Parameter `json:"parameters"`
 	TimeoutMilliseconds  int         `json:"timeoutMilliseconds"`
 	OutputBytesPerStream int         `json:"outputBytesPerStream"`
@@ -167,11 +168,16 @@ type Summary struct {
 	LatestRevisionApproved bool `json:"latestRevisionApproved"`
 }
 
-// Script is one script with its revisions and live assignments.
+// Script is one script with its revisions, live assignments and any most
+// recent publish-ended assignments.
 type Script struct {
 	Summary
 	Revisions      []Revision   `json:"revisions"`
 	AssignmentList []Assignment `json:"assignmentList"`
+	// PreviousAssignments is the most recent batch of assignments ended by
+	// publishing a revision, while no live assignments exist and no later
+	// assignment edit or archive replaced them.
+	PreviousAssignments []Assignment `json:"previousAssignments"`
 	// AgentUpdateNeeded counts the assigned Macs whose agent cannot run scripts
 	// yet, and WaitingForRoom those whose signed work leaves this one out: it did not
 	// fit, or a value could not be read. The document does not say which.
@@ -179,15 +185,38 @@ type Script struct {
 	WaitingForRoom    int `json:"waitingForRoom"`
 }
 
-// RunRequest is one queued Run now delivery.
+// RunRequest is one queued Run now or scheduled one-off delivery.
 type RunRequest struct {
-	ID             string    `json:"id"`
-	DeviceID       string    `json:"deviceId"`
-	ScriptRevision int64     `json:"scriptRevision"`
-	ExpiresAt      time.Time `json:"expiresAt"`
+	ID             string     `json:"id"`
+	DeviceID       string     `json:"deviceId"`
+	ScriptRevision int64      `json:"scriptRevision"`
+	StartsAt       *time.Time `json:"startsAt"`
+	ExpiresAt      time.Time  `json:"expiresAt"`
 	// AgentUpdateNeeded says this Mac's agent cannot run scripts yet, so the
 	// request lapses unless the agent is updated first.
 	AgentUpdateNeeded bool `json:"agentUpdateNeeded"`
+}
+
+// ScheduledRun is one pending scheduled one-off run awaiting its start time or handoff.
+type ScheduledRun struct {
+	ID             string    `json:"id"`
+	DeviceID       string    `json:"deviceId"`
+	DeviceName     string    `json:"deviceName"`
+	ScriptID       string    `json:"scriptId"`
+	ScriptName     string    `json:"scriptName"`
+	ScriptRevision int64     `json:"scriptRevision"`
+	RequestedAt    time.Time `json:"requestedAt"`
+	StartsAt       time.Time `json:"startsAt"`
+	ExpiresAt      time.Time `json:"expiresAt"`
+}
+
+// ScheduledRunFilter selects pending scheduled runs for one script in
+// starts_at ascending, id ascending order.
+type ScheduledRunFilter struct {
+	ScriptID string
+	Limit    int
+	After    *time.Time
+	AfterID  string
 }
 
 // Stream is one captured, device-masked output stream.

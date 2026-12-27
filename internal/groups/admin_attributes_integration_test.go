@@ -28,7 +28,8 @@ func TestAdminAttributeValuesDriveMDMOnlyDeviceRules(t *testing.T) {
 	ctx := t.Context()
 	ownerID := uuid.New()
 	f := inventoryFixture{ctx: ctx, t: t, h: h, owner: ownerID.String()}
-	f.exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, ownerID)
+	f.exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, ownerID)
 	owner := seedAttributeOwnerSession(ctx, t, h, ownerID)
 	fleet := newAgentlessFixture(ctx, t, h)
 	phone := fleet.device("ios", "iPhone", "iOS").enrolment.String()
@@ -199,7 +200,8 @@ func TestComplianceInventoryReadsAdminAuthoredAttributes(t *testing.T) {
 	ctx := t.Context()
 	ownerID := uuid.New()
 	f := inventoryFixture{ctx: ctx, t: t, h: h, owner: ownerID.String()}
-	f.exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, ownerID)
+	f.exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, ownerID)
 	owner := seedAttributeOwnerSession(ctx, t, h, ownerID)
 	mac := seedGroupEndpoint(ctx, t, h, owner.UserID, "Synthetic Mac")
 	attributes := customattribute.NewService(h.ApplicationPool())

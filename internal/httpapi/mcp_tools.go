@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 type mcpToolDescription struct {
@@ -118,7 +119,7 @@ type mcpDeviceArgs struct {
 }
 
 func (a mcpDeviceArgs) target() (string, url.Values, bool) {
-	return a.DeviceID, nil, canonicalUUID(a.DeviceID)
+	return a.DeviceID, nil, canonicalid.Valid(a.DeviceID)
 }
 
 type mcpPackageArgs struct {

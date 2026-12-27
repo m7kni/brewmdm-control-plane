@@ -65,7 +65,8 @@ func seedMountedSyncIdentity(ctx context.Context, t *testing.T, harness *testdb.
 	csrf := bytes.Repeat([]byte{csrfSeed}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes))
 	tokenDigest := mountedSyncSecretDigest("brewmdm.session-token/v1", token)
 	csrfDigest := mountedSyncSecretDigest("brewmdm.session-csrf/v1", csrf)
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, candidate.role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, candidate.role); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO mdm_devices (device_channel_id, operating_system, os_version, platform, model_family) VALUES ($1, 'macOS', '26.0', 'macos', 'Mac')`, channel); err != nil {

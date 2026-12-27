@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/fleetconfig"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 )
@@ -35,7 +36,7 @@ type mdmProfileBackupService interface {
 func (routes mdmProfileRoutes) restorePPPCBackup(w http.ResponseWriter, r *http.Request) {
 	enrolmentID := chi.URLParam(r, "enrolmentId")
 	key, validKey := exactNonEmptyVisibleHeader(r, "Idempotency-Key")
-	if !routes.validMutation(r) || r.URL.ForceQuery || !canonicalUUID(enrolmentID) || !validKey || !validMDMBackupRestoreKey(key) {
+	if !routes.validMutation(r) || r.URL.ForceQuery || !canonicalid.Valid(enrolmentID) || !validKey || !validMDMBackupRestoreKey(key) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -72,7 +73,7 @@ func (routes mdmProfileRoutes) restorePPPCBackup(w http.ResponseWriter, r *http.
 func (routes mdmProfileRoutes) restoreProfileBackup(w http.ResponseWriter, r *http.Request) {
 	enrolmentID := chi.URLParam(r, "enrolmentId")
 	key, validKey := exactNonEmptyVisibleHeader(r, "Idempotency-Key")
-	if !routes.validMutation(r) || r.URL.ForceQuery || !canonicalUUID(enrolmentID) || !validKey || !validMDMBackupRestoreKey(key) {
+	if !routes.validMutation(r) || r.URL.ForceQuery || !canonicalid.Valid(enrolmentID) || !validKey || !validMDMBackupRestoreKey(key) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

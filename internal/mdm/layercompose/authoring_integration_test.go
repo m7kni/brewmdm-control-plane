@@ -18,11 +18,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"github.com/micromdm/plist"
 )
 
@@ -62,7 +64,7 @@ func layerSession(t *testing.T, h *testdb.Harness, role string) auth.Session {
 	t.Helper()
 	ctx := context.Background()
 	user, session := uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role) VALUES($1,$2)`, user, role); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: user, Role: role}); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("token:"+session.String())), sha256.Sum256([]byte("csrf:"+session.String()))
@@ -103,6 +105,37 @@ func layerEnrolment(t *testing.T, h *testdb.Harness) uuid.UUID {
 	return id
 }
 
+func TestFileVaultExclusionChecksOperatorScope(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newStandingProfile(t)
+	pool := f.h.ApplicationPool()
+	operator, owner := layerSession(t, f.h, "operator"), layerSession(t, f.h, "owner")
+	if _, err := pool.Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, operator.UserID, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	exclude := func(actor auth.Session) error {
+		_, err := NewAuthoring(pool, nil, nil).ExcludeFileVault(ctx, actor, f.enrolment.String(), "com.example.exclusion", "FileVault", "operator-exclusion", "", func(pgx.Tx, profiles.Delivery, bool) error {
+			called = true
+			return nil
+		})
+		return err
+	}
+	if err := exclude(operator); !errors.Is(err, profiles.ErrForbidden) || called {
+		t.Fatalf("exclusion outside scope: callback=%v, err=%v", called, err)
+	}
+	var work bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM mdm_layer_assignments WHERE enrolment_id=$1)
+ OR EXISTS(SELECT FROM mdm_layer_triggers WHERE enrolment_id=$1)
+ OR EXISTS(SELECT FROM mdm_enrolment_queue WHERE enrolment_id=$1)`, f.enrolment).Scan(&work); err != nil || work {
+		t.Fatalf("work after refusal: %v, err=%v", work, err)
+	}
+	if err := exclude(layerSession(t, f.h, "operator")); err != nil || !called {
+		t.Fatalf("exclusion inside scope: callback=%v, err=%v", called, err)
+	}
+}
+
 func TestFileVaultExclusionCanonicalUserEnrollmentFence(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"user-enrollment-device", "device"} {
@@ -135,16 +168,39 @@ func TestFileVaultExclusionCanonicalUserEnrollmentFence(t *testing.T) {
 			}
 			called := false
 			authoring := NewAuthoring(h.ApplicationPool(), validator, nil)
-			_, err = authoring.ExcludeFileVault(ctx, owner, enrolment.String(), "com.example.canonical-exclusion", "Canonical exclusion", "canonical-exclusion-"+uuid.NewString(), "", func(pgx.Tx, profiles.Delivery, bool) error {
-				called = true
-				return nil
-			})
+			const excludeKey = "canonical-exclusion-key-"
+			key := excludeKey + mode
 			if mode == "device" {
-				if err != nil || !called {
-					t.Fatalf("permitted supervised Mac exclusion: callback=%v err=%v", called, err)
+				service, err := profiles.NewService(profiles.NewPostgresStore(h.ApplicationPool(), audit.NewPostgresAppender()), validator)
+				if err != nil {
+					t.Fatal(err)
+				}
+				service.SetLayerAdapter(authoring)
+				req := profiles.FileVaultEditorSaveRequest{
+					EnrolmentID: enrolment.String(), DisplayName: "Canonical exclusion",
+					ProfileIdentifier: "com.example.canonical-exclusion", Payload: []byte(`{"mode":"exclude","location":"IT"}`),
+				}
+				saved, err := service.SaveFileVaultEditor(ctx, owner, req, key)
+				if err != nil {
+					t.Fatalf("permitted supervised Mac exclusion: %v", err)
+				}
+				var auditCount int
+				if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.profile.assignment-changed' AND actor_user_id=$1 AND subject_id=$2 AND data->>'state'='claim' AND (data->>'revision')::int=1`, owner.UserID, saved.Assignment.LayerAssignmentID).Scan(&auditCount); err != nil || auditCount != 1 {
+					t.Fatalf("FileVault exclusion assignment audit count=%d err=%v, want 1", auditCount, err)
+				}
+				replay, err := service.SaveFileVaultEditor(ctx, owner, req, key)
+				if err != nil || replay.Assignment.LayerAssignmentID != saved.Assignment.LayerAssignmentID || replay.Assignment.LayerRevision != saved.Assignment.LayerRevision || replay.Document.ID != saved.Document.ID {
+					t.Fatalf("FileVault exclusion replay=(%#v, err=%v), want %#v", replay, err, saved)
+				}
+				if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.profile.assignment-changed' AND subject_id=$1`, saved.Assignment.LayerAssignmentID).Scan(&auditCount); err != nil || auditCount != 1 {
+					t.Fatalf("FileVault exclusion replay audit count=%d err=%v, want 1", auditCount, err)
 				}
 				return
 			}
+			_, err = authoring.ExcludeFileVault(ctx, owner, enrolment.String(), "com.example.canonical-exclusion", "Canonical exclusion", key, "", func(pgx.Tx, profiles.Delivery, bool) error {
+				called = true
+				return nil
+			})
 			if !errors.Is(err, profiles.ErrForbidden) || called {
 				t.Errorf("UE-device exclusion: callback=%v err=%v; want forbidden without callback", called, err)
 			}

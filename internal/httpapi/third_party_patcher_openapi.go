@@ -195,9 +195,9 @@ func addThirdPartyPatcherOpenAPI(document map[string]any) {
 	for _, domain := range command.HostedInstallErrorDomains() {
 		errorDomains = append(errorDomains, domain)
 	}
-	macRequired := []string{"enrolmentId", "state", "contentSha256", "rolloutState", "rolloutReason", "rolloutFailure", "observedInstallation", "installedBuild", "patcherLeftBehind", "definitionFiles", "definitionFilesObservedAt", "definitionFilesCurrent"}
+	macRequired := []string{"enrolmentId", "deviceName", "state", "contentSha256", "rolloutState", "rolloutReason", "rolloutFailure", "observedInstallation", "installedBuild", "patcherLeftBehind", "definitionFiles", "definitionFilesObservedAt", "definitionFilesCurrent"}
 	macProperties := map[string]any{
-		"enrolmentId": uuidText, "state": text, "contentSha256": text,
+		"enrolmentId": uuidText, "deviceName": text, "state": text, "contentSha256": text,
 		"rolloutState":  map[string]any{"type": "string", "enum": []string{"", "held", "unassigned", "eligible", "withdrawal-pending", "withdrawn"}},
 		"rolloutReason": text, "observedInstallation": map[string]any{"type": "string", "enum": []string{"", "unknown", "absent", "managed", "independent"}}, "installedBuild": text,
 		"rolloutFailure": map[string]any{"oneOf": []any{closedOpenAPIObject([]string{"domain", "code", "reason", "at"}, map[string]any{
@@ -240,14 +240,14 @@ func addThirdPartyPatcherOpenAPI(document map[string]any) {
 	}
 	paths[base+"/revisions"] = map[string]any{"post": map[string]any{
 		"summary":     "Save a revision",
-		"description": "Appends a revision when expectedRevision is the latest (0 before the first). Delivers nothing. Requires operations.create. A browser uses its active credential or identity with the normal CSRF and same-origin checks. An Owner's admitted agent credential carries no browser state, and the draft records its exact use instead. An Idempotency-Key is refused; a replay with the old revision is a 409.",
+		"description": "Appends a revision when expectedRevision is the latest (0 before the first). Delivers nothing. Requires operations.create. A browser uses its active credential or identity with the normal CSRF and same-origin checks. An issuer's admitted agent credential carries no browser state, and the draft records its exact use instead. An Idempotency-Key is refused; a replay with the old revision is a 409.",
 		"security":    security, "parameters": write,
 		"requestBody": body([]string{"release", "settings", "expectedRevision"}, map[string]any{"release": text, "settings": ref("ThirdPartyPatcherSettingsV1"), "expectedRevision": number}),
 		"responses":   answer("201", "The revision as stored", "ThirdPartyPatcherRevisionV1", map[string]any{"409": conflict, "422": refused}),
 	}}
 	paths[base+"/publications"] = map[string]any{"post": map[string]any{
 		"summary":     "Publish a saved revision",
-		"description": "Renders the revision and appends the exact profile bytes as the current publication, when expectedPublication is the latest (0 before the first) and the three digests are those of the preview the caller read. An earlier revision is rendered again, so its bytes can differ from an earlier publication's. A blocking issue refuses it and the last publication stands. Publishing delivers nothing. Requires governance.mutate. A browser uses its live session on an active credential (native for an Owner) or an active identity under OIDC session authority, with same-origin and CSRF headers. Where an Owner's agent credential is admitted, omit browser cookies and headers; the publication records its exact credential use instead of a browser session. An Idempotency-Key is refused, and publishing the current revision again returns 409.",
+		"description": "Renders the revision and appends the exact profile bytes as the current publication, when expectedPublication is the latest (0 before the first) and the three digests are those of the preview the caller read. An earlier revision is rendered again, so its bytes can differ from an earlier publication's. A blocking issue refuses it and the last publication stands. Publishing delivers nothing. Requires governance.mutate. A browser uses its live session on an active credential (native for an Owner) or an active identity under OIDC session authority, with same-origin and CSRF headers. Where an issuer's agent credential is admitted, omit browser cookies and headers; the publication records its exact credential use instead of a browser session. An Idempotency-Key is refused, and publishing the current revision again returns 409.",
 		"security":    security, "parameters": write,
 		"requestBody": body([]string{"revision", "expectedPublication", "preferencesSha256", "notificationsSha256", "accessSha256"}, map[string]any{
 			"revision": map[string]any{"type": "integer", "minimum": 1}, "expectedPublication": number,

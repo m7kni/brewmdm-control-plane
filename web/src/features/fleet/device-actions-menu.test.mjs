@@ -40,7 +40,7 @@ for (const [role, ownerAuthority] of [
         deviceName: 'Lab Mac',
         platform: 'macos',
         role,
-        ownerAuthority,
+        administrativeAuthority: ownerAuthority || role === 'admin',
         hasCapability: () => true,
         refreshing: false,
         onRefresh: unexpected,
@@ -146,7 +146,7 @@ function renderOpenedMenu({
         deviceName: 'Lab Mac',
         platform,
         role,
-        ownerAuthority,
+        administrativeAuthority: ownerAuthority || role === 'admin',
         hasCapability,
         refreshing: false,
         onRefresh: () => {},
@@ -196,7 +196,14 @@ function renderOpenedMenu({
 test('device revocation follows ownerAuthority rather than the role name', async () => {
   const customOwner = renderOpenedMenu({ role: 'custom', ownerAuthority: true })
   assert.match(customOwner, />Revoke device<\/button>/)
-  assert.doesNotMatch(customOwner, /Only an Owner can revoke device authority/)
+  assert.doesNotMatch(
+    customOwner,
+    /Only an Owner or Admin can revoke device authority/,
+  )
+  assert.match(
+    renderOpenedMenu({ role: 'admin', ownerAuthority: false }),
+    />Revoke device<\/button>/,
+  )
 
   const nonAuthorityOwner = renderOpenedMenu({
     role: 'owner',
@@ -207,7 +214,10 @@ test('device revocation follows ownerAuthority rather than the role name', async
     /disabled[^>]*>Revoke device authority<\/button>|Revoke device authority<\/button>/,
   )
   assert.doesNotMatch(nonAuthorityOwner, />Revoke device<\/button>/)
-  assert.match(nonAuthorityOwner, /Only an Owner can revoke device authority/)
+  assert.match(
+    nonAuthorityOwner,
+    /Only an Owner or Admin can revoke device authority/,
+  )
 
   const customNonOwner = renderOpenedMenu({
     role: 'custom',
@@ -262,12 +272,12 @@ test('an MDM read with nothing to send says which link is missing', () => {
 })
 
 const ownerAuthority = {
-  isOwner: true,
+  administrativeAuthority: true,
   hasCapability: (capability) =>
     ['mdm.remote-operations', 'device.destructive'].includes(capability),
 }
 
-test('remote commands follow capabilities and Setup Assistant release remains Owner-only', () => {
+test('remote commands follow capabilities and Setup Assistant release requires Owner or Admin', () => {
   const target = {
     enrolmentId: 'synthetic-enrolment',
     channel: 'device',
@@ -291,7 +301,7 @@ test('remote commands follow capabilities and Setup Assistant release remains Ow
     'UnlockUserAccount',
     'DeleteUser',
   ]
-  for (const [role, isOwner, capabilities, expected] of [
+  for (const [role, administrativeAuthority, capabilities, expected] of [
     [
       'owner',
       true,
@@ -300,16 +310,16 @@ test('remote commands follow capabilities and Setup Assistant release remains Ow
     ],
     [
       'admin',
-      false,
+      true,
       ['mdm.remote-operations', 'device.destructive'],
-      ['RestartDevice', ...advanced],
+      ['RestartDevice', ...advanced, 'DeviceConfigured'],
     ],
     ['operator', false, ['mdm.remote-operations'], ['RestartDevice']],
     ['auditor', false, ['fleet.read'], []],
     ['custom', false, ['operations.create', 'device.destructive'], []],
   ]) {
     const authority = {
-      isOwner,
+      administrativeAuthority,
       hasCapability: (capability) => capabilities.includes(capability),
     }
     const view = remoteActionsView(mdm, target, false, 'read', null, authority)
@@ -325,7 +335,7 @@ test('remote commands follow capabilities and Setup Assistant release remains Ow
   }
   assert.equal(
     remoteActionsView(mdm, target, false, 'read', selected, {
-      isOwner: false,
+      administrativeAuthority: false,
       hasCapability: (capability) => capability === 'mdm.remote-operations',
     }).confirmation,
     'withdrawn',

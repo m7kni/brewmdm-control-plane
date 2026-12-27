@@ -42,10 +42,10 @@ const (
 	OperationsRead          Capability = "operations.read"
 	OperationsCreate        Capability = "operations.create"
 	OperationsCancel        Capability = "operations.cancel"
-	// SoftwareManage puts new software, or an administrator's own code, in reach
-	// of a Mac: adding, approving and promoting catalogue packages, one-off
-	// delivery from an address and declarations that carry code. Assigning and
-	// installing software that is already approved needs operations.create.
+	// SoftwareManage delegates fleet-wide package catalogue management,
+	// caller-supplied application package delivery and Homebrew tap creation
+	// or changes. Profile imports, protected replacements, reusable data files
+	// and code-bearing declarations additionally require AdministrativePresets.
 	SoftwareManage          Capability = "software.manage"
 	PolicyRead              Capability = "policy.read"
 	PolicyActivate          Capability = "policy.activate"
@@ -83,8 +83,9 @@ const (
 	// also require DeviceDestructive and the session's step-up proof.
 	MDMRemoteOperations Capability = "mdm.remote-operations"
 	// DeviceSecretsReveal gates device secret reveals and managed administrator
-	// password rotation. It belongs to the Owner and Admin presets only and is
-	// never grantable to a custom role. Each operation checks its own session proof.
+	// password rotation. Local admin password and Activation Lock bypass code
+	// reveals follow device scope; FileVault recovery key reveal remains
+	// fleet-wide. Each operation checks its own session proof.
 	DeviceSecretsReveal Capability = "device-secrets.reveal"
 	FleetConfigExport   Capability = "fleet-config:export"
 	FleetConfigPlan     Capability = "fleet-config:plan"
@@ -104,8 +105,9 @@ const (
 	ScriptsRun Capability = "scripts.run"
 )
 
-var capabilitiesByRole = map[Role][]Capability{
-	Owner: {
+// Owner-only actions depend on the actual preset, never on feature parity.
+func administrativeCapabilities() []Capability {
+	return []Capability{
 		FleetConfigExport, FleetConfigPlan, FleetConfigApply,
 		FleetRead, VulnerabilitiesRead, FleetMetadataRead, FleetMetadataManage, FleetMetadataRedact, DeviceGroupsRead, DeviceGroupsManage,
 		FleetRingRead, FleetRingManage, EndpointUpdateRead, EndpointUpdateManage, DeviceApprove, DeviceRevoke,
@@ -123,25 +125,12 @@ var capabilitiesByRole = map[Role][]Capability{
 		MDMLostModeManage, MDMLocationRead, MDMRemoteOperations, MDMEnrolmentLinksManage,
 		DeviceDestructive, DeviceSecretsReveal, AuditRead, VettedCommandsRun, MDMCommandsCancel,
 		ScriptsManage, ScriptsRun,
-	},
-	Admin: {
-		FleetConfigExport, FleetConfigPlan, FleetConfigApply,
-		FleetRead, VulnerabilitiesRead, FleetMetadataRead, FleetMetadataManage, FleetMetadataRedact, DeviceGroupsRead, DeviceGroupsManage,
-		FleetRingRead, FleetRingManage, EndpointUpdateRead, EndpointUpdateManage,
-		OperationsRead, OperationsCreate, OperationsCancel, SoftwareManage,
-		PolicyRead,
-		AccessRead, AccessMutate,
-		GovernanceRead, GovernanceMutate,
-		CatalogueRequestsRead, CatalogueRequestsManage,
-		ReportsRead, ReportsManage,
-		BrewConfigurationRead, BrewConfigurationManage,
-		CommandsRead, CommandsRun,
-		CustomAttributesRead, CustomAttributesManage,
-		ConformanceRead, DiagnosticsManage,
-		MDMLostModeManage, MDMLocationRead, MDMRemoteOperations, MDMEnrolmentLinksManage,
-		DeviceDestructive, DeviceSecretsReveal, AuditRead, VettedCommandsRun, MDMCommandsCancel,
-		ScriptsManage, ScriptsRun,
-	},
+	}
+}
+
+var capabilitiesByRole = map[Role][]Capability{
+	Owner: administrativeCapabilities(),
+	Admin: administrativeCapabilities(),
 	Operator: {
 		FleetRead, VulnerabilitiesRead, FleetMetadataRead, FleetMetadataManage, DeviceGroupsRead,
 		OperationsRead, OperationsCreate, OperationsCancel,
@@ -238,18 +227,12 @@ func Allows(role Role, capability Capability) bool {
 			return true
 		}
 	}
-	// The unprojected enrolment atom retains precisely its pre-fold authority.
-	// In particular, Owner does not implicitly acquire recovery authority.
-	switch capability {
-	case ApproveDeviceEnrollment:
-		return role == Owner
-	default:
-		return false
-	}
+	// Server enrolment approval stays separate from the session projection.
+	return capability == ApproveDeviceEnrollment && slices.Contains(AdministrativePresets(), role)
 }
 
 // impliedReads is the implication rule: a set that holds the key capability
-// must also hold every listed read. A role save that breaks it is refused,
+// must also hold every listed prerequisite. A role save that breaks it is refused,
 // never silently widened.
 var impliedReads = map[Capability][]Capability{
 	FleetMetadataManage:     {FleetMetadataRead},
@@ -265,8 +248,10 @@ var impliedReads = map[Capability][]Capability{
 	BrewConfigurationManage: {BrewConfigurationRead},
 	CommandsRun:             {CommandsRead},
 	CustomAttributesManage:  {CustomAttributesRead},
-	VettedCommandsRun:       {CommandsRead},
+	VettedCommandsRun:       {CommandsRun, CommandsRead},
 	DeviceDestructive:       {FleetRead},
+	DeviceSecretsReveal:     {FleetRead},
+	DiagnosticsManage:       {FleetRead},
 	MDMRemoteOperations:     {FleetRead},
 	MDMCommandsCancel:       {FleetRead},
 	ScriptsManage:           {ScriptsRun, FleetRead},
@@ -274,10 +259,10 @@ var impliedReads = map[Capability][]Capability{
 }
 
 // ErrImplicationUnsatisfied reports a capability set that holds a capability
-// without the read it requires.
-var ErrImplicationUnsatisfied = errors.New("capability set is missing an implied read")
+// without a required read or run capability.
+var ErrImplicationUnsatisfied = errors.New("capability set is missing a prerequisite")
 
-// CheckImplications checks only the read prerequisites listed in impliedReads
+// CheckImplications checks only the prerequisites listed in impliedReads
 // for capabilities in set. It does not validate capability names or role presets.
 func CheckImplications(set []Capability) error {
 	held := make(map[Capability]bool, len(set))
@@ -311,8 +296,24 @@ func IsFresh(provedAt, now time.Time) bool {
 // Owner predicate. The console's ownerAuthority session member is this answer.
 func IsStructuralOwner(role Role) bool { return role == Owner }
 
-// CanIssueAgentGrant ties unattended administration to a current structural Owner.
-func CanIssueAgentGrant(role Role) bool { return IsStructuralOwner(role) }
+// StructuralOwnerPresets returns the closed preset slice for structural Owner
+// operations.
+func StructuralOwnerPresets() []Role { return []Role{Owner} }
+
+// AdministrativePresets returns the built-in Owner and Admin presets for
+// operations reserved to administrative roles.
+func AdministrativePresets() []Role { return []Role{Owner, Admin} }
+
+// SessionProjectedCapability reports whether capability belongs to the browser
+// session projection enum (excluding server-only and retired atoms).
+func SessionProjectedCapability(capability Capability) bool {
+	return slices.Contains(SessionCapabilityNames(), string(capability))
+}
+
+// CanIssueAgentGrant reports whether role may issue and back a full agent
+// credential: active Owner and Admin presets only, never Operator, Auditor or
+// custom roles.
+func CanIssueAgentGrant(role Role) bool { return slices.Contains(AdministrativePresets(), role) }
 
 // CanEraseDeviceData reports whether role is a built-in Owner or Admin preset
 // permitted to erase a retired or revoked device's collected data (#255).

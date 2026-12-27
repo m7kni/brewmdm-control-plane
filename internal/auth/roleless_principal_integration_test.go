@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/authdb"
 )
 
@@ -63,7 +64,21 @@ func TestRolelessUserResolvesToNoPrincipalAndNoBrowserSession(t *testing.T) {
 		}
 	}
 	read("user with a role", nil)
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role = NULL WHERE id = $1`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'operator',true)`, userID); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range resolveEveryWay(ctx, t, harness, userID, sessionID) {
+		if r.err != nil || len(r.principal.Assignments) != 2 || !r.principal.HasPreset([]authz.Role{authz.Admin}) || !r.principal.HasPreset([]authz.Role{authz.Operator}) {
+			t.Fatalf("%s lost a stored role: %+v, %v", r.label, r.principal, r.err)
+		}
+	}
+	mustExec(ctx, t, harness.ApplicationPool(), `UPDATE access_assignments SET role_source='scim' WHERE user_id=$1 AND role='operator'`, userID)
+	for _, r := range resolveEveryWay(ctx, t, harness, userID, sessionID) {
+		if !errors.Is(r.err, ErrSessionUnavailable) || len(r.principal.Assignments) != 0 {
+			t.Fatalf("%s combined manual and directory roles: %+v, %v", r.label, r.principal, r.err)
+		}
+	}
+	if _, err := harness.ApplicationPool().Exec(ctx, `DELETE FROM access_assignments WHERE user_id = $1`, userID); err != nil {
 		t.Fatal(err)
 	}
 	read("user with no role", ErrSessionUnavailable)

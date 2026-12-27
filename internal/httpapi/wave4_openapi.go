@@ -67,7 +67,7 @@ func addRetentionOpenAPI(document, paths map[string]any) {
 		"policy": map[string]any{"$ref": "#/components/schemas/RetentionRuntimePolicyV1"},
 	})
 	get := waveFourOperation("Read the revisioned retention and maintenance policy", map[string]any{"200": map[string]any{"$ref": "#/components/schemas/RetentionRuntimePolicyViewV1"}}, "400", "401", "403", "503")
-	update := waveFourOperation("Update the retention and maintenance policy with native-Owner authority", map[string]any{"200": result}, "400", "401", "403", "409", "503")
+	update := waveFourOperation("Update the retention and maintenance policy with Owner or Admin authority", map[string]any{"200": result}, "400", "401", "403", "409", "503")
 	update["requestBody"] = jsonRequest(mutation)
 	describeOIDCBrowserRequest(get, false)
 	describeOIDCBrowserRequest(update, true)
@@ -154,9 +154,9 @@ func addOIDCAdmissionOpenAPI(document map[string]any, oidcOnly bool) {
 	policy := closedOpenAPIObject([]string{"jitEnabled", "revision"}, map[string]any{
 		"jitEnabled": boolean, "revision": revision,
 	})
-	proof := "A current step-up is required for the signed-in Owner."
+	proof := "The signed-in Owner or Admin needs a current step-up."
 	if oidcOnly {
-		proof = "The signed-in Owner must recently confirm with the identity provider."
+		proof = "The signed-in Owner or Admin must recently confirm with the identity provider."
 	}
 	// The route-walk overlay adds the bearer alternative when it is mounted
 	// and marks required browser headers as conditional on that browser mode.

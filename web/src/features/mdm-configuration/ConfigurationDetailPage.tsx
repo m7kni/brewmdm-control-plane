@@ -73,6 +73,7 @@ import { AssignProfileToGroup } from './AssignProfileToGroup'
 import { StandingAssignment } from './StandingAssignment'
 import { ConfigurationArchive } from './ConfigurationArchive'
 import { LibraryProfileReplace } from './LibraryProfileReplace'
+import { SaveProfileForMyGroups } from './SaveProfileForMyGroups'
 
 // Configuration detail (frozen frame ConfigDetail).
 
@@ -628,12 +629,21 @@ export function ConfigurationDetail({
       : ''
   const kind = kindText(item)
   const isDeclaration = item.kind === 'declaration'
-  const { hasCapability, ownerAuthority, sessionIdentity } = useCapabilities()
+  const {
+    hasCapability,
+    administrativeAuthority,
+    deviceGroupScoped,
+    sessionIdentity,
+  } = useCapabilities()
   const canChange = hasCapability('operations.create')
+  const canManageReserved =
+    administrativeAuthority &&
+    hasCapability('software.manage') &&
+    !deviceGroupScoped
   const editable =
     canEdit(item) &&
-    (item.class !== 'asset' || (ownerAuthority && canChange)) &&
-    (hasCapability('software.manage') || !carriesSoftware(item.type ?? ''))
+    (item.class !== 'asset' || (administrativeAuthority && canChange)) &&
+    (canManageReserved || !carriesSoftware(item.type ?? ''))
   const archiveScope = useMemo(
     () => ({ identity: sessionIdentity, key: crypto.randomUUID() }),
     [sessionIdentity],
@@ -715,6 +725,7 @@ export function ConfigurationDetail({
             <AssignProfileToGroup
               profileId={item.revisionId}
               name={displayName(item)}
+              revision={item.libraryRevision}
               onSaved={refreshAssignments}
             />
           ) : null}
@@ -739,9 +750,22 @@ export function ConfigurationDetail({
               Duplicate
             </Button>
           ) : null}
-          {hasCapability('software.manage') &&
-          item.libraryRevision !== undefined ? (
+          {canManageReserved && item.libraryRevision !== undefined ? (
             <LibraryProfileReplace item={item} onReplaced={onWithdrawn} />
+          ) : null}
+          {!isDeclaration &&
+          canChange &&
+          hasCapability('operations.read') &&
+          hasCapability('device-groups.read') &&
+          item.libraryRevision !== undefined &&
+          item.worst !== 'RETIRED' &&
+          item.payloadTypes.length === 1 &&
+          item.payloadTypes[0] !== 'com.apple.ManagedClient.preferences' ? (
+            <SaveProfileForMyGroups
+              key={`${archiveScope.key}:${item.revisionId}`}
+              item={item}
+              onSaved={refreshAssignments}
+            />
           ) : null}
         </>
       }

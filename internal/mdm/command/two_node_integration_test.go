@@ -21,7 +21,8 @@ func TestTwoNodesQueueAnAppConfigurationOnce(t *testing.T) {
 		{`UPDATE mdm_devices SET platform='ios',model_family='iPhone',operating_system='iOS',os_version='26.0',authentication_generation=gen_random_uuid() WHERE device_channel_id=$1`, []any{"two-node-app-configuration"}},
 		{`UPDATE mdm_enrolments SET supervised=true WHERE id=$1`, []any{enrolment}},
 		{`INSERT INTO mdm_issued_access_rights(enrolment_id,rights_mask) VALUES($1,8191)`, []any{enrolment}},
-		{`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, []any{actor}},
+		{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{actor}},
 		{`INSERT INTO mdm_app_config_revisions(bundle_identifier,revision,created_by_user_id,nonce,ciphertext,tag) VALUES('test.example.app',1,$1,decode(repeat('01',12),'hex'),'sealed',decode(repeat('02',16),'hex'))`, []any{actor}},
 		{`INSERT INTO mdm_app_config_assignments(id,bundle_identifier,enrolment_id,assigned_by_user_id) VALUES(gen_random_uuid(),'test.example.app',$1,$2)`, []any{enrolment, actor}},
 	} {

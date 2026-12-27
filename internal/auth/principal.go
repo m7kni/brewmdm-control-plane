@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,26 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
-
-// Principal is current database authority, resolved within the caller's
-// transaction. For a preset, CustomRoleID is null and RoleRevision is 0. For
-// authz.Custom, CustomRoleID names the user's role and RoleRevision is the
-// revision observed (under lock in the locking modes); Capabilities is the
-// stored set intersected with authz.Grantable(), empty when the role is retired.
-type Principal struct {
-	UserID       uuid.UUID
-	Role         authz.Role
-	CustomRoleID uuid.NullUUID
-	RoleRevision int64
-	Capabilities authz.CapabilitySet
-
-	// observedAt is sampled after authority locks, never before a lock wait.
-	observedAt time.Time
-
-	// oidc is the session's OIDC provenance. A principal resolved without a
-	// session has none.
-	oidc oidcProvenance
-}
 
 // LockMode selects the authority lock strength. Enrollment uses shared locks;
 // ordinary mutations use update locks; read-only snapshots take none.
@@ -41,14 +22,30 @@ const (
 	LockShare
 )
 
-// roleFromText reads a nullable users.role. A user with no console role reads
-// as the empty role, which is never valid and never an Owner, so every caller
-// that checks the role fails closed on it.
-func roleFromText(role pgtype.Text) authz.Role {
-	if !role.Valid {
-		return ""
-	}
-	return authz.Role(role.String)
+// An emergency assignment stands alone. Directory and manual authority
+// must never be combined, even while an identity is changing hands.
+const assignmentSetHaving = ` HAVING count(*)>0
+ AND (count(*)=1 OR NOT bool_or(role_source IS NOT DISTINCT FROM 'emergency'))
+ AND (bool_and(role_source IS NOT DISTINCT FROM 'scim') OR bool_and(role_source IS DISTINCT FROM 'scim'))`
+
+const assignmentJoin = `
+JOIN access_assignments a ON a.user_id=user_record.id
+ AND EXISTS (SELECT FROM access_assignments WHERE user_id=user_record.id` + assignmentSetHaving + `)
+LEFT JOIN custom_roles cr ON cr.id=a.custom_role_id
+`
+
+const assignmentFields = `a.id, a.role, a.limited, a.custom_role_id,
+ COALESCE(cr.revision,0), cr.retired_at IS NOT NULL,
+ ARRAY(SELECT capability FROM custom_role_capabilities WHERE role_id=cr.id)`
+
+type assignmentRecord struct {
+	assignment Assignment
+	custom     customRole
+}
+
+func (r *assignmentRecord) fields() []any {
+	return []any{&r.assignment.ID, &r.assignment.Role, &r.assignment.Limited, &r.assignment.CustomRoleID,
+		&r.custom.revision, &r.custom.retired, &r.custom.stored}
 }
 
 // ResolveSessionPrincipal resolves a live general session and active user in
@@ -62,9 +59,8 @@ func roleFromText(role pgtype.Text) authz.Role {
 // cannot be read are an error.
 //
 // A custom role adds one locked read and one later read (lockCustomRole): the
-// lock order is user, session, custom role. A lock-free custom read repeats the
-// whole authority read as one statement that also reads the role and its
-// capabilities, so no fact comes from a second snapshot.
+// lock order is user, session, custom role. A lock-free read includes the
+// role and its capabilities in the same snapshot.
 //
 // It also requires the session's live OIDC provenance, so no other session
 // resolves a principal. It does not manufacture freshness or Owner status.
@@ -81,21 +77,17 @@ func ResolveSessionPrincipal(ctx context.Context, tx pgx.Tx, userID, sessionID u
 			return Principal{}, err
 		}
 	}
-	var role authz.Role
 	var expiry GeneralSessionExpiry
-	err := tx.QueryRow(ctx, `SELECT user_record.role, session.idle_expires_at, session.absolute_expires_at, session.created_at, session.last_seen_at
+	rows, err := tx.Query(ctx, `SELECT `+assignmentFields+`, session.idle_expires_at, session.absolute_expires_at, session.created_at, session.last_seen_at
 FROM sessions AS session
-JOIN users AS user_record ON user_record.id = session.user_id
+JOIN users AS user_record ON user_record.id = session.user_id`+assignmentJoin+`
 WHERE session.id=$1 AND session.user_id=$2 AND session.scope='general'
-  AND session.revoked_at IS NULL AND user_record.state='active' AND user_record.role IS NOT NULL`+lock, sessionID, userID).Scan(&role, &expiry.Idle, &expiry.Absolute, &expiry.CreatedAt, &expiry.LastSeenAt)
-	var custom customRole
-	if err == nil && role == authz.Custom {
-		if mode == LockNone {
-			custom, expiry, err = readCustomSessionSnapshot(ctx, tx, userID, sessionID)
-		} else {
-			custom, err = lockCustomRole(ctx, tx, userID)
-		}
+  AND session.revoked_at IS NULL AND user_record.state='active' AND user_record.removed_at IS NULL
+ORDER BY a.custom_role_id, a.id`+lock, sessionID, userID)
+	if err != nil {
+		return Principal{}, err
 	}
+	principal, err := collectPrincipal(ctx, tx, rows, &userID, mode, &expiry.Idle, &expiry.Absolute, &expiry.CreatedAt, &expiry.LastSeenAt)
 	if err == nil {
 		expiry, err = BoundGeneralSessionExpiry(ctx, tx, expiry)
 	}
@@ -115,12 +107,9 @@ WHERE session.id=$1 AND session.user_id=$2 AND session.scope='general'
 	if !principalExpiryAfter(expiry.Idle, now) || !principalExpiryAfter(expiry.Absolute, now) {
 		return Principal{}, ErrSessionUnavailable
 	}
-	principal, err := resolvedPrincipal(userID, role, custom)
-	if err == nil {
-		principal.oidc, err = readOIDCProvenance(ctx, tx, userID, sessionID)
-		if err != nil {
-			return Principal{}, err
-		}
+	principal.oidc, err = readOIDCProvenance(ctx, tx, userID, sessionID)
+	if err != nil {
+		return Principal{}, err
 	}
 	principal.observedAt = now.UTC()
 	return principal, err
@@ -163,9 +152,9 @@ func principalLockClause(mode LockMode) (string, bool) {
 	case LockNone:
 		return "", true
 	case LockUpdate:
-		return " FOR UPDATE OF session, user_record", true
+		return " FOR UPDATE OF session, user_record, a", true
 	case LockShare:
-		return " FOR SHARE OF session, user_record", true
+		return " FOR SHARE OF session, user_record, a", true
 	default:
 		return "", false
 	}
@@ -178,20 +167,27 @@ func ResolveActiveUserPrincipal(ctx context.Context, tx pgx.Tx, userID uuid.UUID
 	if ctx == nil || tx == nil || userID == uuid.Nil || (mode != LockNone && mode != LockShare) {
 		return Principal{}, ErrSessionUnavailable
 	}
-	statement := `SELECT role FROM users WHERE id=$1 AND state='active' AND role IS NOT NULL`
-	if mode == LockShare {
-		statement += ` FOR SHARE`
-	}
-	var role authz.Role
-	err := tx.QueryRow(ctx, statement, userID).Scan(&role)
-	var custom customRole
-	if err == nil && role == authz.Custom {
-		if mode == LockNone {
-			custom, err = readCustomActiveUserSnapshot(ctx, tx, userID)
-		} else {
-			custom, err = lockCustomRole(ctx, tx, userID)
+	return activePrincipal(ctx, tx, userID, mode)
+}
+
+func activePrincipal(ctx context.Context, tx pgx.Tx, userID uuid.UUID, mode LockMode) (Principal, error) {
+	// Read assignments after waiting on the writer's user lock, in a fresh snapshot.
+	if mode != LockNone {
+		if err := lockPrincipalUser(ctx, tx, userID, mode); err != nil {
+			return Principal{}, err
 		}
 	}
+	lock := ""
+	if mode != LockNone {
+		lock = " FOR SHARE OF a"
+	}
+	rows, err := tx.Query(ctx, `SELECT `+assignmentFields+` FROM users user_record`+assignmentJoin+`
+WHERE user_record.id=$1 AND user_record.state='active' AND user_record.removed_at IS NULL
+ORDER BY a.custom_role_id, a.id`+lock, userID)
+	if err != nil {
+		return Principal{}, err
+	}
+	principal, err := collectPrincipal(ctx, tx, rows, &userID, mode)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Principal{}, ErrSessionUnavailable
@@ -201,66 +197,98 @@ func ResolveActiveUserPrincipal(ctx context.Context, tx pgx.Tx, userID uuid.UUID
 	if err := requireOIDCActor(ctx, tx, userID); err != nil {
 		return Principal{}, err
 	}
-	return resolvedPrincipal(userID, role, custom)
+	return principal, nil
 }
 
-// Background intents deliberately have no session. They share the same preset
-// resolver, but retain the locked active-user predicate rather than fabricating
-// a browser principal.
-func resolveActiveUserPrincipal(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (Principal, error) {
-	var role authz.Role
-	if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 AND state='active' AND role IS NOT NULL FOR UPDATE`, userID).Scan(&role); err != nil {
+// Drain the result before taking custom role locks in UUID order. Additional
+// columns (session bounds or the token's user) are identical on every row.
+func collectPrincipal(ctx context.Context, tx pgx.Tx, rows pgx.Rows, userID *uuid.UUID, mode LockMode, extra ...any) (Principal, error) {
+	records, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (assignmentRecord, error) {
+		var record assignmentRecord
+		err := row.Scan(append(record.fields(), extra...)...)
+		return record, err
+	})
+	if err != nil {
 		return Principal{}, err
 	}
-	var custom customRole
-	if role == authz.Custom {
-		var err error
-		if custom, err = lockCustomRole(ctx, tx, userID); err != nil {
-			return Principal{}, err
+	for i := range records {
+		r := &records[i]
+		if mode != LockNone && r.assignment.Role == authz.Custom {
+			r.custom, err = lockCustomRole(ctx, tx, r.assignment.CustomRoleID)
+			if err != nil {
+				return Principal{}, err
+			}
 		}
 	}
-	if err := requireOIDCActor(ctx, tx, userID); err != nil {
+	return principalFromRecords(*userID, records)
+}
+
+func principalFromRecords(userID uuid.UUID, records []assignmentRecord) (Principal, error) {
+	if len(records) == 0 {
+		return Principal{}, ErrSessionUnavailable
+	}
+	p := Principal{UserID: userID, Assignments: make([]Assignment, 0, len(records))}
+	for _, record := range records {
+		one, err := record.principal(userID)
+		if err != nil {
+			return Principal{}, err
+		}
+		p.Assignments = append(p.Assignments, one.Assignments...)
+	}
+	return p, nil
+}
+
+// ReadFleetPrincipal resolves only unrestricted assignments for access-rule
+// input protection. It takes no locks: writers must already hold the actor
+// and publication locks. Readers may use a pool for display hints.
+func ReadFleetPrincipal(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, userID uuid.UUID) (Principal, error) {
+	rows, err := q.Query(ctx, `SELECT `+assignmentFields+`
+ FROM (SELECT $1::uuid AS user_id) requester JOIN users user_record ON user_record.id=requester.user_id`+assignmentJoin+`
+ WHERE user_record.state='active' AND user_record.removed_at IS NULL AND NOT a.limited AND `+activeOIDCActorSQL, userID)
+	if err != nil {
 		return Principal{}, err
 	}
-	return resolvedPrincipal(userID, role, custom)
+	principal, err := collectPrincipal(ctx, nil, rows, &userID, LockNone)
+	if errors.Is(err, ErrSessionUnavailable) {
+		return Principal{}, nil
+	}
+	return principal, err
+}
+
+// Background intents deliberately have no session and retain the user update lock.
+func resolveActiveUserPrincipal(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (Principal, error) {
+	return activePrincipal(ctx, tx, userID, LockUpdate)
 }
 
 // customRole is one custom role as the resolver read it.
 type customRole struct {
-	id       uuid.UUID
 	revision int64
 	retired  bool
 	stored   []string
 }
 
 // lockCustomRole reads the custom role of a user whose row the caller already
-// holds locked, so users.custom_role_id cannot change underneath. It takes FOR
+// holds locked, so the assignment cannot change underneath. It takes FOR
 // SHARE on the custom_roles row and only then reads custom_role_capabilities in
 // a later statement: a role edit holds FOR NO KEY UPDATE on the row while it
 // bumps the revision and rewrites the set, so under Read Committed the set read
 // here is the one committed with the revision just locked. Under Repeatable
 // Read or Serializable a concurrent edit makes the lock fail with a
 // serialisation error instead, which the caller's transaction fails closed on.
-//
-// The preset path never reaches this read, so preset resolution (and every
-// narrow test schema without the custom-role fragment) is unchanged.
-func lockCustomRole(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (customRole, error) {
+func lockCustomRole(ctx context.Context, tx pgx.Tx, roleID uuid.NullUUID) (customRole, error) {
 	var role customRole
-	var roleID uuid.NullUUID
-	if err := tx.QueryRow(ctx, `SELECT custom_role_id FROM users WHERE id=$1 AND role='custom'`, userID).Scan(&roleID); err != nil {
-		return customRole{}, err
-	}
 	if !roleID.Valid {
 		return customRole{}, ErrSessionUnavailable
 	}
-	role.id = roleID.UUID
-	if err := tx.QueryRow(ctx, `SELECT revision, retired_at IS NOT NULL FROM custom_roles WHERE id=$1 FOR SHARE`, role.id).Scan(&role.revision, &role.retired); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT revision, retired_at IS NOT NULL FROM custom_roles WHERE id=$1 FOR SHARE`, roleID.UUID).Scan(&role.revision, &role.retired); err != nil {
 		return customRole{}, err
 	}
 	if role.retired {
 		return role, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT capability FROM custom_role_capabilities WHERE role_id=$1`, role.id)
+	rows, err := tx.Query(ctx, `SELECT capability FROM custom_role_capabilities WHERE role_id=$1`, roleID.UUID)
 	if err != nil {
 		return customRole{}, err
 	}
@@ -270,41 +298,15 @@ func lockCustomRole(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (customRol
 	return role, nil
 }
 
-// readCustomSessionSnapshot is the lock-free custom read: session, user, role
-// and capabilities in one statement, so they share one snapshot even under
-// Read Committed. Its expiries replace those of the first read.
-func readCustomSessionSnapshot(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID) (customRole, GeneralSessionExpiry, error) {
-	var role customRole
-	var expiry GeneralSessionExpiry
-	err := tx.QueryRow(ctx, `SELECT custom_role.id, custom_role.revision, custom_role.retired_at IS NOT NULL,
-  ARRAY(SELECT granted.capability FROM custom_role_capabilities AS granted WHERE granted.role_id = custom_role.id),
-  session.idle_expires_at, session.absolute_expires_at, session.created_at, session.last_seen_at
-FROM sessions AS session
-JOIN users AS user_record ON user_record.id = session.user_id
-JOIN custom_roles AS custom_role ON custom_role.id = user_record.custom_role_id
-WHERE session.id=$1 AND session.user_id=$2 AND session.scope='general'
-  AND session.revoked_at IS NULL AND user_record.state='active' AND user_record.role='custom'`, sessionID, userID).Scan(
-		&role.id, &role.revision, &role.retired, &role.stored, &expiry.Idle, &expiry.Absolute, &expiry.CreatedAt, &expiry.LastSeenAt)
-	return role, expiry, err
-}
-
-// readCustomActiveUserSnapshot is the sessionless lock-free custom read.
-func readCustomActiveUserSnapshot(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (customRole, error) {
-	var role customRole
-	err := tx.QueryRow(ctx, `SELECT custom_role.id, custom_role.revision, custom_role.retired_at IS NOT NULL,
-  ARRAY(SELECT granted.capability FROM custom_role_capabilities AS granted WHERE granted.role_id = custom_role.id)
-FROM users AS user_record
-JOIN custom_roles AS custom_role ON custom_role.id = user_record.custom_role_id
-WHERE user_record.id=$1 AND user_record.state='active' AND user_record.role='custom'`, userID).Scan(
-		&role.id, &role.revision, &role.retired, &role.stored)
-	return role, err
-}
-
-func resolvedPrincipal(userID uuid.UUID, role authz.Role, custom customRole) (Principal, error) {
-	if role != authz.Custom {
-		return presetPrincipal(userID, role)
+func (r assignmentRecord) principal(userID uuid.UUID) (Principal, error) {
+	a := r.assignment
+	if userID == uuid.Nil || a.ID == uuid.Nil {
+		return Principal{}, ErrSessionUnavailable
 	}
-	return customPrincipal(userID, custom)
+	if a.Role != authz.Custom {
+		return presetPrincipal(userID, a)
+	}
+	return customPrincipal(userID, a, r.custom)
 }
 
 // customPrincipal reads authority from the role's current row only. A retired
@@ -312,23 +314,22 @@ func resolvedPrincipal(userID uuid.UUID, role authz.Role, custom customRole) (Pr
 // un-retiring a role and lowering its revision, and advances the revision with
 // every capability change; the resolver has no history to check either, so it
 // reports the revision it observed.
-func customPrincipal(userID uuid.UUID, role customRole) (Principal, error) {
-	if role.id == uuid.Nil || role.revision < 1 {
+func customPrincipal(userID uuid.UUID, a Assignment, role customRole) (Principal, error) {
+	if !a.CustomRoleID.Valid || a.CustomRoleID.UUID == uuid.Nil || role.revision < 1 {
 		return Principal{}, ErrSessionUnavailable
 	}
 	capabilities := authz.CapabilitySet{}
 	if !role.retired {
-		capabilities = authz.CustomRoleSet(role.stored)
+		capabilities = authz.EffectiveCustomRoleSet(role.stored)
 	}
-	return Principal{
-		UserID: userID, Role: authz.Custom, CustomRoleID: uuid.NullUUID{UUID: role.id, Valid: true},
-		RoleRevision: role.revision, Capabilities: capabilities,
-	}, nil
+	a.RoleRevision, a.Capabilities = role.revision, capabilities
+	return Principal{UserID: userID, Assignments: []Assignment{a}}, nil
 }
 
-func presetPrincipal(userID uuid.UUID, role authz.Role) (Principal, error) {
-	if !authz.ValidRole(role) {
+func presetPrincipal(userID uuid.UUID, a Assignment) (Principal, error) {
+	if !authz.ValidRole(a.Role) || a.CustomRoleID.Valid || (a.Limited && slices.Contains(authz.AdministrativePresets(), a.Role)) {
 		return Principal{}, ErrSessionUnavailable
 	}
-	return Principal{UserID: userID, Role: role, Capabilities: authz.Preset(role)}, nil
+	a.Capabilities = authz.Preset(a.Role)
+	return Principal{UserID: userID, Assignments: []Assignment{a}}, nil
 }

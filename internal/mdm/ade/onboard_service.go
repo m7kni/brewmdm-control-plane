@@ -424,7 +424,7 @@ func (s *OnboardingService) admitStart(ctx context.Context, session auth.Session
 	})
 }
 func (s *OnboardingService) recordRefusal(ctx context.Context, owner auth.Session, sessionID string, reason error) {
-	if ctx.Err() != nil || !localID(sessionID) || reason == nil || errors.Is(reason, ErrOnboardingForbidden) || errors.Is(reason, ErrOnboardingDisabled) || errors.Is(reason, ErrOnboardingRateLimited) {
+	if ctx.Err() != nil || !canonicalid.Valid(sessionID) || reason == nil || errors.Is(reason, ErrOnboardingForbidden) || errors.Is(reason, ErrOnboardingDisabled) || errors.Is(reason, ErrOnboardingRateLimited) {
 		return
 	}
 	code := "custody-unavailable"

@@ -13,6 +13,8 @@ import (
 	"io"
 	"math/big"
 	"time"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 // OnboardingKeyCustodyReference is the closed public coordinate namespace, not
@@ -44,7 +46,7 @@ func validDigest(s string) bool {
 }
 
 func generateOnboardingKey(instance, id string, now time.Time) (onboardingKeyPayload, error) {
-	if !localID(instance) || !localID(id) || !utcInstant(now) {
+	if !canonicalid.Valid(instance) || !canonicalid.Valid(id) || !utcInstant(now) {
 		return onboardingKeyPayload{}, ErrCustodyUnavailable
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -89,7 +91,7 @@ func authenticateOnboardingKey(raw []byte, instance, id string) (onboardingKeyPa
 	if err != nil {
 		return fail()
 	}
-	if !requiredOnboardingFields(raw, "version", "key_id", "instance_id", "created_at", "private_key", "certificate_der", "certificate_digest", "public_key_der", "public_key_digest", "algorithm", "not_before", "not_after") || strictOnboardingJSON(raw, &payload) != nil || payload.Version != 1 || payload.KeyID != id || payload.InstanceID != instance || !localID(id) || !localID(instance) || !utcInstant(payload.CreatedAt) || payload.Algorithm != "RSA-2048" || len(payload.CertificateDER) == 0 || len(payload.CertificateDER) > limits.CertificateBytes || digest(payload.CertificateDER) != payload.CertificateDigest || digest(payload.PublicKeyDER) != payload.PublicKeyDigest {
+	if !requiredOnboardingFields(raw, "version", "key_id", "instance_id", "created_at", "private_key", "certificate_der", "certificate_digest", "public_key_der", "public_key_digest", "algorithm", "not_before", "not_after") || strictOnboardingJSON(raw, &payload) != nil || payload.Version != 1 || payload.KeyID != id || payload.InstanceID != instance || !canonicalid.Valid(id) || !canonicalid.Valid(instance) || !utcInstant(payload.CreatedAt) || payload.Algorithm != "RSA-2048" || len(payload.CertificateDER) == 0 || len(payload.CertificateDER) > limits.CertificateBytes || digest(payload.CertificateDER) != payload.CertificateDigest || digest(payload.PublicKeyDER) != payload.PublicKeyDigest {
 		return fail()
 	}
 	parsed, err := x509.ParsePKCS8PrivateKey(payload.PrivateKey)

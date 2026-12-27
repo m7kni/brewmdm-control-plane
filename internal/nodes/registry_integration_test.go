@@ -108,7 +108,8 @@ func lastSeen(ctx context.Context, t *testing.T, pool *pgxpool.Pool, id uuid.UUI
 func seedOwner(ctx context.Context, t *testing.T, pool *pgxpool.Pool) auth.Session {
 	t.Helper()
 	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, userID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
 	seedSession(ctx, t, pool, sessionID, userID)
@@ -141,12 +142,14 @@ func seedCustomRole(ctx context.Context, t *testing.T, pool *pgxpool.Pool, capab
 			t.Fatalf("seed custom role session: %v", err)
 		}
 	}
-	exec(`INSERT INTO users(id, role, state) VALUES ($1, 'admin', 'active')`, creator)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, creator)
 	exec(`INSERT INTO custom_roles(id, name, revision, created_by_user_id, created_at, updated_by_user_id, updated_at) VALUES ($1, $2, 1, $3, clock_timestamp(), $3, clock_timestamp())`, role, "Nodes role "+role.String()[:8], creator)
 	for _, capability := range capabilities {
 		exec(`INSERT INTO custom_role_capabilities(role_id, capability) VALUES ($1, $2)`, role, string(capability))
 	}
-	exec(`INSERT INTO users(id, role, state, custom_role_id) VALUES ($1, 'custom', 'active', $2)`, user, role)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,custom_role_id,limited) SELECT id,'custom',$2,false FROM person`, user, role)
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

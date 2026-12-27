@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/maintenancewindow"
 )
 
@@ -126,7 +127,7 @@ func (routes maintenanceWindowRoutes) create(writer http.ResponseWriter, request
 }
 
 func (routes maintenanceWindowRoutes) setEnabled(writer http.ResponseWriter, request *http.Request) {
-	if !routes.validMutation(request) || !canonicalUUID(chi.URLParam(request, "windowId")) {
+	if !routes.validMutation(request) || !canonicalid.Valid(chi.URLParam(request, "windowId")) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -152,7 +153,7 @@ func (routes maintenanceWindowRoutes) setEnabled(writer http.ResponseWriter, req
 }
 
 func (routes maintenanceWindowRoutes) delete(writer http.ResponseWriter, request *http.Request) {
-	if !routes.validDelete(request) || !canonicalUUID(chi.URLParam(request, "windowId")) {
+	if !routes.validDelete(request) || !canonicalid.Valid(chi.URLParam(request, "windowId")) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -169,7 +170,7 @@ func (routes maintenanceWindowRoutes) delete(writer http.ResponseWriter, request
 }
 
 func (routes maintenanceWindowRoutes) overrideSchedule(writer http.ResponseWriter, request *http.Request) {
-	if !routes.validMutation(request) || !canonicalUUID(chi.URLParam(request, "scheduleId")) {
+	if !routes.validMutation(request) || !canonicalid.Valid(chi.URLParam(request, "scheduleId")) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

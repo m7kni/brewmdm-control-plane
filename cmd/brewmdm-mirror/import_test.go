@@ -15,9 +15,14 @@ import (
 
 func TestImportCLIRefusesPartialBundlesWithoutPublishing(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "brewmdm-mirror")
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-o", binary, ".") // #nosec G204 -- fixed build into a test-owned directory.
+	// Bound the build from the test binary's own deadline rather than a fixed
+	// minute: a cold build cache on a busy 4-CPU runner can pass 60s.
+	buildContext, cancelBuild := t.Context(), func() {}
+	if deadline, ok := t.Deadline(); ok {
+		buildContext, cancelBuild = context.WithDeadline(t.Context(), time.Now().Add(time.Until(deadline)/2))
+	}
+	defer cancelBuild()
+	build := exec.CommandContext(buildContext, "go", "build", "-o", binary, ".") // #nosec G204 -- fixed build into a test-owned directory.
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build mirror CLI: %v: %s", err, output)
 	}

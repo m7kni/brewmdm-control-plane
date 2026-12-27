@@ -60,7 +60,8 @@ func TestMaintenanceHealthHTTPWarningJoinsServerRequestID(t *testing.T) {
 	sessionDigest := sha256.Sum256(append([]byte("brewmdm.session-token/v1\x00"), sessionToken...))
 	csrfDigest := sha256.Sum256(append([]byte("brewmdm.session-csrf/v1\x00"), csrfToken...))
 	pool := harness.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'admin', 'active')`, userID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, userID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '2 hours')`, sessionID, userID, sessionDigest[:], csrfDigest[:]); err != nil {

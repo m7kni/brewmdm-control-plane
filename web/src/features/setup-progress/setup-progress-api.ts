@@ -1,4 +1,5 @@
 import { ConsoleAPIError } from '../../lib/console-api-error.ts'
+import { exactKeys } from '../../lib/wire-json.ts'
 
 // Strict client for the setup task reads (#1592). The server decides every
 // state from evidence; this client only refuses a document it does not know.
@@ -201,15 +202,8 @@ function exact(
   value: unknown,
   keys: readonly string[],
 ): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
-    return fail()
-  const record = value as Record<string, unknown>
-  if (
-    Object.keys(record).length !== keys.length ||
-    keys.some((key) => !Object.hasOwn(record, key))
-  )
-    return fail()
-  return record
+  if (!exactKeys(value, keys)) return fail()
+  return value
 }
 function isUUID(value: unknown): value is string {
   return (

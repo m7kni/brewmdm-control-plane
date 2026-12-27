@@ -276,7 +276,10 @@ FOR UPDATE`, connectionID, identity.Issuer, identity.Subject).Scan(&identityID, 
 	var lockedUserID pgtype.UUID
 	// A user with no console role holds no session authority, so a step-up for
 	// one is refused as an inactive user, as sign-in refuses it.
-	if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 AND state = 'active' AND role IS NOT NULL FOR UPDATE`, userID).Scan(&lockedUserID); err != nil || !lockedUserID.Valid {
+	if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 AND state = 'active' AND removed_at IS NULL FOR UPDATE`, userID).Scan(&lockedUserID); err != nil || !lockedUserID.Valid {
+		return lockedOIDCIdentity{}, unavailable(obs.CauseUserInactive)
+	}
+	if assigned, err := hasAssignment(ctx, tx, uuid.UUID(lockedUserID.Bytes)); err != nil || !assigned {
 		return lockedOIDCIdentity{}, unavailable(obs.CauseUserInactive)
 	}
 	return lockedOIDCIdentity{identityID: uuid.UUID(identityID.Bytes), userID: uuid.UUID(lockedUserID.Bytes), hasRole: true}, nil

@@ -55,7 +55,7 @@ func TestRetentionWriteUnderOIDCSessionAuthority(t *testing.T) {
 	if marked, offered, write := run(); write != nil || marked || !offered {
 		t.Fatalf("OIDC Owner = %v marked=%t offered=%t", write, marked, offered)
 	}
-	exec(`UPDATE users SET role = 'operator' WHERE id = $1`, ownerID)
+	exec(`UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`, ownerID)
 	if marked, offered, write := run(); !errors.Is(write, ErrRuntimePolicyForbidden) || marked || offered {
 		t.Fatalf("OIDC Operator = %v marked=%t offered=%t", write, marked, offered)
 	}

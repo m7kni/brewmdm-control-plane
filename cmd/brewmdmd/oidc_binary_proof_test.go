@@ -183,7 +183,7 @@ func TestServingBinaryOIDCJourney(t *testing.T) {
 		 JOIN oidc_identities i ON i.user_id = u.id
 		 JOIN oidc_connections c ON c.id = i.connection_id AND c.issuer = i.issuer
 		 WHERE a.event_type = 'oidc.first-owner.granted' AND a.actor_user_id = u.id
-		 AND u.role = 'owner' AND u.state = 'active' AND u.role_source = 'local'
+		 AND u.state = 'active' AND EXISTS (SELECT FROM access_assignments WHERE user_id=u.id AND role='owner' AND role_source='local')
 		 AND i.subject = $1 AND i.issuer = $2 AND i.state = 'active' AND c.state = 'active')`,
 		ordinaryOIDCOwnerSubject, idp.server.URL).Scan(&users, &grants); err != nil {
 		t.Fatal("read post-callback fixture state")
@@ -208,7 +208,7 @@ func TestServingBinaryOIDCJourney(t *testing.T) {
 		count(*) FILTER (WHERE a.event_type = 'oidc.admission.changed'
 			AND a.data = '{"jitEnabled":false,"revision":3}'::jsonb)
 		FROM audit_events a JOIN users u ON a.actor_user_id = u.id AND a.subject_id = u.id
-		WHERE u.role = 'owner' AND u.state = 'active'`).Scan(&authentications, &admissionChanges, &manualSaves); err != nil {
+		JOIN access_assignments r ON r.user_id=u.id WHERE r.role = 'owner' AND u.state = 'active'`).Scan(&authentications, &admissionChanges, &manualSaves); err != nil {
 		t.Fatal("read authentication and admission audit counts for the fixture Owner")
 	}
 	if authentications != 4 || admissionChanges != 2 || manualSaves != 1 {
@@ -238,7 +238,7 @@ func seedBinaryProofPreauthorisations(ctx context.Context, pool *pgxpool.Pool) e
 			INSERT INTO device_groups (id, name, current_revision, created_by_user_id, created_at, updated_at)
 			SELECT gen_random_uuid(), names.name, 1, users.id, now(), now()
 			FROM users CROSS JOIN (VALUES ('Fixture group'), (' ')) AS names(name)
-			WHERE users.role = 'owner' AND users.state = 'active'
+			WHERE users.state = 'active' AND EXISTS (SELECT FROM access_assignments WHERE user_id=users.id AND role='owner')
 			RETURNING id, name, created_by_user_id, created_at
 		)
 		INSERT INTO device_group_revisions (group_id, revision, name_snapshot, membership_digest, created_by_user_id, created_at)

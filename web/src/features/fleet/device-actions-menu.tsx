@@ -44,7 +44,7 @@ export interface DeviceActionsMenuProps {
   readonly authorityStatus?: DeviceSummary['authorityStatus']
   readonly retiredAt?: string | null
   readonly role: SessionRole
-  readonly ownerAuthority: boolean
+  readonly administrativeAuthority: boolean
   readonly hasCapability: (capability: ConsoleCapability) => boolean
   readonly deviceGroupScoped?: boolean
   readonly appleMDMDisabled?: boolean
@@ -62,7 +62,7 @@ export function DeviceActionsMenu({
   authorityStatus = 'active',
   retiredAt = null,
   role,
-  ownerAuthority,
+  administrativeAuthority,
   hasCapability,
   deviceGroupScoped = false,
   appleMDMDisabled = false,
@@ -80,20 +80,18 @@ export function DeviceActionsMenu({
     () => setMDMAttempt((current) => current + 1),
     [],
   )
-  // Sync, Setup Assistant release and revocation still use structural
-  // Owner authority. The other remote commands use their own capabilities.
-  const isOwner = ownerAuthority
+  // Sync, Setup Assistant release and revocation need an administrative preset.
   // Linux has no MDM channel. Its formula controls live on the Software tab.
   const linux = platform === 'linux'
   const showMDMFleetChange =
     !linux &&
     !appleMDMDisabled &&
-    (isOwner ||
+    (administrativeAuthority ||
       (platform === 'macos' && hasCapability('mdm.remote-operations')))
-  // The script library is fleet-wide, so a person limited to device groups
-  // cannot open it to choose a script.
   const canRunScript =
-    platform === 'macos' && hasCapability('scripts.run') && !deviceGroupScoped
+    platform === 'macos' &&
+    hasCapability('scripts.run') &&
+    (!deviceGroupScoped || hasCapability('fleet.read'))
   const showFleetChange = showMDMFleetChange || canRunScript
   const canDiscoverInventory =
     !appleMDMDisabled &&
@@ -259,14 +257,15 @@ export function DeviceActionsMenu({
                         read={read}
                         outcome={outcome}
                         onRetry={refreshMDM}
-                        isOwner={isOwner}
+                        administrativeAuthority={administrativeAuthority}
                         hasCapability={hasCapability}
                         onConfirmationOpenChange={onRemoteConfirmation}
                       />
                     ) : null}
                   </section>
                 ) : null}
-                {isOwner || (role !== 'auditor' && role !== 'custom') ? (
+                {administrativeAuthority ||
+                (role !== 'auditor' && role !== 'custom') ? (
                   <section aria-label="Destructive actions">
                     <h2 className="fleet-section__title">Destructive</h2>
                     {authorityStatus === 'revoked' ? (
@@ -277,7 +276,7 @@ export function DeviceActionsMenu({
                           : 'Erase device data'}{' '}
                         to permanently delete collected device data.
                       </p>
-                    ) : isOwner ? (
+                    ) : administrativeAuthority ? (
                       <DeviceRevocationControl
                         client={client}
                         deviceId={deviceId}
@@ -292,7 +291,7 @@ export function DeviceActionsMenu({
                           Revoke device authority
                         </Button>
                         <p className="fleet-muted">
-                          Only an Owner can revoke device authority.
+                          Only an Owner or Admin can revoke device authority.
                         </p>
                       </>
                     )}
@@ -398,7 +397,7 @@ type RemoteSelection = {
 
 type MDMReadOutcome = 'read' | 'absent' | 'failed'
 type RemoteAuthority = Pick<DeviceActionsMenuProps, 'hasCapability'> & {
-  readonly isOwner: boolean
+  readonly administrativeAuthority: boolean
 }
 
 /** The actions shown and the state of any confirmation on the captured enrolment. */
@@ -408,7 +407,7 @@ export function remoteActionsView(
   releaseQueued: boolean,
   outcome: MDMReadOutcome | null,
   selected: RemoteSelection | null,
-  { isOwner, hasCapability }: RemoteAuthority,
+  { administrativeAuthority, hasCapability }: RemoteAuthority,
 ) {
   const actions: RemoteAction[] = []
   if (target !== undefined) {
@@ -434,7 +433,7 @@ export function remoteActionsView(
     }
     const release = mdm?.setupAssistantRelease
     if (
-      isOwner &&
+      administrativeAuthority &&
       release?.available &&
       release.ade &&
       release.awaitingConfiguration === true &&
@@ -513,7 +512,7 @@ function MDMActions({
   read,
   outcome,
   onRetry,
-  isOwner,
+  administrativeAuthority,
   hasCapability,
   onConfirmationOpenChange,
 }: {
@@ -548,7 +547,7 @@ function MDMActions({
   )
   // Never infer an enrolment target from correlation or pick among ambiguous channels.
   const target = deviceChannels.length === 1 ? deviceChannels[0] : undefined
-  const syncChannels = isOwner
+  const syncChannels = administrativeAuthority
     ? channels.filter(
         (channel) =>
           channel.enabled &&
@@ -562,7 +561,7 @@ function MDMActions({
     releaseQueued,
     outcome,
     selected,
-    { isOwner, hasCapability },
+    { administrativeAuthority, hasCapability },
   )
   const canConfirmRemote = confirmation === 'ready'
 

@@ -822,7 +822,7 @@ func TestHeldBackListRequiresGroupReadForGroupScope(t *testing.T) {
 	role := uuid.New()
 	f.exec(ctx, t, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Test conformance role',1,$2,now(),$2,now())`, role, f.ownerID)
 	f.exec(ctx, t, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, role, authz.ConformanceRead)
-	f.exec(ctx, t, `UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, user, role)
+	f.exec(ctx, t, `UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, user, role)
 	session := auth.Session{ID: sessionID, UserID: user, Scope: auth.GeneralSession}
 	service := versionceiling.NewService(harness.ApplicationPool(), 10)
 	page, err := service.List(ctx, session)

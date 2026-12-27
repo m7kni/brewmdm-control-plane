@@ -43,6 +43,60 @@ after(async () => {
   }
 })
 
+function serveConsole(page, mode, beforeDevices = async () => {}) {
+  return page.route('**/api/v1/**', async (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case '/api/v1/session':
+        return route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
+          },
+          json: {
+            ...ownerFixture.authResponses.getSession,
+            capabilities: ['fleet.read'],
+          },
+        })
+      case '/api/v1/oidc/connection':
+        return route.fulfill({ json: owner.getOIDCConnection })
+      case '/api/v1/dashboard':
+        return route.fulfill({ json: owner.getFleetDashboard })
+      case '/api/v1/mdm/credential-alarms':
+        return route.fulfill({
+          json: { asOf: postureFixture.asOf, alarms: [] },
+        })
+      case '/api/v1/devices':
+        await beforeDevices(new URL(route.request().url()))
+        return mode() === 'fleet-failed'
+          ? route.fulfill({ json: {}, status: 503 })
+          : route.fulfill({
+              json: {
+                ...owner.listDevices,
+                items: mode() === 'empty' ? [] : [agent],
+              },
+            })
+      case '/api/v1/mdm/enrolments':
+        return route.fulfill({
+          json: {
+            ...mdmFixture,
+            enrolments: mode() === 'empty' ? [] : [mdm],
+          },
+        })
+      case '/api/v1/posture/devices':
+        return mode() === 'posture-failed'
+          ? route.fulfill({ json: {}, status: 503 })
+          : route.fulfill({
+              json: {
+                ...postureFixture,
+                complete: mode() !== 'partial',
+              },
+            })
+      default:
+        return route.fulfill({ json: {}, status: 503 })
+    }
+  })
+}
+
 for (const colorScheme of ['light', 'dark']) {
   test(
     `triage distinguishes missing evidence from an unavailable read (${colorScheme})`,
@@ -55,56 +109,7 @@ for (const colorScheme of ['light', 'dark']) {
       t.after(() => page.close())
       const check = expect.configure({ timeout: 10_000 })
       let mode = 'complete'
-      await page.route('**/api/v1/**', (route) => {
-        switch (new URL(route.request().url()).pathname) {
-          case '/api/v1/session':
-            return route.fulfill({
-              headers: {
-                'Set-Cookie':
-                  '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
-              },
-              json: {
-                ...ownerFixture.authResponses.getSession,
-                capabilities: ['fleet.read'],
-              },
-            })
-          case '/api/v1/oidc/connection':
-            return route.fulfill({ json: owner.getOIDCConnection })
-          case '/api/v1/dashboard':
-            return route.fulfill({ json: owner.getFleetDashboard })
-          case '/api/v1/mdm/credential-alarms':
-            return route.fulfill({
-              json: { asOf: postureFixture.asOf, alarms: [] },
-            })
-          case '/api/v1/devices':
-            return mode === 'fleet-failed'
-              ? route.fulfill({ json: {}, status: 503 })
-              : route.fulfill({
-                  json: {
-                    ...owner.listDevices,
-                    items: mode === 'empty' ? [] : [agent],
-                  },
-                })
-          case '/api/v1/mdm/enrolments':
-            return route.fulfill({
-              json: {
-                ...mdmFixture,
-                enrolments: mode === 'empty' ? [] : [mdm],
-              },
-            })
-          case '/api/v1/posture/devices':
-            return mode === 'posture-failed'
-              ? route.fulfill({ json: {}, status: 503 })
-              : route.fulfill({
-                  json: {
-                    ...postureFixture,
-                    complete: mode !== 'partial',
-                  },
-                })
-          default:
-            return route.fulfill({ json: {}, status: 503 })
-        }
-      })
+      await serveConsole(page, () => mode)
       await page.goto(origin, { waitUntil: 'domcontentloaded' })
       const rail = page.getByRole('complementary').getByRole('navigation')
       const devices = rail.getByRole('link', { name: 'Devices', exact: true })
@@ -191,3 +196,56 @@ for (const colorScheme of ['light', 'dark']) {
     },
   )
 }
+
+test(
+  'device search keeps the cursor while each result loads',
+  { timeout: 60_000 },
+  async (t) => {
+    const page = await browser.newPage()
+    t.after(() => page.close())
+    const check = expect.configure({ timeout: 10_000 })
+    const waiting = new Map()
+    let release = () => {}
+    const held = new Promise((resolve) => (release = resolve))
+    t.after(() => release())
+    const searched = (value) =>
+      new Promise((resolve) => waiting.set(value, resolve))
+    await serveConsole(
+      page,
+      () => 'complete',
+      async (url) => {
+        const value = url.searchParams.get('search')
+        if (value === null) return
+        waiting.get(value)?.()
+        await held
+      },
+    )
+    await page.goto(`${origin}/devices`, { waitUntil: 'domcontentloaded' })
+    await check(
+      page.getByRole('link', { name: 'Triage Mac', exact: true }),
+    ).toBeVisible()
+    const search = page.getByPlaceholder(
+      'Name, model, serial, ID, or device details',
+    )
+    await search.click()
+
+    const first = searched('T')
+    await page.keyboard.type('T')
+    await first
+    await check(
+      page.getByRole('link', { name: 'Triage Mac', exact: true }),
+    ).toHaveCount(0)
+    await expect(search).toBeFocused()
+
+    const second = searched('Tri')
+    await page.keyboard.type('ri')
+    await second
+    await expect(search).toHaveValue('Tri')
+    release()
+    await check(
+      page.getByRole('link', { name: 'Triage Mac', exact: true }),
+    ).toBeVisible()
+    await expect(search).toBeFocused()
+    await check(page).toHaveURL(/[?&]search=Tri(?:&|$)/u)
+  },
+)

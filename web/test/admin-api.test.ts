@@ -6899,3 +6899,49 @@ test('Settings command client sends the closed request and checks the value-free
     (error: unknown) => error instanceof OwnerApiError && error.status === 400,
   )
 })
+
+test('getMDMEnrolment eligibility view requests ?view=eligibility and parses strict eligibility fields', async () => {
+  const detail = ownerReadResponseFixtures.getMDMEnrolment
+  const eligibility = {
+    enrolment: detail.enrolment,
+    actions: detail.actions,
+    lostMode: detail.lostMode,
+  }
+  const seen: { url: string; prefer: string | null }[] = []
+  const clientFor = (value: unknown) =>
+    createOwnerApiClient({
+      cookies: () => csrfCookie,
+      fetch: async (input, init) => {
+        seen.push({
+          url: String(input),
+          prefer: new Headers(init?.headers).get('Prefer'),
+        })
+        return Response.json(value)
+      },
+    })
+  const parsed = await clientFor(eligibility).getMDMEnrolment(
+    detail.enrolment.enrolmentId,
+    { view: 'eligibility' },
+  )
+  assert.deepEqual(parsed, eligibility)
+  assert.deepEqual(seen, [
+    {
+      url: `/api/v1/mdm/enrolments/${detail.enrolment.enrolmentId}?view=eligibility`,
+      prefer: null,
+    },
+  ])
+  for (const invalid of [
+    detail,
+    { ...eligibility, unexpectedServerField: true },
+    { enrolment: detail.enrolment, actions: detail.actions },
+  ]) {
+    await assert.rejects(
+      clientFor(invalid).getMDMEnrolment(detail.enrolment.enrolmentId, {
+        view: 'eligibility',
+      }),
+      (error: unknown) =>
+        error instanceof ConsoleAPIError &&
+        error.cause.kind === 'invalid-response',
+    )
+  }
+})

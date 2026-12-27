@@ -110,7 +110,7 @@ WHERE datname=current_database()
 	if _, err := blocker.Exec(ctx, `SET LOCAL lock_timeout='750ms'`); err != nil {
 		t.Fatalf("set lock-order witness timeout: %v", err)
 	}
-	if _, err := blocker.Exec(ctx, `SELECT role FROM users WHERE id=$1 FOR UPDATE`, userID); err != nil {
+	if _, err := blocker.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, userID); err != nil {
 		t.Fatalf("identity-first transaction could not acquire user lock: %v", err)
 	}
 	if err := blocker.Rollback(ctx); err != nil {
@@ -149,12 +149,12 @@ func TestOwnerMappingIsStructurallyUnrepresentable(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := seedSCIMOwnerSession(ctx, t, harness, actor, true)
-	if err := service.SetGroupMapping(ctx, owner, "owners", ProvisionedRole("owner")); !errors.Is(err, ErrInvalidRole) {
+	if err := service.SetGroupMapping(ctx, owner, "owners", GroupMappingChoice{Role: "owner"}, "invalid"); !errors.Is(err, ErrInvalidRole) {
 		t.Fatalf("SetGroupMapping(owner) error=%v, want invalid role", err)
 	}
 }
 
-func TestBearerRotationAndGroupMappingRequireFreshOwnerSession(t *testing.T) {
+func TestBearerRotationAndGroupMappingRequireFreshOwnerOrAdminSession(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	harness := scimHarness(t)
@@ -162,7 +162,8 @@ func TestBearerRotationAndGroupMappingRequireFreshOwnerSession(t *testing.T) {
 	actor, member, identity := seedSCIMIdentity(ctx, t, harness)
 	owner := seedSCIMOwnerSession(ctx, t, harness, actor, true)
 	adminID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'admin','active')`, adminID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, adminID); err != nil {
 		t.Fatal(err)
 	}
 	admin := seedSCIMOwnerSession(ctx, t, harness, adminID, true)
@@ -180,13 +181,13 @@ func TestBearerRotationAndGroupMappingRequireFreshOwnerSession(t *testing.T) {
 		t.Fatal("fresh Owner's bearer could not authenticate")
 	}
 	const group = "freshness-fixture"
-	if err := service.SetGroupMapping(ctx, owner, group, RoleOperator); err != nil {
+	if err := setFleetMapping(ctx, service, owner, group, RoleOperator); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.ReplaceGroup(ctx, provisioner, Group{ID: group, DisplayName: "Fixture", Members: []string{identity.String()}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.SetGroupMapping(ctx, owner, group, RoleAdmin); err != nil {
+	if err := setFleetMapping(ctx, service, owner, group, RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
 	type state struct {
@@ -200,7 +201,7 @@ func TestBearerRotationAndGroupMappingRequireFreshOwnerSession(t *testing.T) {
 			(SELECT count(*) FROM scim_bearer_credentials),
 			(SELECT count(*) FROM scim_provisioning_audit_events),
 			(SELECT role FROM scim_group_role_mappings WHERE external_group_id=$1),
-			(SELECT role FROM users WHERE id=$2)`, group, member).Scan(&stored.credentials, &stored.audits, &stored.mapping, &stored.memberRole); err != nil {
+			(SELECT role FROM access_assignments WHERE user_id=$2)`, group, member).Scan(&stored.credentials, &stored.audits, &stored.mapping, &stored.memberRole); err != nil {
 			t.Fatal(err)
 		}
 		return stored
@@ -208,12 +209,35 @@ func TestBearerRotationAndGroupMappingRequireFreshOwnerSession(t *testing.T) {
 	if got := readState(t); got.mapping != RoleAdmin || got.memberRole != RoleAdmin {
 		t.Fatalf("fresh Owner's mapping did not change member role: %+v", got)
 	}
+	if err := setFleetMapping(ctx, service, admin, group, RoleAuditor); err != nil {
+		t.Fatal(err)
+	}
+	if got := readState(t); got.mapping != RoleAuditor || got.memberRole != RoleAuditor {
+		t.Fatalf("Admin did not remove mapped Admin: %+v", got)
+	}
+	if err := setFleetMapping(ctx, service, admin, group, RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if got := readState(t); got.mapping != RoleAdmin || got.memberRole != RoleAdmin {
+		t.Fatalf("Admin did not grant mapped Admin: %+v", got)
+	}
+	prior := bearer
+	bearer, err = service.RotateBearer(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := service.VerifyBearer(ctx, prior); ok {
+		t.Fatal("Admin rotation left previous credential active")
+	}
+	if provisioner, ok = service.VerifyBearer(ctx, bearer); !ok {
+		t.Fatal("fresh Admin's bearer could not authenticate")
+	}
 	for _, tc := range []struct {
 		name, change string
 		session      auth.Session
 	}{
 		{"stale Owner", `fresh_at=clock_timestamp()-interval '2 hours'`, owner},
-		{"fresh Admin", "", admin},
+		{"stale Admin", `fresh_at=clock_timestamp()-interval '2 hours'`, admin},
 		{"Owner with no provider identity", "", unsigned},
 		{"expired Owner", `fresh_at=clock_timestamp(),idle_expires_at=clock_timestamp()-interval '1 second'`, owner},
 		// The previously accepted session is revoked before the write begins.
@@ -229,7 +253,7 @@ func TestBearerRotationAndGroupMappingRequireFreshOwnerSession(t *testing.T) {
 			if token, err := service.RotateBearer(ctx, tc.session); !errors.Is(err, ErrForbidden) || token != "" {
 				t.Errorf("rotation returned a bearer=%t, error=%v, want forbidden with no bearer", token != "", err)
 			}
-			if err := service.SetGroupMapping(ctx, tc.session, group, RoleAuditor); !errors.Is(err, ErrForbidden) {
+			if err := setFleetMapping(ctx, service, tc.session, group, RoleAuditor); !errors.Is(err, ErrForbidden) {
 				t.Errorf("mapping error=%v, want forbidden", err)
 			}
 			if after := readState(t); before != after {
@@ -261,7 +285,7 @@ func TestBearerRotationAndGroupMappingUnderOIDCSessionAuthority(t *testing.T) {
 		t.Helper()
 		for step, run := range map[string]func(context.Context) error{
 			"rotation": func(ctx context.Context) error { _, err := service.RotateBearer(ctx, owner); return err },
-			"mapping":  func(ctx context.Context) error { return service.SetGroupMapping(ctx, owner, group, RoleAuditor) },
+			"mapping":  func(ctx context.Context) error { return setFleetMapping(ctx, service, owner, group, RoleAuditor) },
 		} {
 			ctx := auth.WithStepUpSignal(background)
 			if err := run(ctx); !errors.Is(err, ErrForbidden) || auth.StepUpRequired(ctx) != prompt {
@@ -288,21 +312,25 @@ func TestBearerRotationAndGroupMappingUnderOIDCSessionAuthority(t *testing.T) {
 	if !ok {
 		t.Fatal("the elevated Owner's bearer could not authenticate")
 	}
-	if err := service.SetGroupMapping(background, owner, group, RoleOperator); err != nil {
+	if err := setFleetMapping(background, service, owner, group, RoleOperator); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.ReplaceGroup(background, provisioner, Group{ID: group, DisplayName: "OIDC", Members: []string{identity.String()}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.SetGroupMapping(background, owner, group, RoleAdmin); err != nil {
+	if err := setFleetMapping(background, service, owner, group, RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
 	var role string
-	if err := pool.QueryRow(background, `SELECT role FROM users WHERE id=$1`, member).Scan(&role); err != nil || role != "admin" {
+	if err := pool.QueryRow(background, `SELECT role FROM access_assignments WHERE user_id=$1`, member).Scan(&role); err != nil || role != "admin" {
 		t.Fatalf("mapped member role = %q, %v", role, err)
 	}
-	exec(`UPDATE users SET role='admin' WHERE id=$1`, actor)
-	refused("OIDC Admin", false)
+	exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, actor)
+	exec(`UPDATE sessions SET fresh_at=clock_timestamp()-interval '30 minutes' WHERE user_id=$1`, actor)
+	refused("aged OIDC Admin", true)
+	exec(`UPDATE sessions SET fresh_at=clock_timestamp() WHERE user_id=$1`, actor)
+	exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, actor)
+	refused("OIDC Operator", false)
 }
 
 func TestSCIMMappingPreservesMappingTokenAndUserLockOrder(t *testing.T) {
@@ -317,7 +345,7 @@ func TestSCIMMappingPreservesMappingTokenAndUserLockOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	const group = "lock-order"
-	if err := service.SetGroupMapping(ctx, owner, group, RoleOperator); err != nil {
+	if err := setFleetMapping(ctx, service, owner, group, RoleOperator); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.ReplaceGroup(ctx, Actor{CredentialID: actor.String()}, Group{ID: group, DisplayName: "Fixture", Members: []string{identity.String()}}); err != nil {
@@ -349,7 +377,7 @@ func TestSCIMMappingPreservesMappingTokenAndUserLockOrder(t *testing.T) {
 			}
 			pid := witness.Conn().PgConn().PID()
 			done := make(chan error, 1)
-			go func() { done <- service.SetGroupMapping(ctx, owner, group, RoleOperator) }()
+			go func() { done <- setFleetMapping(ctx, service, owner, group, RoleOperator) }()
 			tick := time.NewTicker(10 * time.Millisecond)
 			defer tick.Stop()
 			for {
@@ -464,20 +492,20 @@ func TestLocalGroupMappingIsTheSoleRoleAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := seedSCIMOwnerSession(ctx, t, harness, actor, true)
-	if err := service.SetGroupMapping(ctx, owner, "managed-admins", RoleAdmin); err != nil {
+	if err := setFleetMapping(ctx, service, owner, "managed-admins", RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.ReplaceGroup(ctx, Actor{CredentialID: actor.String()}, Group{ID: "managed-admins", DisplayName: "Managed administrators", Members: []string{identity.String()}}); err != nil {
 		t.Fatal(err)
 	}
 	var role string
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, user).Scan(&role); err != nil || role != "admin" {
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM access_assignments WHERE user_id=$1`, user).Scan(&role); err != nil || role != "admin" {
 		t.Fatalf("role=%q err=%v", role, err)
 	}
-	if err := service.SetGroupMapping(ctx, owner, "managed-admins", RoleAuditor); err != nil {
+	if err := setFleetMapping(ctx, service, owner, "managed-admins", RoleAuditor); err != nil {
 		t.Fatal(err)
 	}
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, user).Scan(&role); err != nil || role != "auditor" {
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM access_assignments WHERE user_id=$1`, user).Scan(&role); err != nil || role != "auditor" {
 		t.Fatalf("remapped role=%q err=%v", role, err)
 	}
 	var audits int
@@ -534,7 +562,7 @@ func TestUserProvisioningCorrelatesExistingOIDCIdentityWithoutDuplicationAndAudi
 		t.Fatalf("users=%d oidc=%d scim=%d linkedUser=%s linkedOIDC=%s correlation=%s/%s", users, oidcIdentities, scimIdentities, linkedUser, linkedOIDC, issuer, subject)
 	}
 	var role *string
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, userID).Scan(&role); err != nil || role != nil {
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=$1) FROM users WHERE id=$1`, userID).Scan(&role); err != nil || role != nil {
 		t.Fatalf("unmapped correlated user role=%v err=%v, want no console role", role, err)
 	}
 	rows, err := harness.ApplicationPool().Query(ctx, `SELECT actor_kind,actor_id,operation,outcome FROM scim_provisioning_audit_events WHERE operation='user.upsert' ORDER BY occurred_at,id`)
@@ -591,7 +619,7 @@ func TestGroupOperationsAndFilteringArePersistedAndAuditedWithExternalActor(t *t
 		t.Fatal(err)
 	}
 	owner := seedSCIMOwnerSession(ctx, t, harness, actor, true)
-	if err := service.SetGroupMapping(ctx, owner, "managed-operators", RoleOperator); err != nil {
+	if err := setFleetMapping(ctx, service, owner, "managed-operators", RoleOperator); err != nil {
 		t.Fatal(err)
 	}
 	created, err := service.ReplaceGroup(ctx, Actor{CredentialID: actor.String()}, Group{ID: "managed-operators", DisplayName: "Managed operators", Members: []string{identity.String()}})
@@ -613,7 +641,7 @@ func TestGroupOperationsAndFilteringArePersistedAndAuditedWithExternalActor(t *t
 		t.Fatalf("GetGroup(deleted) error=%v, want not found", err)
 	}
 	var role *string
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, user).Scan(&role); err != nil || role != nil {
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=$1) FROM users WHERE id=$1`, user).Scan(&role); err != nil || role != nil {
 		t.Fatalf("role after group deletion=%v err=%v, want no console role", role, err)
 	}
 	var mapped, replaced, deleted int
@@ -659,11 +687,13 @@ func seedOIDCIdentityOnly(ctx context.Context, t *testing.T, harness *testdb.Har
 	now := time.Now().UTC()
 	if role == "owner" {
 		user = actor
-		if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state,created_at) VALUES ($1,'owner','active',$2)`, user, now); err != nil {
+		if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,created_at) VALUES($1,$2) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user, now); err != nil {
 			t.Fatal(err)
 		}
 	} else {
-		if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state,created_at) VALUES ($1,'owner','active',$3),($2,$4,'active',$3)`, actor, user, now, role); err != nil {
+		if _, err := harness.ApplicationPool().Exec(ctx, `WITH people AS (INSERT INTO users(id,created_at) VALUES($1,$3),($2,$3) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,CASE WHEN id=$1 THEN 'owner' ELSE $4 END,false FROM people`, actor, user, now, role); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -756,10 +786,9 @@ func TestUpsertAndDeactivateShareOneLockOrder(t *testing.T) {
 	}
 }
 
-// TestConcurrentFirstProvisioningConverges pins the retry the SCIM-first lock
-// order needs: two first upserts of one external identifier both find no SCIM
-// row, queue on the OIDC identity, and the second must neither fail on the
-// unique external identifier nor lock the new row out of order.
+// TestConcurrentFirstProvisioningConverges holds the first upsert at the OIDC
+// identity until the second queues on its roster lease. Only the first sees a
+// missing SCIM row; both must return the identity that it creates.
 func TestConcurrentFirstProvisioningConverges(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -781,30 +810,49 @@ func TestConcurrentFirstProvisioningConverges(t *testing.T) {
 	if _, err := witness.Exec(ctx, `SELECT id FROM oidc_identities WHERE id=$1 FOR UPDATE`, oidcIdentityID); err != nil {
 		t.Fatalf("witness lock OIDC identity: %v", err)
 	}
-	results := make(chan error, 2)
+	type result struct {
+		id  string
+		err error
+	}
+	results := make(chan result, 2)
 	for range 2 {
 		go func() {
-			_, err := service.UpsertUser(ctx, Actor{CredentialID: actor.String()}, User{ExternalID: "first-subject", UserName: "first@example.test", Active: true})
-			results <- err
+			saved, err := service.UpsertUser(ctx, Actor{CredentialID: actor.String()}, User{ExternalID: "first-subject", UserName: "first@example.test", Active: true})
+			results <- result{saved.ID, err}
 		}()
 	}
-	waitForLockWaiters(ctx, t, harness, "oidc_identities", 2)
+	// Require both edges of the blocking chain, not just two busy backends.
+	waitForBlockedBackends(ctx, t, harness, "OIDC identity then roster lease", 2, `
+SELECT count(DISTINCT waiter.pid)
+FROM pg_stat_activity first_upsert
+JOIN pg_stat_activity second_upsert ON first_upsert.pid=ANY(pg_blocking_pids(second_upsert.pid))
+CROSS JOIN LATERAL (VALUES (first_upsert.pid), (second_upsert.pid)) AS waiter(pid)
+WHERE first_upsert.datname=current_database() AND second_upsert.datname=current_database()
+  AND first_upsert.wait_event_type='Lock' AND second_upsert.wait_event_type='Lock'
+  AND first_upsert.query ~ 'oidc_identities' AND $1=ANY(pg_blocking_pids(first_upsert.pid))
+  AND second_upsert.query ~ 'group_protected_target_lease'`, witness.Conn().PgConn().PID())
 	if err := witness.Rollback(ctx); err != nil {
 		t.Fatalf("release provisioning witness: %v", err)
 	}
-	for range 2 {
+	var ids [2]string
+	for i := range ids {
 		select {
-		case err := <-results:
-			if err != nil {
-				t.Errorf("concurrent first provisioning: %v", err)
+		case got := <-results:
+			if got.err != nil {
+				t.Errorf("concurrent first provisioning: %v", got.err)
 			}
+			ids[i] = got.id
 		case <-time.After(10 * time.Second):
 			t.Fatal("concurrent first provisioning did not complete")
 		}
 	}
 	var identities int
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM scim_identities WHERE external_id='first-subject'`).Scan(&identities); err != nil || identities != 1 {
+	var persisted string
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT count(*) OVER (), id::text FROM scim_identities WHERE external_id='first-subject'`).Scan(&identities, &persisted); err != nil || identities != 1 {
 		t.Fatalf("SCIM identities=%d err=%v, want exactly one", identities, err)
+	}
+	if ids[0] != persisted || ids[1] != persisted {
+		t.Fatalf("upserts returned %v, want both to return %s", ids, persisted)
 	}
 }
 
@@ -815,29 +863,33 @@ func waitForSCIMLockWaiters(ctx context.Context, t *testing.T, harness *testdb.H
 
 // waitForLockWaiters polls pg_stat_activity until want backends wait on a
 // heavyweight lock in a statement naming table, or on the Owner invariant
-// advisory lock every SCIM mutation takes first (#1667): a mutation queued
-// behind another holder of that outer lock is waiting too.
+// advisory lock held by another mutation.
 func waitForLockWaiters(ctx context.Context, t *testing.T, harness *testdb.Harness, table string, want int) {
+	t.Helper()
+	waitForBlockedBackends(ctx, t, harness, table, want, `
+SELECT count(*)
+FROM pg_stat_activity
+WHERE datname=current_database()
+  AND pid <> pg_backend_pid()
+  AND wait_event_type='Lock'
+  AND query ~ $1`, table+`|pg_advisory_xact_lock`)
+}
+
+func waitForBlockedBackends(ctx context.Context, t *testing.T, harness *testdb.Harness, locks string, want int, query string, arg any) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		var waiting int
-		if err := harness.ApplicationPool().QueryRow(ctx, `
-SELECT count(*)
-FROM pg_stat_activity
-WHERE datname=current_database()
-  AND pid <> pg_backend_pid()
-  AND wait_event_type='Lock'
-  AND query ~ $1`, table+`|pg_advisory_xact_lock`).Scan(&waiting); err != nil {
-			t.Fatalf("observe %s lock waiters: %v", table, err)
+		if err := harness.ApplicationPool().QueryRow(ctx, query, arg).Scan(&waiting); err != nil {
+			t.Fatalf("observe %s lock waiters: %v", locks, err)
 		}
 		if waiting >= want {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%d backends waiting on %s, want %d", waiting, table, want)
+			t.Fatalf("%d backends waiting on %s, want %d", waiting, locks, want)
 		}
 		select {
 		case <-ticker.C:
@@ -948,7 +1000,7 @@ func TestSCIMPrivilegeChangesReachThePrimaryAuditTrail(t *testing.T) {
 	}
 
 	// AC3: a changed mapping writes one event, an unchanged repeat none.
-	if err := service.SetGroupMapping(ctx, session, "managed-admins", RoleAdmin); err != nil {
+	if err := setFleetMapping(ctx, service, session, "managed-admins", RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
 	rows = step("mapping", "scim.group-mapping.set")
@@ -957,7 +1009,7 @@ func TestSCIMPrivilegeChangesReachThePrimaryAuditTrail(t *testing.T) {
 	if !reflect.DeepEqual(rows[0].Data, map[string]any{"role": "admin"}) {
 		t.Fatalf("mapping data=%v", rows[0].Data)
 	}
-	if err := service.SetGroupMapping(ctx, session, "managed-admins", RoleAdmin); err != nil {
+	if err := setFleetMapping(ctx, service, session, "managed-admins", RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
 	step("repeated mapping")
@@ -980,7 +1032,7 @@ func TestSCIMPrivilegeChangesReachThePrimaryAuditTrail(t *testing.T) {
 
 	// AC3: a member whose role changes through a remap gets the existing
 	// user.role.changed event with the Owner as actor.
-	if err := service.SetGroupMapping(ctx, session, "managed-admins", RoleOperator); err != nil {
+	if err := setFleetMapping(ctx, service, session, "managed-admins", RoleOperator); err != nil {
 		t.Fatal(err)
 	}
 	rows = step("remap", "scim.group-mapping.set", "user.role.changed")
@@ -1115,11 +1167,11 @@ func TestSCIMWritesRollBackWhenPrimaryAuditAppendFails(t *testing.T) {
 		{"mapping", func(t *testing.T, f fixture, fail func(func(*Service) error)) {
 			ctx := t.Context()
 			const group = "rollback-mapping"
-			if err := f.service.SetGroupMapping(ctx, f.owner, group, RoleOperator); err != nil {
+			if err := setFleetMapping(ctx, f.service, f.owner, group, RoleOperator); err != nil {
 				t.Fatal(err)
 			}
 			fail(func(service *Service) error {
-				return service.SetGroupMapping(ctx, f.owner, group, RoleAuditor)
+				return setFleetMapping(ctx, service, f.owner, group, RoleAuditor)
 			})
 			var role ProvisionedRole
 			if err := f.harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM scim_group_role_mappings WHERE external_group_id=$1`, group).Scan(&role); err != nil {
@@ -1154,7 +1206,7 @@ func TestSCIMWritesRollBackWhenPrimaryAuditAppendFails(t *testing.T) {
 		{"role-change", func(t *testing.T, f fixture, fail func(func(*Service) error)) {
 			ctx := t.Context()
 			group := Group{ID: "rollback-role", DisplayName: "Original", Members: []string{f.identity.String()}}
-			if err := f.service.SetGroupMapping(ctx, f.owner, group.ID, RoleOperator); err != nil {
+			if err := setFleetMapping(ctx, f.service, f.owner, group.ID, RoleOperator); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := f.service.ReplaceGroup(ctx, f.actor, group); err != nil {
@@ -1165,7 +1217,7 @@ func TestSCIMWritesRollBackWhenPrimaryAuditAppendFails(t *testing.T) {
 				return err
 			})
 			var role ProvisionedRole
-			if err := f.harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, f.user).Scan(&role); err != nil {
+			if err := f.harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM access_assignments WHERE user_id=$1`, f.user).Scan(&role); err != nil {
 				t.Fatal(err)
 			}
 			if role != RoleOperator {

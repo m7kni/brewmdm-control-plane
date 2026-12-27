@@ -454,7 +454,11 @@ test('parseable malformed report successes fail closed as a bounded invalid resp
     [
       'create response missing field',
       'create',
-      (({ updatedAt: _, ...value }) => value)(sampleSchedule()),
+      (() => {
+        const copy = { ...sampleSchedule() }
+        delete copy.updatedAt
+        return copy
+      })(),
     ],
     [
       'schedule missing attachCsv',
@@ -673,6 +677,14 @@ test('a report over one page names its cursor, loads the next page and joins the
   )
   assert.equal('nextCursor' in joined, false)
   assert.doesNotMatch(render(joined), /Load more rows/u)
+})
+
+test('a limited reader without supporting capabilities receives an empty report selection', async () => {
+  const client = createReportsApiClient({
+    cookies: () => '__Host-brewmdm-csrf=csrf-token',
+    fetch: async () => Response.json({ ...sampleMetadata(), types: [] }),
+  })
+  assert.deepEqual((await client.getMetadata()).types, [])
 })
 
 test('report reads and CSV exports use the same exact type and RFC3339 window facts', async () => {
@@ -2433,17 +2445,42 @@ test('title patch report lists Homebrew packages with counts and a package link'
       Response.json({ ...document, rows: [...document.rows, brew] }),
   })
   const parsed = await client.getReport('title-patch', document.window)
-  const html = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      {
-        initialEntries: [
-          '/activity/reports?type=title-patch&reportKind=brew-package',
-        ],
-      },
-      createElement(ReportDocumentView, { document: parsed }),
-    ),
-  )
+  const render = (deviceGroupScoped, capabilities) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        {
+          initialEntries: [
+            '/activity/reports?type=title-patch&reportKind=brew-package',
+          ],
+        },
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'auditor',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            deviceGroupScoped,
+            capabilities,
+          },
+          createElement(ReportDocumentView, { document: parsed }),
+        ),
+      ),
+    )
+  const grants = ['reports.read', 'fleet.read']
+  const html = render(false, grants)
+  for (const restricted of [
+    render(true, grants),
+    render(false, ['reports.read']),
+  ]) {
+    assert.match(restricted, /homebrew\/cask\/fixture-tool/u)
+    assert.match(restricted, /1\.0; 1\.1/u)
+    assert.doesNotMatch(
+      restricted,
+      /href="\/software\/packages\//u,
+      'do not offer a fleet-wide package record outside its read scope',
+    )
+  }
   assert.match(
     html,
     /href="\/software\/packages\/cask~homebrew%2Fcask%2Ffixture-tool"/u,
@@ -2542,7 +2579,7 @@ test('fleet software rows offer Block app only to a session that can draft one, 
       cookies: () => '__Host-brewmdm-csrf=csrf-token',
       fetch: async () => Response.json({ ...document, rows }),
     }).getReport('title-patch', document.window)
-  const render = (parsed, kind, capabilities) =>
+  const render = (parsed, kind, capabilities, deviceGroupScoped = false) =>
     renderToStaticMarkup(
       createElement(
         MemoryRouter,
@@ -2558,6 +2595,7 @@ test('fleet software rows offer Block app only to a session that can draft one, 
             ownerAuthority: false,
             sessionIdentity: {},
             capabilities,
+            deviceGroupScoped,
           },
           createElement(ReportDocumentView, { document: parsed }),
         ),
@@ -2581,6 +2619,9 @@ test('fleet software rows offer Block app only to a session that can draft one, 
     ]),
     /Block app/u,
   )
+  const scoped = render(await parse([device]), 'ios-app-device', can, true)
+  assert.doesNotMatch(scoped, /Block app/u)
+  assert.match(scoped, /href="\/devices\//u)
   const devices = render(await parse([device]), 'ios-app-device', can)
   assert.match(
     devices,

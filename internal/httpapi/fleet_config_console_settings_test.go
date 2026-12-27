@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -62,11 +61,17 @@ FROM runtime_settings s WHERE key='homebrew.allowLocalWrites' AND value='false'`
 	_, err := codeownership.NewService(pool).Suspend(f.ctx, codeownership.SuspendInput{UserID: f.owner.UserID, SessionID: f.owner.ID, Class: runtimesettings.SettingResourceClass,
 		ResourceID: runtimesettings.SettingResourceID("homebrew.allowLocalWrites").String(), Reason: "fixture"})
 	must(err)
-	response := apply(admin, "console-settings-0002")
-	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "Setting homebrew.allowLocalWrites: an Owner suspended") || state() != "suspended" {
+	operator := seedAPITokenBrowserSession(f.ctx, t, f.h, authz.Operator)
+	if response := apply(operator, "console-settings-0002"); response.Code != http.StatusForbidden || state() != "suspended" {
+		t.Fatalf("Operator's console apply over a suspended setting = %d %s with ownership %q", response.Code, response.Body, state())
+	}
+	if response := apply(admin, "console-settings-0003"); response.Code != http.StatusOK || state() != "code-owned" {
 		t.Fatalf("Admin's console apply over a suspended setting = %d %s with ownership %q", response.Code, response.Body, state())
 	}
-	if response := apply(f.owner, "console-settings-0003"); response.Code != http.StatusOK || state() != "code-owned" {
+	_, err = codeownership.NewService(pool).Suspend(f.ctx, codeownership.SuspendInput{UserID: admin.UserID, SessionID: admin.ID, Class: runtimesettings.SettingResourceClass,
+		ResourceID: runtimesettings.SettingResourceID("homebrew.allowLocalWrites").String(), Reason: "fixture"})
+	must(err)
+	if response := apply(f.owner, "console-settings-0004"); response.Code != http.StatusOK || state() != "code-owned" {
 		t.Fatalf("Owner's console apply = %d %s with ownership %q", response.Code, response.Body, state())
 	}
 }

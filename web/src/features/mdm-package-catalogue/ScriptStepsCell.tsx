@@ -113,7 +113,16 @@ export function ScriptStepsCell({
         ) : shown.output === 'absent' ? (
           <p>This output is no longer kept.</p>
         ) : shown.output === 'failed' ? (
-          <p role="alert">The output could not be read. Try again.</p>
+          <>
+            <p role="alert">The output could not be read. Try again.</p>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void open(shown.step)}
+            >
+              Try again
+            </Button>
+          </>
         ) : (
           <>
             <p>{scriptStepText(shown.step)}</p>

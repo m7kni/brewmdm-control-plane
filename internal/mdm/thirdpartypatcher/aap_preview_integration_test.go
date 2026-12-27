@@ -23,6 +23,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/micromdm/plist"
 )
 
 func TestMountedAppAutoPatchPreviewIsReadOnly(t *testing.T) {
@@ -237,7 +238,7 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 		if _, err := tx.Exec(ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'operations.read'),($1,'fleet.read')`, role); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE users SET role='custom',custom_role_id=$1 WHERE id=$2`, role, reader.Session.UserID)
+		_, err := tx.Exec(ctx, `UPDATE access_assignments SET role='custom',custom_role_id=$1 WHERE user_id=$2`, role, reader.Session.UserID)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -252,7 +253,7 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 	// A catalogue selection is a fleet read even when no group was selected.
 	titleRequest := strings.TrimSuffix(valid, "}") + `,"titles":[{"itemId":"` + uuid.NewString() + `","patcherLabel":"fixture-tool"}]}`
 	decodePatcherHTTP[map[string]json.RawMessage](t, post(previewPath, titleRequest, ""), http.StatusUnprocessableEntity)
-	if tag, err := h.MigrationPool().Exec(ctx, `DELETE FROM custom_role_capabilities WHERE capability='fleet.read' AND role_id=(SELECT custom_role_id FROM users WHERE id=$1)`, reader.Session.UserID); err != nil || tag.RowsAffected() != 1 {
+	if tag, err := h.MigrationPool().Exec(ctx, `DELETE FROM custom_role_capabilities WHERE capability='fleet.read' AND role_id=(SELECT custom_role_id FROM access_assignments WHERE user_id=$1)`, reader.Session.UserID); err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("remove catalogue read from preview fixture: %v", err)
 	}
 	deniedTitle := decodePatcherHTTP[map[string]json.RawMessage](t, post(previewPath, titleRequest, ""), http.StatusForbidden)
@@ -571,6 +572,120 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 				t.Fatalf("deliverable consent was not reported: %+v", current)
 			}
 			write(withdraw(target, consent), 200)
+
+			// A mixed-case bundle must survive preview, publication and replay.
+			browser := uuid.NewString()
+			if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_package_catalogue_items(id,display_name,installer_identifier,publisher_team_id,target_bundle_identifier,target_version_field,created_by_user_id,created_at,delivery_route,patcher_label)
+ VALUES($1,'Fixture Browser','com.example.browser.pkg','EQHXZ8M8AV','com.google.Chrome','CFBundleShortVersionString',$2,clock_timestamp(),'patcher','googlechromepkg')`, browser, owner.Session.UserID); err != nil {
+				t.Fatal(err)
+			}
+			both := strings.TrimSuffix(audio, `]}`) + `,{"itemId":"` + browser + `","patcherLabel":"googlechromepkg"}]}`
+			pair := decodePatcherHTTP[thirdpartypatcher.AppAutoPatchPreview](t, post(previewPath, both, admitted.Secret), 200)
+			if len(pair.Titles) != 2 || pair.Titles[1].TargetBundleIdentifier != "com.google.Chrome" || pair.TitlePreferencesSHA256 == preview.TitlePreferencesSHA256 {
+				t.Fatalf("wrong two-title preview: %+v", pair)
+			}
+			assigned := write(`{`+target+`,"effect":"include","review":`+both+`,"contentSha256":"`+pair.ContentSHA256+`"}`, 200)
+			needsReview(false)
+			var raw []byte
+			if err := pool.QueryRow(ctx, `SELECT p.title_preferences_profile FROM third_party_patcher_rollout_assignments a
+ JOIN third_party_patcher_profile_publications p ON p.definition_revision_id=a.definition_revision_id AND p.reviewed_content_sha256=a.reviewed_content_sha256
+ WHERE a.id=$1 AND a.definition_revision_id=$2 AND sha256(p.title_preferences_profile)=decode($3,'hex')`, assigned, exact, pair.TitlePreferencesSHA256).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			var profile struct {
+				PayloadContent []struct{ OptionalLabels []string }
+			}
+			if err := plist.Unmarshal(raw, &profile); err != nil || len(profile.PayloadContent) == 0 || !slices.Equal(profile.PayloadContent[0].OptionalLabels, []string{"audacity3", "googlechromepkg"}) {
+				t.Fatalf("wrong published labels: %+v, %v", profile, err)
+			}
+			write(withdraw(target, assigned), 200)
+		})
+
+		t.Run("AssignmentsIncludeMacNames", func(t *testing.T) {
+			enrolment := `"targetKind":"enrolment","targetId":"` + selected[0].String() + `"`
+			direct := `{` + enrolment + `,"effect":"include","review":` + valid + `,"contentSha256":"` + got.ContentSHA256 + `"}`
+			directID := write(direct, 200)
+			groupID := write(include, 200)
+
+			unnamed := decodePatcherHTTP[thirdpartypatcher.AssignmentSnapshot](t, settingRequest(http.MethodGet, path, "", "", &owner), 200)
+			if len(unnamed.Assignments) != 2 || len(unnamed.Macs) != 2 {
+				t.Fatalf("unexpected snapshot without names: %+v", unnamed)
+			}
+			for _, a := range unnamed.Assignments {
+				if a.TargetKind == "enrolment" && a.Name != "" {
+					t.Fatalf("unnamed direct assignment got name %q", a.Name)
+				}
+			}
+			for _, mac := range unnamed.Macs {
+				if mac.DeviceName != "" {
+					t.Fatalf("unnamed scope Mac %s got name %q", mac.EnrolmentID, mac.DeviceName)
+				}
+			}
+
+			seedName := func(enrolmentID uuid.UUID, name string) {
+				t.Helper()
+				commandID, queueID := uuid.New(), uuid.New()
+				if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at)
+ VALUES($1,$2,'DeviceInformation','command',clock_timestamp()+interval '1 hour')`, commandID, uuid.NewString()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state,sent_at)
+ VALUES($1,$2,$3,1,'acknowledged',clock_timestamp())`, queueID, enrolmentID, commandID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_command_results(queue_id,enrolment_id,command_id,status,raw_payload,received_at)
+ VALUES($1,$2,$3,'Acknowledged','result',clock_timestamp())`, queueID, enrolmentID, commandID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_inventory_facts(enrolment_id,command_id,request_type,path,value,observed_at)
+ VALUES($1,$2,'DeviceInformation','DeviceInformation/QueryResponses/DeviceName',to_jsonb($3::text),clock_timestamp())`, enrolmentID, commandID, name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wantNames := map[string]string{
+				selected[0].String(): "Direct Fixture Mac",
+				selected[1].String(): "Scoped Fixture Mac",
+			}
+			for idText, name := range wantNames {
+				seedName(uuid.MustParse(idText), name)
+			}
+
+			named := decodePatcherHTTP[thirdpartypatcher.AssignmentSnapshot](t, settingRequest(http.MethodGet, path, "", "", &owner), 200)
+			if len(named.Assignments) != 2 || len(named.Macs) != 2 {
+				t.Fatalf("unexpected named snapshot: %+v", named)
+			}
+			seenDirect := false
+			for _, a := range named.Assignments {
+				if a.TargetKind == "enrolment" && a.TargetID == selected[0].String() {
+					seenDirect = true
+					if a.Name != wantNames[selected[0].String()] {
+						t.Fatalf("direct Mac assignment name = %q, want %q", a.Name, wantNames[selected[0].String()])
+					}
+				}
+				if a.TargetKind == "group" && a.Name != "Preview fixture group" {
+					t.Fatalf("group assignment name = %q, want Preview fixture group", a.Name)
+				}
+			}
+			if !seenDirect {
+				t.Fatalf("missing direct Mac assignment in %+v", named.Assignments)
+			}
+			seenMacs := map[string]string{}
+			for _, mac := range named.Macs {
+				seenMacs[mac.EnrolmentID] = mac.DeviceName
+			}
+			for idText, wantName := range wantNames {
+				if seenMacs[idText] != wantName {
+					t.Fatalf("scope Mac %s deviceName = %q, want %q (all %v)", idText, seenMacs[idText], wantName, seenMacs)
+				}
+			}
+
+			deviceStatus := decodePatcherHTTP[thirdpartypatcher.DeviceStatus](t, settingRequest(http.MethodGet, "/api/v1/mdm/enrolments/"+selected[0].String()+"/app-auto-patch", "", "", &owner), 200)
+			if deviceStatus.DeviceName != wantNames[selected[0].String()] {
+				t.Fatalf("device status deviceName = %q, want %q", deviceStatus.DeviceName, wantNames[selected[0].String()])
+			}
+
+			write(withdraw(enrolment, directID), 200)
+			write(withdraw(target, groupID), 200)
 		})
 	})
 }

@@ -699,8 +699,9 @@ func cloneTapFixtureOffer(t *testing.T, raw string) string {
 func seedTapOwner(ctx context.Context, t *testing.T, harness *testdb.Harness) (string, string) {
 	t.Helper()
 	var userID, sessionID string
-	if err := harness.ApplicationPool().QueryRow(ctx, `WITH user_record AS (
-		INSERT INTO users(role,state) VALUES('owner','active') RETURNING id
+	if err := harness.ApplicationPool().QueryRow(ctx, `WITH person AS (INSERT INTO users(state) VALUES ('active') RETURNING id),
+		user_record AS (
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id AS id
 	) INSERT INTO sessions(user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
 		SELECT id,'general',$1,$2,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour' FROM user_record
 		RETURNING user_id::text,id::text`, testDigest("tap-owner-token"), testDigest("tap-owner-csrf")).Scan(&userID, &sessionID); err != nil {
@@ -800,8 +801,7 @@ func TestTapRetryFollowsRequesterAccess(t *testing.T) {
 	ctx := t.Context()
 	h := startTapSchema(t)
 	s, binding, offer := prepareTapOffer(ctx, t, h)
-	if _, err := h.AdminPool().Exec(ctx, `WITH ended AS (UPDATE users SET role='auditor'
- WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1))
+	if _, err := h.AdminPool().Exec(ctx, `WITH ended AS (UPDATE access_assignments SET role='auditor' WHERE user_id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1))
  UPDATE tap_operation_delivery_attempts SET offered_at=now()-interval '3 minutes',lease_expires_at=now()-interval '1 second' WHERE id=$2`, offer.OperationID, offer.DeliveryAttemptID); err != nil {
 		t.Fatal(err)
 	}
@@ -810,7 +810,7 @@ func TestTapRetryFollowsRequesterAccess(t *testing.T) {
 			t.Fatalf("retry: %v", err)
 		}
 	}
-	if _, err := h.AdminPool().Exec(ctx, `UPDATE users SET role='owner' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID); err != nil {
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='owner' WHERE user_id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
@@ -830,11 +830,14 @@ func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			exec(`UPDATE users SET role='operator' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID)
+			exec(`UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID)
 			switch change {
 			case "scope":
-				exec(`UPDATE users SET role='admin' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID)
-				exec(`WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT created_by_user_id,(SELECT id FROM setter),now() FROM tap_operations WHERE id=$1`, offer.OperationID)
+				var user string
+				if err := h.ApplicationPool().QueryRow(ctx, `SELECT created_by_user_id::text FROM tap_operations WHERE id=$1`, offer.OperationID).Scan(&user); err != nil {
+					t.Fatal(err)
+				}
+				limitTapUser(t, h, user)
 			case "legacyKnown", "legacyNew", "legacyUnsent", "legacyClosed":
 				exec(`UPDATE tap_operations SET requires_software_manage=NULL WHERE id=$1`, offer.OperationID)
 				if change != "legacyNew" {
@@ -881,6 +884,19 @@ func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
 	}
 }
 
+func limitTapUser(t *testing.T, h *testdb.Harness, user string) {
+	t.Helper()
+	var owner string
+	if err := h.ApplicationPool().QueryRow(t.Context(), `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id::text`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	testdb.AssignCustomRole(t, h, owner, user, "fleet.read", "operations.read", "operations.create", "software.manage")
+	if _, err := h.ApplicationPool().Exec(t.Context(), `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, user, owner); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTapDeliveryCredentialAndOperationsList(t *testing.T) {
 	ctx := t.Context()
 	h := startTapSchema(t)
@@ -899,7 +915,7 @@ func TestTapDeliveryCredentialAndOperationsList(t *testing.T) {
 	exec(`INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations')`, token)
 	exec(`INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at)
  VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /api/v1/tap-operations',now())`, use, user, token)
-	actor := auth.Session{UserID: user, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use, Capability: authz.OperationsCreate}}
+	actor := auth.Session{UserID: user, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use, Capability: authz.SoftwareManage}}
 	recorder, err := NewPostgresAuditRecorder(audit.NewPostgresAppender())
 	if err != nil {
 		t.Fatal(err)
@@ -922,8 +938,7 @@ func TestTapDeliveryCredentialAndOperationsList(t *testing.T) {
 	if err != nil || len(page.ClosedTaps) != 1 || page.ClosedTaps[0].Reason != "requester-ended" || page.ClosedTaps[0].EndpointID != endpoint || page.ClosedTaps[0].TapName != "owner/tools" {
 		t.Fatalf("tap closures=%v err=%v", page.ClosedTaps, err)
 	}
-	exec(`UPDATE users SET role='admin' WHERE id=$1`, user)
-	exec(`WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT $1,id,now() FROM setter`, user)
+	limitTapUser(t, h, user)
 	if page, err := list.List(ctx, query); err != nil || len(page.ClosedTaps) != 0 {
 		t.Fatalf("scope changed: closures=%v err=%v", page.ClosedTaps, err)
 	}

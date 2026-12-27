@@ -31,7 +31,8 @@ export function CatalogueInstallForm({
 }: {
   readonly api: CatalogueRead
   readonly busy: boolean
-  readonly onReview: (selection: CatalogueSelection) => void
+  /** Absent when this person may not install from the catalogue. */
+  readonly onReview?: (selection: CatalogueSelection) => void
   /** Absent when this person may not uninstall. */
   readonly onUninstall?: (item: CatalogueUninstall) => void
 }) {
@@ -45,9 +46,13 @@ export function CatalogueInstallForm({
   const eligible =
     catalogue?.items.filter((item) => item.retiredAt === null) ?? []
   const selectedItem = eligible.find((item) => item.id === itemId)
+  const heading =
+    onReview !== undefined
+      ? 'Install from catalogue'
+      : 'Uninstall from catalogue'
   return (
-    <section aria-label="Install from catalogue">
-      <h3>Install from catalogue</h3>
+    <section aria-label={heading}>
+      <h3>{heading}</h3>
       {state.status === 'loading' ? (
         <DataLoadingState label="Loading signed package catalogue" rows={1} />
       ) : catalogue === null ? (
@@ -107,7 +112,7 @@ function RevisionForm({
   readonly api: CatalogueRead
   readonly itemId: string
   readonly busy: boolean
-  readonly onReview: (selection: CatalogueSelection) => void
+  readonly onReview?: (selection: CatalogueSelection) => void
   readonly onUninstall?: (item: CatalogueUninstall) => void
 }) {
   const id = useId()
@@ -163,63 +168,99 @@ function RevisionForm({
     setSelected('')
     setBefore(next)
   }
+  const hasUninstallScript = Boolean(scripts?.uninstall)
   return (
     <form
-      aria-label="Choose a catalogue revision"
+      aria-label={
+        onReview !== undefined
+          ? 'Choose a catalogue revision'
+          : 'Uninstall from catalogue'
+      }
       onSubmit={(event) => {
         event.preventDefault()
-        if (!busy && selection !== null) onReview(selection)
+        if (!busy && onReview !== undefined && selection !== null)
+          onReview(selection)
       }}
     >
-      {active === null && approved.length === 0 ? (
-        <p>No approved revisions on this page.</p>
-      ) : (
-        <Field id={`${id}-revision`} label="Approved revision">
-          <NativeSelect
-            value={selection === null ? '' : selected}
-            disabled={busy}
-            onChange={(event) => setSelected(event.target.value)}
-          >
-            <option value="">Choose a revision</option>
-            {active !== null && (
-              <option value="latest">
-                Latest approved (currently promoted: {active.targetVersion})
-              </option>
-            )}
-            {approved.map((rev) => (
-              <option key={rev.id} value={rev.id}>
-                Revision {rev.number} ({rev.targetVersion})
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-      )}
-      {before !== undefined && (
-        <Button variant="secondary" disabled={busy} onClick={() => page()}>
-          Newest revisions
+      {onReview !== undefined ? (
+        <>
+          {active === null && approved.length === 0 ? (
+            <p>No approved revisions on this page.</p>
+          ) : (
+            <Field id={`${id}-revision`} label="Approved revision">
+              <NativeSelect
+                value={selection === null ? '' : selected}
+                disabled={busy}
+                onChange={(event) => setSelected(event.target.value)}
+              >
+                <option value="">Choose a revision</option>
+                {active !== null && (
+                  <option value="latest">
+                    Latest approved (currently promoted: {active.targetVersion})
+                  </option>
+                )}
+                {approved.map((rev) => (
+                  <option key={rev.id} value={rev.id}>
+                    Revision {rev.number} ({rev.targetVersion})
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
+          {before !== undefined && (
+            <Button variant="secondary" disabled={busy} onClick={() => page()}>
+              Newest revisions
+            </Button>
+          )}
+          {nextRevisionsBefore !== null && (
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => page(nextRevisionsBefore)}
+            >
+              Older revisions
+            </Button>
+          )}
+        </>
+      ) : !hasUninstallScript ? (
+        <p>This catalogue title has no uninstall script attached.</p>
+      ) : null}
+      <CatalogueRevisionActions
+        busy={busy}
+        canReview={onReview !== undefined}
+        selectionReady={selection !== null}
+        canUninstall={onUninstall !== undefined && hasUninstallScript}
+        onUninstall={() => onUninstall?.({ itemId, title: item.displayName })}
+      />
+    </form>
+  )
+}
+
+export function CatalogueRevisionActions({
+  busy,
+  canReview,
+  selectionReady,
+  canUninstall,
+  onUninstall,
+}: {
+  readonly busy: boolean
+  readonly canReview: boolean
+  readonly selectionReady: boolean
+  readonly canUninstall: boolean
+  readonly onUninstall: () => void
+}) {
+  return (
+    <>
+      {canReview ? (
+        <Button type="submit" disabled={busy || !selectionReady}>
+          Review catalogue install
         </Button>
-      )}
-      {nextRevisionsBefore !== null && (
-        <Button
-          variant="secondary"
-          disabled={busy}
-          onClick={() => page(nextRevisionsBefore)}
-        >
-          Older revisions
-        </Button>
-      )}
-      <Button type="submit" disabled={busy || selection === null}>
-        Review catalogue install
-      </Button>
-      {onUninstall !== undefined && scripts?.uninstall ? (
-        <Button
-          variant="secondary"
-          disabled={busy}
-          onClick={() => onUninstall({ itemId, title: item.displayName })}
-        >
+      ) : null}
+      {canUninstall ? (
+        <Button variant="secondary" disabled={busy} onClick={onUninstall}>
           Uninstall
         </Button>
       ) : null}
-    </form>
+    </>
   )
 }

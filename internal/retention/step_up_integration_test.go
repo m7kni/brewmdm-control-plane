@@ -55,7 +55,7 @@ func TestRetentionWriteAgedProofIsRoutine(t *testing.T) {
 	}
 	// Routine is not unauthenticated: a role without governance.mutate is
 	// still refused, and that refusal is not a step-up.
-	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, ownerID); err != nil {
+	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, ownerID); err != nil {
 		t.Fatal(err)
 	}
 	demoted := auth.WithStepUpSignal(ctx)

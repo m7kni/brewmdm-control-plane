@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/device"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
@@ -267,7 +268,7 @@ var operationActions = map[string]string{
 // it. An ordinary notice still takes late reports; a grace notice requires its
 // episode and authority to remain live.
 func (s *Service) Report(ctx context.Context, token endpoint.SessionTokenDigest, input ReceiptInput) ([]byte, error) {
-	if len(token) == 0 || !validLocalUID(input.LocalUID) || !canonicalUUID(input.MessageID) || input.Event != EventDisplayed && input.Event != EventAcknowledged {
+	if len(token) == 0 || !validLocalUID(input.LocalUID) || !canonicalid.Valid(input.MessageID) || input.Event != EventDisplayed && input.Event != EventAcknowledged {
 		return nil, ErrInvalid
 	}
 	id := uuid.MustParse(input.MessageID)
@@ -332,7 +333,7 @@ func resolveDevice(ctx context.Context, tx pgx.Tx, token endpoint.SessionTokenDi
 	if errors.Is(err, device.ErrSessionRetriable) {
 		return uuid.Nil, time.Time{}, ErrRetry
 	}
-	if err != nil || !canonicalUUID(session.DeviceID) {
+	if err != nil || !canonicalid.Valid(session.DeviceID) {
 		return uuid.Nil, time.Time{}, ErrForbidden
 	}
 	// A local-macos-user packet does not establish the platform. Check the

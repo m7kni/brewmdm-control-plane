@@ -37,11 +37,11 @@ func TestReinstatementBlocksRoleMutationInEitherLockOrder(t *testing.T) {
 			fixture.ctx = ctx
 			v := fixture.create(tc.name, "fleet.read", "audit.read")
 			accessService := access.NewService(f.h.ApplicationPool(), audit.NewPostgresAppender())
-			assigned, err := accessService.Preassign(ctx, f.ownerLogin, access.PreassignRequest{Subject: "synthetic " + tc.name, CustomRoleID: v.ID.String()})
+			assigned, err := accessService.Preassign(ctx, f.ownerLogin, access.PreassignRequest{Subject: "synthetic " + tc.name, CustomRoleID: v.ID.String(), Scope: access.Scope{Kind: "fleet"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := accessService.Mutate(ctx, f.ownerLogin, assigned.UserID, access.Disable, ""); err != nil {
+			if err := accessService.ChangeLifecycle(ctx, f.ownerLogin, assigned.UserID, access.Disable); err != nil {
 				t.Fatal(err)
 			}
 			blocker, err := f.h.AdminPool().Begin(ctx)
@@ -66,7 +66,9 @@ func TestReinstatementBlocksRoleMutationInEitherLockOrder(t *testing.T) {
 				_, err := f.svc.Revise(ctx, f.ownerLogin, v.ID, v.Revision, customrole.Definition{Name: tc.name, Capabilities: []string{"fleet.read"}})
 				return err
 			}
-			reinstate := func() error { return accessService.Mutate(ctx, f.ownerLogin, assigned.UserID, access.Reinstate, "") }
+			reinstate := func() error {
+				return accessService.ChangeLifecycle(ctx, f.ownerLogin, assigned.UserID, access.Reinstate)
+			}
 			first, second := mutate, reinstate
 			if tc.reinstateFirst {
 				first, second = second, first
@@ -87,9 +89,66 @@ func TestReinstatementBlocksRoleMutationInEitherLockOrder(t *testing.T) {
 			if !errors.Is(mutationErr, customrole.ErrInUse) || reinstateErr != nil {
 				t.Fatalf("mutation = %v, reinstatement = %v; want in use and success", mutationErr, reinstateErr)
 			}
-			if fixture.count(`SELECT count(*) FROM users WHERE id=$1 AND state='active' AND custom_role_id=$2`, assigned.UserID, v.ID) != 1 ||
+			if fixture.count(`SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1 AND u.state='active' AND a.custom_role_id=$2`, assigned.UserID, v.ID) != 1 ||
 				fixture.count(`SELECT count(*) FROM custom_roles WHERE id=$1 AND revision=1 AND retired_at IS NULL`, v.ID) != 1 || fixture.events(v.ID) != 1 {
 				t.Fatal("the original assignment, role revision, or audit changed")
+			}
+		})
+	}
+}
+
+func TestAssignmentAndRetirementInEitherLockOrder(t *testing.T) {
+	for _, first := range []string{"assign", "retire"} {
+		t.Run(first, func(t *testing.T) {
+			f := start(t)
+			f.confirm(f.ownerLogin, f.identity)
+			ctx, cancel := context.WithTimeout(f.ctx, 15*time.Second)
+			defer cancel()
+			f.ctx = ctx
+			v := f.create("Concurrent reader", "fleet.read")
+			svc := access.NewService(f.h.ApplicationPool(), audit.NewPostgresAppender())
+			auditor := access.RoleChoice{Role: authz.Auditor, Scope: access.Scope{Kind: "fleet"}}
+			person, err := svc.Preassign(ctx, f.ownerLogin, access.PreassignRequest{Subject: "concurrent-person", Role: auditor.Role, Scope: auditor.Scope})
+			if err != nil {
+				t.Fatal(err)
+			}
+			blocker, err := f.h.AdminPool().Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = blocker.Rollback(ctx) }()
+			before, err := access.ReadAssignments(ctx, blocker, person.UserID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := blocker.Exec(ctx, `SELECT id FROM custom_roles WHERE id=$1 FOR NO KEY UPDATE`, v.ID); err != nil {
+				t.Fatal(err)
+			}
+			assign := func() error {
+				_, err := svc.SetAssignments(ctx, f.ownerLogin, person.UserID, access.AssignmentSet{ExpectedVersion: before.Version, Assignments: []access.RoleChoice{auditor, {CustomRoleID: v.ID.String(), Scope: access.Scope{Kind: "groups", DeviceGroupIDs: []string{}}}}})
+				return err
+			}
+			retire := func() error { _, err := f.svc.Retire(ctx, f.ownerLogin, v.ID, v.Revision); return err }
+			front, back, want := assign, retire, customrole.ErrInUse
+			if first == "retire" {
+				front, back, want = retire, assign, access.ErrInvalidInput
+			}
+			one, two := make(chan error, 1), make(chan error, 1)
+			pid := blocker.Conn().PgConn().PID()
+			go func() { one <- front() }()
+			f.waitForBlocked(pid, false)
+			go func() { two <- back() }()
+			f.waitForBlocked(pid, true)
+			if err := blocker.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			a, b := await(ctx, t, one), await(ctx, t, two)
+			if a != nil || !errors.Is(b, want) {
+				t.Fatalf("front=%v back=%v, want success then %v", a, b, want)
+			}
+			if f.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND id=$2 AND role='auditor'`, person.UserID, before.Assignments[0].ID) != 1 ||
+				f.count(`SELECT count(*) FROM custom_roles r WHERE id=$1 AND (retired_at IS NULL)=$2 AND EXISTS(SELECT FROM access_assignments WHERE user_id=$3 AND custom_role_id=r.id AND limited)=$2`, v.ID, first == "assign", person.UserID) != 1 {
+				t.Fatal("race left inconsistent authority")
 			}
 		})
 	}

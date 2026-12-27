@@ -18,7 +18,8 @@ func seedOwnerEnrollmentSession(ctx context.Context, t *testing.T, harness *test
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
 	tokenDigest, csrfDigest := sha256.Sum256([]byte("owner-enrollment-token-"+sessionID)), sha256.Sum256([]byte("owner-enrollment-csrf-"+sessionID))
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed owner enrollment user: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '1 hour')`, sessionID, userID, tokenDigest[:], csrfDigest[:]); err != nil {
@@ -31,7 +32,8 @@ func seedOwnerEnrollmentSession(ctx context.Context, t *testing.T, harness *test
 func seedOwnerEnrollmentOIDCSession(ctx context.Context, t *testing.T, harness *testdb.Harness, role string) (auth.Session, uuid.UUID, uuid.UUID) {
 	t.Helper()
 	userID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed OIDC enrollment user: %v", err)
 	}
 	identityID := testdb.EnsureIdentity(ctx, t, harness.ApplicationPool(), userID)

@@ -96,6 +96,64 @@ func TestOneOffInstallRunsTheItemsScripts(t *testing.T) {
 	}
 }
 
+func TestPostInstallWindowStartsAtPackageOutcome(t *testing.T) {
+	for _, origin := range []string{"manual", "approved", "unattended"} {
+		t.Run(origin, func(t *testing.T) {
+			t.Parallel()
+			f := newPackageScripts(t)
+			f.attach(t, &scriptChoice{f.script(t, "Prepare", "root"), 1}, &scriptChoice{f.script(t, "Finish", "root"), 1})
+			f.reportRunner(t)
+			if origin == "manual" {
+				if _, err := f.install(t, "post-install-window"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				left := 10
+				if err := f.service.EnableSelfService(requestBudget{&left}); err != nil {
+					t.Fatal(err)
+				}
+				f.observe(t)
+				approval := pkgcatalogue.ApprovalNotRequired
+				if origin == "approved" {
+					approval = pkgcatalogue.ApprovalRequired
+				}
+				request, _ := f.submit(t, f.token, f.offer(t, f.group(t, f.enrolment), approval), "post-install-window")
+				if origin == "approved" {
+					if _, err := f.service.ApproveSelfServiceRequest(f.ctx, f.owner, uuid.MustParse(request.ID)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			f.run(t, "pre-install", 0)
+			ask := f.asks(t, pkgcatalogue.MacRequestPackageSent, 1)
+			command, manifest := f.sent(t, f.enrolment)
+			f.fetched(t, manifest, f.first)
+			f.answered(t, f.enrolment, command, "Acknowledged")
+			// The original ask is old, but the package has only just finished.
+			f.exec(t, `UPDATE mdm_package_catalogue_mac_requests SET created_at=created_at-interval '9 days' WHERE id=$1`, ask.ID)
+			f.answerInventory(t, f.enrolment, apps(tool(f.first.TargetVersion)))
+			f.asks(t, pkgcatalogue.MacRequestWaitingForScript, 1)
+			f.asks(t, pkgcatalogue.MacRequestWaitingForScript, 1) // revisit the unissued step
+			_, entry := f.entry(t, pkgcatalogue.StagePostInstall)
+			// Work rechecks even a stored document. A newly queued script must
+			// not extend the window once the package outcome itself is old.
+			for _, expired := range []bool{false, true} {
+				if expired {
+					f.exec(t, `UPDATE mdm_enterprise_application_deliveries SET verified_at=verified_at-interval '8 days' WHERE id=$1`, ask.ID)
+				}
+				doc, err := f.work.Work(f.ctx, f.token, nil)
+				if err != nil || doc == nil {
+					t.Fatalf("fetch stored document: %v", err)
+				}
+				n := f.count(t, `SELECT count(*) FROM script_work_entries e JOIN script_work_documents d ON d.id=e.document_id WHERE d.superseded_at IS NULL AND e.entry_id=$1`, entry.EntryID)
+				if expired && n != 0 || !expired && n != 1 {
+					t.Fatalf("expired=%t: current documents containing the post-install step = %d", expired, n)
+				}
+			}
+		})
+	}
+}
+
 // The package of a held install goes later, from the sweep. The person asked for that
 // package now, so the audit log says so now and names the command it will go with.
 func TestHeldInstallRecordsWhoAskedForThePackage(t *testing.T) {
@@ -447,10 +505,11 @@ func TestPersonalPackageChecksEveryStep(t *testing.T) {
 			}
 			switch stage {
 			case "scope":
-				f.exec(t, `UPDATE users SET role='admin' WHERE id=$1`, f.owner.UserID)
-				f.exec(t, `WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT $1,id,now() FROM setter`, f.owner.UserID)
+				f.exec(t, `WITH setter AS (INSERT INTO users(state) VALUES('active') RETURNING id),
+ owner AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM setter RETURNING user_id)
+ UPDATE access_assignments SET role='operator',limited=true,set_by_user_id=owner.user_id,set_at=now() FROM owner WHERE access_assignments.user_id=$1`, f.owner.UserID)
 			case "role":
-				f.exec(t, `UPDATE users SET role='auditor' WHERE id=$1`, f.owner.UserID)
+				f.exec(t, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, f.owner.UserID)
 			default:
 				f.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, f.owner.UserID)
 			}
@@ -475,5 +534,63 @@ func TestPersonalPackageChecksEveryStep(t *testing.T) {
 				t.Fatal("queued package after requester lost access")
 			}
 		})
+	}
+}
+
+func TestMacRequestsIncludeDeviceNameAndSerial(t *testing.T) {
+	t.Parallel()
+	f := newPackageScripts(t)
+	named := f.mac(t, 8191)
+	namedToken, _ := f.silentMac(t, named)
+	namedFix := f
+	namedFix.enrolment = named
+	namedFix.token = namedToken
+	f.exec(t, `UPDATE mdm_devices SET serial_number='SYNTH-MAC-106' WHERE device_channel_id=(SELECT device_channel_id FROM mdm_enrolments WHERE id=$1)`, named)
+	f.exec(t, `INSERT INTO device_logical_names(enrolment_id,logical_name,updated_by_user_id) VALUES($1,'Build Studio',$2)`, named, f.owner.UserID)
+	delivery, err := inventory.NewService(f.h.ApplicationPool()).Enqueue(f.ctx, f.owner, named.String(), "DeviceInformation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, named, delivery.CommandUUID, map[string]any{"QueryResponses": map[string]any{"DeviceName": "Studio Mac", "ModelName": "Mac Studio", "ProductName": "Mac14,13", "OSVersion": "26.0", "IsSupervised": true}})
+
+	f.attachUninstall(t, nil)
+	namedFix.reportRunner(t)
+	f.observe(t, tool(f.first.TargetVersion))
+	namedFix.observe(t, tool(f.first.TargetVersion))
+
+	var asked pkgcatalogue.MacRequest
+	f.call(http.MethodPost, "/uninstall", `{"enrolmentId":"`+named.String()+`"}`, http.StatusAccepted, &asked)
+	if asked.DeviceNames == nil ||
+		asked.DeviceName == nil || *asked.DeviceName != "Studio Mac" ||
+		asked.LogicalName == nil || *asked.LogicalName != "Build Studio" ||
+		asked.ModelName == nil || *asked.ModelName != "Mac Studio" ||
+		asked.SerialNumber == nil || *asked.SerialNumber != "SYNTH-MAC-106" {
+		t.Fatalf("uninstall response names = %+v", asked.DeviceNames)
+	}
+	f.uninstall(t, http.StatusAccepted)
+
+	var listed pkgcatalogue.MacRequests
+	f.call(http.MethodGet, "/mac-requests", "", http.StatusOK, &listed)
+	if len(listed.Items) != 2 {
+		t.Fatalf("mac-requests count = %d, want 2", len(listed.Items))
+	}
+	byEnrolment := map[string]pkgcatalogue.MacRequest{}
+	for _, item := range listed.Items {
+		byEnrolment[item.EnrolmentID] = item
+	}
+	gotNamed := byEnrolment[named.String()]
+	if gotNamed.DeviceNames == nil ||
+		gotNamed.DeviceName == nil || *gotNamed.DeviceName != "Studio Mac" ||
+		gotNamed.LogicalName == nil || *gotNamed.LogicalName != "Build Studio" ||
+		gotNamed.ModelName == nil || *gotNamed.ModelName != "Mac Studio" ||
+		gotNamed.SerialNumber == nil || *gotNamed.SerialNumber != "SYNTH-MAC-106" {
+		t.Fatalf("named mac-request = %+v", gotNamed.DeviceNames)
+	}
+	gotUnnamed := byEnrolment[f.enrolment.String()]
+	if gotUnnamed.EnrolmentID != f.enrolment.String() ||
+		gotUnnamed.DeviceName != nil ||
+		gotUnnamed.LogicalName != nil ||
+		gotUnnamed.SerialNumber != nil {
+		t.Fatalf("unnamed mac-request = %+v", gotUnnamed)
 	}
 }

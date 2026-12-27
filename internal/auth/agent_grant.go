@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,10 +12,12 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 )
 
-// AgentGrant identifies an admitted use of a credential issued by an Owner.
-// A delegated call has no browser session ID, cookie, or freshness timestamp.
+// AgentGrant identifies an admitted use of a credential issued by an active
+// Owner or Admin. A delegated call has no browser session ID, cookie, or
+// freshness timestamp.
 type AgentGrant struct {
 	TokenID    uuid.UUID
 	UseID      uuid.UUID
@@ -23,9 +26,24 @@ type AgentGrant struct {
 
 // RequireAgentGrant rechecks the exact admitted use and the live issuer in the
 // service transaction. Mutations retain token and issuer locks through commit.
+// An empty capability denotes a structural route (not a wildcard): when ctx
+// carries a route Operation with explicit Presets, those presets decide between
+// Owner-only and Owner-or-Admin eligibility; otherwise it fails closed to a
+// structural Owner.
 func RequireAgentGrant(ctx context.Context, tx pgx.Tx, session Session, capability authz.Capability, mutation bool, extra ...authz.Capability) error {
+	return requireAgentGrant(ctx, tx, session, capability, mutation, false, extra...)
+}
+
+// RequireAgentOwnerGrant is RequireAgentGrant for a service check that still
+// requires a structural Owner issuer (never an Admin), even when the route
+// itself carries a non-empty capability or AdministrativePresets.
+func RequireAgentOwnerGrant(ctx context.Context, tx pgx.Tx, session Session, capability authz.Capability, mutation bool, extra ...authz.Capability) error {
+	return requireAgentGrant(ctx, tx, session, capability, mutation, true, extra...)
+}
+
+func requireAgentGrant(ctx context.Context, tx pgx.Tx, session Session, capability authz.Capability, mutation, structuralOwner bool, extra ...authz.Capability) error {
 	grant := session.AgentGrant
-	if tx == nil || grant == nil || grant.Capability != capability || grant.TokenID == uuid.Nil || grant.UseID == uuid.Nil || session.ID != "" || session.Scope != "" {
+	if tx == nil || grant == nil || session.SelectedGrant != nil || session.ReadGrant != nil || grant.Capability != capability || grant.TokenID == uuid.Nil || grant.UseID == uuid.Nil || session.ID != "" || session.Scope != "" {
 		return ErrSessionUnavailable
 	}
 	user, err := canonicalid.Read(session.UserID)
@@ -41,7 +59,8 @@ func RequireAgentGrant(ctx context.Context, tx pgx.Tx, session Session, capabili
 	err = tx.QueryRow(ctx, `SELECT t.expires_at FROM api_tokens t
 JOIN api_token_scopes s ON s.token_id=t.id AND s.scope='agent:operations'
 JOIN api_token_audit_events e ON e.actor_token_id=t.id AND e.id=$3 AND e.actor_user_id=t.created_by_user_id AND e.operation='use'
-WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL`+lock, grant.TokenID, user, grant.UseID).Scan(&expiry)
+WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL
+AND NOT EXISTS (SELECT FROM access_token_limits WHERE token_id=t.id)`+lock, grant.TokenID, user, grant.UseID).Scan(&expiry)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrSessionUnavailable
 	}
@@ -60,16 +79,114 @@ WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL`+lock, grant.
 	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
 		return err
 	}
-	// An empty capability denotes a structural Owner route, not a wildcard.
-	if !authz.CanIssueAgentGrant(principal.Role) || (capability != "" && !principal.Capabilities.Has(capability)) || !expiry.After(now) {
+	if !expiry.After(now) {
 		return ErrSessionUnavailable
 	}
-	for _, required := range extra {
-		if !principal.Capabilities.Has(required) {
-			return ErrSessionUnavailable
+	required := make([]authz.Capability, 0, len(extra)+1)
+	if capability != "" {
+		required = append(required, capability)
+	}
+	required = append(required, extra...)
+	presets := authz.AdministrativePresets()
+	if structuralOwner {
+		presets = authz.StructuralOwnerPresets()
+	}
+	op, targets, hasOp := combineAgentGrantOperation(ctx, presets, required, capability == "")
+	if len(op.AnyOf) == 0 {
+		return ErrSessionUnavailable
+	}
+	actor := Actor{Principal: principal, TokenUse: session.AgentUseID()}
+	qualified := qualifyAssignments(ctx, actor, op, false)
+	if len(qualified) == 0 {
+		return ErrSessionUnavailable
+	}
+	if !hasOp {
+		return nil
+	}
+	restricted, err := AccessRestricted(ctx, tx, actor, qualified)
+	if err != nil {
+		return err
+	}
+	if !restricted {
+		return nil
+	}
+	if len(targets) == 0 {
+		if devicescope.PlanRoute(devicescope.Route{Key: op.Key, Governed: true}).Outcome == devicescope.Narrow {
+			return nil
 		}
+		return ErrSessionUnavailable
+	}
+	decision, err := Decide(ctx, tx, actor, op, targets...)
+	if err != nil {
+		return err
+	}
+	if decision.Result != Permit {
+		return ErrSessionUnavailable
 	}
 	return nil
+}
+
+func combineAgentGrantOperation(ctx context.Context, presets []authz.Role, required []authz.Capability, structuralCheck bool) (Operation, []devicescope.Target, bool) {
+	ctxOp, targets, hasOp := OperationFromContext(ctx)
+	if !hasOp || ctxOp.Key == "" || len(ctxOp.AnyOf) == 0 {
+		fallbackPresets := presets
+		if structuralCheck {
+			fallbackPresets = authz.StructuralOwnerPresets()
+		}
+		return Operation{
+			Key:   "agent.grant",
+			AnyOf: []Requirement{{All: required, Presets: fallbackPresets}},
+		}, nil, false
+	}
+	clauses := make([]Requirement, 0, len(ctxOp.AnyOf))
+	for _, req := range ctxOp.AnyOf {
+		if req.PersonOnly {
+			continue
+		}
+		var allowedPresets []authz.Role
+		switch {
+		case len(req.Presets) > 0:
+			intersected := make([]authz.Role, 0, len(presets))
+			for _, preset := range presets {
+				if slices.Contains(req.Presets, preset) {
+					intersected = append(intersected, preset)
+				}
+			}
+			if len(intersected) == 0 {
+				continue
+			}
+			allowedPresets = intersected
+		case structuralCheck:
+			// Capability-only clauses on mixed routes (such as needsWithOwnerAgent)
+			// never widen an empty-capability structural check beyond Owner.
+			allowedPresets = authz.StructuralOwnerPresets()
+		default:
+			allowedPresets = presets
+		}
+		all := slices.Clone(req.All)
+		for _, cap := range required {
+			if !slices.Contains(all, cap) {
+				all = append(all, cap)
+			}
+		}
+		clauses = append(clauses, Requirement{
+			All:     all,
+			Presets: allowedPresets,
+		})
+	}
+	return Operation{Key: ctxOp.Key, AnyOf: clauses}, targets, true
+}
+
+// PrincipalMatchesAgentOperation reports whether principal satisfies the
+// context-carried route Operation (if any) under agent-credential rules
+// (AdministrativePresets intersected with any explicit route Presets, and
+// excluding PersonOnly clauses) and the required scope on the same grant.
+func PrincipalMatchesAgentOperation(ctx context.Context, principal Principal, capability authz.Capability) bool {
+	op, _, _ := combineAgentGrantOperation(ctx, authz.AdministrativePresets(), []authz.Capability{capability}, false)
+	if len(op.AnyOf) == 0 {
+		return false
+	}
+	return len(qualifyAssignments(ctx, Actor{Principal: principal}, op, false)) > 0
 }
 
 // RequireAgentUse checks the credential behind an earlier admitted use again, for
@@ -106,7 +223,7 @@ ORDER BY t.id,u.id FOR SHARE OF t,u NOWAIT`, uses)
 	return err
 }
 
-// AgentDeviceSecretsScope is a separate, opt-in permission on an Owner grant.
+// AgentDeviceSecretsScope is a separate, opt-in permission on an agent grant.
 const AgentDeviceSecretsScope = "agent:device-secrets"
 
 // RequireAgentDeviceSecrets rechecks both the route authority and the extra
@@ -141,9 +258,33 @@ func RequireAgentOperation(ctx context.Context, tx pgx.Tx, user uuid.UUID, capab
 	return RequireAgentGrant(ctx, tx, actor, capability, true, extra...)
 }
 
+// RequireAgentOwnerOperation is RequireAgentOperation for a service check that
+// still requires a structural Owner issuer (never an Admin).
+func RequireAgentOwnerOperation(ctx context.Context, tx pgx.Tx, user uuid.UUID, capability authz.Capability, deviceSecrets bool, extra ...authz.Capability) error {
+	actor, ok := AdmittedAgent(ctx)
+	if !ok || actor.UserID != user.String() {
+		return ErrSessionUnavailable
+	}
+	if deviceSecrets {
+		if err := RequireAgentOwnerGrant(ctx, tx, actor, capability, true, extra...); err != nil {
+			return err
+		}
+		var scope string
+		err := tx.QueryRow(ctx, `SELECT scope FROM api_token_scopes WHERE token_id=$1 AND scope=$2 FOR SHARE`, actor.AgentGrant.TokenID, AgentDeviceSecretsScope).Scan(&scope)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSessionUnavailable
+		}
+		return err
+	}
+	return RequireAgentOwnerGrant(ctx, tx, actor, capability, true, extra...)
+}
+
 // OperationIdentity keeps a bearer use distinct from any browser session. An
-// empty session identifier is valid only on an admitted Owner grant.
+// empty session identifier is valid only on an admitted agent grant.
 func OperationIdentity(session Session) (uuid.UUID, uuid.UUID, error) {
+	if session.SelectedGrant != nil {
+		return uuid.Nil, uuid.Nil, ErrSessionUnavailable
+	}
 	user, err := canonicalid.Read(session.UserID)
 	if err != nil {
 		return uuid.Nil, uuid.Nil, ErrSessionUnavailable
@@ -161,32 +302,35 @@ func OperationIdentity(session Session) (uuid.UUID, uuid.UUID, error) {
 // AgentUseID attributes a stored effect to the admitted credential use.
 // Callers must already have rechecked the actor in the effect transaction.
 func (session Session) AgentUseID() uuid.NullUUID {
-	if grant := session.AgentGrant; grant != nil && grant.UseID != uuid.Nil {
+	if grant := session.AgentGrant; session.SelectedGrant == nil && grant != nil && grant.UseID != uuid.Nil {
 		return uuid.NullUUID{UUID: grant.UseID, Valid: true}
 	}
 	return uuid.NullUUID{}
 }
 
 // OperationDigest keeps receipt keys distinct between browser and bearer
-// calls and between two credentials issued by the same Owner.
+// calls and between two credentials issued by the same person.
 func OperationDigest(session Session, browserKey string) [sha256.Size]byte {
 	if session.AgentGrant != nil {
 		browserKey = "brewmdm.agent-operation/v1:" + session.AgentGrant.TokenID.String() + ":" + browserKey
 	}
+	if grant := session.SelectedGrant; grant != nil {
+		browserKey = "brewmdm.selected-operation/v1:" + grant.TokenID.String() + ":" + grant.Action + ":" + browserKey
+	}
 	return sha256.Sum256([]byte(browserKey))
 }
 
-// AgentEnrolmentProfilesScope is the named capability an Owner gives an agent
+// AgentEnrolmentProfilesScope is the named capability a person gives an agent
 // credential, beside agent:operations, to issue MDM enrolment profiles. The
 // apitoken package mints and admits it.
 const AgentEnrolmentProfilesScope = "agent:enrolment-profiles"
 
-// AgentEnrolmentPreauthorizationsScope is the named capability an Owner gives
+// AgentEnrolmentPreauthorizationsScope is the named capability a person gives
 // an agent credential, beside agent:operations, to mint single-use enrolment
 // pre-authorisations within fixed bounds.
 const AgentEnrolmentPreauthorizationsScope = "agent:enrolment-preauthorizations"
 
-// AgentPreauthorizationGrant holds the immutable bounds an Owner fixed when
+// AgentPreauthorizationGrant holds the immutable bounds the issuer fixed when
 // granting an agent credential the single-use enrolment pre-authorisation scope.
 type AgentPreauthorizationGrant struct {
 	TargetGroupID          uuid.UUID
@@ -196,7 +340,7 @@ type AgentPreauthorizationGrant struct {
 	TokenExpiresAt         time.Time
 }
 
-// RequireAgentPreauthorizationGrant rechecks the admitted use, the live Owner
+// RequireAgentPreauthorizationGrant rechecks the admitted use, the live issuer
 // holding approve_device_enrollment, the explicit scope and the stored grant
 // bounds, holding token, grant and issuer locks through commit.
 func RequireAgentPreauthorizationGrant(ctx context.Context, tx pgx.Tx, session Session) (AgentPreauthorizationGrant, error) {
@@ -205,7 +349,7 @@ func RequireAgentPreauthorizationGrant(ctx context.Context, tx pgx.Tx, session S
 
 // RequireAgentPreauthorizationIssuer checks that the credential use that minted
 // a pre-authorisation would still be allowed to mint one: a device may use the
-// authorisation only while its issuing credential and Owner still hold the
+// authorisation only while its issuing credential and issuer still hold the
 // grant. With lock set the locks are held through commit; a read snapshot
 // passes false.
 func RequireAgentPreauthorizationIssuer(ctx context.Context, tx pgx.Tx, userID, tokenID, useID uuid.UUID, lock bool) (AgentPreauthorizationGrant, error) {
@@ -254,7 +398,7 @@ WHERE g.token_id=$1`+grantLock, session.AgentGrant.TokenID).Scan(
 // an MDM enrolment profile. Beyond the live grant it requires, held through
 // commit, the named capability on this exact credential. The principal resolver
 // has already required the issuer's active OIDC identity, so a grant never
-// outlives the Owner's own authority to issue.
+// outlives the issuer's own authority to issue.
 func RequireAgentEnrolmentProfileGrant(ctx context.Context, tx pgx.Tx, session Session) error {
 	return requireAgentEnrolmentProfileGrant(ctx, tx, session, true)
 }
@@ -289,6 +433,9 @@ func requireAgentEnrolmentProfileGrant(ctx context.Context, tx pgx.Tx, session S
 // RequireActorCapabilityRead checks the actual credential inside the caller's
 // read snapshot. The supplied session can identify either a browser or an agent.
 func RequireActorCapabilityRead(ctx context.Context, tx pgx.Tx, actor Session, now time.Time, capability authz.Capability) error {
+	if actor.SelectedGrant != nil {
+		return ErrSessionUnavailable
+	}
 	if actor.ReadGrant != nil {
 		return RequireReadGrant(ctx, tx, actor, capability)
 	}
@@ -308,8 +455,22 @@ func RequireActorCapabilityRead(ctx context.Context, tx pgx.Tx, actor Session, n
 // request's exact admitted use and recheck both capabilities on its live issuer.
 // A scoped read token cannot borrow the issuer's other capabilities.
 func RequireActorSecondaryRead(ctx context.Context, tx pgx.Tx, actor Session, now time.Time, primary, read authz.Capability, mutation bool) error {
+	if actor.SelectedGrant != nil {
+		return ErrSessionUnavailable
+	}
+	if actor.ReadGrant != nil {
+		if primary != read {
+			return ErrSessionUnavailable
+		}
+		return RequireReadGrant(ctx, tx, actor, read)
+	}
 	if actor.AgentGrant == nil {
-		return RequireActorCapabilityRead(ctx, tx, actor, now, read)
+		user, eu := canonicalid.Read(actor.UserID)
+		sid, es := canonicalid.Read(actor.ID)
+		if eu != nil || es != nil || actor.Scope != authz.GeneralSession {
+			return ErrSessionUnavailable
+		}
+		return requireSessionRead(ctx, tx, user, sid, now, read, primary)
 	}
 	admitted, ok := AdmittedAgent(ctx)
 	if !ok || primary == "" || actor.ReadGrant != nil || admitted.UserID != actor.UserID || *admitted.AgentGrant != *actor.AgentGrant {
@@ -340,7 +501,7 @@ func WithoutAdmittedAgent(ctx context.Context) context.Context {
 
 func AdmittedAgent(ctx context.Context) (Session, bool) {
 	actor, ok := ctx.Value(admittedAgentKey{}).(Session)
-	return actor, ok && actor.AgentGrant != nil
+	return actor, ok && actor.AgentGrant != nil && actor.SelectedGrant == nil
 }
 
 // ReadActor preserves browser identity for legacy read APIs. An empty session

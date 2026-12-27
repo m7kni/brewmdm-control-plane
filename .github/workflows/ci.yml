@@ -929,7 +929,7 @@ jobs:
     permissions:
       contents: read
     env:
-      PROTOCOL_REF: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
+      PROTOCOL_REF: 1693dec1411d049a48e69c55e6d5fc418cb6fba3
       IMAGE_PROVENANCE: mode=min
       IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
     steps:
@@ -1018,7 +1018,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # One of the two required checks on `main`; the other is `pr-metadata-success` in pr-metadata.yml,
-  # which owns the acceptance evidence, backlog freeze and zizmor checks. This one aggregates every
+  # which owns the acceptance evidence, backlog freeze, privacy sweep and zizmor checks. This one aggregates every
   # job in this file: the cheap checks (including Python), the fast Go set, the shards when scope
   # said split or full, the browser smoke and the image. The full Go race suite runs nightly
   # (nightly-full.yml), outside this aggregate. Axe never runs here.

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/quotadb"
 )
@@ -82,14 +83,14 @@ func (controller *CatalogueRequestController) AdmitCatalogueRequest(ctx context.
 		return ErrUnavailable
 	}
 	params := quotadb.LockResolvedIdentityAdmissionQuotaParams{
-		BucketName: string(BucketCatalogueRequestLocalUser), IdentityClass: string(IdentityClassAuthenticatedDeviceLocalUser), IdentityID: pgUUID(identity),
+		BucketName: string(BucketCatalogueRequestLocalUser), IdentityClass: string(IdentityClassAuthenticatedDeviceLocalUser), IdentityID: pgconv.UUID(identity),
 	}
 	row, err := queries.LockResolvedIdentityAdmissionQuota(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		state := initialState(controller.policy, now)
 		if err := queries.CreateResolvedIdentityAdmissionQuota(ctx, quotadb.CreateResolvedIdentityAdmissionQuotaParams{
-			BucketName: string(BucketCatalogueRequestLocalUser), IdentityClass: string(IdentityClassAuthenticatedDeviceLocalUser), IdentityID: pgUUID(identity),
-			AvailableTokens: state.available, RefilledAt: pgTime(state.refilledAt), CooldownUntil: pgTime(state.cooldownUntil),
+			BucketName: string(BucketCatalogueRequestLocalUser), IdentityClass: string(IdentityClassAuthenticatedDeviceLocalUser), IdentityID: pgconv.UUID(identity),
+			AvailableTokens: state.available, RefilledAt: pgconv.Timestamptz(state.refilledAt.UTC()), CooldownUntil: pgconv.Timestamptz(state.cooldownUntil.UTC()),
 		}); err != nil {
 			return ErrUnavailable
 		}
@@ -108,8 +109,8 @@ func (controller *CatalogueRequestController) AdmitCatalogueRequest(ctx context.
 	}
 	state = appliedState(controller.policy, state, now)
 	if err := queries.UpdateResolvedIdentityAdmissionQuota(ctx, quotadb.UpdateResolvedIdentityAdmissionQuotaParams{
-		BucketName: string(BucketCatalogueRequestLocalUser), IdentityClass: string(IdentityClassAuthenticatedDeviceLocalUser), IdentityID: pgUUID(identity),
-		AvailableTokens: state.available, RefilledAt: pgTime(state.refilledAt), CooldownUntil: pgTime(state.cooldownUntil),
+		BucketName: string(BucketCatalogueRequestLocalUser), IdentityClass: string(IdentityClassAuthenticatedDeviceLocalUser), IdentityID: pgconv.UUID(identity),
+		AvailableTokens: state.available, RefilledAt: pgconv.Timestamptz(state.refilledAt.UTC()), CooldownUntil: pgconv.Timestamptz(state.cooldownUntil.UTC()),
 	}); err != nil {
 		return ErrUnavailable
 	}

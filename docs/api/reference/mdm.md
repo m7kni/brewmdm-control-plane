@@ -11,9 +11,9 @@ Generated from the served OpenAPI document. See the [API reference](index.md) fo
 
 Sync device assignments for the configured ADE server
 
-A browser call requires a live Owner session, same-origin Fetch Metadata and matching CSRF cookie/header. When bearer authentication is advertised, a full-access agent credential acts as its live issuing Owner and sends no browser headers or cookies. Accepts only an empty JSON object; no query or Idempotency-Key. An admitted request is audited before calling the provider and starts the cooldown for this server, even if the sync fails. Agent admissions link the audit to the exact credential use. A 204 means the device observations and checkpoint committed together. This does not commission or renew a token.
+A browser call requires a live Owner or Admin session, same-origin Fetch Metadata and matching CSRF cookie/header. When bearer authentication is advertised, a full-access agent credential acts as its live issuer and sends no browser headers or cookies. Accepts only an empty JSON object; no query or Idempotency-Key. An admitted request is audited before calling the provider and starts the cooldown for this server, even if the sync fails. Agent admissions link the audit to the exact credential use. A 204 means the device observations and checkpoint committed together. This does not commission or renew a token.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json`.
 - Responses: 204 Device observations and checkpoint committed; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 This server's manual sync is cooling down; no provider call was made; 503 Credential, provider or storage unavailable.
@@ -52,11 +52,11 @@ Requires a live browser session holding fleet.read and double-submit CSRF. Value
 
 Save one macOS ADE profile's managed local administrator policy
 
-Owner only: requires a live Owner browser session with recent confirmation from the identity provider, double-submit CSRF and canonical same-origin JSON. No field has a default: the operator names the account. The profile must be a macOS profile with await_device_configured. expectedRevision is the revision the Owner's read showed (0 when the profile had no policy); if the stored revision differs, another save came first and this one is refused with 409 and changes nothing. A saved policy has the next revision and applies to AccountConfiguration commands queued afterwards; a queued command keeps the account it was created with. One mdm.local-admin.policy-saved audit event (profile, primary account role, hidden, interval; never the account name) is appended. Idempotency-Key is refused: saving is a replace.
+Requires a live Owner or Admin browser session with recent confirmation from the identity provider, double-submit CSRF and canonical same-origin JSON. No field has a default: the operator names the account. The profile must be a macOS profile with await_device_configured. expectedRevision is the revision the administrator's read showed (0 when the profile had no policy); if the stored revision differs, another save came first and this one is refused with 409 and changes nothing. A saved policy has the next revision and applies to AccountConfiguration commands queued afterwards; a queued command keeps the account it was created with. One mdm.local-admin.policy-saved audit event (profile, primary account role, hidden, interval; never the account name) is appended. Idempotency-Key is refused: saving is a replace.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Request body: `application/json` with `adminFullName` (required), `adminHidden` (required), `adminShortName` (required), `expectedRevision` (required), `primaryAccount` (required), `profileUuid` (required), `rotationIntervalDays` (required), `serverId` (required).
-- Responses: 200 Saved policy; 400 Invalid request or ineligible target; 401 Invalid browser session or CSRF; 403 Owner role and recent identity-provider confirmation required. If only the confirmation is missing or too old, returns step-up-required; confirm in place before retrying; 409 Unknown profile, or expectedRevision is not the stored revision; 429 Too Many Requests; 503 Unavailable.
+- Responses: 200 Saved policy; 400 Invalid request or ineligible target; 401 Invalid browser session or CSRF; 403 Owner or Admin role and recent identity-provider confirmation required. If only the confirmation is missing or too old, returns step-up-required; confirm in place before retrying; 409 Unknown profile, or expectedRevision is not the stored revision; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/mdm/ade-profile-changes/{changeId}`
 
@@ -72,7 +72,7 @@ fleet.read. result is what Apple answered for the device in this change. observe
 
 Set or clear the default Automated Device Enrolment profile for a platform
 
-mdm.ade.manage in a live browser session or through a full-access Owner agent credential. Select an active profile defined here for the named platform, or send null to clear. Queues the default for eligible devices with no profile without replacing existing or pending assignments. No Idempotency-Key.
+mdm.ade.manage in a live browser session or through a full-access Owner or Admin agent credential. Select an active profile defined here for the named platform, or send null to clear. Queues the default for eligible devices with no profile without replacing existing or pending assignments. No Idempotency-Key.
 
 - Agent credential: `mdm.ade.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `platform` (path, required).
@@ -113,7 +113,7 @@ fleet.read. One read-only snapshot of local records: no provider call. observedD
 
 Request a new Automated Device Enrolment profile
 
-mdm.ade.manage in a live browser session or through a full-access Owner agent credential. Records a pending change with its audit event and answers at once. A worker then defines the profile at Apple, after checking the authority and the account again. The profile URL is the server's own. All four booleans are required. A support contact field that is absent takes the organisation's support contact; null means none. changeId is chosen by the caller: the same request repeated answers the same change. No Idempotency-Key.
+mdm.ade.manage in a live browser session or through a full-access Owner or Admin agent credential. Records a pending change with its audit event and answers at once. A worker then defines the profile at Apple, after checking the authority and the account again. The profile URL is the server's own. All four booleans are required. A support contact field that is absent takes the organisation's support contact; null means none. changeId is chosen by the caller: the same request repeated answers the same change. No Idempotency-Key.
 
 - Agent credential: `mdm.ade.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -135,7 +135,7 @@ Requires mdm.ade.manage. Plan reads but queues nothing. Definitions-only require
 
 Request assignment of a recorded profile to selected devices
 
-Requires mdm.ade.manage in a live browser session or a full-access credential issued by an authorised Owner. Records a pending change with its devices and audit event and answers at once. A worker then syncs, assigns, and syncs again for the readback. Read the change for the per-device result: only completed means every selected device was accepted, partial means some were, and unknown means an answer was lost and nothing is sent again. No Idempotency-Key.
+Requires mdm.ade.manage in a live browser session or a full-access credential issued by an authorised Owner or Admin. Records a pending change with its devices and audit event and answers at once. A worker then syncs, assigns, and syncs again for the readback. Read the change for the per-device result: only completed means every selected device was accepted, partial means some were, and unknown means an answer was lost and nothing is sent again. No Idempotency-Key.
 
 - Agent credential: `mdm.ade.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `recordId` (path, required).
@@ -146,7 +146,7 @@ Requires mdm.ade.manage in a live browser session or a full-access credential is
 
 Retire an unused Automated Device Enrolment profile
 
-Requires mdm.ade.manage in a live browser session or through a full-access Owner agent credential. Hides a locally defined profile without deleting its history or calling Apple. Clear the platform default before retiring it. A profile in use cannot be retired. A repeat preserves the first retirement and its attribution. No Idempotency-Key.
+Requires mdm.ade.manage in a live browser session or through a full-access Owner or Admin agent credential. Hides a locally defined profile without deleting its history or calling Apple. Clear the platform default before retiring it. A profile in use cannot be retired. A repeat preserves the first retirement and its attribution. No Idempotency-Key.
 
 - Agent credential: `mdm.ade.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `recordId` (path, required).
@@ -174,7 +174,7 @@ Queue an enterprise application for an enrolled Mac
 
 Deliver the agent package to an enrolled Mac
 
-Records the trusted operator's explicit assertion that this package is the agent; the package URL, hashes, bundle identifier and expected version are operator supplied and are not server-verified. The route is chosen from canonical enrolment evidence, not configuration. Every agent delivery first needs a macOS device-channel system enrolment with known supervision (otherwise 400) and a current-generation acknowledged DeviceInformation IsSupervised witness (otherwise 503). Then an unsupervised enrolment keeps the InstallEnterpriseApplication command (route command, state pending); a supervised enrolment on macOS 26 or later with DDM enabled and the package configuration advertised receives a desired com.apple.configuration.package declaration (route declaration, state declared, no command). A supervised enrolment that does not qualify is refused and never falls back to the command: 400 when the OS version does not support the package declaration, a non-retryable 409 when declarative management is not enabled, or 503 when the capability is not advertised or the declaration adapter is absent. A receipt is acknowledgement of intent only, never evidence that the agent is installed. A new version with different package bytes replaces the prior declaration pair for the same enrolment and bundle, without uninstalling the package or removing its receipts. Retrying the exact current package needs a current confirmed failure for that declaration. Requires a credential-backed browser session holding software.manage (Owner or Admin), the paired session/CSRF cookies and X-CSRF-Token; the enrolment must hold issued access rights covering the install and installed-application query (a missing rights row is 404, a mask lacking either right is 403). An optional Idempotency-Key, shared with the generic route, returns the original receipt for an exact replay, including after replacement. Each accepted delivery appends one mdm.application.delivery-requested audit event attributed to the requester. Requests have no query string. Fresh-Mac sequence: the same route delivers the BrewMDM preparation package (a bundle identifier ending .homebrew-preparation) and Homebrew's official installer (sh.brew.homebrew), and the agent follows them. A Homebrew delivery must equal the installer approved in Settings (mdm.homebrewInstaller.pin): Homebrew's own release download URL for that version, its SHA-256 and size, and one whole-file chunk of that digest; it needs the declaration route and a preparation package requested since the Mac last enrolled, otherwise a non-retryable 409. On a supervised Mac, Homebrew requested before the preparation package is reported installed, or the agent requested before a requested Homebrew is reported installed, is accepted as state held (route declaration, no declaration yet) and published by the server, under the same delivery id, once the Mac's package status reports the step before it installed. A new request for the same step replaces a held one.
+Records the trusted operator's explicit assertion that this package is the agent; the package URL, hashes, bundle identifier and expected version are operator supplied and are not server-verified. The route is chosen from canonical enrolment evidence, not configuration. Every agent delivery first needs a macOS device-channel system enrolment with known supervision (otherwise 400) and a current-generation acknowledged DeviceInformation IsSupervised witness (otherwise 503). Then an unsupervised enrolment keeps the InstallEnterpriseApplication command (route command, state pending); a supervised enrolment on macOS 26 or later with DDM enabled and the package configuration advertised receives a desired com.apple.configuration.package declaration (route declaration, state declared, no command). A supervised enrolment that does not qualify is refused and never falls back to the command: 400 when the OS version does not support the package declaration, a non-retryable 409 when declarative management is not enabled, or 503 when the capability is not advertised or the declaration adapter is absent. A receipt is acknowledgement of intent only, never evidence that the agent is installed. A new version with different package bytes replaces the prior declaration pair for the same enrolment and bundle, without uninstalling the package or removing its receipts. Retrying the exact current package needs a current confirmed failure for that declaration. Requires a credential-backed browser session holding fleet-wide software.manage, the paired session/CSRF cookies and X-CSRF-Token; the enrolment must hold issued access rights covering the install and installed-application query (a missing rights row is 404, a mask lacking either right is 403). An optional Idempotency-Key, shared with the generic route, returns the original receipt for an exact replay, including after replacement. Each accepted delivery appends one mdm.application.delivery-requested audit event attributed to the requester. Requests have no query string. Fresh-Mac sequence: the same route delivers the BrewMDM preparation package (a bundle identifier ending .homebrew-preparation) and Homebrew's official installer (sh.brew.homebrew), and the agent follows them. A Homebrew delivery must equal the installer approved in Settings (mdm.homebrewInstaller.pin): Homebrew's own release download URL for that version, its SHA-256 and size, and one whole-file chunk of that digest; it needs the declaration route and a preparation package requested since the Mac last enrolled, otherwise a non-retryable 409. On a supervised Mac, Homebrew requested before the preparation package is reported installed, or the agent requested before a requested Homebrew is reported installed, is accepted as state held (route declaration, no declaration yet) and published by the server, under the same delivery id, once the Mac's package status reports the step before it installed. A new request for the same step replaces a held one.
 
 - Agent credential: `software.manage`.
 - Parameters: `Idempotency-Key` (header), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -191,12 +191,12 @@ Page the value-free summaries of stored tenant binding revisions
 
 ## `PUT /api/v1/mdm/baseline/bindings`
 
-Save a new immutable tenant binding revision (write-only). Needs a fresh native Owner session; the body is capped by mdmBaselineBindingRequestBytes and no response or error echoes a value. Idempotency-Key is rejected.
+Save a new immutable tenant binding revision (write-only). Needs a fresh native Owner or Admin session; the body is capped by mdmBaselineBindingRequestBytes and no response or error echoes a value. Idempotency-Key is rejected.
 
 - Agent credential: `endpoint-secrets.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `pppc` (required), `values` (required).
-- Responses: 200 The stored revision's value-free summary; 400 Invalid request or binding; 401 Unauthorized; 403 Forbidden: not a fresh native Owner session; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+- Responses: 200 The stored revision's value-free summary; 400 Invalid request or binding; 401 Unauthorized; 403 Forbidden: not a fresh native Owner or Admin session; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/mdm/baseline/revisions`
 
@@ -226,9 +226,9 @@ Download the deterministic allowlisted export of one published revision and temp
 
 Set or withdraw a device beta programme choice
 
-Owner only. Select the exact programme title for offer or require. Send an empty programme for disallow or none (withdraw). Requiring a programme does not install a beta. A macOS require choice may add minimumOSVersion and minimumBuildVersion together; ADE enrolment then asks a Mac below that version to install that beta build first. Omit both, or send both empty, for no minimum. A change or clear replaces the choice.
+Owner or Admin only. Select the exact programme title for offer or require. Send an empty programme for disallow or none (withdraw). Requiring a programme does not install a beta. A macOS require choice may add minimumOSVersion and minimumBuildVersion together; ADE enrolment then asks a Mac below that version to install that beta build first. Omit both, or send both empty, for no minimum. A change or clear replaces the choice.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `operatingSystem` (required), `policyMode` (required), `programme` (required), `serialNumber` (required), `minimumBuildVersion`, `minimumOSVersion`.
 - Responses: 204 Choice committed; 400 Invalid or ineligible choice; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
@@ -237,7 +237,7 @@ Owner only. Select the exact programme title for offer or require. Send an empty
 
 Withdraw a configuration from every direct, layer and cohort target as one audited operation
 
-Takes a declaration id or a profile PayloadIdentifier and a cohort preview. Under the target mutation lock it withdraws every direct assignment, layer claim and cohort grant of the configuration, writes one receipt and one audit event, and keeps the configuration and its revisions. A preview whose sources moved is refused with 409. A withdrawal that would move an enforced update deadline later is refused with 409 withdrawal-blocked-by-update-deadline unless it carries deadlineAcknowledgements. A replay with the same Idempotency-Key returns the stored result and withdraws nothing again. An issued Owner agent credential has its own key namespace and is linked to the receipt and audit; the request does not bypass target eligibility or protections on restricted profiles.
+Takes a declaration id or a profile PayloadIdentifier and a cohort preview. Under the target mutation lock it withdraws every direct assignment, layer claim and cohort grant of the configuration, writes one receipt and one audit event, and keeps the configuration and its revisions. A preview whose sources moved is refused with 409. A withdrawal that would move an enforced update deadline later is refused with 409 withdrawal-blocked-by-update-deadline unless it carries deadlineAcknowledgements. A replay with the same Idempotency-Key returns the stored result and withdraws nothing again. An issued Owner or Admin agent credential has its own key namespace and is linked to the receipt and audit; the request does not bypass target eligibility or protections on restricted profiles.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -390,7 +390,7 @@ Revoke a device enrolment link
 
 List recently issued MDM enrolment profiles
 
-The newest issued profiles with who issued each one and whether a device has used it. A browser can see a matched timed refusal for its Owner's latest browser issuance. Carries no profile, challenge or digest. An agent credential sees only the profiles it issued.
+The newest issued profiles with who issued each one and whether a device has used it. A browser can see a matched timed refusal for its issuer's latest browser issuance. Carries no profile, challenge or digest. An agent credential sees only the profiles it issued.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -400,7 +400,7 @@ The newest issued profiles with who issued each one and whether a device has use
 
 Issue an audited MDM enrolment profile
 
-The body names the platform; the profile is the downloadable profile-based enrolment for it. A replay naming another platform is a 409. Each new key creates a request-time signed profile with a fresh single-use SCEP challenge expiring exactly 15 minutes after its database-clock issuance time. This is challenge acceptance expiry, not installed-profile or certificate expiry. Only the initial 201 delivers CMS bytes. Exact replay returns 200 with the immutable receipt, delivery not-reissued and profile null, even after challenge expiry; it never signs again or extends expiry. After a lost response use a new key for a separate audited issuance. No download URL or recovery of the old profile is provided. An agent credential may issue a profile only when its Owner gave it the agent:enrolment-profiles capability when minting it, and only while that Owner could still issue one; it is then recorded as issued by that Owner through that credential. Its keys are a separate idempotency namespace, and at most 10 profiles are issued per credential in 900 seconds (429 with Retry-After past that; a replay is never counted). A profile a credential issued stops being accepted if the credential is revoked or expires, or its Owner loses Owner authority, before a device uses it. Every request and replay requires native Owner authority on the signed-in session (no passkey step-up), or OIDC Owner authority where the instance signs in through its identity provider; other identity-provider, recovery, disabled, revoked or expired sessions are denied. Exactly one application/json Content-Type is required. Body limit is 4096 bytes; unknown or duplicate keys, trailing JSON, query strings, Authorization and Content-Encoding are refused. Unknown, user-channel, already-retired and provenance-ineligible retirement targets share an opaque 409. Idempotency actor/request mismatch is also 409. No response is cached.
+The body names the platform; the profile is the downloadable profile-based enrolment for it. A replay naming another platform is a 409. Each new key creates a request-time signed profile with a fresh single-use SCEP challenge expiring exactly 15 minutes after its database-clock issuance time. This is challenge acceptance expiry, not installed-profile or certificate expiry. Only the initial 201 delivers CMS bytes. Exact replay returns 200 with the immutable receipt, delivery not-reissued and profile null, even after challenge expiry; it never signs again or extends expiry. After a lost response use a new key for a separate audited issuance. No download URL or recovery of the old profile is provided. An agent credential may issue a profile only when its issuer gave it the agent:enrolment-profiles capability when minting it, and only while that issuer could still issue one; it is then recorded as issued by that issuer through that credential. Its keys are a separate idempotency namespace, and at most 10 profiles are issued per credential in 900 seconds (429 with Retry-After past that; a replay is never counted). A profile a credential issued stops being accepted if the credential is revoked or expires, or its issuer loses Owner or Admin authority, before a device uses it. Every request and replay requires native Owner authority on the signed-in session (no passkey step-up), or OIDC Owner authority where the instance signs in through its identity provider; other identity-provider, recovery, disabled, revoked or expired sessions are denied. Exactly one application/json Content-Type is required. Body limit is 4096 bytes; unknown or duplicate keys, trailing JSON, query strings, Authorization and Content-Encoding are refused. Unknown, user-channel, already-retired and provenance-ineligible retirement targets share an opaque 409. Idempotency actor/request mismatch is also 409. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -430,18 +430,18 @@ Irreversible retirement covers the selected device-channel enrolment and every s
 
 ## `POST /api/v1/mdm/filevault/devices/{deviceChannelId}/anomalies/{anomalyAuditId}/resolve`
 
-Resolve one FileVault anomaly as fresh native Owner; shred held keys only when last open anomaly closes
+Resolve one FileVault anomaly as a recently confirmed Owner or Admin; shred held keys only when last open anomaly closes
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `anomalyAuditId` (path, required), `deviceChannelId` (path, required).
 - Request body: `application/json` with `heldCount` (required).
-- Responses: 200 Committed resolution and shred count; 400 Invalid request; 401 Unauthorized; 403 Fresh native Owner required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 Committed resolution and shred count; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner or Admin authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `POST /api/v1/mdm/filevault/devices/{deviceChannelId}/recovery-key/reveal`
 
 Reveal a FileVault personal recovery key
 
-For browser sessions: Requires device-secrets.reveal (Owner and Admin presets only, never custom roles) and the session's shared step-up window: an identity-provider confirmation inside the fresh-authentication lifetime. An older one is refused 403 step-up-required and the console confirms in place, after which further reveals in the window do not ask again. The body carries the reason alone. Only the current key attested in the device's live authentication generation is ever returned. One mdm.filevault.prk-revealed audit event with no key material and revealed_since_rotation commit before the key is returned. The response is never cached. A live Owner-issued agent credential with the explicit Device secrets grant can instead submit only approvalId, from the same Owner's one-use approval for this device and escrow generation. Do not send cookies, CSRF, Origin or Fetch Metadata headers with the bearer. The server rechecks and consumes the approval in the reveal transaction.
+For browser sessions: Requires device-secrets.reveal (Owner and Admin presets only, never custom roles) and the session's shared step-up window: an identity-provider confirmation inside the fresh-authentication lifetime. An older one is refused 403 step-up-required and the console confirms in place, after which further reveals in the window do not ask again. The body carries the reason alone. Only the current key attested in the device's live authentication generation is ever returned. One mdm.filevault.prk-revealed audit event with no key material and revealed_since_rotation commit before the key is returned. The response is never cached. A live Owner- or Admin-issued agent credential with the explicit Device secrets grant can instead submit only approvalId, from the same issuer's one-use approval for this device and escrow generation. Do not send cookies, CSRF, Origin or Fetch Metadata headers with the bearer. The server rechecks and consumes the approval in the reveal transaction.
 
 - Agent credential: `device-secrets.reveal`.
 - Parameters: `deviceChannelId` (path, required).
@@ -450,14 +450,14 @@ For browser sessions: Requires device-secrets.reveal (Owner and Admin presets on
 
 ## `POST /api/v1/mdm/filevault/devices/{deviceChannelId}/recovery-key/rotations`
 
-Queue an on-demand FileVault personal recovery key rotation as Owner
+Queue an on-demand FileVault personal recovery key rotation as Owner or Admin
 
-Owner only: requires recent confirmation on the current browser session (with the identity provider on an OIDC-only server, otherwise with the native Owner credential), double-submit CSRF and canonical same-origin JSON with an empty object body. Published only while FileVault escrow is enabled. The device must have an escrowed_verified or stale FileVault verdict with a current escrow record, no open anomaly, no rotation in flight, DeviceLockAndRemovePasscode issued and a macOS device-channel target Apple's tables allow RotateFileVaultKey on. The queued command holds only a sealed placeholder; the current recovery key is opened only when the connect queue builds the command for the device. The command acknowledgement does not finish the rotation: the new key must be escrowed and verified. 202 means queued for 24 hours, never executed. One mdm.filevault.rotation-requested audit event (rotation id and from-generation, never a key) commits with the request. The response never carries key material.
+Requires recent confirmation on the current browser session (with the identity provider on an OIDC-only server, otherwise with the native Owner credential), double-submit CSRF and canonical same-origin JSON with an empty object body. Published only while FileVault escrow is enabled. The device must have an escrowed_verified or stale FileVault verdict with a current escrow record, no open anomaly, no rotation in flight, DeviceLockAndRemovePasscode issued and a macOS device-channel target Apple's tables allow RotateFileVaultKey on. The queued command holds only a sealed placeholder; the current recovery key is opened only when the connect queue builds the command for the device. The command acknowledgement does not finish the rotation: the new key must be escrowed and verified. 202 means queued for 24 hours, never executed. One mdm.filevault.rotation-requested audit event (rotation id and from-generation, never a key) commits with the request. The response never carries key material.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `deviceChannelId` (path, required).
 - Request body: `application/json`.
-- Responses: 202 Queued rotation receipt; 400 Invalid request; 401 Unauthorized; 403 Owner role and recent confirmation required. Returns step-up-required when only the confirmation is too old; confirm in place before retrying; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 202 Queued rotation receipt; 400 Invalid request; 401 Unauthorized; 403 Owner or Admin role and recent confirmation required. Returns step-up-required when only the confirmation is too old; confirm in place before retrying; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/filevault/enrolments/{enrolmentId}/anomalies`
 
@@ -465,13 +465,13 @@ Read open FileVault anomalies and unrevealable held count
 
 - Agent credential: `operations.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
-- Responses: 200 Current anomaly confirmation facts; 400 Invalid request; 401 Unauthorized; 403 Fresh native Owner required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 Current anomaly confirmation facts; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner or Admin authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/fleet-certificates`
 
 Read the fleet certificate expiry report
 
-Requires fleet.read through a live browser session or a full-access Owner agent credential. Narrow fleet read tokens are not accepted. Issuer and profile references remain masked grouping keys. Certificate common names are limited to device enrolments readable in detail; full distinguished names and certificate bytes are not returned.
+Requires fleet.read through a live browser session or a full-access Owner or Admin agent credential. Narrow fleet read tokens are not accepted. Issuer and profile references remain masked grouping keys. Certificate common names are limited to device enrolments readable in detail; full distinguished names and certificate bytes are not returned.
 
 - Agent credential: `fleet.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `cursor` (query), `issuer` (query), `profile` (query), `state` (query).
@@ -491,7 +491,7 @@ Requires fleet.read and device-groups.read together, reauthorized in the read sn
 
 List enrolments inactive past the threshold, for review
 
-Read-only. With the threshold off the list is empty. Excluded enrolments are never listed; enrolments whose exclusion cannot be proven are withheld and counted. No body, query, Content-Type or Idempotency-Key. Requires native Owner authority on the signed-in session on every request (no passkey step-up); OIDC, recovery, disabled, revoked or expired sessions are denied. No response is cached.
+Read-only. With the threshold off the list is empty. Excluded enrolments are never listed; enrolments whose exclusion cannot be proven are withheld and counted. No body, query, Content-Type or Idempotency-Key. Requires native Owner or Admin authority on the signed-in session on every request (no passkey step-up); OIDC, recovery, disabled, revoked or expired sessions are denied. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -499,9 +499,9 @@ Read-only. With the threshold off the list is empty. Excluded enrolments are nev
 
 ## `POST /api/v1/mdm/inactive-retirement/retirements`
 
-Retire the reviewed inactive enrolments the Owner confirms
+Retire the reviewed inactive enrolments the administrator confirms
 
-Re-evaluates every confirmed enrolment at confirm time, then retires each eligible one exactly once through the existing enrolment retirement service (same receipt, tombstones and audit event as a single retirement; no certificate revocation, no data erasure). An enrolment that checked in since, is excluded, already retired, unproven or ineligible is skipped and reported. 409 when the threshold is off. Retirement is irreversible. Requires native Owner authority on the signed-in session on every request (no passkey step-up); OIDC, recovery, disabled, revoked or expired sessions are denied. No response is cached.
+Re-evaluates every confirmed enrolment at confirm time, then retires each eligible one exactly once through the existing enrolment retirement service (same receipt, tombstones and audit event as a single retirement; no certificate revocation, no data erasure). An enrolment that checked in since, is excluded, already retired, unproven or ineligible is skipped and reported. 409 when the threshold is off. Retirement is irreversible. Requires native Owner or Admin authority on the signed-in session on every request (no passkey step-up); OIDC, recovery, disabled, revoked or expired sessions are denied. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -512,7 +512,7 @@ Re-evaluates every confirmed enrolment at confirm time, then retires each eligib
 
 Read the inactive-enrolment retirement threshold
 
-Returns the owner-set threshold (0 is off, the default), the excluded static device groups, the revision and the allowed day range. No body, query, Content-Type or Idempotency-Key. Requires native Owner authority on the signed-in session on every request (no passkey step-up); OIDC, recovery, disabled, revoked or expired sessions are denied. No response is cached.
+Returns the owner-set threshold (0 is off, the default), the excluded static device groups, the revision and the allowed day range. No body, query, Content-Type or Idempotency-Key. Requires native Owner or Admin authority on the signed-in session on every request (no passkey step-up); OIDC, recovery, disabled, revoked or expired sessions are denied. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -522,7 +522,7 @@ Returns the owner-set threshold (0 is off, the default), the excluded static dev
 
 Set the inactive-enrolment retirement threshold
 
-Replaces the threshold and exclusions under optimistic concurrency on expectedRevision. Retires nothing. Idempotency-Key is rejected; the revision makes a repeat harmless. A threshold outside the allowed range, an unknown or dynamic group is a 400; a stale revision is a 409. Requires native Owner authority on the signed-in session on every request (no passkey step-up); OIDC, recovery, disabled, revoked or expired sessions are denied. No response is cached.
+Replaces the threshold and exclusions under optimistic concurrency on expectedRevision. Retires nothing. Idempotency-Key is rejected; the revision makes a repeat harmless. A threshold outside the allowed range, an unknown or dynamic group is a 400; a stale revision is a 409. Requires native Owner or Admin authority on the signed-in session on every request (no passkey step-up); OIDC, recovery, disabled, revoked or expired sessions are denied. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -559,7 +559,7 @@ Set layer composer pause
 
 Recover the pending push certificate request
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json`.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
@@ -568,7 +568,7 @@ Recover the pending push certificate request
 
 Start a push certificate request
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json`.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
@@ -585,9 +585,9 @@ Check push certificate setup and readiness
 
 Import the returned MDM push certificate
 
-Requires a structural native Owner session on the signed-in session (no passkey step-up: the push private key never leaves custody); the enrolment OIDC exception does not apply. A topic-changing renewal is refused with mdm-push-topic-changed; a wrong certificate or other conflict remains invalid-state. No certificate is changed on refusal. No Idempotency-Key is required.
+Requires an active Owner or Admin. No additional confirmation is needed because the push private key never leaves custody. Enrolment approval alone is insufficient. A topic-changing renewal is refused with mdm-push-topic-changed; a wrong certificate or other conflict remains invalid-state. No certificate is changed on refusal. No Idempotency-Key is required.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `id` (path, required).
 - Request body: `application/json` with `accountHint` (required), `certificate` (required).
 - Responses: 204 Certificate saved; no body; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
@@ -606,17 +606,17 @@ Requires the existing operations.read capability, reauthorized in the page trans
 
 Read self-service requests
 
-Requires a browser session holding fleet.read. Requests from Macs for signed packages, at most 50 per page, each with its state, when it began and why it failed or was rejected: those awaiting approval first, then the rest, newest first in each, so every request still to be decided is reached. Pass deviceId or enrolmentId to read one Mac's requests, and repeat it with each cursor. Follow nextCursor until it is null. A newer request never moves a later page; a request decided between two pages may be read again with its new state. A confirmed request has current evidence of the expected item and version.
+Requires a browser session holding fleet.read. Requests from Macs for signed packages, at most 50 per page, each with its state, when it began and why it failed or was rejected: those awaiting approval first, then the rest, newest first in each, so every request still to be decided is reached. Pass deviceId or enrolmentId to read one Mac's requests, search to match app or Mac name, and state to narrow to awaiting-approval or other requests, repeating them with each cursor. Follow nextCursor until it is null. A newer request never moves a later page; a request decided between two pages may be read again with its new state. A confirmed request has current evidence of the expected item and version.
 
 - Agent credential: `fleet.read`.
-- Parameters: `X-CSRF-Token` (header), `cursor` (query), `deviceId` (query), `enrolmentId` (query).
+- Parameters: `X-CSRF-Token` (header), `cursor` (query), `deviceId` (query), `enrolmentId` (query), `search` (query), `state` (query).
 - Responses: 200 Requests; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/mdm/self-service/requests/{requestId}/approval`
 
 Approve a self-service request
 
-Requires a browser session holding operations.create or an agent credential admitted for operations.create. Records the one approval and queues the request's one delivery through the enterprise application producer (appending mdm.application.delivery-requested and mdm.self-service.approved). Approving an approved request returns it and queues nothing. While the Mac has no fresh inventory answer nothing is approved: the Mac is asked for one and the request is returned still awaiting-approval with reason awaiting-inventory, to be approved once it has answered. 409 when the request is rejected, needs no approval or was replaced by a later one, its offer was withdrawn, a standing assignment delivers the item to the Mac, the Mac's fresh answer reports a newer version or one that cannot be compared, the revision has no vendor URL and this server no hosted origin, or the Mac can no longer take it; the cause says which. An agent credential approves with its issuing Owner's authority, and 403 means that the caller may not approve. A Mac below the macOS minimum that the package names is 409 with error os-below-minimum, and one whose macOS version is not known is 409 with error os-inventory-unavailable. 503 while delivery is unavailable.
+Requires a browser session holding operations.create or an agent credential admitted for operations.create. Records the one approval and queues the request's one delivery through the enterprise application producer (appending mdm.application.delivery-requested and mdm.self-service.approved). Approving an approved request returns it and queues nothing. While the Mac has no fresh inventory answer nothing is approved: the Mac is asked for one and the request is returned still awaiting-approval with reason awaiting-inventory, to be approved once it has answered. 409 when the request is rejected, needs no approval or was replaced by a later one, its offer was withdrawn, a standing assignment delivers the item to the Mac, the Mac's fresh answer reports a newer version or one that cannot be compared, the revision has no vendor URL and this server no hosted origin, or the Mac can no longer take it; the cause says which. An agent credential approves with its issuer's authority, and 403 means that the caller may not approve. A Mac below the macOS minimum that the package names is 409 with error os-below-minimum, and one whose macOS version is not known is 409 with error os-inventory-unavailable. 503 while delivery is unavailable.
 
 - Agent credential: `operations.create`.
 - Parameters: `X-CSRF-Token` (header), `requestId` (path, required).
@@ -638,10 +638,10 @@ Requires a browser session holding operations.create or an agent credential admi
 
 Read App Store requests
 
-Requires fleet.read. Requests from Macs for licensed App Store apps that a group assignment makes optional, newest first, at most 50 per page, each with its state, when it began and why it is held or failed. They need no approval. Pass deviceId or enrolmentId to read one Mac's requests, and repeat it with each cursor. Follow nextCursor until it is null.
+Requires fleet.read. Requests from Macs for licensed App Store apps that a group assignment makes optional, newest first, at most 50 per page, each with its state, when it began and why it is held or failed. They need no approval. Pass deviceId or enrolmentId to read one Mac's requests, and search to match app or Mac name, repeating them with each cursor. Follow nextCursor until it is null.
 
 - Agent credential: `fleet.read`.
-- Parameters: `X-CSRF-Token` (header), `cursor` (query), `deviceId` (query), `enrolmentId` (query).
+- Parameters: `X-CSRF-Token` (header), `cursor` (query), `deviceId` (query), `enrolmentId` (query), `search` (query).
 - Responses: 200 Requests; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `GET /api/v1/mdm/service-ca`
@@ -654,7 +654,7 @@ Read the built-in service CA: the pending request's CSR and the active issuing C
 
 ## `PUT /api/v1/mdm/service-ca/issuing-certificate`
 
-Activate the pending request with the issuing certificate the offline root signed for its key, and that root. The previous issuing CA, if any, signs nothing new but keeps publishing its CRL. The signed-in Owner must recently confirm with the identity provider. Idempotency-Key is rejected.
+Activate the pending request with the issuing certificate the offline root signed for its key, and that root. The previous issuing CA, if any, signs nothing new but keeps publishing its CRL. The signed-in Owner or Admin must recently confirm with the identity provider. Idempotency-Key is rejected.
 
 - Agent credential: `endpoint-secrets.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -663,7 +663,7 @@ Activate the pending request with the issuing certificate the offline root signe
 
 ## `POST /api/v1/mdm/service-ca/issuing-requests`
 
-Generate a new issuing key on the instance, seal it under the instance key and return its CSR. Replaces a pending request; an active issuing CA keeps signing until the new one is activated. The signed-in Owner must recently confirm with the identity provider. Idempotency-Key is rejected.
+Generate a new issuing key on the instance, seal it under the instance key and return its CSR. Replaces a pending request; an active issuing CA keeps signing until the new one is activated. The signed-in Owner or Admin must recently confirm with the identity provider. Idempotency-Key is rejected.
 
 - Agent credential: `endpoint-secrets.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -680,7 +680,7 @@ List service certificate configurations and their delivery states. The challenge
 
 ## `PUT /api/v1/mdm/service-certificates/{slug}`
 
-Save a new immutable configuration revision. With operations.create, send groupIds to publish this revision, send an empty array to clear the assignment, or omit groupIds to keep the published revision. The signed-in Owner must recently confirm with the identity provider: a save seals the challenge or binds the sealed one to the new settings. Idempotency-Key is rejected.
+Save a new immutable configuration revision. With operations.create, send groupIds to publish this revision, send an empty array to clear the assignment, or omit groupIds to keep the published revision. The signed-in Owner or Admin must recently confirm with the identity provider: a save seals the challenge or binds the sealed one to the new settings. Idempotency-Key is rejected.
 
 - Agent credential: `endpoint-secrets.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `slug` (path, required).
@@ -689,7 +689,7 @@ Save a new immutable configuration revision. With operations.create, send groupI
 
 ## `POST /api/v1/mdm/service-certificates/{slug}/deliveries`
 
-Queue the configuration's latest revision to one Mac, iPhone or iPad device enrolment (never User Enrollment) as one profile. A user-channel configuration goes to the Mac's one current user channel: name the Mac's device enrolment, or the user-channel enrolment when the Mac has several. The profile is (trusted roots, then the identity, then its Wi-Fi and VPN). The payloads must be admitted by Apple's schema for that enrolment, including its OS version and supervision. Needs a current Owner session; no separate confirmation. Idempotency-Key is rejected.
+Queue the configuration's latest revision to one Mac, iPhone or iPad device enrolment (never User Enrollment) as one profile. A user-channel configuration goes to the Mac's one current user channel: name the Mac's device enrolment, or the user-channel enrolment when the Mac has several. The profile is (trusted roots, then the identity, then its Wi-Fi and VPN). The payloads must be admitted by Apple's schema for that enrolment, including its OS version and supervision. Needs a current Owner or Admin session; no separate confirmation. Idempotency-Key is rejected.
 
 - Agent credential: `operations.create`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `slug` (path, required).
@@ -698,7 +698,7 @@ Queue the configuration's latest revision to one Mac, iPhone or iPad device enro
 
 ## `POST /api/v1/mdm/service-certificates/{slug}/revocations`
 
-Revoke built-in certificates for the pair or record that the external CA revoked the certificate one enrolment's newest installed generation carries. Nothing is sent to the device; automatic renewal of that generation stops until the configuration is delivered again. Needs a current Owner session; no separate confirmation. Idempotency-Key is rejected.
+Revoke built-in certificates for the pair or record that the external CA revoked the certificate one enrolment's newest installed generation carries. Nothing is sent to the device; automatic renewal of that generation stops until the configuration is delivered again. Needs a current Owner or Admin session; no separate confirmation. Idempotency-Key is rejected.
 
 - Agent credential: `operations.create`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `slug` (path, required).
@@ -727,7 +727,7 @@ Returns each cohort's intent, its compare-and-set revision, the target already a
 
 Re-resolve every enforce-latest intent against the current catalogue
 
-Resolves each stored cohort independently and stores each resolved target as the cohort's accepted target. A cohort whose target would extend an existing deadline is held on its prior target and reports the exact hold; an acknowledgement of exactly that version and deadline pair, with a reason, releases it and records the existing acknowledgement fact. Each successfully evaluated cohort also records its scope, stored resolution revision and whether it changed; a refused cohort creates no resolution fact. A cohort whose devices need several enforcements is reported grouped and each hardware group's resolution, hold and acknowledged extension is stored as that group's own target, so its deadline stays fixed across later runs. Nothing is published to a device: publication stays with the cohort publish routes. 409 when the catalogue is not current, the device list is partial, or the Idempotency-Key was used for a different request. Requires operations.create in a live browser session or a full-access Owner agent credential; an acknowledgement additionally requires a live Owner or Admin. No response is cached.
+Resolves each stored cohort independently and stores each resolved target as the cohort's accepted target. A cohort whose target would extend an existing deadline is held on its prior target and reports the exact hold; an acknowledgement of exactly that version and deadline pair, with a reason, releases it and records the existing acknowledgement fact. Each successfully evaluated cohort also records its scope, stored resolution revision and whether it changed; a refused cohort creates no resolution fact. A cohort whose devices need several enforcements is reported grouped and each hardware group's resolution, hold and acknowledged extension is stored as that group's own target, so its deadline stays fixed across later runs. Nothing is published to a device: publication stays with the cohort publish routes. 409 when the catalogue is not current, the device list is partial, or the Idempotency-Key was used for a different request. Requires operations.create in a live browser session or a full-access Owner or Admin agent credential; an acknowledgement additionally requires a live Owner or Admin. No response is cached.
 
 - Agent credential: `operations.create`.
 - Parameters: `Content-Type` (header, required), `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).

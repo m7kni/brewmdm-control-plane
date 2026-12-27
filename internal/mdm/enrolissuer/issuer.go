@@ -157,9 +157,9 @@ type RevocationCursor struct {
 // Store persists issuers. Its Owner methods each run in one transaction that
 // authorises the session before it reads or writes and appends the audit
 // event of a change. Read needs the secrets capability. Authorize, SaveDraft,
-// Activate and Retire need the mutation authority: a person's session with a
-// recent confirmation, or an agent credential that carries the capability.
-// Errors are this package's sentinel errors.
+// Activate, DiscardDraft and Retire need the mutation authority: a person's
+// session with a recent confirmation, or an agent credential that carries the
+// capability. Errors are this package's sentinel errors.
 type Store interface {
 	Read(ctx context.Context, session auth.Session) (Snapshot, error)
 	// RevocationsDue lists at most limit certificates to revoke at the
@@ -173,6 +173,9 @@ type Store interface {
 	// Activate makes the named draft the active issuer and retires the one it
 	// replaces, whose id it returns (uuid.Nil when there was none).
 	Activate(ctx context.Context, session auth.Session, draft uuid.UUID) (Issuer, uuid.UUID, error)
+	// DiscardDraft removes the named draft issuer without touching the active
+	// issuer. It returns ErrConflict when there is no draft or a different one.
+	DiscardDraft(ctx context.Context, session auth.Session, draft uuid.UUID) (Issuer, error)
 	// Retire retires the active issuer; new identities return to the built-in CA.
 	Retire(ctx context.Context, session auth.Session) (Issuer, error)
 

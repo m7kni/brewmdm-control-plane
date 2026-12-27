@@ -67,7 +67,7 @@ func TestOIDCDisplaySnapshotJITUserHasNoRoleAndNoSession(t *testing.T) {
 	var users, identities, sessions, audits int
 	var snapshots string
 	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `
-SELECT (SELECT role FROM users), (SELECT count(*) FROM users), (SELECT count(*) FROM oidc_identities),
+SELECT (SELECT role FROM access_assignments), (SELECT count(*) FROM users), (SELECT count(*) FROM oidc_identities),
        (SELECT count(*) FROM sessions), (SELECT count(*) FROM audit_events WHERE event_type = 'user.authenticated')`).
 		Scan(&role, &users, &identities, &sessions, &audits); err != nil {
 		t.Fatal(err)
@@ -124,7 +124,7 @@ func TestOIDCDisplaySnapshotReplacesLinkedClaims(t *testing.T) {
 		t.Fatal("successful fixture ceremonies emitted operational log evidence")
 	}
 	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `
-SELECT (SELECT role = 'owner' FROM users WHERE id = $1)
+SELECT (SELECT role = 'owner' FROM access_assignments WHERE user_id = $1)
    AND (SELECT count(*) = 1 FROM users)
    AND (SELECT count(*) = 1 FROM oidc_display_snapshots)
    AND (SELECT count(*) = 0 FROM user_email_identities)`, user).Scan(&retained); err != nil || !retained {
@@ -206,7 +206,8 @@ func TestOIDCDisplaySnapshotRefusesStalePreparation(t *testing.T) {
 					// comparison cannot satisfy the recheck.
 					f.execFixture(t, `UPDATE instance_dek_envelopes SET tag = set_byte(tag, 0, get_byte(tag, 0) # 1)`)
 				case "linked user":
-					f.execFixture(t, `WITH replacement AS (INSERT INTO users (role) VALUES ('auditor') RETURNING id)
+					f.execFixture(t, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id), replacement AS (
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false FROM person RETURNING user_id AS id)
 UPDATE oidc_identities SET user_id = replacement.id FROM replacement`)
 				case "linked identity":
 					f.execFixture(t, `UPDATE oidc_identities SET id = gen_random_uuid()`)
@@ -433,15 +434,28 @@ func (f *displayFixture) execFixture(t *testing.T, query string) {
 
 func (f *displayFixture) link(t *testing.T, subject, role string) (userID, identityID uuid.UUID) {
 	t.Helper()
-	pool := f.harness.ApplicationPool()
-	if err := pool.QueryRow(f.ctx, `INSERT INTO users (role) VALUES ($1) RETURNING id`, role).Scan(&userID); err != nil {
+	userID = f.insertDisplayUser(t, role)
+	return userID, f.linkDisplayIdentity(t, subject, userID)
+}
+
+func (f *displayFixture) insertDisplayUser(t *testing.T, role string) uuid.UUID {
+	t.Helper()
+	var userID uuid.UUID
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,$1,false FROM person RETURNING user_id`, role).Scan(&userID); err != nil {
 		t.Fatal("insert fixture user", err)
 	}
-	if err := pool.QueryRow(f.ctx, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id)
+	return userID
+}
+
+func (f *displayFixture) linkDisplayIdentity(t *testing.T, subject string, userID uuid.UUID) uuid.UUID {
+	t.Helper()
+	var identityID uuid.UUID
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id)
 VALUES ($1, $2, $3, $4) RETURNING id`, f.connectionID, f.issuer, subject, userID).Scan(&identityID); err != nil {
 		t.Fatal("insert fixture identity", err)
 	}
-	return userID, identityID
+	return identityID
 }
 
 func (f *displayFixture) assertCeremonyEvidence(t *testing.T, session GeneralSession, expected int) {

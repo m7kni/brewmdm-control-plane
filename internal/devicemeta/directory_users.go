@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceassignment"
 )
 
@@ -53,7 +54,7 @@ func (service *Service) ListDirectoryUsers(ctx context.Context, session auth.Ses
 		if err != nil {
 			return DirectoryUserPage{}, err
 		}
-		if !decodeCanonicalCursor(raw, input.Cursor, &cursor) || cursor.QueryFingerprint != fingerprint || !canonicalUUID(cursor.ID) {
+		if !decodeCanonicalCursor(raw, input.Cursor, &cursor) || cursor.QueryFingerprint != fingerprint || !canonicalid.Valid(cursor.ID) {
 			return DirectoryUserPage{}, ErrInvalidInput
 		}
 	}
@@ -79,7 +80,7 @@ func (service *Service) ListDirectoryUsers(ctx context.Context, session auth.Ses
 
 // ListDirectoryUserDevices reads one person's current and earlier devices.
 func (service *Service) ListDirectoryUserDevices(ctx context.Context, session auth.Session, directoryUserID string, input PageInput) (DirectoryUserDevicePage, error) {
-	if !canonicalUUID(directoryUserID) || input.Search != "" {
+	if !canonicalid.Valid(directoryUserID) || input.Search != "" {
 		return DirectoryUserDevicePage{}, ErrInvalidInput
 	}
 	after, err := service.parseDirectoryUserDeviceCursor(input.Cursor, directoryUserID)
@@ -119,7 +120,7 @@ func (service *Service) parseDirectoryUserDeviceCursor(value, directoryUserID st
 		return nil, err
 	}
 	var cursor directoryUserDeviceCursor
-	if !decodeCanonicalCursor(raw, value, &cursor) || cursor.DirectoryUserID != directoryUserID || !canonicalUUID(cursor.ID) {
+	if !decodeCanonicalCursor(raw, value, &cursor) || cursor.DirectoryUserID != directoryUserID || !canonicalid.Valid(cursor.ID) {
 		return nil, ErrInvalidInput
 	}
 	startedAt, err := canonicalTime(cursor.StartedAt)

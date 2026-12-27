@@ -19,16 +19,23 @@ const active = {
   savedAt: '2026-12-21T10:00:00Z',
   activatedAt: '2026-12-21T11:00:00Z',
 }
-const due = (serialNumber) => ({
+const draft = {
+  ...active,
+  id: '44444444-4444-4444-8444-444444444444',
+  state: 'draft',
+  displayName: 'Pending replacement CA',
+  activatedAt: undefined,
+}
+const due = (serialNumber, displayName = active.displayName) => ({
   certificateSha256: serialNumber.repeat(16),
   serialNumber,
-  issuer: { id: active.id, displayName: active.displayName },
+  issuer: { id: active.id, displayName },
   expiresAt: '2027-03-01T00:00:00Z',
   reason: 'superseded',
 })
 const pages = {
   '': { items: [due('0a01')], next: 'two' },
-  two: { items: [due('0a02')], next: 'three' },
+  two: { items: [due('0a02', '=CMD("calc")')], next: 'three' },
   three: { items: [due('0a03')] },
 }
 let server
@@ -53,12 +60,14 @@ after(async () => {
 })
 
 test(
-  'renewal keeps the name, loads a PEM file and pages back through revocations',
+  'renewal keeps the name, loads a PEM file, discards a draft and exports all revocation pages',
   { timeout: 60_000 },
   async (t) => {
     const page = await browser.newPage()
     t.after(() => page.close())
     const check = expect.configure({ timeout: 10_000 })
+    let hasDraft = true
+    const discardedIds = []
     await page.route('**/api/v1/**', (route) => {
       const url = new URL(route.request().url())
       switch (url.pathname) {
@@ -83,8 +92,16 @@ test(
               expiryWarningDays: 30,
               chainWarnings: [],
               active,
+              ...(hasDraft ? { draft } : {}),
             },
           })
+        case `${issuerPath}/external/drafts/${draft.id}`:
+          if (route.request().method() === 'DELETE') {
+            hasDraft = false
+            discardedIds.push(draft.id)
+            return route.fulfill({ status: 204, body: '' })
+          }
+          return route.fulfill({ json: {}, status: 405 })
         case `${issuerPath}/external/revocations-due`:
           return route.fulfill({
             json: pages[url.searchParams.get('after') ?? ''],
@@ -109,6 +126,35 @@ test(
     await check(serial('0a02')).toBeVisible()
     await press('First page')
     await check(serial('0a01')).toBeVisible()
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      press('Download all pages (CSV)'),
+    ])
+    const csvStream = await download.createReadStream()
+    const chunks = []
+    for await (const chunk of csvStream) chunks.push(chunk)
+    const csvText = Buffer.concat(chunks).toString('utf8')
+    await check(csvText).toContain('0a01')
+    await check(csvText).toContain('0a02')
+    await check(csvText).toContain('0a03')
+    await check(csvText).toContain('"\'=CMD(""calc"")"')
+
+    await press('Discard draft')
+    const confirmDialog = page.getByRole('dialog', {
+      name: 'Discard saved draft',
+    })
+    await check(confirmDialog).toBeVisible()
+    await confirmDialog
+      .getByRole('button', { name: 'Discard draft', exact: true })
+      .click()
+    await check(
+      page.getByText('Saved draft discarded. The active CA was not changed.'),
+    ).toBeVisible()
+    await check(discardedIds).toEqual([draft.id])
+    await check(
+      page.getByRole('heading', { name: 'Active external CA' }),
+    ).toBeVisible()
 
     await press('Configure external CA')
     const dialog = page.getByRole('dialog')

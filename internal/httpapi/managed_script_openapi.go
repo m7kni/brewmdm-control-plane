@@ -28,7 +28,7 @@ func addManagedScriptOpenAPI(document map[string]any, owner *ManagedScriptRoutes
 	if owner != nil {
 		paths := make(map[string]any)
 		limits := managedscript.Limits()
-		library, requests, history := scriptResultSchemas(document)
+		library, requests, history, scheduled := scriptResultSchemas(document)
 		ownerOperation := func(summary, code string, schema map[string]any, errors ...string) map[string]any {
 			op := response(summary, append([]string{code, "400", "401", "403", "409", "503"}, errors...)...)
 			op["responses"].(map[string]any)["429"] = apiTokenRateLimitResponse()
@@ -72,8 +72,8 @@ func addManagedScriptOpenAPI(document map[string]any, owner *ManagedScriptRoutes
 			"get":  ownerOperation("List the script library with each script's latest revision, assignment count and whether that revision is approved (latestRevisionApproved)", "200", library),
 			"post": draftBody(ownerOperation("Create a script and its first immutable revision, up to the request bound in the managed script limits", "201", nil), true),
 		}
-		paths["/api/v1/scripts/{scriptId}"] = map[string]any{"get": byScript(ownerOperation("Read a script with its revisions and assignments", "200", nil, "404"))}
-		paths["/api/v1/scripts/{scriptId}/revisions"] = map[string]any{"post": draftBody(byScript(ownerOperation("Add an immutable revision and clear the script's assignments, because approval never carries over", "201", nil, "404")), false)}
+		paths["/api/v1/scripts/{scriptId}"] = map[string]any{"get": byScript(ownerOperation("Read a script with its revisions, live assignments and any most recent publish-ended assignments (previousAssignments)", "200", nil, "404"))}
+		paths["/api/v1/scripts/{scriptId}/revisions"] = map[string]any{"post": draftBody(byScript(ownerOperation("Add an immutable revision and clear the script's assignments, because approval never carries over; previousAssignments holds the ended batch for review", "201", nil, "404")), false)}
 		paths["/api/v1/scripts/{scriptId}/archive"] = map[string]any{"post": body(byScript(ownerOperation("Archive a script so that it is no longer delivered", "204", nil, "404")))}
 		assignments := byScript(ownerOperation("Replace group assignments. Set approvedRevision to the current revision on each one. Any other revision is refused.", "200", nil, "404"))
 		assignments["x-maxItems"] = limits.AssignmentGroups
@@ -89,12 +89,18 @@ func addManagedScriptOpenAPI(document map[string]any, owner *ManagedScriptRoutes
 			},
 		}}}}
 		paths["/api/v1/scripts/{scriptId}/assignments"] = map[string]any{"put": assignments}
-		runNow := byScript(ownerOperation("Run now on one device or a selection of devices. Set approvedRevision to the current revision. A caller with scripts.manage approves that revision for this request. Any other caller gets 403 unless an assignment already approves it. A request with agentUpdateNeeded reaches a Mac only once its agent is updated.", "201", requests, "404"))
+		runNow := byScript(ownerOperation("Run now or schedule a future one-off run on one device or a selection of devices. Set approvedRevision to the current revision. "+
+			"For each target device, you need one role assignment that covers it and grants both fleet.read and scripts.run. "+
+			"A live script assignment approving this revision counts even if it targets a different group. "+
+			"Without a live approval, you need one fleet-wide role assignment granting fleet.read, scripts.run and scripts.manage to approve the revision for this request alone. "+
+			"When startsAt is set to a future timestamp, the Mac cannot receive the run before startsAt, expiry is counted from startsAt, and the request never joins another run. "+
+			"The request returns 403 if you lack the required rights. A request with agentUpdateNeeded reaches a Mac only once its agent is updated.", "201", requests, "404"))
 		runNow["x-maxItems"] = limits.RunNowDevices
 		runNow["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"deviceIds", "approvedRevision"}, "properties": map[string]any{
 				"deviceIds":        map[string]any{"type": "array", "minItems": 1, "maxItems": limits.RunNowDevices, "uniqueItems": true, "items": map[string]any{"type": "string", "format": "uuid"}},
 				"approvedRevision": map[string]any{"type": "integer", "minimum": 1},
+				"startsAt":         map[string]any{"type": []string{"string", "null"}, "format": "date-time", "description": "Optional future start time. Leave out or set null to queue an immediate run."},
 			},
 		}}}}
 		queryParameter := func(name, description string, schema map[string]any) map[string]any {
@@ -116,7 +122,18 @@ func addManagedScriptOpenAPI(document map[string]any, owner *ManagedScriptRoutes
 			"get":  runHistory("scriptId", "Read a script's recorded runs. The first unfiltered page includes Macs waiting for sign-in (waitingForUser) and recent Run now withdrawals (closedRequests). Set failed=true to keep only failures", "404"),
 			"post": runNow,
 		}
-		paths["/api/v1/devices/{deviceId}/script-runs"] = map[string]any{"get": runHistory("deviceId", "Read a device's recorded script runs. The first unfiltered page includes scripts waiting for sign-in (waitingForUser) and recent Run now withdrawals (closedRequests). Set failed=true to keep only failures")}
+		scheduledList := ownerOperation("List pending scheduled one-off runs for a script, ordered by startsAt ascending, id ascending, excluding runs already handed out, completed or expired", "200", scheduled, "404")
+		scheduledList["parameters"] = []any{
+			pathID("scriptId"),
+			queryParameter("limit", "Maximum rows in this page", map[string]any{"type": "integer", "minimum": 1, "maximum": limits.PageSize, "default": limits.PageSize}),
+			queryParameter("after", "Start time of the last row; requires afterId", map[string]any{"type": "string", "format": "date-time"}),
+			queryParameter("afterId", "Request ID of the last row; requires after", map[string]any{"type": "string", "format": "uuid"}),
+		}
+		paths["/api/v1/scripts/{scriptId}/scheduled-runs"] = map[string]any{"get": scheduledList}
+		cancelScheduled := body(ownerOperation("Cancel one pending scheduled one-off run before handoff. Returns 409 if already handed out, completed or expired.", "204", nil, "404"))
+		cancelScheduled["parameters"] = []any{pathID("scriptId"), pathID("requestId")}
+		paths["/api/v1/scripts/{scriptId}/scheduled-runs/{requestId}/cancel"] = map[string]any{"post": cancelScheduled}
+		paths["/api/v1/devices/{deviceId}/script-runs"] = map[string]any{"get": runHistory("deviceId", "Read a device's recorded script runs. The first unfiltered page includes scripts waiting for sign-in (waitingForUser) and recent Run now withdrawals (closedRequests). Set failed=true to keep only failures", "404")}
 		addBrowserSessionPaths(document, paths)
 	}
 	if agent != nil {
@@ -125,11 +142,12 @@ func addManagedScriptOpenAPI(document map[string]any, owner *ManagedScriptRoutes
 	}
 }
 
-func scriptResultSchemas(document map[string]any) (library, requests, history map[string]any) {
+func scriptResultSchemas(document map[string]any) (library, requests, history, scheduled map[string]any) {
 	_, schemas := openAPIComponents(document)
 	text := map[string]any{"type": "string"}
 	id := map[string]any{"type": "string", "format": "uuid"}
 	when := map[string]any{"type": "string", "format": "date-time"}
+	optionalWhen := map[string]any{"type": []string{"string", "null"}, "format": "date-time"}
 	number := map[string]any{"type": "integer"}
 	flag := map[string]any{"type": "boolean"}
 	list := func(item any) map[string]any { return map[string]any{"type": "array", "items": item} }
@@ -140,12 +158,16 @@ func scriptResultSchemas(document map[string]any) (library, requests, history ma
 	summary := map[string]any{
 		"id": id, "name": text, "description": text, "latestRevision": number, "latestRevisionApproved": flag,
 		"interpreter": text, "executionContext": text, "createdAt": when,
-		"archivedAt":  map[string]any{"type": []string{"string", "null"}, "format": "date-time"},
+		"archivedAt":  optionalWhen,
 		"assignments": number, "runs": number, "failedRuns": number,
 	}
 	library = record(map[string]any{"items": list(record(summary))})
 	requests = record(map[string]any{"requests": list(record(map[string]any{
-		"id": id, "deviceId": id, "scriptRevision": number, "expiresAt": when, "agentUpdateNeeded": flag,
+		"id": id, "deviceId": id, "scriptRevision": number, "startsAt": optionalWhen, "expiresAt": when, "agentUpdateNeeded": flag,
+	}))})
+	scheduled = record(map[string]any{"items": list(record(map[string]any{
+		"id": id, "deviceId": id, "deviceName": text, "scriptId": id, "scriptName": text, "scriptRevision": number,
+		"requestedAt": when, "startsAt": when, "expiresAt": when,
 	}))})
 	stream := record(map[string]any{"text": text, "truncated": flag})
 	stream["type"] = []string{"object", "null"}
@@ -166,5 +188,5 @@ func scriptResultSchemas(document map[string]any) (library, requests, history ma
 	closed["type"] = []string{"array", "null"}
 	schemas["ManagedScriptHistory"] = record(map[string]any{"items": list(run), "waitingForUser": waiting, "closedRequests": closed})
 	history = map[string]any{"$ref": "#/components/schemas/ManagedScriptHistory"}
-	return library, requests, history
+	return library, requests, history, scheduled
 }

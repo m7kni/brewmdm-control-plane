@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/adoption"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
@@ -159,7 +160,7 @@ func TestAdoptionDecisionLifetimeSurvivesInventoryRetention(t *testing.T) {
 	// Exercise production retention queries using the application role. A future
 	// cutoff merely makes the fresh, test-owned history eligible without waiting.
 	queries := retentiondb.New(harness.ApplicationPool())
-	cutoff := pgTime(time.Now().UTC().Add(time.Hour))
+	cutoff := pgconv.Timestamptz(time.Now().Add(time.Hour).UTC())
 	deleted, err := queries.DeleteExpiredInventoryPackageChanges(ctx, retentiondb.DeleteExpiredInventoryPackageChangesParams{CutoffAt: cutoff, BatchSize: 100})
 	if err != nil || deleted != 3 {
 		t.Fatalf("retained-change deletion=%d %v", deleted, err)
@@ -226,7 +227,7 @@ func TestAdoptionFreshnessUsesExactHeadNotCompressedFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	queries := retentiondb.New(harness.ApplicationPool())
-	deleted, err := queries.DeleteExpiredInventoryPackageChanges(ctx, retentiondb.DeleteExpiredInventoryPackageChangesParams{CutoffAt: pgTime(time.Now().UTC().Add(time.Hour)), BatchSize: 100})
+	deleted, err := queries.DeleteExpiredInventoryPackageChanges(ctx, retentiondb.DeleteExpiredInventoryPackageChangesParams{CutoffAt: pgconv.Timestamptz(time.Now().Add(time.Hour).UTC()), BatchSize: 100})
 	if err != nil || deleted != 1 {
 		t.Fatalf("delete current shape change=%d %v", deleted, err)
 	}

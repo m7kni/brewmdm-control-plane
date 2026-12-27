@@ -38,7 +38,7 @@ func addOutboundMailOpenAPI(document map[string]any) {
 	}
 	paths[outboundMailPath] = map[string]any{
 		"get": operation("Read outbound mail settings", "Requires governance.read. No credential or test recipient is returned.", nil),
-		"put": operation("Replace or disconnect outbound mail", "Requires governance.mutate. A browser needs recent session confirmation. An Owner's admitted agent credential records its exact use without browser state. Saving a null connection disconnects it. Changes apply to delivery workers after restart.", closedOpenAPIObject([]string{"expectedRevision", "connection"}, map[string]any{
+		"put": operation("Replace or disconnect outbound mail", "Requires governance.mutate. A browser needs recent session confirmation. An issuer's admitted agent credential records its exact use without browser state. Saving a null connection disconnects it. Changes apply to delivery workers after restart.", closedOpenAPIObject([]string{"expectedRevision", "connection"}, map[string]any{
 			"expectedRevision": revision, "connection": map[string]any{"oneOf": []any{input, map[string]any{"type": "null"}}},
 		})),
 	}

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/scim"
 )
@@ -50,23 +52,51 @@ func (routes scimRoutes) consoleStatus(writer http.ResponseWriter, request *http
 	}{status, routes.config.ExpectedOrigin + scimBasePath, status.ConnectionID != uuid.Nil, time.Now().UTC(), last, lastUnverified, requests})
 }
 
+// mappingChoice translates validated, canonical group IDs without losing an empty limit.
+func mappingChoice(body access.RoleChoice) (scim.GroupMappingChoice, bool) {
+	if !validRoleChoice(body) || authz.IsStructuralOwner(body.Role) {
+		return scim.GroupMappingChoice{}, false
+	}
+	choice := scim.GroupMappingChoice{Role: scim.ProvisionedRole(body.Role)}
+	if body.CustomRoleID != "" {
+		choice.CustomRoleID = uuid.MustParse(body.CustomRoleID)
+	}
+	choice.Scope.Limited = body.Scope.Kind == "groups"
+	if choice.Scope.Limited {
+		if slices.Contains(authz.AdministrativePresets(), body.Role) {
+			return scim.GroupMappingChoice{}, false
+		}
+		choice.Scope.GroupIDs = make([]uuid.UUID, 0, len(body.Scope.DeviceGroupIDs))
+	}
+	for _, id := range body.Scope.DeviceGroupIDs {
+		choice.Scope.GroupIDs = append(choice.Scope.GroupIDs, uuid.MustParse(id))
+	}
+	return choice, true
+}
+
 func (routes scimRoutes) previewMapping(writer http.ResponseWriter, request *http.Request) {
 	if _, ok := routes.mappingActor(writer, request); !ok {
 		return
 	}
 	var body struct {
-		ExternalGroupID string               `json:"externalGroupId"`
-		Role            scim.ProvisionedRole `json:"role"`
+		ExternalGroupID string `json:"externalGroupId"`
+		access.RoleChoice
 	}
-	if !decodeBrowserJSON(writer, request, &body) {
+	if !decodeAccessRequest(request, &body, 4096) {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	changes, err := routes.config.Service.PreviewGroupMapping(request.Context(), body.ExternalGroupID, body.Role)
+	choice, ok := mappingChoice(body.RoleChoice)
+	if !ok || body.ExternalGroupID == "" {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	preview, err := routes.config.Service.PreviewGroupMapping(request.Context(), body.ExternalGroupID, choice)
 	if err != nil {
 		writeFailure(writer, scimMappingFailure(err))
 		return
 	}
-	writeNoStoreJSON(writer, http.StatusOK, map[string]any{"changes": changes, "observedAt": time.Now().UTC()})
+	writeNoStoreJSON(writer, http.StatusOK, map[string]any{"changes": preview.Changes, "version": preview.Version, "observedAt": time.Now().UTC()})
 }
 
 // This bounded, per-server view is an operator aid, not an audit trail. It

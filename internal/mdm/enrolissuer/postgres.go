@@ -99,7 +99,7 @@ func authorize(ctx context.Context, tx pgx.Tx, session auth.Session, change bool
 	if change {
 		// The native predicate takes the principal's row locks first; the
 		// capability check then reads under the same locks.
-		if auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sessionID, now) != nil {
+		if auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, sessionID, now) != nil {
 			return uuid.Nil, time.Time{}, ErrForbidden
 		}
 		err = auth.RequireFreshSessionCapability(ctx, tx, actor, sessionID, now, configurationCapability)
@@ -395,6 +395,44 @@ func (postgres *PostgresStore) Activate(ctx context.Context, session auth.Sessio
 		return Issuer{}, uuid.Nil, unavailable(err)
 	}
 	return activated, previous, nil
+}
+
+// DiscardDraft removes the named draft issuer and records who discarded it.
+// An active or retired issuer is never touched.
+func (postgres *PostgresStore) DiscardDraft(ctx context.Context, session auth.Session, draft uuid.UUID) (Issuer, error) {
+	if draft == uuid.Nil {
+		return Issuer{}, ErrInvalid
+	}
+	var discarded Issuer
+	err := store.WithTx(ctx, postgres.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		actor, _, err := authorize(ctx, tx, session, true)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, issuerLock); err != nil {
+			return ErrUnavailable
+		}
+		discarded, err = scanIssuer(tx.QueryRow(ctx, `SELECT `+issuerColumns+` FROM mdm_enrolment_issuers WHERE state='draft'`))
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && discarded.ID != draft {
+			// No draft exists, or another save replaced or activated it meanwhile.
+			return ErrConflict
+		}
+		if err != nil {
+			return ErrUnavailable
+		}
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT discard_draft_mdm_enrolment_issuer()`).Scan(&count); err != nil {
+			return ErrUnavailable
+		}
+		if count != 1 {
+			return ErrConflict
+		}
+		return appendAudit(ctx, tx, audit.NewMDMEnrolmentIssuerDiscarded(actor, discarded.ID, discarded.URLHost, sha256.Sum256(discarded.TrustAnchor)))
+	})
+	if err != nil {
+		return Issuer{}, unavailable(err)
+	}
+	return discarded, nil
 }
 
 // Retire retires the active issuer. Tokens reserved for it stop working, and

@@ -137,7 +137,7 @@ func TestSCIMAcceptsRolelessDirectoryGroupsWithoutGrantingAuthority(t *testing.T
 	assertSCIMRouteStatus(t, router, http.MethodPost, "/scim/v2/Groups", body, bearerPrefix+token, http.StatusCreated)
 	var identityID, personID uuid.UUID
 	var role, operatorRole *string
-	if err := pool.QueryRow(ctx, `SELECT s.oidc_identity_id,u.id,u.role,(SELECT role FROM users WHERE id=$2) FROM scim_identities s JOIN users u ON u.id=s.user_id WHERE s.id=$1`, user.ID, operator).
+	if err := pool.QueryRow(ctx, `SELECT s.oidc_identity_id,u.id,(SELECT role FROM access_assignments WHERE user_id=u.id),(SELECT role FROM access_assignments WHERE user_id=$2) FROM scim_identities s JOIN users u ON u.id=s.user_id WHERE s.id=$1`, user.ID, operator).
 		Scan(&identityID, &personID, &role, &operatorRole); err != nil {
 		t.Fatal(err)
 	}
@@ -181,16 +181,36 @@ func TestSCIMAcceptsRolelessDirectoryGroupsWithoutGrantingAuthority(t *testing.T
 	}
 	checkEnrolment("fixture-other-group", audit.UserEnrolmentGroupNotAllowed)
 	checkEnrolment(groupID, "")
-	preview, err := service.PreviewGroupMapping(ctx, groupID, scim.RoleAuditor)
-	if err != nil || !slices.ContainsFunc(preview, func(change scim.MappingChange) bool {
-		return change.UserID == personID && change.CurrentRole == nil && change.NextRole == scim.RoleAuditor
-	}) {
-		t.Fatal("mapping preview omitted the existing roleless membership")
-	}
-	if err := service.SetGroupMapping(ctx, owner.session, groupID, scim.RoleAuditor); err != nil {
+	preview, err := service.PreviewGroupMapping(ctx, groupID, scim.GroupMappingChoice{Role: scim.RoleAuditor})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, personID).Scan(&role); err != nil || role == nil || *role != "auditor" {
+	wire, err := json.Marshal(preview)
+	var impact mappingImpact
+	if err != nil || json.Unmarshal(wire, &impact) != nil || len(impact.Changes) != 2 || impact.Changes[0].UserID == impact.Changes[1].UserID {
+		t.Fatalf("mapping preview omitted an existing membership: %s", wire)
+	}
+	for _, change := range impact.Changes {
+		if len(change.NextAssignments) != 1 || change.NextAssignments[0].Role != "auditor" || change.NextAssignments[0].Scope.Kind != "fleet" {
+			t.Fatalf("wrong directory projection: %+v", change)
+		}
+		switch change.UserID {
+		case personID.String():
+			if change.CurrentAssignments == nil || len(change.CurrentAssignments) != 0 {
+				t.Fatal("roleless membership must have no grants")
+			}
+		case operator.String():
+			if len(change.CurrentAssignments) != 1 || change.CurrentAssignments[0].Role != "operator" {
+				t.Fatal("preview did not show the replaced manual grant")
+			}
+		default:
+			t.Fatal("unexpected directory member")
+		}
+	}
+	if err := service.SetGroupMapping(ctx, owner.session, groupID, scim.GroupMappingChoice{Role: scim.RoleAuditor}, preview.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=$1)`, personID).Scan(&role); err != nil || role == nil || *role != "auditor" {
 		t.Fatal("the separately authorised console mapping did not grant the mapped role")
 	}
 	assertSCIMRouteStatus(t, router, http.MethodDelete, groupPath, "", bearerPrefix+token, http.StatusNoContent)

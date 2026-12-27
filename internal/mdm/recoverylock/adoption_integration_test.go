@@ -232,14 +232,14 @@ func TestRecoveryLockAdoptVerifiesAKeptLockBeforeRebinding(t *testing.T) {
 	x.exec(t, `DELETE FROM mdm_inventory_facts WHERE enrolment_id=$1`, mac)
 	refuse("adopt with no lock report", owner, mac, adopt(held.CredentialID), recoverylock.ErrIneligible)
 	x.report(t, mac, true, true)
-	for _, role := range []string{"admin", "operator", "auditor"} {
+	for _, role := range []string{"operator", "auditor"} {
 		session := x.session(t, role)
 		refuse(role+" adopt", session, mac, adopt(held.CredentialID), recoverylock.ErrForbidden)
 	}
 	stale := x.session(t, "owner")
 	x.exec(t, `UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 day' WHERE id=$1`, stale.ID)
 	refuse("stale-session adopt", stale, mac, adopt(held.CredentialID), recoverylock.ErrForbidden)
-	refuse("adopt of an unknown version", owner, mac, adopt(uuid.New()), recoverylock.ErrNotFound)
+	refuse("Admin adopt of an unknown version", x.session(t, "admin"), mac, adopt(uuid.New()), recoverylock.ErrNotFound)
 	other, _ := x.enrol(t, appleSiliconMac)
 	x.report(t, other, true, true)
 	refuse("adopt of another Mac's version", owner, other, adopt(held.CredentialID), recoverylock.ErrNotFound)

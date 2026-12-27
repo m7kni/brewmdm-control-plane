@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	"github.com/m7kni/brewmdm-control-plane/internal/scim"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 // SCIM deprovisioning is containment, like an access Disable: it revokes the
@@ -58,7 +59,7 @@ func newSCIMDeprovisionFixture(t *testing.T) *scimDeprovisionFixture {
 	}
 	f.survivor = f.mint(f.bystand, "scim-bystander-plan", apitoken.FleetConfigPlan)
 	pool := f.h.ApplicationPool()
-	if _, err := pool.Exec(f.ctx, `UPDATE users SET role='operator' WHERE id=$1`, f.minter.UserID); err != nil {
+	if _, err := pool.Exec(f.ctx, `UPDATE access_assignments SET role='operator',current_role_event_id=NULL WHERE user_id=$1`, f.minter.UserID); err != nil {
 		t.Fatal(err)
 	}
 	// SCIM correlates by the provider subject, which the requests below name.
@@ -167,8 +168,12 @@ func TestSCIMDeprovisioningRevokesMinterTokens(t *testing.T) {
 			if got := f.scim(http.MethodPut, scimReactivatePut); got != http.StatusOK {
 				t.Fatalf("SCIM reactivation status=%d", got)
 			}
-			if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role='owner' WHERE id=$1 AND state='active'`, f.minter.UserID); err != nil {
+			if err := rolefixture.Set(f.ctx, f.h.ApplicationPool(), rolefixture.RoleSpec{UserID: uuid.MustParse(f.minter.UserID), Role: "owner", Source: "local"}); err != nil {
 				t.Fatal(err)
+			}
+			var restored bool
+			if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT EXISTS (SELECT FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1 AND u.state='active' AND a.role='owner')`, f.minter.UserID).Scan(&restored); err != nil || !restored {
+				t.Fatalf("restore active Owner: %v", err)
 			}
 			f.expectUse("after reactivation", http.StatusUnauthorized)
 			f.expectSCIMRevocation()
@@ -280,7 +285,7 @@ func TestSCIMDeprovisioningLocksTokensBeforeUser(t *testing.T) {
 			name: "access disable",
 			start: func(f *scimDeprovisionFixture, _ apitoken.Actor) (<-chan error, func()) {
 				result := make(chan error, 1)
-				go func() { result <- f.access.Mutate(f.ctx, f.actor, f.minter.UserID, access.Disable, "") }()
+				go func() { result <- f.access.ChangeLifecycle(f.ctx, f.actor, f.minter.UserID, "disable") }()
 				return result, func() {}
 			},
 			check: func(t *testing.T, err error) {
@@ -292,14 +297,14 @@ func TestSCIMDeprovisioningLocksTokensBeforeUser(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSCIMDeprovisionFixture(t)
-			if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role='owner' WHERE id=$1`, f.minter.UserID); err != nil {
+			if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE access_assignments SET role='owner',current_role_event_id=NULL WHERE user_id=$1`, f.minter.UserID); err != nil {
 				t.Fatal(err)
 			}
 			admitted, err := f.tokens.AdmitApply(f.ctx, f.minted[2].Secret)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role='operator' WHERE id=$1`, f.minter.UserID); err != nil {
+			if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE access_assignments SET role='operator',current_role_event_id=NULL WHERE user_id=$1`, f.minter.UserID); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := f.h.MigrationPool().Exec(f.ctx, `

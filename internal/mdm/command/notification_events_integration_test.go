@@ -87,7 +87,8 @@ func TestMDMCommandOutcomePublishesOneEventPerTerminalChange(t *testing.T) {
 	}
 
 	var owner, sink uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO users (role, state) VALUES ('owner', 'active') RETURNING id`).Scan(&owner); err != nil {
+	if err := pool.QueryRow(ctx, `WITH person AS (INSERT INTO users(state) VALUES('active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id`).Scan(&owner); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO notification_sinks (id, kind, destination_source, created_by_user_id, created_at) VALUES (gen_random_uuid(), 'email', 'process-configuration', $1, clock_timestamp()) RETURNING id`, owner).Scan(&sink); err != nil {

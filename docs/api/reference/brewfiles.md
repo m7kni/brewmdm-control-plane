@@ -26,7 +26,7 @@ Create a lossless Brewfile policy input
 
 ## `GET /api/v1/brewfiles/search`
 
-Search Brewfile names and IDs without reading their source. Requires brewfiles.manage in a browser session or a full-access Owner agent credential.
+Search Brewfile names and IDs without reading their source. Requires brewfiles.manage in a browser session or a full-access Owner or Admin agent credential.
 
 - Agent credential: `brewfiles.manage`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `search` (query, required).

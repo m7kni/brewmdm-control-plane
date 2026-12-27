@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -84,16 +85,16 @@ func CreateCohortUpdateSourceTx(ctx context.Context, tx pgx.Tx, actor uuid.UUID,
 	}
 	queries := mdmdb.New(tx)
 	id, revision := uuid.New(), uuid.New()
-	if err := queries.CreateMDMDeclaration(ctx, mdmdb.CreateMDMDeclarationParams{ID: pgUUID(id), DeclarationClass: "configuration", DeclarationType: updateenforcement.DeclarationType, Identifier: identifier}); err != nil {
+	if err := queries.CreateMDMDeclaration(ctx, mdmdb.CreateMDMDeclarationParams{ID: pgconv.ZeroToNullUUID(id), DeclarationClass: "configuration", DeclarationType: updateenforcement.DeclarationType, Identifier: identifier}); err != nil {
 		return uuid.Nil, err
 	}
-	if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(id)); err != nil {
+	if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(id)); err != nil {
 		return uuid.Nil, err
 	}
 	if err := insertOperatorRevision(ctx, tx, revision, id, payload, actor); err != nil {
 		return uuid.Nil, err
 	}
-	updated, err := queries.SetMDMDeclarationCurrentRevision(ctx, mdmdb.SetMDMDeclarationCurrentRevisionParams{DeclarationID: pgUUID(id), RevisionID: pgUUID(revision)})
+	updated, err := queries.SetMDMDeclarationCurrentRevision(ctx, mdmdb.SetMDMDeclarationCurrentRevisionParams{DeclarationID: pgconv.ZeroToNullUUID(id), RevisionID: pgconv.ZeroToNullUUID(revision)})
 	if err != nil {
 		return uuid.Nil, err
 	}

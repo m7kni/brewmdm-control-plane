@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/ownerread"
 )
 
@@ -71,7 +72,7 @@ func (routes fleetDepthRoutes) inventoryHistoryDiff(w http.ResponseWriter, r *ht
 	fromValues, hasFrom := extra["fromObservationId"]
 	toValues, hasTo := extra["toObservationId"]
 	deviceID := chi.URLParam(r, "deviceId")
-	if !hasFrom || !hasTo || !canonicalUUID(deviceID) || !canonicalUUID(fromValues) || !canonicalUUID(toValues) {
+	if !hasFrom || !hasTo || !canonicalid.Valid(deviceID) || !canonicalid.Valid(fromValues) || !canonicalid.Valid(toValues) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -112,7 +113,7 @@ func (routes fleetDepthRoutes) timeline(w http.ResponseWriter, r *http.Request) 
 // packageAdoption takes no query: the list is the device's whole required set.
 func (routes fleetDepthRoutes) packageAdoption(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "deviceId")
-	if r.URL.RawQuery != "" || !canonicalUUID(id) {
+	if r.URL.RawQuery != "" || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -144,7 +145,7 @@ func (routes fleetDepthRoutes) read(w http.ResponseWriter, r *http.Request, surf
 		return
 	}
 	id := chi.URLParam(r, "deviceId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

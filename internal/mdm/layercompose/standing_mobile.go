@@ -11,7 +11,6 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -101,6 +100,9 @@ func (a *Authoring) PreviewStandingMobile(ctx context.Context, session auth.Sess
 		if err := auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.OperationsCreate, authz.FleetRead, false); err != nil {
 			return standingReadFailure(err)
 		}
+		if err := requireLayerScopeTx(ctx, tx, session, "all-devices", uuid.Nil, uuid.Nil, exclusions, authz.FleetRead); err != nil {
+			return err
+		}
 		if err := checkStandingExclusionGroups(ctx, tx, session, exclusions, false); err != nil {
 			return err
 		}
@@ -126,31 +128,25 @@ func (a *Authoring) PreviewStandingMobile(ctx context.Context, session auth.Sess
 		if uint64(len(members)) > limits.Targets {
 			return ErrConflict
 		}
+		ids := make([]uuid.UUID, len(members))
+		for i, member := range members {
+			ids[i] = member.ID
+		}
+		audience, err := a.readProfilePreviewAudience(ctx, tx, ids)
+		if err != nil {
+			return err
+		}
 		valid := make(map[schema.Target]bool)
 		for _, member := range members {
-			input, found, err := profiles.ReadLayerRouteInputsTx(ctx, tx, member.ID, a.routing)
-			if err != nil {
-				return err
-			}
-			if !found {
+			candidate := audience[member.ID]
+			if candidate.platform != "ios" {
 				continue
 			}
-			decision, err := profiles.SelectRoute(input)
-			if err != nil {
-				return err
+			if _, cached := valid[candidate.target]; !cached {
+				_, err := a.validator.Validate(raw, candidate.target)
+				valid[candidate.target] = err == nil
 			}
-			platform, err := profiles.StandingProfilePlatformTx(ctx, tx, member.ID, input, decision)
-			if err != nil {
-				return err
-			}
-			if platform != "ios" {
-				continue
-			}
-			if _, cached := valid[input.Target]; !cached {
-				_, err := a.validator.Validate(raw, input.Target)
-				valid[input.Target] = err == nil
-			}
-			if !valid[input.Target] {
+			if !valid[candidate.target] {
 				continue
 			}
 			if member.Excluded {

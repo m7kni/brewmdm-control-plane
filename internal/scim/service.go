@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -138,7 +140,7 @@ func requireActiveCredential(ctx context.Context, tx pgx.Tx, actor Actor) (uuid.
 	return connectionID, issuer, nil
 }
 
-// RotateBearer issues a replacement credential only for a fresh native Owner session.
+// RotateBearer issues a replacement credential only for a freshly confirmed Owner or Admin.
 func (service *Service) RotateBearer(ctx context.Context, session auth.Session) (string, error) {
 	if service == nil || service.pool == nil || !validMutationSession(session) || session.AgentGrant != nil || session.ReadGrant != nil {
 		return "", ErrInvalidRequest
@@ -159,7 +161,11 @@ func (service *Service) RotateBearer(ctx context.Context, session auth.Session) 
 	if connectionErr != nil && !errors.Is(connectionErr, ErrNotFound) {
 		return "", ErrUnavailable
 	}
-	if err := authorizeIdentityManage(ctx, tx, uuid.MustParse(session.UserID), uuid.MustParse(session.ID)); err != nil {
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	if err := authorizeIdentityManage(ctx, tx, session, now); err != nil {
 		return "", err
 	}
 	if connectionErr != nil {
@@ -170,7 +176,6 @@ func (service *Service) RotateBearer(ctx context.Context, session auth.Session) 
 		return "", ErrUnavailable
 	}
 	digest := tokenDigest(raw)
-	now := time.Now().UTC()
 	id := uuid.NewString()
 	if _, err := tx.Exec(ctx, `UPDATE scim_bearer_credentials SET state='retired',retired_at=$1 WHERE state='active'`, now); err != nil {
 		return "", ErrUnavailable
@@ -207,25 +212,33 @@ func (service *Service) VerifyBearer(ctx context.Context, presentation string) (
 	return actor, true
 }
 
-// SetGroupMapping changes the mapping and affected user roles under the Owner's authority.
-func (service *Service) SetGroupMapping(ctx context.Context, session auth.Session, externalGroupID string, role ProvisionedRole) error {
+// SetGroupMapping changes the mapping and adopts affected users under the actor's live authority.
+func (service *Service) SetGroupMapping(ctx context.Context, session auth.Session, externalGroupID string, choice GroupMappingChoice, expectedVersion string) error {
 	actorID, _, identityErr := auth.OperationIdentity(session)
 	if service == nil || service.pool == nil || identityErr != nil || session.ReadGrant != nil || strings.TrimSpace(externalGroupID) == "" {
 		return ErrInvalidRequest
 	}
-	if !role.valid() {
-		return ErrInvalidRole
+	if err := choice.validate(); err != nil {
+		return err
 	}
+	if expectedVersion == "" {
+		return ErrInvalidRequest
+	}
+	role := choice.storedRole()
+	choice.Scope = choice.Scope.Normalise()
 	tx, err := service.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return ErrUnavailable
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	actorUserID := session.UserID
-	// The outer authority lock first, then the namespace: a namespace
+	if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+		return ErrUnavailable
+	}
+	// After the roster lease, the authority lock then the namespace: a namespace
 	// replacement holds the same lock, so the mapping lands in the namespace
-	// that is still active when it commits. Sign-in holds no such lock, so the
-	// connection is locked here too: a new mapping's foreign key needs it, and
+	// that is still active when it commits. The connection is locked here
+	// too: a new mapping's foreign key needs it, and
 	// sign-in takes it before the users locked below (#1669).
 	if err := auth.AcquireOwnerInvariantLock(ctx, tx); err != nil {
 		return ErrUnavailable
@@ -241,27 +254,58 @@ func (service *Service) SetGroupMapping(ctx context.Context, session auth.Sessio
 	if err != nil {
 		return ErrUnavailable
 	}
-	if err := auth.RequireActorCapability(ctx, tx, session, now, authz.IdentityManage, auth.StepUp); errors.Is(err, auth.ErrSessionUnavailable) {
-		return ErrForbidden
-	} else if err != nil {
-		return ErrUnavailable
+	if err := authorizeIdentityManage(ctx, tx, session, now); err != nil {
+		return err
 	}
-	command, err := tx.Exec(ctx, `INSERT INTO scim_group_role_mappings (connection_id,external_group_id,role,configured_by_user_id,created_at,updated_at) VALUES ($5,$1,$2,$3,$4,$4) ON CONFLICT (connection_id,external_group_id) DO UPDATE SET role=EXCLUDED.role,configured_by_user_id=EXCLUDED.configured_by_user_id,updated_at=EXCLUDED.updated_at WHERE scim_group_role_mappings.role<>EXCLUDED.role`, externalGroupID, role, actorUserID, now, connectionID)
+	preview, current, err := mappingPreview(ctx, tx, connectionID, externalGroupID, choice, true)
 	if err != nil {
-		return ErrUnavailable
+		return err
+	}
+	if preview.Version != expectedVersion {
+		return ErrConflict
+	}
+	for _, change := range preview.Changes {
+		if change.UserID == actorID {
+			return ErrForbidden
+		}
 	}
 	outcome := "no-op"
-	if command.RowsAffected() > 0 {
+	if current.Role != choice.Role || current.CustomRoleID != choice.CustomRoleID || !current.Scope.Equal(choice.Scope) {
+		prior, err := secrettarget.ReadNameProtection(ctx, tx)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO scim_group_role_mappings (connection_id,external_group_id,role,limited,configured_by_user_id,created_at,updated_at,custom_role_id)
+ VALUES ($1,$2,$3,$4,$5,$6,$6,$7) ON CONFLICT (connection_id,external_group_id) DO UPDATE SET role=EXCLUDED.role,limited=EXCLUDED.limited,
+ custom_role_id=EXCLUDED.custom_role_id,configured_by_user_id=EXCLUDED.configured_by_user_id,updated_at=EXCLUDED.updated_at`, connectionID, externalGroupID, role, choice.Scope.Limited, actorID, now, uuid.NullUUID{UUID: choice.CustomRoleID, Valid: choice.CustomRoleID != uuid.Nil}); err != nil {
+			return ErrUnavailable
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM access_mapping_groups WHERE connection_id=$1 AND external_group_id=$2`, connectionID, externalGroupID); err != nil {
+			return ErrUnavailable
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO access_mapping_groups (connection_id,external_group_id,group_id) SELECT $1,$2,unnest($3::uuid[])`, connectionID, externalGroupID, choice.Scope.GroupIDs); err != nil {
+			return ErrUnavailable
+		}
+		if err := prior.CloseNewlyProtectedRenames(ctx, tx, actorID, now); err != nil {
+			return ErrUnavailable
+		}
+		if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
+		outcome = "changed"
+	}
+	// Reapplying an existing mapping can adopt newly linked manual users.
+	if len(preview.Changes) > 0 {
 		outcome = "changed"
 	}
 	kind, id := "browser-user", actorUserID
 	if grant := session.AgentGrant; grant != nil {
 		kind, id = "api-token", grant.TokenID.String()
 	}
-	if err := appendAudit(ctx, tx, kind, id, "mapping.set", externalGroupID, outcome, map[string]any{"externalGroupId": externalGroupID, "role": role}, now); err != nil {
+	if err := appendAudit(ctx, tx, kind, id, "mapping.set", externalGroupID, outcome, map[string]any{"externalGroupId": externalGroupID, "choice": choice}, now); err != nil {
 		return ErrUnavailable
 	}
-	if command.RowsAffected() > 0 {
+	if outcome == "changed" {
 		entry, entryErr := audit.NewSCIMGroupMappingSet(actorID, string(role))
 		if err := service.appendPrimaryAudit(ctx, tx, entry, entryErr); err != nil {
 			return err
@@ -291,15 +335,21 @@ func (service *Service) SetGroupMapping(ctx context.Context, session auth.Sessio
 }
 
 func validMutationSession(session auth.Session) bool {
-	return session.Scope == auth.GeneralSession && validUUID(session.UserID) && validUUID(session.ID)
+	return session.Scope == auth.GeneralSession && canonicalid.Valid(session.UserID) && canonicalid.Valid(session.ID)
 }
 
-func authorizeIdentityManage(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID) error {
-	now, err := store.DatabaseNow(ctx, tx)
-	if err != nil {
-		return ErrUnavailable
+func authorizeIdentityManage(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) error {
+	userID, sessionID, err := auth.OperationIdentity(session)
+	if err != nil || session.ReadGrant != nil {
+		return ErrForbidden
 	}
-	if err := auth.RequireFreshSessionCapability(ctx, tx, userID, sessionID, now, authz.IdentityManage); errors.Is(err, auth.ErrSessionUnavailable) {
+	if session.AgentGrant != nil {
+		// Only mappings admit automation. The grant rechecks the administrative issuer.
+		err = auth.RequireActorCapability(ctx, tx, session, now, authz.IdentityManage, auth.StepUp)
+	} else {
+		err = auth.RequireFleetAdministrativeCapability(ctx, tx, userID, sessionID, now, true, authz.IdentityManage)
+	}
+	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden
 	} else if err != nil {
 		return ErrUnavailable
@@ -333,7 +383,7 @@ func lockGroupMappingTargets(ctx context.Context, tx pgx.Tx, connectionID uuid.U
 		}
 	}
 	// Lock the agent token before users, as revocation does. The authority
-	// check after the user locks rechecks the admitted use and its Owner.
+	// check after the user locks rechecks the admitted use and its issuer.
 	if grant != nil {
 		if _, err := tx.Exec(ctx, `SELECT id FROM api_tokens WHERE id=$1 FOR SHARE`, grant.TokenID); err != nil {
 			return ErrUnavailable
@@ -394,7 +444,10 @@ func (service *Service) upsertUser(ctx context.Context, actor Actor, input User,
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	now := time.Now().UTC()
-	// The Owner invariant lock is the one outer lock for authority changes.
+	// The roster lease precedes the Owner invariant lock for scope changes.
+	if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+		return User{}, ErrUnavailable
+	}
 	// Then the lifecycle order: SCIM identity, configured connection, minted
 	// tokens, OIDC identity, user. Only unlocked locators precede the token
 	// locks.
@@ -435,7 +488,6 @@ func (service *Service) upsertUser(ctx context.Context, actor Actor, input User,
 		return User{}, result
 	}
 	var userID, oidcID, oidcIssuer, oidcSubject string
-	var role *string
 	origin := ""
 	if !existingIdentity {
 		if !errors.Is(scimErr, pgx.ErrNoRows) {
@@ -457,7 +509,7 @@ func (service *Service) upsertUser(ctx context.Context, actor Actor, input User,
 		// provisioning of the same subject wins the identity's unique key and
 		// this attempt retries against the row that now exists.
 		userID, oidcID, oidcIssuer, oidcSubject = uuid.NewString(), uuid.NewString(), configuredIssuer, input.ExternalID
-		if _, err := tx.Exec(ctx, "INSERT INTO users (id,role,role_source,state) VALUES ($1,NULL,'scim','active')", userID); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO users (id,state) VALUES ($1,'active')", userID); err != nil {
 			return User{}, ErrUnavailable
 		}
 		command, err := tx.Exec(ctx, "INSERT INTO oidc_identities (id,connection_id,issuer,subject,user_id,state,created_at) VALUES ($1,$2,$3,$4,$5,'active',$6) ON CONFLICT DO NOTHING", oidcID, connectionID, configuredIssuer, input.ExternalID, userID, now)
@@ -480,23 +532,23 @@ func (service *Service) upsertUser(ctx context.Context, actor Actor, input User,
 			return User{}, ErrUnavailable
 		}
 		var userState string
-		var removed bool
-		if err := tx.QueryRow(ctx, "SELECT role,state,removed_at IS NOT NULL FROM users WHERE id=$1 FOR UPDATE", userID).Scan(&role, &userState, &removed); err != nil {
+		var owner, removed, local bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM access_assignments WHERE user_id=$1 AND role='owner'),state,removed_at IS NOT NULL,
+ EXISTS(SELECT FROM access_assignments WHERE user_id=$1 AND role_source='local') FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&owner, &userState, &removed, &local); err != nil {
 			return User{}, ErrUnavailable
 		}
-		if role != nil && *role == "owner" {
+		if owner {
 			return refuse("owner-protected", ErrLastOwner)
 		}
 		if removed {
 			return refuse("tombstone", ErrConflict)
 		}
+		// A linked person whose manual grants await adoption is still under
+		// local authority. A directory push cannot bypass a local disable.
+		if (local || errors.Is(scimErr, pgx.ErrNoRows)) && (userState != "active" || identityState != "active") {
+			return refuse("locally-disabled", ErrConflict)
+		}
 		if errors.Is(scimErr, pgx.ErrNoRows) {
-			// The first SCIM upsert takes ownership of a local or just-in-time
-			// actor. A locally disabled one needs an explicit Access
-			// reinstatement first; SCIM only reinstates what it manages.
-			if userState != "active" || identityState != "active" {
-				return refuse("locally-disabled", ErrConflict)
-			}
 			origin = "adopted"
 		}
 	}
@@ -574,16 +626,12 @@ func (service *Service) upsertUser(ctx context.Context, actor Actor, input User,
 			return User{}, err
 		}
 	}
-	// Once correlated, the local group mapping is the only role authority.
-	// With no mapped membership the user holds no console role at all.
-	if err := service.lockAndRecomputeRoles(ctx, tx, []string{saved.ID}, "scim-credential", actor.CredentialID, now); err != nil {
+	// Correlation alone never authorises replacement of explicit manual grants.
+	targets := []roleTarget{{id: saved.ID, user: uuid.MustParse(userID)}}
+	if err := service.recomputeRoles(ctx, tx, targets, "scim-credential", actor.CredentialID, now); err != nil {
 		return User{}, err
 	}
-	var mappedRole *string
-	if err := tx.QueryRow(ctx, "SELECT role FROM users WHERE id=$1", userID).Scan(&mappedRole); err != nil {
-		return User{}, ErrUnavailable
-	}
-	changed = changed || !sameRole(mappedRole, role)
+	changed = changed || targets[0].changed
 	outcome := "no-op"
 	if changed {
 		outcome = "changed"
@@ -613,7 +661,7 @@ func sameText(a, b *string) bool {
 }
 
 func (service *Service) DeactivateUser(ctx context.Context, actor Actor, scimID string) error {
-	if service == nil || service.pool == nil || !actor.valid() || !validUUID(scimID) {
+	if service == nil || service.pool == nil || !actor.valid() || !canonicalid.Valid(scimID) {
 		return ErrInvalidRequest
 	}
 	tx, err := service.pool.Begin(ctx)
@@ -630,8 +678,7 @@ func (service *Service) DeactivateUser(ctx context.Context, actor Actor, scimID 
 		return err
 	}
 	var userID, oidcID, userState string
-	var role *string
-	var active bool
+	var owner, active bool
 	if err := tx.QueryRow(ctx, `SELECT user_id::text,oidc_identity_id::text,active FROM scim_identities WHERE id=$1 AND connection_id=$2 FOR UPDATE`, scimID, connectionID).Scan(&userID, &oidcID, &active); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -656,10 +703,10 @@ func (service *Service) DeactivateUser(ctx context.Context, actor Actor, scimID 
 	if err := tx.QueryRow(ctx, `SELECT id::text FROM oidc_identities WHERE id=$1 AND user_id=$2 FOR UPDATE`, oidcID, userID).Scan(&lockedOIDCID); err != nil || lockedOIDCID != oidcID {
 		return ErrUnavailable
 	}
-	if err := tx.QueryRow(ctx, `SELECT role,state FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&role, &userState); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM access_assignments WHERE user_id=$1 AND role='owner'),state FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&owner, &userState); err != nil {
 		return ErrUnavailable
 	}
-	if role != nil && *role == "owner" {
+	if owner {
 		_ = appendAudit(ctx, tx, "scim-credential", actor.CredentialID, "user.deactivate", scimID, "refused", map[string]any{"reason": "owner-protected"}, now)
 		if err := tx.Commit(ctx); err != nil {
 			return ErrUnavailable
@@ -731,7 +778,7 @@ func (service *Service) ListUsers(ctx context.Context, filter string, externalID
 }
 
 func (service *Service) GetUser(ctx context.Context, id string) (User, error) {
-	if service == nil || service.pool == nil || !validUUID(id) {
+	if service == nil || service.pool == nil || !canonicalid.Valid(id) {
 		return User{}, ErrInvalidRequest
 	}
 	var user User
@@ -795,6 +842,9 @@ func (service *Service) ReplaceGroup(ctx context.Context, actor Actor, group Gro
 		return Group{}, ErrUnavailable
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+		return Group{}, ErrUnavailable
+	}
 	if err := auth.AcquireOwnerInvariantLock(ctx, tx); err != nil {
 		return Group{}, ErrUnavailable
 	}
@@ -856,6 +906,9 @@ func (service *Service) DeleteGroup(ctx context.Context, actor Actor, groupID st
 		return ErrUnavailable
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+		return ErrUnavailable
+	}
 	if err := auth.AcquireOwnerInvariantLock(ctx, tx); err != nil {
 		return ErrUnavailable
 	}
@@ -915,8 +968,9 @@ func groupHasRoleMapping(ctx context.Context, tx pgx.Tx, connectionID uuid.UUID,
 }
 
 type roleTarget struct {
-	id   string
-	user uuid.UUID
+	id      string
+	user    uuid.UUID
+	changed bool
 }
 
 func roleTargets(ctx context.Context, tx pgx.Tx, scimIDs []string) ([]roleTarget, error) {
@@ -938,8 +992,7 @@ func roleTargets(ctx context.Context, tx pgx.Tx, scimIDs []string) ([]roleTarget
 
 func (service *Service) lockAndRecomputeRoles(ctx context.Context, tx pgx.Tx, scimIDs []string, actorKind, actorID string, now time.Time) error {
 	// Lock every affected minter's tokens before any users, in user-id order
-	// across groups as well as within a group. An upsert already holds its
-	// one minter's token locks before locking OIDC and user rows.
+	// across groups as well as within a group.
 	targets, err := roleTargets(ctx, tx, scimIDs)
 	if err != nil {
 		return err
@@ -952,100 +1005,92 @@ func (service *Service) lockAndRecomputeRoles(ctx context.Context, tx pgx.Tx, sc
 	return service.recomputeRoles(ctx, tx, targets, actorKind, actorID, now)
 }
 
-const scimRoleOrder = `CASE m.role WHEN 'admin' THEN 1 WHEN 'operator' THEN 2 ELSE 3 END`
-
-const mappedPreset = `(SELECT m.role FROM scim_group_memberships gm
- JOIN scim_group_role_mappings m ON m.connection_id=gm.connection_id AND m.external_group_id=gm.external_group_id
- WHERE gm.scim_identity_id=s.id AND gm.connection_id=s.connection_id ORDER BY ` + scimRoleOrder + ` LIMIT 1)`
-
-// MatchesCurrentMapping checks a pending directory assignment under the
-// sign-in transaction's user lock. It never assigns or repairs a role.
-func MatchesCurrentMapping(ctx context.Context, tx pgx.Tx, connection, identity, user uuid.UUID, preset authz.Role) (bool, error) {
-	var matches bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM scim_identities s
- WHERE s.connection_id=$1 AND s.oidc_identity_id=$2 AND s.user_id=$3 AND s.active AND `+mappedPreset+`=$4)`, connection, identity, user, preset).Scan(&matches)
-	return matches, err
-}
-
 func protectedSCIMRole(role *string) bool { return role != nil && *role == string(authz.Owner) }
 
 // recomputeRoles is the role-policy boundary. The caller must have locked the
 // target minters' tokens in user order before any affected user rows.
 func (service *Service) recomputeRoles(ctx context.Context, tx pgx.Tx, targets []roleTarget, actorKind, actorID string, now time.Time) error {
-	for _, item := range targets {
-		id := item.id
-		var userID string
-		var existing, role *string
-		var connection, identity uuid.UUID
-		var adopting bool
-		var event uuid.NullUUID
-		err := tx.QueryRow(ctx, `SELECT s.user_id::text,s.connection_id,s.oidc_identity_id,
- COALESCE(u.role_source IN ('local','jit'),false),u.current_role_event_id,u.role,`+mappedPreset+`
- FROM scim_identities s JOIN users u ON u.id=s.user_id WHERE s.id=$1 FOR UPDATE OF u`, id).Scan(&userID, &connection, &identity, &adopting, &event, &existing, &role)
+	if len(targets) == 0 {
+		return nil
+	}
+	ids := make([]string, len(targets))
+	users := make([]uuid.UUID, len(targets))
+	for i, item := range targets {
+		ids[i], users[i] = item.id, item.user
+	}
+	if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, users); err != nil {
+		return ErrUnavailable
+	}
+	var connection uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM oidc_connections WHERE state='active'`).Scan(&connection); err != nil {
+		return ErrUnavailable
+	}
+	members, err := directoryMembers(ctx, tx, connection, "", ids)
+	if err != nil || len(members) != len(targets) {
+		return ErrUnavailable
+	}
+	for i := 0; i < len(members) && i < len(targets); i++ {
+		m := members[i]
+		item := &targets[i]
+		if item.user != m.User {
+			return ErrConflict
+		}
+		if m.Removed {
+			continue
+		}
+		next, err := m.projected("", GroupMappingChoice{})
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrInvalidRequest
-			}
+			return err
+		}
+		// Linking a manually assigned person and pushing their memberships
+		// makes them visible to preview. Only the versioned mapping write
+		// may adopt them. A JIT grant is not an explicit assignment.
+		if actorKind != "browser-user" && slices.ContainsFunc(m.Current, func(a directoryAssignment) bool { return a.Source == "local" }) {
+			continue
+		}
+		if !m.changed(next) {
+			continue
+		}
+		userID := m.User.String()
+		item.changed = true
+		changed := !slices.EqualFunc(m.Current, next, directoryAssignment.sameRole)
+		if err := service.applyAssignments(ctx, tx, m, connection, next, actorKind, actorID, now); err != nil {
+			return err
+		}
+		switch actorKind {
+		case "scim-credential":
+			err = apitoken.RevokeDisallowedMintedTokensForSCIMInTx(ctx, tx, uuid.MustParse(actorID), item.user, now)
+		case "startup":
+			err = apitoken.RevokeDisallowedMintedTokensInTx(ctx, tx, item.user, item.user, now)
+		default:
+			err = apitoken.RevokeDisallowedMintedTokensInTx(ctx, tx, uuid.MustParse(actorID), item.user, now)
+		}
+		if err != nil {
 			return ErrUnavailable
 		}
-		if protectedSCIMRole(existing) {
-			return ErrLastOwner
-		}
-		// No mapped membership means no console role (NULL), never a default.
-		next := role
-		changed := !sameRole(existing, next)
-		if next != nil && !ProvisionedRole(*next).valid() {
-			return ErrInvalidRole
-		}
-		if changed {
-			switch {
-			case next == nil && actorKind == "scim-credential":
-				err = apitoken.RevokeMintedTokensForSCIMInTx(ctx, tx, uuid.MustParse(actorID), item.user, now)
-			case next == nil:
-				err = apitoken.RevokeMintedTokensInTx(ctx, tx, uuid.MustParse(actorID), item.user, "", now)
-			case actorKind == "scim-credential":
-				err = apitoken.RevokeDisallowedMintedTokensForSCIMInTx(ctx, tx, uuid.MustParse(actorID), item.user, authz.Role(*next), now)
-			default:
-				err = apitoken.RevokeMintedTokensInTx(ctx, tx, uuid.MustParse(actorID), item.user, authz.Role(*next), now)
-			}
-			if err != nil {
-				return ErrUnavailable
-			}
-		}
-		if next == nil && changed {
+		if len(next) == 0 {
 			// A user with no role holds no session: end every live one with
 			// the role, as deprovisioning does.
 			if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=$2 WHERE user_id=$1 AND revoked_at IS NULL`, userID, now); err != nil {
 				return ErrUnavailable
 			}
 		}
-		// A replay preserves both pending and consumed (or expired) evidence.
-		// Adoption replaces a local source even for an equal preset.
-		if next == nil {
-			event = uuid.NullUUID{}
-		} else if changed || adopting {
-			id, err := audit.AppendRoleAssignment(ctx, tx, service.auditor, audit.RoleAssignment{User: item.user, Connection: connection, Identity: identity, Source: "directory", Role: authz.Role(*next)})
-			if err != nil {
-				return ErrUnavailable
-			}
-			event = uuid.NullUUID{UUID: id, Valid: true}
-		}
-		// custom_role_id is cleared with the role: a mapped or removed role
-		// replaces a custom one, and the schema ties the two together.
-		if _, err := tx.Exec(ctx, `UPDATE users SET role=$2,custom_role_id=NULL,role_source='scim',current_role_event_id=$3 WHERE id=$1`, userID, next, event); err != nil {
-			return ErrUnavailable
-		}
-		if changed {
+		if changed && actorKind != "startup" {
 			// After the update: the database admits a role-change event only
 			// for the role the subject now holds (none, when it was removed).
 			var entry audit.Entry
 			var entryErr error
 			if actorKind == "scim-credential" {
-				mapped := ""
-				if next != nil {
-					mapped = *next
+				// The event records a resulting role, not a claim that all
+				// permissions come from it. Each new grant has its own evidence.
+				var role ProvisionedRole
+				for _, a := range next {
+					role = a.Role
+					if !slices.ContainsFunc(m.Current, a.sameRole) {
+						break
+					}
 				}
-				entry, entryErr = audit.NewSCIMUserRoleChanged(item.user, uuid.MustParse(actorID), mapped)
+				entry, entryErr = audit.NewSCIMUserRoleChanged(item.user, uuid.MustParse(actorID), string(role))
 			} else {
 				entry, entryErr = audit.NewUserRoleChanged(actorID, userID)
 			}
@@ -1055,14 +1100,6 @@ func (service *Service) recomputeRoles(ctx context.Context, tx pgx.Tx, targets [
 		}
 	}
 	return nil
-}
-
-// sameRole compares two roles where nil is no role.
-func sameRole(left, right *string) bool {
-	if left == nil || right == nil {
-		return left == nil && right == nil
-	}
-	return *left == *right
 }
 
 func appendAudit(ctx context.Context, tx pgx.Tx, actorKind, actorID, operation, subjectID, outcome string, details any, now time.Time) error {
@@ -1081,13 +1118,12 @@ func tokenDigest(raw []byte) [32]byte {
 func (role ProvisionedRole) valid() bool {
 	return role == RoleAdmin || role == RoleOperator || role == RoleAuditor
 }
-func (actor Actor) valid() bool   { return validUUID(actor.CredentialID) }
-func validUUID(value string) bool { return canonicalid.Valid(value) }
+func (actor Actor) valid() bool { return canonicalid.Valid(actor.CredentialID) }
 func canonical(values []string) []string {
 	seen := map[string]struct{}{}
 	result := []string{}
 	for _, value := range values {
-		if !validUUID(value) {
+		if !canonicalid.Valid(value) {
 			continue
 		}
 		if _, ok := seen[value]; !ok {

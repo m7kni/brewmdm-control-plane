@@ -8,12 +8,14 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
 func (service *Service) AssignRing(ctx context.Context, session auth.Session, deviceID string, ring Ring) error {
-	device, ok := parseUUID(deviceID)
+	device, ok := canonicalid.Parse(deviceID)
 	if service == nil || service.pool == nil || service.appender == nil || ctx == nil || !ok || !knownRing(ring) {
 		return ErrInvalidInput
 	}
@@ -28,6 +30,24 @@ func (service *Service) AssignRing(ctx context.Context, session auth.Session, de
 		actor, err := authorizeFresh(ctx, tx, session, now, authz.FleetRingManage)
 		if err != nil {
 			return err
+		}
+		resolvedActor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRingManage, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		decision, err := auth.Decide(ctx, tx, resolvedActor, auth.OperationFor("update.ring.assign", authz.FleetRingManage),
+			devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device})
+		if err != nil {
+			return ErrUnavailable
+		}
+		if decision.Result == auth.Invisible {
+			return ErrNotFound
+		}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
 		}
 		var current string
 		err = tx.QueryRow(ctx, `SELECT update_ring FROM managed_endpoints WHERE id = $1 AND status = 'active' FOR UPDATE`, device).Scan(&current)

@@ -67,7 +67,7 @@ func (reader *OwnerValueReader) ReadRevisionDiffValues(ctx context.Context, sess
 		if session.AgentGrant != nil {
 			err = auth.RequireAgentGrant(ctx, tx, session, "", true)
 		} else {
-			err = auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sessionID, now)
+			err = auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, sessionID, now)
 		}
 		if err != nil {
 			if errors.Is(err, auth.ErrSessionUnavailable) {

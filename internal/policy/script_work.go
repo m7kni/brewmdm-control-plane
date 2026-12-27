@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 	"github.com/m7kni/brewmdm-protocol/go/protocol"
 )
@@ -35,11 +36,11 @@ const (
 // The answer holds until tx ends only if tx locks the policy state.
 func ScriptWorkKey(ctx context.Context, tx pgx.Tx, keys WrappingKeyProvider, device uuid.UUID) (epoch int64, hold string, err error) {
 	queries := policydb.New(tx)
-	enrolled, err := queries.GetPolicyDeviceSigningEpoch(ctx, pgUUID(device))
+	enrolled, err := queries.GetPolicyDeviceSigningEpoch(ctx, pgconv.UUID(device))
 	if err != nil {
 		return 0, "", ErrPolicyUnavailable
 	}
-	key, err := queries.GetScriptRunnerKey(ctx, policydb.GetScriptRunnerKeyParams{EnrolledEpoch: enrolled, DeviceID: pgUUID(device)})
+	key, err := queries.GetScriptRunnerKey(ctx, policydb.GetScriptRunnerKeyParams{EnrolledEpoch: enrolled, DeviceID: pgconv.UUID(device)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, "", nil
 	}

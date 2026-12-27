@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/catalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"go.opentelemetry.io/otel/attribute"
@@ -113,7 +114,7 @@ func observedRequestMethod(method string) obs.Method {
 // access log. Call it only after the route has established active device
 // authority; it deliberately accepts no bearer token or user-provided value.
 func SetTrustedRequestDevice(ctx context.Context, deviceID string) bool {
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		return false
 	}
 	attribution, ok := ctx.Value(requestLogAttributionKey{}).(*requestLogAttribution)

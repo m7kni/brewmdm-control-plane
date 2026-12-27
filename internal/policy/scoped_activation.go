@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 )
@@ -45,7 +46,7 @@ func (service *Service) ActivateScoped(ctx context.Context, scoped ScopedActivat
 // authority in the same transaction before calling it.
 func (service *Service) publishScopedTx(ctx context.Context, tx pgx.Tx, queries *policydb.Queries, instanceID uuid.UUID, now time.Time, ownerUserID, apiTokenID uuid.UUID, idempotencyDigest, requestFingerprint []byte, selector Selector, input AuthoringInput) (ActivationReceipt, error) {
 	var result ActivationReceipt
-	state, err := queries.LockPolicyState(ctx)
+	state, err := LockStateForUpdate(ctx, tx)
 	if err != nil || state.ActiveSigningEpoch < 0 {
 		return ActivationReceipt{}, publishFailure(err)
 	}
@@ -102,7 +103,7 @@ func (service *Service) publishScopedTx(ctx context.Context, tx pgx.Tx, queries 
 	}
 	canonical := append([]byte(nil), input.canonical...)
 	digest := sha256.Sum256(canonical)
-	baseline := policydb.PolicyBaseline{ID: pgUUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgUUID(ownerUserID), ActivatedAt: pgTime(now), SigningEpoch: int64(root.Epoch), CanonicalPayload: canonical, CanonicalPayloadDigest: digest[:]}
+	baseline := policydb.PolicyBaseline{ID: pgconv.UUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgconv.UUID(ownerUserID), ActivatedAt: pgconv.Timestamptz(now.UTC()), SigningEpoch: int64(root.Epoch), CanonicalPayload: canonical, CanonicalPayloadDigest: digest[:]}
 	if err := queries.InsertPolicyBaseline(ctx, policydb.InsertPolicyBaselineParams(baseline)); err != nil {
 		return ActivationReceipt{}, publishFailure(err)
 	}
@@ -124,7 +125,7 @@ func (service *Service) publishScopedTx(ctx context.Context, tx pgx.Tx, queries 
 	if err := prunePublishedUpgradeRequirements(ctx, tx, queries, state.CurrentBaselineRevision); err != nil {
 		return ActivationReceipt{}, err
 	}
-	if err := queries.InsertPolicyActivationReceipt(ctx, policydb.InsertPolicyActivationReceiptParams{IdempotencyDigest: idempotencyDigest, RequestFingerprint: requestFingerprint, PolicyID: pgUUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgUUID(ownerUserID), ActivatedAt: pgTime(now)}); err != nil {
+	if err := queries.InsertPolicyActivationReceipt(ctx, policydb.InsertPolicyActivationReceiptParams{IdempotencyDigest: idempotencyDigest, RequestFingerprint: requestFingerprint, PolicyID: pgconv.UUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgconv.UUID(ownerUserID), ActivatedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 		return ActivationReceipt{}, publishFailure(err)
 	}
 	entry, err := activationAuditEntry(ownerUserID, policyID, apiTokenID)

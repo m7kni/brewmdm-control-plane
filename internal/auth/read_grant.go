@@ -29,7 +29,7 @@ type ReadGrant struct {
 // capability. It does not require access.mutate, which governs minting only.
 func RequireReadGrant(ctx context.Context, tx pgx.Tx, session Session, capability authz.Capability) error {
 	grant := session.ReadGrant
-	if tx == nil || grant == nil || session.AgentGrant != nil || grant.TokenID == uuid.Nil || grant.UseID == uuid.Nil || session.ID != "" || session.Scope != "" {
+	if tx == nil || grant == nil || session.SelectedGrant != nil || session.AgentGrant != nil || grant.TokenID == uuid.Nil || grant.UseID == uuid.Nil || session.ID != "" || session.Scope != "" {
 		return ErrSessionUnavailable
 	}
 	// The same scope must be present in both the stored token and its use event below.
@@ -45,7 +45,8 @@ func RequireReadGrant(ctx context.Context, tx pgx.Tx, session Session, capabilit
 	err = tx.QueryRow(ctx, `SELECT t.expires_at FROM api_tokens t
 JOIN api_token_scopes s ON s.token_id=t.id AND s.scope=$4
 JOIN api_token_audit_events e ON e.id=$3 AND e.actor_token_id=t.id AND e.subject_token_id=t.id AND e.operation='use' AND e.scopes=ARRAY[$4]::text[]
-WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL`, grant.TokenID, user, grant.UseID, grant.Scope).Scan(&expiry)
+WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL
+AND NOT EXISTS (SELECT FROM access_token_limits WHERE token_id=t.id)`, grant.TokenID, user, grant.UseID, grant.Scope).Scan(&expiry)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrSessionUnavailable
 	}
@@ -60,7 +61,14 @@ WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL`, grant.Token
 	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
 		return err
 	}
-	if !principal.Capabilities.Has(mapped) || !expiry.After(now) {
+	if !expiry.After(now) {
+		return ErrSessionUnavailable
+	}
+	decision, err := Decide(ctx, tx, Actor{Principal: principal}, OperationFor("api.read-grant", mapped))
+	if err != nil {
+		return err
+	}
+	if decision.Result != Permit {
 		return ErrSessionUnavailable
 	}
 	return nil

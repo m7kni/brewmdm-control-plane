@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func TestReturnToServiceApprovalProvenance(t *testing.T) {
@@ -57,7 +58,7 @@ func (f *policyFixture) linkAgentApproval(t *testing.T, plan uuid.UUID, operatio
 	var actor uuid.UUID
 	if otherActor {
 		actor = uuid.New()
-		if _, err := pool.Exec(f.ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+		if _, err := rolefixture.Create(f.ctx, pool, rolefixture.RoleSpec{UserID: actor, Role: "owner"}); err != nil {
 			t.Fatal(err)
 		}
 	} else if err := pool.QueryRow(f.ctx, `SELECT approved_by FROM mdm_return_to_service_plans WHERE id=$1`, plan).Scan(&actor); err != nil {

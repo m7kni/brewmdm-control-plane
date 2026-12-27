@@ -42,7 +42,11 @@ import {
   postureOutcome,
 } from '../compliance/compliance-model'
 import { settingHref } from '../runtime-settings/runtime-settings-model'
-import { latestExpiryDate, RuleEvidenceDetails } from './MDMPostureDevicePage'
+import {
+  latestExpiryDate,
+  remediationStatusInfo,
+  RuleEvidenceDetails,
+} from './MDMPostureDevicePage'
 import {
   mdmEnrolmentName,
   secondaryName,
@@ -121,9 +125,10 @@ function tablePages(fleet: api.Fleet) {
 
 function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
   const { hash } = useLocation()
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, hasFleetCapability } = useCapabilities()
   const mayReadFleetReport = mayRead && hasCapability('reports.read')
   const mayManage = hasCapability('identity.manage')
+  const mayManageUpdateDelay = hasFleetCapability('operations.create')
   const mayReadSettings = hasCapability('governance.read')
   const view = usePostureListView()
   const whole =
@@ -419,6 +424,7 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
                   : undefined
             }
             mayManage={mayManage}
+            mayManageUpdateDelay={mayManageUpdateDelay}
             busy={busy || loading}
             onToggle={(policy, rule) => void toggle(policy, rule)}
             onSaveDelay={(platform, days) => void saveDelay(platform, days)}
@@ -498,6 +504,22 @@ export function PostureDetail({
             label: 'Why',
             value: verdictReasonText(device.verdict, fleet),
           },
+          ...(device.remediationStatus === undefined
+            ? []
+            : [
+                {
+                  label: 'Remediation',
+                  value: (
+                    <Badge
+                      tone={
+                        remediationStatusInfo(device.remediationStatus).tone
+                      }
+                    >
+                      {remediationStatusInfo(device.remediationStatus).label}
+                    </Badge>
+                  ),
+                },
+              ]),
           {
             label: 'Policy',
             value: `${device.verdict.policyId} version ${device.verdict.policyVersion}`,
@@ -715,6 +737,7 @@ export function FleetView({
   onPrevious,
   onNext,
   mayManage,
+  mayManageUpdateDelay = mayManage,
   busy,
   onToggle,
   onSaveDelay,
@@ -724,6 +747,7 @@ export function FleetView({
   readonly onNext?: (() => void) | undefined
   readonly fleet: api.Fleet
   readonly mayManage: boolean
+  readonly mayManageUpdateDelay?: boolean
   readonly busy: boolean
   readonly onToggle: (policy: api.Policy, rule: api.Rule) => void
   readonly onSaveDelay: (platform: DelayPlatform, days: number) => void
@@ -815,9 +839,23 @@ export function FleetView({
             header: 'Posture',
             sortKey: 'posture',
             render: (device) => (
-              <Badge tone={verdictTone(device.verdict)}>
-                {verdictLabel(device.verdict)}
-              </Badge>
+              <>
+                <Badge tone={verdictTone(device.verdict)}>
+                  {verdictLabel(device.verdict)}
+                </Badge>
+                {device.remediationStatus !== undefined ? (
+                  <>
+                    {' '}
+                    <Badge
+                      tone={
+                        remediationStatusInfo(device.remediationStatus).tone
+                      }
+                    >
+                      {remediationStatusInfo(device.remediationStatus).label}
+                    </Badge>
+                  </>
+                ) : null}
+              </>
             ),
           },
           {
@@ -938,14 +976,14 @@ export function FleetView({
       <UpdateDelayPanel
         platform="ios"
         setting={fleet.iosUpdateDelay}
-        mayManage={mayManage}
+        mayManage={mayManageUpdateDelay}
         busy={busy}
         onSave={(days) => onSaveDelay('ios', days)}
       />
       <UpdateDelayPanel
         platform="macos"
         setting={fleet.macosUpdateDelay}
-        mayManage={mayManage}
+        mayManage={mayManageUpdateDelay}
         busy={busy}
         onSave={(days) => onSaveDelay('macos', days)}
       />
@@ -977,7 +1015,9 @@ export function FleetView({
                 </li>
               ))}
           </ul>
-          {mayManage ? null : <p>Only an Owner can switch a rule off or on.</p>}
+          {mayManage ? null : (
+            <p>Only an Owner or Admin can switch a rule off or on.</p>
+          )}
         </Panel>
       ))}
     </>
@@ -1103,7 +1143,9 @@ function DeviceGroupExceptionsPanel({
         ]}
       />
       {mayManage ? null : (
-        <p>Only an Owner can grant or revoke a device group exception.</p>
+        <p>
+          Only an Owner or Admin can grant or revoke a device group exception.
+        </p>
       )}
     </Panel>
   )
@@ -1363,7 +1405,7 @@ const delayCopy: Readonly<
     name: 'iOS and iPadOS',
     devices: 'iPhone and iPad are',
     unset:
-      'No delay is set, so OS up to date cannot be assessed on iPhone and iPad: the rule stays unknown until an Owner sets one.',
+      'No delay is set, so OS up to date cannot be assessed on iPhone and iPad: the rule stays unknown until a fleet-wide operator sets one.',
     hint: "Set it to match the tenant's iOS update delay.",
     note: '',
   },
@@ -1371,7 +1413,7 @@ const delayCopy: Readonly<
     name: 'macOS',
     devices: 'Macs are',
     unset:
-      'No delay is set, so OS up to date cannot be assessed on Macs: the rule stays unknown until an Owner sets one.',
+      'No delay is set, so OS up to date cannot be assessed on Macs: the rule stays unknown until a fleet-wide operator sets one.',
     hint: "Set it to match the tenant's macOS update deferral.",
     note: ' Deferrals a profile or declaration sets on the Mac are not read.',
   },
@@ -1414,7 +1456,7 @@ function UpdateDelayPanel({
       </p>
       {setting.changedAt !== null ? (
         <p>
-          Last set by an Owner{' '}
+          Last set{' '}
           <Timestamp value={{ kind: 'rfc3339', value: setting.changedAt }} />.
         </p>
       ) : null}
@@ -1446,7 +1488,10 @@ function UpdateDelayPanel({
           </Button>
         </form>
       ) : (
-        <p>Only an Owner can set the {copy.name} update delay.</p>
+        <p>
+          Setting the {copy.name} update delay requires fleet-wide operations
+          editing rights.
+        </p>
       )}
     </Panel>
   )

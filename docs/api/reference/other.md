@@ -97,9 +97,9 @@ Read fleet user-origin command analytics control
 
 Enable or disable user-origin command analytics
 
-Requires exact Owner authority, as a browser session or an admitted Owner agent credential. Disabling clears the collected user-origin analytics. Audit records the action and actor without the requested setting value.
+Requires exact Owner or Admin authority, as a browser session or an admitted Owner or Admin agent credential. Disabling clears the collected user-origin analytics. Audit records the action and actor without the requested setting value.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `enabled` (required).
 - Responses: 204 Updated; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
@@ -144,7 +144,7 @@ List custom attribute definitions and agent or script observations
 
 - Agent credential: `custom-attributes.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `deviceId` (query).
-- Responses: 200 Custom attributes; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+- Responses: 200 Custom attributes; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Device not found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/custom-attributes`
 
@@ -428,7 +428,7 @@ Create an immutable server-authored mirror materialisation job
 - Agent credential: `policy.activate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `artefactSha256` (required), `assignmentDigest` (required), `assignmentId` (required), `assignmentRevision` (required), `bottleTag` (required), `formulaName` (required), `materialisationPlanDigest` (required), `materialisationPlanId` (required), `mirrorUrl` (required), `upstreamUrl` (required).
-- Responses: 201 Materialisation job created; 400 Invalid request; 401 Owner authority required; 403 Forbidden; 409 Assignment coordinates are no longer current or the job already exists; 429 Too Many Requests; 503 Service unavailable.
+- Responses: 201 Materialisation job created; 400 Invalid request; 401 Owner or Admin authority required; 403 Forbidden; 409 Assignment coordinates are no longer current or the job already exists; 429 Too Many Requests; 503 Service unavailable.
 
 ## `POST /api/v1/homebrew-mirror-materialisation-jobs/claim`
 
@@ -453,7 +453,7 @@ Issue a mirror materialiser credential for up to 24 hours. When an agent credent
 - Agent credential: `policy.activate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json`.
-- Responses: 201 Materialiser credential issued; 400 Invalid request; 401 Owner authority with a fresh passkey proof required (minting reveals a bearer token); 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service unavailable.
+- Responses: 201 Materialiser credential issued; 400 Invalid request; 401 Owner or Admin authority with a fresh passkey proof required (minting reveals a bearer token); 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service unavailable.
 
 ## `POST /api/v1/homebrew-mirror-materialiser-credentials/{credentialId}/revoke`
 
@@ -462,7 +462,7 @@ Revoke a customer-operated materialiser credential
 - Agent credential: `policy.activate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `credentialId` (path, required).
 - Request body: `application/json`.
-- Responses: 204 Materialiser credential revoked; 400 Invalid request; 401 Owner authority required; 403 Forbidden; 409 Credential is absent, already revoked, or belongs to another owner; 429 Too Many Requests; 503 Service unavailable.
+- Responses: 204 Materialiser credential revoked; 400 Invalid request; 401 Owner or Admin authority required; 403 Forbidden; 409 Credential is absent, already revoked, or belongs to another owner; 429 Too Many Requests; 503 Service unavailable.
 
 ## `POST /api/v1/homebrew-mirror-pins`
 
@@ -517,7 +517,7 @@ Read the closed secret-free maintenance health projection
 
 Read masked fleet and policy data over MCP
 
-Stateless Streamable HTTP with JSON replies. Call tools/list to discover the typed tools covered by the current issuer and named read scopes. No SSE, browser session or Owner agent grant is accepted.
+Stateless Streamable HTTP with JSON replies. Call tools/list to discover the tools covered by the current issuer and the token's read scopes or selected actions. Selected tokens use the same device limits as the corresponding GET. No SSE, browser session or agent credential is accepted.
 
 - Parameters: `MCP-Protocol-Version` (header).
 - Request body: `application/json` with `jsonrpc` (required), `method` (required), `id`, `params`.
@@ -533,7 +533,7 @@ Read the current just-in-time admission policy and its revision (access.read req
 
 ## `PUT /api/v1/oidc/admission`
 
-Replace the just-in-time admission policy at the expected revision. The signed-in Owner must recently confirm with the identity provider. Enabling admission requires confirming that the provider already restricts application assignment.
+Replace the just-in-time admission policy at the expected revision. The signed-in Owner or Admin must recently confirm with the identity provider. Enabling admission requires confirming that the provider already restricts application assignment.
 
 - Parameters: `Origin` (header, required), `Sec-Fetch-Mode` (header, required), `Sec-Fetch-Site` (header, required), `X-CSRF-Token` (header, required).
 - Request body: `application/json` with `expectedRevision` (required), `jitEnabled` (required), `providerAssignmentRestricted` (required).
@@ -579,7 +579,7 @@ List operation campaigns, newest first
 
 ## `POST /api/v1/operation-campaigns`
 
-An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this requires software.manage (Owner or Admin). A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote.
+An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this also requires fleet-wide software.manage alongside operations.create. A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -622,7 +622,7 @@ List one-off UTC operation schedules
 
 ## `POST /api/v1/operation-schedules`
 
-An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this requires software.manage (Owner or Admin). A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote. The schedule checks this again when it runs.
+An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this also requires fleet-wide software.manage alongside operations.create. A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote. The schedule checks this again when it runs.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -665,7 +665,7 @@ List immutable Owner operations Send exactly Accept: text/csv to export matching
 
 ## `POST /api/v1/operations`
 
-An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this requires software.manage (Owner or Admin). A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote. A full-access agent credential can request a direct Linux formula operation on one active device. Use homebrew-install, homebrew-upgrade or homebrew-uninstall with a tap-qualified formula and one targetEndpointIds entry. The Linux agent needs a live session with the contained executor and its signed policy. Installs and upgrades require a current bottle for the device architecture and must satisfy version ceilings. Version locks are advisory. The agent checks upgrade holds. Linux targets cannot be scheduled or selected in bulk.
+An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this also requires fleet-wide software.manage alongside operations.create. A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote. A full-access agent credential can request a direct Linux formula operation on one active device. Use homebrew-install, homebrew-upgrade or homebrew-uninstall with a tap-qualified formula and one targetEndpointIds entry. The Linux agent needs a live session with the contained executor and its signed policy. Installs and upgrades require a current bottle for the device architecture and must satisfy version ceilings. Version locks are advisory. The agent checks upgrade holds. Linux targets cannot be scheduled or selected in bulk.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -813,7 +813,7 @@ Read the revisioned retention and maintenance policy
 
 ## `POST /api/v1/retention/policy`
 
-Update the retention and maintenance policy with native-Owner authority
+Update the retention and maintenance policy with Owner or Admin authority
 
 - Agent credential: `governance.mutate`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -871,9 +871,9 @@ Read the control plane nodes that serve this deployment
 
 Author one immutable public tap operation
 
-Tap operations are switched off: a valid request is refused with 409 and nothing is queued. The request still requires operations.create.
+Tap operations are switched off: a valid request is refused with 409 and nothing is queued. Adding or changing a tap requires fleet-wide software.manage alone (without operations.create); using an already-configured tap requires operations.create.
 
-- Agent credential: `operations.create`.
+- Agent credential: `software.manage`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `schemaVersion` (required), `tap` (required), `targetEndpointIds`, `targetGroup`.
 - Responses: 201 Tap operation authored; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
@@ -898,6 +898,8 @@ List saved compliance checks and their two most recent runs
 
 Save a check using the closed read-only command vocabulary
 
+Requires a fleet-wide Owner or Admin with vetted-commands.manage.
+
 - Agent credential: `vetted-commands.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Responses: 201 Created; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
@@ -906,6 +908,8 @@ Save a check using the closed read-only command vocabulary
 
 Replace the groups a saved check is assigned to, each frozen at its current revision
 
+Requires a fleet-wide Owner or Admin with vetted-commands.manage.
+
 - Agent credential: `vetted-commands.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `checkId` (path, required).
 - Request body: `application/json` with `groupIds` (required).
@@ -913,15 +917,19 @@ Replace the groups a saved check is assigned to, each frozen at its current revi
 
 ## `POST /api/v1/vetted-commands/{checkId}/runs`
 
-Run a saved check through the existing containment coordinator and record an on-demand receipt
+Run a saved check through the containment coordinator
+
+Requires vetted-commands.run, commands.run and commands.read on one assignment covering every default and pinned target. Results and skipped targets respect device access.
 
 - Agent credential: `vetted-commands.run`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `checkId` (path, required).
-- Responses: 201 Created. leftOut names each Mac that was left out, with the reason; 400 Invalid command targets; 401 Unauthorized; 403 Forbidden; 409 The target state changed, a device cannot run the command, or the server lost the policy signing key for every selected Mac (policy-key-lost); 429 Too Many Requests; 503 Service Unavailable.
+- Responses: 201 Created. leftOut lists visible skipped Macs and their reasons; 400 Invalid command targets; 401 Unauthorized; 403 Forbidden; 409 The target state changed, a device cannot run the command, or the server lost the policy signing key for every selected Mac (policy-key-lost); 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/vetted-commands/{checkId}/schedules/{scheduleId}`
 
-Associate an existing operation window which materializes a distinguishable scheduled saved-check receipt
+Schedule a saved check in an existing operation window
+
+Requires a fleet-wide Owner or Admin with vetted-commands.manage.
 
 - Agent credential: `vetted-commands.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `checkId` (path, required), `scheduleId` (path, required).
@@ -953,7 +961,7 @@ List current findings grouped for package-first console depth
 
 ## `POST /api/v1/vulnerabilities/risk-acceptances`
 
-Accept a retained CVE risk as Owner until expiresAt. Optional packageKind and packageIdentity must be supplied together; groupId limits coverage to current members. Both scopes can be combined. The change is audited and contacts no devices.
+Accept a retained CVE risk as Owner or Admin until expiresAt. Optional packageKind and packageIdentity must be supplied together; groupId limits coverage to current members. Both scopes can be combined. The change is audited and contacts no devices.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).

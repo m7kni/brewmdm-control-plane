@@ -1,6 +1,6 @@
 package httpapi
 
-// addMDMBuilderDiffValuesOpenAPI documents the Owner-only revision diff with
+// addMDMBuilderDiffValuesOpenAPI documents the administrative revision diff with
 // values (BMC-0400) beside the value-free fleet.read diff. Member sets match
 // package builderread; TestMDMBuilderDiffValuesOpenAPIMatchesGoContract pins them.
 func addMDMBuilderDiffValuesOpenAPI(document map[string]any) {
@@ -28,7 +28,7 @@ func addMDMBuilderDiffValuesOpenAPI(document map[string]any) {
 	parameters := append([]map[string]any{{"name": "declarationId", "in": "path", "required": true, "schema": uuidText}, revisionParameter("fromRevisionId"), revisionParameter("toRevisionId")}, headers...)
 	paths[mdmBuilderDiffValuesPath] = map[string]any{"get": map[string]any{
 		"summary": "Compare two revisions of one operator declaration, with the old and new values",
-		"description": "Requires a fresh native Owner session re-resolved and locked in the same transaction as the read; fleet.read, another role or a stale session is 403. " +
+		"description": "Requires a fresh native Owner or Admin session re-resolved and locked in the same transaction as the read; fleet.read, another role or a stale session is 403. " +
 			"Values are masked even for the Owner, by key name (with the value's JSON kind) and by payload-type path (certificate and key data such as PKCS #12 PayloadContent, matched on the enclosing payload's PayloadType). The base64 items of a com.apple.declarations Declarations member are decoded and classified with the same rules; an item that does not decode to a JSON object, or exceeds the decoding bounds, is sensitive. If either shown container holds a sensitive member or item, both values are withheld as null, including when list items change payload type or list length. A successful read appends one value-free audit event naming the declaration and the two revision ids. " +
 			"The value-free fleet.read diff stays at the sibling path without the trailing /values.",
 		"security":   []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}},

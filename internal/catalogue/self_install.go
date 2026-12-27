@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/notification"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyname"
 	"github.com/m7kni/brewmdm-control-plane/internal/quota"
@@ -375,7 +376,7 @@ func (service *PostgresAgentStore) CreateRequest(ctx context.Context, token endp
 		}
 		if err := queries.InsertCatalogueRequestMutationReceipt(ctx, cataloguedb.InsertCatalogueRequestMutationReceiptParams{
 			IdempotencyDigest: input.IdempotencyDigest, RequestFingerprint: input.RequestFingerprint,
-			RequestID: pgUUIDText(result.ID), Action: "create", RecordedAt: pgTimestamp(now),
+			RequestID: canonicalUUID(result.ID), Action: "create", RecordedAt: pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return ErrUnavailable
 		}
@@ -393,23 +394,19 @@ func (service *PostgresAgentStore) CreateRequest(ctx context.Context, token endp
 	return result, nil
 }
 
-// resolveAgentSession takes policy_state before it locks the endpoint, device
-// key and session, as the policy fetch and device self-service do. Locking the
-// device rows first and policy_state later (in loadActiveCataloguePolicy)
-// deadlocks with a fetch for the same device (#1417).
+// resolveAgentSession takes policy_state in shared mode before it locks the
+// endpoint, device key and session, as the policy fetch and device
+// self-service do. Locking the device rows first and policy_state later (in
+// loadActiveCataloguePolicy) deadlocks with a fetch for the same device (#1417, #126).
 func resolveAgentSession(ctx context.Context, tx pgx.Tx, token endpoint.SessionTokenDigest) (device.Session, error) {
-	var policySingleton bool
-	if err := tx.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); err != nil {
+	if _, err := policyservice.LockStateForShare(ctx, tx); err != nil {
 		return device.Session{}, err
-	}
-	if !policySingleton {
-		return device.Session{}, ErrUnavailable
 	}
 	session, err := device.ResolveActiveSession(ctx, tx, token)
 	if errors.Is(err, device.ErrSessionRetriable) {
 		return device.Session{}, ErrDeviceRetriable
 	}
-	if err != nil || !canonicalID(session.DeviceID) {
+	if err != nil || !canonicalid.Valid(session.DeviceID) {
 		return device.Session{}, ErrDeviceUnauthorized
 	}
 	return session, nil

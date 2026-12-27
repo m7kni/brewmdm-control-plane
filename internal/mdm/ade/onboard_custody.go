@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 )
 
@@ -22,7 +23,7 @@ func decodeOnboardingTokenBinding(raw []byte, c CredentialCoordinates) (onboardi
 			return onboardingTokenBinding{}, ErrCustodyUnavailable
 		}
 		p = &onboardingProvenance{}
-		if strictOnboardingJSON(provenance, p) != nil || p.Version != 1 || !localID(p.SessionID) || !localID(p.IntentID) || !localID(p.CandidateID) || !localID(p.KeyID) || !validDigest(p.CertificateDigest) {
+		if strictOnboardingJSON(provenance, p) != nil || p.Version != 1 || !canonicalid.Valid(p.SessionID) || !canonicalid.Valid(p.IntentID) || !canonicalid.Valid(p.CandidateID) || !canonicalid.Valid(p.KeyID) || !validDigest(p.CertificateDigest) {
 			return onboardingTokenBinding{}, ErrCustodyUnavailable
 		}
 		delete(fields, "onboarding")

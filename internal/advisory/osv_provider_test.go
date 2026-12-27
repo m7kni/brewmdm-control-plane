@@ -254,20 +254,6 @@ func TestOSVProviderReportsAnUnfinishedAnswerAsIncomplete(t *testing.T) {
 	}
 }
 
-func TestConfiguredDisabledProviderMakesNoOutboundRequest(t *testing.T) {
-	provider, err := NewConfiguredProvider(&http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
-		t.Fatal("disabled provider made an outbound request")
-		return nil, nil
-	})}, ProviderConfig{Enabled: false})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := provider.Query(context.Background(), []MappedPackage{{Identity: PackageIdentity{Ecosystem: "OSS-Fuzz", Name: "curl", Version: "8.10.1"}}})
-	if err != nil || result.State != ProviderDisabled {
-		t.Fatalf("disabled result = %#v, %v", result, err)
-	}
-}
-
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (fn roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {

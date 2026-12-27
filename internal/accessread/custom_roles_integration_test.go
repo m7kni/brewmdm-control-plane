@@ -71,20 +71,23 @@ func TestListCustomRolesForConsoleComputesAssignableByMe(t *testing.T) {
 
 func TestWithinCeilingRefusesACapabilityTheHolderLacks(t *testing.T) {
 	auditor := authz.Preset(authz.Auditor)
-	var beyond authz.Capability
-	for _, capability := range authz.Grantable().Values() {
-		if !auditor.Has(capability) {
-			beyond = capability
-			break
-		}
-	}
-	if beyond == "" {
-		t.Fatal("no grantable capability lies beyond the Auditor preset")
+	// Issue #84 AC1/AC4: WithinCeiling enforces both the assigner's subset
+	// ceiling and capability read prerequisites. software.manage requires only
+	// fleet.read and lies outside Auditor's preset.
+	beyond := authz.SoftwareManage
+	if auditor.Has(beyond) || !authz.Grantable().Has(beyond) {
+		t.Fatalf("%s is not a grantable capability beyond Auditor", beyond)
 	}
 	if access.WithinCeiling(auditor, []string{string(authz.FleetRead), string(beyond)}) {
 		t.Fatalf("a role granting %s is within an Auditor's ceiling", beyond)
 	}
 	if !access.WithinCeiling(authz.Preset(authz.Admin), []string{string(authz.FleetRead), string(beyond)}) {
-		t.Fatal("a grantable role is outside the Admin ceiling")
+		t.Fatal("a complete grantable role is outside the Admin ceiling")
+	}
+	if access.WithinCeiling(authz.Preset(authz.Admin), []string{string(beyond)}) {
+		t.Fatal("an incomplete role missing its read prerequisite passed WithinCeiling")
+	}
+	if access.WithinCeiling(authz.Preset(authz.Admin), []string{string(authz.FleetRead), string(authz.ScriptsManage)}) {
+		t.Fatal("scripts.manage without scripts.run passed WithinCeiling")
 	}
 }

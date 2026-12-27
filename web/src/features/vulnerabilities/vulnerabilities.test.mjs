@@ -378,6 +378,7 @@ function renderFindings(items, filters = {}, truncated = false) {
         groups: orderedPackageGroups(items, activeFilters, sort),
         filtered: isFiltered(activeFilters),
         canReadFleet: true,
+        canOpenPackage: true,
         onClearFilters: () => undefined,
         sort,
         onSortChange: () => undefined,
@@ -396,6 +397,7 @@ function renderPackageEvidence(items) {
         group: groupPackageFindings(items)[0],
         filtered: false,
         canReadFleet: true,
+        canOpenPackage: true,
         refresh: sampleOverview().refresh,
       }),
     ),
@@ -991,6 +993,28 @@ test(
       ).toBeVisible()
       await expect(csv).toBeDisabled()
       await page.getByRole('button', { name: 'Show every finding' }).click()
+
+      await page.goto(`${fixtureURL}?scoped`)
+      const transition = page.getByText('homebrew/cask/firefox', {
+        exact: true,
+      })
+      await expect(transition).toBeVisible()
+      assert.equal(
+        await page.locator('a[href^="/software/packages/"]').count(),
+        0,
+        'scoped finding changes must not link to fleet-wide package records',
+      )
+      await rowButton.click()
+      await expect(drawer).toBeVisible()
+      await expect(
+        drawer.getByRole('link', { name: /affected devices? in Fleet/ }),
+      ).toBeVisible()
+      await expect(
+        drawer.getByRole('link', { name: 'Open package' }),
+      ).toHaveCount(0)
+      await closeDrawer()
+      await page.goto(fixtureURL)
+      await expect(rowButton).toBeVisible()
 
       read = 'failed'
       await page.getByRole('button', { name: 'Refresh', exact: true }).click()

@@ -31,7 +31,8 @@ const outcomeDeviceDeadline = 3 * time.Second
 func subscribeOutcomes(ctx context.Context, t *testing.T, pool *pgxpool.Pool) (completed, failed uuid.UUID) {
 	t.Helper()
 	var owner, sink uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO users (role, state) VALUES ('owner', 'active') RETURNING id`).Scan(&owner); err != nil {
+	if err := pool.QueryRow(ctx, `WITH person AS (INSERT INTO users(state) VALUES('active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id`).Scan(&owner); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO notification_sinks (id, kind, email_recipient_revision_id, email_recipient_dek_generation, email_recipient_aad_version, email_recipient_nonce, email_recipient_ciphertext, email_recipient_tag, created_by_user_id, created_at) VALUES (gen_random_uuid(), 'email', gen_random_uuid(), 1, 1, decode(repeat('00',12),'hex'), decode('01','hex'), decode(repeat('00',16),'hex'), $1, clock_timestamp()) RETURNING id`, owner).Scan(&sink); err != nil {

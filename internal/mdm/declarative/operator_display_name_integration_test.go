@@ -133,7 +133,8 @@ func TestOperatorSaveStoresDisplayNamesAndRevisionAuthors(t *testing.T) {
 	// A revision saved by a different user shows that user's name; one saved
 	// without any actor (older rows, direct engine saves) shows none.
 	otherUser := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state, display_name, display_name_source, display_name_updated_at) VALUES ($1, 'owner', 'active', 'Sam Okafor', 'scim', clock_timestamp())`, otherUser); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,display_name,display_name_source,display_name_updated_at) VALUES($1,'active','Sam Okafor','scim',clock_timestamp()) RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, otherUser); err != nil {
 		t.Fatal(err)
 	}
 	declarationID := uuid.MustParse(id)

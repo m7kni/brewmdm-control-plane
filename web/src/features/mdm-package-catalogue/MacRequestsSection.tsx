@@ -8,9 +8,38 @@ import {
 } from '../../components'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
+import { mdmEnrolmentName, secondaryName } from '../fleet/all-devices-model'
 import { macRequestStateText } from './assignment-presentation'
 import { ScriptStepsCell } from './ScriptStepsCell'
 import type { MacRequest, PackageCatalogueAPI } from './package-catalogue-api'
+
+function MacCell({ row }: { readonly row: MacRequest }) {
+  const name = mdmEnrolmentName(row, `Enrolment ${row.enrolmentId}`)
+  const logical = secondaryName(name, row)
+  const serial = row.serialNumber?.trim() || null
+  return (
+    <>
+      <Link
+        to={deviceRecordHref('enrolment', row.enrolmentId)}
+        title={row.enrolmentId}
+      >
+        {name}
+      </Link>
+      {logical ? (
+        <div>
+          <small>Logical name: {logical}</small>
+        </div>
+      ) : null}
+      {serial ? (
+        <div>
+          <small>
+            Serial <span className="ui-machine-value">{serial}</span>
+          </small>
+        </div>
+      ) : null}
+    </>
+  )
+}
 
 /** What someone asked for on one Mac when scripts run for it (issue 2944). */
 export function MacRequestsSection({
@@ -59,11 +88,7 @@ export function MacRequestsSection({
             {
               key: 'enrolmentId',
               header: 'Mac',
-              render: (row: MacRequest) => (
-                <Link to={deviceRecordHref('enrolment', row.enrolmentId)}>
-                  Enrolment {row.enrolmentId}
-                </Link>
-              ),
+              render: (row: MacRequest) => <MacCell row={row} />,
             },
             {
               key: 'kind',

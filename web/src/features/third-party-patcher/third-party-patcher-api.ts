@@ -1,6 +1,7 @@
 import patcherLimits from '../../../../internal/mdm/thirdpartypatcher/thirdpartypatcher-limits.v1.json' with { type: 'json' }
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record as isRecord } from '../../lib/wire-json'
 
 export type PatcherValue = boolean | number | string
 export type PatcherManager = 'patcher' | 'other'
@@ -225,6 +226,7 @@ export interface AssignmentSnapshot {
 
 export interface AssignmentMac {
   readonly enrolmentId: string
+  readonly deviceName: string
   readonly state: string
   readonly contentSha256: string
   /** The server's last rollout decision, empty before its first visit. */
@@ -315,6 +317,7 @@ function parseRolloutFailure(value: unknown): AssignmentMac['rolloutFailure'] {
 function parseAssignmentMac(mac: Record<string, unknown>): AssignmentMac {
   return {
     enrolmentId: assignmentId(mac.enrolmentId),
+    deviceName: text(mac.deviceName),
     state: oneOf(mac.state, [
       'excluded',
       'assigned',
@@ -649,10 +652,6 @@ export function createThirdPartyPatcherApi(
 
 export type ThirdPartyPatcherApi = ReturnType<typeof createThirdPartyPatcherApi>
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function invalid(): never {
   throw ConsoleAPIError.invalidResponse()
 }
@@ -695,8 +694,7 @@ function parseAppAutoPatchTitles(
       entry.patcherLabel !== patcherLabel ||
       entry.install !== 'update' ||
       displayName.trim() === '' ||
-      targetBundleIdentifier === '' ||
-      targetBundleIdentifier !== targetBundleIdentifier.toLowerCase() ||
+      !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$/u.test(targetBundleIdentifier) ||
       publisherTeamId === ''
     )
       return invalid()

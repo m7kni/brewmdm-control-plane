@@ -90,10 +90,17 @@ func checkCustomRoleIntegrity(t *testing.T, h *testdb.Harness, derived bool) {
 	ctx := t.Context()
 	app := h.ApplicationPool()
 	migration := h.MigrationPool()
-	var actor uuid.UUID
-	if err := migration.QueryRow(ctx, `INSERT INTO users (role, state) VALUES ('admin', 'active') RETURNING id`).Scan(&actor); err != nil {
-		t.Fatal(err)
+	admin := func(t *testing.T) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		if derived {
+			seedSchemaRole(t, migration, id, "admin")
+		} else {
+			mustExec(ctx, t, migration, `INSERT INTO users (id, role, state) VALUES ($1, 'admin', 'active')`, id)
+		}
+		return id
 	}
+	actor := admin(t)
 	newRole := func(t *testing.T, name, fold string) uuid.UUID {
 		t.Helper()
 		insert, args := `INSERT INTO custom_roles
@@ -202,10 +209,7 @@ func checkCustomRoleIntegrity(t *testing.T, h *testdb.Harness, derived bool) {
 		assertRetirement(t, role, addedRevision)
 		assertCapabilities(t, role, authz.FleetRead)
 		before := readRole(t, role)
-		var otherActor uuid.UUID
-		if err := migration.QueryRow(ctx, `INSERT INTO users (role, state) VALUES ('admin', 'active') RETURNING id`).Scan(&otherActor); err != nil {
-			t.Fatal(err)
-		}
+		otherActor := admin(t)
 		for _, tc := range []struct {
 			label string
 			at    any

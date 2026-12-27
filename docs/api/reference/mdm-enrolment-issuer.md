@@ -17,7 +17,7 @@ Read where enrolment identities come from: the built-in CA, or the operator's ow
 
 ## `PUT /api/v1/mdm/enrolment-issuer/external`
 
-Save a draft external issuer, replacing any draft. A draft changes nothing until it is activated. The signed-in Owner must recently confirm with the identity provider. A full-access agent credential needs no confirmation. Idempotency-Key is rejected.
+Save a draft external issuer, replacing any draft. A draft changes nothing until it is activated. The signed-in Owner or Admin must recently confirm with the identity provider. A full-access agent credential needs no confirmation. Idempotency-Key is rejected.
 
 - Agent credential: `endpoint-secrets.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -26,7 +26,7 @@ Save a draft external issuer, replacing any draft. A draft changes nothing until
 
 ## `DELETE /api/v1/mdm/enrolment-issuer/external/activation`
 
-Retire the active issuer. New enrolment identities return to the built-in CA; identities its CA issued keep working until they are renewed. The signed-in Owner must recently confirm with the identity provider. A full-access agent credential needs no confirmation. Idempotency-Key is rejected.
+Retire the active issuer. New enrolment identities return to the built-in CA; identities its CA issued keep working until they are renewed. The signed-in Owner or Admin must recently confirm with the identity provider. A full-access agent credential needs no confirmation. Idempotency-Key is rejected.
 
 - Agent credential: `endpoint-secrets.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -34,7 +34,7 @@ Retire the active issuer. New enrolment identities return to the built-in CA; id
 
 ## `POST /api/v1/mdm/enrolment-issuer/external/activation`
 
-Test the draft and, when the test passes, make it the active issuer, retiring the one it replaces. New SCEP enrolment identities then come from its CA; identities already issued are untouched and move at their next renewal. A failed test changes nothing and is reported in result. The signed-in Owner must recently confirm with the identity provider. A full-access agent credential needs no confirmation. Idempotency-Key is rejected.
+Test the draft and, when the test passes, make it the active issuer, retiring the one it replaces. New SCEP enrolment identities then come from its CA; identities already issued are untouched and move at their next renewal. A failed test changes nothing and is reported in result. The signed-in Owner or Admin must recently confirm with the identity provider. A full-access agent credential needs no confirmation. Idempotency-Key is rejected.
 
 - Agent credential: `endpoint-secrets.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -48,6 +48,14 @@ Download the uploaded chain, root first: the active issuer's, or the draft's whe
 - Agent credential: `endpoint-secrets.manage`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Responses: 200 PEM certificates; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 No issuer; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+
+## `DELETE /api/v1/mdm/enrolment-issuer/external/drafts/{draftId}`
+
+Discard the named saved draft issuer without changing the active CA. The signed-in Owner or Admin must recently confirm with the identity provider. A full-access agent credential needs no confirmation. Idempotency-Key is rejected.
+
+- Agent credential: `endpoint-secrets.manage`.
+- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `draftId` (path, required).
+- Responses: 204 The draft was discarded; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 No draft, or it changed meanwhile; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/mdm/enrolment-issuer/external/revocations-due`
 

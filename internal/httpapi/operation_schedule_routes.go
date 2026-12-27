@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/schedule"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
@@ -146,7 +147,7 @@ func (routes operationScheduleRoutes) read(writer http.ResponseWriter, request *
 		return
 	}
 	scheduleID := chi.URLParam(request, "scheduleId")
-	if !canonicalUUID(scheduleID) {
+	if !canonicalid.Valid(scheduleID) {
 		writeFailure(writer, FailureSet{Schema: schedule.ErrInvalid})
 		return
 	}
@@ -177,7 +178,7 @@ func (routes operationScheduleRoutes) cancel(writer http.ResponseWriter, request
 	}
 	scheduleID := chi.URLParam(request, "scheduleId")
 	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !canonicalUUID(scheduleID) || !keyOK || uint64(len(key)) > routes.config.Limits.CursorUTF8Bytes {
+	if !canonicalid.Valid(scheduleID) || !keyOK || uint64(len(key)) > routes.config.Limits.CursorUTF8Bytes {
 		writeFailure(writer, FailureSet{Schema: schedule.ErrInvalid})
 		return
 	}
@@ -278,7 +279,7 @@ func (routes operationScheduleRoutes) decodeCreate(fields map[string]json.RawMes
 		}
 		groupID, groupOK := decodeJSONString(groupFields["groupId"])
 		revision, revisionOK := decodeOwnerOperationInteger(groupFields["revision"])
-		if !groupOK || !canonicalUUID(groupID) || !revisionOK || revision <= 0 {
+		if !groupOK || !canonicalid.Valid(groupID) || !revisionOK || revision <= 0 {
 			return schedule.CreateInput{}, false
 		}
 		selector.GroupID, selector.GroupRevision = groupID, uint64(revision)
@@ -319,7 +320,7 @@ func canonicalOperationScheduleIDs(values []string) ([]string, bool) {
 	seen := make(map[string]struct{}, len(values))
 	result := make([]string, 0, len(values))
 	for _, value := range values {
-		if !canonicalUUID(value) {
+		if !canonicalid.Valid(value) {
 			return nil, false
 		}
 		if _, duplicate := seen[value]; duplicate {
@@ -455,7 +456,7 @@ func (routes operationScheduleRoutes) validSchedule(value schedule.Schedule, req
 }
 
 func (routes operationScheduleRoutes) validSummary(value schedule.ScheduleSummary) bool {
-	if !canonicalUUID(value.ID) || !canonicalUUID(value.CreatorUserID) || (value.State == "pending" && value.TargetCount == 0) || value.TargetCount > routes.config.Limits.MaximumTargets ||
+	if !canonicalid.Valid(value.ID) || !canonicalid.Valid(value.CreatorUserID) || (value.State == "pending" && value.TargetCount == 0) || value.TargetCount > routes.config.Limits.MaximumTargets ||
 		!value.NotBefore.Before(value.NotAfter) || !operationScheduleUTC(value.NotBefore) || !operationScheduleUTC(value.NotAfter) || !operationScheduleUTC(value.CreatedAt) ||
 		value.Operation != "install" && value.Operation != "upgrade" && value.Operation != "uninstall" {
 		return false
@@ -463,7 +464,7 @@ func (routes operationScheduleRoutes) validSummary(value schedule.ScheduleSummar
 	if _, ok := decodeScheduleOperation("homebrew-"+value.Operation, value.PackageKind, true); !ok || !validOwnerOperationCommandWithCaskUpgradePolicy("homebrew-"+value.Operation, OwnerOperationPackage{Kind: value.PackageKind, Identity: value.PackageIdentity}, value.CaskUpgradePolicy, math.MaxUint64) || !validOperationScheduleGroup(value.Group) {
 		return false
 	}
-	if value.OperationID != nil && !canonicalUUID(*value.OperationID) || value.CampaignID != nil && !canonicalUUID(*value.CampaignID) {
+	if value.OperationID != nil && !canonicalid.Valid(*value.OperationID) || value.CampaignID != nil && !canonicalid.Valid(*value.CampaignID) {
 		return false
 	}
 	// A schedule that ran started one operation or one campaign. No other did.
@@ -476,7 +477,7 @@ func (routes operationScheduleRoutes) validSummary(value schedule.ScheduleSummar
 	deferred := value.DeferredByWindowID != nil || value.DeferredByWindowName != nil || value.DeferredUntil != nil || value.DeferralReason != nil
 	if deferred {
 		if value.State != "pending" || value.DeferredByWindowID == nil || value.DeferredByWindowName == nil || value.DeferredUntil == nil || value.DeferralReason == nil ||
-			!canonicalUUID(*value.DeferredByWindowID) || !validOperationScheduleText(*value.DeferredByWindowName, 120) || !operationScheduleUTC(*value.DeferredUntil) || !value.DeferredUntil.Equal(value.NotBefore) ||
+			!canonicalid.Valid(*value.DeferredByWindowID) || !validOperationScheduleText(*value.DeferredByWindowName, 120) || !operationScheduleUTC(*value.DeferredUntil) || !value.DeferredUntil.Equal(value.NotBefore) ||
 			(*value.DeferralReason != "window-blocked" && *value.DeferralReason != "device-timezone-unavailable") {
 			return false
 		}
@@ -510,7 +511,7 @@ func validOperationScheduleGroup(value *schedule.GroupProvenance) bool {
 		return true
 	}
 	digest, err := base64.RawURLEncoding.DecodeString(value.MembershipDigest)
-	return canonicalUUID(value.GroupID) && value.Revision > 0 && value.Name != "" && utf8.ValidString(value.Name) && !strings.ContainsRune(value.Name, '\x00') && err == nil && len(digest) == sha256.Size && base64.RawURLEncoding.EncodeToString(digest) == value.MembershipDigest
+	return canonicalid.Valid(value.GroupID) && value.Revision > 0 && value.Name != "" && utf8.ValidString(value.Name) && !strings.ContainsRune(value.Name, '\x00') && err == nil && len(digest) == sha256.Size && base64.RawURLEncoding.EncodeToString(digest) == value.MembershipDigest
 }
 
 func (routes operationScheduleRoutes) write(writer http.ResponseWriter, status int, value any) {

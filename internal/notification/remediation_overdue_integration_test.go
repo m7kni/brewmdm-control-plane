@@ -27,7 +27,8 @@ func TestRemediationOverdueEmailNamesCountsDeadlinesAndTheReport(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', $2)`, []any{owner, now}},
+		{`WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner, now}},
 		{`INSERT INTO managed_endpoints (id, name, endpoint_update_variant, status, created_at, enrollment_approving_owner_user_id, platform, homebrew_prefix) VALUES ($1, 'overdue-linux', 'test', 'active', $2, $3, 'linux', '/home/linuxbrew/.linuxbrew')`, []any{device, now, owner}},
 		{`INSERT INTO advisory_refreshes (id, provider, provider_state, inventory_as_of, provider_as_of, completed_at) VALUES ($1, 'osv', 'available', $2, $2, $2)`, []any{refresh, now.Add(-time.Minute)}},
 		{`INSERT INTO advisory_finding_transitions (refresh_id, device_id, kind, tap_key, token, advisory_id, transition_kind, installed_versions, occurred_at, severity) VALUES ($1, $2, 'formula', 'homebrew/core', 'curl', 'OSV-A', 'detected', '["8.0"]', $3, 'critical'), ($1, $2, 'formula', 'homebrew/core', 'jq', 'OSV-B', 'detected', '["1.6"]', $4, 'high')`, []any{refresh, device, now.Add(-20 * 24 * time.Hour), now.Add(-2 * 24 * time.Hour)}},
@@ -84,7 +85,8 @@ func TestRemediationOverdueEmailDescribesTheBreachAtTheEvent(t *testing.T) {
 			t.Fatalf("seed %q: %v", statement, err)
 		}
 	}
-	exec(`INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', $2)`, owner, raised.Add(-60*day))
+	exec(`WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner, raised.Add(-60*day))
 	for _, device := range []uuid.UUID{resolvedMac, revokedMac} {
 		exec(`INSERT INTO managed_endpoints (id, name, endpoint_update_variant, status, created_at, enrollment_approving_owner_user_id, platform, homebrew_prefix) VALUES ($1, $2, 'test', 'active', $3, $4, 'macos', '/opt/homebrew')`, device, "mac-"+device.String(), raised.Add(-60*day), owner)
 	}

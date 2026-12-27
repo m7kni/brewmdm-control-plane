@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
@@ -39,7 +40,8 @@ func TestScopedEnrolmentListAndCorrelatedEnrolments(t *testing.T) {
 		userID, sessionID := uuid.New(), uuid.New()
 		tokenDigest := sha256.Sum256([]byte("deviceread-token:" + sessionID.String()))
 		csrfDigest := sha256.Sum256([]byte("deviceread-csrf:" + sessionID.String()))
-		exec(`INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, role)
+		exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role)
 		exec(`INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at)
 			VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '2 hours')`,
 			sessionID, userID, tokenDigest[:], csrfDigest[:])
@@ -99,8 +101,8 @@ func TestScopedEnrolmentListAndCorrelatedEnrolments(t *testing.T) {
 		{`INSERT INTO device_group_revisions(group_id, revision, name_snapshot, membership_digest, created_by_user_id, created_at) VALUES($1, 1, 'Other Fleet', $2, $3, $4)`, []any{otherGroup, make([]byte, 32), owner.UserID, now}},
 		{`INSERT INTO device_group_membership_spans(group_id, added_revision, endpoint_id) VALUES($1, 1, $2)`, []any{otherGroup, outEndpoint}},
 		{`INSERT INTO device_group_enrolment_membership_spans(group_id, added_revision, enrolment_id) VALUES($1, 1, $2)`, []any{otherGroup, agentlessOut}},
-		{`INSERT INTO user_device_group_scopes(user_id, set_by_user_id, set_at) VALUES($1, $2, $3)`, []any{person.UserID, owner.UserID, now}},
-		{`INSERT INTO user_device_group_scope_groups(user_id, group_id) VALUES($1, $2)`, []any{person.UserID, scopeGroup}},
+		{`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=$3 WHERE user_id=$1`, []any{person.UserID, owner.UserID, now}},
+		{`INSERT INTO access_assignment_groups(assignment_id,group_id) VALUES((SELECT id FROM access_assignments WHERE user_id=$1),$2)`, []any{person.UserID, scopeGroup}},
 	} {
 		if _, err := tx.Exec(ctx, stmt.sql, stmt.args...); err != nil {
 			t.Fatalf("%s: %v", stmt.sql, err)
@@ -176,11 +178,11 @@ func TestScopedEnrolmentListAndCorrelatedEnrolments(t *testing.T) {
 		"correlated out":         {correlatedOut, false},
 	} {
 		var admitted bool
-		if err := h.ApplicationPool().QueryRow(ctx, `SELECT device_scope_admits_enrolment($1::uuid, $2::uuid)`, person.UserID, tc.id).Scan(&admitted); err != nil {
+		if err := h.ApplicationPool().QueryRow(ctx, `SELECT public.access_enrolment($1::uuid, ARRAY(SELECT id FROM access_assignments WHERE user_id=$1), false, NULL::uuid[], $2::uuid)`, person.UserID, tc.id).Scan(&admitted); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if admitted != tc.want {
-			t.Errorf("%s: device_scope_admits_enrolment = %t, want %t", name, admitted, tc.want)
+			t.Errorf("%s: access_enrolment = %t, want %t", name, admitted, tc.want)
 		}
 	}
 
@@ -216,15 +218,68 @@ func TestScopedEnrolmentListAndCorrelatedEnrolments(t *testing.T) {
 	})
 
 	// Removing every scope group leaves the scoped person seeing nothing, never the fleet.
-	exec(`DELETE FROM user_device_group_scope_groups WHERE group_id = $1`, scopeGroup)
+	exec(`DELETE FROM access_assignment_groups WHERE group_id = $1`, scopeGroup)
 	if got := listedIDs(narrowed, person, ""); len(got) != 0 {
 		t.Fatalf("after scope group removal, Enrolments = %v, want empty", got)
 	}
 	var stillAdmitted bool
-	if err := h.ApplicationPool().QueryRow(ctx, `SELECT device_scope_admits_enrolment($1::uuid, $2::uuid)`, person.UserID, correlatedVerifiedIn).Scan(&stillAdmitted); err != nil {
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT public.access_enrolment($1::uuid, ARRAY(SELECT id FROM access_assignments WHERE user_id=$1), false, NULL::uuid[], $2::uuid)`, person.UserID, correlatedVerifiedIn).Scan(&stillAdmitted); err != nil {
 		t.Fatal(err)
 	}
 	if stillAdmitted {
 		t.Fatal("correlated enrolment stayed admitted after scope group was removed")
 	}
+
+	t.Run("selected token scopes both channels before pagination", func(t *testing.T) {
+		tokens, err := apitoken.NewService(h.ApplicationPool())
+		if err != nil {
+			t.Fatal(err)
+		}
+		minted, err := tokens.EnableReadScopes().Mint(ctx, owner, apitoken.MintInput{
+			Name: "Enrolment reader", ExpiresAt: now.Add(time.Hour), Actions: []string{"fleet:read"},
+			Scope: &apitoken.ActionScope{Kind: "groups", DeviceGroupIDs: []string{scopeGroup.String()}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, err := tokens.AdmitSelected(ctx, minted.Secret, "fleet:read", "GET /api/v1/mdm/enrolments")
+		if err != nil {
+			t.Fatal(err)
+		}
+		one := limits
+		one.PageItems = 1
+		page, err := service.Enrolments(ctx, session, "", EnrolmentListActive, one)
+		if err != nil || len(page.Enrolments) != 1 || page.Enrolments[0].EnrolmentID != wantScopedAgentless[0] || page.NextCursor == nil {
+			t.Fatalf("wrong first page: %v", err)
+		}
+		page, err = service.Enrolments(ctx, session, *page.NextCursor, EnrolmentListActive, one)
+		if err != nil || len(page.Enrolments) != 1 || page.Enrolments[0].EnrolmentID != wantScopedAgentless[1] || page.NextCursor != nil {
+			t.Fatalf("wrong final page: %v", err)
+		}
+		if got := listedIDs(ctx, session, agentlessIn.String()); !slices.Equal(got, []string{agentlessIn.String()}) {
+			t.Fatal("search returned the wrong members")
+		}
+		if page.Enrolments[0].SerialNumber != nil || len(listedIDs(ctx, session, "SCOPE-SN-")) != 0 {
+			t.Fatal("selected search exposed serial numbers")
+		}
+		id := correlatedVerifiedIn.String()
+		if detail, err := service.Enrolment(ctx, session, id); err != nil || detail.Enrolment.EnrolmentID != id || detail.Enrolment.SerialNumber != nil || len(detail.Actions) != 0 {
+			t.Fatalf("wrong verified detail: %v", err)
+		}
+		if _, err := service.EnrolmentEligibility(ctx, session, id); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("unexpected eligibility access: %v", err)
+		}
+		for _, hidden := range []uuid.UUID{agentlessOut, correlatedHighIn, correlatedOut} {
+			if _, err := service.Enrolment(ctx, session, hidden.String()); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("outside enrolment: %v", err)
+			}
+		}
+		exec(`SELECT fleet_config_delete_resource('group',$1)`, scopeGroup)
+		if len(listedIDs(ctx, session, "")) != 0 {
+			t.Fatal("last group deletion exposed enrolments")
+		}
+		if _, err := service.Enrolment(ctx, session, id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("verified detail after group deletion: %v", err)
+		}
+	})
 }

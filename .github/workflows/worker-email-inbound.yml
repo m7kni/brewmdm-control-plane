@@ -113,7 +113,7 @@ jobs:
       # The deploy credential is in the project's secret store, not in GitHub. Only this
       # repository's main branch can read it.
       - name: Read the deploy credential from the secret store
-        uses: rknightion/.github/.github/actions/bao-secret@06d6727487515cd6628e01696af6f886f1421e04
+        uses: rknightion/.github/.github/actions/bao-secret@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
         with:
           role: brewmdm-control-plane
           path: brewmdm/control-plane

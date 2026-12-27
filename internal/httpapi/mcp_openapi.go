@@ -4,7 +4,7 @@ func addMCPReadOpenAPI(document map[string]any) {
 	paths := document["paths"].(map[string]any)
 	paths[mcpPath] = map[string]any{"post": map[string]any{
 		"summary":      "Read masked fleet and policy data over MCP",
-		"description":  "Stateless Streamable HTTP with JSON replies. Call tools/list to discover the typed tools covered by the current issuer and named read scopes. No SSE, browser session or Owner agent grant is accepted.",
+		"description":  "Stateless Streamable HTTP with JSON replies. Call tools/list to discover the tools covered by the current issuer and the token's read scopes or selected actions. Selected tokens use the same device limits as the corresponding GET. No SSE, browser session or agent credential is accepted.",
 		"security":     []map[string]any{{"APITokenBearer": []string{}}},
 		"externalDocs": map[string]any{"url": "https://modelcontextprotocol.io/specification/2025-11-25/basic/transports"},
 		"parameters":   []map[string]any{{"name": mcpVersionHeader, "in": "header", "schema": map[string]any{"type": "string", "enum": []string{mcpVersion, mcpEarlierVersion}}}},

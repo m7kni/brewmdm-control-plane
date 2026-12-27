@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyname"
 	"github.com/m7kni/brewmdm-control-plane/internal/posture"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -36,7 +37,7 @@ func NewPostgreSQLGenerator(pool *pgxpool.Pool, maxRows int) (*PostgreSQLGenerat
 }
 
 func validInputs(input Inputs) bool {
-	if !Known(input.Type) || input.TitleID != "" && (input.Type != TitlePatch || !validTitleID(input.TitleID)) {
+	if !Known(input.Type) || input.TitleID != "" && (input.Type != TitlePatch || !canonicalid.Valid(input.TitleID)) {
 		return false
 	}
 	if input.Window.Start.IsZero() || input.Window.End.IsZero() || !input.Window.Start.Before(input.Window.End) || input.GeneratedAt.IsZero() {
@@ -45,13 +46,20 @@ func validInputs(input Inputs) bool {
 	return input.Window.Start.Location() == time.UTC && input.Window.End.Location() == time.UTC && input.GeneratedAt.Location() == time.UTC
 }
 
-func endpointUpdateVariants(ctx context.Context, tx pgx.Tx) rowSource {
+func endpointUpdateVariants(ctx context.Context, tx pgx.Tx, scope reportScope) rowSource {
 	return queryRows(func() (pgx.Rows, error) {
-		return tx.Query(ctx, `
+		if !scope.restricted {
+			return tx.Query(ctx, `
 SELECT id::text, name, endpoint_update_variant
 FROM managed_endpoints
 WHERE status = 'active' AND platform = 'macos'
 ORDER BY endpoint_update_variant COLLATE "C", name COLLATE "C", id`)
+		}
+		return tx.Query(ctx, scope.cte("$1", "$2")+`
+SELECT endpoint.id::text, endpoint.name, endpoint.endpoint_update_variant
+FROM managed_endpoints endpoint
+WHERE endpoint.status = 'active' AND endpoint.platform = 'macos'`+scope.endpointFilter("endpoint.id")+`
+ORDER BY endpoint.endpoint_update_variant COLLATE "C", endpoint.name COLLATE "C", endpoint.id`, scope.userID, scope.qualified)
 	}, func(result pgx.Rows) (Row, error) {
 		var deviceID, deviceName, variant string
 		if err := result.Scan(&deviceID, &deviceName, &variant); err != nil {
@@ -95,29 +103,41 @@ WHERE singleton`, input.GeneratedAt.UTC()).Scan(&horizon)
 	return availability, nil
 }
 
-func compliancePosture(ctx context.Context, tx pgx.Tx, window Window) (rowSource, error) {
+func compliancePosture(ctx context.Context, tx pgx.Tx, window Window, scope reportScope) (rowSource, error) {
 	rows := make([]Row, 0)
 	var compliant, nonCompliant, unknown int64
-	err := tx.QueryRow(ctx, `
+	summaryQuery := `
 SELECT
   count(*) FILTER (WHERE state.status = 'compliant')::bigint,
   count(*) FILTER (WHERE state.status = 'non-compliant')::bigint,
   count(*) FILTER (WHERE state.device_id IS NULL)::bigint
 FROM managed_endpoints endpoint
 LEFT JOIN device_homebrew_compliance_state state ON state.device_id = endpoint.id
-WHERE endpoint.status = 'active'`).Scan(&compliant, &nonCompliant, &unknown)
+WHERE endpoint.status = 'active'`
+	var summaryArgs []any
+	if scope.restricted {
+		summaryQuery = scope.cte("$1", "$2") + summaryQuery + scope.endpointFilter("endpoint.id")
+		summaryArgs = []any{scope.userID, scope.qualified}
+	}
+	err := tx.QueryRow(ctx, summaryQuery, summaryArgs...).Scan(&compliant, &nonCompliant, &unknown)
 	if err != nil {
 		return nil, err
 	}
 	rows = append(rows, row("summary", "compliant", compliant, "nonCompliant", nonCompliant, "unknown", unknown))
 
-	reasons, err := tx.Query(ctx, `
+	reasonsQuery := `
 SELECT state.latest_outcome, count(*)::bigint
 FROM device_homebrew_compliance_state state
 JOIN managed_endpoints endpoint ON endpoint.id = state.device_id
-WHERE endpoint.status = 'active' AND state.status = 'non-compliant'
+WHERE endpoint.status = 'active' AND state.status = 'non-compliant'`
+	var reasonsArgs []any
+	if scope.restricted {
+		reasonsQuery = scope.cte("$1", "$2") + reasonsQuery + scope.endpointFilter("endpoint.id")
+		reasonsArgs = []any{scope.userID, scope.qualified}
+	}
+	reasons, err := tx.Query(ctx, reasonsQuery+`
 GROUP BY state.latest_outcome
-ORDER BY state.latest_outcome COLLATE "C"`)
+ORDER BY state.latest_outcome COLLATE "C"`, reasonsArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -133,19 +153,27 @@ ORDER BY state.latest_outcome COLLATE "C"`)
 	if err := reasons.Err(); err != nil {
 		return nil, err
 	}
-	rules, err := homebrewRules(ctx, tx)
+	rules, err := homebrewRules(ctx, tx, scope)
 	if err != nil {
 		return nil, err
 	}
 	rows = append(rows, rules...)
 
 	trend := queryRows(func() (pgx.Rows, error) {
-		return tx.Query(ctx, `
+		if !scope.restricted {
+			return tx.Query(ctx, `
 SELECT accepted_at, compliance_status, count(*)::bigint
 FROM homebrew_containment_reports
 WHERE accepted_at >= $1 AND accepted_at < $2
 GROUP BY accepted_at, compliance_status
 ORDER BY accepted_at, compliance_status COLLATE "C"`, window.Start.UTC(), window.End.UTC())
+		}
+		return tx.Query(ctx, scope.cte("$3", "$4")+`
+SELECT accepted_at, compliance_status, count(*)::bigint
+FROM homebrew_containment_reports
+WHERE accepted_at >= $1 AND accepted_at < $2`+scope.endpointFilter("device_id")+`
+GROUP BY accepted_at, compliance_status
+ORDER BY accepted_at, compliance_status COLLATE "C"`, window.Start.UTC(), window.End.UTC(), scope.userID, scope.qualified)
 	}, func(result pgx.Rows) (Row, error) {
 		var at time.Time
 		var status string
@@ -163,12 +191,17 @@ ORDER BY accepted_at, compliance_status COLLATE "C"`, window.Start.UTC(), window
 // whose compliance policies do not require a rule is not counted under it.
 // Unknown holds every Mac with no result either way that is not stale, so a
 // missing fact is never counted as a pass.
-func homebrewRules(ctx context.Context, tx pgx.Tx) ([]Row, error) {
+func homebrewRules(ctx context.Context, tx pgx.Tx, scope reportScope) ([]Row, error) {
 	limits, err := adminapi.PostureLimitsV1()
 	if err != nil {
 		return nil, err
 	}
-	devices, err := posture.HomebrewResults(ctx, tx, limits)
+	var devices []posture.HomebrewResult
+	if scope.restricted {
+		devices, err = posture.HomebrewResultsForScope(ctx, tx, limits, scope.userID, scope.qualified)
+	} else {
+		devices, err = posture.HomebrewResults(ctx, tx, limits)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -195,23 +228,29 @@ func homebrewRules(ctx context.Context, tx pgx.Tx) ([]Row, error) {
 	return rows, nil
 }
 
-func softwareInventory(ctx context.Context, tx pgx.Tx) (rowSource, error) {
+func softwareInventory(ctx context.Context, tx pgx.Tx, scope reportScope) (rowSource, error) {
 	policy, err := currentPolicy(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	return queryRows(func() (pgx.Rows, error) {
-		return tx.Query(ctx, `
+		query := `
 SELECT package.kind, package.tap_key, package.token,
        COALESCE(package.facts->>'linkedVersion', package.facts->>'installedVersion', ''),
        count(*)::bigint
 FROM device_homebrew_inventory_current_packages package
 JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
-WHERE endpoint.status = 'active'
+WHERE endpoint.status = 'active'`
+		var args []any
+		if scope.restricted {
+			query = scope.cte("$1", "$2") + query + scope.endpointFilter("endpoint.id")
+			args = []any{scope.userID, scope.qualified}
+		}
+		return tx.Query(ctx, query+`
 GROUP BY package.kind, package.tap_key, package.token,
          COALESCE(package.facts->>'linkedVersion', package.facts->>'installedVersion', '')
 ORDER BY package.kind COLLATE "C", package.tap_key COLLATE "C", package.token COLLATE "C",
-         COALESCE(package.facts->>'linkedVersion', package.facts->>'installedVersion', '') COLLATE "C"`)
+         COALESCE(package.facts->>'linkedVersion', package.facts->>'installedVersion', '') COLLATE "C"`, args...)
 	}, func(result pgx.Rows) (Row, error) {
 		var kind, tap, token, version string
 		var deviceCount int64
@@ -226,16 +265,22 @@ ORDER BY package.kind COLLATE "C", package.tap_key COLLATE "C", package.token CO
 // policyViolations decides each package of the fleet once. The database then
 // lists the Macs that have a refused one or miss a required one, so memory
 // follows the number of different packages and not the number of installations.
-func policyViolations(ctx context.Context, tx pgx.Tx) (rowSource, error) {
+func policyViolations(ctx context.Context, tx pgx.Tx, scope reportScope) (rowSource, error) {
 	policy, err := currentPolicy(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	var active int64
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM managed_endpoints WHERE status = 'active'`).Scan(&active); err != nil {
+	activeQuery := `SELECT count(*) FROM managed_endpoints endpoint WHERE endpoint.status = 'active'`
+	var activeArgs []any
+	if scope.restricted {
+		activeQuery = scope.cte("$1", "$2") + activeQuery + scope.endpointFilter("endpoint.id")
+		activeArgs = []any{scope.userID, scope.qualified}
+	}
+	if err := tx.QueryRow(ctx, activeQuery, activeArgs...).Scan(&active); err != nil {
 		return nil, err
 	}
-	installed, err := installedPackages(ctx, tx)
+	installed, err := installedPackages(ctx, tx, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -259,15 +304,23 @@ func policyViolations(ctx context.Context, tx pgx.Tx) (rowSource, error) {
 		}
 	}
 	devices := queryRows(func() (pgx.Rows, error) {
+		scopeCTE := ""
+		scopeFilter := ""
+		args := []any{requiredKinds, requiredIdentities, refusedKinds, refusedTaps, refusedTokens}
+		if scope.restricted {
+			scopeCTE = scope.cte("$6", "$7")
+			scopeFilter = scope.endpointFilter("endpoint.id")
+			args = append(args, scope.userID, scope.qualified)
+		}
 		// A Mac's missing packages come first, in policy order, then its
 		// refused ones in byte order, which is the order Go compares in.
-		return tx.Query(ctx, `
+		return tx.Query(ctx, scopeCTE+`
 SELECT violation.device_id::text, violation.present, violation.kind, violation.identity
 FROM (
 	SELECT endpoint.id AS device_id, false AS present, required.place, required.kind, required.identity
 	FROM managed_endpoints endpoint
 	CROSS JOIN unnest($1::text[], $2::text[]) WITH ORDINALITY AS required(kind, identity, place)
-	WHERE endpoint.status = 'active' AND NOT EXISTS (
+	WHERE endpoint.status = 'active'`+scopeFilter+` AND NOT EXISTS (
 		SELECT 1 FROM device_homebrew_inventory_current_packages package
 		WHERE package.device_id = endpoint.id AND package.kind = required.kind AND package.tap_key || '/' || package.token = required.identity)
 	UNION ALL
@@ -275,9 +328,10 @@ FROM (
 	FROM unnest($3::text[], $4::text[], $5::text[]) AS refused(kind, tap_key, token)
 	JOIN device_homebrew_inventory_current_packages package ON (package.kind, package.tap_key, package.token) = (refused.kind, refused.tap_key, refused.token)
 	JOIN managed_endpoints endpoint ON endpoint.id = package.device_id AND endpoint.status = 'active'
+	WHERE true`+scopeFilter+`
 ) violation
 ORDER BY violation.device_id, violation.present, violation.place, violation.kind COLLATE "C", violation.identity COLLATE "C"`,
-			requiredKinds, requiredIdentities, refusedKinds, refusedTaps, refusedTokens)
+			args...)
 	}, func(result pgx.Rows) (Row, error) {
 		var deviceID, packageKind, identity string
 		var isPresent bool
@@ -311,14 +365,20 @@ type installedPackage struct {
 
 // installedPackages counts, for each package on an active Mac, the Macs that
 // have it and those where it is outdated.
-func installedPackages(ctx context.Context, tx pgx.Tx) ([]installedPackage, error) {
-	result, err := tx.Query(ctx, `
+func installedPackages(ctx context.Context, tx pgx.Tx, scope reportScope) ([]installedPackage, error) {
+	query := `
 SELECT package.kind, package.tap_key, package.token, count(*)::bigint,
        count(*) FILTER (WHERE (package.facts->>'outdated')::boolean)::bigint
 FROM device_homebrew_inventory_current_packages package
 JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
-WHERE endpoint.status = 'active'
-GROUP BY package.kind, package.tap_key, package.token`)
+WHERE endpoint.status = 'active'`
+	var args []any
+	if scope.restricted {
+		query = scope.cte("$1", "$2") + query + scope.endpointFilter("endpoint.id")
+		args = []any{scope.userID, scope.qualified}
+	}
+	result, err := tx.Query(ctx, query+`
+GROUP BY package.kind, package.tap_key, package.token`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -329,8 +389,8 @@ GROUP BY package.kind, package.tap_key, package.token`)
 	})
 }
 
-func operationOutcomes(ctx context.Context, tx pgx.Tx, window Window) rowSource {
-	return joinRows(operationOutcomeView(ctx, tx, window, packageOutcomeDimension), operationOutcomeView(ctx, tx, window, targetOutcomeDimension))
+func operationOutcomes(ctx context.Context, tx pgx.Tx, window Window, scope reportScope) rowSource {
+	return joinRows(operationOutcomeView(ctx, tx, window, packageOutcomeDimension, scope), operationOutcomeView(ctx, tx, window, targetOutcomeDimension, scope))
 }
 
 type outcomeDimension string
@@ -340,31 +400,39 @@ const (
 	targetOutcomeDimension  outcomeDimension = "target"
 )
 
-func operationOutcomeView(ctx context.Context, tx pgx.Tx, window Window, dimension outcomeDimension) rowSource {
+func operationOutcomeView(ctx context.Context, tx pgx.Tx, window Window, dimension outcomeDimension, scope reportScope) rowSource {
+	scopeCTE := ""
+	scopeFilter := ""
+	args := []any{window.Start.UTC(), window.End.UTC()}
+	if scope.restricted {
+		scopeCTE = scope.cte("$3", "$4")
+		scopeFilter = scope.endpointFilter("target.endpoint_id")
+		args = append(args, scope.userID, scope.qualified)
+	}
 	var statement string
 	switch dimension {
 	case packageOutcomeDimension:
-		statement = `
+		statement = scopeCTE + `
 SELECT operation.package_kind, operation.package_identity, target.state, count(*)::bigint,
        sum(count(*)) OVER (PARTITION BY operation.package_kind, operation.package_identity)::bigint
 FROM operation_targets target
 JOIN operations operation ON operation.id = target.operation_id
 WHERE target.terminal_at >= $1 AND target.terminal_at < $2
-  AND target.state IN ('succeeded', 'failed', 'cancelled', 'expired', 'target-authority-revoked')
+  AND target.state IN ('succeeded', 'failed', 'cancelled', 'expired', 'target-authority-revoked')` + scopeFilter + `
 GROUP BY operation.package_kind, operation.package_identity, target.state
 ORDER BY operation.package_kind COLLATE "C", operation.package_identity COLLATE "C", target.state COLLATE "C"`
 	case targetOutcomeDimension:
-		statement = `
+		statement = scopeCTE + `
 SELECT target.endpoint_id::text, target.state, count(*)::bigint,
        sum(count(*)) OVER (PARTITION BY target.endpoint_id)::bigint
 FROM operation_targets target
 WHERE target.terminal_at >= $1 AND target.terminal_at < $2
-  AND target.state IN ('succeeded', 'failed', 'cancelled', 'expired', 'target-authority-revoked')
+  AND target.state IN ('succeeded', 'failed', 'cancelled', 'expired', 'target-authority-revoked')` + scopeFilter + `
 GROUP BY target.endpoint_id, target.state
 ORDER BY target.endpoint_id, target.state COLLATE "C"`
 	}
 	return queryRows(func() (pgx.Rows, error) {
-		return tx.Query(ctx, statement, window.Start.UTC(), window.End.UTC())
+		return tx.Query(ctx, statement, args...)
 	}, func(result pgx.Rows) (Row, error) {
 		var count, total int64
 		if dimension == targetOutcomeDimension {

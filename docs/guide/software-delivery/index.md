@@ -18,6 +18,13 @@ approving it. On a Mac's **Software** tab you can also see **Self-service
 requests** for signed packages and **App Store requests** for that Mac.
 Use **View managed app requests** to return to the decisions.
 
+In **Managed app requests** and **App Store requests**, use **Search requests**
+to find an app or Mac by name, or enter a complete device or enrolment ID. Name
+searches are case-insensitive and match part of a name. The managed app list
+also lets you filter **Request state** to **Awaiting approval** or **Not awaiting
+approval**. A request links to the Mac by name when one is available, or by
+device ID otherwise.
+
 ### Homebrew catalogue and requests
 
 Start in **Software > Packages** to inspect what devices report. Catalogue
@@ -64,8 +71,16 @@ Withdrawing a package assignment leaves installed software in place.
 ### Check for a release
 
 BrewMDM checks vendor metadata on a schedule for built-in titles with a
-reviewed source. Use **Check upstream version** for a fresh check. Finding
-a version does not download or approve an installer.
+reviewed source. Use **Check upstream version** for a fresh metadata check
+without downloading an installer. Scheduled checks also stop there unless
+an Owner has chosen **Follow latest verified release**.
+
+With that policy, the server downloads, verifies and stages a newer release
+on schedule. Look for the staged revision in the item's release history.
+Scheduled checks never approve or promote it. Choose **Manual approval** to
+stop scheduled downloads. If the original Owner is no longer active or the
+server has no record of who authorised the policy, an Owner can switch to
+manual approval and then enable the policy again.
 
 Under **Curated import policy**, check the policy before choosing **Check
 and import latest release**. **Manual approval** stages the revision for
@@ -94,6 +109,9 @@ package again. The Mac needs a BrewMDM agent that can run scripts.
 One-off and self-service installs run the same scripts in the same order. Each
 script gets one try there. **Asked for on one Mac** on the item shows how each
 install went, and to try again you ask again.
+The rows show Mac names and serial numbers when available. Choose **View output**
+on a reported script step to inspect its output, and **Try again** if the output
+could not be read.
 
 An item can also have an **uninstall** script. To run it, open the Mac's MDM record and
 choose **Configuration**. Under **Signed package delivery > Install from catalogue**,
@@ -120,6 +138,11 @@ Mac, not a policy proposal. Check the enrolment before approving. Use **Refresh*
 to see new device evidence without leaving the page. Only installed app
 inventory can confirm an install. The request ID matches the subject on
 its request and decision audit entries.
+
+For the managed-package and App Store request APIs, repeat the same Mac, search
+and state filters when using a continuation cursor. Start a new query when you
+change a filter. After upgrading, discard saved cursors for filtered request
+lists and start again; the server rejects the old cursors.
 
 An offer without approval pins an approved revision and lets an eligible Mac's
 request proceed without another operator decision. Treat the group's membership
@@ -295,6 +318,10 @@ Settings, or assign it to the device as **Required**.
 Under **Managed app configuration and credentials**, select a group and choose
 whether to keep, assign or clear coverage for the app's Library configuration.
 Use **App configurations** to prepare the app's Library configuration first.
+Enter an Apple XML plist or a dictionary beginning with `<dict>`. Values are
+write-only. In the configuration's target views, use **Assignments** to see
+coverage, **Delivery status** to check publication, and **Choose a group** or
+**Choose a device** to change coverage.
 Removing the app assignment does not clear that coverage. To clear it, save the
 clear choice before removing the group. Other coverage still applies.
 

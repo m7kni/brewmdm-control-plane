@@ -19,19 +19,24 @@ import (
 )
 
 type stubManagedScriptService struct {
-	listItems    []managedscript.Summary
-	script       managedscript.Script
-	assignments  []managedscript.Assignment
-	runRequests  []managedscript.RunRequest
-	runs         []managedscript.RunView
-	lastCreate   managedscript.CreateInput
-	lastRevise   managedscript.Draft
-	lastAssign   []managedscript.AssignmentInput
-	lastRunNow   []string
-	lastApproved int64
-	lastFilter   managedscript.RunFilter
-	archivedID   string
-	err          error
+	listItems         []managedscript.Summary
+	script            managedscript.Script
+	assignments       []managedscript.Assignment
+	runRequests       []managedscript.RunRequest
+	scheduledRuns     []managedscript.ScheduledRun
+	runs              []managedscript.RunView
+	lastCreate        managedscript.CreateInput
+	lastRevise        managedscript.Draft
+	lastAssign        []managedscript.AssignmentInput
+	lastRunNow        []string
+	lastApproved      int64
+	lastStartsAt      *time.Time
+	lastFilter        managedscript.RunFilter
+	lastSchedFilter   managedscript.ScheduledRunFilter
+	archivedID        string
+	cancelledScriptID string
+	cancelledReqID    string
+	err               error
 }
 
 func (s *stubManagedScriptService) List(context.Context, auth.Session) ([]managedscript.Summary, error) {
@@ -63,8 +68,24 @@ func (s *stubManagedScriptService) SetAssignments(_ context.Context, _ auth.Sess
 }
 
 func (s *stubManagedScriptService) RunNow(_ context.Context, _ auth.Session, _ string, devices []string, approved int64) ([]managedscript.RunRequest, error) {
-	s.lastRunNow, s.lastApproved = devices, approved
+	s.lastRunNow, s.lastApproved, s.lastStartsAt = devices, approved, nil
 	return s.runRequests, s.err
+}
+
+func (s *stubManagedScriptService) ScheduleRun(_ context.Context, _ auth.Session, _ string, devices []string, approved int64, startsAt time.Time) ([]managedscript.RunRequest, error) {
+	at := startsAt.UTC()
+	s.lastRunNow, s.lastApproved, s.lastStartsAt = devices, approved, &at
+	return s.runRequests, s.err
+}
+
+func (s *stubManagedScriptService) ScheduledRuns(_ context.Context, _ auth.Session, filter managedscript.ScheduledRunFilter) ([]managedscript.ScheduledRun, error) {
+	s.lastSchedFilter = filter
+	return s.scheduledRuns, s.err
+}
+
+func (s *stubManagedScriptService) CancelScheduledRun(_ context.Context, _ auth.Session, scriptID, requestID string) error {
+	s.cancelledScriptID, s.cancelledReqID = scriptID, requestID
+	return s.err
 }
 
 func (s *stubManagedScriptService) Runs(_ context.Context, _ auth.Session, filter managedscript.RunFilter) ([]managedscript.RunView, error) {
@@ -140,9 +161,10 @@ func TestManagedScriptOwnerRoutesContracts(t *testing.T) {
 	svc := &stubManagedScriptService{
 		listItems: []managedscript.Summary{{ID: scriptID, Name: "Check disk", LatestRevision: 1, Interpreter: "zsh", ExecutionContext: managedscript.ContextRoot, CreatedAt: now}},
 		script: managedscript.Script{
-			Summary:        managedscript.Summary{ID: scriptID, Name: "Check disk", LatestRevision: 1, Interpreter: "zsh", ExecutionContext: managedscript.ContextRoot, CreatedAt: now},
-			Revisions:      []managedscript.Revision{},
-			AssignmentList: []managedscript.Assignment{},
+			Summary:             managedscript.Summary{ID: scriptID, Name: "Check disk", LatestRevision: 1, Interpreter: "zsh", ExecutionContext: managedscript.ContextRoot, CreatedAt: now},
+			Revisions:           []managedscript.Revision{},
+			AssignmentList:      []managedscript.Assignment{},
+			PreviousAssignments: []managedscript.Assignment{{ID: "44444444-4444-4444-8444-444444444444", GroupID: groupID, GroupName: "Canary Macs", Frequency: managedscript.FrequencyOnce, RetryCount: 1, AssignedAt: now}},
 		},
 		assignments: []managedscript.Assignment{{ID: "44444444-4444-4444-8444-444444444444", GroupID: groupID, GroupName: "Canary Macs", Frequency: managedscript.FrequencyOnce, RetryCount: 1, AssignedAt: now}},
 		runRequests: []managedscript.RunRequest{{ID: "55555555-5555-4555-8555-555555555555", DeviceID: deviceID, ScriptRevision: 1, ExpiresAt: now.Add(time.Hour)}},
@@ -172,11 +194,18 @@ func TestManagedScriptOwnerRoutesContracts(t *testing.T) {
 		t.Fatalf("revise with name = %d, want 400", resp.Code)
 	}
 
+	// Get includes previousAssignments
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, ownerScriptRequest(http.MethodGet, "/api/v1/scripts/"+scriptID, ""))
+	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `"previousAssignments":[`) || !strings.Contains(resp.Body.String(), `"Canary Macs"`) {
+		t.Fatalf("get = %d %s", resp.Code, resp.Body.String())
+	}
+
 	// Revise accepts Draft
 	reviseBody := `{"interpreter":"zsh","executionContext":"root","body":"df -h","parameters":[],"timeoutMilliseconds":10000,"outputBytesPerStream":4096}`
 	resp = httptest.NewRecorder()
 	router.ServeHTTP(resp, ownerScriptRequest(http.MethodPost, "/api/v1/scripts/"+scriptID+"/revisions", reviseBody))
-	if resp.Code != http.StatusCreated || svc.lastRevise.ExecutionContext != managedscript.ContextRoot {
+	if resp.Code != http.StatusCreated || svc.lastRevise.ExecutionContext != managedscript.ContextRoot || !strings.Contains(resp.Body.String(), `"previousAssignments":[`) {
 		t.Fatalf("revise = %d %s", resp.Code, resp.Body.String())
 	}
 
@@ -192,8 +221,60 @@ func TestManagedScriptOwnerRoutesContracts(t *testing.T) {
 	runNowBody := `{"deviceIds":["` + deviceID + `"],"approvedRevision":2}`
 	resp = httptest.NewRecorder()
 	router.ServeHTTP(resp, ownerScriptRequest(http.MethodPost, "/api/v1/scripts/"+scriptID+"/runs", runNowBody))
-	if resp.Code != http.StatusCreated || len(svc.lastRunNow) != 1 || svc.lastRunNow[0] != deviceID || svc.lastApproved != 2 {
+	if resp.Code != http.StatusCreated || len(svc.lastRunNow) != 1 || svc.lastRunNow[0] != deviceID || svc.lastApproved != 2 || svc.lastStartsAt != nil {
 		t.Fatalf("runNow = %d %s", resp.Code, resp.Body.String())
+	}
+
+	// Scheduled one-off run
+	scheduledAt := now.Add(2 * time.Hour)
+	schedBody := `{"deviceIds":["` + deviceID + `"],"approvedRevision":2,"startsAt":"` + scheduledAt.Format(time.RFC3339Nano) + `"}`
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, ownerScriptRequest(http.MethodPost, "/api/v1/scripts/"+scriptID+"/runs", schedBody))
+	if resp.Code != http.StatusCreated || svc.lastStartsAt == nil || !svc.lastStartsAt.Equal(scheduledAt) {
+		t.Fatalf("scheduleRun = %d %s", resp.Code, resp.Body.String())
+	}
+	for _, bad := range []string{
+		`{"deviceIds":["` + deviceID + `"],"approvedRevision":2,"startsAt":"not-a-time"}`,
+		`{"deviceIds":["` + deviceID + `"],"approvedRevision":2,"startsAt":""}`,
+	} {
+		resp = httptest.NewRecorder()
+		router.ServeHTTP(resp, ownerScriptRequest(http.MethodPost, "/api/v1/scripts/"+scriptID+"/runs", bad))
+		if resp.Code != http.StatusBadRequest {
+			t.Fatalf("scheduleRun with %s = %d, want 400", bad, resp.Code)
+		}
+	}
+
+	// List pending scheduled runs
+	const requestID = "77777777-7777-4777-8777-777777777777"
+	svc.scheduledRuns = []managedscript.ScheduledRun{{
+		ID: requestID, DeviceID: deviceID, DeviceName: "Studio Mac", ScriptID: scriptID, ScriptName: "Check disk",
+		ScriptRevision: 1, RequestedAt: now, StartsAt: scheduledAt, ExpiresAt: scheduledAt.Add(24 * time.Hour),
+	}}
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, ownerScriptRequest(http.MethodGet, "/api/v1/scripts/"+scriptID+"/scheduled-runs?limit=20&after="+scheduledAt.Format(time.RFC3339Nano)+"&afterId="+requestID, ""))
+	if resp.Code != http.StatusOK || svc.lastSchedFilter.ScriptID != scriptID || svc.lastSchedFilter.Limit != 20 || svc.lastSchedFilter.AfterID != requestID || !strings.Contains(resp.Body.String(), `"Studio Mac"`) {
+		t.Fatalf("scheduledRuns = %d %+v %s", resp.Code, svc.lastSchedFilter, resp.Body.String())
+	}
+	for _, badQuery := range []string{"?limit=0", "?after=" + scheduledAt.Format(time.RFC3339Nano), "?afterId=" + requestID, "?unknown=1"} {
+		resp = httptest.NewRecorder()
+		router.ServeHTTP(resp, ownerScriptRequest(http.MethodGet, "/api/v1/scripts/"+scriptID+"/scheduled-runs"+badQuery, ""))
+		if resp.Code != http.StatusBadRequest {
+			t.Fatalf("scheduledRuns %s = %d, want 400", badQuery, resp.Code)
+		}
+	}
+
+	// Cancel scheduled run
+	for _, bad := range []string{"null", `{"reason":"nope"}`} {
+		resp = httptest.NewRecorder()
+		router.ServeHTTP(resp, ownerScriptRequest(http.MethodPost, "/api/v1/scripts/"+scriptID+"/scheduled-runs/"+requestID+"/cancel", bad))
+		if resp.Code != http.StatusBadRequest {
+			t.Fatalf("cancel with %s = %d, want 400", bad, resp.Code)
+		}
+	}
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, ownerScriptRequest(http.MethodPost, "/api/v1/scripts/"+scriptID+"/scheduled-runs/"+requestID+"/cancel", `{}`))
+	if resp.Code != http.StatusNoContent || svc.cancelledScriptID != scriptID || svc.cancelledReqID != requestID {
+		t.Fatalf("cancel = %d script=%q req=%q", resp.Code, svc.cancelledScriptID, svc.cancelledReqID)
 	}
 
 	// Runs with failed=true filter on script and device

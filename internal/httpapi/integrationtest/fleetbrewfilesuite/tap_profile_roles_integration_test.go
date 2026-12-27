@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/campaign"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/fleetconfig"
@@ -311,6 +312,34 @@ func TestNewTapNeedsAdminOrOwner(t *testing.T) {
 	if state, reason := due(moved); state != "failed" || reason != "creator-authority-unavailable" {
 		t.Fatalf("schedule from a moved tap ended %s %s", state, reason)
 	}
+
+	// Issue #84 AC3: a custom role with software.manage + fleet.read alone adds
+	// and changes taps directly without operations.create, but cannot install or
+	// schedule. A custom role with both software.manage and operations.create
+	// introduces taps on installs and schedules only while fleet-wide.
+	tapManager := s.custom("custom tap manager", authz.FleetRead, authz.SoftwareManage)
+	customSoftware := s.custom("custom software manager", authz.FleetRead, authz.SoftwareManage, authz.OperationsRead, authz.OperationsCreate)
+	scopedSoftware := s.custom("scoped software manager", authz.FleetRead, authz.SoftwareManage, authz.OperationsRead, authz.OperationsCreate)
+	s.limitToGroup(scopedSoftware.user, uuid.Nil)
+
+	const directTap = "customtap/tools"
+	s.refusedWithout("scoped custom manager cannot add a tap", tapTables, addTap(directTap, github("customtap"), mac()), scopedSoftware)
+	s.accepted("custom tap manager adds a new tap without operations.create", tapManager, addTap(directTap, github("customtap"), mac()), http.StatusCreated)
+	s.accepted("custom tap manager changes a tap without operations.create", tapManager, addTap(directTap, movedTo("customtap"), mac()), http.StatusCreated)
+	for route, install := range installs {
+		s.refusedWithout("custom tap manager without operations.create cannot install by "+route, tapTables, install(directTap+"/jq", mac()), tapManager)
+		s.refusedWithout("scoped custom manager cannot install from a new tap by "+route, tapTables, install("scopednew/tools/jq", mac()), scopedSoftware)
+		s.accepted("custom software manager installs from a new tap by "+route, customSoftware, install("customnew"+route+"/tools/jq", mac()), http.StatusCreated)
+	}
+	customSched := s.accepted("custom software manager schedules an install from a new tap", customSoftware, installs["schedule"]("customsched/tools/jq", mac()), http.StatusCreated)
+	if state, reason := due(customSched); state != "materialized" {
+		t.Fatalf("fleet-wide custom software manager schedule ended %s %s", state, reason)
+	}
+	customScopedLater := s.accepted("custom software manager schedules an install before being scoped", customSoftware, installs["schedule"]("customlater/tools/jq", mac()), http.StatusCreated)
+	s.limitToGroup(customSoftware.user, uuid.Nil)
+	if state, reason := due(customScopedLater); state != "failed" || reason != "creator-authority-unavailable" {
+		t.Fatalf("schedule whose custom creator was later limited to a group ended %s %s", state, reason)
+	}
 }
 
 type profileFixture struct {
@@ -340,9 +369,9 @@ func (f profileFixture) raw(t *testing.T) string {
 	return base64.StdEncoding.EncodeToString(raw)
 }
 
-// Only an Owner, an Admin or an Owner's agent credential can add or replace a
-// custom profile. An Operator still assigns and removes one, and saves what the
-// console's settings forms make.
+// Only an Owner, an Admin or their agent credential can add or replace a
+// custom profile. Recognised settings follow operations.create, including
+// typed preferences, form-shaped restores and layered saves.
 func TestCustomProfileNeedsAdminOrOwner(t *testing.T) {
 	t.Parallel()
 	kit := newAgentKit(t, func(kit *agentKit, config *httpapi.RouterConfig) {
@@ -393,10 +422,28 @@ func TestCustomProfileNeedsAdminOrOwner(t *testing.T) {
 	upload := func(f profileFixture) softwareRequest {
 		return keyedJSON("/api/v1/mdm/profiles", fmt.Sprintf(`{"enrolmentId":%q,"profile":%q}`, mac, f.raw(t)))
 	}
+	customSoftware := s.custom("custom software manager", authz.FleetRead, authz.SoftwareManage, authz.OperationsRead, authz.OperationsCreate)
 	step := func(name string, who softwareCaller, request softwareRequest, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		s.refusedWithout(name, profileTables, request, s.operator, s.auditor)
+		s.refusedWithout(name, profileTables, request, s.operator, s.auditor, customSoftware)
 		return s.accepted(name, who, request, want)
+	}
+	preferences := func(identifier, label string) softwareRequest {
+		return keyedJSON("/api/v1/mdm/profile-editors/custom-preferences", fmt.Sprintf(`{"enrolmentId":%q,"displayName":"Fixture","profileIdentifier":%q,"domain":"com.example.preferences.%s","values":{"Enabled":true}}`, mac, identifier, label))
+	}
+	restore := func(label string, fixture profileFixture) softwareRequest {
+		t.Helper()
+		backup, err := json.Marshal(map[string]any{"apiVersion": fleetconfig.APIVersion, "kind": "MDMProfile", "key": "fixture-" + label, "desiredState": "present", "spec": map[string]any{"name": "Fixture", "mobileconfig": fixture.raw(t)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keyedJSON("/api/v1/mdm/profiles/restore/"+mac.String(), string(backup))
+	}
+	assignFile := func(fixture profileFixture) softwareRequest {
+		return keyedJSON("/api/v1/mdm/layer-assignments", fmt.Sprintf(`{"authoringKind":"profile","selector":{"kind":"device","enrolmentId":%q},"displayName":"Fixture","claim":{"profile":{"rawBase64":%q}}}`, mac, fixture.raw(t)))
+	}
+	reviseFile := func(path string, fixture profileFixture) softwareRequest {
+		return keyedJSON(path, fmt.Sprintf(`{"claim":{"profile":{"rawBase64":%q}}}`, fixture.raw(t)))
 	}
 	group := kit.group("Profile target")
 	if w := kit.console(http.MethodPut, "/api/v1/mdm/device-groups/"+group+"/layer-priority", `{"priority":10}`, "profile-roles-priority-1"); w.Code != http.StatusOK {
@@ -421,20 +468,16 @@ func TestCustomProfileNeedsAdminOrOwner(t *testing.T) {
 		step("replace a custom profile with a file", who, upload(custom(id("several"))), http.StatusAccepted)
 		step("replace a custom profile from a form", who, upload(form(id("several"))), http.StatusAccepted)
 		step("offer an optional profile", who, keyedJSON("/api/v1/mdm/profiles", fmt.Sprintf(`{"enrolmentId":%q,"profile":%q,"presentation":"interactive","visibleName":"Fixture"}`, offers, form(id("optional")).raw(t))), http.StatusAccepted)
-		step("save custom preferences", who, keyedJSON("/api/v1/mdm/profile-editors/custom-preferences", fmt.Sprintf(`{"enrolmentId":%q,"displayName":"Fixture","profileIdentifier":%q,"domain":"com.example.preferences.%s","values":{"Enabled":true}}`, mac, id("preferences"), label)), http.StatusAccepted)
-		backup, err := json.Marshal(map[string]any{"apiVersion": fleetconfig.APIVersion, "kind": "MDMProfile", "key": "fixture-" + label, "desiredState": "present", "spec": map[string]any{"name": "Fixture", "mobileconfig": form(id("restored")).raw(t)}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		step("restore a profile", who, keyedJSON("/api/v1/mdm/profiles/restore/"+mac.String(), string(backup)), http.StatusAccepted)
+		step("replace custom content with typed preferences", who, preferences(id("managed"), label), http.StatusAccepted)
+		step("restore a custom profile", who, restore(label, custom(id("restored"))), http.StatusAccepted)
 
 		// A layer assignment can carry a file too.
 		var layer struct {
 			AssignmentID string `json:"assignmentId"`
 		}
-		kit.decode(step("assign a file", who, keyedJSON("/api/v1/mdm/layer-assignments", fmt.Sprintf(`{"authoringKind":"profile","selector":{"kind":"device","enrolmentId":%q},"displayName":"Fixture","claim":{"profile":{"rawBase64":%q}}}`, mac, form(id("layer")).raw(t))), http.StatusCreated), &layer)
+		kit.decode(step("assign a custom file", who, assignFile(custom(id("layer"))), http.StatusCreated), &layer)
 		revisions := "/api/v1/mdm/layer-assignments/" + layer.AssignmentID + "/revisions"
-		step("revise an assignment with a file", who, keyedJSON(revisions, fmt.Sprintf(`{"claim":{"profile":{"rawBase64":%q}}}`, form(id("layer")).raw(t))), http.StatusAccepted)
+		step("revise an assignment with a custom file", who, reviseFile(revisions, custom(id("layer"))), http.StatusAccepted)
 
 		// An Operator assigns, moves and removes what is there.
 		assign := keyedJSON("/api/v1/mdm/layer-assignments", fmt.Sprintf(`{"authoringKind":"profile","selector":{"kind":"group","groupId":%q},"displayName":"Fixture","claim":{"libraryProfileId":%q}}`, group, library.ProfileID))
@@ -450,20 +493,46 @@ func TestCustomProfileNeedsAdminOrOwner(t *testing.T) {
 		s.accepted("remove a custom profile", s.operator, keyedJSON("/api/v1/mdm/profiles/removals", fmt.Sprintf(`{"enrolmentId":%q,"payloadIdentifier":%q}`, mac, id("key"))), http.StatusAccepted)
 	}
 
+	// The same routes accept settings-form content from operations.create
+	// callers. Use distinct destinations so one success cannot mask another.
+	for label, who := range map[string]softwareCaller{"owner": s.owner, "admin": s.admin, "agent": s.agent, "operator": s.operator, "custom": customSoftware} {
+		id := "com.example.settings." + label
+		save := func(name string, request softwareRequest, want int) *httptest.ResponseRecorder {
+			t.Helper()
+			s.refusedWithout(name, profileTables, request, s.auditor)
+			return s.accepted(name, who, request, want)
+		}
+		save("save typed preferences", preferences(id+".preferences", "settings."+label), http.StatusAccepted)
+		save("restore a form", restore("settings-"+label, form(id+".restored")), http.StatusAccepted)
+		var layer struct {
+			AssignmentID string `json:"assignmentId"`
+		}
+		kit.decode(save("assign a form", assignFile(form(id+".layer")), http.StatusCreated), &layer)
+		revisions := "/api/v1/mdm/layer-assignments/" + layer.AssignmentID + "/revisions"
+		save("revise a form", reviseFile(revisions, form(id+".layer")), http.StatusAccepted)
+		save("retract a form", keyedJSON(revisions, `{"state":"retracted"}`), http.StatusAccepted)
+	}
+
 	// The console assigns a benchmark that BrewMDM ships by sending its bytes.
 	releases, _ := benchmark.Published()
 	shipped, err := releases[0].Revision.Profile(releases[0].Title)
 	if err != nil {
 		t.Fatal(err)
 	}
-	benchmarkTo := func(raw []byte) softwareRequest {
-		return keyedJSON("/api/v1/mdm/layer-assignments", fmt.Sprintf(`{"authoringKind":"profile","selector":{"kind":"group","groupId":%q},"displayName":"Fixture","claim":{"profile":{"rawBase64":%q}}}`, group, base64.StdEncoding.EncodeToString(raw)))
+	benchmarkTo := func(targetGroup string, raw []byte) softwareRequest {
+		return keyedJSON("/api/v1/mdm/layer-assignments", fmt.Sprintf(`{"authoringKind":"profile","selector":{"kind":"group","groupId":%q},"displayName":"Fixture","claim":{"profile":{"rawBase64":%q}}}`, targetGroup, base64.StdEncoding.EncodeToString(raw)))
 	}
-	s.accepted("assign a shipped benchmark", s.operator, benchmarkTo(shipped), http.StatusCreated)
-	s.refusedWithout("assign an edited benchmark", profileTables, benchmarkTo(append(shipped, '\n')), s.operator, s.auditor)
+	customGroup := kit.group("Profile target custom")
+	if w := kit.console(http.MethodPut, "/api/v1/mdm/device-groups/"+customGroup+"/layer-priority", `{"priority":20}`, "profile-roles-priority-2"); w.Code != http.StatusOK {
+		t.Fatalf("custom priority: %d %s", w.Code, w.Body)
+	}
+	s.accepted("assign a shipped benchmark", s.operator, benchmarkTo(group, shipped), http.StatusCreated)
+	s.accepted("custom software manager assigns a shipped benchmark", customSoftware, benchmarkTo(customGroup, shipped), http.StatusCreated)
+	s.refusedWithout("assign an edited benchmark", profileTables, benchmarkTo(group, append(shipped, '\n')), s.operator, s.auditor, customSoftware)
 
 	s.accepted("save a settings form", s.operator, upload(form("com.example.form")), http.StatusAccepted)
 	s.accepted("save a settings form again", s.operator, upload(form("com.example.form")), http.StatusAccepted)
+	s.accepted("custom software manager saves a settings form", customSoftware, upload(form("com.example.form.custom")), http.StatusAccepted)
 	s.refusedWithout("save a settings form", profileTables, upload(form("com.example.form")), s.auditor)
 
 	// The agent's trust profile stays, for any role. An Owner may ask a Mac to

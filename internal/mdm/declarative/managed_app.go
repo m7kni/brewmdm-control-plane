@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	mdm "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -76,7 +77,7 @@ func (engine *PostgresEngine) PublishManagedAppTx(ctx context.Context, tx pgx.Tx
 			configuration = id
 		}
 	}
-	if err := engine.finishPackagePairManifest(ctx, mdmdb.New(tx), pgUUID(enrolment), identifier, ErrManagedAppUnavailable); err != nil {
+	if err := engine.finishPackagePairManifest(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(enrolment), identifier, ErrManagedAppUnavailable); err != nil {
 		return uuid.Nil, err
 	}
 	return configuration, nil
@@ -117,7 +118,7 @@ func (engine *PostgresEngine) ReviseManagedAppTx(ctx context.Context, tx pgx.Tx,
 		Payload: payload, managedApp: true, deferredManifests: &affected}, scope); err != nil {
 		return err
 	}
-	return engine.finishPackagePairManifest(ctx, mdmdb.New(tx), pgUUID(enrolment), identifier, ErrManagedAppUnavailable)
+	return engine.finishPackagePairManifest(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(enrolment), identifier, ErrManagedAppUnavailable)
 }
 
 // WithdrawManagedAppTx removes the install's pair from the enrolment and queues
@@ -152,10 +153,10 @@ func (engine *PostgresEngine) withdrawServerPairTx(ctx context.Context, tx pgx.T
 		return err
 	}
 	queries := mdmdb.New(tx)
-	if err := storeManifest(ctx, queries, pgUUID(enrolment), engine.statusSubscriptionsEnabled); err != nil {
+	if err := storeManifest(ctx, queries, pgconv.ZeroToNullUUID(enrolment), engine.statusSubscriptionsEnabled); err != nil {
 		return err
 	}
-	return queueManifestSync(ctx, queries, pgUUID(enrolment), true)
+	return queueManifestSync(ctx, queries, pgconv.ZeroToNullUUID(enrolment), true)
 }
 
 // serverOwnedPair names the per-device configurations and activations the

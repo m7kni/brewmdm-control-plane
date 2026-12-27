@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/cataloguedb"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/inventorydb"
@@ -166,28 +167,28 @@ func (service *AvailabilityService) PublishBaseline(ctx context.Context, input B
 			if err != nil {
 				return err
 			}
-			activatedAt = availabilityPGTime(now)
+			activatedAt = pgconv.Timestamptz(now.UTC())
 		}
 		if err := queries.InsertCatalogueAvailabilityBaselineSnapshot(ctx, cataloguedb.InsertCatalogueAvailabilityBaselineSnapshotParams{
-			ID: availabilityPGUUID(input.ID), GeneratorFormat: input.GeneratorFormat, GeneratedAt: availabilityPGTime(input.GeneratedAt),
-			SourceAsOf: availabilityPGTime(input.SourceAsOf), PayloadDigest: append([]byte(nil), input.PayloadDigest...),
+			ID: pgconv.UUID(input.ID), GeneratorFormat: input.GeneratorFormat, GeneratedAt: pgconv.Timestamptz(input.GeneratedAt.UTC()),
+			SourceAsOf: pgconv.Timestamptz(input.SourceAsOf.UTC()), PayloadDigest: append([]byte(nil), input.PayloadDigest...),
 			FreshnessState: input.FreshnessState, Complete: complete, ActivatedAt: activatedAt,
 		}); err != nil {
 			return err
 		}
 		if len(baselineRows) > 0 {
 			if err := queries.InsertCatalogueAvailabilityBaselineRows(ctx, cataloguedb.InsertCatalogueAvailabilityBaselineRowsParams{
-				SnapshotID: availabilityPGUUID(input.ID), Rows: encodedBaselineRows,
+				SnapshotID: pgconv.UUID(input.ID), Rows: encodedBaselineRows,
 			}); err != nil {
 				return err
 			}
 		}
 		if input.Activate {
-			if err := queries.ActivateCatalogueAvailabilityBaseline(ctx, cataloguedb.ActivateCatalogueAvailabilityBaselineParams{SnapshotID: availabilityPGUUID(input.ID), ActivatedAt: activatedAt}); err != nil {
+			if err := queries.ActivateCatalogueAvailabilityBaseline(ctx, cataloguedb.ActivateCatalogueAvailabilityBaselineParams{SnapshotID: pgconv.UUID(input.ID), ActivatedAt: activatedAt}); err != nil {
 				return err
 			}
 			if err := queries.ReconcileCatalogueAvailabilityBaseline(ctx, cataloguedb.ReconcileCatalogueAvailabilityBaselineParams{
-				SnapshotID: availabilityPGUUID(input.ID), DetectedAt: activatedAt, UnspecifiedTag: embeddedCellTag,
+				SnapshotID: pgconv.UUID(input.ID), DetectedAt: activatedAt, UnspecifiedTag: embeddedCellTag,
 			}); err != nil {
 				return err
 			}
@@ -226,7 +227,7 @@ func RecordEndpointAvailability(ctx context.Context, tx pgx.Tx, deviceID, observ
 	}
 	if len(rows) > 0 {
 		if err := queries.InsertInventoryEndpointAvailabilityRows(ctx, inventorydb.InsertInventoryEndpointAvailabilityRowsParams{
-			DeviceID: availabilityPGUUID(deviceID), ObservationID: availabilityPGUUID(observationID), CollectedAt: availabilityPGTime(collectedAt), AcceptedAt: availabilityPGTime(acceptedAt), Rows: encoded,
+			DeviceID: pgconv.UUID(deviceID), ObservationID: pgconv.UUID(observationID), CollectedAt: pgconv.Timestamptz(collectedAt.UTC()), AcceptedAt: pgconv.Timestamptz(acceptedAt.UTC()), Rows: encoded,
 		}); err != nil {
 			return ErrUnavailable
 		}
@@ -259,7 +260,7 @@ func RecordEndpointAvailability(ctx context.Context, tx pgx.Tx, deviceID, observ
 			baselines[availabilityCellKey(baseline.PackageKind, baseline.PackageIdentity, baseline.Platform, baseline.Architecture)] = baseline
 		}
 	}
-	return reconcileEndpoint(ctx, availabilityQueries, availabilityPGUUID(deviceID), availabilityPGUUID(observationID), availabilityPGTime(acceptedAt), rows, baselines)
+	return reconcileEndpoint(ctx, availabilityQueries, pgconv.UUID(deviceID), pgconv.UUID(observationID), pgconv.Timestamptz(acceptedAt.UTC()), rows, baselines)
 }
 
 func (service *AvailabilityService) Authoring(ctx context.Context, packageKind, packageIdentity, platform, architecture string) (AvailabilityValue, error) {
@@ -383,7 +384,7 @@ func (service *AvailabilityService) EndpointCompliance(ctx context.Context, devi
 		if !ok {
 			return ErrAvailabilityInvalid
 		}
-		installed, installedErr := inventoryQueries.GetCurrentInventoryPackage(ctx, inventorydb.GetCurrentInventoryPackageParams{DeviceID: availabilityPGUUID(deviceID), Kind: packageKind, TapKey: tap, Token: token})
+		installed, installedErr := inventoryQueries.GetCurrentInventoryPackage(ctx, inventorydb.GetCurrentInventoryPackageParams{DeviceID: pgconv.UUID(deviceID), Kind: packageKind, TapKey: tap, Token: token})
 		if installedErr == nil {
 			id := availabilityUUIDText(installed.ObservationID)
 			result.InstalledEvidence = &id
@@ -642,19 +643,19 @@ func disputesBaseline(row endpointAvailabilityRow, baseline cataloguedb.Catalogu
 func reconcilePair(ctx context.Context, queries *cataloguedb.Queries, deviceID, observationID pgtype.UUID, endpointRow endpointAvailabilityRow, baseline cataloguedb.CatalogueAvailabilityBaselineRow, detectedAt pgtype.Timestamptz, previous pgtype.UUID) error {
 	eventID := uuid.New()
 	if err := queries.InsertCatalogueAvailabilityDisagreementEvent(ctx, cataloguedb.InsertCatalogueAvailabilityDisagreementEventParams{
-		ID: availabilityPGUUID(eventID), DeviceID: deviceID, PackageKind: endpointRow.PackageKind, PackageIdentity: endpointRow.PackageIdentity,
+		ID: pgconv.UUID(eventID), DeviceID: deviceID, PackageKind: endpointRow.PackageKind, PackageIdentity: endpointRow.PackageIdentity,
 		Platform: endpointRow.Platform, Architecture: endpointRow.Architecture, EndpointObservationID: observationID,
-		BaselineSnapshotID: baseline.SnapshotID, EndpointStatus: endpointRow.Status, EndpointBottleTag: availabilityPGText(endpointRow.BottleTag),
+		BaselineSnapshotID: baseline.SnapshotID, EndpointStatus: endpointRow.Status, EndpointBottleTag: pgconv.OptionalText(endpointRow.BottleTag),
 		BaselineStatus: baseline.Status, BaselineBottleTag: baseline.BottleTag, DetectedAt: detectedAt,
 	}); err != nil {
 		return err
 	}
 	if previous.Valid {
-		if err := supersedeDisagreement(ctx, queries, previous, supersededByDisagreementEvent(availabilityPGUUID(eventID))); err != nil {
+		if err := supersedeDisagreement(ctx, queries, previous, supersededByDisagreementEvent(pgconv.UUID(eventID))); err != nil {
 			return err
 		}
 	}
-	return queries.UpsertCurrentCatalogueAvailabilityDisagreement(ctx, cataloguedb.UpsertCurrentCatalogueAvailabilityDisagreementParams{DeviceID: deviceID, PackageKind: endpointRow.PackageKind, PackageIdentity: endpointRow.PackageIdentity, Platform: endpointRow.Platform, Architecture: endpointRow.Architecture, EventID: availabilityPGUUID(eventID)})
+	return queries.UpsertCurrentCatalogueAvailabilityDisagreement(ctx, cataloguedb.UpsertCurrentCatalogueAvailabilityDisagreementParams{DeviceID: deviceID, PackageKind: endpointRow.PackageKind, PackageIdentity: endpointRow.PackageIdentity, Platform: endpointRow.Platform, Architecture: endpointRow.Architecture, EventID: pgconv.UUID(eventID)})
 }
 
 func supersedeDisagreement(ctx context.Context, queries *cataloguedb.Queries, eventID pgtype.UUID, cause availabilitySupersession) error {
@@ -667,12 +668,12 @@ func supersedeDisagreement(ctx context.Context, queries *cataloguedb.Queries, ev
 
 func currentEndpointRow(ctx context.Context, queries *cataloguedb.Queries, deviceID uuid.UUID, kind, identity string) (cataloguedb.CatalogueAvailabilityEndpointRow, error) {
 	return queries.GetCurrentCatalogueAvailabilityEndpointRow(ctx, cataloguedb.GetCurrentCatalogueAvailabilityEndpointRowParams{
-		DeviceID: availabilityPGUUID(deviceID), PackageKind: kind, PackageIdentity: identity,
+		DeviceID: pgconv.UUID(deviceID), PackageKind: kind, PackageIdentity: identity,
 	})
 }
 
 func disagreementParams(deviceID uuid.UUID, row cataloguedb.CatalogueAvailabilityEndpointRow) cataloguedb.GetCurrentCatalogueAvailabilityDisagreementParams {
-	return disagreementParamsFromValues(availabilityPGUUID(deviceID), endpointAvailabilityRow{PackageKind: row.PackageKind, PackageIdentity: row.PackageIdentity, Platform: row.Platform, Architecture: row.Architecture})
+	return disagreementParamsFromValues(pgconv.UUID(deviceID), endpointAvailabilityRow{PackageKind: row.PackageKind, PackageIdentity: row.PackageIdentity, Platform: row.Platform, Architecture: row.Architecture})
 }
 
 func disagreementParamsFromValues(deviceID pgtype.UUID, row endpointAvailabilityRow) cataloguedb.GetCurrentCatalogueAvailabilityDisagreementParams {
@@ -740,17 +741,6 @@ func textPointer(value pgtype.Text) *string {
 	return &result
 }
 
-func availabilityPGText(value *string) pgtype.Text {
-	if value == nil {
-		return pgtype.Text{}
-	}
-	return pgtype.Text{String: *value, Valid: true}
-}
-
-func availabilityPGUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
-func availabilityPGTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
-}
 func availabilityUUIDText(value pgtype.UUID) string  { return uuid.UUID(value.Bytes).String() }
 func availabilityStringPointer(value string) *string { return &value }
 

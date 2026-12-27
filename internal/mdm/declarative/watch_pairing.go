@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -21,7 +22,7 @@ func WatchPhoneEligible(ctx context.Context, tx pgx.Tx, phone uuid.UUID, enrollm
 		return false, nil
 	}
 	q := mdmdb.New(tx)
-	id := pgUUID(phone)
+	id := pgconv.ZeroToNullUUID(phone)
 	row, err := q.GetMDMDeclarationValidationTarget(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil

@@ -25,8 +25,10 @@ const base = '/api/v1/mdm/package-catalogue'
 const itemId = detail.item.id
 const itemPath = `${base}/items/${itemId}`
 const enrolmentId = statusPage.targets[0].enrolmentId
+const unnamedEnrolmentId = '88888888-8888-4888-8888-888888888888'
 const stepId = '77777777-7777-4777-8777-777777777777'
 const at = '2026-11-28T12:20:00Z'
+let remainingOutputFailures = Number(parameters.get('outputFailures') ?? '0')
 
 interface Choice {
   readonly scriptId: string
@@ -144,6 +146,10 @@ const api = createPackageCatalogueAPI({
               id: '99999999-9999-4999-8999-999999999999',
               kind: 'install',
               enrolmentId: statusPage.targets[0].enrolmentId,
+              deviceName: 'Studio Mac',
+              logicalName: null,
+              modelName: 'Mac Studio',
+              serialNumber: 'SYNTH-MAC-106',
               revisionId: detail.revisions[0].id,
               targetVersion: '1.2.3',
               selfService: true,
@@ -152,9 +158,29 @@ const api = createPackageCatalogueAPI({
               endedAt: at,
               scripts: [{ ...failedStep(), retryable: false }],
             },
+            {
+              id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+              kind: 'uninstall',
+              enrolmentId: unnamedEnrolmentId,
+              deviceName: null,
+              logicalName: null,
+              modelName: null,
+              serialNumber: null,
+              revisionId: detail.revisions[0].id,
+              targetVersion: '1.2.3',
+              selfService: false,
+              state: 'waiting',
+              requestedAt: at,
+              endedAt: null,
+              scripts: [],
+            },
           ],
         }
       case `${itemPath}/script-steps/${stepId}/output`:
+        if (remainingOutputFailures > 0) {
+          remainingOutputFailures -= 1
+          throw new OwnerApiError(503)
+        }
         return {
           stepId,
           outcome: 'exited',

@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mirrorassignment"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
@@ -87,7 +88,7 @@ func (routes ownerMirrorAssignmentRoutes) publish(writer http.ResponseWriter, re
 	}
 	seen := make(map[string]struct{}, len(body.EndpointIDs))
 	for _, endpointID := range body.EndpointIDs {
-		if !canonicalUUID(endpointID) {
+		if !canonicalid.Valid(endpointID) {
 			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 			return
 		}

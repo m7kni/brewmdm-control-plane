@@ -51,6 +51,12 @@ func TestRBACCapabilitySplitsMountedPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	group := uuid.NewString()
+	exec(`WITH seeded AS (
+		INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
+		VALUES($1,'Check targets',1,$2,now(),now()) RETURNING id,name)
+		INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+		SELECT id,1,name,decode(repeat('ab',32),'hex'),$2,now() FROM seeded`, group, session.UserID)
 	schedule := uuid.NewString()
 	exec(`INSERT INTO operation_schedules(id,creator_user_id,command_kind,package_kind,package_identity,not_before,not_after,state,created_at) VALUES($1,$2,'homebrew-upgrade','formula','curl',clock_timestamp(),clock_timestamp()+interval '1 hour','pending',clock_timestamp())`, schedule, session.UserID)
 	if err := commands.AssociateSchedule(ctx, session, check.ID, schedule); err != nil {
@@ -86,7 +92,7 @@ func TestRBACCapabilitySplitsMountedPostgres(t *testing.T) {
 	}
 	for _, role := range []string{"owner", "admin", "operator", "auditor"} {
 		t.Run(role, func(t *testing.T) {
-			exec(`UPDATE users SET role=$2 WHERE id=$1`, session.UserID, role)
+			exec(`UPDATE access_assignments SET role=$2 WHERE user_id=$1`, session.UserID, role)
 			read, run, manage := http.StatusOK, http.StatusCreated, http.StatusForbidden
 			if role == "operator" {
 				read = http.StatusUnauthorized
@@ -94,7 +100,8 @@ func TestRBACCapabilitySplitsMountedPostgres(t *testing.T) {
 			if role == "operator" || role == "auditor" {
 				run = http.StatusForbidden
 			}
-			if role == "owner" {
+			administrative := role == "owner" || role == "admin"
+			if administrative {
 				manage = http.StatusNoContent
 			}
 			request(http.MethodGet, "/api/v1/audit-events/timeline", "", read)
@@ -109,22 +116,39 @@ func TestRBACCapabilitySplitsMountedPostgres(t *testing.T) {
 			}
 			request(http.MethodGet, "/api/v1/audit-events/export-event-types", "", read)
 			export := http.StatusUnauthorized
-			if role == "owner" {
+			if administrative {
 				export = http.StatusOK
 			}
 			request(http.MethodGet, "/api/v1/audit-events/exports", "", export)
-			if role != "owner" {
+			if !administrative {
 				request(http.MethodPost, "/api/v1/audit-events/export", `{"format":"json","scope":{"eventTypes":[]}}`, http.StatusUnauthorized)
 				request(http.MethodGet, "/api/v1/audit-events/exports/"+uuid.NewString(), "", http.StatusUnauthorized)
 			}
 			request(http.MethodPost, "/api/v1/vetted-commands/"+check.ID+"/runs", `{}`, run)
 			request(http.MethodPost, "/api/v1/vetted-commands/"+check.ID+"/schedules/"+schedule, `{}`, manage)
-			input, _ := json.Marshal(map[string]any{"name": "not delegated", "description": "", "subcommand": "doctor", "target": nil, "targetEndpointIds": []string{endpoint}})
+			input, _ := json.Marshal(map[string]any{"name": "saved by " + role, "description": "", "subcommand": "doctor", "target": nil, "targetEndpointIds": []string{endpoint}})
 			save := http.StatusForbidden
-			if role == "owner" {
+			if administrative {
 				save = http.StatusCreated
 			}
-			request(http.MethodPost, "/api/v1/vetted-commands", string(input), save)
+			created := request(http.MethodPost, "/api/v1/vetted-commands", string(input), save)
+			path := "/api/v1/vetted-commands/" + check.ID + "/groups"
+			body = `{"groupIds":["` + group + `"]}`
+			if administrative {
+				var saved vettedcommand.Check
+				if json.Unmarshal([]byte(created), &saved) != nil || saved.ID == "" || saved.Name != "saved by "+role {
+					t.Fatalf("invalid saved check: %s", created)
+				}
+				result := request(http.MethodPut, "/api/v1/vetted-commands/"+saved.ID+"/groups", body, http.StatusOK)
+				var targets struct {
+					Groups []vettedcommand.GroupTarget `json:"groups"`
+				}
+				if json.Unmarshal([]byte(result), &targets) != nil || len(targets.Groups) != 1 || targets.Groups[0].GroupID != group || targets.Groups[0].Revision != 1 {
+					t.Fatalf("wrong pinned target: %s", result)
+				}
+			} else {
+				request(http.MethodPut, path, body, http.StatusForbidden)
+			}
 			err := store.WithTx(ctx, h.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
 				now, e := store.DatabaseNow(ctx, tx)
 				if e != nil {

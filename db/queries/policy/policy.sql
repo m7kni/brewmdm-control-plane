@@ -14,15 +14,26 @@ FROM policy_state
 WHERE singleton
 FOR UPDATE;
 
+-- name: LockPolicyStateShared :one
+SELECT current_baseline_revision, active_signing_epoch
+FROM policy_state
+WHERE singleton
+FOR SHARE;
+
+-- name: GetActivePolicySigningEpoch :one
+SELECT active_signing_epoch
+FROM policy_state
+WHERE singleton;
+
 -- name: LockPolicyOwnerAuthority :one
-SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at, user_record.role
+SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at
 FROM sessions AS session
 JOIN users AS user_record ON user_record.id = session.user_id
 WHERE session.id = sqlc.arg(session_id)
   AND session.user_id = sqlc.arg(user_id)
   AND session.scope = 'general'
   AND session.revoked_at IS NULL
-  AND user_record.state = 'active'
+  AND user_record.state = 'active' AND user_record.removed_at IS NULL
 FOR UPDATE OF session, user_record;
 
 -- name: GetPolicyActivationReceipt :one
@@ -37,6 +48,13 @@ SELECT epoch, instance_id, public_key, public_key_fingerprint, wrapping_key_vers
 FROM policy_signing_roots
 WHERE epoch = sqlc.arg(epoch) AND state IN ('active', 'retiring')
 FOR UPDATE;
+
+-- name: GetSigningPolicyRootShared :one
+SELECT epoch, instance_id, public_key, public_key_fingerprint, wrapping_key_version,
+       nonce, ciphertext, tag, state, created_at, retired_at
+FROM policy_signing_roots
+WHERE epoch = sqlc.arg(epoch) AND state IN ('active', 'retiring')
+FOR SHARE;
 
 -- name: GetPolicyDeviceSigningEpoch :one
 -- The key one Mac accepts: the one it enrolled with. A device from before that
@@ -232,18 +250,6 @@ SELECT id, revision, activated_by_owner_user_id, activated_at, signing_epoch,
        canonical_payload, canonical_payload_digest
 FROM policy_baselines
 WHERE revision = sqlc.arg(revision);
-
--- name: GetPolicyReadAuthority :one
-SELECT user_record.role
-FROM sessions AS session_record
-JOIN users AS user_record ON user_record.id = session_record.user_id
-WHERE session_record.id = sqlc.arg(session_id)
-  AND session_record.user_id = sqlc.arg(user_id)
-  AND session_record.scope = 'general'
-  AND session_record.revoked_at IS NULL
-  AND session_record.idle_expires_at > clock_timestamp()
-  AND session_record.absolute_expires_at > clock_timestamp()
-  AND user_record.state = 'active';
 
 -- name: GetCurrentPolicyReadBaseline :one
 SELECT baseline.id, baseline.revision, baseline.activated_by_owner_user_id,

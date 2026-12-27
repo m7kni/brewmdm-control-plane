@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -144,7 +145,7 @@ func recordHoldInstall(ctx context.Context, t *testing.T, graph *ownedCheckinGra
 		t.Fatal(err)
 	}
 	queries := mdmdb.New(pool)
-	if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: pgUUID(command), CommandUuid: commandUUID, RequestType: "InstallProfile", RawPayload: []byte("<plist/>"), ExpiresAt: pgTime(time.Now().Add(time.Hour))}); err != nil {
+	if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: pgconv.UUID(command), CommandUuid: commandUUID, RequestType: "InstallProfile", RawPayload: []byte("<plist/>"), ExpiresAt: pgconv.Timestamptz(time.Now().Add(time.Hour).UTC())}); err != nil {
 		t.Fatal(err)
 	}
 	id := pgtype.UUID{Bytes: enrolment, Valid: true}
@@ -152,7 +153,7 @@ func recordHoldInstall(ctx context.Context, t *testing.T, graph *ownedCheckinGra
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgUUID(queue), EnrolmentID: id, CommandID: pgUUID(command), QueuePosition: int64(position)}); err != nil {
+	if err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgconv.UUID(queue), EnrolmentID: id, CommandID: pgconv.UUID(command), QueuePosition: int64(position)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = pool.Exec(ctx, `INSERT INTO mdm_profile_command_ownership(queue_id,assignment_id,generation,action_id,profile_id,command_uuid) VALUES($1,$2,1,$3,$4,$5)`, queue, assignment, action, profile, commandUUID); err != nil {

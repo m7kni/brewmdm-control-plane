@@ -212,7 +212,13 @@ export function ExportWorkspace({
   >
 }) {
   const location = useLocation()
-  const { hasCapability, sessionIdentity } = useCapabilities()
+  const {
+    hasCapability,
+    hasOperation,
+    hasFleetCapability,
+    deviceGroupScoped,
+    sessionIdentity,
+  } = useCapabilities()
   const incoming = (location.state as { matchingExport?: unknown } | null)
     ?.matchingExport
   const handoff =
@@ -220,11 +226,12 @@ export function ExportWorkspace({
       ? getMatchingExportHandoff(sessionIdentity, incoming)
       : undefined
   const matchingExport =
-    handoff && hasCapability(matchingExportModels[handoff.model].capability)
+    handoff &&
+    hasOperation('fleet.read', matchingExportModels[handoff.model].capability)
       ? handoff
       : undefined
   const access = Object.values(matchingExportModels)
-    .filter(({ capability }) => hasCapability(capability))
+    .filter(({ capability }) => hasOperation('fleet.read', capability))
     .map(({ path }) => path)
     .join(',')
   const [matchingScope, setMatchingScope] = useState({
@@ -317,27 +324,27 @@ export function ExportWorkspace({
     {
       value: 'licences',
       label: 'Licences',
-      allowed: hasCapability('fleet.read'),
+      allowed: hasFleetCapability('fleet.read'),
     },
     {
       value: 'operations-outcomes',
       label: 'Operations and outcomes',
-      allowed: hasCapability('operations.read'),
+      allowed: hasOperation('fleet.read', 'operations.read'),
     },
     {
       value: 'policy-revisions',
       label: 'Policy revisions',
-      allowed: hasCapability('policy.read'),
+      allowed: hasFleetCapability('fleet.read', 'policy.read'),
     },
     {
       value: 'vulnerability-findings',
       label: 'Vulnerability findings',
-      allowed: hasCapability('vulnerabilities.read'),
+      allowed: hasOperation('fleet.read', 'vulnerabilities.read'),
     },
     {
       value: 'compliance-posture-devices',
       label: 'Compliance posture (managed devices)',
-      allowed: hasCapability('fleet.read') && hasCapability('reports.read'),
+      allowed: hasOperation('fleet.read', 'reports.read'),
     },
   ]
   return (
@@ -353,9 +360,15 @@ export function ExportWorkspace({
             the model has one. Artifacts expire seven days after creation.
           </p>
           <p>
-            The latest 100 durable jobs remain visible after navigation. Expired
-            artifacts cannot be downloaded.
+            History shows the latest 100 jobs you can access. You cannot
+            download expired exports.
           </p>
+          {deviceGroupScoped ? (
+            <p>
+              Each download checks that you still have access to every device in
+              the saved export.
+            </p>
+          ) : null}
         </>
       }
       filters={
@@ -453,6 +466,12 @@ export function ExportWorkspace({
       ) : null}
       <Panel>
         <h2>Export history</h2>
+        {deviceGroupScoped ? (
+          <p>
+            Exports cover your permitted groups. Licences and Policy revisions
+            require fleet-wide access.
+          </p>
+        ) : null}
         {populatedHistory === null ? (
           <QueryBoundary
             state={historyState}

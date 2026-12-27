@@ -24,7 +24,7 @@ type userDeviceScopeEntry struct {
 func (userDeviceScopeEntry) auditEntry() {}
 
 // NewUserDeviceScopeChanged records the scope a person now has: the given
-// device groups, or fleet-wide when groups is nil.
+// device groups, no devices for an empty slice, or fleet-wide for nil.
 // Use the same instant for any commands withdrawn by this change.
 func NewUserDeviceScopeChanged(actor, subject uuid.UUID, groups []uuid.UUID, at time.Time) (Entry, error) {
 	entry := userDeviceScopeEntry{actor: actor, subject: subject, at: at}
@@ -40,20 +40,18 @@ func NewUserDeviceScopeChanged(actor, subject uuid.UUID, groups []uuid.UUID, at 
 
 func (entry userDeviceScopeEntry) record() (postgresAuditRecord, error) {
 	invalid := errors.New("device scope audit entry is invalid")
-	if !validAuditOccurredAt(entry.at) || entry.actor == uuid.Nil || entry.subject == uuid.Nil || entry.actor == entry.subject || (entry.groups != nil && len(entry.groups) == 0) {
+	if !validAuditOccurredAt(entry.at) || entry.actor == uuid.Nil || entry.subject == uuid.Nil || entry.actor == entry.subject {
 		return postgresAuditRecord{}, invalid
 	}
-	var groups []string
 	for index, group := range entry.groups {
 		if group == uuid.Nil || (index > 0 && entry.groups[index-1] == group) {
 			return postgresAuditRecord{}, invalid
 		}
-		groups = append(groups, group.String())
 	}
 	data, err := json.Marshal(struct {
-		SchemaVersion  int      `json:"schemaVersion"`
-		DeviceGroupIDs []string `json:"deviceGroupIds"`
-	}{1, groups})
+		SchemaVersion  int         `json:"schemaVersion"`
+		DeviceGroupIDs []uuid.UUID `json:"deviceGroupIds"`
+	}{1, entry.groups})
 	if err != nil {
 		return postgresAuditRecord{}, err
 	}

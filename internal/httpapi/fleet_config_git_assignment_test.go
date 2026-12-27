@@ -204,6 +204,31 @@ WHERE r.assignment_id=$1 AND r.actor_session_id IS NULL AND r.actor_user_id=$2 A
 			t.Fatalf("console change to an owned assignment: %v", err)
 		}
 	}
+	t.Run("form save preserves Git pin", func(t *testing.T) {
+		router, _ := buildFullProfileScopeRouter(t, pool)
+		operator := seedProfileScopeActor(f.ctx, t, f.h, "operator", nil)
+		scopeActorToGroups(f.ctx, t, pool, f.owner.UserID, operator, groups["design"], groups["office"])
+		body := fmt.Sprintf(`{"expectedRevision":2,"settings":{"displayName":"Revised Wi-Fi","payloadType":"com.apple.wifi.managed","payload":{"SSID_STR":"Revised Wi-Fi","EncryptionType":"None"}},"reinstall":false,"groupIds":[%q,%q],"copy":false}`, groups["design"].String(), groups["office"].String())
+		result := sendProfileScopeHTTP(router, operator, http.MethodPost, "/api/v1/mdm/profiles/library/"+second.String()+"/form-revisions", body)
+		var conflict codeownership.Conflict
+		if result.Code != http.StatusConflict || json.Unmarshal(result.Body.Bytes(), &conflict) != nil || conflict.Code != "code-owned" || conflict.ResourceKey != "office-wifi" || conflict.SourceRevision != source.commit {
+			t.Errorf("form save = %d %s, want Git ownership conflict", result.Code, result.Body)
+		}
+		if got := current("office-wifi"); got != created {
+			t.Errorf("form save changed the pin: %+v", got)
+		}
+		for query, want := range map[string]int{
+			`SELECT count(*) FROM mdm_profiles`:                               2,
+			`SELECT count(*) FROM mdm_profile_library_revisions`:              2,
+			`SELECT count(*) FROM mdm_layer_assignments`:                      1,
+			`SELECT count(*) FROM mdm_layer_assignment_revisions`:             1,
+			`SELECT count(*) FROM mdm_layer_triggers WHERE kind='assignment'`: 1,
+		} {
+			if got := count(query); got != want {
+				t.Errorf("after refused form save: %s = %d, want %d", query, got, want)
+			}
+		}
+	})
 	_, err = console.Revise(f.ctx, f.owner, created.id, retract, "git-assignment-owned-01")
 	refuseOwned(err)
 	_, err = console.Revise(f.ctx, f.owner, created.id, layercompose.RevisionInput{State: "claim", ExpectedRevision: 1, LibraryProfileID: &second}, "git-assignment-owned-02")

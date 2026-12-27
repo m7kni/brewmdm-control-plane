@@ -77,7 +77,7 @@ func TestAnOwnerChangesTheSigningKeyOnceAndTheOldKeySignsForTheNew(t *testing.T)
 		leftBehind *int64
 		want       error
 	}{
-		"not an Owner":                    {seedPolicyOwner(ctx, t, harness, "admin", "general", true, true).actor(), 1, nil, ErrActivationForbidden},
+		"not an administrator":            {seedPolicyOwner(ctx, t, harness, "operator", "general", true, true).actor(), 1, nil, ErrActivationForbidden},
 		"no recent confirmation":          {seedPolicyOwner(ctx, t, harness, "owner", "general", false, true).actor(), 1, nil, ErrActivationForbidden},
 		"another epoch":                   {owner.actor(), 2, nil, ErrSigningKeyConflict},
 		"a broken chain with a good key":  {owner.actor(), 1, &two, ErrSigningKeyConflict},

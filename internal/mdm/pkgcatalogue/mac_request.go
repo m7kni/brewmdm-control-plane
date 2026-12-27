@@ -12,9 +12,12 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -38,9 +41,13 @@ const (
 	MacRequestStillThere   = "still-installed" // the uninstall script passed and later inventory still shows the app
 	MacRequestChanged      = "changed"         // the item, its approval, the offer or the Mac changed first
 	MacRequestExpired      = "expired"         // the Mac did not answer in time
-	// The agent credential that asked, or approved the request, was revoked or expired,
-	// or its Owner lost the authority, before the package or the script went.
+	// The agent credential or requester that asked, or approved the request, was
+	// revoked or expired, or lost the authority, before the package or the script went.
 	MacRequestCredentialEnded = "credential-ended" // #nosec G101 -- an end reason, not a credential.
+	// The target Mac left the requester's permitted device scope before release.
+	MacRequestScopeEnded = "scope-ended"
+	// The offer or assignment authorising a scoped install ended before release.
+	MacRequestOfferEnded = "offer-ended"
 )
 
 // What an open ask waits for.
@@ -71,9 +78,10 @@ type macRequest struct {
 
 // MacRequest is one ask as the console lists it.
 type MacRequest struct {
-	ID            string       `json:"id"`
-	Kind          string       `json:"kind"`
-	EnrolmentID   string       `json:"enrolmentId"`
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	EnrolmentID string `json:"enrolmentId"`
+	*inventory.DeviceNames
 	RevisionID    string       `json:"revisionId"`
 	TargetVersion string       `json:"targetVersion"`
 	SelfService   bool         `json:"selfService"`
@@ -154,12 +162,12 @@ func startRequestStep(ctx context.Context, tx pgx.Tx, r macRequest, stage string
 	if err != nil {
 		return err
 	}
-	return insertScriptStep(ctx, tx, scriptStep{revision: r.revision, generation: r.generation, device: r.device, stage: stage, script: choice}, r.item, r.enrolment, delivery, hostedUUID(r.id), now)
+	return insertScriptStep(ctx, tx, scriptStep{revision: r.revision, generation: r.generation, device: r.device, stage: stage, script: choice}, r.item, r.enrolment, delivery, pgconv.ZeroToNullUUID(r.id), now)
 }
 
 // auditScriptAsk records who asked one Mac to run a script of this item.
 func (s *Service) auditScriptAsk(ctx context.Context, tx pgx.Tx, session auth.Session, r macRequest, script *ItemScript, now time.Time) error {
-	who, err := browserActor(session)
+	who, err := packageActor(session)
 	if err != nil {
 		return err
 	}
@@ -169,9 +177,7 @@ func (s *Service) auditScriptAsk(ctx context.Context, tx pgx.Tx, session auth.Se
 	}
 	fact := audit.ManagedScript{Event: audit.ManagedScriptRunRequested, Actor: who.user, Session: who.session, AgentCredential: who.token,
 		Script: choice.ScriptID, Revision: choice.Revision, DeviceCount: 1, Item: r.item, Enrolment: r.enrolment, At: now}
-	if session.AgentGrant != nil {
-		fact.AgentUse = session.AgentGrant.UseID
-	}
+	fact.AgentUse = session.TokenUseID().UUID
 	entry, err := audit.NewManagedScript(fact)
 	if err != nil {
 		return err
@@ -237,21 +243,39 @@ func (s *Service) ReadMacRequests(ctx context.Context, session auth.Session, ite
 	}
 	out := MacRequests{Items: []MacRequest{}}
 	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := who.requireRead(ctx, tx); err != nil {
+		now, sc, err := who.resolveScope(ctx, tx, session, opCatalogueMacRequests, authz.FleetRead, auth.LockNone)
+		if err != nil {
 			return err
+		}
+		if sc.restricted {
+			visible, err := itemVisibleToScope(ctx, tx, sc, itemID)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
 		}
 		if _, err := loadCatalogueItem(ctx, tx, itemID, false); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, macRequestSelect+` WHERE r.item_id=$1 ORDER BY r.created_at DESC,r.id LIMIT $2`, itemID, macRequestRows)
+		var rows pgx.Rows
+		if sc.restricted {
+			rows, err = tx.Query(ctx, `WITH `+visibleEnrolmentsCTE("$3", "$4", "$5")+`
+`+macRequestSelect+`
+ JOIN visible_enrolments ve ON ve.enrolment_id=r.enrolment_id
+ JOIN mdm_package_catalogue_items i ON i.id=r.item_id
+ WHERE r.item_id=$1 AND (
+   EXISTS (SELECT 1 FROM mdm_package_catalogue_assignments a WHERE `+approvedAssignmentCoversSQL("ve.enrolment_id")+`)
+   OR EXISTS (SELECT 1 FROM mdm_self_service_offers o WHERE `+approvedOfferCoversSQL("ve.enrolment_id")+`)
+ ) ORDER BY r.created_at DESC,r.id LIMIT $2`, itemID, macRequestRows, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg())
+		} else {
+			rows, err = tx.Query(ctx, macRequestSelect+` WHERE r.item_id=$1 ORDER BY r.created_at DESC,r.id LIMIT $2`, itemID, macRequestRows)
+		}
 		if err != nil {
 			return err
 		}
 		requests, err := pgx.CollectRows(rows, scanMacRequest)
-		if err != nil {
-			return err
-		}
-		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -262,7 +286,7 @@ func (s *Service) ReadMacRequests(ctx context.Context, session auth.Session, ite
 			}
 			out.Items = append(out.Items, item)
 		}
-		return nil
+		return nameMacRequests(ctx, tx, out.Items)
 	})
 	if err != nil {
 		return MacRequests{}, err
@@ -270,8 +294,30 @@ func (s *Service) ReadMacRequests(ctx context.Context, session auth.Session, ite
 	return out, nil
 }
 
+func nameMacRequests(ctx context.Context, tx pgx.Tx, requests []MacRequest) error {
+	if len(requests) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(requests))
+	for _, request := range requests {
+		ids = append(ids, request.EnrolmentID)
+	}
+	slices.Sort(ids)
+	display, err := inventory.ReadEnrolmentDisplay(ctx, tx, slices.Compact(ids))
+	if err != nil {
+		return err
+	}
+	for i := range requests {
+		if identity, ok := display[requests[i].EnrolmentID]; ok {
+			names := identity.DeviceNames
+			requests[i].DeviceNames = &names
+		}
+	}
+	return nil
+}
+
 func (r macRequest) view(ctx context.Context, tx pgx.Tx, now time.Time, limits Limits) (MacRequest, error) {
-	steps, err := readScriptSteps(ctx, tx, r.item, r.enrolment, hostedUUID(r.id), now, limits.SweepHistoryRows)
+	steps, err := readScriptSteps(ctx, tx, r.item, r.enrolment, pgconv.ZeroToNullUUID(r.id), now, limits.SweepHistoryRows)
 	if err != nil {
 		return MacRequest{}, err
 	}
@@ -394,7 +440,7 @@ func (worker *AssignmentSweep) advanceMacRequest(ctx context.Context, tx pgx.Tx,
 	if p.now, err = storepkg.DatabaseNow(ctx, tx); err != nil {
 		return err
 	}
-	if p.steps, err = readScriptSteps(ctx, tx, itemID, enrolment, hostedUUID(id), p.now, worker.limits.SweepHistoryRows); err != nil {
+	if p.steps, err = readScriptSteps(ctx, tx, itemID, enrolment, pgconv.ZeroToNullUUID(id), p.now, worker.limits.SweepHistoryRows); err != nil {
 		return err
 	}
 	reason, err := p.next(ctx)
@@ -421,14 +467,37 @@ func (p *requestProgress) next(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var checked *macDeliveryOutcome
 	if len(p.steps) > 0 && p.steps[0].reason == "" {
 		open := &p.steps[0]
 		if !open.issued {
-			allowed, err := p.r.stepAllowed(ctx, p.tx, p.item, p.sent != nil, false)
+			expires := p.r.scriptDeadline(open.stage, p.sent)
+			if expires.IsZero() {
+				return MacRequestChanged, nil
+			}
+			outcome, err := p.r.checkDelivery(ctx, p.tx, p.sent != nil, expires)
 			if err != nil {
 				return "", err
 			}
-			if !allowed || !attached.stage(open.stage).runs(open.script) {
+			checked = &outcome
+			switch outcome.delivery.Result {
+			case auth.Defer:
+				return "", nil
+			case auth.Close:
+				open.close(StepSuperseded, nil, p.now)
+				if err := endScriptStep(ctx, p.tx, open); err != nil {
+					return "", err
+				}
+				if err := p.auditDelivery(ctx, outcome); err != nil {
+					return "", err
+				}
+				return macRequestClosedReason(outcome.delivery.Reason), nil
+			}
+			mac, err := observation.ReadReportingDevice(ctx, p.tx, p.r.enrolment)
+			if err != nil {
+				return "", err
+			}
+			if !stands || mac.ID != p.r.device || !attached.stage(open.stage).runs(open.script) {
 				open.close(StepSuperseded, nil, p.now)
 			}
 		}
@@ -453,7 +522,37 @@ func (p *requestProgress) next(ctx context.Context) (string, error) {
 	case p.sent != nil:
 		return p.installed(ctx, attached.PostInstall)
 	}
-	return p.install(ctx, attached)
+	return p.install(ctx, attached, checked)
+}
+
+type macDeliveryOutcome struct {
+	pending  auth.Pending
+	delivery auth.Delivery
+	personal bool
+}
+
+func macRequestClosedReason(deliveryReason string) string {
+	switch deliveryReason {
+	case string(audit.AccessDeliveryScopeEnded):
+		return MacRequestScopeEnded
+	case string(audit.AccessDeliveryOfferEnded):
+		return MacRequestOfferEnded
+	case string(audit.AccessDeliveryExpired):
+		return MacRequestExpired
+	default:
+		return MacRequestCredentialEnded
+	}
+}
+
+func (p *requestProgress) auditDelivery(ctx context.Context, outcome macDeliveryOutcome) error {
+	if !outcome.personal {
+		return nil
+	}
+	entry, err := auth.DeliveryAuditEntry(outcome.pending, outcome.delivery, p.now)
+	if err != nil {
+		return err
+	}
+	return p.worker.catalogue.appender.Append(ctx, p.tx, entry)
 }
 
 // askAllowed reports whether what the person asked for may still go on. It is the one
@@ -488,10 +587,29 @@ func askAllowed(ctx context.Context, tx pgx.Tx, item catalogueItem, r macRequest
 	return observation.OfferCovers(ctx, tx, r.offer.Bytes, r.device, r.enrolment)
 }
 
+// scriptDeadline recovers the same window that runScript used when it queued
+// the step. Requeueing an uncollected script never starts another window.
+func (r macRequest) scriptDeadline(stage string, sent *appinstall.DeliveryStatus) time.Time {
+	if stage != StagePostInstall {
+		return r.createdAt.Add(requestWindow)
+	}
+	if sent == nil {
+		return time.Time{}
+	}
+	outcome, at := attemptOutcome(*sent, nil)
+	if outcome != "verified" && outcome != "not-verified" {
+		return time.Time{}
+	}
+	if at != nil {
+		return at.Add(requestWindow)
+	}
+	return sent.Queued.At.Add(requestWindow)
+}
+
 // stepAllowed adds the Mac that would run the script, which must still be the one that
-// was asked, on the same enrolment, and the credential of an agent that asked. The signer holds
-// that credential, because its script leaves with the transaction.
-func (r macRequest) stepAllowed(ctx context.Context, tx pgx.Tx, item catalogueItem, sent, lock bool) (bool, error) {
+// was asked, on the same enrolment, and runs the shared non-blocking handoff check
+// for personal requests.
+func (r macRequest) stepAllowed(ctx context.Context, tx pgx.Tx, item catalogueItem, sent bool, expires time.Time) (bool, error) {
 	mac, err := observation.ReadReportingDevice(ctx, tx, r.enrolment)
 	if err != nil || mac.ID != r.device {
 		return false, err
@@ -499,42 +617,105 @@ func (r macRequest) stepAllowed(ctx context.Context, tx pgx.Tx, item catalogueIt
 	if allowed, err := askAllowed(ctx, tx, item, r, sent); err != nil || !allowed {
 		return false, err
 	}
-	return r.credentialStands(ctx, tx, lock)
-}
-
-// credentialStands applies the original install or uninstall right at
-// every handoff, including the post-install script. A device request
-// without an approver is authorised by its offer.
-func (r macRequest) credentialStands(ctx context.Context, tx pgx.Tx, lock bool) (bool, error) {
-	if !r.user.Valid && !r.agentUse.Valid {
-		return true, nil
-	}
-	capability := authz.OperationsCreate
-	if r.kind == MacUninstall {
-		capability = authz.SoftwareManage
-	}
-	if r.agentUse.Valid {
-		err := auth.RequireAgentUse(ctx, tx, r.agentUse.Bytes, capability, lock)
-		if errors.Is(err, auth.ErrSessionUnavailable) {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-	}
-	var person *auth.DeliveryPrincipal
-	var inScope bool
-	if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment(requester.user_id,$3),`+auth.DeliveryPrincipalSQL+`
- FROM (SELECT $1::uuid AS user_id,$2::uuid AS agent_use_id,false AS secrets) requester`, r.user, r.agentUse, r.enrolment).Scan(&inScope, &person); err != nil {
+	outcome, err := r.checkDelivery(ctx, tx, sent, expires)
+	if err != nil {
 		return false, err
 	}
-	return inScope && person.Has(capability), nil
+	return outcome.delivery.Result == auth.Allow, nil
+}
+
+// checkDelivery rechecks the requester, agent credential use, device scope and
+// (for limited callers before the package is sent) live approved offer or
+// assignment coverage inside one non-blocking savepoint via auth.CheckDeliveryWith.
+// A device self-service request without an approver is authorised by its offer.
+func (r macRequest) checkDelivery(ctx context.Context, tx pgx.Tx, sent bool, expires time.Time) (macDeliveryOutcome, error) {
+	if !r.user.Valid && !r.agentUse.Valid {
+		now, err := storepkg.DatabaseNow(ctx, tx)
+		if err != nil {
+			return macDeliveryOutcome{}, err
+		}
+		if !expires.After(now) {
+			return macDeliveryOutcome{delivery: auth.Delivery{Result: auth.Close, Reason: string(audit.AccessDeliveryExpired)}}, nil
+		}
+		return macDeliveryOutcome{
+			delivery: auth.Delivery{Result: auth.Allow, Reason: string(audit.AccessDeliveryAllowed)},
+			personal: false,
+		}, nil
+	}
+	var userID uuid.UUID
+	if r.user.Valid {
+		userID = r.user.Bytes
+	}
+	var tokenUse uuid.NullUUID
+	if r.agentUse.Valid {
+		tokenUse = uuid.NullUUID{UUID: r.agentUse.Bytes, Valid: true}
+	}
+	target := devicescope.Target{Kind: devicescope.TargetEnrolment, ID: r.enrolment}
+	var op auth.Operation
+	var extra auth.DeliveryProductCheck
+	var fleet authz.Capability
+	if r.kind == MacUninstall {
+		fleet = authz.SoftwareManage
+		op = auth.OperationFor("mdm.package-catalogue.uninstall.deliver", fleet)
+	} else {
+		op = auth.OperationFor(auth.OpKeyPackageInstallDelivery, authz.OperationsCreate, authz.FleetRead)
+		extra = func(ctx context.Context, sp pgx.Tx, actor auth.Actor, decision auth.Delivery) (auth.Delivery, error) {
+			// CheckDeliveryWith has verified the exact use. Selected tokens
+			// still need an offer for post-install and fleet-scoped work.
+			var selected bool
+			if tokenUse.Valid {
+				if err := sp.QueryRow(ctx, `SELECT actor_user_id IS NULL FROM api_token_audit_events WHERE id=$1 AND operation='use'`, tokenUse.UUID).Scan(&selected); err != nil {
+					return auth.Delivery{}, err
+				}
+			}
+			if !selected {
+				if sent {
+					return decision, nil
+				}
+				sc, err := scopeForActor(ctx, sp, actor, op)
+				if err != nil {
+					return auth.Delivery{}, err
+				}
+				if !sc.restricted {
+					return decision, nil
+				}
+			}
+			approvalID, covered, err := enrolmentCoveredByItemOfferOrAssignment(ctx, sp, r.item, r.revision, r.enrolment, true)
+			if err != nil {
+				return auth.Delivery{}, err
+			}
+			if !covered {
+				return auth.Delivery{
+					Result:   auth.Close,
+					Reason:   string(audit.AccessDeliveryOfferEnded),
+					Evidence: auth.Evidence{Target: target, TokenUse: tokenUse},
+				}, nil
+			}
+			decision.Evidence.Approval = uuid.NullUUID{UUID: approvalID, Valid: true}
+			return decision, nil
+		}
+	}
+	pending := auth.Pending{
+		RequestID:       r.id,
+		UserID:          userID,
+		TokenUse:        tokenUse,
+		Operation:       op,
+		FleetCapability: fleet,
+		Target:          target,
+		ExpiresAt:       expires,
+	}
+	fetchDeadline, _ := ctx.Deadline()
+	delivery, err := auth.CheckDeliveryWith(ctx, tx, pending, fetchDeadline, extra)
+	if err != nil {
+		return macDeliveryOutcome{}, err
+	}
+	return macDeliveryOutcome{pending: pending, delivery: delivery, personal: true}, nil
 }
 
 // install sends the package once its pre-install script has passed. That pass is
 // for this ask, so it lets this one package through. The post-install script must
 // still be approved, or the package would arrive without it.
-func (p *requestProgress) install(ctx context.Context, attached *ItemScripts) (string, error) {
+func (p *requestProgress) install(ctx context.Context, attached *ItemScripts, prior *macDeliveryOutcome) (string, error) {
 	if attached.PostInstall != nil && attached.PostInstall.State != ScriptApproved {
 		return MacRequestChanged, nil
 	}
@@ -548,10 +729,23 @@ func (p *requestProgress) install(ctx context.Context, attached *ItemScripts) (s
 	} else if changed {
 		return MacRequestChanged, nil
 	}
-	if stands, err := p.r.credentialStands(ctx, p.tx, true); err != nil {
-		return "", err
-	} else if !stands {
-		return MacRequestCredentialEnded, nil
+	var outcome macDeliveryOutcome
+	if prior != nil {
+		outcome = *prior
+	} else {
+		outcome, err = p.r.checkDelivery(ctx, p.tx, false, p.r.createdAt.Add(requestWindow))
+		if err != nil {
+			return "", err
+		}
+	}
+	switch outcome.delivery.Result {
+	case auth.Defer:
+		return "", nil
+	case auth.Close:
+		if err := p.auditDelivery(ctx, outcome); err != nil {
+			return "", err
+		}
+		return macRequestClosedReason(outcome.delivery.Reason), nil
 	}
 	if busy, err := enterpriseDeliveryInProgress(ctx, p.tx, p.r.enrolment, p.item.bundle, true); err != nil || busy {
 		return p.expired(p.r.createdAt), err
@@ -577,6 +771,9 @@ func (p *requestProgress) install(ctx context.Context, attached *ItemScripts) (s
 	if _, err := p.worker.producer.CreateRequestedTx(ctx, p.tx, p.scope, p.r.id); errors.Is(err, appinstall.ErrForbidden) || errors.Is(err, appinstall.ErrNotFound) {
 		return MacRequestChanged, nil // Refused before anything was queued.
 	} else if err != nil {
+		return "", err
+	}
+	if err := p.auditDelivery(ctx, outcome); err != nil {
 		return "", err
 	}
 	if err := usePreinstallPass(ctx, p.tx, pass.id, p.r.id); err != nil {
@@ -653,10 +850,18 @@ func (p *requestProgress) runScript(ctx context.Context, stage string, script *I
 			return step, "", nil
 		}
 	}
-	if stands, err := p.r.credentialStands(ctx, p.tx, true); err != nil {
+	outcome, err := p.r.checkDelivery(ctx, p.tx, p.sent != nil, since.Add(requestWindow))
+	if err != nil {
 		return nil, "", err
-	} else if !stands {
-		return nil, MacRequestCredentialEnded, nil
+	}
+	switch outcome.delivery.Result {
+	case auth.Defer:
+		return nil, "", nil
+	case auth.Close:
+		if err := p.auditDelivery(ctx, outcome); err != nil {
+			return nil, "", err
+		}
+		return nil, macRequestClosedReason(outcome.delivery.Reason), nil
 	}
 	if reason := p.expired(since); reason != "" {
 		return nil, reason, nil
@@ -677,6 +882,9 @@ func (p *requestProgress) runScript(ctx context.Context, stage string, script *I
 	}
 	var busy bool
 	if err := p.tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mdm_package_catalogue_script_steps WHERE item_id=$1 AND enrolment_id=$2 AND closed_at IS NULL)`, p.r.item, p.r.enrolment).Scan(&busy); err != nil || busy {
+		return nil, "", err
+	}
+	if err := p.auditDelivery(ctx, outcome); err != nil {
 		return nil, "", err
 	}
 	return nil, "", startRequestStep(ctx, p.tx, p.r, stage, script, delivery, p.now)

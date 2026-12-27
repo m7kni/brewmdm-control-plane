@@ -42,10 +42,10 @@ var (
 )
 
 // StatusCapability gates the value-free custody status and readiness. Every
-// change and every reveal is Owner-only under a fresh native Owner session.
+// change and every reveal requires fresh administrative authority.
 const StatusCapability = authz.FleetRead
 
-// Operations an Owner may request.
+// Operations an Owner or Admin may request.
 const (
 	OperationSet    = "set"
 	OperationRotate = "rotate"
@@ -91,7 +91,7 @@ func sessionIdentity(session auth.Session) (uuid.UUID, uuid.UUID, error) {
 	return actor, sessionID, nil
 }
 
-// requireOwner is the fresh native Owner predicate, locked through commit.
+// requireOwner is the fresh administrative predicate, locked through commit.
 func requireOwner(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.UUID) error {
 	if sessionID == uuid.Nil {
 		err := auth.RequireAgentOperation(ctx, tx, actor, "", true)
@@ -104,7 +104,7 @@ func requireOwner(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.UUID) er
 	if err != nil {
 		return err
 	}
-	if err = auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sessionID, now); err != nil {
+	if err = auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, sessionID, now); err != nil {
 		return ErrForbidden
 	}
 	return nil
@@ -309,7 +309,7 @@ func (s *Service) Readiness(ctx context.Context, session auth.Session, enrolment
 			return err
 		}
 		// Readiness carries no lock credential, so an admitted agent grant
-		// issued by an Owner may read it; it is rechecked in this snapshot.
+		// issued by an Owner or Admin may read it; it is rechecked in this snapshot.
 		if session.AgentGrant != nil {
 			err = auth.RequireAgentGrant(ctx, tx, session, StatusCapability, false)
 		} else {
@@ -382,7 +382,7 @@ type Receipt struct {
 }
 
 // RequestChange queues one Recovery Lock change for one active Apple silicon
-// Mac device-channel enrolment. Authority is a fresh native Owner session,
+// Mac device-channel enrolment. Authority is a confirmed Owner or Admin session,
 // re-proved inside the transaction after every lock. Set needs no held
 // credential and a device that does not report a lock; rotate and clear
 // present the current version's password; verify re-checks one uncertain
@@ -822,7 +822,7 @@ func ValidReasonCode(reason string) bool {
 	return audit.ValidMDMSecretRevealReason(reason)
 }
 
-// Reveal returns one revealable version's password to a fresh native Owner
+// Reveal returns one revealable version's password to a confirmed Owner or Admin
 // session. The password is opened before the authoritative transaction
 // (holding no connection) and returned only after that transaction re-proves
 // authority, re-reads the version and commits its value-free audit event; any
@@ -970,10 +970,21 @@ func (v version) disclosureState(versions []version) string {
 		return StateUncertain
 	}
 	if state == StateCurrent {
+		// Re-verification can confirm an older request after a later change.
+		// Only changes since that confirmation cast doubt on the password.
+		confirmed := v.requestedAt
+		if v.resolvedAt != nil {
+			confirmed = *v.resolvedAt
+		}
 		for _, other := range versions {
-			if other.fresh() && other.requesterClosed && !other.requestedAt.Before(v.requestedAt) {
-				switch other.effective() {
-				case StatePending, StateUncertain, StateVerifying:
+			if !other.fresh() || other.requestedAt.Before(confirmed) {
+				continue
+			}
+			switch other.effective() {
+			case StateUncertain:
+				return StateUncertain
+			case StatePending, StateVerifying:
+				if other.requesterClosed {
 					return StateUncertain
 				}
 			}

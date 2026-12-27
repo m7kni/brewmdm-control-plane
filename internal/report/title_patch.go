@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
@@ -16,18 +15,29 @@ import (
 
 var errReportTitleNotFound = errors.New("report title not found")
 
-func validTitleID(value string) bool {
-	return canonicalid.Valid(value)
-}
-
 // titlePatch is a current snapshot, not a reconstruction of the requested
 // history window. The admission clock starts at local admission. The upstream
 // observation clock records when BrewMDM first saw the current version in the
 // reviewed release source, not when the publisher released it.
-func titlePatch(ctx context.Context, tx pgx.Tx, titleID string, now time.Time) (rowSource, error) {
-	titles, err := pkgcatalogue.ReadTitlePatchEvidence(ctx, tx, titleID, now)
+func titlePatch(ctx context.Context, tx pgx.Tx, titleID string, now time.Time, scope reportScope) (rowSource, error) {
+	var titles []pkgcatalogue.TitlePatchEvidence
+	var err error
+	if scope.restricted {
+		titles, err = pkgcatalogue.ReadTitlePatchEvidenceForScope(ctx, tx, titleID, now, scope.userID, scope.qualified)
+	} else {
+		titles, err = pkgcatalogue.ReadTitlePatchEvidence(ctx, tx, titleID, now)
+	}
 	if err != nil {
 		return nil, err
+	}
+	if scope.restricted {
+		filtered := make([]pkgcatalogue.TitlePatchEvidence, 0, len(titles))
+		for _, title := range titles {
+			if len(title.Targets) > 0 {
+				filtered = append(filtered, title)
+			}
+		}
+		titles = filtered
 	}
 	if titleID != "" && len(titles) == 0 {
 		return nil, errReportTitleNotFound
@@ -62,7 +72,7 @@ func titlePatch(ctx context.Context, tx pgx.Tx, titleID string, now time.Time) (
 	if titleID != "" {
 		return source, nil
 	}
-	return joinRows(source, brewPackagePatch(ctx, tx), iosManagedAppPatch(ctx, tx)), nil
+	return joinRows(source, brewPackagePatchScoped(ctx, tx, scope), iosManagedAppPatch(ctx, tx, scope)), nil
 }
 
 // iosManagedAppCTE selects one row per MDM-managed app on each active iPhone or
@@ -90,16 +100,43 @@ SELECT enrolment_id, observed_at, item->>'Identifier' AS identifier, COALESCE(it
 FROM managed
 )`
 
+func iosManagedAppQuery(scope reportScope) (string, []any) {
+	if !scope.restricted {
+		return iosManagedAppCTE, []any{inventory.InstalledApplicationsPath}
+	}
+	cte := `WITH access_scope AS MATERIALIZED (
+SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+), managed AS (
+SELECT e.id AS enrolment_id, f.observed_at, item.value AS item
+FROM mdm_inventory_facts f
+JOIN mdm_enrolments e ON e.id=f.enrolment_id AND e.user_channel_id IS NULL AND e.enabled AND NOT e.checked_out
+JOIN mdm_devices d ON d.device_channel_id=e.device_channel_id AND d.platform='ios'
+JOIN mdm_commands c ON c.id=f.command_id AND c.request_type=f.request_type
+JOIN mdm_enrolment_queue q ON q.enrolment_id=f.enrolment_id AND q.command_id=c.id AND q.state='acknowledged'
+JOIN mdm_command_results r ON r.enrolment_id=q.enrolment_id AND r.command_id=c.id AND r.queue_id=q.id AND r.status='Acknowledged'
+CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(f.value->'items')='array' THEN f.value->'items' ELSE '[]'::jsonb END) AS item(value)
+WHERE f.request_type='InstalledApplicationList' AND f.path=$1 AND f.value->>'state'='reported'
+AND COALESCE(item.value->>'Source','')<>'' AND COALESCE(item.value->>'Identifier','')<>''` + scope.enrolmentFilter("e.id", "e.device_channel_id") + `
+), versioned AS (
+SELECT enrolment_id, observed_at, item->>'Identifier' AS identifier, COALESCE(item->>'Name','') AS name,
+ COALESCE(NULLIF(item->>'ShortVersion',''), NULLIF(item->>'Version',''), '') AS version,
+ CASE item->>'HasUpdateAvailable' WHEN 'true' THEN 'outdated' WHEN 'false' THEN 'up-to-date' ELSE 'unknown' END AS update_state
+FROM managed
+)`
+	return cte, []any{inventory.InstalledApplicationsPath, scope.userID, scope.qualified}
+}
+
 // iosManagedAppPatch lists each managed iPhone and iPad app with device counts,
 // then one row per device so the console can open the device record.
-func iosManagedAppPatch(ctx context.Context, tx pgx.Tx) rowSource {
+func iosManagedAppPatch(ctx context.Context, tx pgx.Tx, scope reportScope) rowSource {
+	cte, args := iosManagedAppQuery(scope)
 	return joinRows(queryRows(func() (pgx.Rows, error) {
-		return tx.Query(ctx, iosManagedAppCTE+`
+		return tx.Query(ctx, cte+`
 SELECT identifier, min(name), count(*)::bigint,
  count(*) FILTER (WHERE update_state='up-to-date')::bigint,
  count(*) FILTER (WHERE update_state='outdated')::bigint,
  COALESCE(array_agg(DISTINCT version) FILTER (WHERE version<>''), '{}')
-FROM versioned GROUP BY identifier ORDER BY identifier COLLATE "C"`, inventory.InstalledApplicationsPath)
+FROM versioned GROUP BY identifier ORDER BY identifier COLLATE "C"`, args...)
 	}, func(result pgx.Rows) (Row, error) {
 		var identifier, name string
 		var installed, current, outdated int64
@@ -109,9 +146,9 @@ FROM versioned GROUP BY identifier ORDER BY identifier COLLATE "C"`, inventory.I
 		}
 		return iosAppRow(identifier, name, installed, current, outdated, versions), nil
 	}), queryRows(func() (pgx.Rows, error) {
-		return tx.Query(ctx, iosManagedAppCTE+`
+		return tx.Query(ctx, cte+`
 SELECT identifier, name, enrolment_id::text, version, update_state, observed_at
-FROM versioned ORDER BY identifier COLLATE "C", enrolment_id`, inventory.InstalledApplicationsPath)
+FROM versioned ORDER BY identifier COLLATE "C", enrolment_id`, args...)
 	}, func(result pgx.Rows) (Row, error) {
 		var identifier, name, enrolment, version, state string
 		var observed time.Time
@@ -138,9 +175,22 @@ func iosAppDeviceRow(identifier, name, enrolment, version, state string, observe
 // not a vendor lookup; a package whose devices disagree is given none. The
 // package detail page holds the per-device drill-down.
 func brewPackagePatch(ctx context.Context, tx pgx.Tx) rowSource {
+	return brewPackagePatchScoped(ctx, tx, reportScope{})
+}
+
+func brewPackagePatchScoped(ctx context.Context, tx pgx.Tx, scope reportScope) rowSource {
 	return queryRows(func() (pgx.Rows, error) {
-		return tx.Query(ctx, `
-WITH versions AS (
+		prefix := "WITH "
+		filter := ""
+		var args []any
+		if scope.restricted {
+			prefix = `WITH access_scope AS MATERIALIZED (
+    SELECT fleet, group_id FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[])
+), `
+			filter = scope.endpointFilter("endpoint.id")
+			args = []any{scope.userID, scope.qualified}
+		}
+		return tx.Query(ctx, prefix+`versions AS (
     SELECT package.kind, package.tap_key, package.token,
            COALESCE(package.facts->>'linkedVersion', package.facts->>'installedVersion', '') AS installed,
            package.facts->>'currentVersion' AS latest,
@@ -148,7 +198,7 @@ WITH versions AS (
            count(*) FILTER (WHERE package.facts->>'outdated' = 'true') AS outdated
     FROM device_homebrew_inventory_current_packages package
     JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
-    WHERE endpoint.status = 'active'
+    WHERE endpoint.status = 'active'`+filter+`
     GROUP BY 1, 2, 3, 4, 5
 )
 SELECT kind, tap_key, token, sum(devices)::bigint, sum(outdated)::bigint,
@@ -156,7 +206,7 @@ SELECT kind, tap_key, token, sum(devices)::bigint, sum(outdated)::bigint,
        COALESCE(array_agg(DISTINCT latest ORDER BY latest) FILTER (WHERE latest <> ''), '{}')
 FROM versions
 GROUP BY kind, tap_key, token
-ORDER BY kind COLLATE "C", token COLLATE "C", tap_key COLLATE "C"`)
+ORDER BY kind COLLATE "C", token COLLATE "C", tap_key COLLATE "C"`, args...)
 	}, func(result pgx.Rows) (Row, error) {
 		var kind, tap, token string
 		var installed, outdated int64

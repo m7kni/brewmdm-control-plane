@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -120,7 +121,7 @@ func (service *Service) withAuthorized(ctx context.Context, session auth.Session
 		if err != nil {
 			return ErrUnavailable
 		}
-		err = auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.PolicyRead)
+		err = RequireRead(ctx, tx, session, now)
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}
@@ -129,6 +130,32 @@ func (service *Service) withAuthorized(ctx context.Context, session auth.Session
 		}
 		return operation(queries)
 	})
+}
+
+// RequireRead checks the policy read routes in their data transaction. Only
+// selected tokens have the extra fleet-only rule, even on device explanations.
+func RequireRead(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) error {
+	if session.SelectedGrant == nil {
+		return auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.PolicyRead)
+	}
+	_, err := ResolveSelected(ctx, tx, session)
+	return err
+}
+
+// ResolveSelected returns the issuer for a selected fleet-wide policy read.
+func ResolveSelected(ctx context.Context, tx pgx.Tx, session auth.Session) (auth.Actor, error) {
+	actor, err := auth.ResolveSelectedActor(ctx, tx, session, "policy:read")
+	if err != nil {
+		return auth.Actor{}, err
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("policy.read", authz.PolicyRead))
+	if err != nil {
+		return auth.Actor{}, err
+	}
+	if decision.Result != auth.Permit {
+		return auth.Actor{}, auth.ErrSessionUnavailable
+	}
+	return actor, nil
 }
 
 func (service *Service) queryLimit() int32 {

@@ -86,13 +86,13 @@ func TestCodeOwnershipSuspensionHTTPRejectsInvalidAuthorityAndReasons(t *testing
 			}
 		})
 	}
-	if _, err = f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role='admin' WHERE id=$1`, f.owner.UserID); err != nil {
+	if _, err = f.h.ApplicationPool().Exec(f.ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.owner.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if response := ownershipBrowserPost(f, path, `{"reason":"repair"}`, ""); response.Code != 403 {
-		t.Fatalf("non-Owner=%d %s", response.Code, response.Body.String())
+		t.Fatalf("Operator=%d %s", response.Code, response.Body.String())
 	}
-	if _, err = f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role='owner' WHERE id=$1`, f.owner.UserID); err != nil {
+	if _, err = f.h.ApplicationPool().Exec(f.ctx, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.owner.UserID); err != nil {
 		t.Fatal(err)
 	}
 	// Suspension is routine (#1550): the refused Owner's provider

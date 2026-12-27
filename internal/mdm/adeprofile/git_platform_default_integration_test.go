@@ -169,26 +169,31 @@ func TestGitPlanSetsPlatformDefaults(t *testing.T) {
 			Bundle: planned.Bundle, PlanDigest: planned.Plan.PlanDigest, BundleDigest: planned.Plan.BundleDigest, SourceRevision: planned.Plan.SourceRevision, ExpiresAt: planned.Plan.ExpiresAt})
 		return err
 	}
-	// An Admin's apply is refused with the reason, by token and in the console.
-	refuseAdmin := func(planned fleetconfig.GitPlan, why string) {
+	// Losing administrative authority blocks both an existing token and its issuer's session.
+	const formerSession = byte(0x71)
+	formerID := c.user(formerSession, "admin")
+	former := person(formerSession)
+	c.seed(`UPDATE sessions SET fresh_at=clock_timestamp() WHERE user_id=$1`, formerID)
+	formerSecret := decode[apitoken.Minted](c, c.request(formerSession, http.MethodPost, "/api/v1/access/api-tokens", string(mint)), http.StatusCreated).Secret
+	c.seed(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, formerID)
+	refuseFormer := func(planned fleetconfig.GitPlan) {
 		t.Helper()
-		var refusal fleetconfig.OwnerRequired
-		for route, err := range map[string]error{"token": applyWith(adminSecret, planned), "console": console(admin, planned)} {
-			if !errors.As(err, &refusal) || !strings.HasPrefix(refusal.Error(), "Platform default macos: "+why) {
-				t.Fatalf("Admin's %s apply = %v, want %q", route, err, why)
-			}
+		if err := applyWith(formerSecret, planned); !errors.Is(err, apitoken.ErrUnauthorized) && !errors.Is(err, apitoken.ErrForbidden) {
+			t.Fatalf("demoted issuer's token apply = %v", err)
+		}
+		if err := console(former, planned); !errors.Is(err, fleetconfig.ErrForbidden) {
+			t.Fatalf("demoted issuer's console apply = %v", err)
 		}
 	}
 
 	apply(plan("a-office=create mac-default:default-waiting"))
 	c.run(true)
-	// Only an Owner may choose a platform default in the console, so only an
-	// Owner's plan and apply credential may.
+	// Admins may plan the same defaults in the console and by token.
 	planned := plan("a-office=noop mac-default=adopt")
-	if _, err := planner.PlanGitConnection(ctx, &admin, source, nil); err == nil || !strings.Contains(err.Error(), "Owner") {
-		t.Fatalf("Admin plan of a platform default = %v, want a refusal that says who may", err)
+	if _, err := planner.PlanGitConnection(ctx, &admin, source, nil); err != nil {
+		t.Fatalf("Admin plan of a platform default = %v", err)
 	}
-	if refuseAdmin(planned, "only an Owner"); defaults() != 0 {
+	if refuseFormer(planned); defaults() != 0 {
 		t.Fatalf("a refused apply left %d defaults", defaults())
 	}
 
@@ -196,11 +201,11 @@ func TestGitPlanSetsPlatformDefaults(t *testing.T) {
 	if response := routePlan(planToken(ownerSession)); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "mac-default") {
 		t.Fatalf("plan with an Owner's token = %d %s", response.Code, response.Body)
 	}
-	if response := routePlan(planToken(adminSession)); response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "owner-required") {
+	if response := routePlan(planToken(adminSession)); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "mac-default") {
 		t.Fatalf("plan with an Admin's token = %d %s", response.Code, response.Body)
 	}
 
-	// Taking ownership of the default already in force needs an Owner too.
+	// Adoption of an existing default also rechecks the issuer.
 	ownership := func() string {
 		t.Helper()
 		var state string
@@ -218,7 +223,7 @@ JOIN fleet_config_resource_ownership o USING(resource_key) WHERE k.resource_clas
 	}
 	decode[adeprofile.DefaultSelection](c, c.request(ownerSession, http.MethodPost, "/api/v1/mdm/ade-profile-defaults/macos", `{"profileId":"`+published[0].ID+`"}`), http.StatusOK)
 	inForce := plan("a-office=noop mac-default=adopt")
-	if refuseAdmin(inForce, "only an Owner"); ownership() != "" {
+	if refuseFormer(inForce); ownership() != "" {
 		t.Fatalf("ownership after a refused adoption = %q", ownership())
 	}
 
@@ -254,7 +259,7 @@ FROM mdm_ade_profile_changes c JOIN fleet_config_ade_definitions d ON d.change_i
 	c.seed(`UPDATE fleet_config_ade_definitions SET change_id=$1`, change)
 	wantStale(reviewed, "the published profile changed")
 
-	apply(plan("a-office=noop mac-default=adopt"))
+	must(applyWith(adminSecret, plan("a-office=noop mac-default=adopt")))
 	// The audit event of the change names the apply token that made it.
 	var named int
 	must(pool.QueryRow(ctx, `SELECT count(*) FROM audit_events e JOIN api_agent_domain_events d ON d.event_id=e.id
@@ -265,10 +270,10 @@ WHERE e.data->>'kind'='default-set'`, apitoken.FleetConfigApply).Scan(&named))
 	}
 	plan("a-office=noop mac-default=noop")
 
-	// Git owns the default now. Changing it still needs an Owner.
+	// Git owns the default now. An Admin may correct drift.
 	choose("SYNTHETIC-COPY-1")
 	drifted := plan("a-office=noop mac-default=update")
-	refuseAdmin(drifted, "only an Owner")
+	refuseFormer(drifted)
 	inUse := func() string {
 		t.Helper()
 		var profile string
@@ -278,27 +283,26 @@ WHERE e.data->>'kind'='default-set'`, apitoken.FleetConfigApply).Scan(&named))
 	if inUse() != "SYNTHETIC-COPY-1" {
 		t.Fatalf("a refused apply changed the default to %s", inUse())
 	}
-	must(console(owner, drifted))
+	must(console(admin, drifted))
 	if inUse() != "SYNTHETIC-COPY-3" {
-		t.Fatalf("default after the Owner's console apply = %s", inUse())
+		t.Fatalf("default after the Admin's console apply = %s", inUse())
 	}
 
-	// A suspension hands the default back to the console until an Owner's
-	// credential applies again. An Admin's apply of the unchanged file must not.
+	// Only an active administrator can resume a suspended default.
 	var resource string
 	must(pool.QueryRow(ctx, `SELECT resource_id::text FROM fleet_config_resource_keys WHERE resource_class='platform_default'`).Scan(&resource))
 	_, err = codeownership.NewService(pool).Suspend(ctx, codeownership.SuspendInput{UserID: owner.UserID, SessionID: owner.ID, Class: "platform_default", ResourceID: resource, Reason: "fixture"})
 	must(err)
 	suspended := plan("a-office=noop mac-default=noop")
-	if refuseAdmin(suspended, "an Owner suspended"); ownership() != "suspended" {
+	if refuseFormer(suspended); ownership() != "suspended" {
 		t.Fatalf("ownership after a refused apply = %q", ownership())
 	}
-	if _, err := planner.PlanGitConnection(ctx, &admin, source, nil); err == nil || !strings.Contains(err.Error(), "Platform default macos: an Owner suspended") {
-		t.Fatalf("Admin plan over a suspension = %v, want the reason", err)
+	if _, err := planner.PlanGitConnection(ctx, &admin, source, nil); err != nil {
+		t.Fatalf("Admin plan over a suspension = %v", err)
 	}
-	must(console(owner, plan("a-office=noop mac-default=noop")))
+	must(console(admin, plan("a-office=noop mac-default=noop")))
 	if ownership() != "code-owned" {
-		t.Fatalf("ownership after an Owner's apply = %q", ownership())
+		t.Fatalf("ownership after an Admin's apply = %q", ownership())
 	}
 
 	// An unchanged apply ends the suspension too. A console change must not land

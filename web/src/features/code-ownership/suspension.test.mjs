@@ -32,5 +32,6 @@ const render = (role, ownerAuthority) =>
 
 test('the suspension action follows the server ownerAuthority, not the role name', () => {
   assert.equal(render('owner', false), '')
-  assert.match(render('admin', true), /Suspend code ownership/)
+  assert.match(render('owner', true), /Suspend code ownership/)
+  assert.match(render('admin', false), /Suspend code ownership/)
 })

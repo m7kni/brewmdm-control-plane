@@ -168,7 +168,7 @@ func TestOwnerRetirementRequiresDeviceRevokeCapabilityEvenForReplay(t *testing.T
 	if _, err := service.Retire(ctx, request); err != nil {
 		t.Fatalf("aged-proof replay Retire() = %v, want the routine replay", err)
 	}
-	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, owner.UserID); err != nil {
+	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, owner.UserID); err != nil {
 		t.Fatalf("remove device.revoke: %v", err)
 	}
 	if _, err := service.Retire(ctx, request); !errors.Is(err, ErrDeviceRetirementForbidden) {

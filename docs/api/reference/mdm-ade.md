@@ -21,7 +21,7 @@ Browser FleetRead is rechecked in the same read-only snapshot as the retained re
 
 Manage an ADE token
 
-Requires fresh browser authority or an Owner-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
+Requires fresh browser authority or an Owner- or Admin-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
 
 - Agent credential: `mdm.ade.manage`.
 - Parameters: `X-CSRF-Token` (header).
@@ -31,7 +31,7 @@ Requires fresh browser authority or an Owner-issued agent credential. Browser st
 
 Manage an ADE token
 
-Requires fresh browser authority or an Owner-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
+Requires fresh browser authority or an Owner- or Admin-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
 
 - Agent credential: `mdm.ade.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -42,7 +42,7 @@ Requires fresh browser authority or an Owner-issued agent credential. Browser st
 
 Manage an ADE token
 
-Requires fresh browser authority or an Owner-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
+Requires fresh browser authority or an Owner- or Admin-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
 
 - Agent credential: `mdm.ade.manage`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -53,7 +53,7 @@ Requires fresh browser authority or an Owner-issued agent credential. Browser st
 
 Manage an ADE token
 
-Requires fresh browser authority or an Owner-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
+Requires fresh browser authority or an Owner- or Admin-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
 
 - Agent credential: `mdm.ade.manage`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `id` (path, required).
@@ -64,7 +64,7 @@ Requires fresh browser authority or an Owner-issued agent credential. Browser st
 
 Manage an ADE token
 
-Requires fresh browser authority or an Owner-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
+Requires fresh browser authority or an Owner- or Admin-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
 
 - Agent credential: `mdm.ade.manage`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `id` (path, required).
@@ -75,7 +75,7 @@ Requires fresh browser authority or an Owner-issued agent credential. Browser st
 
 Manage an ADE token
 
-Requires fresh browser authority or an Owner-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
+Requires fresh browser authority or an Owner- or Admin-issued agent credential. Browser step-up is requested before upload admission. An admitted upload refusal returns upload-invalid.
 
 - Agent credential: `mdm.ade.manage`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `id` (path, required).
@@ -86,7 +86,7 @@ Requires fresh browser authority or an Owner-issued agent credential. Browser st
 
 Read recorded ADE token setup status
 
-Requires FleetRead reauthorized in a read-only database snapshot, either with same-origin Fetch Metadata and matching browser CSRF cookie/header or with a full-access Owner agent credential. No body, query, Content-Type, Content-Encoding or Idempotency-Key. Returns a null token when no token is registered, otherwise the registered server name, expiry, shared expiry window and the local sync verdict and times when a completed receipt is recorded. If the sync read fails, the token remains readable with an unavailable sync verdict and no sync times. For the Owner it also returns the current binding's recorded beta programme display metadata, last confirmed observation and last completed attempt, or unavailable status when not confirmed. Failed lookups may retain the last confirmed list. No provider call, credential material, inventory read or lifecycle action.
+Requires FleetRead reauthorized in a read-only database snapshot, either with same-origin Fetch Metadata and matching browser CSRF cookie/header or with a full-access Owner or Admin agent credential. No body, query, Content-Type, Content-Encoding or Idempotency-Key. Returns a null token when no token is registered, otherwise the registered server name, expiry, shared expiry window and the local sync verdict and times when a completed receipt is recorded. If the sync read fails, the token remains readable with an unavailable sync verdict and no sync times. For the Owner or Admin it also returns the current binding's recorded beta programme display metadata, last confirmed observation and last completed attempt, or unavailable status when not confirmed. Failed lookups may retain the last confirmed list. No provider call, credential material, inventory read or lifecycle action.
 
 - Agent credential: `fleet.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).

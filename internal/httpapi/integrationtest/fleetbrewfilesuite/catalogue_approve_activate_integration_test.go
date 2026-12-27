@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/catalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
@@ -112,7 +113,8 @@ FROM policy_baselines b JOIN catalogue_request_policy_proposals p ON p.id = b.id
 	if response := ownershipBrowserPost(f, stalePath, confirm, uuid.NewString()); response.Code != http.StatusConflict {
 		t.Fatalf("stale approval: %d %s, want conflict", response.Code, response.Body)
 	}
-	actor = seedAPITokenBrowserSession(f.ctx, t, f.h, authz.Admin)
+	actor = seedAPITokenBrowserSession(f.ctx, t, f.h, authz.Operator)
+	testdb.AssignCustomRole(t, f.h, f.owner.UserID, actor.UserID, string(authz.CatalogueRequestsManage), string(authz.CatalogueRequestsRead), string(authz.PolicyRead))
 	mount()
 	if response := ownershipBrowserPost(f, stalePath, `{"activateAgainstRevision":2}`, uuid.NewString()); response.Code != http.StatusForbidden {
 		t.Fatalf("request manager without policy activation: %d %s, want forbidden", response.Code, response.Body)

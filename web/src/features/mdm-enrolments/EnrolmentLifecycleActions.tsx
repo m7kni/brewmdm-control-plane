@@ -131,7 +131,7 @@ export interface EnrolmentLifecycleActionsProps {
   readonly onRefused: (enrolmentId: string) => void
 }
 
-// Releasing and retiring are Owner-only; the server decides. The console
+// Releasing and retiring require Owner or Admin; the server decides. The console
 // offers them only with the identity-management capability.
 export function EnrolmentLifecycleActions({
   enrolmentId,
@@ -292,7 +292,7 @@ export function EnrolmentLifecycleActions({
               {removeManagement.releaseUsable &&
                 (allowed
                   ? ' If the device cannot connect, use Release for re-enrolment to release it on the server only.'
-                  : ' If the device cannot connect, ask an Owner to use Release for re-enrolment.')}
+                  : ' If the device cannot connect, ask an Owner or Admin to use Release for re-enrolment.')}
             </p>
           )}
         <p role="status" ref={noticeRef} tabIndex={-1}>
@@ -319,7 +319,7 @@ export function EnrolmentLifecycleActions({
           <p>
             {selected === 'remove-management'
               ? 'This needs a recent confirmation of your sign-in and is recorded in the audit log.'
-              : 'This needs a current Owner session and is recorded in the audit log.'}
+              : 'This needs a current Owner or Admin session and is recorded in the audit log.'}
           </p>
           {selected === 'remove-management' && serialNumber ? (
             <p>Enrolled serial: {serialNumber}</p>

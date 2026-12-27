@@ -108,6 +108,11 @@ Verify any package files you stored separately.
 
 ## Upgrade the copy
 
+Rehearse the stopped procedure if the target image
+[converts to role assignments](upgrade-backup-restore.md#convert-to-role-assignments),
+[enables multiple role assignments](upgrade-backup-restore.md#enable-multiple-role-assignments) or
+[expands Admin access](upgrade-backup-restore.md#expand-admin-access).
+
 1. In the restored lab, record the [committed checkpoint](upgrade-backup-restore.md#read-the-committed-checkpoint)
    and a few device records. Repeat [the backup](#back-up-the-lab) with a new
    directory such as `backup=../before-upgrade`. Keep the original backup.
@@ -117,10 +122,10 @@ Verify any package files you stored separately.
    and keys unchanged.
 3. Run the configuration check and start the new image.
 
-   ```sh
-   docker compose run --rm --no-deps --pull never -T control-plane recovery-check --config-only
-   docker compose up --no-build -d --wait
-   ```
+    ```sh
+    docker compose run --rm --no-deps --pull never -T control-plane recovery-check --config-only
+    docker compose up --no-build -d --wait
+    ```
 
 4. [Wait for HTTPS readiness](compose.md#start-and-sign-in). Startup applies migrations.
    Repeat the checkpoint queries and run the full `recovery-check` command above.
@@ -128,8 +133,8 @@ Verify any package files you stored separately.
 
 If the container exits, run `docker compose ps -a` and follow
 [the interrupted upgrade checks](upgrade-backup-restore.md#if-startup-stops).
-To go back, [restore to a separate project](#restore-to-a-separate-project) from
-the pre-upgrade backup with its matching image and private settings. Choose another
+When the upgrade permits going back, [restore to a separate project](#restore-to-a-separate-project)
+from the pre-upgrade backup with its matching image and private settings. Choose another
 unused directory and project name. Leave the failed installation stopped.
 
 Compose sets the release label to `unstable` for both images. Check the running

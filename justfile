@@ -26,6 +26,10 @@ export GOFLAGS := if env('GOFLAGS', '') =~ '(^|\s)-tags([=\s]|$)' { error("refus
 # shards. These phases never overlap, so the peak stays the larger of gate_test_p and the
 # number of checkin shard lists (three).
 gate_test_p := env('GATE_TEST_P', '4')
+# Caps how many internal/schema parts run at once in test-go-repo-readers. Each part
+# already runs parallel DDL tests against its own PostgreSQL container, so stacking multiple
+# schema containers on a 4-vCPU runner oversubscribes CPU and trips 30s/120s DDL deadlines.
+gate_schema_p := env('GATE_SCHEMA_P', gate_test_p)
 
 # The per-package go test timeout for test-go (and so test-go-shard). It guards against a hung
 # package, not a slow one. CI raises it for small runners, where internal/schema
@@ -109,7 +113,7 @@ go_shard_serial_factor := "2.6"
 # renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
 golangci_version := "v2.16.0"
 # renovate: datasource=go depName=github.com/sqlc-dev/sqlc
-sqlc_version := "v1.31.1"
+sqlc_version := "v1.32.0"
 # renovate: datasource=go depName=github.com/rhysd/actionlint
 actionlint_version := "v1.7.12"
 # just: the runner image carries it and is the only pin CI checks (workflows assert that just is
@@ -1388,11 +1392,23 @@ race-scope:
     echo "$mode"
 
 # run the race tests of the packages whose tests read repository files beyond Go sources and db/
+# scope selects all (default), ordinary (excluding internal/httpapi and internal/schema), httpapi,
+# or schema; with scope=schema, shard INDEX/COUNT runs that fraction of schema_parts.
 [group('check')]
 [no-exit-message]
-test-go-repo-readers:
+test-go-repo-readers scope="all" shard="":
     #!/usr/bin/env bash
     set -euo pipefail
+    scope={{ quote(scope) }}
+    shard={{ quote(shard) }}
+    case "$scope" in
+        all|ordinary|httpapi|schema) ;;
+        *) echo "test-go-repo-readers: unknown scope '$scope' (want all, ordinary, httpapi, or schema)" >&2; exit 2 ;;
+    esac
+    if [ -n "$shard" ] && [ "$scope" != schema ]; then
+        echo "test-go-repo-readers: shard '$shard' only applies to scope 'schema'" >&2
+        exit 2
+    fi
     mapfile -t packages < <(grep -v -e '^#' -e '^[[:space:]]*$' {{ quote(race_repo_readers) }})
     [ "${#packages[@]}" -gt 0 ] || { echo "test-go-repo-readers: {{ race_repo_readers }} lists no package" >&2; exit 1; }
     # Every listed package must still exist, or the list has gone stale and would silently run less.
@@ -1403,20 +1419,50 @@ test-go-repo-readers:
     # Keep the original watchdog and package parallelism for the ordinary readers.
     export CGO_ENABLED=1
     ordinary=()
+    httpapi=0
     schema=0
     for package in "${packages[@]}"; do
-        if [ "$package" = {{ quote(schema_package) }} ]; then schema=1; else ordinary+=("$package"); fi
+        case "$package" in
+            {{ quote(schema_package) }}) schema=1 ;;
+            {{ quote(httpapi_package) }})
+                httpapi=1
+                if [ "$scope" = all ]; then ordinary+=("$package"); fi
+                ;;
+            *) ordinary+=("$package") ;;
+        esac
     done
     status=0
-    if [ "${#ordinary[@]}" -gt 0 ]; then
+    if { [ "$scope" = all ] || [ "$scope" = ordinary ]; } && [ "${#ordinary[@]}" -gt 0 ]; then
         go test -race -timeout=30m -p {{ gate_test_p }} "${ordinary[@]}" || status=1
     fi
-    # The schema parts run side by side, as many at once as the ordinary readers: one after another they
-    # took the nightly job past its 45 minutes. Each part is one go test process, which holds its output
-    # until it ends, so the parts' reports do not mix.
-    if [ "$schema" = 1 ]; then
-        printf '%s\n' {{ schema_parts }} | GATE_FAIL_FAST=0 GOFLAGS={{ quote(caller_goflags) }} xargs -P {{ gate_test_p }} -I PART \
-            just --justfile {{ quote(justfile()) }} --working-directory "$PWD" --no-deps _test-go-schema 30m PART || status=1
+    if [ "$scope" = httpapi ]; then
+        [ "$httpapi" = 1 ] || { echo "test-go-repo-readers: {{ httpapi_package }} is not listed in {{ race_repo_readers }}" >&2; exit 1; }
+        go test -race -timeout=30m -p {{ gate_test_p }} {{ quote(httpapi_package) }} || status=1
+    fi
+    # The schema parts default to gate_test_p concurrency and can be capped separately via
+    # GATE_SCHEMA_P so each part runs without cross-container CPU oversubscription. Each part is
+    # one go test process, which holds its output until it ends, so the parts' reports do not mix.
+    if { [ "$scope" = all ] || [ "$scope" = schema ]; } && [ "$schema" = 1 ]; then
+        read -r -a all_schema <<<{{ quote(schema_parts) }}
+        selected_schema=("${all_schema[@]}")
+        if [ -n "$shard" ]; then
+            if ! [[ $shard =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ]; then
+                echo "test-go-repo-readers: shard must be INDEX/COUNT with 1 <= INDEX <= COUNT, not '$shard'" >&2
+                exit 2
+            fi
+            idx="${BASH_REMATCH[1]}"
+            count="${BASH_REMATCH[2]}"
+            selected_schema=()
+            for i in "${!all_schema[@]}"; do
+                if [ $((i % count + 1)) -eq "$idx" ]; then
+                    selected_schema+=("${all_schema[$i]}")
+                fi
+            done
+        fi
+        if [ "${#selected_schema[@]}" -gt 0 ]; then
+            printf '%s\n' "${selected_schema[@]}" | GATE_FAIL_FAST=0 GOFLAGS={{ quote(caller_goflags) }} xargs -P {{ gate_schema_p }} -I PART \
+                just --justfile {{ quote(justfile()) }} --working-directory "$PWD" --no-deps _test-go-schema 30m PART || status=1
+        fi
     fi
     exit "$status"
 

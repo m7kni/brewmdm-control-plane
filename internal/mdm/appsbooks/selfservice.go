@@ -14,6 +14,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -339,6 +340,10 @@ func latestStoreRequest(ctx context.Context, tx pgx.Tx, where string, args ...an
 // readStoreRequests reads at most limit requests where selects, newest first,
 // each with its state decided in the caller's snapshot.
 func readStoreRequests(ctx context.Context, tx pgx.Tx, where string, limit int, args ...any) ([]storeRequestFacts, error) {
+	return readStoreRequestsJoined(ctx, tx, "", where, limit, args...)
+}
+
+func readStoreRequestsJoined(ctx context.Context, tx pgx.Tx, extraJoin, where string, limit int, args ...any) ([]storeRequestFacts, error) {
 	rows, err := tx.Query(ctx, `SELECT r.id,r.unit_id,r.adam_id,r.pricing_param,r.group_assignment_id,r.device_id,r.enrolment_id,r.requester_local_uid,r.requested_at,r.closed_at IS NOT NULL,
  r.requested_at>statement_timestamp()-interval '`+storeRetryWait+`',
  COALESCE(d.authentication_generation=r.authentication_generation AND e.enabled AND NOT e.checked_out,false),
@@ -352,7 +357,7 @@ LEFT JOIN mdm_licensed_self_service_fulfilments f ON f.request_id=r.id
 LEFT JOIN mdm_apps_books_installs i ON i.id=f.install_id
 LEFT JOIN mdm_apps_books_installs current ON (current.unit_id,current.adam_id,current.pricing_param,current.enrolment_id)=(r.unit_id,r.adam_id,r.pricing_param,r.enrolment_id)
  AND current.retired_at IS NULL
-LEFT JOIN mdm_apps_books_asset_bundles b ON b.adam_id=r.adam_id
+LEFT JOIN mdm_apps_books_asset_bundles b ON b.adam_id=r.adam_id`+extraJoin+`
 WHERE `+where+` ORDER BY r.requested_at DESC,r.id DESC LIMIT `+strconv.Itoa(limit), args...)
 	if err != nil {
 		return nil, err
@@ -413,18 +418,31 @@ type StoreRequestRecord struct {
 }
 
 // StoreRequestPlace continues a run of requests, newest first, after the request
-// ID made at At. Device and Enrolment narrow the run to one Mac unless nil.
+// ID made at At. Device and Enrolment narrow the run to one Mac unless nil,
+// and Search narrows by app name or Mac name.
 type StoreRequestPlace struct {
 	At                pgtype.Timestamptz
 	ID                uuid.UUID
 	Device, Enrolment pgtype.UUID
+	Search            string
 }
 
 // ListStoreRequestsTx reads at most limit requests after place. The caller has
 // authorised the reader.
 func ListStoreRequestsTx(ctx context.Context, tx pgx.Tx, place StoreRequestPlace, limit int) ([]StoreRequestRecord, error) {
-	found, err := readStoreRequests(ctx, tx, `(r.requested_at,r.id)<($1,$2) AND ($3::uuid IS NULL OR r.device_id=$3) AND ($4::uuid IS NULL OR r.enrolment_id=$4)`,
-		limit, place.At, place.ID, place.Device, place.Enrolment)
+	where := `(r.requested_at,r.id)<($1,$2) AND ($3::uuid IS NULL OR r.device_id=$3) AND ($4::uuid IS NULL OR r.enrolment_id=$4)`
+	args := []any{place.At, place.ID, place.Device, place.Enrolment}
+	extraJoin := ""
+	if place.Search != "" {
+		extraJoin = inventory.EnrolmentNames("r.enrolment_id")
+		where += ` AND (strpos(lower(COALESCE(NULLIF(b.store_name,''),b.bundle_identifier,r.adam_id)), lower($5)) > 0
+ OR strpos(lower(COALESCE(names.device_name, '')), lower($5)) > 0
+ OR strpos(lower(COALESCE(names.logical_name, '')), lower($5)) > 0
+ OR r.device_id::text = lower($5)
+ OR r.enrolment_id::text = lower($5))`
+		args = append(args, place.Search)
+	}
+	found, err := readStoreRequestsJoined(ctx, tx, extraJoin, where, limit, args...)
 	if err != nil {
 		return nil, err
 	}

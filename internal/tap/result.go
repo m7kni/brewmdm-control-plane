@@ -56,6 +56,9 @@ func (store *Store) AcceptResult(ctx context.Context, binding DeviceBinding, inp
 		if err != nil || now.Unix() < 0 {
 			return ErrUnavailable
 		}
+		if err := lockDeviceAuthority(ctx, tx, endpointID, keyID, sessionID, now); err != nil {
+			return err
+		}
 		var targetState, tapName string
 		var storedPolicyDigest []byte
 		var activeKeyID uuid.UUID
@@ -70,9 +73,6 @@ func (store *Store) AcceptResult(ctx context.Context, binding DeviceBinding, inp
 		}
 		if activeKeyID != keyID {
 			return ErrUnauthorized
-		}
-		if err := lockDeviceAuthority(ctx, tx, endpointID, keyID, sessionID, now); err != nil {
-			return err
 		}
 		var attemptState string
 		var storedOfferDigest []byte
@@ -223,7 +223,17 @@ func parseResultIngress(binding DeviceBinding, input protocol.OperationResultV1)
 	return endpointID, keyID, sessionID, operationID, attemptID, offerDigest, err
 }
 
+// lockDeviceAuthority locks the endpoint, device key and session in the
+// documented lock order (endpoint -> key -> session), matching
+// deviceauthority.ResolveActiveSession so tap ingress cannot invert against
+// policy fetch or other device paths.
 func lockDeviceAuthority(ctx context.Context, tx pgx.Tx, endpointID, keyID, sessionID uuid.UUID, now time.Time) error {
+	var endpointStatus string
+	if err := tx.QueryRow(ctx, `SELECT status FROM managed_endpoints WHERE id=$1 FOR UPDATE`, endpointID).Scan(&endpointStatus); errors.Is(err, pgx.ErrNoRows) || err == nil && endpointStatus != "active" {
+		return ErrUnauthorized
+	} else if err != nil {
+		return ErrUnavailable
+	}
 	var keyStatus string
 	if err := tx.QueryRow(ctx, `SELECT status FROM device_keys WHERE device_id=$1 AND id=$2 FOR UPDATE`, endpointID, keyID).Scan(&keyStatus); errors.Is(err, pgx.ErrNoRows) || err == nil && keyStatus != "active" {
 		return ErrUnauthorized

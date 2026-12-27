@@ -438,12 +438,56 @@ test('App Store requests read by Mac and page, and refuse facts that disagree', 
     { ...asked, source: 'signed-package' },
     { ...asked, localUid: 0 },
     { ...asked, approval: 'required' },
+    { ...asked, deviceDisplayName: '' },
+    { ...asked, deviceDisplayName: 42 },
   ])
     await assert.rejects(
       client({ items: [bad], nextCursor: null }).api.readStoreRequests(),
       undefined,
       JSON.stringify(bad),
     )
+})
+
+test('request reads pass trimmed search and state filter alongside scope and cursor', async () => {
+  const [asked] = storeRequests.items
+  const managed = client(requests)
+  await managed.api.readRequests(
+    'c1',
+    { deviceId: request.deviceId },
+    undefined,
+    {
+      search: '  Studio Mac  ',
+      state: 'awaiting-approval',
+    },
+  )
+  await managed.api.readRequests(undefined, undefined, undefined, {
+    search: '   ',
+    state: 'other',
+  })
+  const store = client(storeRequests)
+  await store.api.readStoreRequests(
+    'c2',
+    { enrolmentId: asked.enrolmentId },
+    undefined,
+    { search: '  Example  ' },
+  )
+  const nullable = { ...request, deviceDisplayName: null }
+  assert.deepEqual(
+    await client({ items: [nullable], nextCursor: null }).api.readRequests(),
+    { items: [nullable], nextCursor: null },
+  )
+  assert.deepEqual(
+    [...managed.calls, ...store.calls],
+    [
+      [
+        `/api/v1/mdm/self-service/requests?deviceId=${request.deviceId}&state=awaiting-approval&search=Studio%20Mac&cursor=c1`,
+      ],
+      ['/api/v1/mdm/self-service/requests?state=other'],
+      [
+        `/api/v1/mdm/self-service/store-requests?enrolmentId=${asked.enrolmentId}&search=Example&cursor=c2`,
+      ],
+    ],
+  )
 })
 
 test('an App Store request reads as installed only when confirmed and explains a hold', () => {

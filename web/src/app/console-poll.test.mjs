@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
+import managedRequests from '../../../internal/httpapi/testdata/mdm-package-catalogue/self-service-requests.json' with { type: 'json' }
 import { browserLaunchOptions } from '../../e2e/fixtures/browser-network-isolation.ts'
 import ownerFixture from '../../e2e/fixtures/owner-device-fixture.json' with { type: 'json' }
 
@@ -17,6 +18,7 @@ const responses = new Map([
     '/api/v1/mdm/credential-alarms',
     { asOf: '2026-01-01T00:00:00Z', alarms: [] },
   ],
+  ['/api/v1/mdm/self-service/requests', { items: [], nextCursor: null }],
   ['/api/v1/notifications/sinks', { items: [] }],
   [
     '/api/v1/system/nodes',
@@ -68,6 +70,7 @@ test(
         document.cookie = '__Host-brewmdm-csrf=fixture-csrf; Path=/; Secure'
       })
       const reads = []
+      let pending = false
       await page.route('**/api/v1/**', async (route) => {
         const request = route.request()
         const path = new URL(request.url()).pathname
@@ -76,12 +79,37 @@ test(
           method: request.method(),
           headers: request.headers(),
         })
+        if (path === '/api/v1/mdm/self-service/requests') {
+          pending = !pending
+          if (pending)
+            return route.fulfill({
+              json: {
+                items: [
+                  {
+                    ...managedRequests.items[0],
+                    state: 'awaiting-approval',
+                    deliveryId: null,
+                    decidedByUserId: null,
+                  },
+                ],
+                nextCursor: null,
+              },
+            })
+        }
         await route.fulfill({ json: responses.get(path) ?? {} })
       })
       const checkReads = async (background) => {
         await expect
           .poll(() => reads.map(({ path }) => path).sort())
           .toEqual(paths)
+        // An intercepted request can still be in flight. Wait for the dashboard
+        // to consume its reply before advancing the clock or resuming the tab.
+        await expect(
+          page.getByRole('link', {
+            name: /Software requests awaiting approval/,
+          }),
+        ).toHaveCount(pending ? 1 : 0)
+        assert.deepEqual(reads.map(({ path }) => path).sort(), paths)
         for (const { path, method, headers } of reads) {
           assert.equal(method, 'GET', path)
           assert.equal(headers['x-csrf-token'], 'fixture-csrf', path)
@@ -361,7 +389,9 @@ test(
           }
         })
         await page.clock.install()
-        await page.goto(url)
+        // The audit reader lands on Audit log at /, which also reads the
+        // unfiltered timeline. Isolate the shell poll on a shared page.
+        await page.goto(`${url}/settings/all`)
         return { page, timelineReads, auditWrites }
       }
       const { page, timelineReads, auditWrites } = await open(['audit.read'])

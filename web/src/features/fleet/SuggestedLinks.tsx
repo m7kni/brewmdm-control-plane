@@ -8,7 +8,6 @@ import {
   type MDMLinkSuggestionPage,
   type MDMLinkSuggestion,
 } from '../../admin-api'
-import { humanRoles, type SessionRole } from '../../auth-client'
 import {
   Button,
   DataLoadingState,
@@ -20,12 +19,11 @@ import {
 } from '../../components'
 
 export function mayReviewLinks(
-  role: SessionRole,
   canManage: boolean,
   scoped: boolean,
-  ownerAuthority: boolean,
+  administrativeAuthority: boolean,
 ) {
-  return !scoped && canManage && (ownerAuthority || role === humanRoles.Admin)
+  return !scoped && canManage && administrativeAuthority
 }
 
 function useSuggestions(

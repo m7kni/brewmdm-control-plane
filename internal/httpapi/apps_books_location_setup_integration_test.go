@@ -127,7 +127,8 @@ func TestAppsBooksLocationSetupThroughApplicationRouter(t *testing.T) {
 		user, sid := uuid.New(), uuid.New()
 		token := profileRemovalHTTPDigest("brewmdm.session-token/v1", bytes.Repeat([]byte{marker}, int(browserauth.BrowserAuthGeneralSessionTokenBytes)))
 		csrf := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", bytes.Repeat([]byte{marker + 1}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes)))
-		exec(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+		exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 		exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])
 		testdb.SignIn(ctx, t, h.MigrationPool(), sid)
 		return sid
@@ -147,7 +148,7 @@ func TestAppsBooksLocationSetupThroughApplicationRouter(t *testing.T) {
 	exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
 VALUES($1,'Fixture Policy Reader',1,$2,now(),$2,now())`, policyRole, policyOnlyUser)
 	exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, policyRole, authz.PolicyRead)
-	exec(`UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, policyOnlyUser, policyRole)
+	exec(`UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, policyOnlyUser, policyRole)
 
 	var instance uuid.UUID
 	if err := h.ApplicationPool().QueryRow(ctx, `SELECT instance_id FROM brewmdm_instance_identity WHERE singleton`).Scan(&instance); err != nil {
@@ -279,7 +280,7 @@ VALUES($1,'Fixture Policy Reader',1,$2,now(),$2,now())`, policyRole, policyOnlyU
 	capture("locations-none.json", http.MethodGet, locations, readAs(owner))
 	// A restricted session reads the state and cannot change it: nothing
 	// reaches Apple and nothing is recorded.
-	for label, as := range map[string]byte{"admin": admin, "auditor": auditor} {
+	for label, as := range map[string]byte{"auditor": auditor} {
 		if response := readAs(as); response.Code != http.StatusOK {
 			t.Fatalf("%s read = %d %s", label, response.Code, response.Body)
 		}
@@ -299,7 +300,7 @@ VALUES($1,'Fixture Policy Reader',1,$2,now(),$2,now())`, policyRole, policyOnlyU
 		t.Fatalf("a refused registration made %d Apple calls", apple.calls)
 	}
 	t.Run("derives_identity_before_sealing", func(t *testing.T) {
-		response := preview(owner, token)
+		response := preview(admin, token)
 		var got struct {
 			LibraryUID   string    `json:"libraryUid"`
 			LocationName string    `json:"locationName"`
@@ -434,7 +435,7 @@ VALUES ($1,'321654','STDQ','FIXTURE-SERIAL',true,$2,clock_timestamp())`, locatio
 	refused("renew without this server's existing claim", renew(owner), http.StatusConflict, "invalid-state", "existing claim")
 	apple.claim = claim
 	priorCalls := apple.calls
-	refused("renew as admin", renew(admin), http.StatusForbidden, "forbidden", "")
+	refused("renew as auditor", renew(auditor), http.StatusForbidden, "forbidden", "")
 	refused("renew without CSRF", renew(owner, func(req *http.Request) { req.Header.Del("X-CSRF-Token") }), http.StatusUnauthorized, "unauthorized", "")
 	refused("renew across origins", renew(owner, func(req *http.Request) { req.Header.Set("Origin", "https://other.example.test") }), http.StatusBadRequest, "invalid-request", "")
 	refused("renew with a bearer", renew(owner, func(req *http.Request) { req.Header.Set("Authorization", "Bearer inert-agent-fixture") }), http.StatusBadRequest, "invalid-request", "")

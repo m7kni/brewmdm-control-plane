@@ -10,7 +10,87 @@ export const humanRoles = Object.freeze({
 } as const)
 export type HumanRole = (typeof humanRoles)[keyof typeof humanRoles]
 export type SessionRole = HumanRole | 'custom'
+export type AssignmentScope =
+  | { readonly kind: 'fleet' }
+  | { readonly kind: 'groups'; readonly deviceGroupIds: readonly string[] }
+type RoleReference =
+  | { readonly role: HumanRole; readonly customRoleId?: never }
+  | { readonly customRoleId: string; readonly role?: never }
+export type RoleChoice = RoleReference & { readonly scope: AssignmentScope }
+export type SessionAssignment = RoleReference & {
+  readonly id: string
+  readonly limited: boolean
+  readonly capabilities: readonly ConsoleCapability[]
+}
+
+function isSessionAssignment(value: unknown): value is SessionAssignment {
+  if (
+    !isRecord(value) ||
+    !isUUID(value.id) ||
+    typeof value.limited !== 'boolean' ||
+    !Array.isArray(value.capabilities) ||
+    !value.capabilities.every(isConsoleCapability) ||
+    new Set(value.capabilities).size !== value.capabilities.length ||
+    Object.keys(value).length !== 4
+  )
+    return false
+  return (
+    isUUID(value.customRoleId) ||
+    (isHumanRole(value.role) &&
+      (!value.limited || !isAdministrativeRole(value.role)))
+  )
+}
+export type RoleAssignment = RoleChoice & {
+  readonly id: string
+  readonly source: 'local' | 'scim' | 'jit' | 'emergency' | null
+}
+
+export function isAssignmentScope(value: unknown): value is AssignmentScope {
+  if (!isRecord(value)) return false
+  if (value.kind === 'fleet') return Object.keys(value).length === 1
+  const ids = value.deviceGroupIds
+  return (
+    value.kind === 'groups' &&
+    Object.keys(value).length === 2 &&
+    Array.isArray(ids) &&
+    ids.every(isUUID) &&
+    new Set(ids).size === ids.length
+  )
+}
+
+export function isRoleChoice(value: unknown): value is RoleChoice {
+  if (
+    !isRecord(value) ||
+    !isAssignmentScope(value.scope) ||
+    Object.keys(value).length !== 2
+  )
+    return false
+  return (
+    isUUID(value.customRoleId) ||
+    (isHumanRole(value.role) &&
+      (!isAdministrativeRole(value.role) || value.scope.kind === 'fleet'))
+  )
+}
+
+export function isRoleAssignment(value: unknown): value is RoleAssignment {
+  if (!isRecord(value)) return false
+  const { id, source, ...choice } = value
+  return (
+    isUUID(id) &&
+    isRoleChoice(choice) &&
+    (source === null ||
+      source === 'local' ||
+      source === 'jit' ||
+      (source === 'scim' && choice.role !== humanRoles.Owner) ||
+      (source === 'emergency' && choice.role === humanRoles.Owner))
+  )
+}
 export type DeviceUpdateRing = 'canary' | 'early' | 'broad'
+
+/** True for built-in Owner and Admin presets, never custom roles. */
+export function isAdministrativeRole(role: SessionRole | null): boolean {
+  return role === humanRoles.Owner || role === humanRoles.Admin
+}
 
 export const capabilityKeys = [
   'fleet.read',
@@ -88,6 +168,7 @@ export interface SessionView {
   readonly userId: string | null
   readonly displayName: string | null
   readonly role: SessionRole | null
+  readonly assignments?: readonly SessionAssignment[]
   readonly capabilities: readonly ConsoleCapability[]
   readonly scope: 'general' | null
   // Server-issued: true exactly when the session holds the Owner role. Owner-only
@@ -104,9 +185,8 @@ export interface SessionView {
   readonly linuxEnrolmentDisabled?: true
   // A display hint from the protected writer, not an authorization grant.
   readonly protectedRelayWriteEligible?: true
-  // Present and true only when this session's role assignment is scoped to
-  // device groups (#2927). The console hides fleet-wide navigation on this
-  // flag; the server enforces the boundary on every request.
+  // A non-Owner has at least one limited assignment. Other assignments may
+  // still grant fleet-wide access for a different operation.
   readonly deviceGroupScoped?: true
   // Present only on an anonymous view whose presented session ended on its
   // own: an idle timeout or the absolute lifetime (#1567).
@@ -375,6 +455,8 @@ const sessionMembers = [
 
 function parseSessionView(value: unknown): SessionView {
   const members = [...sessionMembers]
+  if (isRecord(value) && Object.hasOwn(value, 'assignments'))
+    members.push('assignments')
   if (isRecord(value) && Object.hasOwn(value, 'endReason'))
     members.push('endReason')
   if (isRecord(value) && Object.hasOwn(value, 'deviceDataErasureAuthority'))
@@ -438,7 +520,31 @@ function parseSessionView(value: unknown): SessionView {
   ) {
     throw new Error('invalid session view')
   }
+  const assignments = record.assignments
   const capabilities = parseCapabilities(record.capabilities)
+  if (assignments !== undefined) {
+    if (
+      !Array.isArray(assignments) ||
+      !assignments.every(isSessionAssignment) ||
+      assignments.length > 0 !== record.authenticated ||
+      new Set(assignments.map((a) => a.id)).size !== assignments.length ||
+      new Set(assignments.map((a) => a.role ?? a.customRoleId)).size !==
+        assignments.length ||
+      (record.authenticated &&
+        (!assignments.some((a) => (a.role ?? 'custom') === record.role) ||
+          assignments.some((a) => a.role === humanRoles.Owner) !==
+            record.ownerAuthority ||
+          (assignments.some((a) => a.limited) && !record.ownerAuthority) !==
+            hasDeviceGroupScope))
+    )
+      throw new Error('invalid session assignments')
+    const union = new Set(assignments.flatMap((a) => a.capabilities))
+    if (
+      union.size !== capabilities.length ||
+      !capabilities.every((cap) => union.has(cap))
+    )
+      throw new Error('invalid session capability projection')
+  }
   if (!record.authenticated) {
     if (
       record.userId !== null ||
@@ -483,6 +589,7 @@ function parseSessionView(value: unknown): SessionView {
     userId: record.userId,
     displayName: record.displayName,
     role: record.role,
+    ...(assignments === undefined ? {} : { assignments }),
     capabilities,
     scope: 'general',
     ownerAuthority: record.ownerAuthority,

@@ -11,6 +11,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
@@ -35,6 +37,9 @@ func (service *Store) Cancel(ctx context.Context, input CancelInput) (CancelResu
 	}
 	var result CancelResult
 	err = store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		now, err := store.DatabaseNow(ctx, tx)
 		if err != nil {
 			return ErrUnavailable
@@ -56,11 +61,17 @@ func (service *Store) Cancel(ctx context.Context, input CancelInput) (CancelResu
 			if !bytes.Equal(fingerprint, input.RequestFingerprint) || storedOperation != operationID {
 				return ErrConflict
 			}
+			if err := requireStoredOperationCancelScope(ctx, tx, input.Agent, ownerID, sessionID, now, operationID); err != nil {
+				return err
+			}
 			result = CancelResult{OperationID: operationID.String(), CancelledAt: cancelled.UTC(), Replayed: true}
 			return nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnavailable
+		}
+		if err := requireStoredOperationCancelScope(ctx, tx, input.Agent, ownerID, sessionID, now, operationID); err != nil {
+			return err
 		}
 		var campaignChild bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (
@@ -91,6 +102,47 @@ func (service *Store) Cancel(ctx context.Context, input CancelInput) (CancelResu
 		return CancelResult{}, err
 	}
 	return result, nil
+}
+
+// requireStoredOperationCancelScope resolves operationID to all stored targets
+// and requires a complete operations.cancel assignment covering every affected
+// device before changing the parent operation. An operation with zero visible
+// targets hides as ErrNotFound.
+func requireStoredOperationCancelScope(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, operationID uuid.UUID) error {
+	actor, err := resolveOperationActor(ctx, tx, agent, owner, session, now)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT endpoint_id FROM operation_targets WHERE operation_id=$1 ORDER BY endpoint_id`, operationID)
+	if err != nil {
+		return ErrUnavailable
+	}
+	endpoints, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return ErrUnavailable
+	}
+	if len(endpoints) == 0 {
+		return ErrNotFound
+	}
+	targets := make([]devicescope.Target, len(endpoints))
+	for i, id := range endpoints {
+		targets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("operations.cancel", authz.OperationsCancel), targets...)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if decision.Result == auth.Permit {
+		return nil
+	}
+	anyVisible, err := auth.AnyReadableTargets(ctx, tx, actor, targets...)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if !anyVisible {
+		return ErrNotFound
+	}
+	return ErrForbidden
 }
 
 // CancelAuthorizedInTx atomically cancels every cancellable target for one

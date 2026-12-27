@@ -100,7 +100,7 @@ func TestDirectoryAssignmentReadsUseMountedRoutesAndStoredRole(t *testing.T) {
 	exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
 		VALUES($1,'Fixture Fleet Reader',1,$2,now(),$2,now())`, fleetRole, auditor.UserID)
 	exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, fleetRole, authz.FleetRead)
-	exec(`UPDATE users SET role='custom', custom_role_id=$2 WHERE id=$1`, auditor.UserID, fleetRole)
+	exec(`UPDATE access_assignments SET role='custom', custom_role_id=$2 WHERE user_id=$1`, auditor.UserID, fleetRole)
 	read(http.MethodPost, search, http.StatusForbidden, nil)
 	read(http.MethodGet, personPath, http.StatusForbidden, nil)
 	read(http.MethodGet, devicePath, http.StatusForbidden, nil)

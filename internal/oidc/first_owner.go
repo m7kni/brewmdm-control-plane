@@ -91,7 +91,7 @@ func (service *Service) completeFirstOwner(ctx context.Context, claimed claimedA
 		result, err := tx.Exec(ctx, `UPDATE oidc_first_owner_install SET state = 'granted'
 WHERE singleton AND state = 'pending' AND connection_id = $1
   AND NOT EXISTS (SELECT 1 FROM oidc_identities WHERE connection_id = $1 AND subject = $2)
-  AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner' AND role_source IS DISTINCT FROM 'emergency')
+  AND NOT EXISTS (SELECT 1 FROM access_assignments WHERE role = 'owner' AND role_source IS DISTINCT FROM 'emergency')
   AND EXISTS (SELECT 1 FROM oidc_admission_policy WHERE singleton AND NOT jit_enabled)`, claimed.connectionID, verified.identity.Subject)
 		if err != nil {
 			return unavailable(obs.CauseIdentityLookupFailed)
@@ -107,7 +107,8 @@ WHERE singleton AND state = 'pending' AND connection_id = $1
 			return unavailable(obs.CauseIDTokenExpiredAtMint)
 		}
 		identity := lockedOIDCIdentity{hasRole: true}
-		if err := tx.QueryRow(ctx, `INSERT INTO users (role, state, role_source) VALUES ('owner', 'active', 'local') RETURNING id`).Scan(&identity.userID); err != nil {
+		if err := tx.QueryRow(ctx, `WITH person AS (INSERT INTO users (state) VALUES ('active') RETURNING id)
+INSERT INTO access_assignments (user_id,role,role_source,limited) SELECT id,'owner','local',false FROM person RETURNING user_id`).Scan(&identity.userID); err != nil {
 			return unavailable(obs.CauseUserProvisioningFailed)
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id)

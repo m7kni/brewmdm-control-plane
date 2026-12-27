@@ -173,7 +173,7 @@ func TestRuntimeRetentionReadFreshUpdateAndLifecycleUseUserFirstOrder(t *testing
 				defer func() { _, _ = gate.Exec(f.ctx, `SELECT pg_advisory_unlock(1975301)`) }()
 				lifecycle := access.NewService(reader, audit.NewPostgresAppender())
 				go func() {
-					readDone <- lifecycle.Mutate(f.ctx, auth.Session{UserID: f.owner.String(), ID: f.ownerSession.String(), Scope: authz.GeneralSession}, f.user.String(), access.Disable, "")
+					readDone <- lifecycle.ChangeLifecycle(f.ctx, auth.Session{UserID: f.owner.String(), ID: f.ownerSession.String(), Scope: authz.GeneralSession}, f.user.String(), access.Disable)
 				}()
 				runtimeWaitForBlocker(t, f, readerPID, int(gate.Conn().PgConn().PID()))
 				go func() { _, err := writeService.Update(f.ctx, f.request); writeDone <- err }()

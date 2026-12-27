@@ -74,16 +74,24 @@ const { ConsoleAPIError } = await server.ssrLoadModule(
   '/src/lib/console-api-error.ts',
 )
 const {
+  OperationRetryError,
   buildOperationCreationRequest,
+  buildRetryOperationRequest,
   campaignPresentation,
   canCancelOperation,
   canCancelOperationSummary,
+  canRetryOperation,
+  canRetryOperationTarget,
+  collectRetryableOperationTargets,
   newTapRefusal,
   operationErrorMessage,
   operationKindsForPackage,
+  operationRetryErrorMessage,
   outputCategoryPresentation,
   outputManifestPresentation,
   outputSummaryPresentation,
+  retryOperationActionLabel,
+  singleOperationDeviceLimit,
   terminalDispositionPresentation,
 } = await server.ssrLoadModule(
   '/src/features/operations/operation-presentation.ts',
@@ -2367,4 +2375,354 @@ test('the operations page explains a closed tap even with no package operations'
   assert.match(html, /owner\/tools/)
   assert.match(html, /Closed because the requester no longer has access/)
   assert.match(html, new RegExp(closed.endpointId))
+})
+
+test('operation retry helpers preserve command, package and cask policy and gate on finished failures', () => {
+  const seed = sampleOperation()
+  const counts = {
+    ...seed.targetCounts,
+    succeeded: 1,
+    failed: 2,
+    expired: 1,
+    cancelled: 1,
+    targetAuthorityRevoked: 1,
+  }
+  assert.equal(
+    canRetryOperation({ state: 'active', targetCounts: counts }),
+    false,
+  )
+  assert.equal(
+    canRetryOperation({
+      state: 'terminal',
+      targetCounts: {
+        ...seed.targetCounts,
+        succeeded: 2,
+        cancelled: 1,
+        targetAuthorityRevoked: 1,
+      },
+    }),
+    false,
+  )
+  assert.equal(
+    canRetryOperation({ state: 'terminal', targetCounts: counts }),
+    true,
+  )
+  assert.equal(
+    retryOperationActionLabel({ failed: 2, expired: 1 }),
+    'Retry failed and expired targets',
+  )
+  assert.equal(
+    retryOperationActionLabel({ failed: 2, expired: 0 }),
+    'Retry failed targets',
+  )
+  assert.equal(
+    retryOperationActionLabel({ failed: 0, expired: 1 }),
+    'Retry expired targets',
+  )
+
+  for (const state of ['failed', 'expired']) {
+    assert.equal(
+      canRetryOperationTarget({ state: 'terminal' }, { state }),
+      true,
+    )
+    assert.equal(canRetryOperationTarget({ state: 'active' }, { state }), false)
+  }
+  for (const state of ['succeeded', 'cancelled', 'target-authority-revoked']) {
+    assert.equal(
+      canRetryOperationTarget({ state: 'terminal' }, { state }),
+      false,
+    )
+  }
+
+  assert.deepEqual(
+    buildRetryOperationRequest(
+      {
+        kind: 'homebrew-upgrade',
+        target: { kind: 'cask', identity: 'homebrew/cask/example' },
+        caskUpgradePolicy: 'include-self-updating',
+      },
+      ['endpoint-a', 'endpoint-b'],
+    ),
+    {
+      schemaVersion: 1,
+      operation: {
+        kind: 'homebrew-upgrade',
+        target: { kind: 'cask', identity: 'homebrew/cask/example' },
+        caskUpgradePolicy: 'include-self-updating',
+      },
+      targetEndpointIds: ['endpoint-a', 'endpoint-b'],
+    },
+  )
+
+  assert.deepEqual(
+    buildRetryOperationRequest(
+      {
+        kind: 'homebrew-install',
+        target: { kind: 'formula', identity: 'homebrew/core/jq' },
+      },
+      ['endpoint-c'],
+    ),
+    {
+      schemaVersion: 1,
+      operation: {
+        kind: 'homebrew-install',
+        target: { kind: 'formula', identity: 'homebrew/core/jq' },
+      },
+      targetEndpointIds: ['endpoint-c'],
+    },
+  )
+})
+
+test('collectRetryableOperationTargets follows failed and expired cursors, omits revoked and cancelled targets, and enforces the target bound', async () => {
+  const seed = sampleOperation()
+  const makeTarget = (endpointId, state, terminalDisposition = state) => ({
+    ...seed.targets[0],
+    endpointId,
+    state,
+    terminalDisposition,
+  })
+  const calls = []
+  const operation = {
+    ...seed,
+    state: 'terminal',
+    targetCounts: {
+      ...seed.targetCounts,
+      succeeded: 1,
+      failed: 3,
+      expired: 2,
+      cancelled: 1,
+      targetAuthorityRevoked: 1,
+    },
+  }
+  const collected = await collectRetryableOperationTargets(
+    {
+      getOperation: async (operationId, filters) => {
+        calls.push({ operationId, filters })
+        if (filters?.state === 'failed' && filters.cursor === undefined) {
+          return {
+            ...operation,
+            targets: [
+              makeTarget('dev-failed-1', 'failed'),
+              makeTarget('dev-failed-2', 'failed'),
+            ],
+            nextCursor: 'cursor-failed-2',
+          }
+        }
+        if (
+          filters?.state === 'failed' &&
+          filters.cursor === 'cursor-failed-2'
+        ) {
+          return {
+            ...operation,
+            targets: [makeTarget('dev-failed-3', 'failed')],
+            nextCursor: null,
+          }
+        }
+        if (filters?.state === 'expired' && filters.cursor === undefined) {
+          return {
+            ...operation,
+            targets: [makeTarget('dev-expired-1', 'expired')],
+            nextCursor: 'cursor-expired-2',
+          }
+        }
+        if (
+          filters?.state === 'expired' &&
+          filters.cursor === 'cursor-expired-2'
+        ) {
+          return {
+            ...operation,
+            targets: [
+              makeTarget('dev-expired-2', 'expired'),
+              makeTarget('dev-cancelled', 'cancelled'),
+              makeTarget(
+                'dev-revoked',
+                'target-authority-revoked',
+                'authority-revoked',
+              ),
+            ],
+            nextCursor: null,
+          }
+        }
+        throw new Error(`unexpected filter: ${JSON.stringify(filters)}`)
+      },
+    },
+    operation,
+  )
+  assert.deepEqual(collected, [
+    'dev-failed-1',
+    'dev-failed-2',
+    'dev-failed-3',
+    'dev-expired-1',
+    'dev-expired-2',
+  ])
+  assert.equal(calls.length, 4)
+  assert.deepEqual(
+    calls.map((entry) => [entry.filters?.state, entry.filters?.cursor ?? null]),
+    [
+      ['failed', null],
+      ['failed', 'cursor-failed-2'],
+      ['expired', null],
+      ['expired', 'cursor-expired-2'],
+    ],
+  )
+
+  await assert.rejects(
+    collectRetryableOperationTargets(
+      {
+        getOperation: async () => ({
+          ...operation,
+          targets: Array.from(
+            { length: singleOperationDeviceLimit + 1 },
+            (_, index) => makeTarget(`dev-${index}`, 'failed'),
+          ),
+          nextCursor: null,
+        }),
+      },
+      {
+        ...operation,
+        targetCounts: { ...seed.targetCounts, failed: 300 },
+      },
+    ),
+    OperationRetryError,
+  )
+
+  await assert.rejects(
+    collectRetryableOperationTargets(
+      {
+        getOperation: async () => ({
+          ...operation,
+          targets: [makeTarget('dev-loop', 'failed')],
+          nextCursor: 'cursor-loop',
+        }),
+      },
+      { ...operation, targetCounts: { ...seed.targetCounts, failed: 2 } },
+    ),
+    (error) =>
+      error instanceof ConsoleAPIError &&
+      error.cause.kind === 'invalid-response',
+  )
+
+  const ceilingError = ConsoleAPIError.fromHTTPStatus(409, {
+    code: 'version-ceiling',
+  })
+  assert.match(
+    operationRetryErrorMessage(ceilingError, operation.operation),
+    /version ceiling/i,
+  )
+})
+
+test('operation detail actions and target rows gate retry controls on permission and finished failure state', () => {
+  const seed = sampleOperation()
+  const finished = {
+    ...seed,
+    state: 'terminal',
+    targetCounts: {
+      ...seed.targetCounts,
+      succeeded: 1,
+      failed: 1,
+      expired: 1,
+      cancelled: 1,
+      targetAuthorityRevoked: 1,
+    },
+    targets: [
+      {
+        ...seed.targets[0],
+        endpointId: 'dev-ok',
+        state: 'succeeded',
+        terminalDisposition: 'succeeded',
+      },
+      {
+        ...seed.targets[0],
+        endpointId: 'dev-fail',
+        state: 'failed',
+        terminalDisposition: 'failed',
+      },
+      {
+        ...seed.targets[0],
+        endpointId: 'dev-exp',
+        state: 'expired',
+        terminalDisposition: 'expired',
+      },
+      {
+        ...seed.targets[0],
+        endpointId: 'dev-cancel',
+        state: 'cancelled',
+        terminalDisposition: 'cancelled',
+      },
+      {
+        ...seed.targets[0],
+        endpointId: 'dev-revoked',
+        state: 'target-authority-revoked',
+        terminalDisposition: 'authority-revoked',
+      },
+    ],
+  }
+
+  const permittedActions = renderToStaticMarkup(
+    createElement(OperationDetailActions, {
+      operation: finished,
+      canCancel: false,
+      canRetry: true,
+      busy: false,
+      onCancel: () => undefined,
+      onRefresh: () => undefined,
+      onRetryFailed: () => undefined,
+    }),
+  )
+  assert.match(permittedActions, /Retry failed and expired targets/)
+
+  const forbiddenActions = renderToStaticMarkup(
+    createElement(OperationDetailActions, {
+      operation: finished,
+      canCancel: false,
+      canRetry: false,
+      busy: false,
+      onCancel: () => undefined,
+      onRefresh: () => undefined,
+      onRetryFailed: () => undefined,
+    }),
+  )
+  assert.doesNotMatch(forbiddenActions, /Retry/)
+
+  const permittedPanels = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(OperationDetailPanels, {
+        operation: finished,
+        mayReadFleet: false,
+        canRetry: true,
+        targetSort: { key: 'endpointId', direction: 'ascending' },
+        targetBusy: false,
+        onTargetSortChange: () => undefined,
+        onRetryTarget: () => undefined,
+      }),
+    ),
+  )
+  const row = (id) =>
+    permittedPanels
+      .match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)
+      ?.find((html) => html.includes(`>${id}</code>`))
+  assert.doesNotMatch(row('dev-ok'), />Retry</)
+  assert.match(row('dev-fail'), />Retry</)
+  assert.match(row('dev-exp'), />Retry</)
+  assert.doesNotMatch(row('dev-cancel'), />Retry</)
+  assert.doesNotMatch(row('dev-revoked'), />Retry</)
+
+  const forbiddenPanels = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(OperationDetailPanels, {
+        operation: finished,
+        mayReadFleet: false,
+        canRetry: false,
+        targetSort: { key: 'endpointId', direction: 'ascending' },
+        targetBusy: false,
+        onTargetSortChange: () => undefined,
+        onRetryTarget: () => undefined,
+      }),
+    ),
+  )
+  assert.doesNotMatch(forbiddenPanels, />Retry</)
 })

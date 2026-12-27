@@ -253,7 +253,7 @@ func (service *ApplyService) ApplyConsole(ctx context.Context, session auth.Sess
 			if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 				return applyActor{}, transactionFailure(err)
 			}
-			err = auth.RequireFreshSessionCapability(ctx, tx, user, actor.session, now, authz.FleetConfigApply)
+			err = auth.RequireFleetAdministrativeCapability(ctx, tx, user, actor.session, now, true, authz.FleetConfigApply)
 		}
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return applyActor{}, ErrForbidden
@@ -645,6 +645,9 @@ func lockNamespace(ctx context.Context, tx pgx.Tx, bundle ValidatedBundle) error
 	if _, err := tx.Exec(ctx, `SELECT group_id FROM mdm_layer_group_priorities WHERE group_id IN (
  SELECT resource_id FROM fleet_config_resource_keys WHERE resource_class='group' AND resource_key=ANY($1::text[])) OR group_id=ANY($2::uuid[]) ORDER BY group_id FOR NO KEY UPDATE`,
 		declared, adoptedIDs(bundle, func(kind string) bool { return kind == "StaticGroup" })); err != nil {
+		return transactionFailure(err)
+	}
+	if err := policy.EnterPolicyStateWrite(ctx, tx); err != nil {
 		return transactionFailure(err)
 	}
 	var policySingleton bool
@@ -1053,7 +1056,7 @@ func (service *ApplyService) mutate(ctx context.Context, tx pgx.Tx, write applyW
 	default:
 		return executedMutation{}, failure("unavailable")
 	}
-	if !canonicalUUID(mutation.resourceID) {
+	if !canonicalid.Valid(mutation.resourceID) {
 		return executedMutation{}, failure("unavailable")
 	}
 	return mutation, nil

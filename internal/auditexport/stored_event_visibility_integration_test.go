@@ -25,7 +25,8 @@ func TestStoredActivationLockRequestIsShownAndExportedMasked(t *testing.T) {
 	pool := testdb.StartWithSchema(t, source).ApplicationPool()
 	actor, enrolment := uuid.New(), uuid.New()
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id,role,state,created_at) VALUES ($1,'owner','active',$2)`, actor, at); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, at); err != nil {
 		t.Fatal(err)
 	}
 	attempt := audit.MDMActivationLockAttempt{Code: uuid.New(), Confirmation: uuid.New(), Credential: uuid.New(), Agent: uuid.New(), Use: uuid.New()}

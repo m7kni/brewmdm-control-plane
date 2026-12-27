@@ -1,7 +1,5 @@
 .release-actions,
-.release-ring__heading,
-.release-filters,
-.release-filters__actions {
+.release-ring__heading {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -31,24 +29,6 @@
   padding: var(--space-3);
   color: var(--color-fg-default);
   background: var(--color-bg-hover);
-  border: var(--console-hairline) solid var(--color-border-default);
-  border-radius: var(--radius-control);
-}
-
-.release-filters {
-  align-items: end;
-  padding: var(--space-4);
-  background: var(--color-bg-hover);
-  border: var(--console-hairline) solid var(--color-border-default);
-  border-radius: var(--radius-container);
-}
-
-.release-filters input,
-.release-filters select {
-  inline-size: 100%;
-  padding: var(--space-2);
-  color: var(--color-fg-default);
-  background: var(--color-bg-surface);
   border: var(--console-hairline) solid var(--color-border-default);
   border-radius: var(--radius-control);
 }

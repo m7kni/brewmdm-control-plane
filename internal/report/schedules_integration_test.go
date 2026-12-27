@@ -405,7 +405,8 @@ func seedScheduleAuthority(ctx context.Context, t *testing.T, harness *testdb.Ha
 	t.Helper()
 	userID, sessionID, emailIdentityID := uuid.New(), uuid.New(), uuid.New()
 	now := time.Now().UTC()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',$2)`, userID, now); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID, now); err != nil {
 		t.Fatal(err)
 	}
 	tokenDigest := sha256.Sum256([]byte("schedule-token-" + sessionID.String()))

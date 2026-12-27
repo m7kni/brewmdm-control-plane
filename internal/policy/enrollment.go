@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 )
@@ -29,21 +30,40 @@ func (service *Service) LockEnrollmentPolicyCommitment(ctx context.Context, tx p
 	if err != nil {
 		return nil, err
 	}
-	state, err := queries.LockPolicyState(ctx)
-	if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch < 0 {
+	// Read the epoch without a lock first. Only the first enrolment creates a
+	// signing root (epoch 0 -> 1) and needs an exclusive lock; the epoch never
+	// returns to 0, so every later enrolment takes a shared lock.
+	observedEpoch, err := queries.GetActivePolicySigningEpoch(ctx)
+	if err != nil || observedEpoch < 0 {
 		return nil, ErrPolicyUnavailable
 	}
-	if state.ActiveSigningEpoch == 0 {
-		now, err := store.DatabaseNow(ctx, tx)
-		if err != nil {
+	if observedEpoch == 0 {
+		state, err := LockStateForUpdate(ctx, tx)
+		if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch < 0 {
 			return nil, ErrPolicyUnavailable
 		}
-		root, err := service.activeSigningRoot(ctx, queries, instanceID, state.ActiveSigningEpoch, now)
-		if err != nil || root.Epoch == 0 || root.Epoch > math.MaxInt64 {
+		if state.ActiveSigningEpoch == 0 {
+			now, err := store.DatabaseNow(ctx, tx)
+			if err != nil {
+				return nil, ErrPolicyUnavailable
+			}
+			root, err := service.activeSigningRoot(ctx, queries, instanceID, state.ActiveSigningEpoch, now)
+			if err != nil || root.Epoch == 0 || root.Epoch > math.MaxInt64 {
+				return nil, ErrPolicyUnavailable
+			}
+			epoch := int64(root.Epoch)
+			return &epoch, nil
+		}
+		root, err := service.activeSigningRoot(ctx, queries, instanceID, state.ActiveSigningEpoch, time.Time{})
+		if err != nil || root.Epoch == 0 || root.Epoch > math.MaxInt64 || int64(root.Epoch) != state.ActiveSigningEpoch {
 			return nil, ErrPolicyUnavailable
 		}
 		epoch := int64(root.Epoch)
 		return &epoch, nil
+	}
+	state, err := LockStateForShare(ctx, tx)
+	if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch <= 0 {
+		return nil, ErrPolicyUnavailable
 	}
 	root, err := service.activeSigningRoot(ctx, queries, instanceID, state.ActiveSigningEpoch, time.Time{})
 	if err != nil || root.Epoch == 0 || root.Epoch > math.MaxInt64 || int64(root.Epoch) != state.ActiveSigningEpoch {
@@ -81,7 +101,7 @@ func (service *Service) RecordEnrollmentPolicyBootstrap(ctx context.Context, tx 
 		return endpoint.EnrollmentPolicyCommitment{}, ErrPolicyUnavailable
 	}
 	locked, err := queries.LockPolicyEnrollmentAuthority(ctx, policydb.LockPolicyEnrollmentAuthorityParams{
-		EnrollmentSessionID: pgUUID(session), DeviceID: pgUUID(device), KeyID: pgUUID(key),
+		EnrollmentSessionID: pgconv.UUID(session), DeviceID: pgconv.UUID(device), KeyID: pgconv.UUID(key),
 	})
 	if err != nil || !locked.EnrollmentSessionID.Valid || !locked.DeviceID.Valid || !locked.KeyID.Valid ||
 		locked.EnrollmentSessionID.Bytes != session || locked.DeviceID.Bytes != device || locked.KeyID.Bytes != key ||

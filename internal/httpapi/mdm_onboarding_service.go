@@ -163,8 +163,8 @@ func (service *PostgresMDMPushOnboardingService) Import(ctx context.Context, ses
 	})
 }
 
-// Push custody is structural native Owner authority, not the enrolment
-// capability (whose narrow OIDC exception must not reach certificate custody).
+// Push custody requires an active Owner or Admin, not just the enrolment
+// capability.
 // It is routine on the signed-in session (owner decision P4, #1550): the
 // push private key is generated and held in custody and never returned, and
 // the only upload is the Apple-signed certificate, which is public.
@@ -185,7 +185,7 @@ func requirePushCustodyOwner(ctx context.Context, tx pgx.Tx, session auth.Sessio
 	if err != nil {
 		return onboarding.ErrUnavailable
 	}
-	err = auth.RequireActorOwner(ctx, tx, session, now, auth.SignedIn)
+	err = auth.RequireActorAdministrative(ctx, tx, session, now, auth.SignedIn)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrOwnerEnrollmentForbidden
 	}

@@ -26,9 +26,9 @@ func addMDMProfileEditorOpenAPI(document map[string]any) {
 	addSystemExtensionsResponseSchemas(schemas)
 	paths := document["paths"].(map[string]any)
 	paths["/api/v1/mdm/profile-editors/pppc/schema"] = map[string]any{"get": map[string]any{
-		"summary":    "Read the generated PPPC editor descriptor for an enrolment",
-		"parameters": []any{map[string]any{"name": "enrolmentId", "in": "query", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}}},
-		"responses":  map[string]any{"200": pppcJSONResponse("Generated descriptor and target availability", "MDMPPPCEditorSchema")},
+		"summary":    "Read the generated PPPC editor descriptor, optionally evaluated for an enrolment",
+		"parameters": []any{map[string]any{"name": "enrolmentId", "in": "query", "required": false, "schema": map[string]any{"type": "string", "format": "uuid"}}},
+		"responses":  map[string]any{"200": pppcJSONResponse("Generated descriptor and optional target availability", "MDMPPPCEditorSchema")},
 	}}
 	paths["/api/v1/mdm/profile-editors/pppc/{documentId}"] = map[string]any{"get": map[string]any{
 		"summary":    "Read the current immutable PPPC document revision",
@@ -41,9 +41,9 @@ func addMDMProfileEditorOpenAPI(document map[string]any) {
 		"responses":   map[string]any{"202": pppcJSONResponse("Document revision and assignment persisted, device effect not established", "MDMPPPCEditorSaveResponse")},
 	}}
 	paths["/api/v1/mdm/profile-editors/sysext/schema"] = map[string]any{"get": map[string]any{
-		"summary":    "Read the generated system-extensions editor descriptor for an enrolment",
-		"parameters": []any{map[string]any{"name": "enrolmentId", "in": "query", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}}},
-		"responses":  map[string]any{"200": pppcJSONResponse("Generated descriptor and target availability", "MDMSysextEditorSchema")},
+		"summary":    "Read the generated system-extensions editor descriptor, optionally evaluated for an enrolment",
+		"parameters": []any{map[string]any{"name": "enrolmentId", "in": "query", "required": false, "schema": map[string]any{"type": "string", "format": "uuid"}}},
+		"responses":  map[string]any{"200": pppcJSONResponse("Generated descriptor and optional target availability", "MDMSysextEditorSchema")},
 	}}
 	paths["/api/v1/mdm/profile-editors/sysext/{documentId}"] = map[string]any{"get": map[string]any{
 		"summary":    "Read the current immutable system-extensions document revision",
@@ -68,17 +68,22 @@ func addMDMProfileEditorOpenAPI(document map[string]any) {
 				operation["description"] = "Requires operations.read and the paired browser session and CSRF cookies. Content-Type and a request body are forbidden."
 			}
 			if path == mdmPPPCEditorPath+"/schema" {
-				operation["description"] = "Requires operations.read. Use a browser session with CSRF, or an Owner-issued agent:operations credential. For bearer requests omit browser headers and cookies. Content-Type and a request body are forbidden."
+				operation["description"] = "Requires operations.read. Use a browser session with CSRF, or an Owner- or Admin-issued agent:operations credential. For bearer requests omit browser headers and cookies. Content-Type and a request body are forbidden."
 			}
 			if path == mdmPPPCEditorPath && method == "post" {
-				operation["description"] = operation["description"].(string) + " Use a browser session with CSRF or an Owner-issued agent:operations credential without browser headers or cookies. Use a custom profile identifier; the server assigns the compiled identifier."
+				operation["description"] = operation["description"].(string) + " Use a browser session with CSRF or an Owner- or Admin-issued agent:operations credential without browser headers or cookies. Use a custom profile identifier; the server assigns the compiled identifier."
 			}
 			operation["parameters"] = parameters
 			responses := operation["responses"].(map[string]any)
 			for code, description := range map[string]string{"400": "Invalid request", "401": "Unauthorized", "403": "Forbidden", "409": "Identity or idempotency conflict", "503": "Dependency unavailable"} {
 				responses[code] = map[string]any{"description": description}
 			}
-			addOpenAPIErrorSchemas(operation, map[string]string{"400": "invalid-request", "401": "unauthorized", "403": "forbidden", "409": "invalid-state", "503": "unavailable"})
+			errorCodes := map[string]string{"400": "invalid-request", "401": "unauthorized", "403": "forbidden", "409": "invalid-state", "503": "unavailable"}
+			if path == "/api/v1/mdm/profile-editors/pppc/{documentId}" || path == "/api/v1/mdm/profile-editors/sysext/{documentId}" {
+				responses["404"] = map[string]any{"description": "Document not found or not visible"}
+				errorCodes["404"] = "not-found"
+			}
+			addOpenAPIErrorSchemas(operation, errorCodes)
 			if method == "post" {
 				addEditorSaveRefusalOpenAPI(operation)
 			}
@@ -110,7 +115,7 @@ func addPPPCBackupOpenAPI(paths, schemas map[string]any) {
 	save := paths["/api/v1/mdm/profile-editors/pppc"].(map[string]any)["post"].(map[string]any)
 	operation := maps.Clone(save)
 	operation["summary"] = "Restore an enrolment-targeted PPPC resource from a fleet export"
-	operation["description"] = "Requires fresh operations.create authority with browser session and CSRF cookies, or a full-access Owner agent credential. Send one exported PPPC resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolment is not applied. An existing assignment identity is a 409, not an update. A 202 reports evaluation_pending, not installation."
+	operation["description"] = "Requires fresh operations.create authority with browser session and CSRF cookies, or a full-access Owner or Admin agent credential. Send one exported PPPC resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolment is not applied. An existing assignment identity is a 409, not an update. A 202 reports evaluation_pending, not installation."
 	operation["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/MDMPPPCBackupRestoreRequest"}}}}
 	operation["parameters"] = append(slices.Clone(save["parameters"].([]any)), map[string]any{"name": "enrolmentId", "in": "path", "required": true, "schema": id})
 	paths[mdmPPPCBackupRestorePath] = map[string]any{"post": operation}
@@ -120,7 +125,7 @@ func addSystemExtensionsResponseSchemas(schemas map[string]any) {
 	// Reuse the established envelope/metadata shapes without changing the
 	// PPPC payload contract. These are wire shapes, not client authority.
 	pppcSchema := schemas["MDMPPPCEditorSchema"].(map[string]any)["properties"].(map[string]any)
-	schemas["MDMSysextEditorSchema"] = closedOpenAPIObject([]string{"appleRevision", "payloadType", "target", "fields"}, map[string]any{
+	schemas["MDMSysextEditorSchema"] = closedOpenAPIObject([]string{"appleRevision", "payloadType", "fields"}, map[string]any{
 		"appleRevision": pppcSchema["appleRevision"], "payloadType": map[string]any{"const": "com.apple.system-extension-policy"}, "target": pppcSchema["target"], "fields": pppcSchema["fields"],
 	})
 	pppcDoc := schemas["MDMPPPCEditorDocument"].(map[string]any)
@@ -163,7 +168,7 @@ func addPPPCResponseSchemas(schemas map[string]any) {
 	field := closedOpenAPIObject([]string{"path", "wireKey", "title", "help", "valueType", "required", "support", "available"}, map[string]any{
 		"path": str, "wireKey": str, "title": str, "help": str, "valueType": str, "required": boolean, "available": boolean, "default": str, "range": strings, "arrayItem": str, "reason": str, "support": map[string]any{"type": "array", "items": support},
 	})
-	schemas["MDMPPPCEditorSchema"] = closedOpenAPIObject([]string{"appleRevision", "payloadType", "target", "fields"}, map[string]any{
+	schemas["MDMPPPCEditorSchema"] = closedOpenAPIObject([]string{"appleRevision", "payloadType", "fields"}, map[string]any{
 		"appleRevision": map[string]any{"type": "string", "pattern": "^[0-9a-f]{40}$"}, "payloadType": map[string]any{"const": "com.apple.TCC.configuration-profile-policy"}, "target": closedOpenAPIObject(targetKeys, targetProperties), "fields": map[string]any{"type": "array", "minItems": 1, "items": field},
 	})
 	revision := closedOpenAPIObject([]string{"id", "profileId", "displayName", "createdAt"}, map[string]any{"id": id, "profileId": id, "displayName": str, "createdAt": map[string]any{"type": "string", "format": "date-time"}})

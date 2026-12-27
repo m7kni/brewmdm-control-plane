@@ -112,7 +112,6 @@ func countDecisions(decisions []Decision) Counts {
 	}
 	return c
 }
-func canonicalUUID(s string) bool { return canonicalid.Valid(s) }
 func contentRevision(body Body) string {
 	body.Proposal.Revision = ""
 	raw, _ := json.Marshal(body)
@@ -127,7 +126,7 @@ func validateRequest(r Request, l adminapi.CohortLimits) error {
 	rules := 0
 	exceptions := 0
 	for _, p := range r.Workloads {
-		if !canonicalUUID(p.ID) || !canonicalUUID(p.SourceID) || seen[p.ID] {
+		if !canonicalid.Valid(p.ID) || !canonicalid.Valid(p.SourceID) || seen[p.ID] {
 			return ErrInvalid
 		}
 		seen[p.ID] = true
@@ -153,18 +152,18 @@ func validateRequest(r Request, l adminapi.CohortLimits) error {
 			roleSeen[role] = true
 		}
 		for _, id := range p.IncludeGroups {
-			if !canonicalUUID(id) && (id != groups.AllMacOSDevices || len(p.IncludeGroups) != 1) {
+			if !canonicalid.Valid(id) && (id != groups.AllMacOSDevices || len(p.IncludeGroups) != 1) {
 				return ErrInvalid
 			}
 		}
 		for _, id := range p.ExcludeGroups {
-			if !canonicalUUID(id) {
+			if !canonicalid.Valid(id) {
 				return ErrInvalid
 			}
 		}
 		rules += len(p.IncludeGroups) + len(p.ExcludeGroups)
 		for id := range p.Exceptions {
-			if !canonicalUUID(id) {
+			if !canonicalid.Valid(id) {
 				return ErrInvalid
 			}
 			exceptions++

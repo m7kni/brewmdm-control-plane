@@ -48,7 +48,8 @@ var (
 	errRevealExpired = fmt.Errorf("%w: reveal deadline passed", ErrRevealForbidden)
 )
 
-// RevealCapability gates a recovery key reveal (Owner and Admin presets only).
+// RevealCapability gates a recovery key reveal fleet-wide (Owner, Admin or
+// fleet-wide custom role holding device-secrets.reveal and fleet.read).
 // Every reveal also needs a step-up proof inside the freshness window or, for
 // an agent, a one-use approval.
 const RevealCapability = authz.DeviceSecretsReveal
@@ -537,7 +538,7 @@ func (run *revealRun) publication() Publication { return Publication{cutoff: run
 // admitted digests. Both checks hold the session to the lifetimes in force,
 // read in this transaction. Locked expiries only shorten D.
 func (run *revealRun) reprove(tx pgx.Tx, admission revealAdmission) error {
-	if err := auth.RequireSessionCapability(run.ctx, tx, admission.userID, admission.sessionID, run.now, RevealCapability); err != nil {
+	if err := auth.RequireFleetSessionCapability(run.ctx, tx, admission.userID, admission.sessionID, run.now, RevealCapability, false); err != nil {
 		return err
 	}
 	tBefore := time.Now()
@@ -662,8 +663,8 @@ func (s *RevealService) commitReveal(run *revealRun, admission revealAdmission, 
 		return RevealedKey{}, err
 	}
 	// F3-F6 on the shared window: the step-up proof, its provenance and the
-	// role's capability, under the auth locks.
-	if err = auth.RequireFreshSessionCapability(ctx, tx, actor, admission.sessionID, run.now, RevealCapability); err != nil {
+	// role's fleet-wide capability, under the auth locks.
+	if err = auth.RequireFleetSessionCapability(ctx, tx, actor, admission.sessionID, run.now, RevealCapability, true); err != nil {
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return RevealedKey{}, ErrRevealForbidden
 		}

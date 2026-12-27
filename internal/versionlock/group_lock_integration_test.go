@@ -33,7 +33,8 @@ func TestGroupLockAssignmentDriftAndAudit(t *testing.T) {
 		}
 	}
 	owner, ownerSession, auditor, auditorSession, brewfile := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active'),($2,'auditor','active')`, owner, auditor)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active'),($2,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,CASE id WHEN $1 THEN 'owner' ELSE 'auditor' END,false FROM person`, owner, auditor)
 	for i, row := range []struct{ session, user uuid.UUID }{{ownerSession, owner}, {auditorSession, auditor}} {
 		token, csrf := sha256.Sum256([]byte{'t', byte(i)}), sha256.Sum256([]byte{'c', byte(i)})
 		exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)

@@ -23,6 +23,12 @@ const { OwnerApiError } = await server.ssrLoadModule('/src/admin-api.ts')
 const { ConsoleAPIError } = await server.ssrLoadModule(
   '/src/lib/console-api-error.ts',
 )
+const { DeviceManagedAppRequests } = await server.ssrLoadModule(
+  '/src/features/requests/DeviceManagedAppRequests.tsx',
+)
+const { StoreAppRequests } = await server.ssrLoadModule(
+  '/src/features/requests/StoreAppRequests.tsx',
+)
 const {
   RequestsPage,
   RequestTable,
@@ -418,6 +424,7 @@ function mountRequestsPage(t, { role, ownerAuthority, capabilities }) {
   const authority = {
     role,
     ownerAuthority,
+    administrativeAuthority: ownerAuthority || role === 'admin',
     capabilities,
     hasCapability: (capability) => capabilities.includes(capability),
     sessionIdentity: {},
@@ -577,6 +584,10 @@ test('RequestsPage gates combined policy activation on server ownerAuthority rat
     assert.match(nonAuthorityOwner, />Approve<\/button>/u)
     assert.doesNotMatch(nonAuthorityOwner, />Approve and activate<\/button>/u)
 
+    assert.match(
+      await renderFor('admin', false),
+      />Approve and activate<\/button>/u,
+    )
     const customOwner = await renderFor('custom', true)
     assert.match(customOwner, />Approve and activate<\/button>/u)
   } finally {
@@ -979,4 +990,39 @@ test('self-service presentation survives catalogue reads, request display and re
       'csrf-token',
     ],
   ])
+})
+
+test('device-scoped self-service panels keep local user view without fleet-wide filter bars', () => {
+  const markup = renderToStaticMarkup(
+    createElement(
+      CapabilityContext.Provider,
+      {
+        value: {
+          loaded: true,
+          authenticated: true,
+          userId: '11111111-1111-4111-8111-111111111111',
+          displayName: 'Fixture',
+          role: 'operator',
+          ownerAuthority: false,
+          administrativeAuthority: false,
+          deviceGroupScoped: false,
+          capabilities: new Set(['fleet.read']),
+          hasCapability: (capability) => capability === 'fleet.read',
+        },
+      },
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(DeviceManagedAppRequests, {
+          mac: { deviceId: '10000000-0000-4000-8000-000000000005' },
+        }),
+        createElement(StoreAppRequests, {
+          mac: { enrolmentId: '10000000-0000-4000-8000-000000000006' },
+        }),
+      ),
+    ),
+  )
+  assert.match(markup, /Self-service requests/u)
+  assert.match(markup, /App Store requests/u)
+  assert.doesNotMatch(markup, /App Store request filters/u)
 })

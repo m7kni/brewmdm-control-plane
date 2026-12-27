@@ -10,7 +10,12 @@ This page puts the work of an administrator in order, from a new server to Linux
 
 BrewMDM is pre-release. A single server node is the default, and you can [run more than one](../self-hosting/high-availability.md). Read [what you run and what Apple provides](../self-hosting/what-apple-provides.md) first if you want to know which stages need material that Apple issues to you.
 
+In the console, **Help** links to documentation and the API reference. On
+supported pages it also links to a guide or troubleshooting page for the current task.
+
 For a Linux-only fleet, follow stages 1 to 3 and then [enrol a Linux machine](#enrol-a-linux-machine). Skip stages 4 and 6. You need no Apple account or push certificate. An empty Dashboard still lists Apple setup. After a Linux agent joins, the Dashboard leaves out the missing certificate step while the fleet has only Linux devices.
+
+The Dashboard **Needs attention** panel links to pending software requests and automatic remediation halted by a failure when your permissions allow those reads. Counts can be lower bounds when a list has more pages or a read fails. A manual remediation pause is not a failure halt.
 
 ## The stages at a glance
 
@@ -54,7 +59,7 @@ Sign in through the real HTTPS edge as the first Owner, using the [first Owner s
 
 Then decide how everyone else gets access:
 
-- Assign a role in **Settings > People and roles**, or provision people and groups from your directory with SCIM and map a directory group to Admin, Operator or Auditor.
+- Assign roles in **Settings > People and roles**, or use [directory group mappings](../identity/console-access.md#scim-provisions-people-and-groups) in **Settings > Authentication**.
 - Keep the emergency Owner for emergencies. It is not a fallback for an identity provider outage.
 - Give automation its own credential. See [give automation a separate credential](../identity/console-access.md#give-automation-a-separate-credential).
 
@@ -67,7 +72,7 @@ For a Linux-only fleet, go straight to [enrolling a Linux machine](#enrol-a-linu
 Apple push, device identity and Automated Device Enrolment (ADE) use separate credentials. Setting up one does not set up the others.
 
 1. As an Owner, open **Settings > Setup** and choose **Set up push certificate**. See [set up Apple push](../apple-mdm-onboarding/index.md#set-up-apple-push). Check the expiry shown in the console after you save it. For a first Mac you have in hand, choose **Enrol a Mac manually**. You can [enrol the Mac](#5-enrol-a-test-device) without an ADE token or an Apple Business device sync.
-2. If you enrol organisation-owned devices through Apple Business, import the ADE token with **Manage ADE token** on **Devices > Enrolment > Automated**. See [Automated Device Enrolment](../apple-mdm-onboarding/index.md#automated-device-enrolment-what-the-console-can-do). Saving a token is not evidence that a device has synced or enrolled, so check that the next full sync succeeds.
+2. If you enrol organisation-owned devices through Apple Business, import the ADE token with **Manage ADE token** on **Devices > Automated**. See [Automated Device Enrolment](../apple-mdm-onboarding/index.md#automated-device-enrolment-what-the-console-can-do). Saving a token is not evidence that a device has synced or enrolled, so check that the next full sync succeeds.
 3. To read your organisation’s devices from Apple Business, give the server your [Apple Business API account and key](../self-hosting/apple.md#apple-business-api-account).
 4. If you deliver apps and books, set them up in **Settings > Setup > Set up Apps and Books**. This is optional. See [Apps and Books](../software-delivery/index.md#apps-and-books).
 
@@ -81,10 +86,10 @@ For [a Linux machine](#enrol-a-linux-machine), use the Linux agent. For Apple de
 
 | Method | Use it for |
 | --- | --- |
-| Manual MDM profile | A Mac, iPhone or iPad where someone can install the profile directly. |
-| Automated | Organisation-owned devices assigned to your MDM server in Apple Business. |
-| [Account-driven enrolment](../apple-mdm-onboarding/index.md#account-driven-enrolment) | Devices where the person signs in with a Managed Apple Account in Settings. |
-| [Mac enrolment page](../apple-mdm-onboarding/index.md#let-people-enrol-their-own-mac) | People who enrol their own Mac without an Owner downloading a profile. |
+| Manual MDM profile | A Mac, iPhone, iPad, Apple TV or Apple Vision where someone can install the profile directly. |
+| Automated | Organisation-owned Macs, iPhones and iPads assigned to your MDM server in Apple Business. |
+| [Account-driven enrolment](../apple-mdm-onboarding/index.md#account-driven-enrolment) | A Mac, iPhone or iPad where the person signs in with a Managed Apple Account in System Settings or Settings. |
+| [Sign-in page](../apple-mdm-onboarding/index.md#let-people-enrol-their-own-mac) | People who enrol their own Mac without an Owner downloading a profile. |
 | Agent | The BrewMDM agent on a Mac, as a separate channel for Homebrew management. |
 
 Agent enrolment and Apple MDM enrolment are separate. Installing or approving the agent does not enrol the Mac in Apple MDM, and installing an MDM profile does not enrol the agent. If a Mac needs Homebrew management, enrol it in both. For the agent, follow [enrol and approve a device](../../local-control-plane.md#3-enrol-and-approve-a-device).
@@ -99,6 +104,8 @@ For Linux, skip the Apple setup in stage 4. Before you open the enrolment page:
 - Open **Devices > Groups**. If you have no target group, choose **New group**, enter a **Group name**, keep the static group empty and choose **Create group**. Close the panel.
 - Use a physical machine or a virtual machine with systemd. The device key signer needs Linux 6.5 or later, Landlock, control groups v2 and a state directory on ext4, XFS or btrfs. It cannot run in a container.
 - To see inventory, prepare Homebrew in `/home/linuxbrew/.linuxbrew` with a working runtime and readable formula metadata. The agent package does not install it. A machine can enrol without Homebrew but its first report can fail.
+
+Then install and enrol the agent:
 
 1. Open **Devices > Add a device > Linux** and follow the release link. Check for all four packages, `SHA256SUMS` and the package attestations. The filenames use the release number without the leading `v` in place of `VERSION`. Ubuntu 24.04 and 26.04 use `brewmdm_VERSION_amd64.deb` or `brewmdm_VERSION_arm64.deb`. Fedora 44 uses `brewmdm-VERSION-1.x86_64.rpm` or `brewmdm-VERSION-1.aarch64.rpm`.
 2. Back in the console, choose your **Distribution**. For **Agent address**, enter the [address bound to agents](../../operator-guide.md#separate-agent-and-console-origins). In the Compose lab, use the console HTTPS origin. Use a lower-case host name, include any non-default port and omit the trailing slash. Check that the machine trusts the certificate. Run `timedatectl status` on the machine and check that its UTC clock is synchronised with the server before you request a token. A slow clock can make a valid certificate or enrolment challenge appear too new.

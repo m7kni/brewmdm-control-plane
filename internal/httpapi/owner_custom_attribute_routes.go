@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
@@ -54,7 +55,7 @@ func (x ownerCustomAttributeRoutes) list(w http.ResponseWriter, r *http.Request)
 	// A single canonical UUID needs no escaping. Check the entire raw query:
 	// URL.Query silently discards malformed fields, potentially widening a read.
 	deviceID, filtered := strings.CutPrefix(r.URL.RawQuery, "deviceId=")
-	if r.URL.RawQuery != "" && (!filtered || !canonicalUUID(deviceID)) {
+	if r.URL.RawQuery != "" && (!filtered || !canonicalid.Valid(deviceID)) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -71,6 +72,10 @@ func (x ownerCustomAttributeRoutes) list(w http.ResponseWriter, r *http.Request)
 		definitions, values, err = x.service.List(r.Context(), session)
 	}
 	if err != nil {
+		if errors.Is(err, customattribute.ErrNotFound) {
+			writeFailure(w, FailureSet{Resource: err})
+			return
+		}
 		x.failure(w, err)
 		return
 	}

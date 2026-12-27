@@ -63,7 +63,7 @@ func removeLastSCIMMapping(ctx context.Context, t *testing.T, harness *testdb.Ha
 	role := func() *string {
 		t.Helper()
 		var value *string
-		if err := pool.QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, user).Scan(&value); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=u.id) FROM users u WHERE u.id=$1`, user).Scan(&value); err != nil {
 			t.Fatal(err)
 		}
 		return value

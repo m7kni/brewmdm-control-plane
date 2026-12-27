@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 // #232 AC4: post-lock database time decides validity for every expiry check.
@@ -128,13 +129,13 @@ func TestMirrorMaterializationAdmissionRefusesSessionExpiredDuringLockWait(t *te
 			name:    "idle expiry during session lock",
 			expire:  `UPDATE device_sessions SET idle_expires_at=clock_timestamp()+interval '3 seconds' WHERE token_digest=$1 RETURNING idle_expires_at`,
 			lock:    `SELECT pg_backend_pid() FROM device_sessions WHERE token_digest=$1 FOR UPDATE`,
-			pattern: "%FOR UPDATE OF session_record%",
+			pattern: "%FROM device_sessions%FOR UPDATE%",
 		},
 		{
 			name:    "absolute expiry during session lock",
 			expire:  `UPDATE device_sessions SET idle_expires_at=clock_timestamp()+interval '3 seconds',absolute_expires_at=clock_timestamp()+interval '3 seconds' WHERE token_digest=$1 RETURNING absolute_expires_at`,
 			lock:    `SELECT pg_backend_pid() FROM device_sessions WHERE token_digest=$1 FOR UPDATE`,
-			pattern: "%FOR UPDATE OF session_record%",
+			pattern: "%FROM device_sessions%FOR UPDATE%",
 		},
 		{
 			name:    "idle expiry during operation target lock",
@@ -256,7 +257,7 @@ func TestMirrorMaterializationClaimRefusesExpiryDuringLockWait(t *testing.T) {
 				var job struct {
 					ID string `json:"materialisationJobId"`
 				}
-				if err := json.Unmarshal(createdBody, &job); err != nil || !canonicalUUID(job.ID) {
+				if err := json.Unmarshal(createdBody, &job); err != nil || !canonicalid.Valid(job.ID) {
 					t.Fatalf("decode job %q: %v", createdBody, err)
 				}
 				proof.jobID = job.ID

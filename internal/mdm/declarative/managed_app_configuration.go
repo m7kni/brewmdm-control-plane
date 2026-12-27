@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appconfig"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -90,10 +91,10 @@ func (engine *PostgresEngine) PublishAppConfigurationTx(ctx context.Context, tx 
 		}
 	}
 	queries := mdmdb.New(tx)
-	if err := engine.finishPackagePairManifest(ctx, queries, pgUUID(m.Enrolment), identifier, ErrManagedAppUnavailable); err != nil {
+	if err := engine.finishPackagePairManifest(ctx, queries, pgconv.ZeroToNullUUID(m.Enrolment), identifier, ErrManagedAppUnavailable); err != nil {
 		return err
 	}
-	manifest, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, pgUUID(m.Enrolment))
+	manifest, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(m.Enrolment))
 	if err != nil {
 		return err
 	}

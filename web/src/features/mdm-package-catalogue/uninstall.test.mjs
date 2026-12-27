@@ -59,3 +59,32 @@ test('only an uninstall that inventory proved reads as removed', () => {
   for (const state of ['waiting', 'still-installed', 'expired'])
     assert.doesNotMatch(macRequestStateText({ ...asked, state }), /removed/i)
 })
+
+test('readMacRequests preserves optional Mac names and serial numbers', async () => {
+  const named = {
+    ...asked,
+    deviceName: 'Studio Mac',
+    logicalName: 'Build Studio',
+    modelName: 'Mac Studio',
+    serialNumber: 'SYNTH-MAC-106',
+  }
+  const unnamed = {
+    ...asked,
+    id: '66666666-6666-4666-8666-666666666666',
+    enrolmentId: '77777777-7777-4777-8777-777777777777',
+    deviceName: null,
+    logicalName: null,
+    modelName: null,
+    serialNumber: null,
+  }
+  const read = (items) =>
+    createPackageCatalogueAPI({
+      read: async () => ({ items }),
+    }).readMacRequests(itemId)
+  assert.deepEqual(await read([named, unnamed, asked]), [named, unnamed, asked])
+  for (const invalid of [
+    { ...named, deviceName: 42 },
+    { ...named, serialNumber: false },
+  ])
+    await assert.rejects(read([invalid]))
+})

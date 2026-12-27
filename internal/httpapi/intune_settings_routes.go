@@ -10,7 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/store/externaldevicemetadatadb"
 )
 
-// IntuneSettingsService is the non-secret read and Owner-only mutation seam.
+// IntuneSettingsService is the non-secret read and administrative mutation seam.
 type IntuneSettingsService interface {
 	View(context.Context, auth.Session) (externaldevicemetadatadb.ConnectionView, error)
 	Update(context.Context, auth.Session, externaldevicemetadatadb.ConnectionMutation) (externaldevicemetadatadb.ConnectionView, error)

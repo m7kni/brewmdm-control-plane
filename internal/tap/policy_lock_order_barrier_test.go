@@ -76,6 +76,11 @@ func policyLockOrderPool(ctx context.Context, t *testing.T, harness *testdb.Harn
 // deadlock count.
 func racePolicyLockOrder(ctx context.Context, t *testing.T, harness *testdb.Harness, barrier *policyLockOrderBarrier, held, waiter func(context.Context) error) policyLockOrderOutcome {
 	t.Helper()
+	return racePolicyLockOrderWhileWaiting(ctx, t, harness, barrier, held, waiter, nil)
+}
+
+func racePolicyLockOrderWhileWaiting(ctx context.Context, t *testing.T, harness *testdb.Harness, barrier *policyLockOrderBarrier, held, waiter func(context.Context) error, whileWaiting func(context.Context)) policyLockOrderOutcome {
+	t.Helper()
 	defer barrier.open()
 	heldResult, waiterResult := make(chan error, 1), make(chan error, 1)
 	go func() { heldResult <- held(ctx) }()
@@ -102,6 +107,9 @@ func racePolicyLockOrder(ctx context.Context, t *testing.T, harness *testdb.Harn
 			t.Fatal("no lock wait: ", ctx.Err())
 		case <-time.After(10 * time.Millisecond):
 		}
+	}
+	if whileWaiting != nil {
+		whileWaiting(ctx)
 	}
 	barrier.open()
 	receive := func(results chan error) error {

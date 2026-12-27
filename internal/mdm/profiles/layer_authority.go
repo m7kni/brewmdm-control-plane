@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 )
 
 // LayerDelayedAuthorityTx refuses stale work without mutating authority. A
@@ -28,7 +27,7 @@ func (store *PostgresStore) LayerDelayedAuthorityTx(ctx context.Context, tx pgx.
 	var evaluation uuid.UUID
 	var receiptDigest, unitDigest []byte
 	var present bool
-	err = tx.QueryRow(ctx, `SELECT a.layer_generation,unit.authority_generation,head.accepted_generation,a.owner,receipt.authority,unit.compile_unit,a.desired_route,head.targeting,receipt.layer_evaluation_id,receipt.authorised_profile_set_digest,unit.contributors_digest,a.desired_present,profile.raw_profile,profile.raw_sha256 FROM mdm_profile_assignments a JOIN mdm_profiles profile ON profile.id=COALESCE(a.desired_profile_id,a.effective_profile_id,(SELECT action.profile_id FROM mdm_profile_route_actions action WHERE action.assignment_id=a.id ORDER BY action.generation DESC,action.created_at LIMIT 1)) JOIN mdm_layer_units unit ON unit.profile_assignment_id=a.id AND unit.enrolment_id=a.enrolment_id JOIN mdm_layer_device_state head ON head.enrolment_id=a.enrolment_id JOIN mdm_profile_intent_receipts receipt ON receipt.id=a.authority_receipt_id AND receipt.assignment_id=a.id AND receipt.generation=a.generation AND receipt.desired_present=a.desired_present AND receipt.desired_profile_id IS NOT DISTINCT FROM a.desired_profile_id WHERE a.id=$1 AND a.enrolment_id=$2 AND a.owner='layer' AND receipt.authority='layer_composition' FOR UPDATE OF a`, assignment, enrolment).Scan(&layerGeneration, &unitGeneration, &acceptedGeneration, &owner, &authority, &compileUnit, &route, &targeting, &evaluation, &receiptDigest, &unitDigest, &present, &raw, &rawDigest)
+	err = tx.QueryRow(ctx, `SELECT a.layer_generation,unit.authority_generation,head.accepted_generation,a.owner,receipt.authority,unit.compile_unit,a.desired_route,head.targeting,receipt.layer_evaluation_id,receipt.authorised_profile_set_digest,unit.contributors_digest,a.desired_present,profile.raw_profile,profile.raw_sha256,`+commandOwnedLayer+` FROM mdm_profile_assignments a JOIN mdm_profiles profile ON profile.id=COALESCE(a.desired_profile_id,a.effective_profile_id,(SELECT action.profile_id FROM mdm_profile_route_actions action WHERE action.assignment_id=a.id ORDER BY action.generation DESC,action.created_at LIMIT 1)) JOIN mdm_layer_units unit ON unit.profile_assignment_id=a.id AND unit.enrolment_id=a.enrolment_id JOIN mdm_layer_device_state head ON head.enrolment_id=a.enrolment_id JOIN mdm_profile_intent_receipts receipt ON receipt.id=a.authority_receipt_id AND receipt.assignment_id=a.id AND receipt.generation=a.generation AND receipt.desired_present=a.desired_present AND receipt.desired_profile_id IS NOT DISTINCT FROM a.desired_profile_id WHERE a.id=$1 AND a.enrolment_id=$2 AND a.owner='layer' AND receipt.authority='layer_composition' FOR UPDATE OF a`, assignment, enrolment).Scan(&layerGeneration, &unitGeneration, &acceptedGeneration, &owner, &authority, &compileUnit, &route, &targeting, &evaluation, &receiptDigest, &unitDigest, &present, &raw, &rawDigest, &input.commandOwnedLayer)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -98,8 +97,7 @@ func (store *PostgresStore) LayerDelayedAuthorityTx(ctx context.Context, tx pgx.
 	}
 	var decision RouteDecision
 	if present {
-		input.Templated = configvariable.HasXMLMarker(raw)
-		decision, err = SelectRoute(input)
+		decision, err = input.selectForProfile(raw)
 		if err != nil || !decision.Persistable || string(decision.Route) != route {
 			return false, nil
 		}

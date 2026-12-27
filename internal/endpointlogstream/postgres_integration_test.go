@@ -803,9 +803,10 @@ func TestFreshOwnerUsesDatabaseClockAndRefusesClockLookupFailure(t *testing.T) {
 	ctx := context.Background()
 	actor := uuid.New()
 	sessionID := uuid.New()
+	deviceID := uuid.NewString()
 	databaseNow := time.Date(2040, time.January, 2, 3, 4, 5, 6, time.UTC)
 	tx := &freshOwnerProbeTx{databaseNow: databaseNow, expectedActor: actor}
-	got, err := freshOwner(ctx, tx, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage)
+	got, err := freshOwner(ctx, tx, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage, deviceID)
 	if err != nil || got != actor {
 		t.Fatalf("freshOwner() = actor=%s error=%v, want actor=%s", got, err, actor)
 	}
@@ -819,12 +820,12 @@ func TestFreshOwnerUsesDatabaseClockAndRefusesClockLookupFailure(t *testing.T) {
 	// The session ends exactly at the database's now, far ahead of this
 	// process's clock, so only the database clock can refuse it.
 	ended := &freshOwnerProbeTx{databaseNow: databaseNow, expectedActor: actor, ended: true}
-	if _, err := freshOwner(ctx, ended, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage); !errors.Is(err, ErrRefused) {
+	if _, err := freshOwner(ctx, ended, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage, deviceID); !errors.Is(err, ErrRefused) {
 		t.Fatalf("freshOwner() on a session ended by the database clock = %v, want %v", err, ErrRefused)
 	}
 
 	lookupFailure := &freshOwnerProbeTx{databaseNowErr: errors.New("database clock unavailable"), expectedActor: actor}
-	if _, err := freshOwner(ctx, lookupFailure, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage); !errors.Is(err, ErrRefused) {
+	if _, err := freshOwner(ctx, lookupFailure, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage, deviceID); !errors.Is(err, ErrRefused) {
 		t.Fatalf("freshOwner() with clock lookup failure = %v, want %v", err, ErrRefused)
 	}
 	for _, tc := range []struct {
@@ -859,6 +860,56 @@ type freshOwnerProbeTx struct {
 	databaseQuerySeen bool
 	identityRead      bool
 	ended             bool
+}
+
+func (tx *freshOwnerProbeTx) Query(_ context.Context, query string, args ...any) (pgx.Rows, error) {
+	// All session queries carry the persisted session and actor IDs first.
+	if len(args) != 2 {
+		return nil, errors.New("principal argument count mismatch")
+	}
+	for _, arg := range args {
+		id, ok := arg.(uuid.UUID)
+		if !ok || id == uuid.Nil {
+			return nil, errors.New("session argument type or value mismatch")
+		}
+	}
+	if !strings.Contains(query, "SELECT a.id, a.role, a.limited, a.custom_role_id,") ||
+		!strings.Contains(query, "session.idle_expires_at, session.absolute_expires_at") {
+		return nil, errors.New("unknown authorization query")
+	}
+	return &freshOwnerProbeRows{scan: func(dest ...any) error {
+		if len(dest) != 11 {
+			return errors.New("principal destination count mismatch")
+		}
+		assignment, assignmentOK := dest[0].(*uuid.UUID)
+		role, roleOK := dest[1].(*authz.Role)
+		limited, limitedOK := dest[2].(*bool)
+		customID, customOK := dest[3].(*uuid.NullUUID)
+		revision, revisionOK := dest[4].(*int64)
+		retired, retiredOK := dest[5].(*bool)
+		capabilities, capabilitiesOK := dest[6].(*[]string)
+		if !assignmentOK || !roleOK || !limitedOK || !customOK || !revisionOK || !retiredOK || !capabilitiesOK {
+			return errors.New("assignment destination type mismatch")
+		}
+		idle, idleOK := dest[7].(*pgtype.Timestamptz)
+		absolute, absoluteOK := dest[8].(*pgtype.Timestamptz)
+		createdAt, createdOK := dest[9].(*pgtype.Timestamptz)
+		lastSeenAt, lastSeenOK := dest[10].(*pgtype.Timestamptz)
+		if !idleOK || !absoluteOK || !createdOK || !lastSeenOK {
+			return errors.New("principal destination type mismatch")
+		}
+		*assignment, *role, *limited = uuid.New(), authz.Owner, false
+		*customID, *revision, *retired, *capabilities = uuid.NullUUID{}, 0, false, []string{}
+		end := tx.databaseNow.Add(time.Hour)
+		if tx.ended {
+			end = tx.databaseNow
+		}
+		*idle = pgtype.Timestamptz{Time: end, Valid: true}
+		*absolute = *idle
+		*createdAt = pgtype.Timestamptz{Time: tx.databaseNow, Valid: true}
+		*lastSeenAt = *createdAt
+		return nil
+	}}, nil
 }
 
 func (tx *freshOwnerProbeTx) QueryRow(_ context.Context, query string, args ...any) pgx.Row {
@@ -909,31 +960,6 @@ func (tx *freshOwnerProbeTx) QueryRow(_ context.Context, query string, args ...a
 			return freshOwnerProbeRow{scan: func(...any) error { return errors.New("session argument type or value mismatch") }}
 		}
 	}
-	if strings.Contains(query, "SELECT user_record.role, session.idle_expires_at, session.absolute_expires_at") {
-		return freshOwnerProbeRow{scan: func(dest ...any) error {
-			if len(args) != 2 || len(dest) != 5 {
-				return errors.New("principal argument or destination count mismatch")
-			}
-			role, roleOK := dest[0].(*authz.Role)
-			idle, idleOK := dest[1].(*pgtype.Timestamptz)
-			absolute, absoluteOK := dest[2].(*pgtype.Timestamptz)
-			createdAt, createdOK := dest[3].(*pgtype.Timestamptz)
-			lastSeenAt, lastSeenOK := dest[4].(*pgtype.Timestamptz)
-			if !roleOK || !idleOK || !absoluteOK || !createdOK || !lastSeenOK {
-				return errors.New("principal destination type mismatch")
-			}
-			*role = authz.Owner
-			end := tx.databaseNow.Add(time.Hour)
-			if tx.ended {
-				end = tx.databaseNow
-			}
-			*idle = pgtype.Timestamptz{Time: end, Valid: true}
-			*absolute = *idle
-			*createdAt = pgtype.Timestamptz{Time: tx.databaseNow, Valid: true}
-			*lastSeenAt = *createdAt
-			return nil
-		}}
-	}
 	if !strings.Contains(query, "SELECT identity.id, session.fresh_at") {
 		return freshOwnerProbeRow{scan: func(...any) error { return errors.New("unknown authorization query") }}
 	}
@@ -952,6 +978,24 @@ func (tx *freshOwnerProbeTx) QueryRow(_ context.Context, query string, args ...a
 		return nil
 	}}
 }
+
+type freshOwnerProbeRows struct {
+	pgx.Rows
+	scan func(...any) error
+	done bool
+}
+
+func (rows *freshOwnerProbeRows) Next() bool {
+	if rows.done {
+		return false
+	}
+	rows.done = true
+	return true
+}
+
+func (rows *freshOwnerProbeRows) Scan(dest ...any) error { return rows.scan(dest...) }
+func (rows *freshOwnerProbeRows) Err() error             { return nil }
+func (rows *freshOwnerProbeRows) Close()                 {}
 
 type freshOwnerProbeRow struct {
 	scan func(...any) error
@@ -1055,7 +1099,8 @@ func seedEndpointLogOwner(ctx context.Context, t *testing.T, harness *testdb.Har
 	userID, sessionID := uuid.NewString(), uuid.NewString()
 	token := sha256.Sum256([]byte("endpoint-log-browser-token-" + sessionID))
 	csrf := sha256.Sum256([]byte("endpoint-log-browser-csrf-" + sessionID))
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,$2,'active',clock_timestamp())`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s user: %v", role, err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),'infinity'::timestamptz,'infinity'::timestamptz)`, sessionID, userID, token[:], csrf[:]); err != nil {

@@ -84,9 +84,9 @@ func addOwnerEnrolmentIssuerOpenAPI(document map[string]any, limits adminapi.Enr
 	write := append([]map[string]any{csrf, origin}, fetch...)
 	body := "At most " + strconv.FormatUint(limits.RequestBytes, 10) + " bytes (requestBytes)"
 	empty := map[string]any{"required": true, "description": body, "content": map[string]any{"application/json": map[string]any{"schema": closedOpenAPIObject([]string{}, map[string]any{})}}}
-	proof := "Needs a fresh native Owner session (a passkey step-up)."
+	proof := "Needs a fresh native Owner or Admin session (a passkey step-up)."
 	if oidcOnly {
-		proof = "The signed-in Owner must recently confirm with the identity provider."
+		proof = "The signed-in Owner or Admin must recently confirm with the identity provider."
 	}
 	proof += " A full-access agent credential needs no confirmation. Idempotency-Key is rejected."
 	paths["/api/v1/mdm/enrolment-issuer"] = map[string]any{"get": map[string]any{
@@ -125,6 +125,12 @@ func addOwnerEnrolmentIssuerOpenAPI(document map[string]any, limits adminapi.Enr
 			"responses": errorsFor(map[string]any{"200": jsonResponse("The retired issuer", endpointLogRef("MDMEnrolmentIssuerV1")), "409": endpointLogErrorResponse("No active issuer")}),
 		},
 	}
+	draftID := map[string]any{"name": "draftId", "in": "path", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}, "description": "The saved draft issuer to discard"}
+	paths["/api/v1/mdm/enrolment-issuer/external/drafts/{draftId}"] = map[string]any{"delete": map[string]any{
+		"description": "Discard the named saved draft issuer without changing the active CA. " + proof,
+		"security":    ownerSecurity, "parameters": append([]map[string]any{draftID}, write...),
+		"responses": errorsFor(map[string]any{"204": map[string]any{"description": "The draft was discarded"}, "409": endpointLogErrorResponse("No draft, or it changed meanwhile")}),
+	}}
 	paths["/api/v1/mdm/enrolment-issuer/external/chain"] = map[string]any{"get": map[string]any{
 		"description": "Download the uploaded chain, root first: the active issuer's, or the draft's when none is active.",
 		"security":    ownerSecurity, "parameters": read,

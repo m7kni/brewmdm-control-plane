@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/policyread"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/updatevariant"
@@ -188,7 +188,7 @@ func (service *Service) TrustProfile(ctx context.Context, session auth.Session) 
 		if err != nil {
 			return err
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.PolicyRead); err != nil {
+		if err := policyread.RequireRead(ctx, tx, session, now); err != nil {
 			return err
 		}
 		pin, ready, err := readTrustPin(ctx, tx)

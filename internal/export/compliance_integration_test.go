@@ -363,7 +363,8 @@ func TestAssignedCompliancePolicyAgreesAcrossReportExportAndDetail(t *testing.T)
 	owner, ownerSession := uuid.New(), uuid.New()
 	observed, unobserved := uuid.New(), uuid.New()
 	const policyName, ruleID = "Assigned Mac checks", "system-integrity-protection"
-	exec(`INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, owner)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner)
 	// Synthetic setup authority, as in the posture writer fixture. The three
 	// reads below still use only the scoped reader.
 	exec(`INSERT INTO sessions (id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
@@ -591,7 +592,8 @@ func seedScopedExportSession(owner uuid.UUID, exec func(string, ...any)) (uuid.U
 	exec(`INSERT INTO custom_roles (id,name,revision,created_by_user_id,updated_by_user_id,created_at,updated_at)
 		VALUES ($1,'Export reader',1,$2,$2,clock_timestamp(),clock_timestamp())`, role, owner)
 	exec(`INSERT INTO custom_role_capabilities (role_id,capability) VALUES ($1,'fleet.read'),($1,'reports.read')`, role)
-	exec(`INSERT INTO users (id,role,state,custom_role_id) VALUES ($1,'custom','active',$2)`, user, role)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,custom_role_id,limited) SELECT id,'custom',$2,false FROM person`, user, role)
 	token, csrf := sha256.Sum256([]byte("export-session")), sha256.Sum256([]byte("export-csrf"))
 	exec(`INSERT INTO sessions (id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
 		VALUES ($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),'infinity','infinity')`, sid, user, token[:], csrf[:])

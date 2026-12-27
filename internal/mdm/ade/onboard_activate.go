@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 // Historical replay selects retained immutable outcomes independently of HEAD.
@@ -68,7 +69,7 @@ func (s *OnboardingService) Activate(ctx context.Context, owner auth.Session, se
 	if err := s.enabled(); err != nil {
 		return err
 	}
-	if !localID(sessionID) || !localID(request.CandidateID) || !onboardingServerIdentifier(request.ExpectedServerUUID) || !idempotencyIdentity(idem) {
+	if !canonicalid.Valid(sessionID) || !canonicalid.Valid(request.CandidateID) || !onboardingServerIdentifier(request.ExpectedServerUUID) || !idempotencyIdentity(idem) {
 		return ErrOnboardingInvalid
 	}
 	ctx, cancel := s.operation(ctx)
@@ -225,7 +226,7 @@ func (s *OnboardingService) Abandon(ctx context.Context, owner auth.Session, ses
 	if err := s.enabled(); err != nil {
 		return err
 	}
-	if !localID(sessionID) || !idempotencyIdentity(idem) || !request.AcknowledgePortalMayHaveChanged || request.ExpectedBaseVersion != nil && !localID(*request.ExpectedBaseVersion) {
+	if !canonicalid.Valid(sessionID) || !idempotencyIdentity(idem) || !request.AcknowledgePortalMayHaveChanged || request.ExpectedBaseVersion != nil && !canonicalid.Valid(*request.ExpectedBaseVersion) {
 		return ErrOnboardingInvalid
 	}
 	ctx, cancel := s.operation(ctx)

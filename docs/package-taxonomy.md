@@ -67,6 +67,6 @@ never alters an already activated policy.
 - `PUT .../override` with `{"tags": [...]}` replaces the effective tags; an empty list is valid.
   `DELETE .../override` returns to the automatic tags. `identity` is percent-encoded, for
   example `homebrew%2Fcore%2Fopenssl`. Both need `fleet.metadata.manage`, from a browser session or
-  an Owner's agent credential.
+  an agent credential whose issuer holds that capability.
 - Each accepted change appends one `package.taxonomy.override.changed` audit event in the
   same transaction, carrying the actor, the package identity and the tag sets before and after.

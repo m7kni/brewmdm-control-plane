@@ -398,8 +398,11 @@ func TestScriptWorkWaitsForAKeyRetirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(t.Context()) }()
+	if _, err := policy.LockStateForUpdate(t.Context(), tx); err != nil {
+		t.Fatal(err)
+	}
 	var blocker int32
-	if err := tx.QueryRow(t.Context(), `SELECT pg_backend_pid() FROM policy_state WHERE singleton FOR UPDATE`).Scan(&blocker); err != nil {
+	if err := tx.QueryRow(t.Context(), `SELECT pg_backend_pid()`).Scan(&blocker); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(t.Context(), `UPDATE policy_signing_roots SET state='retired',retired_at=now(),nonce=NULL,ciphertext=NULL,tag=NULL WHERE epoch=1`); err != nil {

@@ -32,8 +32,10 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/capture"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/checkinlimits"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrol"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"github.com/micromdm/nanomdm/mdm"
 	"github.com/micromdm/nanomdm/test/protocol"
 	"github.com/micromdm/plist"
@@ -183,11 +185,17 @@ var bootstrapCanary = []byte("synthetic-bootstrap-canary-token")
 
 func (f *policyFixture) plan(t *testing.T, id uuid.UUID, channel string, cert *x509.Certificate, withSecrets bool) uuid.UUID {
 	t.Helper()
-	plan, actor, session := uuid.New(), uuid.New(), uuid.New()
-	digest := sha256.Sum256(cert.Raw)
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+	actor, err := rolefixture.Create(f.ctx, f.h.MigrationPool(), rolefixture.RoleSpec{Role: "owner"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	return f.planForActor(t, id, channel, cert, withSecrets, actor)
+}
+
+func (f *policyFixture) planForActor(t *testing.T, id uuid.UUID, channel string, cert *x509.Certificate, withSecrets bool, actor uuid.UUID) uuid.UUID {
+	t.Helper()
+	plan, session := uuid.New(), uuid.New()
+	digest := sha256.Sum256(cert.Raw)
 	var wifiDigest []byte
 	if withSecrets {
 		d := sha256.Sum256(wifiCanary)
@@ -214,7 +222,7 @@ func (f *policyFixture) plan(t *testing.T, id uuid.UUID, channel string, cert *x
 		if sealErr != nil {
 			t.Fatal(sealErr)
 		}
-		params, paramErr := escrowParams(bootstrapID, channel, "bootstrap", bootstrap, pgTime(time.Now()))
+		params, paramErr := escrowParams(bootstrapID, channel, "bootstrap", bootstrap, pgconv.Timestamptz(time.Now().UTC()))
 		if paramErr != nil {
 			t.Fatal(paramErr)
 		}
@@ -421,7 +429,7 @@ func TestGetTokenPolicyAuthenticationGuards(t *testing.T) {
 	retirement := uuid.New()
 	actor := uuid.New()
 	d := sha256.Sum256([]byte(retirement.String()))
-	if _, err = f.h.MigrationPool().Exec(f.ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+	if _, err = rolefixture.Create(f.ctx, f.h.MigrationPool(), rolefixture.RoleSpec{UserID: actor, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = f.h.MigrationPool().Exec(f.ctx, `INSERT INTO mdm_enrolment_retirement_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,target_enrolment_id,device_channel_id,retired_at,enrolment_count,identity_count,lineage_count,parked_command_count) VALUES($1,$2,$3,$2,$4,'token-B',clock_timestamp(),1,1,1,0)`, retirement, d[:], actor, idB); err != nil {

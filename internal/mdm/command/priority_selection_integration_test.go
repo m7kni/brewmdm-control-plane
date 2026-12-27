@@ -4,7 +4,9 @@ package command
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"slices"
 	"testing"
 	"time"
@@ -356,6 +358,44 @@ func TestOverdueDeviceConfiguredPassesDeferredHead(t *testing.T) {
 				}
 				f.pollExpect(head)
 			})
+		}
+	}
+}
+
+func TestPersonalCommandChecksEachEnrolmentAgainstTheOperatorGrant(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startCommandSchema(t)
+	seed := func(name string) (uuid.UUID, *PostgresQueue, priorityDB) {
+		return seedQueueEnrolment(ctx, t, h, name), NewPostgresQueue(h.ApplicationPool()), h.ApplicationPool()
+	}
+	lab := newPriorityFixture(ctx, t, seed, "lab")
+	office := newPriorityFixture(ctx, t, seed, "office")
+	owner, actor := uuid.New(), uuid.New()
+	lab.exec(`WITH people AS (INSERT INTO users(id,state) VALUES ($1,'active'),($2,'active') RETURNING id)
+	 INSERT INTO access_assignments(user_id,role,role_source,limited) SELECT id,CASE WHEN id=$1 THEN 'owner' ELSE 'operator' END,'local',false FROM people`, owner, actor)
+	testdb.EnsureIdentity(ctx, t, h.ApplicationPool(), actor)
+	testdb.EnrolmentAccessGroup(t, h, owner.String(), actor.String(), lab.id.String())
+	lab.exec(`INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'auditor','local',false)`, actor)
+	for _, f := range []*priorityFixture{lab, office} {
+		wire := uuid.NewString()
+		raw, err := plist.Marshal(map[string]any{"CommandUUID": wire, "Command": map[string]any{"RequestType": "DeviceInformation"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = f.queue.Enqueue(ctx, commandorigin.Personal(actor, uuid.NullUUID{}, authz.MDMRemoteOperations), QueueCommand{EnrolmentID: f.id, UUID: wire, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		if f == lab {
+			f.pollExpect(wire)
+			continue
+		}
+		reply, err := f.queue.ReportAndNext(ctx, f.id, Result{Status: "Idle"})
+		if err != nil || reply.Command != nil {
+			t.Fatalf("outside lab: %s, %v", describeOffered(reply), err)
+		}
+		if state, attempts := f.state(wire); state != "cancelled" || attempts != 0 {
+			t.Fatalf("office command: %s, attempts %d", state, attempts)
 		}
 	}
 }

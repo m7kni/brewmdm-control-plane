@@ -202,6 +202,7 @@ async function managedRequest(t, state) {
     revisionId: id,
     targetVersion: '1',
     deviceId: id,
+    deviceDisplayName: 'Drawing Mac',
     enrolmentId: id,
     localUid: 501,
     approval: 'required',

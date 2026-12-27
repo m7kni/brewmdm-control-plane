@@ -16,7 +16,7 @@ func seedPatchLinks(t *testing.T, h *testdb.Harness) (fingerprinttest.Fixture, u
 	app := h.ApplicationPool()
 	exec := func(sql string, args ...any) { t.Helper(); mustExec(ctx, t, app, sql, args...) }
 	owner, group, matched := uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner)
+	seedMigrationOwner(t, h, owner)
 	exec(`WITH g AS (INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
 		VALUES($1,'Linked Macs',1,$2,now(),now()) RETURNING id)
 		INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)

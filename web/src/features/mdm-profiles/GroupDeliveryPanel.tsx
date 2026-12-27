@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link, useInRouterContext, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { ProfileDeliveryIssueControl } from './ProfileDeliveryIssueControl'
 import { profileRejectionMessages } from './profile-refusal'
 import {
   Button,
+  ConfirmWithBlastRadius,
   Dialog,
   IdentifierCopy,
   Table,
@@ -15,10 +17,18 @@ import {
 } from '../../lib/console-api-error'
 import { OwnershipBadge, OwnershipSummary } from '../code-ownership/ownership'
 import { OwnershipSuspension } from '../code-ownership/suspension'
-import { shortIdentifier } from '../fleet-groups/group-model'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
+import {
+  assignedItemPath,
+  enrolmentPath,
+  groupDetailPath,
+  shortIdentifier,
+  standingGroupAssignmentsAnchor,
+} from '../fleet-groups/group-model'
 import {
   listGroupAssignmentMembers,
   listGroupAssignments,
+  retractStandingGroupAssignment,
   type GroupAssignmentMember,
   type GroupAssignmentSummary,
 } from './mdm-profiles-api'
@@ -40,6 +50,39 @@ type MemberRow = {
   readonly state: string
 }
 
+function deliveryState(state: string): string {
+  switch (state) {
+    case 'evaluation_pending':
+      return 'Waiting for evaluation'
+    case 'imperative_install_pending':
+    case 'declarative_apply_pending':
+      return 'Installation pending'
+    case 'imperative_remove_pending':
+    case 'declarative_withdrawal_pending':
+      return 'Removal pending'
+    case 'removal_verification_pending':
+    case 'declarative_withdrawal_observation_pending':
+      return 'Waiting for removal confirmation'
+    case 'effective':
+      return 'Effective'
+    case 'absent':
+      return 'Not installed'
+    case '':
+      return 'Unknown'
+    default:
+      return (
+        state.charAt(0).toUpperCase() + state.slice(1).replace(/[_-]/gu, ' ')
+      )
+  }
+}
+
+function canUnassign(assignment: GroupAssignmentSummary): boolean {
+  return (
+    assignment.published === false &&
+    assignment.ownership?.state !== 'code-owned'
+  )
+}
+
 // A failed read names its cause, so the operator can act on it.
 export function groupAssignmentsProblem(caught: unknown): string {
   const base = 'The group assignments could not be loaded.'
@@ -58,20 +101,75 @@ export function groupAssignmentsEmptyText(problem: string): string {
 // Standing group assignments as a table; each opens its members with the
 // latest delivery state. Both reads are bounded pages read on load, so a
 // reload keeps the table; reloadKey re-reads after an import.
-export function GroupDeliveryPanel({
-  reloadKey,
-  names,
-}: {
+type PanelProps = {
   readonly names: ReadonlyMap<string, string> | undefined
   readonly reloadKey: number
+}
+
+export function GroupDeliveryPanel(props: PanelProps) {
+  const inRouter = useInRouterContext()
+  return inRouter ? (
+    <RoutedGroupDeliveryPanel {...props} />
+  ) : (
+    <AssignmentTable {...props} />
+  )
+}
+
+function RoutedGroupDeliveryPanel(props: PanelProps) {
+  const [search] = useSearchParams()
+  const assignment = search.get('assignment')
+  return (
+    <AssignmentTable
+      key={assignment}
+      {...props}
+      assignmentFilter={assignment}
+    />
+  )
+}
+
+function AssignmentTable({
+  reloadKey,
+  names,
+  assignmentFilter = null,
+}: PanelProps & {
+  readonly assignmentFilter?: string | null
 }) {
   const [assignments, setAssignments] = useState<
     readonly GroupAssignmentSummary[]
   >([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
   const [problem, setProblem] = useState('')
   const [opened, setOpened] = useState<GroupAssignmentSummary | null>(null)
   const [retryKey, setRetryKey] = useState(0)
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (window.location.hash === `#${standingGroupAssignmentsAnchor}`)
+      section.current?.scrollIntoView({ block: 'start' })
+  }, [])
+  const session = useCapabilities()
+  const mayUnassign = session.hasCapability('operations.create')
+  const [confirmation, setConfirmation] = useState<{
+    readonly assignment: GroupAssignmentSummary
+    readonly key: string
+    readonly session: object
+  } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [refusal, setRefusal] = useState('')
+  const [changed, setChanged] = useState(false)
+  const [result, setResult] = useState('')
+  const confirmedRow =
+    confirmation !== null && confirmation.session === session.sessionIdentity
+      ? assignments.find(
+          (row) => row.assignmentId === confirmation.assignment.assignmentId,
+        )
+      : undefined
+  const mayConfirm =
+    mayUnassign &&
+    confirmedRow !== undefined &&
+    confirmation?.assignment.currentRevision === confirmedRow.currentRevision &&
+    canUnassign(confirmedRow) &&
+    !changed
   // Bumped whenever the list is reset, so a Load more read begun before the
   // reset cannot write over the fresh list.
   const generation = useRef(0)
@@ -98,19 +196,67 @@ export function GroupDeliveryPanel({
     let active = true
     void (async () => {
       try {
-        const page = await listGroupAssignments(null)
+        const page = await listGroupAssignments(null, assignmentFilter)
         if (!active) return
         setAssignments(page.items)
         setNextCursor(page.nextCursor)
         setProblem('')
       } catch (caught) {
         if (active) setProblem(groupAssignmentsProblem(caught))
+      } finally {
+        if (active) setLoaded(true)
       }
     })()
     return () => {
       active = false
     }
-  }, [reloadKey, retryKey])
+  }, [reloadKey, retryKey, assignmentFilter, session.sessionIdentity])
+
+  const unassign = async () => {
+    if (confirmation === null || !mayConfirm || saving) return
+    const { assignment, key } = confirmation
+    setSaving(true)
+    setRefusal('')
+    try {
+      await retractStandingGroupAssignment(
+        assignment.assignmentId,
+        assignment.currentRevision,
+        key,
+      )
+      generation.current++
+      setAssignments((current) =>
+        current.filter((row) => row.assignmentId !== assignment.assignmentId),
+      )
+      setConfirmation(null)
+      setResult(
+        `Unassigned ${assignment.displayName} from ${assignment.groupName}.`,
+      )
+      setRetryKey((value) => value + 1)
+    } catch (error) {
+      if (
+        error instanceof ConsoleAPIError &&
+        error.cause.kind === 'http-status' &&
+        !error.cause.retryable
+      ) {
+        const { code, detail } = error.cause
+        setChanged(true)
+        setRetryKey((value) => value + 1)
+        setRefusal(
+          code === 'code-owned'
+            ? 'This assignment is managed in Git.'
+            : detail === 'stale-assignment-revision'
+              ? 'This assignment changed. Close and review the updated assignment before trying again.'
+              : `The assignment could not be unassigned. ${consoleAPIErrorMessage(error, 'write')}`,
+        )
+      } else {
+        setRefusal(
+          'The result could not be confirmed. Try the same unassignment again.',
+        )
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const rows: readonly AssignmentRow[] = assignments.map((assignment) => ({
     id: assignment.assignmentId,
@@ -125,9 +271,41 @@ export function GroupDeliveryPanel({
       key: 'displayName',
       header: 'Profile',
       primary: true,
-      render: (row) => row.displayName,
+      render: (row) => {
+        const href =
+          row.assignment.profileId !== undefined &&
+          consoleLinkVisible('mdm-configuration-detail', session)
+            ? consoleHref('mdm-configuration-detail', {
+                family: 'profile',
+                configurationId: row.assignment.profileId,
+              })
+            : assignmentFilter !== null
+              ? null
+              : assignedItemPath('profile-layer', row.assignment.assignmentId)
+        return href === null ? (
+          row.displayName
+        ) : (
+          <Link className="ui-inline-link" to={href}>
+            {row.displayName}
+          </Link>
+        )
+      },
     },
-    { key: 'groupName', header: 'Group', render: (row) => row.groupName },
+    {
+      key: 'groupName',
+      header: 'Group',
+      render: (row) =>
+        consoleLinkVisible('fleet-group-detail', session) ? (
+          <Link
+            className="ui-inline-link"
+            to={groupDetailPath(row.assignment.groupId)}
+          >
+            {row.groupName}
+          </Link>
+        ) : (
+          row.groupName
+        ),
+    },
     {
       key: 'ownership',
       header: 'Ownership',
@@ -137,18 +315,56 @@ export function GroupDeliveryPanel({
       key: 'delivery',
       header: 'Delivery',
       render: (row) => (
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => setOpened(row.assignment)}
-        >
-          View delivery<span className="sr-only"> for {row.displayName}</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setOpened(row.assignment)}
+          >
+            View delivery<span className="sr-only"> for {row.displayName}</span>
+          </Button>
+          {row.assignment.published ? (
+            <span>Managed by its group publication</span>
+          ) : null}
+          {mayUnassign && canUnassign(row.assignment) ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setChanged(false)
+                setRefusal('')
+                setResult('')
+                setConfirmation({
+                  assignment: row.assignment,
+                  key: crypto.randomUUID(),
+                  session: session.sessionIdentity,
+                })
+              }}
+            >
+              Unassign<span className="sr-only"> from {row.groupName}</span>
+            </Button>
+          ) : null}
+        </div>
       ),
     },
   ]
   return (
-    <>
+    <section
+      ref={section}
+      id={standingGroupAssignmentsAnchor}
+      aria-label="Standing group assignments"
+    >
+      {assignmentFilter !== null ? (
+        <p>
+          <Link
+            className="ui-inline-link"
+            to={`${consoleHref('mdm-profiles')}#${standingGroupAssignmentsAnchor}`}
+          >
+            Show all standing group assignments
+          </Link>
+        </p>
+      ) : null}
+      {result !== '' ? <p role="status">{result}</p> : null}
       {problem !== '' ? (
         <p role="alert">
           {problem}{' '}
@@ -166,7 +382,13 @@ export function GroupDeliveryPanel({
         columns={columns}
         rows={rows}
         rowKey={(row) => row.id}
-        empty={groupAssignmentsEmptyText(problem)}
+        empty={
+          !loaded
+            ? 'Loading standing group assignments…'
+            : assignmentFilter !== null && problem === ''
+              ? 'This standing assignment is no longer available.'
+              : groupAssignmentsEmptyText(problem)
+        }
       />
       {nextCursor !== null ? (
         <Button
@@ -175,6 +397,30 @@ export function GroupDeliveryPanel({
         >
           Load more assignments
         </Button>
+      ) : null}
+      {confirmation !== null &&
+      confirmation.session === session.sessionIdentity ? (
+        <ConfirmWithBlastRadius
+          open
+          title="Unassign from group"
+          actionLabel="Confirm unassignment"
+          object={{
+            kind: 'Profile',
+            name: confirmation.assignment.displayName,
+          }}
+          blastRadius={`This standing assignment to ${confirmation.assignment.groupName} only. Other assignments and the saved profile are kept.`}
+          impact={{
+            kind: 'fleet-change',
+            description:
+              'Devices will stop receiving this assignment. Removal on devices may take time.',
+          }}
+          busy={saving}
+          confirmDisabled={!mayConfirm}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={() => void unassign()}
+        >
+          {refusal !== '' ? <p role="alert">{refusal}</p> : null}
+        </ConfirmWithBlastRadius>
       ) : null}
       <Dialog
         open={opened !== null}
@@ -192,6 +438,13 @@ export function GroupDeliveryPanel({
       >
         {opened === null ? null : (
           <>
+            <details>
+              <summary>Assignment identifier</summary>
+              <IdentifierCopy
+                value={opened.assignmentId}
+                label="assignment identifier"
+              />
+            </details>
             {opened.ownership === null ? null : (
               <>
                 <OwnershipSummary ownership={opened.ownership} />
@@ -221,7 +474,7 @@ export function GroupDeliveryPanel({
           </>
         )}
       </Dialog>
-    </>
+    </section>
   )
 }
 
@@ -232,17 +485,21 @@ function GroupDeliveryTable({
   readonly names: ReadonlyMap<string, string> | undefined
   readonly assignment: GroupAssignmentSummary
 }) {
-  const { hasCapability } = useCapabilities()
+  const session = useCapabilities()
   const [members, setMembers] = useState<readonly GroupAssignmentMember[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [readingMore, setReadingMore] = useState(false)
   const [problem, setProblem] = useState('')
+  const [retryKey, setRetryKey] = useState(0)
 
   const assignmentId = assignment.assignmentId
   const loadMore = async (
     cursor: string,
     previous: readonly GroupAssignmentMember[],
   ) => {
+    if (readingMore) return
+    setReadingMore(true)
     try {
       const page = await listGroupAssignmentMembers(assignmentId, cursor)
       setMembers([...previous, ...page.items])
@@ -250,6 +507,8 @@ function GroupDeliveryTable({
       setProblem('')
     } catch {
       setProblem('The group delivery table could not be loaded.')
+    } finally {
+      setReadingMore(false)
     }
   }
 
@@ -271,7 +530,7 @@ function GroupDeliveryTable({
     return () => {
       active = false
     }
-  }, [assignmentId])
+  }, [assignmentId, retryKey])
 
   const rows: readonly MemberRow[] = members.map((member) => ({
     id: member.enrolmentId,
@@ -280,8 +539,9 @@ function GroupDeliveryTable({
       member.deviceName ??
       names?.get(member.enrolmentId) ??
       `Unknown device (enrolment ${shortIdentifier(member.enrolmentId)})`,
-    membership: member.membership,
-    state: member.state,
+    membership:
+      member.membership === 'member' ? 'Current member' : 'Removed member',
+    state: deliveryState(member.state),
   }))
   const columns: readonly TableColumn<MemberRow>[] = [
     {
@@ -290,16 +550,23 @@ function GroupDeliveryTable({
       primary: true,
       render: (row) => (
         <>
-          {row.device}
-          {row.member.deviceName === null ? (
-            <details>
-              <summary>Identifier</summary>
-              <IdentifierCopy
-                value={row.member.enrolmentId}
-                label="enrolment identifier"
-              />
-            </details>
-          ) : null}
+          {consoleLinkVisible('mdm-enrolment-detail', session) ? (
+            <Link
+              className="ui-inline-link"
+              to={enrolmentPath(row.member.enrolmentId)}
+            >
+              {row.device}
+            </Link>
+          ) : (
+            row.device
+          )}
+          <details>
+            <summary>Enrolment identifier</summary>
+            <IdentifierCopy
+              value={row.member.enrolmentId}
+              label="enrolment identifier"
+            />
+          </details>
         </>
       ),
     },
@@ -316,7 +583,7 @@ function GroupDeliveryTable({
             key={`${row.member.issue.failedCommandUuid}:${row.member.issue.state}`}
             enrolmentId={row.member.enrolmentId}
             issue={row.member.issue}
-            mayRetry={hasCapability('operations.create')}
+            mayRetry={session.hasCapability('operations.create')}
           />
         )
       },
@@ -328,7 +595,27 @@ function GroupDeliveryTable({
         Devices in {assignment.groupName} with the latest delivery state of this
         standing assignment. Former members are marked removed.
       </p>
-      {problem !== '' ? <p>{problem}</p> : null}
+      {problem !== '' ? (
+        <p role="alert">
+          {problem}{' '}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={readingMore}
+            onClick={() => {
+              if (nextCursor === null) {
+                setProblem('')
+                setLoaded(false)
+                setRetryKey((value) => value + 1)
+              } else void loadMore(nextCursor, members)
+            }}
+          >
+            Try again
+          </Button>
+        </p>
+      ) : !loaded ? (
+        <p role="status">Loading group delivery…</p>
+      ) : null}
       {loaded && members.length === 0 && problem === '' ? (
         <p>No devices have been reached yet.</p>
       ) : null}
@@ -340,9 +627,10 @@ function GroupDeliveryTable({
           rowKey={(row) => row.id}
         />
       ) : null}
-      {nextCursor !== null ? (
+      {nextCursor !== null && problem === '' ? (
         <Button
           variant="secondary"
+          disabled={readingMore}
           onClick={() => void loadMore(nextCursor, members)}
         >
           Load more devices

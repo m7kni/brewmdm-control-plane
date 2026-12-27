@@ -40,6 +40,17 @@ func fileVaultDescriptor() (fileVaultEditorDescriptor, error) {
 	return descriptor, err
 }
 
+func fileVaultStaticEditorSchema() (map[string]any, error) {
+	descriptor, err := fileVaultDescriptor()
+	if err != nil {
+		return nil, err
+	}
+	for index := range descriptor.Fields {
+		descriptor.Fields[index].Available = true
+	}
+	return map[string]any{"appleRevision": descriptor.AppleRevision, "payloadTypes": []string{"com.apple.security.pkcs1", "com.apple.security.FDERecoveryKeyEscrow", "com.apple.MCX.FileVault2"}, "mode": []string{"enforce", "escrow_only", "exclude"}, "fields": descriptor.Fields}, nil
+}
+
 func fileVaultEditorSchema(target schema.Target) (map[string]any, error) {
 	descriptor, err := fileVaultDescriptor()
 	if err != nil {

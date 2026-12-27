@@ -12,6 +12,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/destructive"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/deviceread"
 	mdminventory "github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
@@ -77,7 +78,11 @@ type mdmDeviceRoutes struct {
 }
 
 func (routes mdmDeviceRoutes) device(writer http.ResponseWriter, request *http.Request) {
-	if !routes.validGET(request) || !canonicalUUID(chi.URLParam(request, "deviceId")) {
+	const identityQuery = "view=identity"
+	identityOnly := request.URL.RawQuery == identityQuery
+	deviceID := chi.URLParam(request, "deviceId")
+	validRequest := routes.validGET(request) || (identityOnly && routes.validGETQuery(request, identityQuery))
+	if !validRequest || !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -85,18 +90,34 @@ func (routes mdmDeviceRoutes) device(writer http.ResponseWriter, request *http.R
 	if !ok {
 		return
 	}
+	if identityOnly {
+		service, ok := routes.config.Service.(interface {
+			DeviceIdentity(context.Context, auth.Session, string) (deviceread.DeviceIdentity, error)
+		})
+		if !ok {
+			routes.failure(writer, deviceread.ErrUnavailable)
+			return
+		}
+		result, err := service.DeviceIdentity(request.Context(), session, deviceID)
+		if err != nil {
+			routes.failure(writer, err)
+			return
+		}
+		routes.writeJSON(writer, result)
+		return
+	}
 	var result deviceread.Device
 	var err error
 	if service, ok := routes.config.Service.(interface {
 		DeviceWithActions(context.Context, auth.Session, string, deviceread.DeviceActions) (deviceread.Device, error)
 	}); ok {
-		result, err = service.DeviceWithActions(request.Context(), session, chi.URLParam(request, "deviceId"), deviceread.DeviceActions{FileVaultRotation: routes.config.FileVaultRotationEnabled, SetupAssistantRelease: routes.config.SetupAssistantReleaseEnabled})
+		result, err = service.DeviceWithActions(request.Context(), session, deviceID, deviceread.DeviceActions{FileVaultRotation: routes.config.FileVaultRotationEnabled, SetupAssistantRelease: routes.config.SetupAssistantReleaseEnabled})
 	} else if service, ok := routes.config.Service.(interface {
 		DeviceWithFileVaultRotation(context.Context, auth.Session, string, bool) (deviceread.Device, error)
 	}); ok {
-		result, err = service.DeviceWithFileVaultRotation(request.Context(), session, chi.URLParam(request, "deviceId"), routes.config.FileVaultRotationEnabled)
+		result, err = service.DeviceWithFileVaultRotation(request.Context(), session, deviceID, routes.config.FileVaultRotationEnabled)
 	} else {
-		result, err = routes.config.Service.Device(request.Context(), session, chi.URLParam(request, "deviceId"))
+		result, err = routes.config.Service.Device(request.Context(), session, deviceID)
 	}
 	if err != nil {
 		routes.failure(writer, err)
@@ -125,7 +146,11 @@ func (routes mdmDeviceRoutes) uncorrelated(writer http.ResponseWriter, request *
 }
 
 func (routes mdmDeviceRoutes) validGET(request *http.Request) bool {
-	if request == nil || request.Method != http.MethodGet || request.URL.RawQuery != "" || request.URL.ForceQuery || !emptyBody(request) ||
+	return routes.validGETQuery(request, "")
+}
+
+func (routes mdmDeviceRoutes) validGETQuery(request *http.Request, rawQuery string) bool {
+	if request == nil || request.Method != http.MethodGet || request.URL.RawQuery != rawQuery || request.URL.ForceQuery || !emptyBody(request) ||
 		!ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") || !ownerTransportHeader(request, "Sec-Fetch-Mode", "cors") ||
 		headerPresent(request, "Content-Type") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") {
 		return false
@@ -197,7 +222,8 @@ func (routes mdmDeviceRoutes) enrolments(writer http.ResponseWriter, request *ht
 }
 func (routes mdmDeviceRoutes) enrolment(writer http.ResponseWriter, request *http.Request) {
 	id := chi.URLParam(request, "enrolmentId")
-	if !routes.validGET(request) || !canonicalUUID(id) {
+	eligibilityOnly, valid := routes.enrolmentDetailQuery(request)
+	if !valid || !canonicalid.Valid(id) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -208,6 +234,29 @@ func (routes mdmDeviceRoutes) enrolment(writer http.ResponseWriter, request *htt
 	service, ok := routes.config.Service.(MDMEnrolmentReadService)
 	if !ok {
 		routes.failure(writer, deviceread.ErrUnavailable)
+		return
+	}
+	// Selected fleet reads exclude operation eligibility and return-to-service choices.
+	if session.SelectedGrant != nil && (eligibilityOnly || headerPresent(request, "Prefer")) {
+		writeFailure(writer, FailureSet{Authorization: deviceread.ErrForbidden})
+		return
+	}
+	if eligibilityOnly {
+		eligibilityService, ok := service.(interface {
+			EnrolmentEligibilityWithRuntime(context.Context, auth.Session, string, deviceread.EnrolmentRuntime) (deviceread.EnrolmentEligibility, error)
+		})
+		if !ok {
+			routes.failure(writer, deviceread.ErrUnavailable)
+			return
+		}
+		result, err := eligibilityService.EnrolmentEligibilityWithRuntime(request.Context(), session, id, deviceread.EnrolmentRuntime{
+			RemoteOperations: routes.config.SetupAssistantReleaseEnabled,
+		})
+		if err != nil {
+			routes.failure(writer, err)
+			return
+		}
+		routes.writeJSON(writer, result)
 		return
 	}
 	var result deviceread.EnrolmentDetail
@@ -221,7 +270,7 @@ func (routes mdmDeviceRoutes) enrolment(writer http.ResponseWriter, request *htt
 	}
 	if runtime, ok := service.(interface {
 		EnrolmentWithRuntime(context.Context, auth.Session, string, deviceread.EnrolmentRuntime) (deviceread.EnrolmentDetail, error)
-	}); ok {
+	}); ok && session.SelectedGrant == nil {
 		result, err = runtime.EnrolmentWithRuntime(request.Context(), session, id, deviceread.EnrolmentRuntime{
 			FileVaultReveal:        routes.config.FileVaultRevealEnabled,
 			FileVaultAgentApproval: routes.config.FileVaultAgentApprovalEnabled,
@@ -243,6 +292,33 @@ func (routes mdmDeviceRoutes) enrolment(writer http.ResponseWriter, request *htt
 
 // Keep the no-preference detail shape compatible with strict readers.
 const returnToServiceChoicesPreference = "return-to-service-choices"
+
+// enrolmentDetailQuery accepts an optional view=eligibility query parameter,
+// keeping all strict GET headers and body rules intact.
+func (routes mdmDeviceRoutes) enrolmentDetailQuery(request *http.Request) (bool, bool) {
+	if request == nil {
+		return false, false
+	}
+	copyRequest := request.Clone(request.Context())
+	copyURL := *request.URL
+	copyURL.RawQuery = ""
+	copyURL.ForceQuery = false
+	copyRequest.URL = &copyURL
+	if !routes.validGET(copyRequest) || request.URL.ForceQuery ||
+		uint64(len(request.URL.RawQuery)) > uint64(len("view=eligibility")) {
+		return false, false
+	}
+	values, err := url.ParseQuery(request.URL.RawQuery)
+	if err != nil || (request.URL.RawQuery != "" && len(values) == 0) {
+		return false, false
+	}
+	for name, list := range values {
+		if name != "view" || len(list) != 1 || list[0] != "eligibility" {
+			return false, false
+		}
+	}
+	return values.Has("view"), true
+}
 
 // enrolmentListQuery accepts an optional cursor, state and literal search, each
 // at most once. An absent state means active.
@@ -277,7 +353,7 @@ func (routes mdmDeviceRoutes) enrolmentListQuery(request *http.Request) (string,
 		}
 		state = parsed
 	}
-	if cursor := values.Get("cursor"); values.Has("cursor") && (uint64(len(cursor)) > routes.config.Limits.CursorUTF8Bytes || !canonicalUUID(cursor)) {
+	if cursor := values.Get("cursor"); values.Has("cursor") && (uint64(len(cursor)) > routes.config.Limits.CursorUTF8Bytes || !canonicalid.Valid(cursor)) {
 		return "", "", "", false
 	}
 	return values.Get("cursor"), state, values.Get("search"), true

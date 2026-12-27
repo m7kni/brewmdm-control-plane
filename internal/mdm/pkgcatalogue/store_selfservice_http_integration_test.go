@@ -16,6 +16,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 )
 
@@ -29,6 +30,11 @@ func TestLicensedStoreRequestsOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	enrolment := f.mac(t, 8191)
+	nameQuery, err := inventory.NewService(f.h.ApplicationPool()).Enqueue(f.ctx, f.owner, enrolment.String(), "DeviceInformation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, enrolment, nameQuery.CommandUUID, map[string]any{"QueryResponses": map[string]any{"DeviceName": "Example Mac", "ProductName": "MacBookPro18,1", "OSVersion": "26.0", "IsSupervised": true}})
 	_, deviceID := f.agentMac(t, enrolment)
 	other := f.mac(t, 8191)
 	_, otherDevice := f.agentMac(t, other)
@@ -151,7 +157,8 @@ func TestLicensedStoreRequestsOverHTTP(t *testing.T) {
 			t.Fatalf("%s = %+v %v", name, read, err)
 		}
 		if tc.want == 1 {
-			if got := read.Items[0]; got.ID != accepted.Request.ID || got.LocalUID != 501 || got.DeviceID != deviceID.String() || got.EnrolmentID != enrolment.String() || got.State != string(accepted.Request.State) {
+			if got := read.Items[0]; got.ID != accepted.Request.ID || got.LocalUID != 501 || got.DeviceID != deviceID.String() || got.EnrolmentID != enrolment.String() || got.State != string(accepted.Request.State) ||
+				got.DeviceDisplayName == nil || *got.DeviceDisplayName != "Example Mac" {
 				t.Fatalf("%s request = %+v", name, got)
 			}
 			assertConsoleFixtureShape(t, read, "self-service-store-requests.json")
@@ -191,6 +198,11 @@ func TestStoreRequestPagesContinueInOrder(t *testing.T) {
 	t.Parallel()
 	f := newSelfServiceFixture(t)
 	enrolment := f.mac(t, 8191)
+	nameQuery, err := inventory.NewService(f.h.ApplicationPool()).Enqueue(f.ctx, f.owner, enrolment.String(), "DeviceInformation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, enrolment, nameQuery.CommandUUID, map[string]any{"QueryResponses": map[string]any{"DeviceName": "Example Mac", "ProductName": "MacBookPro18,1", "OSVersion": "26.0", "IsSupervised": true}})
 	_, deviceID := f.agentMac(t, enrolment)
 	unit, assignment := uuid.New(), uuid.New()
 	f.exec(t, `INSERT INTO mdm_apps_books_units(id,library_uid,mdm_info) VALUES($1,'fixture-library','{}')`, unit)
@@ -225,5 +237,112 @@ func TestStoreRequestPagesContinueInOrder(t *testing.T) {
 	}
 	if cursor == "" || strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("pages gave %d requests, want the %d in order over more than one page", len(got), len(want))
+	}
+}
+
+// Paging App Store requests with search returns every matching request once,
+// across multiple pages, matching by app name, reported DeviceName, or logical name.
+func TestStoreRequestPagedSearchReturnsEveryMatchOnce(t *testing.T) {
+	t.Parallel()
+	f := newSelfServiceFixture(t)
+	studio, logic, unnamed := f.mac(t, 8191), f.mac(t, 8191), f.mac(t, 8191)
+	nameQuery, err := inventory.NewService(f.h.ApplicationPool()).Enqueue(f.ctx, f.owner, studio.String(), "DeviceInformation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, studio, nameQuery.CommandUUID, map[string]any{"QueryResponses": map[string]any{"DeviceName": "Studio %_ Mac", "ProductName": "MacBookPro18,1", "OSVersion": "26.0", "IsSupervised": true}})
+	_, studioDevice := f.agentMac(t, studio)
+	_, logicDevice := f.agentMac(t, logic)
+	_, unnamedDevice := f.agentMac(t, unnamed)
+	f.exec(t, `INSERT INTO device_logical_names(device_id,logical_name,updated_by_user_id) VALUES($1,'Logic Lab Mac',$2)`, logicDevice, f.owner.UserID)
+
+	unit := uuid.New()
+	assignMatch, assignOther := uuid.New(), uuid.New()
+	f.exec(t, `INSERT INTO mdm_apps_books_units(id,library_uid,mdm_info) VALUES($1,'fixture-library','{}')`, unit)
+	f.exec(t, `INSERT INTO mdm_apps_books_asset_bundles(adam_id,bundle_identifier,store_name,verified_at) VALUES
+('1111111111','com.example.alpha','Alpha Sketch',clock_timestamp()),
+('2222222222','com.example.beta','Beta Terminal',clock_timestamp())`)
+	f.exec(t, `INSERT INTO mdm_apps_books_group_assignments(id,unit_id,adam_id,pricing_param,group_id,assigned_by_user_id,assigned_at,install_mode) VALUES
+($1,$2,'1111111111','STDQ',$3,$4,clock_timestamp(),'optional'),
+($5,$2,'2222222222','STDQ',$3,$4,clock_timestamp(),'optional')`,
+		assignMatch, unit, f.groupOf(t, studio, logic, unnamed), f.owner.UserID, assignOther)
+
+	seed := func(adam string, assign, device, enrolment uuid.UUID, count int) {
+		t.Helper()
+		f.exec(t, `INSERT INTO mdm_licensed_self_service_requests(id,unit_id,adam_id,pricing_param,group_assignment_id,device_id,enrolment_id,authentication_generation,requester_local_uid,requester_audit_session_id,requested_at,closed_at)
+ SELECT gen_random_uuid(),$1,$2,'STDQ',$3,$4,e.id,d.authentication_generation,501,1,now()-(n/2)*interval '1 minute',now()
+ FROM mdm_enrolments e JOIN mdm_devices d USING(device_channel_id), generate_series(1,$6::int) n WHERE e.id=$5`,
+			unit, adam, assign, device, enrolment, count)
+	}
+	// Mix matching and non-matching rows across >1 page (100 per page).
+	seed("1111111111", assignMatch, unnamedDevice, unnamed, 120)
+	seed("2222222222", assignOther, studioDevice, studio, 110)
+	seed("2222222222", assignOther, logicDevice, logic, 25)
+	seed("2222222222", assignOther, unnamedDevice, unnamed, 90)
+
+	collectAll := func(scope pkgcatalogue.SelfServiceRequestScope) []pkgcatalogue.StoreSelfServiceRequest {
+		t.Helper()
+		var all []pkgcatalogue.StoreSelfServiceRequest
+		seen := map[string]int{}
+		cursor := ""
+		for range 20 {
+			page, err := f.service.ReadStoreRequests(f.ctx, f.auditor, scope, cursor)
+			if err != nil {
+				t.Fatalf("scope %+v cursor %q: %v", scope, cursor, err)
+			}
+			for _, item := range page.Items {
+				seen[item.ID]++
+				if seen[item.ID] > 1 {
+					t.Fatalf("duplicate store request %s across pages", item.ID)
+				}
+				all = append(all, item)
+			}
+			if page.NextCursor == nil {
+				return all
+			}
+			cursor = *page.NextCursor
+		}
+		t.Fatal("store search pagination did not terminate")
+		return nil
+	}
+
+	// App name search across multiple pages.
+	alpha := collectAll(pkgcatalogue.SelfServiceRequestScope{Search: "  sketch "})
+	if len(alpha) != 120 {
+		t.Fatalf("app search returned %d requests, want 120", len(alpha))
+	}
+	for _, item := range alpha {
+		if item.DeviceDisplayName != nil {
+			t.Fatalf("unnamed Mac should have nil DeviceDisplayName, got %q", *item.DeviceDisplayName)
+		}
+	}
+
+	// Literal %_ Mac DeviceName search across multiple pages.
+	studioHits := collectAll(pkgcatalogue.SelfServiceRequestScope{Search: "%_ mac"})
+	if len(studioHits) != 110 {
+		t.Fatalf("DeviceName literal search returned %d requests, want 110", len(studioHits))
+	}
+	for _, item := range studioHits {
+		if item.DeviceDisplayName == nil || *item.DeviceDisplayName != "Studio %_ Mac" {
+			t.Fatalf("DeviceDisplayName = %v, want Studio %%_ Mac", item.DeviceDisplayName)
+		}
+	}
+
+	// Logical name search.
+	logicHits := collectAll(pkgcatalogue.SelfServiceRequestScope{Search: "logic lab"})
+	if len(logicHits) != 25 || *logicHits[0].DeviceDisplayName != "Logic Lab Mac" {
+		t.Fatalf("logical name search = %d items (%v), want 25 for Logic Lab Mac", len(logicHits), logicHits)
+	}
+
+	// Cursor from one search is refused for another search, and State is refused on store requests.
+	firstAlpha, err := f.service.ReadStoreRequests(f.ctx, f.auditor, pkgcatalogue.SelfServiceRequestScope{Search: "sketch"}, "")
+	if err != nil || firstAlpha.NextCursor == nil {
+		t.Fatalf("first page = %+v, %v", firstAlpha, err)
+	}
+	if _, err := f.service.ReadStoreRequests(f.ctx, f.auditor, pkgcatalogue.SelfServiceRequestScope{Search: "terminal"}, *firstAlpha.NextCursor); !errors.Is(err, pkgcatalogue.ErrInvalid) {
+		t.Fatalf("cross-search cursor = %v, want ErrInvalid", err)
+	}
+	if _, err := f.service.ReadStoreRequests(f.ctx, f.auditor, pkgcatalogue.SelfServiceRequestScope{State: pkgcatalogue.RequestStateFilterAwaitingApproval}, ""); !errors.Is(err, pkgcatalogue.ErrInvalid) {
+		t.Fatalf("state filter on store requests = %v, want ErrInvalid", err)
 	}
 }

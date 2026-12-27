@@ -443,7 +443,7 @@ func TestDefinitionRolloutInstallsThePatcherAndWithdrawsItSafely(t *testing.T) {
 // report stores one reading of the packaged files as the paired agent.
 func (f rolloutFixture) report(t *testing.T, token endpoint.SessionTokenDigest, files []thirdpartypatcher.DefinitionFile) {
 	t.Helper()
-	page, err := f.service.ListDefinitionFileScopes(f.ctx, token, uuid.Nil)
+	page, err := f.service.ListDefinitionFileScopes(f.ctx, token, uuid.Nil, false)
 	if err != nil || len(page.Scopes) != 1 {
 		t.Fatalf("scopes = %+v, %v; want one", page, err)
 	}

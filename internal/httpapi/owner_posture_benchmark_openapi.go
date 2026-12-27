@@ -56,7 +56,7 @@ func addPostureBenchmarkOpenAPI(document map[string]any, limits adminapi.Posture
 		"id": uuidString, "baselineId": str, "version": positive, "revision": identity, "checkPolicyId": uuidString, "checkPolicyName": str,
 		"checkPolicyRetired":         boolean,
 		"checkPolicyRevision":        map[string]any{"type": "integer", "minimum": 1, "description": "The check policy revision the import created."},
-		"checkPolicyCurrentRevision": map[string]any{"type": "integer", "minimum": 1, "description": "The check policy's revision now. A higher one means an Owner has changed or ended the policy since the import."},
+		"checkPolicyCurrentRevision": map[string]any{"type": "integer", "minimum": 1, "description": "The check policy's revision now. A higher one means an Owner or Admin has changed or ended the policy since the import."},
 		"importedBy":                 uuidString, "importedAt": timestamp,
 	})
 	release := summaryFields()
@@ -143,7 +143,7 @@ func addPostureBenchmarkOpenAPI(document map[string]any, limits adminapi.Posture
 	paths[postureBenchmarkProfilePath] = map[string]any{
 		"get": operation("Download a benchmark's configuration", "Renders the enforceable rules of a shipped revision, for the macOS version it was reviewed for, as one unsigned configuration profile. Downloading it sends nothing to any device. A revision that is no longer shipped is a 409. Requires fleet.read.", named, "application/x-apple-aspen-config", map[string]any{"type": "string", "format": "binary"}, map[string]string{"404": "not-found", "409": "invalid-state"}),
 	}
-	importOperation := operation("Import a benchmark revision", "Records a shipped revision as the baseline's next version and creates its posture checks as a new check policy assigned to no group, in one transaction. It changes what no device is held to, grants no exception and sends nothing to any device. A revision whose imported check policy is still live, a name already used by a live policy and the live policy limit are each a 409. Requires the same Owner authority as creating a check policy, with identity.manage: a signed-in browser session, or an Owner's agent credential. Idempotency-Key is refused.",
+	importOperation := operation("Import a benchmark revision", "Records a shipped revision as the baseline's next version and creates its posture checks as a new check policy assigned to no group, in one transaction. It changes what no device is held to, grants no exception and sends nothing to any device. A revision whose imported check policy is still live, a name already used by a live policy and the live policy limit are each a 409. Requires the same Owner or Admin authority as creating a check policy, with identity.manage: a signed-in browser session, or an issuer's agent credential. Idempotency-Key is refused.",
 		write, jsonType, ref("PostureBenchmarkImportResponse"), map[string]string{"404": "not-found", "409": "invalid-state"})
 	importOperation["requestBody"] = map[string]any{"required": true, "content": map[string]any{jsonType: map[string]any{"schema": ref("PostureBenchmarkImportRequest")}}}
 	paths[postureBenchmarkImportsPath] = map[string]any{"post": importOperation}

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpointsecret"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -166,7 +168,8 @@ func seedSession(t *testing.T, harness *testdb.Harness, role string, fresh bool)
 	ctx := context.Background()
 	userID, sessionID := uuid.New(), uuid.New()
 	pool := harness.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatal(err)
 	}
 	freshAt := "clock_timestamp()"
@@ -624,7 +627,7 @@ func TestBatchByteBoundKeepsOrderAndSendsAnOversizedEventAlone(t *testing.T) {
 	}
 }
 
-func TestSealingASecretNeedsAFreshOwnerSession(t *testing.T) {
+func TestSealingASecretNeedsAFreshAdministrativeSession(t *testing.T) {
 	f := newFixture(t, nil)
 	input := Input{Kind: KindHTTPS, Endpoint: "https://logs.example.test/ingest", Secret: "SYNTHETIC-SIGNING-SECRET"}
 	unsigned := seedSession(t, f.harness, "owner", true)
@@ -633,7 +636,8 @@ func TestSealingASecretNeedsAFreshOwnerSession(t *testing.T) {
 	}
 	for name, session := range map[string]auth.Session{
 		"a stale session":                       seedSession(t, f.harness, "owner", false),
-		"an Admin's session":                    seedSession(t, f.harness, "admin", true),
+		"an Auditor's session":                  seedSession(t, f.harness, "auditor", true),
+		"a stale Admin session":                 seedSession(t, f.harness, "admin", false),
 		"a session no identity provider proved": unsigned,
 		"no session":                            {},
 	} {
@@ -649,7 +653,9 @@ func TestSealingASecretNeedsAFreshOwnerSession(t *testing.T) {
 	if _, err := f.service.Configure(context.Background(), stale, input); !errors.Is(err, ErrStepUpRequired) {
 		t.Fatalf("a stale session must need step-up, got %v", err)
 	}
-	f.configure(t)
+	if _, err := f.service.Configure(t.Context(), seedSession(t, f.harness, "admin", true), input); err != nil {
+		t.Fatalf("fresh Admin configuration: %v", err)
+	}
 	if _, err := f.service.Configure(context.Background(), stale, Input{Kind: KindHTTPS, Endpoint: "https://logs.example.test/other"}); !errors.Is(err, ErrStepUpRequired) {
 		t.Fatalf("replace with a stale session: %v", err)
 	}
@@ -1204,5 +1210,18 @@ func TestTheRetentionLossSweepRunsWhilePausedAndIsBounded(t *testing.T) {
 	// The sweep looks at the head of the queue only, a bounded number of rows.
 	if sweepRows < 100 || sweepRows > 100000 {
 		t.Fatalf("sweepRows %d", sweepRows)
+	}
+}
+
+func TestServiceGetUnconfiguredIsExpectedRollback(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	var logs bytes.Buffer
+	ctx := obs.WithLogger(context.Background(), slog.New(slog.NewJSONHandler(&logs, nil)))
+	if _, err := f.service.Get(ctx); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get() unconfigured = %v, want ErrNotFound", err)
+	}
+	if strings.Contains(logs.String(), string(obs.EventTransactionFailed)) || logs.Len() != 0 {
+		t.Fatalf("expected rollback logged store failure: %s", logs.String())
 	}
 }

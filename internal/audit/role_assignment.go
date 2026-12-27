@@ -34,10 +34,16 @@ type roleAssignmentEntry struct {
 func (*roleAssignmentEntry) auditEntry() {}
 
 // AppendRoleAssignment returns the database-generated event key so the writer
-// can bind it to the locked user without guessing from audit order.
+// can bind it to the assignment without guessing from audit order.
+// The writer checks the custom role is active under the same transaction lock.
 func AppendRoleAssignment(ctx context.Context, tx pgx.Tx, appender Appender, fact RoleAssignment) (uuid.UUID, error) {
-	use, _ := ctx.Value(agentUseKey{}).(uuid.UUID)
-	entry := &roleAssignmentEntry{fact: fact, use: use}
+	entry := &roleAssignmentEntry{fact: fact}
+	// A mapping edit can be delegated, but the resulting grant comes from
+	// the directory. Keep the context so the appender still links both
+	// events to the use without treating the grant as a personal edit.
+	if fact.Source != "directory" {
+		entry.use, _ = ctx.Value(agentUseKey{}).(uuid.UUID)
+	}
 	if err := appender.Append(ctx, tx, entry); err != nil {
 		return uuid.Nil, err
 	}
@@ -56,7 +62,7 @@ func (entry *roleAssignmentEntry) record() (postgresAuditRecord, error) {
 	data := map[string]any{"source": f.Source, "connectionId": f.Connection}
 	switch f.Source {
 	case "directory":
-		if f.Actor != uuid.Nil || entry.use != uuid.Nil || f.Identity == uuid.Nil || authz.IsStructuralOwner(f.Role) || f.Role == authz.Custom {
+		if f.Actor != uuid.Nil || entry.use != uuid.Nil || f.Identity == uuid.Nil || authz.IsStructuralOwner(f.Role) {
 			return postgresAuditRecord{}, invalid
 		}
 	case "explicit", "edit":

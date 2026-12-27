@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -360,7 +361,7 @@ func (store *PostgresStore) patcherProfileRowTx(ctx context.Context, tx pgx.Tx, 
 	}
 	id = uuid.New()
 	return id, mdmdb.New(store.pool).WithTx(tx).CreateMDMProfile(ctx, mdmdb.CreateMDMProfileParams{
-		ID: toPGUUID(id), ProfileIdentifier: profile.ProfileIdentifier, ProfileUuid: toPGUUID(mustUUID(profile.ProfileUUID)), DisplayName: profile.DisplayName,
+		ID: pgconv.UUID(id), ProfileIdentifier: profile.ProfileIdentifier, ProfileUuid: pgconv.UUID(mustUUID(profile.ProfileUUID)), DisplayName: profile.DisplayName,
 		RawProfile: append([]byte(nil), profile.Raw...), RawSha256: profile.RawSHA256[:], PayloadTypes: append([]string(nil), profile.PayloadTypes...), Source: "patcher_publication",
 	})
 }

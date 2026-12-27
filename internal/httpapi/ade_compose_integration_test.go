@@ -66,6 +66,8 @@ func assertADEComposeProfileNames(t *testing.T, wire []byte, wantCount int, want
 func TestADEApplicationRouterAndCapturedResponses(t *testing.T) {
 	t.Parallel()
 	f := newADEReadFixture(t)
+	// Pin the synthetic Owner grant so the capture checks its exact ID on every run.
+	f.exec(`UPDATE access_assignments SET id=$1 WHERE user_id=$2`, "33333333-3333-4333-8333-333333333333", f.session.UserID)
 	limits, err := adminapi.LimitsV1()
 	if err != nil {
 		t.Fatal(err)

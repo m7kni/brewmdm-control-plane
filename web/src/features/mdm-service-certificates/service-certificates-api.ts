@@ -1,5 +1,5 @@
+import { apiJSONRequest } from '../../lib/api-request'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import { readCSRFCookie } from '../../lib/csrf-cookie'
 
 const listPath = '/api/v1/mdm/service-certificates'
 const listFormat = 'brewmdm.mdm-service-certificates.v1'
@@ -167,30 +167,6 @@ export interface ServiceCertificateInput extends ServiceCertificateSettings {
   readonly recoveryBoundaryAcknowledged: boolean
   // Omit to keep scope; send an empty list to clear scope.
   readonly groupIds?: readonly string[]
-}
-
-function csrf(): string {
-  const value = readCSRFCookie(document.cookie)
-  if (!value) throw ConsoleAPIError.fromHTTPStatus(401)
-  return value
-}
-
-async function request(
-  path: string,
-  init: RequestInit = {},
-): Promise<Response> {
-  const headers = new Headers(init.headers)
-  headers.set('Accept', 'application/json')
-  headers.set('X-CSRF-Token', csrf())
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    redirect: 'error',
-    cache: 'no-store',
-    ...init,
-    headers,
-  })
-  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
-  return response
 }
 
 function exactRecord(
@@ -527,7 +503,9 @@ export function parseList(
 export async function listServiceCertificates(): Promise<
   readonly ServiceCertificateSummary[]
 > {
-  return parseList(await (await request(listPath)).json())
+  return parseList(
+    await (await apiJSONRequest(listPath, { cache: 'no-store' })).json(),
+  )
 }
 
 export function configurationPath(slug: string): string {
@@ -547,8 +525,9 @@ export async function saveServiceCertificate(
   slug: string,
   input: ServiceCertificateInput,
 ): Promise<ServiceCertificateSummary> {
-  const response = await request(configurationPath(slug), {
+  const response = await apiJSONRequest(configurationPath(slug), {
     method: 'PUT',
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   })
@@ -561,11 +540,15 @@ export async function deliverServiceCertificate(
   enrolmentId: string,
   recoveryBoundaryAcknowledged: boolean,
 ): Promise<ServiceCertificateDelivery> {
-  const response = await request(`${configurationPath(slug)}/deliveries`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ enrolmentId, recoveryBoundaryAcknowledged }),
-  })
+  const response = await apiJSONRequest(
+    `${configurationPath(slug)}/deliveries`,
+    {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enrolmentId, recoveryBoundaryAcknowledged }),
+    },
+  )
   return parseDelivery(await response.json())
 }
 
@@ -575,11 +558,15 @@ export async function recordServiceCertificateRevocation(
   slug: string,
   enrolmentId: string,
 ): Promise<ServiceCertificateDelivery> {
-  const response = await request(`${configurationPath(slug)}/revocations`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ enrolmentId }),
-  })
+  const response = await apiJSONRequest(
+    `${configurationPath(slug)}/revocations`,
+    {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enrolmentId }),
+    },
+  )
   return parseDelivery(await response.json())
 }
 
@@ -720,14 +707,17 @@ export function parseCAStatus(value: unknown): CAStatus {
 }
 
 export async function getServiceCA(): Promise<CAStatus> {
-  return parseCAStatus(await (await request(caPath)).json())
+  return parseCAStatus(
+    await (await apiJSONRequest(caPath, { cache: 'no-store' })).json(),
+  )
 }
 
 // beginServiceCARequest asks the instance to generate and seal a new issuing
 // key; the response carries its CSR for the offline root to sign.
 export async function beginServiceCARequest(): Promise<CAStatus> {
-  const response = await request(`${caPath}/issuing-requests`, {
+  const response = await apiJSONRequest(`${caPath}/issuing-requests`, {
     method: 'POST',
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
     body: '{}',
   })
@@ -740,8 +730,9 @@ export async function activateServiceCA(
   issuerCertificate: string,
   rootCertificate: string,
 ): Promise<CAStatus> {
-  const response = await request(`${caPath}/issuing-certificate`, {
+  const response = await apiJSONRequest(`${caPath}/issuing-certificate`, {
     method: 'PUT',
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ issuerCertificate, rootCertificate }),
   })

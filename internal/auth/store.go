@@ -20,6 +20,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/authdb"
 )
@@ -137,7 +138,7 @@ func authorizeSessionWithin(ctx context.Context, tx pgx.Tx, tokenDigest, csrfDig
 		TokenDigest: tokenDigest[:],
 		CsrfDigest:  csrfDigest[:],
 		Scope:       string(scope),
-		Now:         pgAuthTimestamp(now),
+		Now:         pgconv.Timestamptz(now.UTC()),
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -197,9 +198,9 @@ func authorizeSessionWithin(ctx context.Context, tx pgx.Tx, tokenDigest, csrfDig
 	}
 	rows, err := authdb.New(tx).TouchSession(ctx, authdb.TouchSessionParams{
 		ID:                stored.ID,
-		LastSeenAt:        pgAuthTimestamp(now),
-		AbsoluteExpiresAt: pgAuthTimestamp(storedAbsolute),
-		IdleExpiresAt:     pgAuthTimestamp(idleExpiresAt),
+		LastSeenAt:        pgconv.Timestamptz(now.UTC()),
+		AbsoluteExpiresAt: pgconv.Timestamptz(storedAbsolute.UTC()),
+		IdleExpiresAt:     pgconv.Timestamptz(idleExpiresAt.UTC()),
 	})
 	if err != nil || rows != 1 {
 		if err == nil {
@@ -213,6 +214,7 @@ func authorizeSessionWithin(ctx context.Context, tx pgx.Tx, tokenDigest, csrfDig
 type Session struct {
 	AgentGrant    *AgentGrant
 	ReadGrant     *ReadGrant
+	SelectedGrant *SelectedGrant
 	ID            string
 	UserID        string
 	Scope         authz.SessionScope
@@ -305,11 +307,11 @@ func mintSessionTx(ctx context.Context, tx pgx.Tx, userID string, tokenDigest, c
 		Scope:             string(GeneralSession),
 		TokenDigest:       tokenDigest[:],
 		CsrfDigest:        csrfDigest[:],
-		FreshAt:           pgAuthTimestamp(now),
-		CreatedAt:         pgAuthTimestamp(now),
-		LastSeenAt:        pgAuthTimestamp(now),
-		IdleExpiresAt:     pgAuthTimestamp(result.IdleExpiresAt),
-		AbsoluteExpiresAt: pgAuthTimestamp(result.ExpiresAt),
+		FreshAt:           pgconv.Timestamptz(now.UTC()),
+		CreatedAt:         pgconv.Timestamptz(now.UTC()),
+		LastSeenAt:        pgconv.Timestamptz(now.UTC()),
+		IdleExpiresAt:     pgconv.Timestamptz(result.IdleExpiresAt.UTC()),
+		AbsoluteExpiresAt: pgconv.Timestamptz(result.ExpiresAt.UTC()),
 	})
 	if err != nil || !created.Valid {
 		if err == nil {
@@ -319,10 +321,6 @@ func mintSessionTx(ctx context.Context, tx pgx.Tx, userID string, tokenDigest, c
 	}
 	result.ID = uuid.UUID(created.Bytes).String()
 	return result, nil
-}
-
-func pgAuthTimestamp(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 // RequireFreshGeneralSession is the step-up window for a surface whose own

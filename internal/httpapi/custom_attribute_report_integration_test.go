@@ -36,7 +36,7 @@ func TestMountedCustomAttributeInventoryReport(t *testing.T) {
 	role := uuid.New()
 	exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Reports only',1,$2,now(),$2,now())`, role, owner.UserID)
 	exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'reports.read')`, role)
-	if _, err := h.AdminPool().Exec(ctx, `UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, reader.UserID, role); err != nil {
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, reader.UserID, role); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)

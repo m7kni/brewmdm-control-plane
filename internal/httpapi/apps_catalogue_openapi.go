@@ -88,7 +88,7 @@ func addAppsBooksLocationSetupOpenAPI(document map[string]any) {
 		"displayName":              map[string]any{"type": "string", "description": "Local display name. When omitted or blank, defaults to Apple's location name."},
 		"contentToken":             contentToken,
 		"confirmExclusiveLocation": map[string]any{"type": "boolean", "const": true},
-		"recoverIncomplete":        map[string]any{"type": "boolean", "description": "When true, an Owner can use a fresh browser session or a live agent credential to recover a pending registration with a replacement token for the same library."},
+		"recoverIncomplete":        map[string]any{"type": "boolean", "description": "When true, an Owner or Admin can use a fresh browser session or a live agent credential to recover a pending registration with a replacement token for the same library."},
 	})
 	setupRequest["if"] = map[string]any{
 		"required":   []string{"recoverIncomplete"},
@@ -103,7 +103,7 @@ func addAppsBooksLocationSetupOpenAPI(document map[string]any) {
 	})
 	operation := map[string]any{
 		"summary":     "Set up a dedicated Apple Apps and Books location",
-		"description": "Requires a fresh native Owner session or an issued live Owner agent grant. Accepts the complete encoded content token. With preview true, reads Apple's location name, expiry and identifier without claiming the location or storing the token. Registration derives the identifier again from Apple and claims the confirmed exclusive location. Foreign clients or notifications on an unclaimed location are refused. An already registered location accepts an exact token replay only; a different token requires credential renewal. An admitted claim may finish at Apple, and activation requires live Owner authority. Asset refresh reports a partial catalogue observation separately from credential activation. Retry an uncertain provider result with the same token to recheck remote ownership. If the original token expired or was revoked, set recoverIncomplete to true and supply a replacement token. A fresh Owner session or a live Owner agent credential can finish registration once Apple confirms the same server still owns the selected location.",
+		"description": "Requires a fresh native Owner or Admin session or an issued live Owner or Admin agent grant. Accepts the complete encoded content token. With preview true, reads Apple's location name, expiry and identifier without claiming the location or storing the token. Registration derives the identifier again from Apple and claims the confirmed exclusive location. Foreign clients or notifications on an unclaimed location are refused. An already registered location accepts an exact token replay only; a different token requires credential renewal. An admitted claim may finish at Apple, and activation requires live Owner or Admin authority. Asset refresh reports a partial catalogue observation separately from credential activation. Retry an uncertain provider result with the same token to recheck remote ownership. If the original token expired or was revoked, set recoverIncomplete to true and supply a replacement token. A fresh Owner or Admin session or a live Owner or Admin agent credential can finish registration once Apple confirms the same server still owns the selected location.",
 		"security":    []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}},
 		"parameters": []map[string]any{
 			{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string", "format": "uri"}},
@@ -162,7 +162,7 @@ func addAppsBooksLocationRenewalOpenAPI(document map[string]any, contentToken ma
 	schemas["AppsBooksLocationRenewalRequest"] = closedOpenAPIObject([]string{"contentToken"}, map[string]any{"contentToken": contentToken})
 	operation := map[string]any{
 		"summary":     "Renew the Apple Apps and Books token for an existing location",
-		"description": "Requires an Owner browser session with recent confirmation, or an Owner's agent credential. Apple must report the selected location and this server's existing claim for the new token. No new claim is sent. The active credential and expiry change in place; assignments and ledger history are retained. If catalogue refresh is pending the server retries it on its normal schedule. No Content-Encoding, Idempotency-Key or query.",
+		"description": "Requires an Owner or Admin browser session with recent confirmation, or an issuer's agent credential. Apple must report the selected location and this server's existing claim for the new token. No new claim is sent. The active credential and expiry change in place; assignments and ledger history are retained. If catalogue refresh is pending the server retries it on its normal schedule. No Content-Encoding, Idempotency-Key or query.",
 		"security":    []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}},
 		"parameters": []map[string]any{
 			{"name": "unitId", "in": "path", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}},

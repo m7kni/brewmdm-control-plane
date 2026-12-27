@@ -1,4 +1,4 @@
-// Package onboarding projects and dismisses the Owner setup checklist.
+// Package onboarding projects and dismisses the setup checklist.
 package onboarding
 
 import (
@@ -18,7 +18,7 @@ import (
 var ErrForbidden = errors.New("onboarding access is forbidden")
 
 // DismissCapability is the agent grant capability for dismissing the
-// checklist. The browser write is a structural Owner predicate.
+// checklist. Both paths require an active Owner or Admin.
 const DismissCapability = authz.OperationsCreate
 
 type View struct {
@@ -41,10 +41,9 @@ func NewService(pool *pgxpool.Pool, auditor audit.Appender) *Service {
 }
 
 func (service *Service) Read(ctx context.Context, session auth.Session) (View, error) {
-	if service == nil || service.pool == nil || (session.AgentGrant == nil && session.Scope != authz.GeneralSession) {
+	if service == nil || service.pool == nil || session.ReadGrant != nil || (session.AgentGrant == nil && session.Scope != authz.GeneralSession) {
 		return View{}, ErrForbidden
 	}
-	var role string
 	var view View
 	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		if session.AgentGrant != nil {
@@ -53,17 +52,16 @@ func (service *Service) Read(ctx context.Context, session auth.Session) (View, e
 			}
 		}
 		return tx.QueryRow(ctx, `
-		SELECT users.role,
-		       EXISTS (SELECT 1 FROM managed_endpoints WHERE status = 'active'),
+		SELECT EXISTS (SELECT 1 FROM managed_endpoints WHERE status = 'active'),
 		       EXISTS (SELECT 1 FROM device_enrollment_approvals WHERE decision = 'approved'),
 		       EXISTS (SELECT 1 FROM policy_state WHERE current_baseline_revision > 0),
 		       EXISTS (SELECT 1 FROM notification_sinks),
 		       EXISTS (SELECT 1 FROM users AS other_user WHERE other_user.id <> users.id),
 		       EXISTS (SELECT 1 FROM oidc_connections WHERE state = 'active'),
 		       EXISTS (SELECT 1 FROM onboarding_checklist_state)
-		FROM users
-		WHERE users.id = $1 AND users.state = 'active' AND users.role IS NOT NULL`, session.UserID).Scan(
-			&role, &view.DeviceEnrolled, &view.ClaimApproved, &view.PolicyActivated,
+		FROM users JOIN access_assignments a ON a.user_id=users.id AND NOT a.limited AND a.role=ANY($2::text[])
+		WHERE users.id = $1 AND users.state = 'active' AND users.removed_at IS NULL`, session.UserID, authz.AdministrativePresets()).Scan(
+			&view.DeviceEnrolled, &view.ClaimApproved, &view.PolicyActivated,
 			&view.NotificationSink, &view.AdministratorInvited, &view.IdentityConnected, &view.Dismissed,
 		)
 	})
@@ -73,14 +71,11 @@ func (service *Service) Read(ctx context.Context, session auth.Session) (View, e
 	if err != nil {
 		return View{}, err
 	}
-	if role != string(authz.Owner) {
-		return View{}, ErrForbidden
-	}
 	return view, nil
 }
 
 func (service *Service) Dismiss(ctx context.Context, session auth.Session) error {
-	if service == nil || service.pool == nil || service.auditor == nil || session.Scope != authz.GeneralSession && session.AgentGrant == nil {
+	if service == nil || service.pool == nil || service.auditor == nil || session.ReadGrant != nil || session.Scope != authz.GeneralSession && session.AgentGrant == nil {
 		return ErrForbidden
 	}
 	actor, err := canonicalid.Read(session.UserID)
@@ -89,14 +84,15 @@ func (service *Service) Dismiss(ctx context.Context, session auth.Session) error
 	}
 	return storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		// An admitted agent grant is rechecked here; DismissCapability names
-		// the grant's authority for this structural Owner write.
+		// the grant's authority for this administrative write.
 		if session.AgentGrant != nil {
 			if err := auth.RequireAgentGrant(ctx, tx, session, DismissCapability, true); err != nil {
 				return ErrForbidden
 			}
 		}
-		var role string
-		if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND state = 'active' AND role IS NOT NULL FOR UPDATE`, actor).Scan(&role); err != nil || role != string(authz.Owner) {
+		var allowed bool
+		if err := tx.QueryRow(ctx, `SELECT true FROM users u JOIN access_assignments a ON a.user_id=u.id AND NOT a.limited AND a.role=ANY($2::text[])
+ WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL FOR UPDATE OF u,a`, actor, authz.AdministrativePresets()).Scan(&allowed); err != nil || !allowed {
 			return ErrForbidden
 		}
 		var inserted bool

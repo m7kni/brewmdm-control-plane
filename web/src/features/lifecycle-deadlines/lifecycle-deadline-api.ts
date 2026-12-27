@@ -1,5 +1,6 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { exactKeys, record } from '../../lib/wire-json'
 
 export type LifecycleDeadlineStatus = 'supported' | 'unknown'
 export interface LifecycleDeadlineDevice {
@@ -230,16 +231,6 @@ function parsePrefixDriftObservation(value: unknown): PrefixDriftObservation {
 function prefixState(value: unknown): value is HomebrewPrefixObservationState {
   return value === 'present' || value === 'absent' || value === 'undetermined'
 }
-function exactKeys(
-  value: unknown,
-  keys: readonly string[],
-): value is Record<string, unknown> {
-  return (
-    record(value) &&
-    Object.keys(value).length === keys.length &&
-    keys.every((key) => Object.hasOwn(value, key))
-  )
-}
 function timestamp(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -291,9 +282,6 @@ function parsePackage(value: unknown): LifecycleDeadlinePackage {
   if (!record(value) || value.kind !== 'cask' || !text(value.identity))
     throw ConsoleAPIError.invalidResponse()
   return value as unknown as LifecycleDeadlinePackage
-}
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 function text(value: unknown): value is string {
   return typeof value === 'string' && value !== ''

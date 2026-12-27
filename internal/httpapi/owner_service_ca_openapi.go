@@ -57,9 +57,9 @@ func addOwnerServiceCAOpenAPI(document map[string]any, limits adminapi.ServiceCe
 		return map[string]any{"description": description, "content": map[string]any{"application/json": map[string]any{"schema": endpointLogRef("MDMServiceCAStatusV1")}}}
 	}
 	body := "At most " + strconv.FormatUint(limits.RequestBytes, 10) + " bytes (requestBytes)"
-	proof := "Needs a fresh native Owner session (a passkey step-up)."
+	proof := "Needs a fresh native Owner or Admin session (a passkey step-up)."
 	if oidcOnly {
-		proof = "The signed-in Owner must recently confirm with the identity provider."
+		proof = "The signed-in Owner or Admin must recently confirm with the identity provider."
 	}
 	pemCertificate := map[string]any{"type": "string", "minLength": 1, "description": "One PEM CERTIFICATE block of at most " + strconv.FormatUint(limits.ServiceCACertificateBytes, 10) + " DER bytes (serviceCaCertificateBytes)"}
 	paths["/api/v1/mdm/service-ca"] = map[string]any{"get": map[string]any{

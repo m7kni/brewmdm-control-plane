@@ -364,9 +364,21 @@ export function consoleAnswer(path, url) {
     return ownerReadResponseFixtures.getRetentionPreview
 
   if (path === '/api/v1/mdm/self-service/requests')
-    return managedRequestsFixture
+    return {
+      ...managedRequestsFixture,
+      items: managedRequestsFixture.items.map((item) => ({
+        ...item,
+        deviceId: device.id,
+      })),
+    }
   if (path === '/api/v1/mdm/self-service/store-requests')
-    return storeRequestsFixture
+    return {
+      ...storeRequestsFixture,
+      items: storeRequestsFixture.items.map((item) => ({
+        ...item,
+        deviceId: device.id,
+      })),
+    }
 
   if (path === '/api/v1/directory-users/search')
     return { items: [directoryUser], nextCursor: null }
@@ -380,6 +392,7 @@ export function consoleAnswer(path, url) {
   if (/^\/api\/v1\/mdm\/enrolments\/[^/]+\/app-auto-patch$/.test(path))
     return {
       enrolmentId: path.split('/')[5],
+      deviceName: '',
       state: 'unassigned',
       contentSha256: '',
       rolloutState: '',
@@ -534,6 +547,8 @@ export function consoleAnswer(path, url) {
     return { commands: [], nextCursor: null }
   if (path === '/api/v1/scripts/11111111-1111-4111-8111-111111111111/runs')
     return { items: [], waitingForUser: [] }
+  if (/^\/api\/v1\/scripts\/[^/]+\/scheduled-runs$/u.test(path))
+    return { items: [] }
   if (path === '/api/v1/mdm/cohorts/update-preview') return {}
   if (path === '/api/v1/maintenance/health')
     return {

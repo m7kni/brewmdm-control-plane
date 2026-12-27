@@ -13,17 +13,24 @@ function mockGrant(sessionIdentity: object, canRead: boolean) {
   const capabilities = Object.freeze(
     canRead ? (['fleet.metadata.read'] as const) : [],
   )
+  const has = (...keys: readonly string[]) =>
+    keys.every((key) => capabilities.some((granted) => granted === key))
   return Object.freeze<CapabilityContextValue>({
     role: 'operator',
     ownerAuthority: false,
+    administrativeAuthority: false,
+    hasAdministrativeCapability: () => false,
     deviceDataErasureAuthority: false,
     deviceGroupScoped: false,
     appleMDMDisabled: false,
     linuxEnrolmentDisabled: false,
     sessionIdentity,
     capabilities,
-    hasCapability: (capability) =>
-      capabilities.some((key) => key === capability),
+    hasCapability: (capability) => has(capability),
+    hasOperation: (capability, ...prerequisites) =>
+      has(capability, ...prerequisites),
+    hasFleetCapability: (capability, ...prerequisites) =>
+      has(capability, ...prerequisites),
   })
 }
 

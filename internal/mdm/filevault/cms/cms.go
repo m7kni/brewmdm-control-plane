@@ -256,22 +256,6 @@ func (e Envelope) decrypt(key *rsa.PrivateKey) (out []byte, reason string) {
 	return append([]byte(nil), unwrapped...), ""
 }
 
-func DecryptEnvelopedData(input []byte, key *rsa.PrivateKey, cert x509.Certificate) ([]byte, string) {
-	plain, reason, _ := DecryptEnvelopedDataWithAlarm(input, key, cert)
-	return plain, reason
-}
-
-func DecryptEnvelopedDataWithAlarm(input []byte, key *rsa.PrivateKey, cert x509.Certificate) ([]byte, string, bool) {
-	e, reason, panicked := ParseEnvelopeWithAlarm(input)
-	if reason != "" {
-		return nil, reason, panicked
-	}
-	if !e.Matches(cert) {
-		return nil, "unknown_recipient", false
-	}
-	return e.DecryptWithAlarm(key)
-}
-
 func unpad(data []byte, blockSize int) ([]byte, bool) {
 	if blockSize <= 0 || len(data) == 0 || len(data)%blockSize != 0 {
 		return nil, false

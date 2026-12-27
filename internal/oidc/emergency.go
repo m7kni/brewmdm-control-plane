@@ -350,7 +350,8 @@ func (service *Service) lockOrCreateProtectedOwner(ctx context.Context, tx pgx.T
 			created.userID, created.identityID = display.candidate.ids.userID, display.candidate.ids.identityID
 		}
 		if err := withEmergencyWriter(ctx, tx, func() error {
-			if _, err := tx.Exec(ctx, `INSERT INTO users (id, role, state, role_source) VALUES ($1, 'owner', 'active', 'emergency')`, created.userID); err != nil {
+			if _, err := tx.Exec(ctx, `WITH person AS (INSERT INTO users (id,state) VALUES ($1,'active') RETURNING id)
+INSERT INTO access_assignments (user_id,role,role_source,limited) SELECT id,'owner','emergency',false FROM person`, created.userID); err != nil {
 				return unavailable(obs.CauseUserProvisioningFailed)
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO oidc_identities (id, connection_id, issuer, subject, user_id) VALUES ($1, $2, $3, $4, $5)`,
@@ -376,7 +377,8 @@ FOR UPDATE`, *selector.protectedIdentityID, *selector.protectedUserID, connectio
 		return lockedOIDCIdentity{}, false, unavailable(obs.CauseEmergencyBindingConflict)
 	}
 	var locked uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 AND state = 'active' AND role IS NOT NULL FOR UPDATE`, userID).Scan(&locked); err != nil || locked != userID {
+	if err := tx.QueryRow(ctx, `SELECT u.id FROM users u JOIN access_assignments a ON a.user_id=u.id
+WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL AND a.role='owner' AND a.role_source='emergency' AND NOT a.limited FOR UPDATE OF u,a`, userID).Scan(&locked); err != nil || locked != userID {
 		return lockedOIDCIdentity{}, false, unavailable(obs.CauseUserInactive)
 	}
 	return lockedOIDCIdentity{identityID: identityID, userID: userID, hasRole: true}, false, nil

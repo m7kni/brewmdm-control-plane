@@ -488,7 +488,8 @@ func startAPITokenHarness(t *testing.T) *testdb.Harness {
 func seedAPITokenBrowserSession(ctx context.Context, t *testing.T, harness *testdb.Harness, role authz.Role) auth.Session {
 	t.Helper()
 	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, userID, string(role)); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, string(role)); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("api-token-session:"+sessionID.String())), sha256.Sum256([]byte("api-token-csrf:"+sessionID.String()))

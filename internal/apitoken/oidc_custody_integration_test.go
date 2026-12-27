@@ -62,7 +62,8 @@ func (c *oidcCustody) minter(role authz.Role, age time.Duration) oidcMinter {
 	c.t.Helper()
 	ctx := context.Background()
 	m := oidcMinter{user: uuid.New(), identity: uuid.New()}
-	c.exec(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, m.user, string(role))
+	c.exec(`INSERT INTO users(id) VALUES($1)`, m.user)
+	c.exec(`INSERT INTO access_assignments(user_id,role,limited) VALUES($1,$2,false)`, m.user, string(role))
 	c.exec(`INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) VALUES($1,$2,'https://issuer.example.test',$3,$4)`, m.identity, c.connection, m.user.String(), m.user)
 	var minted auth.OIDCGeneralSessionV1
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) (err error) {
@@ -126,13 +127,8 @@ func TestOIDCMintNeedsElevationAndRevocationNeedsLiveAuthority(t *testing.T) {
 		}
 		refuse("operator", operator)
 		refuse("signed-out Owner", endedOwner)
-		if scope == apitoken.AgentOperations {
-			refuse("aged Admin", admin)
-			c.age(admin, 0)
-			refuse("elevated Admin", admin)
-		}
-		// A fleet configuration token still uses access.mutate. An agent
-		// credential still needs the built-in Owner.
+		// Issue #89 (07-credential-lifecycle.md): both Owners and Admins may
+		// manage agent credentials as well as fleet configuration tokens.
 		revoker := owner
 		if scope == apitoken.FleetConfigPlan {
 			revoker = admin
@@ -283,7 +279,7 @@ func TestOIDCRotationNeedsTheMintersElevationAndNamesTheActor(t *testing.T) {
 		if err != nil {
 			t.Fatalf("mint of %s: %v", scope, err)
 		}
-		c.exec(`UPDATE users SET role = 'operator' WHERE id = $1`, demoted.user)
+		c.exec(`UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`, demoted.user)
 		signal := auth.WithStepUpSignal(ctx)
 		if _, err := service.Rotate(signal, demoted.session, replacement.Token.ID); !errors.Is(err, apitoken.ErrForbidden) || auth.StepUpRequired(signal) {
 			t.Fatalf("demoted minter rotation of %s = %v marked=%t, want a plain refusal", scope, err, auth.StepUpRequired(signal))
@@ -329,7 +325,7 @@ func TestOIDCBearerUseNeedsNoBrowserAndFollowsItsMinter(t *testing.T) {
 					c.exec(`UPDATE api_token_scopes SET scope = CASE WHEN scope = 'fleet-config:export' THEN 'fleet-config:plan' ELSE 'fleet-config:export' END WHERE token_id = $1`, m.Token.ID)
 				},
 				"demoted minter": func(o oidcMinter, _ apitoken.Minted) {
-					c.exec(`UPDATE users SET role = 'auditor' WHERE id = $1`, o.user)
+					c.exec(`UPDATE access_assignments SET role = 'auditor' WHERE user_id = $1`, o.user)
 				},
 				"disabled minter": func(o oidcMinter, _ apitoken.Minted) {
 					c.exec(`UPDATE users SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`, o.user)
@@ -348,6 +344,30 @@ func TestOIDCBearerUseNeedsNoBrowserAndFollowsItsMinter(t *testing.T) {
 	}
 }
 
+func TestFleetConfigurationFollowsLiveAdministrativeAssignment(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c := startOIDCCustody(t)
+	service := newAdmissionService(t, c.pool, 1000)
+	for _, entry := range admissionEntries() {
+		t.Run(entry.name, func(t *testing.T) {
+			issuer := c.minter(authz.Admin, 0)
+			c.exec(`INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'operator',true)`, issuer.user)
+			minted, err := service.Mint(ctx, issuer.session, custodyInput(entry.scope))
+			if err != nil || minted.Token.CreatedByUserID != issuer.user.String() {
+				t.Fatalf("Admin mint: %+v, %v", minted.Token, err)
+			}
+			if err := entry.use(ctx, service, c.pool, minted.Secret); err != nil {
+				t.Fatalf("Admin use: %v", err)
+			}
+			c.exec(`DELETE FROM access_assignments WHERE user_id=$1 AND role='admin'`, issuer.user)
+			if err := entry.use(ctx, service, c.pool, minted.Secret); !errors.Is(err, apitoken.ErrForbidden) {
+				t.Fatalf("only limited Operator remains: %v, want ErrForbidden", err)
+			}
+		})
+	}
+}
+
 // The business transaction rechecks the exact admitted use: authority lost
 // between admission and the effect refuses the effect, for a delegated agent
 // call and for an apply alike.
@@ -357,10 +377,12 @@ func TestOIDCAdmittedUseIsRecheckedInTheBusinessTransaction(t *testing.T) {
 	service := newAdmissionService(t, c.pool, 1000)
 	ctx := context.Background()
 	withdrawals := map[string]string{
-		"identity": `UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE user_id = $1`,
-		"user":     `UPDATE users SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`,
-		"role":     `UPDATE users SET role = 'operator' WHERE id = $1`,
-		"token":    `UPDATE api_tokens SET revoked_at = clock_timestamp(), revoked_by_user_id = $1 WHERE created_by_user_id = $1`,
+		"identity":                 `UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE user_id = $1`,
+		"user":                     `UPDATE users SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`,
+		"role":                     `UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`,
+		"last assignment":          `DELETE FROM access_assignments WHERE user_id=$1`,
+		"mixed assignment sources": `INSERT INTO access_assignments(user_id,role,limited,role_source) VALUES($1,'operator',true,'scim')`,
+		"token":                    `UPDATE api_tokens SET revoked_at = clock_timestamp(), revoked_by_user_id = $1 WHERE created_by_user_id = $1`,
 	}
 	inTx := func(run func(pgx.Tx) error) error {
 		return storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, run)

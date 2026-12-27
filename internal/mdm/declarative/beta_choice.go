@@ -10,6 +10,7 @@ import (
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/betaprogramme"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -81,7 +82,7 @@ func SetBetaChoiceTx(ctx context.Context, tx pgx.Tx, input BetaChoice) (uuid.UUI
 	}
 	q := mdmdb.New(tx)
 	if input.Mode != "none" {
-		basis, err := readEligibility(ctx, q, pgUUID(id))
+		basis, err := readEligibility(ctx, q, pgconv.ZeroToNullUUID(id))
 		if err != nil || basis.target.OS != input.OS || !basis.permitsBeta(input.Mode) {
 			return uuid.Nil, betaprogramme.ErrPolicyIneligible
 		}
@@ -136,15 +137,15 @@ func SetBetaChoiceTx(ctx context.Context, tx pgx.Tx, input BetaChoice) (uuid.UUI
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if err := recomputeManifest(ctx, q, pgUUID(id), true); err != nil {
+	if err := recomputeManifest(ctx, q, pgconv.ZeroToNullUUID(id), true); err != nil {
 		return uuid.Nil, err
 	}
 	if input.Mode != "none" {
-		row, err := storedAssignedRow(ctx, q, pgUUID(id), betaPrefix+choice.String())
+		row, err := storedAssignedRow(ctx, q, pgconv.ZeroToNullUUID(id), betaPrefix+choice.String())
 		if err != nil {
 			return uuid.Nil, err
 		}
-		listed, err := storedManifestLists(ctx, q, pgUUID(id), row.GetMDMDeclarativeManifestRow)
+		listed, err := storedManifestLists(ctx, q, pgconv.ZeroToNullUUID(id), row.GetMDMDeclarativeManifestRow)
 		if err != nil {
 			return uuid.Nil, err
 		}
@@ -152,7 +153,7 @@ func SetBetaChoiceTx(ctx context.Context, tx pgx.Tx, input BetaChoice) (uuid.UUI
 			return uuid.Nil, betaprogramme.ErrPolicyIneligible
 		}
 	}
-	return choice, queueManifestSync(ctx, q, pgUUID(id), true)
+	return choice, queueManifestSync(ctx, q, pgconv.ZeroToNullUUID(id), true)
 }
 
 var errBetaChoiceNotEnrolled = errors.New("no current declarative enrolment for the serial")

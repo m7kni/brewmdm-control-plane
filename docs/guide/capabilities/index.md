@@ -66,7 +66,7 @@ See [fleet compliance and alerts](../fleet-assurance/index.md) and [monitoring](
 | --- | --- | --- |
 | Sign-in | Signs people in only through your OpenID Connect provider. There are no local accounts. Admission of new people is off until you turn it on. | Can you require your own identity provider for every administrator? |
 | Roles | Provides Owner, Admin, Operator and Auditor presets and custom roles, and takes people and groups from your directory over SCIM. | Can you give someone read-only access? |
-| Automation credentials | Offers read-only API tokens and [agent credentials](../../agent-credentials.md). An agent credential can act as its issuing Owner on many routes, including device erase. | Is automation access attributed and audited? |
+| Automation credentials | Offers read-only API tokens and [agent credentials](../../agent-credentials.md). An agent credential can act as its issuing Owner or Admin on permitted routes, including device erase. | Is automation access attributed and audited? |
 
 See [console identity and access](../identity/console-access.md).
 

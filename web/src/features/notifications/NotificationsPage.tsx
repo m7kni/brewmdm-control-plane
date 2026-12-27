@@ -19,6 +19,7 @@ import { TargetPicker } from '../../components/target-picker'
 import { DocumentationLink } from '../../components/documentation-link'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
 import { useConsoleQuery, type QueryState } from '../../lib/use-console-query'
+import { NotificationLinkPanel } from './NotificationLinkPanel'
 import {
   createNotificationSink,
   createNotificationSubscriptions,
@@ -239,6 +240,7 @@ export function NotificationsPage() {
       : []
   const [error, setError] = useState('')
   const [sinkQuery, setSinkQuery] = useState('')
+  const [eventFilter, setEventFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<SinkStatusFilter>('all')
   const [sort, setSort] = useState<TableSort<SinkSortKey>>({
     key: 'status',
@@ -509,6 +511,15 @@ export function NotificationsPage() {
                       onRemove: () => setSinkQuery(''),
                     },
                   ]),
+              ...(eventFilter
+                ? [
+                    {
+                      key: 'event',
+                      label: `Event: ${eventNames.get(eventFilter) ?? eventFilter}`,
+                      onRemove: () => setEventFilter(''),
+                    },
+                  ]
+                : []),
               ...(statusFilter === 'all'
                 ? []
                 : [
@@ -520,6 +531,7 @@ export function NotificationsPage() {
                   ]),
             ]}
             onClear={() => {
+              setEventFilter('')
               setSinkQuery('')
               setStatusFilter('all')
             }}
@@ -557,6 +569,10 @@ export function NotificationsPage() {
           </Button>
         }
       >
+        <NotificationLinkPanel
+          eventNames={eventNames}
+          onFilter={setEventFilter}
+        />
         {error && !formOpen ? <p role="alert">{error}</p> : null}
         <QueryBoundary
           state={query.state}
@@ -584,6 +600,13 @@ export function NotificationsPage() {
                   (sink) =>
                     (statusFilter === 'all' ||
                       sinkStatus(sink).status === statusFilter) &&
+                    (!eventFilter ||
+                      subscriptionsBySink
+                        .get(sink.id)
+                        ?.some(
+                          (subscription) =>
+                            subscription.eventType === eventFilter,
+                        )) &&
                     sinkMatches(sink, search),
                 )
                 .sort((left, right) => {

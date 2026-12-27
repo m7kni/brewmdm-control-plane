@@ -56,7 +56,8 @@ func newLostModeFixture(t *testing.T, role string) lostModeFixture {
 	session := uuid.New()
 	tokenDigest := profileRemovalHTTPDigest("brewmdm.session-token/v1", f.token)
 	csrfDigest := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", f.csrf)
-	exec(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, f.user, role)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, f.user, role)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, f.user, tokenDigest[:], csrfDigest[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), session)
 	exec(`INSERT INTO mdm_devices(device_channel_id,platform,model_family,operating_system,os_version) VALUES($1,'ios','iPhone','iOS','26.1')`, f.device)
@@ -209,8 +210,8 @@ func TestMDMLostModeEnqueueIsAuthorizedAndValueFree(t *testing.T) {
 				want int
 			}{
 				{`UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp()`, 401},
-				{`UPDATE oidc_identities SET state='active',disabled_at=NULL; UPDATE users SET role='operator'`, 403},
-				{`UPDATE users SET role='auditor'`, 403},
+				{`UPDATE oidc_identities SET state='active',disabled_at=NULL; UPDATE access_assignments SET role='operator'`, 403},
+				{`UPDATE access_assignments SET role='auditor'`, 403},
 			} {
 				f.exec(t, denial.sql)
 				if response := f.post(t, `{"command":"PlayLostModeSound"}`, "denied-"+uuid.NewString()); response.Code != denial.want {
@@ -445,7 +446,7 @@ func TestMDMEnrolmentLostModeActionAvailability(t *testing.T) {
 	if actions = read(); actions != nil {
 		t.Fatalf("macOS lists Lost Mode: %+v", actions)
 	}
-	f.exec(t, `UPDATE mdm_devices SET platform='ios',model_family='iPhone',operating_system='iOS'; UPDATE users SET role='operator'`)
+	f.exec(t, `UPDATE mdm_devices SET platform='ios',model_family='iPhone',operating_system='iOS'; UPDATE access_assignments SET role='operator'`)
 	if actions = read(); actions != nil {
 		t.Fatalf("operator sees Lost Mode: %+v", actions)
 	}

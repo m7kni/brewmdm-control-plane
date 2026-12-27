@@ -19,8 +19,15 @@ const { groupReadsAgentFacts } = await server.ssrLoadModule(
 const { ConsoleAPIError } = await server.ssrLoadModule(
   '/src/lib/console-api-error.ts',
 )
-const { RunRequestReceipts } = await server.ssrLoadModule(
-  '/src/features/managed-scripts/ManagedScriptDetailPage.tsx',
+const { diffRevisionSettings, diffScriptLines } = await server.ssrLoadModule(
+  '/src/features/managed-scripts/line-diff.ts',
+)
+const { RunRequestReceipts, ScriptAssignmentsEditor } =
+  await server.ssrLoadModule(
+    '/src/features/managed-scripts/ManagedScriptDetailPage.tsx',
+  )
+const { ScriptRevisionContent } = await server.ssrLoadModule(
+  '/src/features/managed-scripts/ScriptRevisionContent.tsx',
 )
 const { ManagedScriptsPage } = await server.ssrLoadModule(
   '/src/features/managed-scripts/ManagedScriptsPage.tsx',
@@ -29,6 +36,9 @@ const { DeviceScriptRunsSection, RunScriptOnDeviceAction } =
   await server.ssrLoadModule(
     '/src/features/managed-scripts/DeviceScriptRunsSection.tsx',
   )
+const { RunScriptNowDialog } = await server.ssrLoadModule(
+  '/src/features/managed-scripts/RunScriptNowDialog.tsx',
+)
 const { CapabilityProvider } = await server.ssrLoadModule(
   '/src/auth/CapabilityContext.tsx',
 )
@@ -603,4 +613,409 @@ test('ManagedScriptsPage enforces capability and RunScriptOnDeviceAction starts 
   assert.match(runsMarkup, /Managed scripts/u)
   assert.match(runsMarkup, /Failures only/u)
   assert.match(runsMarkup, /Run script now/u)
+})
+
+test('RunScriptNowDialog names the current revision for a rerun and enforces approval and archive refusals', () => {
+  const fixedScript = {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'Disk check',
+    latestRevision: 4,
+    interpreter: 'zsh',
+    executionContext: 'root',
+    latestRevisionApproved: true,
+    archivedAt: null,
+  }
+  const renderDialog = (capabilities, scriptOverrides = {}, extra = {}) =>
+    renderToStaticMarkup(
+      createElement(
+        CapabilityProvider,
+        {
+          role: capabilities.includes('scripts.manage') ? 'admin' : 'operator',
+          ownerAuthority: false,
+          sessionIdentity: {},
+          capabilities,
+        },
+        createElement(RunScriptNowDialog, {
+          open: true,
+          devices: [
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              name: 'Studio Mac',
+            },
+          ],
+          fixedScript: { ...fixedScript, ...scriptOverrides },
+          client: {
+            runNow: async () => {
+              throw new Error('unexpected')
+            },
+          },
+          onClose: () => {},
+          onQueued: () => {},
+          ...extra,
+        }),
+      ),
+    )
+
+  const approvedMarkup = renderDialog(
+    ['scripts.run'],
+    {},
+    { sourceRevision: 2 },
+  )
+  assert.match(
+    approvedMarkup,
+    /Run &quot;Disk check&quot; \(r4\) on Studio Mac\?/u,
+  )
+  assert.match(approvedMarkup, /Script \(r4\)/u)
+  assert.match(approvedMarkup, /Queues a request to run revision r4/u)
+  assert.match(
+    approvedMarkup,
+    /The failed run used r2; this queues the current revision r4\./u,
+  )
+  assert.doesNotMatch(approvedMarkup, /disabled=""[^>]*>Run now</u)
+
+  const unapprovedOperator = renderDialog(['scripts.run'], {
+    latestRevisionApproved: false,
+  })
+  assert.match(
+    unapprovedOperator,
+    /Revision r4 is not approved, so you cannot run it yet/u,
+  )
+  assert.match(unapprovedOperator, /disabled=""[^>]*>Run now</u)
+
+  const unapprovedManager = renderDialog(['scripts.run', 'scripts.manage'], {
+    latestRevisionApproved: false,
+  })
+  assert.doesNotMatch(unapprovedManager, /is not approved/u)
+  assert.doesNotMatch(unapprovedManager, /disabled=""[^>]*>Run now</u)
+
+  const archived = renderDialog(['scripts.run', 'scripts.manage'], {
+    archivedAt: '2026-12-20T10:00:00Z',
+  })
+  assert.match(archived, /archived and can no longer be run/u)
+  assert.match(archived, /disabled=""[^>]*>Run now</u)
+})
+
+test('line-diff and settings-diff helpers summarize script body hunks and revision metadata changes', () => {
+  assert.deepEqual(
+    diffScriptLines('echo one\necho two', 'echo one\necho two'),
+    [],
+  )
+  assert.deepEqual(
+    diffScriptLines('echo one\r\necho two', 'echo one\necho two'),
+    [],
+  )
+
+  const oldBody = [
+    'line 1',
+    'line 2',
+    'line 3',
+    'line 4',
+    'line 5',
+    'line 6',
+    'line 7',
+    'line 8',
+    'line 9',
+    'line 10',
+  ].join('\n')
+  const newBody = [
+    'line 1',
+    'line 2 changed',
+    'line 3',
+    'line 4',
+    'line 5',
+    'line 6',
+    'line 7',
+    'line 8',
+    'line 9',
+    'line 10 added',
+    'line 11',
+  ].join('\n')
+  const hunks = diffScriptLines(oldBody, newBody, 1)
+  assert.equal(hunks.length, 2)
+  assert.deepEqual(
+    hunks[0].lines.map((line) => `${line.kind}:${line.text}`),
+    [
+      'context:line 1',
+      'removed:line 2',
+      'added:line 2 changed',
+      'context:line 3',
+    ],
+  )
+  assert.deepEqual(
+    hunks[1].lines.map((line) => `${line.kind}:${line.text}`),
+    [
+      'context:line 9',
+      'removed:line 10',
+      'added:line 10 added',
+      'added:line 11',
+    ],
+  )
+
+  const prev = {
+    revision: 1,
+    createdAt: '2026-12-13T10:00:00Z',
+    interpreter: 'zsh',
+    executionContext: 'root',
+    body: oldBody,
+    parameters: [
+      { name: 'PARAM_KEEP', value: 'same' },
+      { name: 'PARAM_DROP', value: 'gone' },
+      { name: 'PARAM_EDIT', value: 'old' },
+    ],
+    timeoutMilliseconds: 30_000,
+    outputBytesPerStream: 4096,
+  }
+  const next = {
+    ...prev,
+    revision: 2,
+    interpreter: 'bash',
+    executionContext: 'signed-in-user',
+    body: newBody,
+    parameters: [
+      { name: 'PARAM_KEEP', value: 'same' },
+      { name: 'PARAM_EDIT', value: '', source: 'device_name' },
+      { name: 'PARAM_ADD', value: 'new' },
+    ],
+    timeoutMilliseconds: 90_000,
+    outputBytesPerStream: 8192,
+  }
+  assert.deepEqual(diffRevisionSettings(prev, next), [
+    { field: 'Interpreter', before: 'zsh', after: 'bash' },
+    { field: 'Runs as', before: 'Root', after: 'Signed-in user' },
+    { field: 'Time-out', before: '30 s', after: '1 m 30 s' },
+    {
+      field: 'Output cap per stream',
+      before: '4096 B',
+      after: '8192 B',
+    },
+    {
+      field: 'Parameter PARAM_EDIT',
+      before: 'old',
+      after: 'Device name, filled in for each Mac',
+    },
+    { field: 'Parameter PARAM_ADD', before: 'Not set', after: 'new' },
+    { field: 'Parameter PARAM_DROP', before: 'gone', after: 'Removed' },
+  ])
+  assert.deepEqual(diffRevisionSettings(prev, prev), [])
+})
+
+test('ScriptRevisionContent and ScriptAssignmentsEditor expose comparison and previous assignment prefill controls', () => {
+  const r1 = {
+    revision: 1,
+    createdAt: '2026-12-13T10:00:00Z',
+    interpreter: 'zsh',
+    executionContext: 'root',
+    body: 'echo hello',
+    parameters: [],
+    timeoutMilliseconds: 30_000,
+    outputBytesPerStream: 4096,
+  }
+  const r2 = { ...r1, revision: 2, body: 'echo world' }
+
+  const withoutPrev = renderToStaticMarkup(
+    createElement(ScriptRevisionContent, { revision: r1 }),
+  )
+  assert.doesNotMatch(withoutPrev, /Compare with/u)
+
+  const withPrev = renderToStaticMarkup(
+    createElement(ScriptRevisionContent, {
+      revision: r2,
+      previousRevision: r1,
+    }),
+  )
+  assert.match(withPrev, /Compare with r1/u)
+
+  const previous = [
+    {
+      id: '33333333-3333-4333-8333-333333333333',
+      groupId: '44444444-4444-4444-8444-444444444444',
+      groupName: 'Pilot Macs',
+      frequency: 'recurring',
+      intervalSeconds: 3600,
+      retryCount: 2,
+      assignedAt: '2026-12-13T10:00:00Z',
+    },
+  ]
+
+  const prefillable = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(ScriptAssignmentsEditor, {
+        scriptId: '11111111-1111-4111-8111-111111111111',
+        archived: false,
+        canEdit: true,
+        libraryOnly: false,
+        runAs: 'root',
+        approvedRevision: 2,
+        assignments: [],
+        previousAssignments: previous,
+        client: { setAssignments: async () => ({ assignments: [] }) },
+        onSaved: () => {},
+      }),
+    ),
+  )
+  assert.match(prefillable, /Load previous assignments/u)
+  assert.match(prefillable, /Pilot Macs/u)
+
+  const alreadyAssigned = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(ScriptAssignmentsEditor, {
+        scriptId: '11111111-1111-4111-8111-111111111111',
+        archived: false,
+        canEdit: true,
+        libraryOnly: false,
+        runAs: 'root',
+        approvedRevision: 2,
+        assignments: previous,
+        previousAssignments: previous,
+        client: { setAssignments: async () => ({ assignments: [] }) },
+        onSaved: () => {},
+      }),
+    ),
+  )
+  assert.doesNotMatch(alreadyAssigned, /Load previous assignments/u)
+})
+
+test('scoped script runners omit script bodies and unrelated assignment text', () => {
+  const withoutBody = renderToStaticMarkup(
+    createElement(ScriptRevisionContent, {
+      revision: {
+        revision: 1,
+        createdAt: '2026-12-13T10:00:00Z',
+        interpreter: 'zsh',
+        executionContext: 'root',
+        parameters: [{ name: 'PARAM_MODE', value: 'check' }],
+        timeoutMilliseconds: 30_000,
+        outputBytesPerStream: 4096,
+      },
+    }),
+  )
+  assert.match(withoutBody, /PARAM_MODE/u)
+  assert.doesNotMatch(withoutBody, /<pre/u)
+
+  const scopedAssignments = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(ScriptAssignmentsEditor, {
+        scriptId: '11111111-1111-4111-8111-111111111111',
+        archived: false,
+        canEdit: false,
+        scopedRunner: true,
+        approvedForRun: true,
+        libraryOnly: false,
+        runAs: 'root',
+        approvedRevision: 1,
+        assignments: [],
+        previousAssignments: [],
+        client: { setAssignments: async () => ({ assignments: [] }) },
+        onSaved: () => {},
+      }),
+    ),
+  )
+  assert.match(scopedAssignments, /approved for Run now on Macs in your scope/u)
+  assert.doesNotMatch(scopedAssignments, /Review assignments/u)
+})
+
+test('scheduled run API client, start-time parsing, receipts and readable intervals', async () => {
+  const calls = []
+  const scriptId = '11111111-1111-4111-8111-111111111111'
+  const deviceId = '22222222-2222-4222-8222-222222222222'
+  const requestId = '33333333-3333-4333-8333-333333333333'
+  const startsAt = '2027-01-15T10:30:00.000Z'
+  const client = api.createManagedScriptsApiClient({
+    cookies: () => '__Host-brewmdm-csrf=fixture-csrf',
+    fetch: async (url, init) => {
+      calls.push({ url, init })
+      if (String(url).endsWith('/cancel')) {
+        return new Response(null, { status: 204 })
+      }
+      return new Response(JSON.stringify({ items: [], requests: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+
+  await client.runNow(scriptId, [deviceId], 2, startsAt)
+  await client.scheduledRuns(scriptId, {
+    limit: 20,
+    after: startsAt,
+    afterId: requestId,
+  })
+  await client.cancelScheduledRun(scriptId, requestId)
+
+  assert.equal(calls.length, 3)
+  assert.equal(calls[0].init.method, 'POST')
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    deviceIds: [deviceId],
+    approvedRevision: 2,
+    startsAt,
+  })
+  assert.equal(calls[1].init.method, 'GET')
+  assert.equal(calls[1].init.headers['Content-Type'], undefined)
+  assert.equal(
+    calls[1].url,
+    `/api/v1/scripts/${scriptId}/scheduled-runs?limit=20&after=${encodeURIComponent(startsAt)}&afterId=${requestId}`,
+  )
+  assert.equal(calls[2].init.method, 'POST')
+  assert.equal(
+    calls[2].url,
+    `/api/v1/scripts/${scriptId}/scheduled-runs/${requestId}/cancel`,
+  )
+  assert.equal(calls[2].init.body, '{}')
+
+  const nowMs = Date.parse('2027-01-15T10:00:00Z')
+  assert.ok('error' in api.parseFutureStartTime('', nowMs))
+  assert.ok('error' in api.parseFutureStartTime('not-a-date', nowMs))
+  assert.ok('error' in api.parseFutureStartTime('2027-01-15T10:00:00Z', nowMs))
+  assert.ok('error' in api.parseFutureStartTime('2027-01-15T09:59:00Z', nowMs))
+  const parsed = api.parseFutureStartTime('2027-01-15T10:30:00Z', nowMs)
+  assert.deepEqual(parsed, { iso: startsAt })
+
+  const scheduledSummary = api.runRequestSummary(
+    { name: 'Nightly cleanup', latestRevision: 2 },
+    [
+      {
+        id: requestId,
+        deviceId,
+        scriptRevision: 2,
+        startsAt,
+        expiresAt: '2027-01-16T10:30:00.000Z',
+        agentUpdateNeeded: false,
+      },
+    ],
+  )
+  assert.match(
+    scheduledSummary,
+    /^Scheduled "Nightly cleanup" \(r2\) for 1 Mac starting at 2027-01-15T10:30:00\.000Z\./u,
+  )
+
+  const receiptsHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(RunRequestReceipts, {
+        requests: [
+          {
+            id: requestId,
+            deviceId,
+            scriptRevision: 2,
+            startsAt,
+            expiresAt: '2027-01-16T10:30:00.000Z',
+            agentUpdateNeeded: false,
+          },
+        ],
+      }),
+    ),
+  )
+  assert.match(receiptsHtml, /Starts/u)
+
+  assert.equal(api.frequencyLabel('recurring', 900), 'Every 15 minutes')
+  assert.equal(api.frequencyLabel('recurring', 7200), 'Every 2 hours')
+  assert.equal(api.frequencyLabel('recurring', 172800), 'Every 2 days')
+  assert.equal(api.frequencyLabel('recurring', 305), 'Every 305s')
 })

@@ -21,6 +21,9 @@ const (
 	// MDMEnrolmentIssuerRetired is an Owner returning new identities to the
 	// built-in CA.
 	MDMEnrolmentIssuerRetired FoundationEventName = "mdm.enrolment-issuer.retired"
+	// MDMEnrolmentIssuerDiscarded is an Owner discarding an unactivated draft
+	// issuer.
+	MDMEnrolmentIssuerDiscarded FoundationEventName = "mdm.enrolment-issuer.discarded"
 )
 
 // mdmEnrolmentIssuerHostBytes bounds the host an issuer fact may name. It is
@@ -55,8 +58,13 @@ func NewMDMEnrolmentIssuerRetired(actor, issuer uuid.UUID, urlHost string, trust
 	return mdmEnrolmentIssuerEntry{name: MDMEnrolmentIssuerRetired, actor: actor, issuer: issuer, host: urlHost, anchor: trustAnchorSHA256}
 }
 
+// NewMDMEnrolmentIssuerDiscarded records a discarded draft issuer.
+func NewMDMEnrolmentIssuerDiscarded(actor, issuer uuid.UUID, urlHost string, trustAnchorSHA256 [32]byte) Entry {
+	return mdmEnrolmentIssuerEntry{name: MDMEnrolmentIssuerDiscarded, actor: actor, issuer: issuer, host: urlHost, anchor: trustAnchorSHA256}
+}
+
 func (entry mdmEnrolmentIssuerEntry) record() (postgresAuditRecord, error) {
-	known := entry.name == MDMEnrolmentIssuerSaved || entry.name == MDMEnrolmentIssuerActivated || entry.name == MDMEnrolmentIssuerRetired
+	known := entry.name == MDMEnrolmentIssuerSaved || entry.name == MDMEnrolmentIssuerActivated || entry.name == MDMEnrolmentIssuerRetired || entry.name == MDMEnrolmentIssuerDiscarded
 	if !known || entry.actor == uuid.Nil || entry.issuer == uuid.Nil || entry.host == "" || len(entry.host) > mdmEnrolmentIssuerHostBytes ||
 		(entry.previous != uuid.Nil && (entry.name != MDMEnrolmentIssuerActivated || entry.previous == entry.issuer)) {
 		return postgresAuditRecord{}, errors.New("enrolment issuer audit entry is invalid")

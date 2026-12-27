@@ -55,6 +55,7 @@ import {
   dynamicRuleMaximumDepth,
   dynamicRuleMaximumTerms,
   parseDynamicRule,
+  ruleUsesDeviceReportedFacts,
   type DeviceGroup,
   type DeviceGroupsAPI,
   type DynamicPredicate,
@@ -212,6 +213,16 @@ export function DeviceGroupsPanel({
   const itemsRef = useRef<readonly DeviceGroup[]>([])
   const itemsSearch = useRef(search)
   const [editingID, setEditingID] = useState('')
+  const [createKind, setCreateKind] = useState<DeviceGroup['kind']>('static')
+  // After create succeeds, resume on this group at the first unfinished step.
+  const [createStep, setCreateStep] = useState<'save-rule' | 'evaluate' | null>(
+    null,
+  )
+  const createAttempt = useRef<{ body: string; key: string } | null>(null)
+  const submitting = useRef(false)
+  const creating = editingID === '' || createStep !== null
+  const creatingRule = creating && createKind === 'dynamic'
+  const showRuleControls = !creating || creatingRule
   // Mount the picker on first use and retain its search and selected names
   // when the drawer closes with an unfinished draft.
   const [drawer, setDrawer] = useState<'unused' | 'open' | 'closed'>('unused')
@@ -250,7 +261,8 @@ export function DeviceGroupsPanel({
   const [originalRule, setOriginalRule] = useState<DynamicRule | null>(null)
   useUnsavedChanges(
     canManage &&
-      (name !== savedDetails.name ||
+      (createStep !== null ||
+        name !== savedDetails.name ||
         description !== savedDetails.description ||
         (originalRule !== null &&
           JSON.stringify(originalRule) !== JSON.stringify(dynamicRule)) ||
@@ -261,6 +273,16 @@ export function DeviceGroupsPanel({
   const [dynamicOptionsMessage, setDynamicOptionsMessage] = useState('')
   const [dynamicBusy, setDynamicBusy] = useState(false)
   const [previewMessage, setPreviewMessage] = useState('')
+  const canEditRule =
+    showRuleControls &&
+    (creatingRule || dynamicRuleEditable) &&
+    dynamicOptions.length > 0 &&
+    dynamicOptionsMessage === ''
+  const validRule = useMemo(
+    () =>
+      canEditRule ? editableDynamicRule(dynamicRule, dynamicOptions) : null,
+    [canEditRule, dynamicRule, dynamicOptions],
+  )
   useEffect(() => {
     if (!canManage || !createOpen) return
     let active = true
@@ -482,6 +504,7 @@ export function DeviceGroupsPanel({
       setName('')
       setDescription('')
       setRoster([])
+      setCreateKind('static')
       setEditingKind('static')
       setHadMDMMembers(false)
       setDynamicRule(emptyDynamicRule(dynamicOptions))
@@ -552,27 +575,31 @@ export function DeviceGroupsPanel({
       if (generation === revisionRequest.current) setMutationBusy(false)
     }
   }
+  async function storeDynamicRule(groupID: string, rule: DynamicRule) {
+    if (!(await removals.review({ id: groupID, name }, { rule }))) return false
+    await client.setRule(groupID, rule)
+    setOriginalRule(null)
+    setEditingKind('dynamic')
+    setRoster((current) => groupRosterInput(current).endpointIds)
+    setSavedRoster((current) => groupRosterInput(current).endpointIds)
+    return true
+  }
   async function saveDynamicRule() {
     if (
-      editingID === '' ||
+      creating ||
+      managed ||
       mutationBusy ||
       dynamicBusy ||
-      !dynamicRuleEditable ||
-      editableDynamicRule(dynamicRule, dynamicOptions) === null
+      validRule === null
     )
       return
     setDynamicBusy(true)
     setDynamicMessage('')
-    const rule = dynamicRule
     try {
-      if (!(await removals.review({ id: editingID, name }, { rule }))) return
-      await client.setRule(editingID, rule)
-      setOriginalRule(null)
-      setEditingKind('dynamic')
-      setRoster(groupRosterInput(roster).endpointIds)
-      setSavedRoster(groupRosterInput(savedRoster).endpointIds)
-      setDynamicMessage(
-        'Saved the dynamic rule. Evaluate it to publish a new immutable membership revision when membership changes.',
+      if (!(await storeDynamicRule(editingID, validRule))) return
+      await evaluateSavedRule(
+        editingID,
+        'Rule saved, but membership could not be evaluated. Use Evaluate membership to try again.',
       )
       await load()
     } catch (error) {
@@ -585,11 +612,10 @@ export function DeviceGroupsPanel({
   }
   // Preview evaluates the draft without saving it or changing membership.
   async function previewDynamicRule() {
-    const rule = editableDynamicRule(dynamicRule, dynamicOptions)
+    const rule = validRule
     if (
       rule === null ||
       client.previewRule === undefined ||
-      !dynamicRuleEditable ||
       mutationBusy ||
       dynamicBusy
     )
@@ -616,12 +642,9 @@ export function DeviceGroupsPanel({
       setDynamicBusy(false)
     }
   }
-  async function evaluateDynamicRule() {
-    if (editingID === '' || mutationBusy || dynamicBusy) return
-    setDynamicBusy(true)
-    setDynamicMessage('')
+  async function evaluateSavedRule(groupID: string, failure: string) {
     try {
-      const result = await client.evaluateRule(editingID)
+      const result = await client.evaluateRule(groupID)
       setRoster(result.revision.endpointIds)
       setSavedRoster(result.revision.endpointIds)
       setEditingRevision(result.revision.revision)
@@ -634,17 +657,41 @@ export function DeviceGroupsPanel({
             : `Membership is unchanged at revision ${result.revision.revision}.`
         } Matched ${count} device${count === 1 ? '' : 's'}.`,
       )
-      await load()
+      return true
     } catch (error) {
       setDynamicMessage(
-        `The dynamic rule could not be evaluated. ${error instanceof ConsoleAPIError ? consoleAPIErrorMessage(error) : 'The browser could not complete the request.'}`,
+        `${failure} ${error instanceof ConsoleAPIError ? consoleAPIErrorMessage(error) : 'The browser could not complete the request.'}`,
       )
+      return false
+    }
+  }
+  async function evaluateDynamicRule() {
+    if (creating || managed || mutationBusy || dynamicBusy) return
+    setDynamicBusy(true)
+    setDynamicMessage('')
+    try {
+      if (
+        await evaluateSavedRule(
+          editingID,
+          'The dynamic rule could not be evaluated.',
+        )
+      )
+        await load()
     } finally {
       setDynamicBusy(false)
     }
   }
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (
+      submitting.current ||
+      managed ||
+      mutationBusy ||
+      dynamicBusy ||
+      name.trim() === '' ||
+      (creatingRule && createStep !== 'evaluate' && validRule === null)
+    )
+      return
     const { endpointIds, enrolmentIds } = groupRosterInput(roster)
     const members = {
       endpointIds,
@@ -652,30 +699,77 @@ export function DeviceGroupsPanel({
         ? { enrolmentIds }
         : {}),
     }
+    const details = {
+      name: name.trim(),
+      ...(description.trim() === '' ? {} : { description: description.trim() }),
+    }
+    submitting.current = true
     setMutationBusy(true)
     setMutationMessage('')
+    setDynamicMessage('')
     try {
-      if (editingID === '') {
-        const created = await client.create(
-          {
-            name: name.trim(),
-            ...(description.trim() === ''
-              ? {}
-              : { description: description.trim() }),
-            ...members,
-          },
-          crypto.randomUUID(),
-        )
-        setEditingID(created.group.id)
-        setSavedRoster(roster)
-        setHadMDMMembers(enrolmentIds.length > 0)
+      let groupID = editingID
+      if (groupID === '') {
+        const input = {
+          ...details,
+          ...(creatingRule ? { endpointIds: [] } : members),
+        }
+        // The create may have committed even if the browser lost the response.
+        const body = JSON.stringify(input)
+        if (createAttempt.current?.body !== body)
+          createAttempt.current = { body, key: crypto.randomUUID() }
+        const created = await client.create(input, createAttempt.current.key)
+        createAttempt.current = null
+        groupID = created.group.id
+        setEditingID(groupID)
         setEditingRevision(created.revision.revision)
-        setDynamicRule(emptyDynamicRule(dynamicOptions))
         setDynamicRuleEditable(true)
-        setDynamicMessage(
-          'Group created. Define and save its dynamic rule, then evaluate membership.',
-        )
-      } else {
+        if (creatingRule) {
+          setCreateStep('save-rule')
+          setRoster([])
+          setSavedRoster([])
+          setHadMDMMembers(false)
+        } else {
+          setSavedRoster(roster)
+          setHadMDMMembers(enrolmentIds.length > 0)
+          setDynamicRule(emptyDynamicRule(dynamicOptions))
+          setOriginalRule(null)
+          setPreviewMessage('')
+        }
+      }
+      if (creatingRule) {
+        setSavedDetails({ name, description })
+        try {
+          if (createStep !== 'evaluate') {
+            try {
+              if (validRule === null) return
+              if (!(await storeDynamicRule(groupID, validRule))) {
+                setDynamicMessage(
+                  'Group created. Rule save cancelled. Review the draft and try again.',
+                )
+                return
+              }
+              setCreateStep('evaluate')
+            } catch (error) {
+              setDynamicMessage(
+                `Group created, but the rule could not be saved. Review the draft and try again. ${error instanceof ConsoleAPIError ? consoleAPIErrorMessage(error) : 'The browser could not complete the request.'}`,
+              )
+              return
+            }
+          }
+          if (
+            await evaluateSavedRule(
+              groupID,
+              'Rule saved, but membership could not be evaluated. Try again to evaluate the saved rule without creating another group.',
+            )
+          )
+            setCreateStep(null)
+        } finally {
+          await load()
+        }
+        return
+      }
+      if (!creating) {
         if (
           someoneLeaves(savedRoster, roster) &&
           !(await removals.review({ id: editingID, name }, members))
@@ -684,10 +778,7 @@ export function DeviceGroupsPanel({
         const revised = await client.revise(
           editingID,
           {
-            name: name.trim(),
-            ...(description.trim() === ''
-              ? {}
-              : { description: description.trim() }),
+            ...details,
             ...members,
             ...(editingRevision === null
               ? {}
@@ -705,9 +796,11 @@ export function DeviceGroupsPanel({
     } catch (error) {
       setMutationMessage(groupRevisionSaveFailureMessage(error))
     } finally {
+      submitting.current = false
       setMutationBusy(false)
     }
   }
+  const busy = mutationBusy || dynamicBusy
   return (
     <Panel>
       {canManage ? (
@@ -715,13 +808,14 @@ export function DeviceGroupsPanel({
           <CreateDrawer
             open={createOpen}
             title="New group"
+            busy={busy}
             onClose={() => setDrawer('closed')}
           >
             <form onSubmit={(event) => void submit(event)}>
               <Field id="device-group-editing" label="Action">
                 <NativeSelect
                   value={editingID}
-                  disabled={mutationBusy || dynamicBusy}
+                  disabled={busy || createStep !== null}
                   onChange={(event) => void chooseGroup(event.target.value)}
                 >
                   <NativeSelectOption value="">
@@ -740,6 +834,26 @@ export function DeviceGroupsPanel({
                   ))}
                 </NativeSelect>
               </Field>
+              {!creating ? null : (
+                <Field id="device-group-kind" label="Group kind">
+                  <NativeSelect
+                    value={createKind}
+                    disabled={busy || createStep !== null}
+                    onChange={(event) =>
+                      setCreateKind(
+                        event.target.value === 'dynamic' ? 'dynamic' : 'static',
+                      )
+                    }
+                  >
+                    <NativeSelectOption value="static">
+                      {groupKindLabel('static')}
+                    </NativeSelectOption>
+                    <NativeSelectOption value="dynamic">
+                      {groupKindLabel('dynamic')}
+                    </NativeSelectOption>
+                  </NativeSelect>
+                </Field>
+              )}
               {managed ? (
                 <p role="status">
                   This group is managed in code. Its console controls are
@@ -751,17 +865,17 @@ export function DeviceGroupsPanel({
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   required
-                  disabled={managed || mutationBusy || dynamicBusy}
+                  disabled={managed || busy || createStep !== null}
                 />
               </Field>
               <Field id="device-group-description" label="Description">
                 <Input
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
-                  disabled={managed || mutationBusy || dynamicBusy}
+                  disabled={managed || busy || createStep !== null}
                 />
               </Field>
-              {drawer !== 'unused' ? (
+              {drawer !== 'unused' && !creatingRule ? (
                 <DevicePicker
                   id="device-group-endpoints"
                   label="Group members"
@@ -770,7 +884,7 @@ export function DeviceGroupsPanel({
                   selectedOptions={memberOptions}
                   onChange={setRoster}
                   validateIdentifier={validateUUIDIdentifier}
-                  disabled={managed || mutationBusy || dynamicBusy}
+                  disabled={managed || busy}
                   emptyMessage="No devices are available. Paste identifiers if the device list is unavailable."
                 />
               ) : null}
@@ -779,106 +893,115 @@ export function DeviceGroupsPanel({
                   Only devices with the agent are listed for a rule-based group.
                 </p>
               ) : null}
-              <p>
-                Dynamic rules use only facts offered by the control plane.
-                Create a group first, then save its rule and evaluate
-                membership. Saving a rule alone does not change membership.
-                Evaluation uses the last saved rule, not an unsaved draft.
-              </p>
-              <DynamicRuleEditor
-                groupPicker={{ client, editingID }}
-                rule={dynamicRule}
-                options={dynamicOptions}
-                onChange={(rule) => {
-                  setOriginalRule(originalRule ?? dynamicRule)
-                  setDynamicRule(rule)
-                  setPreviewMessage('')
-                }}
-                disabled={
-                  editingID === '' ||
-                  managed ||
-                  mutationBusy ||
-                  dynamicBusy ||
-                  !dynamicRuleEditable ||
-                  dynamicOptions.length === 0
-                }
-              />
-              {dynamicRuleEditable &&
-              dynamicOptions.length > 0 &&
-              editableDynamicRule(dynamicRule, dynamicOptions) === null ? (
-                <p role="alert">
-                  Complete every supported predicate and package identity before
-                  saving. Rules must have at most 32 predicates and 8 levels;
-                  unsupported saved rules cannot be overwritten.
-                </p>
+              {showRuleControls ? (
+                <>
+                  <p>
+                    Dynamic rules use only facts offered by the control plane.
+                    Membership is evaluated when you save a rule. Previewing
+                    does not save your draft or change membership.
+                  </p>
+                  <DynamicRuleEditor
+                    groupPicker={{ client, editingID }}
+                    rule={dynamicRule}
+                    options={dynamicOptions}
+                    onChange={(rule) => {
+                      setOriginalRule(originalRule ?? dynamicRule)
+                      setDynamicRule(rule)
+                      setPreviewMessage('')
+                    }}
+                    disabled={
+                      managed ||
+                      busy ||
+                      !canEditRule ||
+                      createStep === 'evaluate'
+                    }
+                  />
+                  {ruleUsesDeviceReportedFacts(
+                    dynamicRule,
+                    dynamicOptions,
+                    items,
+                  ) ? (
+                    <p role="note">
+                      Warning: this rule uses device-reported facts. A device
+                      can change its own reported facts, so use this group for
+                      access scope only when that matches your trust model.
+                    </p>
+                  ) : null}
+                  {canEditRule &&
+                  validRule === null &&
+                  createStep !== 'evaluate' ? (
+                    <p role="alert">
+                      Complete every supported predicate and package identity
+                      before saving. Rules must have at most 32 predicates and 8
+                      levels; unsupported saved rules cannot be overwritten.
+                    </p>
+                  ) : null}
+                </>
               ) : null}
               <Button
                 variant="primary"
                 type="submit"
                 disabled={
-                  managed || mutationBusy || dynamicBusy || name.trim() === ''
+                  managed ||
+                  busy ||
+                  name.trim() === '' ||
+                  (creatingRule &&
+                    createStep !== 'evaluate' &&
+                    validRule === null)
                 }
               >
                 {mutationBusy
                   ? 'Saving group…'
-                  : editingID === ''
-                    ? 'Create group'
-                    : 'Save new revision'}
+                  : createStep !== null
+                    ? 'Try again'
+                    : creating
+                      ? 'Create group'
+                      : 'Save new revision'}
               </Button>
-              {editingID === '' ? null : (
-                <>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    disabled={
-                      managed ||
-                      mutationBusy ||
-                      dynamicBusy ||
-                      !dynamicRuleEditable ||
-                      editableDynamicRule(dynamicRule, dynamicOptions) === null
-                    }
-                    onClick={() => void saveDynamicRule()}
-                  >
-                    {dynamicBusy ? 'Working…' : 'Save dynamic rule'}
-                  </Button>
-                  {client.previewRule === undefined ? null : (
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      disabled={
-                        mutationBusy ||
-                        dynamicBusy ||
-                        !dynamicRuleEditable ||
-                        dynamicOptions.length === 0 ||
-                        editableDynamicRule(dynamicRule, dynamicOptions) ===
-                          null
-                      }
-                      onClick={() => void previewDynamicRule()}
-                    >
-                      Preview matches
-                    </Button>
-                  )}
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    disabled={managed || mutationBusy || dynamicBusy}
-                    onClick={() => void evaluateDynamicRule()}
-                  >
-                    Evaluate membership
-                  </Button>
-                </>
+              {!creating ? (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  disabled={managed || busy || validRule === null}
+                  onClick={() => void saveDynamicRule()}
+                >
+                  {dynamicBusy ? 'Working…' : 'Save dynamic rule'}
+                </Button>
+              ) : null}
+              {showRuleControls && client.previewRule !== undefined ? (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  disabled={busy || validRule === null}
+                  onClick={() => void previewDynamicRule()}
+                >
+                  Preview matches
+                </Button>
+              ) : null}
+              {creating || editingKind !== 'dynamic' ? null : (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  disabled={managed || busy}
+                  onClick={() => void evaluateDynamicRule()}
+                >
+                  Evaluate membership
+                </Button>
               )}
+              {!creating && editingKind === 'dynamic' ? (
+                <p>Evaluate membership uses the last saved rule.</p>
+              ) : null}
               {removals.checking}
               {mutationMessage === '' ? null : (
                 <p role="status">{mutationMessage}</p>
               )}
-              {dynamicOptionsMessage === '' ? null : (
+              {!showRuleControls || dynamicOptionsMessage === '' ? null : (
                 <p role="status">{dynamicOptionsMessage}</p>
               )}
               {dynamicMessage === '' ? null : (
                 <p role="status">{dynamicMessage}</p>
               )}
-              {previewMessage === '' ? null : (
+              {!showRuleControls || previewMessage === '' ? null : (
                 <p role="status">{previewMessage}</p>
               )}
             </form>

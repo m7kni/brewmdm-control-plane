@@ -12,6 +12,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -73,7 +74,7 @@ func (service *Service) ChangeTags(ctx context.Context, session auth.Session, in
 	slices.Sort(deviceIDs)
 	deviceIDs = slices.Compact(deviceIDs)
 	for _, id := range deviceIDs {
-		if !canonicalUUID(id) {
+		if !canonicalid.Valid(id) {
 			return TagsReceipt{}, ErrInvalidInput
 		}
 	}
@@ -83,6 +84,9 @@ func (service *Service) ChangeTags(ctx context.Context, session auth.Session, in
 			return ErrUnavailable
 		}
 		if _, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage); err != nil {
+			return err
+		}
+		if err := requireEndpointsScope(ctx, tx, session, deviceIDs, "devicemeta.tags.change", authz.FleetMetadataManage); err != nil {
 			return err
 		}
 		if err := lockDevices(ctx, tx, deviceIDs); err != nil {

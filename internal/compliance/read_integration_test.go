@@ -135,7 +135,8 @@ func seedComplianceOwner(ctx context.Context, t *testing.T, harness *testdb.Harn
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
 	if _, err := harness.ApplicationPool().Exec(ctx,
-		`INSERT INTO users (id, role, state) VALUES ($1, $2, $3)`, userID, role, state); err != nil {
+		`WITH person AS (INSERT INTO users(id,state) VALUES ($1,$3) RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role, state); err != nil {
 		t.Fatalf("seed compliance owner: %v", err)
 	}
 	tokenDigest := sha256.Sum256([]byte("compliance-owner-token-" + sessionID))

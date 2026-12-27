@@ -1,9 +1,11 @@
+import { validateUUIDIdentifier } from '../../components/entity-picker'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import {
   consolePollHeaders,
   type ConsoleReadOptions,
 } from '../../lib/console-poll'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record } from '../../lib/wire-json'
 
 export interface NotificationEvent {
   readonly eventType: string
@@ -112,6 +114,54 @@ export function listNotificationEvents(): Promise<
   return getItems('/api/v1/notifications/events', isEvent)
 }
 
+export interface NotificationReference {
+  readonly kind: 'device' | 'enrolment' | 'operation' | 'group'
+  readonly id: string
+}
+
+function isReference(value: unknown): value is NotificationReference | null {
+  return (
+    value === null ||
+    (record(value) &&
+      (value.kind === 'device' ||
+        value.kind === 'enrolment' ||
+        value.kind === 'operation' ||
+        value.kind === 'group') &&
+      typeof value.id === 'string' &&
+      validateUUIDIdentifier(value.id) === null)
+  )
+}
+
+export async function readNotificationRecord(id: string, signal: AbortSignal) {
+  if (validateUUIDIdentifier(id) !== null)
+    throw ConsoleAPIError.invalidResponse()
+  const response = await request(`/api/v1/notifications/event-records/${id}`, {
+    headers: headers(),
+    signal,
+  })
+  const data: unknown = await response.json()
+  if (
+    !record(data) ||
+    data.id !== id ||
+    typeof data.eventType !== 'string' ||
+    !data.eventType ||
+    typeof data.occurredAt !== 'string' ||
+    !Number.isFinite(Date.parse(data.occurredAt)) ||
+    typeof data.consoleUrl !== 'string' ||
+    !isReference(data.subject) ||
+    !isReference(data.related)
+  ) {
+    throw ConsoleAPIError.invalidResponse()
+  }
+  return {
+    id,
+    eventType: data.eventType,
+    occurredAt: data.occurredAt,
+    subject: data.subject,
+    related: data.related,
+  }
+}
+
 export function listNotificationSinks(
   options?: ConsoleReadOptions,
 ): Promise<readonly NotificationSink[]> {
@@ -209,23 +259,19 @@ export function resumeNotificationSink(
   )
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
 function isTimestamp(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
 }
 
 function isEvent(value: unknown): value is NotificationEvent {
-  if (!isRecord(value) || Object.keys(value).length !== 2) return false
+  if (!record(value) || Object.keys(value).length !== 2) return false
   return (
     typeof value.eventType === 'string' && typeof value.displayName === 'string'
   )
 }
 
 function isSink(value: unknown): value is NotificationSink {
-  if (!isRecord(value) || Object.keys(value).length !== 11) return false
+  if (!record(value) || Object.keys(value).length !== 11) return false
   return (
     typeof value.id === 'string' &&
     (value.kind === 'email' ||
@@ -250,7 +296,7 @@ function isSink(value: unknown): value is NotificationSink {
 }
 
 function isSubscription(value: unknown): value is NotificationSubscription {
-  if (!isRecord(value) || Object.keys(value).length !== 6) return false
+  if (!record(value) || Object.keys(value).length !== 6) return false
   return (
     typeof value.id === 'string' &&
     typeof value.sinkId === 'string' &&

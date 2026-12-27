@@ -14,7 +14,7 @@ func TestPresetRetainsOnlyAdmittedLegacyAuthority(t *testing.T) {
 		want []bool
 	}{
 		{authz.Owner, []bool{true, true, true, false, true}},
-		{authz.Admin, []bool{true, true, true, false, false}},
+		{authz.Admin, []bool{true, true, true, false, true}},
 		{authz.Operator, []bool{true, false, false, false, false}},
 		{authz.Auditor, []bool{true, true, false, false, false}},
 		{authz.Role("custom"), []bool{false, false, false, false, false}},

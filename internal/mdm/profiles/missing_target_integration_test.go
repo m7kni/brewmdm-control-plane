@@ -95,11 +95,11 @@ func TestMissingTargetProfileMutations(t *testing.T) {
 			if err := call(cancelled, target); !errors.Is(err, context.Canceled) || errors.Is(err, ErrNotFound) {
 				t.Errorf("cancellation classification changed: %v", err)
 			}
-			if _, err := h.ApplicationPool().Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, session.UserID); err != nil {
+			if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, session.UserID); err != nil {
 				t.Fatal(err)
 			}
 			authorityErr := call(ctx, target)
-			if _, err := h.ApplicationPool().Exec(ctx, `UPDATE users SET role='owner' WHERE id=$1`, session.UserID); err != nil {
+			if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, session.UserID); err != nil {
 				t.Fatal(err)
 			}
 			if !errors.Is(authorityErr, ErrForbidden) {
