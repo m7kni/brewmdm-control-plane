@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.12](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.11...v0.1.12) (2026-12-27)
+
+
+### Features
+
+* **patching:** support a reviewed multi-title definitions package ([#309](https://github.com/m7kni/brewmdm-control-plane/issues/309)) ([e878fdc](https://github.com/m7kni/brewmdm-control-plane/commit/e878fdc6f3a3c5835c497ee4c36fb92c6a05d7f4))
+
+
+### Bug Fixes
+
+* **console:** show reachable pages in global search ([#306](https://github.com/m7kni/brewmdm-control-plane/issues/306)) ([7a2a099](https://github.com/m7kni/brewmdm-control-plane/commit/7a2a099b7e960d63781d0bbe710c4f733cae50f6))
+* **telemetry:** publish delivery deferral counts before the first timeout ([#305](https://github.com/m7kni/brewmdm-control-plane/issues/305)) ([a480e72](https://github.com/m7kni/brewmdm-control-plane/commit/a480e72022e311548e96baf94f3cde165b59b29a))
+
 ## [0.1.11](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.10...v0.1.11) (2026-12-27)
 
 
