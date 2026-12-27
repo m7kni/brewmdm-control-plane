@@ -326,6 +326,17 @@ func previewRetentionClass(ctx context.Context, tx pgx.Tx, class Class, cutoffAt
 		if err != nil {
 			return 0, err
 		}
+		if available, err := availabilityRetentionPresent(ctx, tx); err != nil {
+			return 0, err
+		} else if available {
+			var obsolete int64
+			if err := tx.QueryRow(ctx, `SELECT count(*) + COALESCE(sum((SELECT count(*)
+				FROM catalogue_availability_baseline_rows b WHERE b.snapshot_id=s.id)),0)::bigint
+				FROM public.expired_availability_baselines($1) s`, cutoffAt).Scan(&obsolete); err != nil {
+				return 0, err
+			}
+			count += obsolete
+		}
 		present, err := statusReportRetentionPresent(ctx, tx)
 		if err != nil || !present {
 			return count, err

@@ -718,8 +718,9 @@ device-specific evidence.
 ### Stored declarations Apple's schema refuses
 
 Saving, revising, assigning and enabling check a declaration payload against the pinned Apple schema: required keys,
-value types, choices, bounds and Apple's stated presence rules, at every depth of a nested value. A declaration stored
-before a check existed stays delivered and is never rewritten. To find and repair one:
+value types, choices, bounds and Apple's stated presence rules, at every depth of a nested value. The server also checks
+the licence type of managed Store apps. A declaration stored before a check existed stays delivered and is never
+rewritten. To find and repair one:
 
 1. Run `brewmdmd declaration-payload-report`. It only reads, and prints one line per assigned declaration with the
    key path and a fixed reason, never a value. Assigning or enabling names the same declaration and key.
