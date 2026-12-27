@@ -106,7 +106,9 @@ A Mac may already have changed its FileVault key, Recovery Lock password or loca
 password. BrewMDM shows the change as uncertain and holds off another change until the Mac
 answers or the command expires. Expiry leaves the outcome unconfirmed. BrewMDM stores a valid
 returned FileVault key for confirmation. A password reveal and its audit entry show when the
-password is uncertain.
+password is uncertain. For Recovery Lock, an unanswered change that may have reached the Mac
+can also make the held password uncertain. Verification can confirm an earlier password; only
+changes requested after that confirmation can make it uncertain again.
 
 A profile saved for one enrolment is standing configuration, just like a profile assigned to a group.
 This covers uploads and the privacy, FileVault and system extension editors. BrewMDM checks your
