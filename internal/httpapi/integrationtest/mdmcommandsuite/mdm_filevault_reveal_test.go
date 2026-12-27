@@ -68,7 +68,8 @@ func newFVRevealFixture(t *testing.T, role string) *fvRevealFixture {
 	h := startMDMDeclarationSyncHarness(t)
 	f := &fvRevealFixture{h: h, token: bytes.Repeat([]byte{0x61}, 32), csrf: bytes.Repeat([]byte{0x62}, 32), otherToken: bytes.Repeat([]byte{0x63}, 32), otherCSRF: bytes.Repeat([]byte{0x64}, 32), user: uuid.New(), session: uuid.New(), otherSession: uuid.New(),
 		generations: map[string]uuid.UUID{}, enrolments: map[string]uuid.UUID{}, escrows: map[string]uuid.UUID{}}
-	f.exec(t, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, f.user, role)
+	f.exec(t, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, f.user, role)
 	f.addSession(t, f.session, f.token, f.csrf)
 	f.addSession(t, f.otherSession, f.otherToken, f.otherCSRF)
 	var instance string
@@ -220,7 +221,7 @@ func TestFileVaultRevealRouteRefusesRolesWithoutTheCapability(t *testing.T) {
 	}
 	// Demotion committed while the reveal waits on the actor's user row.
 	f := newFVRevealFixture(t, "admin")
-	holder := f.hold(t, `UPDATE users SET role='auditor' WHERE id=$1`, f.user)
+	holder := f.hold(t, `UPDATE access_assignments SET role='auditor' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, f.user)
 	done := f.goPost(f.token, f.csrf, fvRevealDevice, "reveal", fvRevealBody)
 	f.waitBlockedBy(t, holder)
 	holder.release(t)

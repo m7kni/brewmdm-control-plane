@@ -137,13 +137,14 @@ func TestReleaseRefusesUnauthorisedNothingEnabledAndRetiredChannels(t *testing.T
 	if _, err := s.Release(ctx, releaseRequest(stranger, f.target)); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("unknown session release error=%v, want forbidden", err)
 	}
-	admin, session := uuid.New(), uuid.New()
+	operator, session := uuid.New(), uuid.New()
 	for _, stmt := range []struct {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state) VALUES($1,'admin','active')`, []any{admin}},
-		{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',sha256($3),sha256($4),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, []any{session, admin, []byte(session.String()), []byte(admin.String())}},
+		{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, []any{operator}},
+		{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',sha256($3),sha256($4),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, []any{session, operator, []byte(session.String()), []byte(operator.String())}},
 	} {
 		if _, err := h.ApplicationPool().Exec(ctx, stmt.sql, stmt.args...); err != nil {
 			t.Fatal(err)
@@ -151,9 +152,9 @@ func TestReleaseRefusesUnauthorisedNothingEnabledAndRetiredChannels(t *testing.T
 	}
 	testdb.SignIn(ctx, t, h.ApplicationPool(), session)
 	nonOwner := owner
-	nonOwner.OwnerUserID, nonOwner.SessionID = admin, session
+	nonOwner.OwnerUserID, nonOwner.SessionID = operator, session
 	if _, err := s.Release(ctx, releaseRequest(nonOwner, f.target)); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("admin release error=%v, want forbidden", err)
+		t.Fatalf("operator release error=%v, want forbidden", err)
 	}
 	var audits, receipts, enabled int
 	if err := h.ApplicationPool().QueryRow(ctx, `SELECT (SELECT count(*) FROM audit_events WHERE event_type='mdm.enrolment.channel-released'),(SELECT count(*) FROM mdm_device_channel_release_receipts),(SELECT count(*) FROM mdm_enrolments WHERE enabled)`).Scan(&audits, &receipts, &enabled); err != nil || audits != 0 || receipts != 0 || enabled != 2 {

@@ -45,9 +45,8 @@ import { GlobalSearchPalette } from '../features/global-search/GlobalSearchPalet
 import { ElevatedModeIndicator } from '../features/auth/elevated-mode-indicator'
 import {
   consoleRouteForPath,
-  consoleRoutes,
+  consoleDestinations,
   consoleRouteVisible,
-  consoleSections,
   consoleTitleForPath,
   type ConsoleRouteDefinition,
 } from './route-manifest'
@@ -65,30 +64,21 @@ const savedViews = [
 /** Shared capability derivation for the published sidebar and narrow drawer. */
 export function shellNavigation(
   pathname: string,
-  hasCapability: (
-    capability: NonNullable<ConsoleRouteDefinition['capability']>,
-  ) => boolean,
+  hasCapability: Parameters<typeof consoleDestinations>[0],
   deviceGroupScoped = false,
 ) {
-  return consoleSections.flatMap((section) => {
-    const routes = consoleRoutes.filter((route) => route.section === section)
-    const visible = routes.filter(
-      (route) =>
-        route.navigation &&
-        consoleRouteVisible(route, hasCapability, deviceGroupScoped),
-    )
-    const destination = visible.find((route) => route.rail) ?? visible[0]
-    if (destination === undefined) return []
-    const Icon = sectionIcons[section]
-    return [
-      {
+  const activeSection = consoleRouteForPath(pathname)?.section
+  return consoleDestinations(hasCapability, deviceGroupScoped).map(
+    ({ section, path }) => {
+      const Icon = sectionIcons[section]
+      return {
         label: section,
-        href: destination.path,
+        href: path,
         icon: <Icon size={19} weight="duotone" aria-hidden="true" />,
-        active: consoleRouteForPath(pathname)?.section === section,
-      },
-    ]
-  })
+        active: activeSection === section,
+      }
+    },
+  )
 }
 
 /**

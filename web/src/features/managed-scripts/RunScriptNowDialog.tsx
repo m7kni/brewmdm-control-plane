@@ -1,6 +1,6 @@
-import { NativeSelect } from '@m7kni/ui'
+import { Input, NativeSelect } from '@m7kni/ui'
 import { useEffect, useId, useState } from 'react'
-import { useCapability } from '../../auth/CapabilityContext'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import { ConfirmWithBlastRadius, Field } from '../../components'
 import {
   ConsoleAPIError,
@@ -10,6 +10,7 @@ import {
   canRunNowAs,
   createManagedScriptsApiClient,
   managedScriptLimits,
+  parseFutureStartTime,
   runNowNotice,
   runRequestSummary,
   runsOnMacs,
@@ -19,6 +20,59 @@ import {
 } from './managed-scripts-api'
 
 const defaultClient = createManagedScriptsApiClient()
+const runNowWindowHours = Math.round(
+  managedScriptLimits.runNowWindowSeconds / 3600,
+)
+
+export type RunTimingMode = 'now' | 'scheduled'
+
+export function RunTimingFields({
+  mode,
+  startAt,
+  disabled = false,
+  onModeChange,
+  onStartAtChange,
+}: {
+  readonly mode: RunTimingMode
+  readonly startAt: string
+  readonly disabled?: boolean
+  readonly onModeChange: (mode: RunTimingMode) => void
+  readonly onStartAtChange: (value: string) => void
+}) {
+  const modeId = useId()
+  const startId = useId()
+  return (
+    <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
+      <Field id={modeId} label="When to run">
+        <NativeSelect
+          value={mode}
+          disabled={disabled}
+          onChange={(event) =>
+            onModeChange(event.target.value as RunTimingMode)
+          }
+        >
+          <option value="now">Run now</option>
+          <option value="scheduled">Schedule for later</option>
+        </NativeSelect>
+      </Field>
+      {mode === 'scheduled' ? (
+        <Field
+          id={startId}
+          label="Start time (viewer local time)"
+          hint={`Macs cannot receive this run before the start time. It expires ${runNowWindowHours} hours after that time and can be cancelled before handoff.`}
+        >
+          <Input
+            type="datetime-local"
+            value={startAt}
+            disabled={disabled}
+            required
+            onChange={(event) => onStartAtChange(event.target.value)}
+          />
+        </Field>
+      ) : null}
+    </div>
+  )
+}
 
 export interface RunScriptTargetDevice {
   readonly id: string
@@ -73,7 +127,8 @@ function OpenRunScriptNowDialog({
   onQueued,
 }: RunScriptNowDialogProps) {
   const selectId = useId()
-  const canManage = useCapability('scripts.manage')
+  const { hasFleetCapability } = useCapabilities()
+  const canManage = hasFleetCapability('scripts.manage')
   const [scripts, setScripts] = useState<readonly ManagedScriptSummary[]>([])
   const [loading, setLoading] = useState(
     fixedScript === undefined && client.list !== undefined,
@@ -84,6 +139,8 @@ function OpenRunScriptNowDialog({
       : '',
   )
   const [selectedId, setSelectedId] = useState(fixedScript?.id ?? '')
+  const [timingMode, setTimingMode] = useState<RunTimingMode>('now')
+  const [startAtLocal, setStartAtLocal] = useState('')
   const [busy, setBusy] = useState(false)
   const [submitError, setSubmitError] = useState('')
 
@@ -143,6 +200,15 @@ function OpenRunScriptNowDialog({
 
   async function submit() {
     if (chosen === null || devices.length === 0 || overLimit || busy) return
+    let startsAt: string | undefined
+    if (timingMode === 'scheduled') {
+      const parsed = parseFutureStartTime(startAtLocal)
+      if ('error' in parsed) {
+        setSubmitError(parsed.error)
+        return
+      }
+      startsAt = parsed.iso
+    }
     setBusy(true)
     setSubmitError('')
     try {
@@ -150,6 +216,7 @@ function OpenRunScriptNowDialog({
         chosen.id,
         devices.map((device) => device.id),
         chosen.latestRevision,
+        startsAt,
       )
       onQueued(runRequestSummary(chosen, response.requests), {
         script: chosen,
@@ -180,7 +247,7 @@ function OpenRunScriptNowDialog({
             ? `Run a script now on ${devices[0]?.name ?? 'this Mac'}?`
             : `Run a script now on ${devices.length} Macs?`
       }
-      actionLabel="Run now"
+      actionLabel={timingMode === 'scheduled' ? 'Schedule run' : 'Run now'}
       object={{
         kind:
           displayedScript === null
@@ -251,6 +318,20 @@ function OpenRunScriptNowDialog({
           request.
         </p>
       ) : null}
+
+      <RunTimingFields
+        mode={timingMode}
+        startAt={startAtLocal}
+        disabled={busy || chosen === null}
+        onModeChange={(nextMode) => {
+          setTimingMode(nextMode)
+          setSubmitError('')
+        }}
+        onStartAtChange={(nextValue) => {
+          setStartAtLocal(nextValue)
+          setSubmitError('')
+        }}
+      />
 
       <ul aria-label="Target Macs for this script run">
         {devices.map((device) => (

@@ -1,6 +1,7 @@
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
 import { stepUpRecoveryMessage, stepUpRequiredCode } from '../../lib/step-up'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record } from '../../lib/wire-json'
 
 /**
  * A device group's automatic agent rollout setting. A group that never saved
@@ -76,10 +77,6 @@ function csrfToken(cookies: string): string {
   const csrf = readCSRFCookie(cookies)
   if (!csrf) throw ConsoleAPIError.fromHTTPStatus(401)
   return csrf
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function parseRollout(value: unknown, groupId: string): AgentRollout {
@@ -322,7 +319,7 @@ export function agentRolloutSaveFailureMessage(error: unknown): string {
   if (cause.code === stepUpRequiredCode) return stepUpRecoveryMessage
   switch (cause.status) {
     case 403:
-      return 'Only an Owner can change automatic agent rollout.'
+      return 'Only an Owner or Admin can change automatic agent rollout.'
     case 404:
       return 'This group or the chosen group no longer exists. Close this dialog and reload the page.'
     case 409:
@@ -398,7 +395,8 @@ export function agentRolloutRetryFailureMessage(error: unknown): string {
     return 'An enrolment is already in progress on this Mac.'
   if (cause.code === 'agent-rollout-not-eligible')
     return 'This Mac cannot be enrolled automatically now. It must be supervised, in a group with this setting on, have the agent installed, and have no active agent linked to it.'
-  if (cause.status === 403) return 'Only an Owner can enrol an agent again.'
+  if (cause.status === 403)
+    return 'Only an Owner or Admin can enrol an agent again.'
   if (cause.status === 404) return 'This Mac is no longer enrolled in MDM.'
   return 'Could not start the enrolment. Try again.'
 }

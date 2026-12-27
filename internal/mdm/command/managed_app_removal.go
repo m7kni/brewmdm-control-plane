@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"maps"
 	"slices"
 	"strings"
@@ -626,14 +627,14 @@ func enqueueAppRemovalCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUI
 		return uuid.Nil, uuid.Nil, err
 	}
 	queries := mdmdb.New(tx)
-	position, err := queries.NextMDMQueuePosition(ctx, toPGUUID(enrolment))
+	position, err := queries.NextMDMQueuePosition(ctx, pgconv.UUID(enrolment))
 	if err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
 	if err = commandorigin.Insert(ctx, tx, origin, id, wireID.String(), request, raw, expires); err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
-	err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(id), QueuePosition: int64(position)})
+	err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgconv.UUID(queueID), EnrolmentID: pgconv.UUID(enrolment), CommandID: pgconv.UUID(id), QueuePosition: int64(position)})
 	return wireID, queueID, err
 }
 

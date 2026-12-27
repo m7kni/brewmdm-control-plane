@@ -601,6 +601,35 @@ test('a Mac shows App Auto-Patch without making up what it has not reported', as
   assert.equal(known['Titles managed'], 'Fixture Tool (may be updated)')
   assert.match(known['Last report'], /2026/u)
 
+  const awaitingInventory = {
+    ...mac,
+    rolloutReason: 'installer-pending',
+    observedInstallation: 'absent',
+    installedBuild: '',
+    installedRelease: '',
+    definitionFilesObservedAt: '2026-12-22T03:00:00Z',
+    titles: [],
+  }
+  const pending = facts(awaitingInventory)
+  assert.equal(pending.Installed, 'Missing from the Mac’s app list')
+  assert.match(
+    pending.Rollout,
+    /^In progress\. .*app list.*Spotlight.*mdutil -s \/System\/Volumes\/Data/u,
+  )
+  assert.doesNotMatch(pending.Rollout, /Failed|sudo/u)
+  assert.equal(pending['Titles managed'], 'None')
+  for (const change of [
+    { definitionFiles: 'helper-pending' },
+    { definitionFilesCurrent: false },
+    { observedInstallation: 'managed' },
+    { rolloutReason: 'inventory-required' },
+  ]) {
+    assert.doesNotMatch(
+      facts({ ...awaitingInventory, ...change }).Rollout,
+      /Spotlight/u,
+    )
+  }
+
   const change =
     'The publisher changed. The app is signed by team AWEYX923UX, not 6EPAF2X3PR.'
   const changed = facts({
@@ -738,8 +767,22 @@ test('App Auto-Patch only presents the catalogue bindings requested for update',
     ignoreExternalDrives: false,
     titles: [title],
   })
+  const chrome = { ...title, patcherLabel: 'googlechromepkg' }
+  const browser = {
+    ...checked,
+    ...chrome,
+    targetBundleIdentifier: 'com.google.Chrome',
+  }
+  const mixedCase = client(200, { ...response, titles: [browser] })
+  assert.deepEqual(
+    (await mixedCase.api.previewAppAutoPatch(false, undefined, [chrome]))
+      .titles,
+    [browser],
+  )
   for (const titles of [
     [],
+    [{ ...checked, targetBundleIdentifier: 'com..example' }],
+    [{ ...checked, targetBundleIdentifier: 'com.example/Tool' }],
     [{ ...checked, patcherLabel: 'different-label' }],
     [{ ...checked, install: 'require' }],
   ]) {

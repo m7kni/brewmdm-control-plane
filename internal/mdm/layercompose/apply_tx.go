@@ -153,7 +153,11 @@ func requireApplyAuthor(ctx context.Context, tx pgx.Tx, actor uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if !principal.Capabilities.Has(authz.OperationsCreate) || !principal.Capabilities.Has(authz.FleetRead) {
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("mdm.layercompose.apply", authz.OperationsCreate, authz.FleetRead))
+	if err != nil {
+		return err
+	}
+	if decision.Result != auth.Permit {
 		return ErrForbidden
 	}
 	return nil

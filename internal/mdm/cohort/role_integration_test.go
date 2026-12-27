@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 var (
@@ -52,13 +53,18 @@ func cohortDB(t *testing.T) *testdb.Harness {
 
 func cohortSession(t *testing.T, h *testdb.Harness, role string) auth.Session {
 	t.Helper()
-	ctx := t.Context()
-	user, sid := uuid.New(), uuid.New()
-	digest := sha256.Sum256([]byte(sid.String()))
-	csrf := sha256.Sum256([]byte("csrf-" + sid.String()))
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role)VALUES($1,$2)`, user, role); err != nil {
+	user, err := rolefixture.Create(t.Context(), h.ApplicationPool(), rolefixture.RoleSpec{Role: role})
+	if err != nil {
 		t.Fatal(err)
 	}
+	return signInCohortUser(t, h, user, uuid.New())
+}
+
+func signInCohortUser(t *testing.T, h *testdb.Harness, user, sid uuid.UUID) auth.Session {
+	t.Helper()
+	ctx := t.Context()
+	digest := sha256.Sum256([]byte(sid.String()))
+	csrf := sha256.Sum256([]byte("csrf-" + sid.String()))
 	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day')`, sid, user, digest[:], csrf[:]); err != nil {
 		t.Fatal(err)
 	}

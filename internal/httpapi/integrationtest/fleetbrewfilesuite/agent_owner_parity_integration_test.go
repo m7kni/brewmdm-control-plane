@@ -119,9 +119,10 @@ func TestAgentCredentialIssuesAndRevokesTokensWithinItsOwnLimits(t *testing.T) {
 	}
 	kit.attributed("DELETE "+parityTokens+"/{tokenId}", plan.Token.ID)
 
-	// The child is refused as soon as its Owner is demoted or disabled.
+	// The child is refused as soon as its issuer loses both Owner and Admin
+	// roles or is disabled (issue #89, 07-credential-lifecycle.md).
 	for _, loss := range []struct{ apply, restore string }{
-		{"UPDATE users SET role='admin' WHERE id=$1", "UPDATE users SET role='owner' WHERE id=$1"},
+		{"UPDATE access_assignments SET role='operator' WHERE user_id=$1", "UPDATE access_assignments SET role='owner' WHERE user_id=$1"},
 		{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE users SET state='active' WHERE id=$1"},
 	} {
 		if _, err := kit.h.MigrationPool().Exec(kit.ctx, loss.apply, kit.owner.UserID); err != nil {
@@ -320,7 +321,7 @@ func TestAgentCredentialLostAfterAdmissionChangesNothing(t *testing.T) {
 	const stream = "/api/v1/audit-events/stream"
 	for _, loss := range []struct{ name, apply string }{
 		{"revoked", `UPDATE api_tokens SET revoked_at=clock_timestamp(),revoked_by_user_id=NEW.actor_user_id WHERE id=NEW.actor_token_id`},
-		{"Owner demoted", `UPDATE users SET role='admin' WHERE id=NEW.actor_user_id`},
+		{"issuer demoted below Admin", `UPDATE access_assignments SET role='operator' WHERE user_id=NEW.actor_user_id`},
 	} {
 		t.Run(loss.name, func(t *testing.T) {
 			t.Parallel()
@@ -344,7 +345,7 @@ func TestAgentCredentialLostAfterAdmissionChangesNothing(t *testing.T) {
 				{http.MethodDelete, parityTokens + "/" + victim.Token.ID, "DELETE " + parityTokens + "/{tokenId}", ""},
 				{http.MethodPut, stream, "PUT " + stream, `{"kind":"syslog-tls","endpoint":"syslog.example.test:6514","secret":""}`},
 			} {
-				if _, err := kit.h.MigrationPool().Exec(kit.ctx, `UPDATE users SET role='owner' WHERE id=$1`, kit.owner.UserID); err != nil {
+				if _, err := kit.h.MigrationPool().Exec(kit.ctx, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, kit.owner.UserID); err != nil {
 					t.Fatal(err)
 				}
 				kit.grant = kit.mint(kit.owner)
@@ -377,7 +378,7 @@ func TestAgentCredentialIsNamedOnTheTokensItsChangeEnds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if response := send("/api/v1/access/users/" + person.UserID); response.Code != http.StatusNoContent {
+		if response := send("/api/v1/access/users/" + person.UserID + "/lifecycle"); response.Code != http.StatusNoContent {
 			t.Fatalf("disable a person: %d %s, want 204", response.Code, response.Body)
 		}
 		var by string
@@ -389,11 +390,11 @@ func TestAgentCredentialIsNamedOnTheTokensItsChangeEnds(t *testing.T) {
 	}
 	const body = `{"action":"disable"}`
 	if by := disable(func(path string) *httptest.ResponseRecorder {
-		return kit.bearer(kit.grant.Secret, http.MethodPatch, path, body, "")
+		return kit.bearer(kit.grant.Secret, http.MethodPost, path, body, "")
 	}); by != "api-token "+kit.grant.Token.ID {
 		t.Errorf("revocation by a credential names %q", by)
 	}
-	if by := disable(func(path string) *httptest.ResponseRecorder { return kit.console(http.MethodPatch, path, body, "") }); by != "browser-user "+kit.owner.UserID {
+	if by := disable(func(path string) *httptest.ResponseRecorder { return kit.console(http.MethodPost, path, body, "") }); by != "browser-user "+kit.owner.UserID {
 		t.Errorf("revocation by a person names %q", by)
 	}
 }

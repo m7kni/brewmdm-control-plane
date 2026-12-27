@@ -1,3 +1,4 @@
+import type { AssignmentScope } from '../../auth-client'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
 
@@ -23,10 +24,42 @@ export type APITokenPreauthorizationGrant = {
   readonly maximumLifetimeSeconds: number
 }
 
-export type APIToken = {
+export type TokenAction =
+  | ReadAPITokenScope
+  | 'scripts:read'
+  | 'scripts:run'
+  | 'packages:read'
+  | 'packages:install'
+
+export type TokenTerms =
+  | {
+      readonly actions: readonly TokenAction[]
+      readonly scope: AssignmentScope
+      readonly scopes?: never
+      readonly preauthorizationGrant?: never
+    }
+  | {
+      readonly scopes: readonly APITokenScope[]
+      readonly preauthorizationGrant?: APITokenPreauthorizationGrant
+      readonly actions?: never
+      readonly scope?: never
+    }
+
+export type TokenAuditEvent = TokenTerms & {
+  readonly id: string
+  readonly operation: string
+  readonly requestOperation?: string
+  readonly actorKind: string
+  readonly actorUserId: string | null
+  readonly actorTokenId: string | null
+  readonly subjectTokenId: string
+  readonly expiresAt: string
+  readonly occurredAt: string
+}
+
+export type APIToken = TokenTerms & {
   readonly id: string
   readonly name: string
-  readonly scopes: readonly APITokenScope[]
   readonly createdByUserId: string
   readonly createdAt: string
   readonly expiresAt: string
@@ -36,7 +69,6 @@ export type APIToken = {
   readonly revokedByUserId?: string | null
   readonly revokedByName?: string
   readonly canRotate: boolean
-  readonly preauthorizationGrant?: APITokenPreauthorizationGrant
 }
 
 export type IssuedAPIToken = {
@@ -46,12 +78,13 @@ export type IssuedAPIToken = {
 
 export type APITokenApiClient = {
   list(): Promise<readonly APIToken[]>
-  mint(input: {
-    readonly name: string
-    readonly scopes: readonly APITokenScope[]
-    readonly expiresAt: string
-    readonly preauthorizationGrant?: APITokenPreauthorizationGrant
-  }): Promise<IssuedAPIToken>
+  audit(): Promise<readonly TokenAuditEvent[]>
+  mint(
+    input: TokenTerms & {
+      readonly name: string
+      readonly expiresAt: string
+    },
+  ): Promise<IssuedAPIToken>
   rotate(
     tokenId: string,
   ): Promise<IssuedAPIToken & { readonly previousExpiresAt: string }>
@@ -88,19 +121,20 @@ export function createAPITokenApiClient(
     if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
     return response
   }
+  async function list<T>(path: string): Promise<readonly T[]> {
+    const response = await request(path)
+    const body: unknown = await response.json()
+    if (
+      body === null ||
+      typeof body !== 'object' ||
+      !Array.isArray((body as { items?: unknown }).items)
+    )
+      throw ConsoleAPIError.invalidResponse()
+    return (body as { items: T[] }).items
+  }
   return {
-    async list() {
-      const response = await request('/api/v1/access/api-tokens')
-      const body: unknown = await response.json()
-      if (
-        body === null ||
-        typeof body !== 'object' ||
-        !Array.isArray((body as { items?: unknown }).items)
-      )
-        throw ConsoleAPIError.invalidResponse()
-      const items = (body as { items: APIToken[] }).items
-      return items
-    },
+    list: () => list<APIToken>('/api/v1/access/api-tokens'),
+    audit: () => list<TokenAuditEvent>('/api/v1/access/api-token-audit-events'),
     async mint(input) {
       const response = await request('/api/v1/access/api-tokens', {
         method: 'POST',

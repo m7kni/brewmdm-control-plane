@@ -72,7 +72,8 @@ func newRepairFixture(t *testing.T) *repairFixture {
 	}
 	f := &repairFixture{t: t, ctx: ctx, h: h, service: service, keys: keys, cert: cert, keyID: key.ID, device: "repair-" + uuid.NewString(), enrolment: uuid.New(), owner: uuid.New()}
 	f.addDevice(f.device, f.enrolment)
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role) VALUES($1,'owner')`, f.owner); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, f.owner); err != nil {
 		t.Fatal(err)
 	}
 	return f

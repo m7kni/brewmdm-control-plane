@@ -17,7 +17,7 @@ import (
 // AgentRevealOperation is the exact admitted use that may redeem an approval.
 const AgentRevealOperation = "POST /api/v1/mdm/filevault/devices/{deviceChannelId}/recovery-key/reveal"
 
-// AgentRevealReview describes only what the Owner approves, never key material.
+// AgentRevealReview describes only what the issuer approves, never key material.
 type AgentRevealReview struct {
 	ReviewID        uuid.UUID `json:"reviewId"`
 	CredentialID    uuid.UUID `json:"credentialId"`
@@ -45,7 +45,7 @@ type agentRevealApproval struct {
 	tuple                     revealTuple
 }
 
-// The caller first holds credential and Owner authority. The slot lock never
+// The caller first holds credential and issuer authority. The slot lock never
 // grants authority and never precedes a token lock.
 func lockAgentRevealSlot(run *revealRun, tx pgx.Tx, actor uuid.UUID) (a agentRevealApproval, err error) {
 	err = tx.QueryRow(run.ctx, `SELECT handle,credential_id,review_session_id,approved_at,expires_at,
@@ -70,7 +70,8 @@ func finiteRevealExpiry(t time.Time) pgtype.Timestamptz {
 
 func requireOrdinaryApprovalIssuer(run *revealRun, tx pgx.Tx, owner uuid.UUID) error {
 	var ordinary bool
-	if err := tx.QueryRow(run.ctx, `SELECT role_source IS DISTINCT FROM 'emergency' FROM users WHERE id=$1`, owner).Scan(&ordinary); err != nil {
+	if err := tx.QueryRow(run.ctx, `SELECT EXISTS (SELECT FROM access_assignments
+ WHERE user_id=$1 AND role_source IS DISTINCT FROM 'emergency')`, owner).Scan(&ordinary); err != nil {
 		return err
 	}
 	if !ordinary {
@@ -128,7 +129,7 @@ func lockApprovalBrowserAuthority(run *revealRun, tx pgx.Tx, admission revealAdm
 	if err := requireOrdinaryApprovalIssuer(run, tx, admission.userID); err != nil {
 		return p, err
 	}
-	if err := auth.RequireFreshOIDCOwnerSession(run.ctx, tx, admission.userID, admission.sessionID, run.now); err != nil {
+	if err := auth.RequireFreshOIDCAdministrativeSession(run.ctx, tx, admission.userID, admission.sessionID, run.now); err != nil {
 		return p, err
 	}
 	for _, scope := range []string{"agent:operations", auth.AgentDeviceSecretsScope} {
@@ -147,7 +148,7 @@ func confirmApprovalBrowserTime(run *revealRun, tx pgx.Tx, p approvalBrowserAuth
 	if err := run.sample(); err != nil {
 		return err
 	}
-	if err := auth.RequireFreshOIDCOwnerSession(run.ctx, tx, p.admission.userID, p.admission.sessionID, run.now); err != nil {
+	if err := auth.RequireFreshOIDCAdministrativeSession(run.ctx, tx, p.admission.userID, p.admission.sessionID, run.now); err != nil {
 		return err
 	}
 	var freshAt time.Time
@@ -168,7 +169,7 @@ func finishAgentRevealRun[T any](run *revealRun, result T, err error) (T, Public
 }
 
 // ReviewAgentReveal creates a value-free single-device draft for the current
-// issuing Owner's browser session. No recovery key is opened.
+// issuing Owner or Admin's browser session. No recovery key is opened.
 func (s *RevealService) ReviewAgentReveal(ctx context.Context, credentials RevealCredentials, enrolment, credential uuid.UUID, reason string) (AgentRevealReview, Publication, error) {
 	if credential == uuid.Nil || !ValidRevealReason(reason) {
 		return AgentRevealReview{}, Publication{}, ErrRevealInvalid
@@ -192,7 +193,7 @@ func reviewAgentReveal(run *revealRun, admission revealAdmission, action approva
 		return AgentRevealReview{}, err
 	}
 	// One issuer lock serialises new slots. Do not cancel a live, approved
-	// handoff just because its Owner opens a new review.
+	// handoff just because its issuer opens a new review.
 	slot, err := lockAgentRevealSlot(run, tx, admission.userID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return AgentRevealReview{}, err
@@ -348,6 +349,9 @@ func (s *RevealService) redeemAgentApproval(run *revealRun, session auth.Session
 		return RevealedKey{}, err
 	}
 	if err = auth.RequireAgentDeviceSecrets(run.ctx, tx, session, RevealCapability, true); err != nil {
+		return RevealedKey{}, err
+	}
+	if err = auth.RequireAgentGrant(run.ctx, tx, session, RevealCapability, true); err != nil {
 		return RevealedKey{}, err
 	}
 	if err = requireOrdinaryApprovalIssuer(run, tx, actor); err != nil {

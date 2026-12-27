@@ -44,7 +44,7 @@ In **Settings > All settings > API tokens and agent credentials**, revoke the [a
 It stops working immediately. A mirror materialiser credential it issued also stops working
 immediately, even if its expiry time is still hours away. A materialiser credential normally
 lasts up to 24 hours and cannot outlive the issuing credential. It also stops working
-if the Owner who issued the agent credential is disabled or loses the Owner role.
+if the issuer is disabled or no longer holds `policy.activate`.
 
 A mirror credential issued from a browser session or by another agent credential stays
 independent. Check the issuance and rotation events for any separate API tokens or agent

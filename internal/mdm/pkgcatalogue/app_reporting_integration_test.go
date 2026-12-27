@@ -47,13 +47,16 @@ func (f deliveryFixture) appReportingRouter(t *testing.T, agentOrigin string) ht
 	return gated
 }
 
-func sendAppReporting(t *testing.T, router http.Handler, device uuid.UUID, path string, raw []byte, status int) *httptest.ResponseRecorder {
+func sendAppReporting(t *testing.T, router http.Handler, device uuid.UUID, path string, raw []byte, status int, readers ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	method := http.MethodPost
 	if raw == nil {
 		method = http.MethodGet
 	}
 	req := httptest.NewRequestWithContext(t.Context(), method, reportingOrigin+path, bytes.NewReader(raw))
+	for _, reader := range readers {
+		req.Header.Add("BrewMDM-Definition-Reader", reader)
+	}
 	if device != uuid.Nil {
 		secret := selfServiceFixtureSecret(device)
 		req.Header.Set("Authorization", "Bearer "+base64.RawURLEncoding.EncodeToString(secret[:]))

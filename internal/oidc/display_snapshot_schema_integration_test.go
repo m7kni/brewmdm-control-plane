@@ -22,7 +22,7 @@ func TestOIDCDisplaySnapshotSchemaFreshAndForward(t *testing.T) {
 	t.Run("fresh", func(t *testing.T) {
 		f := newDisplayFixture(t)
 		user, identity := f.link(t, "fixture-schema", "auditor")
-		f.assertBindingAndCascade(t, user, identity)
+		f.assertBindingAndCascade(t, user, identity, f.insertDisplayUser(t, "auditor"))
 	})
 	t.Run("forward", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -47,7 +47,17 @@ func TestOIDCDisplaySnapshotSchemaFreshAndForward(t *testing.T) {
 		}
 		h := testdb.StartWithSchema(t, prior)
 		f := newDisplayFixtureOnSchema(t, h)
-		user, identity := f.link(t, "fixture-schema", "auditor")
+		// Steps 147 and 148 store roles on users, before access assignments.
+		legacyAuditor := func() uuid.UUID {
+			t.Helper()
+			var user uuid.UUID
+			if err := h.ApplicationPool().QueryRow(ctx, `INSERT INTO users (role) VALUES ('auditor') RETURNING id`).Scan(&user); err != nil {
+				t.Fatal("insert legacy auditor", err)
+			}
+			return user
+		}
+		user := legacyAuditor()
+		identity := f.linkDisplayIdentity(t, "fixture-schema", user)
 		var absent bool
 		if err := h.ApplicationPool().QueryRow(ctx, `SELECT to_regclass('public.oidc_display_snapshots') IS NULL`).Scan(&absent); err != nil || !absent {
 			t.Fatal("predecessor unexpectedly has a display snapshot table")
@@ -60,7 +70,7 @@ SELECT EXISTS (SELECT FROM brewmdm_schema_migrations WHERE id = '148' AND from_d
 		).Scan(&applied); err != nil || !applied {
 			t.Fatal("forward display migration did not record the expected transition")
 		}
-		f.assertBindingAndCascade(t, user, identity)
+		f.assertBindingAndCascade(t, user, identity, legacyAuditor())
 		// Step 148 is proved above. The sign-in below runs today's service,
 		// which reads later OIDC schema (the emergency selector, #1666), so it
 		// runs on the database walked forward to the current schema.
@@ -81,7 +91,7 @@ SELECT EXISTS (SELECT FROM brewmdm_schema_migrations WHERE id = '148' AND from_d
 	})
 }
 
-func (f *displayFixture) assertBindingAndCascade(t *testing.T, user, identity uuid.UUID) {
+func (f *displayFixture) assertBindingAndCascade(t *testing.T, user, identity, otherUser uuid.UUID) {
 	t.Helper()
 	app := f.harness.ApplicationPool()
 	var empty, private bool
@@ -91,10 +101,6 @@ SELECT NOT EXISTS (SELECT FROM oidc_display_snapshots), NOT EXISTS (
     WHERE c.oid = 'oidc_display_snapshots'::regclass AND a.grantee = 0
 ) AND current_user = 'brewmdm_app'`).Scan(&empty, &private); err != nil || !empty || !private {
 		t.Fatal("display table was backfilled or does not have the required app-only fixture access")
-	}
-	var otherUser uuid.UUID
-	if err := app.QueryRow(f.ctx, `INSERT INTO users (role) VALUES ('auditor') RETURNING id`).Scan(&otherUser); err != nil {
-		t.Fatal("insert unrelated fixture user", err)
 	}
 	p := oidcdb.ReplaceOIDCDisplaySnapshotParams{
 		OidcIdentityID: pgtype.UUID{Bytes: identity, Valid: true}, UserID: pgtype.UUID{Bytes: otherUser, Valid: true},

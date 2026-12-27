@@ -126,8 +126,16 @@ func TestGroupProfileImportLayerRouteFollowsMembership(t *testing.T) {
 	listed := layerHTTPRead(t, router, path)
 	var assignments layercompose.GroupAssignmentPage
 	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &assignments) != nil || len(assignments.Items) != 1 || assignments.NextCursor != nil ||
-		assignments.Items[0].AssignmentID != receipt.AssignmentID || assignments.Items[0].GroupID.String() != groupID || assignments.Items[0].GroupName != "Import test group" || assignments.Items[0].CurrentRevision != 1 {
+		assignments.Items[0].AssignmentID != receipt.AssignmentID || assignments.Items[0].GroupID.String() != groupID || assignments.Items[0].GroupName != "Import test group" || assignments.Items[0].CurrentRevision != 1 ||
+		assignments.Items[0].Published || assignments.Items[0].ProfileID == nil {
 		t.Fatalf("group assignment list: %d %s", listed.Code, listed.Body)
+	}
+	filterPath := path + "?assignmentId=" + receipt.AssignmentID.String()
+	if filtered := layerHTTPRead(t, router, filterPath); filtered.Code != http.StatusOK || filtered.Body.String() != listed.Body.String() {
+		t.Fatalf("filtered assignment list: %d %s", filtered.Code, filtered.Body)
+	}
+	if mixed := layerHTTPRead(t, router, filterPath+"&cursor="); mixed.Code != http.StatusBadRequest {
+		t.Fatalf("ambiguous assignment list query: %d %s", mixed.Code, mixed.Body)
 	}
 	if extra := layerHTTPRead(t, router, path+"?limit=500"); extra.Code != http.StatusBadRequest {
 		t.Fatalf("unbounded assignment list query: %d %s", extra.Code, extra.Body)
@@ -242,6 +250,24 @@ func TestGroupProfileImportLayerRouteFollowsMembership(t *testing.T) {
 	var selected uuid.UUID
 	if err := pool.QueryRow(ctx, `SELECT source_assignment_id FROM mdm_layer_generation_entries WHERE enrolment_id=$1 AND canonical_key=$2`, enrolment, "opaque/profile/"+identifier).Scan(&selected); err != nil || selected != receipt.AssignmentID {
 		t.Fatalf("delivery did not cite the standing assignment: %s %v", selected, err)
+	}
+
+	revisePath := path + "/" + receipt.AssignmentID.String() + "/revisions"
+	if stale := layerHTTPWrite(t, router, http.MethodPost, revisePath, `{"state":"retracted","expectedRevision":2}`, "group-import-stale-retract", true); stale.Code != http.StatusConflict || !bytes.Contains(stale.Body.Bytes(), []byte(`"cause":"stale-assignment-revision"`)) {
+		t.Fatalf("stale retraction: %d %s", stale.Code, stale.Body)
+	}
+	const retraction = `{"state":"retracted","expectedRevision":1}`
+	const retractionKey = "group-import-retract"
+	accepted := layerHTTPWrite(t, router, http.MethodPost, revisePath, retraction, retractionKey, true)
+	var revised layercompose.AssignmentRevision
+	if accepted.Code != http.StatusAccepted || json.Unmarshal(accepted.Body.Bytes(), &revised) != nil || revised.AssignmentID != receipt.AssignmentID || revised.Revision != 2 {
+		t.Fatalf("checked retraction of imported profile: %d %s", accepted.Code, accepted.Body)
+	}
+	if replay := layerHTTPWrite(t, router, http.MethodPost, revisePath, retraction, retractionKey, true); replay.Code != http.StatusAccepted || replay.Body.String() != accepted.Body.String() {
+		t.Fatalf("replayed group retraction: %d %s", replay.Code, replay.Body)
+	}
+	if gone := layerHTTPRead(t, router, filterPath); gone.Code != http.StatusOK || json.Unmarshal(gone.Body.Bytes(), &assignments) != nil || len(assignments.Items) != 0 || assignments.NextCursor != nil {
+		t.Fatalf("retracted row still visible: %d %s", gone.Code, gone.Body)
 	}
 }
 

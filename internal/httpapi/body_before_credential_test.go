@@ -59,7 +59,7 @@ var credentialChecks = map[string]bool{
 	// Browser and report sessions.
 	"AuthorizeSession": true, "AuthorizeReportRequest": true, "PairedGeneralSession": true, "AuthorizeRuntimePolicySession": true,
 	// Device and agent credentials, and the log stream's session token.
-	"Authorize": true, "AdmitAgent": true, "AdmitGrantedAgent": true, "Resolve": true,
+	"Authorize": true, "AdmitAgent": true, "AdmitGrantedAgent": true, "AdmitOperation": true, "Resolve": true,
 	// The enrolment portal and the companion app hand the presented session to
 	// the call that does the work, which checks it first.
 	"IssueProfile": true, "IssueAgentSetup": true, "SignOut": true, "ReadNotice": true,
@@ -220,6 +220,7 @@ var publicBodyRoutes = map[string]bool{
 	"POST /app/v1/session":                                     true,
 	"POST /mdm/v1/account-driven/enrol":                        true,
 	"POST /mdm/v1/acme/account/{acmeId}":                       true,
+	"POST /mdm/v1/acme/account/{acmeId}/orders":                true,
 	"POST /mdm/v1/acme/authz/{acmeId}":                         true,
 	"POST /mdm/v1/acme/cert/{acmeId}":                          true,
 	"POST /mdm/v1/acme/chall/{acmeId}":                         true,
@@ -230,6 +231,7 @@ var publicBodyRoutes = map[string]bool{
 	"POST /mdm/v1/ade/enroll":                                  true,
 	"POST /mdm/v1/scep":                                        true,
 	"POST /mdm/v1/service-ca/acme/account/{acmeId}":            true,
+	"POST /mdm/v1/service-ca/acme/account/{acmeId}/orders":     true,
 	"POST /mdm/v1/service-ca/acme/authz/{acmeId}":              true,
 	"POST /mdm/v1/service-ca/acme/cert/{acmeId}":               true,
 	"POST /mdm/v1/service-ca/acme/chall/{acmeId}":              true,

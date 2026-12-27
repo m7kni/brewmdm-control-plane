@@ -13,6 +13,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
 )
 
@@ -61,7 +62,7 @@ func decisionWriteError(err error) error {
 	return ErrApprovalUnavailable
 }
 
-// ApproveProofVerifiedClaim serializes the exact fresh Owner enrollment
+// ApproveProofVerifiedClaim serializes the exact administrative enrollment
 // capability, the exact claim, then the approval receipt in that order.
 // It accepts only stored digests; locator plaintext and proof bytes never
 // cross this transaction boundary.
@@ -97,8 +98,8 @@ func ApproveProofVerifiedClaim(ctx context.Context, tx pgx.Tx, request ApprovalR
 		return ApprovalReceipt{}, ErrApprovalUnavailable
 	}
 	if request.ReaderSelection != "" || request.WithdrawOccurrence != "" {
-		var role authz.Role
-		if request.Decision != "approved" || (request.ReaderSelection != "" && request.WithdrawOccurrence != "") || tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 AND state='active'`, owner).Scan(&role) != nil || !authz.IsStructuralOwner(role) {
+		allowed, err := canManageReaders(ctx, tx, request.OwnerUserID)
+		if request.Decision != "approved" || (request.ReaderSelection != "" && request.WithdrawOccurrence != "") || err != nil || !allowed {
 			return ApprovalReceipt{}, ErrApprovalUnavailable
 		}
 		if request.WithdrawOccurrence != "" {
@@ -135,7 +136,7 @@ func ApproveProofVerifiedClaim(ctx context.Context, tx pgx.Tx, request ApprovalR
 		if _, err := tx.Exec(ctx, `INSERT INTO device_enrollment_approvals(receipt_id,claim_id,owner_user_id,decision,decided_at,idempotency_digest,request_fingerprint,reader_occurrence_id,reader_actor_session_id,reader_agent_use_id) VALUES($1,$2,$3,'approved',$4,$5,$6,$7,$8,$9)`, receiptID, claim, owner, now, request.IdempotencyDigest, request.RequestFingerprint, occurrence, session, use); err != nil {
 			return ApprovalReceipt{}, decisionWriteError(err)
 		}
-	} else if err := endpointdb.New(tx).InsertEnrollmentApproval(ctx, endpointdb.InsertEnrollmentApprovalParams{ReceiptID: receiptID, ClaimID: claim, OwnerUserID: owner, Decision: request.Decision, DecidedAt: pgTime(now), IdempotencyDigest: request.IdempotencyDigest, RequestFingerprint: request.RequestFingerprint}); err != nil {
+	} else if err := endpointdb.New(tx).InsertEnrollmentApproval(ctx, endpointdb.InsertEnrollmentApprovalParams{ReceiptID: receiptID, ClaimID: claim, OwnerUserID: owner, Decision: request.Decision, DecidedAt: pgconv.Timestamptz(now.UTC()), IdempotencyDigest: request.IdempotencyDigest, RequestFingerprint: request.RequestFingerprint}); err != nil {
 		return ApprovalReceipt{}, decisionWriteError(err)
 	}
 	updated, err := endpointdb.New(tx).SetEnrollmentClaimDecision(ctx, endpointdb.SetEnrollmentClaimDecisionParams{ID: claim, Status: request.Decision})
@@ -160,8 +161,4 @@ func ApproveProofVerifiedClaim(ctx context.Context, tx pgx.Tx, request ApprovalR
 		return ApprovalReceipt{}, ErrApprovalUnavailable
 	}
 	return ApprovalReceipt{ReceiptID: uuid.UUID(receiptID.Bytes).String(), ClaimID: request.ClaimID, OwnerUserID: request.OwnerUserID, Decision: request.Decision, DecidedAt: now.UTC()}, nil
-}
-
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }

@@ -9,6 +9,7 @@ import {
   searchSessionProofMatches,
   type ConsoleCapability,
 } from '../../auth-client'
+import type { CapabilityContextValue } from '../../auth/CapabilityContext'
 import {
   consoleRoutes,
   consoleRouteVisible,
@@ -606,21 +607,16 @@ export function createDefaultBrowserGlobalSearch() {
 export function pageSearchResults(
   rawQuery: string,
   routes: readonly PageRoute[],
-  capabilities: readonly ConsoleCapability[],
+  hasCapability: CapabilityContextValue['hasCapability'],
   deviceGroupScoped = false,
 ): readonly GlobalSearchResult[] {
   const query = rawQuery.trim().toLocaleLowerCase()
   if (query === '') return []
-  const granted = new Set<ConsoleCapability>(capabilities)
   return routes
     .filter(
       (route) =>
         !route.path.includes(':') &&
-        consoleRouteVisible(
-          route,
-          (capability) => granted.has(capability),
-          deviceGroupScoped,
-        ) &&
+        consoleRouteVisible(route, hasCapability, deviceGroupScoped) &&
         `${route.label} ${route.section}`.toLocaleLowerCase().includes(query),
     )
     .slice(0, resultLimitPerKind)
@@ -639,15 +635,14 @@ export function pageSearchResults(
  */
 export function settingSearchResults(
   rawQuery: string,
-  capabilities: readonly ConsoleCapability[],
+  hasCapability: CapabilityContextValue['hasCapability'],
   pages: readonly GlobalSearchResult[] = [],
   deviceGroupScoped = false,
 ): readonly GlobalSearchResult[] {
   if (deviceGroupScoped) return []
-  const granted = new Set<ConsoleCapability>(capabilities)
   return matchingEntries(
     rawQuery,
-    readableEntries(editorEntries, (capability) => granted.has(capability)),
+    readableEntries(editorEntries, hasCapability),
   )
     .filter(({ href }) => !pages.some((page) => page.href === href))
     .slice(0, resultLimitPerKind)
@@ -681,58 +676,52 @@ export function rankGlobalSearchResults(
 
 export function visibleRecentResults<T extends GlobalSearchResult>(
   recent: readonly T[],
-  capabilities: readonly ConsoleCapability[],
+  hasCapability: CapabilityContextValue['hasCapability'],
   deviceGroupScoped = false,
 ): readonly T[] {
-  const granted = new Set(capabilities)
   return recent.filter((item) => {
-    if (deviceGroupScoped) {
-      if (item.kind === 'device' || item.kind === 'enrolment')
-        return granted.has('fleet.read')
-      if (item.kind !== 'page') return false
+    if (item.kind === 'page') {
       const route = consoleRoutes.find(
         (entry: PageRoute) => entry.id === item.id && entry.path === item.href,
       )
       return (
         route !== undefined &&
-        consoleRouteVisible(
-          route,
-          (capability) => granted.has(capability),
-          true,
-        )
+        consoleRouteVisible(route, hasCapability, deviceGroupScoped)
       )
     }
-    if (
-      item.kind === 'device' ||
-      item.kind === 'enrolment' ||
-      item.kind === 'package' ||
-      item.kind === 'configuration' ||
-      item.kind === 'signed-package' ||
-      item.kind === 'managed-app'
-    )
-      return granted.has('fleet.read')
-    if (item.kind === 'person')
-      return granted.has('fleet.read') && granted.has('fleet.metadata.read')
-    if (item.kind === 'brewfile') return granted.has('brewfiles.manage')
-    if (item.kind === 'group') return granted.has('device-groups.read')
-    if (item.kind === 'operation') return granted.has('operations.read')
+    if (item.kind === 'device' || item.kind === 'enrolment')
+      return hasCapability('fleet.read')
+    if (deviceGroupScoped) return false
     if (item.kind === 'setting') {
-      if (item.id.startsWith('runtime:')) return granted.has('governance.read')
+      if (item.id.startsWith('runtime:'))
+        return hasCapability('governance.read', 'fleet')
       const entry = editorEntries.find(
         ({ id, href }) => id === item.id && href === item.href,
       )
       return (
         entry !== undefined &&
-        (entry.capability === null || granted.has(entry.capability))
+        readableEntries([entry], hasCapability).length > 0
       )
     }
-    const route = consoleRoutes.find(
-      (entry: PageRoute) => entry.id === item.id && entry.path === item.href,
+    if (
+      item.kind === 'package' ||
+      item.kind === 'configuration' ||
+      item.kind === 'signed-package' ||
+      item.kind === 'managed-app'
     )
-    return (
-      route !== undefined &&
-      consoleRouteVisible(route, (capability) => granted.has(capability))
-    )
+      return hasCapability('fleet.read', 'fleet')
+    if (item.kind === 'person')
+      return (
+        hasCapability('fleet.read', 'fleet') &&
+        hasCapability('fleet.metadata.read', 'fleet')
+      )
+    if (item.kind === 'brewfile')
+      return hasCapability('brewfiles.manage', 'fleet')
+    if (item.kind === 'group')
+      return hasCapability('device-groups.read', 'fleet')
+    if (item.kind === 'operation')
+      return hasCapability('operations.read', 'fleet')
+    return false
   })
 }
 

@@ -6,24 +6,18 @@ import (
 	"testing"
 )
 
-// Only the exact structural boundaries below still combine their role-name
-// predicate with the preset matrix. No file-wide or seven-site exceptions.
-var retainedDirectRoleAuthority = []roleNameSite{
-	{"internal/policy/fleet_apply.go", "lockFleetApplyAuthority", 1, reasonFleetApply},
-}
-
 // Prospective lifecycle policy input is not current database authority. Keep
 // that one call distinct from the canonical Principal preset construction so
 // rewriting a missed Allows(role,c) as Preset(role).Has(c) cannot hide it.
 var retainedPresetConstruction = []roleNameSite{
 	{"internal/auth/principal.go", "presetPrincipal", 1, "canonical preset Principal construction"},
-	{"internal/apitoken/service.go", "roleRetainsScopes", 1, "prospective remaining-role policy, never current actor/minter authority"},
+	{"internal/apitoken/service.go", "roleRetainsTerms", 1, "prospective remaining-role policy, never current actor/minter authority"},
 }
 
 func TestDirectRoleCapabilityAuthorityUsesPrincipal(t *testing.T) {
 	t.Parallel()
-	if problems := compareRoleNameFindings(scanDirectRoleCalls(t, "Allows"), retainedDirectRoleAuthority); len(problems) > 0 {
-		t.Fatalf("direct role capability gating or field filtering outside structural boundaries:\n%s", strings.Join(problems, "\n"))
+	if problems := compareRoleNameFindings(scanDirectRoleCalls(t, "Allows"), nil); len(problems) > 0 {
+		t.Fatalf("direct role capability gating or field filtering outside the principal resolver:\n%s", strings.Join(problems, "\n"))
 	}
 }
 

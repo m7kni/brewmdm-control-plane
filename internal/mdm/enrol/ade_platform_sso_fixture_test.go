@@ -458,7 +458,7 @@ func TestADEIssuerFixtureWebSignInIssuesForAuthenticatedAttempt(t *testing.T) {
 	}
 	connection, user, identity := uuid.New(), uuid.New(), uuid.New()
 	exec("INSERT INTO oidc_connections (id,issuer,client_id,client_secret_reference,client_secret_version_locator,token_endpoint_auth_method,redirect_uri,discovery_document_uri,discovery_document_digest,authorization_endpoint,token_endpoint,jwks_uri,config_revision,config_digest) VALUES ($1,'https://issuer.example.test','client','secret://oidc/test','version/1','client_secret_basic','https://console.example.test/callback','https://issuer.example.test/discovery',sha256('d'),'https://issuer.example.test/authorize','https://issuer.example.test/token','https://issuer.example.test/jwks',1,sha256('c'))", connection)
-	exec("INSERT INTO users(id,role,state) VALUES ($1,NULL,'active')", user)
+	exec("INSERT INTO users(id,state) VALUES($1,'active')", user)
 	exec("INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) VALUES ($1,$2,'https://issuer.example.test','person',$3)", identity, connection, user)
 	exec(`UPDATE mdm_ade_profiles SET definition=definition||'{"configuration_web_url":"https://devices.example.test/mdm/v1/ade/auth"}'::jsonb WHERE server_id='server' AND profile_uuid='profile'`)
 	exec(`INSERT INTO mdm_ade_sign_in_policies(server_id,profile_uuid,prefill_primary_account,lock_primary_account,revision,updated_by,updated_at) VALUES('server','profile',false,false,1,$1,now())`, user)

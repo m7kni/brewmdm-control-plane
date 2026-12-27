@@ -95,7 +95,7 @@ func TestMDMApplicationRoutesDoNotDiscloseAUsedKeyAfterDemotion(t *testing.T) {
 			t.Errorf("%s authorised request for missing target = %d; want 404", path, response.Code)
 		}
 	}
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET role='auditor' WHERE id=$1`, f.session.UserID); err != nil {
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, f.session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{genericDeliveryPath, agentRoutePath} {
@@ -181,7 +181,7 @@ func TestMDMApplicationDeliveriesReadRoute(t *testing.T) {
 		t.Fatalf("delivery status = %d; want a valid 202 receipt", accepted.Code)
 	}
 	path := "/api/v1/mdm/enrolments/" + agentRouteEnrolment + "/applications"
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET role='auditor'`); err != nil {
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE access_assignments SET role='auditor'`); err != nil {
 		t.Fatal(err)
 	}
 	response := f.get(path, nil)

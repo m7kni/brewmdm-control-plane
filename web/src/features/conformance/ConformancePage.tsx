@@ -28,7 +28,7 @@ import {
   consoleAPIErrorMessage,
   toConsoleAPIError,
 } from '../../lib/console-api-error'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { changedParameters } from '../../lib/url-parameters'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { CopyIdentifier } from '../operations/operations-surface-utils'
@@ -56,10 +56,12 @@ interface CreatedUninstall {
 }
 
 export function ConformancePage() {
-  const { hasCapability } = useCapabilities()
+  const capabilities = useCapabilities()
+  const { hasCapability, hasFleetCapability } = capabilities
   const canRemediate = hasCapability('operations.create')
   const canReadFleet = hasCapability('fleet.read')
-  const canReadOperations = hasCapability('operations.read')
+  const canOpenPackage = consoleLinkVisible('package-detail', capabilities)
+  const canReadOperations = hasFleetCapability('operations.read')
   const api = useMemo(() => createConformanceApi(), [])
   const query = useConsoleQuery<ConformanceResult>({
     key: 'conformance',
@@ -273,7 +275,7 @@ export function ConformancePage() {
                               value={item.identity}
                               label="package identity"
                             >
-                              {canReadFleet ? (
+                              {canOpenPackage ? (
                                 <Link
                                   to={consoleHref('package-detail', {
                                     packageId: `${item.kind}~${item.identity}`,

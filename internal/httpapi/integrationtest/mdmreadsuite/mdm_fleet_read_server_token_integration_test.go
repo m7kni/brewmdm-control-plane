@@ -188,7 +188,7 @@ func TestNoFleetReadRouteExposesAStoredDeclarationServerToken(t *testing.T) {
 	}
 
 	// The caller holds fleet.read and nothing else.
-	exec(`UPDATE users SET role='auditor' WHERE id=$1`, f.session.UserID)
+	exec(`UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, f.session.UserID)
 
 	service, err := deviceread.NewService(f.h.ApplicationPool(), deviceread.ProfileIdentity{Identifier: "app.brewmdm.enrollment", UUID: uuid.NewString()}, 100)
 	if err != nil {

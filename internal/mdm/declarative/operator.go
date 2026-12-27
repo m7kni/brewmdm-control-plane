@@ -968,10 +968,9 @@ func requireProtectedAssignment(ctx context.Context, tx pgx.Tx, who *operatorAct
 		return ErrOperatorForbidden
 	}
 	if who.agent != nil {
-		// A live grant proves its issuer is still an active Owner.
 		return classifyOperatorAuthority(auth.RequireAgentGrant(ctx, tx, *who.agent, authz.OperationsCreate, true))
 	}
-	err := auth.RequireOwnerSession(ctx, tx, who.user.String(), who.session.String())
+	err := auth.RequireAdministrativeSession(ctx, tx, who.user.String(), who.session.String())
 	if errors.Is(err, auth.ErrOwnerSessionUnavailable) || errors.Is(err, auth.ErrOwnerSessionForbidden) {
 		return ErrOperatorForbidden
 	}
@@ -1009,6 +1008,9 @@ func operatorActorOf(session auth.Session) (operatorActor, error) {
 
 // requireActor applies the routine browser session check, or rechecks the
 // live grant and its issuing Owner with both locked through commit.
+// Declarations that carry code or reusable data assets (who.software) are
+// reserved to built-in Owner and Admin presets holding operations.create and
+// software.manage fleet-wide.
 func (service *OperatorService) requireActor(ctx context.Context, tx pgx.Tx, who operatorActor) error {
 	if who.agent != nil {
 		// The grant names the route's capability; the issuer must hold both.
@@ -1021,11 +1023,17 @@ func (service *OperatorService) requireActor(ctx context.Context, tx pgx.Tx, who
 		}
 		return nil
 	}
-	capability := authz.OperationsCreate
 	if who.software {
-		capability = authz.SoftwareManage
+		now, err := storepkg.DatabaseNow(ctx, tx)
+		if err != nil {
+			return ErrOperatorUnavailable
+		}
+		if err := auth.RequireFleetAdministrativeCapability(ctx, tx, who.user, who.session, now, false, authz.OperationsCreate, authz.SoftwareManage); err != nil {
+			return classifyOperatorAuthority(err)
+		}
+		return nil
 	}
-	return service.requireRoutine(ctx, tx, who.user, who.session, capability)
+	return service.requireRoutine(ctx, tx, who.user, who.session, authz.OperationsCreate)
 }
 
 // requireRoutine is declaration authoring and assignment authority on the
@@ -1065,7 +1073,7 @@ func (service *OperatorService) requireFreshNative(ctx context.Context, tx pgx.T
 	if err != nil {
 		return ErrOperatorUnavailable
 	}
-	if err := auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sessionID, now); err != nil {
+	if err := auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, sessionID, now); err != nil {
 		return classifyOperatorAuthority(err)
 	}
 	return nil
@@ -1178,11 +1186,7 @@ func validOperatorIdentifier(value string) bool {
 }
 
 func parseOperatorUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrOperatorInvalidRequest
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, ErrOperatorInvalidRequest)
 }
 
 func operatorSessionIDs(session auth.Session) (uuid.UUID, uuid.UUID, error) {

@@ -136,7 +136,7 @@ func (routes externalDeviceMetadataRoutes) uncorrelatedEndpoints(writer http.Res
 
 func (routes externalDeviceMetadataRoutes) device(writer http.ResponseWriter, request *http.Request) {
 	providerID, ok := routes.singleProviderQuery(request)
-	if !ok || !canonicalUUID(chi.URLParam(request, "deviceId")) {
+	if !ok || !canonicalid.Valid(chi.URLParam(request, "deviceId")) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

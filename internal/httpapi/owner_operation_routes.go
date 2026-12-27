@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
@@ -295,7 +296,7 @@ func (routes ownerOperationRoutes) read(writer http.ResponseWriter, request *htt
 		return
 	}
 	operationID := chi.URLParam(request, "operationId")
-	if filter != (OwnerOperationListFilter{}) || !canonicalUUID(operationID) {
+	if filter != (OwnerOperationListFilter{}) || !canonicalid.Valid(operationID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -326,7 +327,7 @@ func (routes ownerOperationRoutes) cancel(writer http.ResponseWriter, request *h
 	}
 	operationID := chi.URLParam(request, "operationId")
 	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !canonicalUUID(operationID) || !keyOK {
+	if !canonicalid.Valid(operationID) || !keyOK {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -425,7 +426,7 @@ func (routes ownerOperationRoutes) listFilter(request *http.Request, permit bool
 			}
 			filter.State = value
 		case "endpointId":
-			if !canonicalUUID(value) {
+			if !canonicalid.Valid(value) {
 				return OwnerOperationListFilter{}, false
 			}
 			filter.EndpointID = value
@@ -555,7 +556,7 @@ func (routes ownerOperationRoutes) decodeCreate(fields map[string]json.RawMessag
 		}
 		seen := make(map[string]struct{}, len(targetIDs))
 		for _, endpointID := range targetIDs {
-			if !canonicalUUID(endpointID) {
+			if !canonicalid.Valid(endpointID) {
 				return OwnerOperationCreate{}, false
 			}
 			if _, duplicate := seen[endpointID]; duplicate {
@@ -571,7 +572,7 @@ func (routes ownerOperationRoutes) decodeCreate(fields map[string]json.RawMessag
 		}
 		groupID, groupOK := decodeJSONString(groupFields["groupId"])
 		revision, revisionOK := decodeOwnerOperationInteger(groupFields["revision"])
-		if !groupOK || !canonicalUUID(groupID) || !revisionOK || revision <= 0 {
+		if !groupOK || !canonicalid.Valid(groupID) || !revisionOK || revision <= 0 {
 			return OwnerOperationCreate{}, false
 		}
 		targetGroup = &OwnerOperationGroupTarget{GroupID: groupID, Revision: uint64(revision)}
@@ -649,7 +650,7 @@ func (routes ownerOperationRoutes) validList(value OwnerOperationList) bool {
 		return false
 	}
 	for _, tap := range value.ClosedTaps {
-		if !canonicalUUID(tap.OperationID) || !canonicalUUID(tap.EndpointID) || tap.TapName == "" || tap.Reason != "requester-ended" {
+		if !canonicalid.Valid(tap.OperationID) || !canonicalid.Valid(tap.EndpointID) || tap.TapName == "" || tap.Reason != "requester-ended" {
 			return false
 		}
 	}
@@ -695,16 +696,16 @@ func validOwnerOperationDetail(value OwnerOperationDetail) bool {
 }
 
 func validOwnerOperationSummary(value OwnerOperationSummary) bool {
-	return value.SchemaVersion == 1 && canonicalUUID(value.OperationID) && protocol.ValidOperationRequestCreatorV1(value.Creator) && value.CreatedAt > 0 && canonicalOwnerOperationDigest(value.TargetSnapshotDigest) && validOwnerOperationGroup(value.TargetGroup) && validOwnerOperationCampaign(value.Campaign) &&
+	return value.SchemaVersion == 1 && canonicalid.Valid(value.OperationID) && protocol.ValidOperationRequestCreatorV1(value.Creator) && value.CreatedAt > 0 && canonicalOwnerOperationDigest(value.TargetSnapshotDigest) && validOwnerOperationGroup(value.TargetGroup) && validOwnerOperationCampaign(value.Campaign) &&
 		validOwnerOperationCommandWithCaskUpgradePolicy(value.Operation.Kind, value.Operation.Target, value.Operation.CaskUpgradePolicy, math.MaxUint64) && (value.State == "active" || value.State == "cancelled" || value.State == "terminal") && validOwnerOperationCounts(value.TargetCounts)
 }
 
 func validOwnerOperationGroup(value *OwnerOperationGroupProvenance) bool {
-	return value == nil || canonicalUUID(value.GroupID) && value.Revision > 0 && value.Name != "" && utf8.ValidString(value.Name) && canonicalOwnerOperationDigest(value.MembershipDigest)
+	return value == nil || canonicalid.Valid(value.GroupID) && value.Revision > 0 && value.Name != "" && utf8.ValidString(value.Name) && canonicalOwnerOperationDigest(value.MembershipDigest)
 }
 
 func validOwnerOperationCampaign(value *OwnerOperationCampaignChild) bool {
-	return value == nil || canonicalUUID(value.CampaignID) && value.StageNumber > 0 && value.BatchNumber > 0
+	return value == nil || canonicalid.Valid(value.CampaignID) && value.StageNumber > 0 && value.BatchNumber > 0
 }
 
 func validOwnerOperationCounts(value OwnerOperationTargetCounts) bool {
@@ -712,7 +713,7 @@ func validOwnerOperationCounts(value OwnerOperationTargetCounts) bool {
 }
 
 func validOwnerOperationTarget(value OwnerOperationTarget) bool {
-	if !canonicalUUID(value.EndpointID) || value.AttemptCount < 0 {
+	if !canonicalid.Valid(value.EndpointID) || value.AttemptCount < 0 {
 		return false
 	}
 	terminal := value.State == "succeeded" || value.State == "failed" || value.State == "cancelled" || value.State == "expired" || value.State == "target-authority-revoked"

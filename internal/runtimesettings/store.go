@@ -460,7 +460,11 @@ func browserSession(session auth.Session) (uuid.UUID, uuid.UUID, bool) {
 
 func writeAvailable(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) bool {
 	principal, err := auth.ObserveActorPrincipal(ctx, tx, session, now)
-	return err == nil && principal.Capabilities.Has(WriteCapability)
+	if err != nil {
+		return false
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.OperationFor("runtimesettings.write", WriteCapability))
+	return err == nil && decision.Result == auth.Permit
 }
 
 // followsDefaultMarker is the stored value of a setting an Owner has reset: the
@@ -546,8 +550,6 @@ func (s *Store) write(ctx context.Context, session auth.Session, key string, val
 			return ErrUnavailable
 		}
 		if session.AgentGrant != nil {
-			// A grant always rechecks exact Owner authority, including for the
-			// signing endpoint below. It has no browser step-up to verify.
 			err = auth.RequireAgentGrant(ctx, tx, session, WriteCapability, true)
 		} else {
 			err = auth.RequireSessionCapability(ctx, tx, userID, sessionID, now, WriteCapability)
@@ -567,16 +569,13 @@ func (s *Store) write(ctx context.Context, session auth.Session, key string, val
 			}
 		}
 		if definition == MDMPushSigningEndpoint.Definition() && session.AgentGrant == nil {
-			// Governance mutation alone also admits Admins. Only a confirmed
-			// Owner may change where the deployment sends its signing bearer.
-			if err := auth.RequireOwnerSession(ctx, tx, session.UserID, session.ID); err != nil {
-				if errors.Is(err, auth.ErrOwnerSessionForbidden) || errors.Is(err, auth.ErrOwnerSessionUnavailable) {
+			// The credential check above already locks the administrative issuer.
+			// People must confirm where the deployment sends its signing bearer.
+			if err := auth.RequireFreshNativeAdministrativeSession(ctx, tx, userID, sessionID, now); err != nil {
+				if errors.Is(err, auth.ErrSessionUnavailable) {
 					return ErrForbidden
 				}
 				return ErrUnavailable
-			}
-			if err := auth.RequireFreshGeneralSession(ctx, tx, userID, sessionID, now); err != nil {
-				return ErrForbidden
 			}
 		}
 		if err := codeownership.RequireBrowserMutableTx(ctx, tx, SettingResourceClass, SettingResourceID(key)); err != nil {

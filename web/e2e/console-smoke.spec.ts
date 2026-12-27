@@ -9,8 +9,10 @@ import {
 } from '../src/admin-api'
 import type { CommandAnalyticsFleet } from '../src/admin-api-command-analytics'
 import type { AccessUserPage } from '../src/features/access/access-api'
+import type { CheckPolicy } from '../src/features/compliance-check-policies/check-policy-api'
 import type {
   ManagedScriptDetail,
+  ManagedScriptSummary,
   ManagedScriptRun,
 } from '../src/features/managed-scripts/managed-scripts-api'
 import type {
@@ -69,6 +71,21 @@ import sysextDescriptor from './fixtures/sysext-editor-descriptor.json' with { t
 // device and directory-user records, and reach Signed packages from Library.
 const csrf = 'console-smoke-csrf'
 const csrfCookie = `__Host-brewmdm-csrf=${csrf}; Path=/; Secure; SameSite=Strict`
+
+// Search binds to the proof sent on the first session read, not a cookie
+// returned by that read. Signed-in fixtures start after the callback.
+async function seedSearchProof(page: Page) {
+  await page.context().addCookies([
+    {
+      name: '__Host-brewmdm-csrf',
+      value: csrf,
+      domain: new URL(localOrigin).hostname,
+      path: '/',
+      secure: true,
+      sameSite: 'Strict',
+    },
+  ])
+}
 
 async function failureTokenColour(page: Page) {
   return page.evaluate(() => {
@@ -565,6 +582,11 @@ async function installConsole(
       /^\/api\/v1\/devices\/[^/]+\/script-runs$/u.test(path)
     )
       return route.fulfill({ json: { items: [], waitingForUser: [] } })
+    if (
+      route.request().method() === 'GET' &&
+      /^\/api\/v1\/scripts\/[^/]+\/scheduled-runs$/u.test(path)
+    )
+      return route.fulfill({ json: { items: [] } })
     const scriptId = '11111111-1111-4111-8111-111111111111'
     if (
       route.request().method() === 'GET' &&
@@ -675,7 +697,7 @@ async function installConsole(
   })
 }
 
-async function signIn(page: Page) {
+async function signIn(page: Page, landing = { path: '/', title: 'Dashboard' }) {
   await gotoWithoutShell(page, '/')
   const signIn = page.getByRole('button', {
     name: 'Sign in with organisation account',
@@ -684,7 +706,8 @@ async function signIn(page: Page) {
   await expect(page.getByRole('button')).toHaveCount(1)
   await expect(page.locator('input, textarea')).toHaveCount(0)
   await signIn.click()
-  await expect(page).toHaveTitle('Dashboard - BrewMDM')
+  await expect(page).toHaveURL(`${localOrigin}${landing.path}`)
+  await expect(page).toHaveTitle(`${landing.title} - BrewMDM`)
 }
 
 async function expectInitialTableContent(
@@ -1151,7 +1174,12 @@ for (const fleetReadDenied of [true, false]) {
         }),
       )
     }
-    await signIn(page)
+    await signIn(
+      page,
+      fleetReadDenied
+        ? { path: '/software/admission', title: 'Admission' }
+        : undefined,
+    )
     const content = page.locator('#console-content')
     for (const { path, title, denial } of [
       {
@@ -2255,6 +2283,144 @@ test('Apps catalogue opens both authoring actions in the initial 1440 × 900 vie
   )
 })
 
+for (const role of ['owner', 'admin'] as const) {
+  test(`${role} saves, schedules and runs a Homebrew check from Library`, async ({
+    page,
+  }) => {
+    await installConsole(page, { signedInOwner: true })
+    const capabilities = roleCapabilities[role]
+    const check = {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Workstation diagnosis',
+      description: '',
+      subcommand: 'doctor',
+      target: null,
+      createdAt: '2026-11-27T09:00:00Z',
+      groups: [] as { groupId: string; revision: number }[],
+      runs: [] as unknown[],
+      scheduleIds: [] as string[],
+    }
+    const schedule = '22222222-2222-4222-8222-222222222222'
+    const group = {
+      id: '66666666-6666-4666-8666-666666666666',
+      name: 'Pilot devices',
+      description: null,
+      kind: 'static',
+      ownership: null,
+      currentRevision: 3,
+      memberCount: 1,
+      endpointCount: 1,
+      createdAt: activationAt,
+      updatedAt: activationAt,
+    }
+    await page.route(
+      (url) => url.pathname === '/api/v1/device-groups',
+      (route) => route.fulfill({ json: { items: [group], nextCursor: null } }),
+    )
+    const session = {
+      ...owner,
+      role,
+      displayName: role,
+      ownerAuthority: role === 'owner',
+      capabilities,
+      assignments: [
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          role,
+          limited: false,
+          capabilities,
+        },
+      ],
+    }
+    await page.route('**/api/v1/session', (route) =>
+      route.fulfill({ headers: { 'Set-Cookie': csrfCookie }, json: session }),
+    )
+    let saved = false
+    const base = '/api/v1/vetted-commands'
+    await page.route(
+      (url) => url.pathname === base || url.pathname.startsWith(`${base}/`),
+      (route) => {
+        const request = route.request()
+        const path = new URL(request.url()).pathname
+        if (request.method() === 'GET' && path === base)
+          return route.fulfill({ json: { items: saved ? [check] : [] } })
+        expect(request.headers()['x-csrf-token']).toBe(csrf)
+        if (path === `${base}/${check.id}/groups`) {
+          expect(request.method()).toBe('PUT')
+          expect(request.postDataJSON()).toEqual({ groupIds: [group.id] })
+          check.groups = [{ groupId: group.id, revision: 3 }]
+          return route.fulfill({ json: { groups: check.groups } })
+        }
+        expect(request.method()).toBe('POST')
+        if (path === base) {
+          expect(request.postDataJSON()).toEqual({
+            name: check.name,
+            description: '',
+            subcommand: 'doctor',
+            target: null,
+            targetEndpointIds: [device.id],
+          })
+          saved = true
+          return route.fulfill({ status: 201, json: check })
+        }
+        expect(request.postDataJSON()).toEqual({})
+        if (path === `${base}/${check.id}/schedules/${schedule}`) {
+          check.scheduleIds = [schedule]
+          return route.fulfill({ status: 204 })
+        }
+        expect(path).toBe(`${base}/${check.id}/runs`)
+        const run = {
+          id: '55555555-5555-4555-8555-555555555555',
+          checkId: check.id,
+          actorUserId: session.userId,
+          trigger: 'on_demand',
+          scheduleId: null,
+          createdAt: check.createdAt,
+          results: [
+            {
+              endpointId: device.id,
+              outcome: 'passed',
+              exitStatus: 0,
+              change: 'no_previous_result',
+            },
+          ],
+        }
+        check.runs = [run]
+        return route.fulfill({ status: 201, json: run })
+      },
+    )
+    await page.goto('/')
+    await openConsoleTab(page, 'Library', 'Commands')
+    await expect(page).toHaveURL(/\/library\/commands$/u)
+    await page.getByRole('button', { name: 'Save a vetted command' }).click()
+    const create = page.getByRole('dialog', { name: 'Save a vetted command' })
+    await create.getByLabel('Name', { exact: true }).fill(check.name)
+    const devices = create.getByRole('group', { name: 'Target devices' })
+    await devices.getByText('Paste identifiers').click()
+    await devices.getByRole('textbox').fill(device.id)
+    await devices.getByRole('button', { name: 'Validate and add' }).click()
+    await create.getByRole('button', { name: 'Save check' }).click()
+    await page.getByRole('button', { name: check.name, exact: true }).click()
+    const detail = page.getByRole('dialog', { name: check.name })
+    await detail.getByRole('checkbox', { name: group.name }).check()
+    await detail.getByRole('button', { name: 'Save assignment' }).click()
+    await expect(detail).toContainText('revision 3')
+    await detail.getByLabel('Existing schedule ID').fill(schedule)
+    await detail.getByRole('button', { name: 'Associate schedule' }).click()
+    await expect(
+      detail.getByRole('button', { name: 'Copy schedule ID' }),
+    ).toBeVisible()
+    await detail.getByRole('button', { name: 'Run now' }).click()
+    await page
+      .getByRole('dialog', { name: 'Run vetted command' })
+      .getByRole('button', { name: 'Run now' })
+      .click()
+    await expect(
+      detail.getByRole('row').filter({ hasText: 'Outcome: passed' }),
+    ).toContainText('no previous result')
+  })
+}
+
 test('Homebrew commands keeps large runs compact and preserves their results', async ({
   page,
 }) => {
@@ -2629,6 +2795,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
     await installConsole(page, { signedPackages: true, operationCancel: true })
+    await page.route(
+      (url) => url.pathname === '/api/v1/catalogue/requests',
+      (route) =>
+        route.fulfill({
+          json: {
+            items: [],
+            nextCursor: null,
+            limits: {
+              justificationUtf8BytesMaximum: 500,
+              rejectionReasonUtf8BytesMaximum: 500,
+            },
+          },
+        }),
+    )
+    await page.route(
+      (url) => url.pathname === '/api/v1/mdm/self-service/requests',
+      (route) => route.fulfill({ json: { items: [], nextCursor: null } }),
+    )
     const observedAt = new Date().toISOString()
     await page.route('**/api/v1/dashboard', (route) =>
       route.fulfill({
@@ -4433,9 +4617,18 @@ test('People and roles labels verified SSO details without replacing account ide
           },
           role: 'admin',
           roleSource: 'local',
-          directoryManaged: false,
           customRoleId: null,
           customRoleName: null,
+          version: 'a'.repeat(64),
+          assignments: [
+            {
+              id: '44444444-4444-4444-8444-444444444444',
+              source: 'local',
+              role: 'admin',
+              scope: { kind: 'fleet' },
+            },
+          ],
+          directoryManaged: false,
           removedAt: null,
           state: 'active',
           createdAt: activationAt,
@@ -5813,6 +6006,8 @@ for (const maySearch of [true, false]) {
                 roleSource: null,
                 customRoleId: null,
                 customRoleName: null,
+                version: 'b'.repeat(64),
+                assignments: [],
                 removedAt: null,
                 state: 'active',
                 createdAt: activationAt,
@@ -9396,17 +9591,7 @@ test('an agent record keeps its saved logical name when an earlier refresh finis
       }),
   )
 
-  // The first session read must already carry proof for Search.
-  await page.context().addCookies([
-    {
-      name: '__Host-brewmdm-csrf',
-      value: csrf,
-      domain: new URL(localOrigin).hostname,
-      path: '/',
-      secure: true,
-      sameSite: 'Strict',
-    },
-  ])
+  await seedSearchProof(page)
   await page.goto(`/devices/${summary.id}?tab=overview`)
   const header = page.locator('header.device-record__summary')
   const editor = page.getByRole('region', { name: 'Logical name' })
@@ -9699,10 +9884,14 @@ test('single-device and bulk inventory actions send the same refresh request', a
   const deliveryReads: string[] = []
   await page.route(
     (url) =>
-      url.pathname === `/api/v1/mdm/enrolments/${secondEnrolmentId}/commands` &&
-      url.searchParams.get('commandUuid') === commandUuid,
+      [enrolmentId, secondEnrolmentId].some(
+        (id) => url.pathname === `/api/v1/mdm/enrolments/${id}/commands`,
+      ) && url.searchParams.get('commandUuid') === commandUuid,
     (route) => {
-      deliveryReads.push(route.request().url())
+      const { pathname } = new URL(route.request().url())
+      const id = pathname.split('/').at(-2)!
+      deliveryReads.push(id)
+      if (id === enrolmentId) return route.fulfill({ status: 503 })
       return route.fulfill({
         json: {
           commands: [
@@ -9731,6 +9920,10 @@ test('single-device and bulk inventory actions send the same refresh request', a
       },
     })
   })
+  await page.route(
+    (url) => url.pathname === mdmPath && url.search === '?view=identity',
+    (route) => route.fulfill({ json: { deviceId: device.id, enrolmentId } }),
+  )
   await page.route(`**${mdmPath}`, (route) =>
     route.fulfill({
       json: {
@@ -9854,8 +10047,23 @@ test('single-device and bulk inventory actions send the same refresh request', a
   await expect(receipt).toBeVisible()
   await receipt.getByRole('button', { name: 'Refresh delivery' }).click()
   await expect(receipt).toContainText('Acknowledged')
-  expect(deliveryReads).toHaveLength(1)
+  expect(deliveryReads).toEqual([secondEnrolmentId])
   await expect(bulkActions).toHaveCount(0)
+
+  const refreshAll = page.getByRole('button', {
+    name: 'Refresh all delivery statuses',
+  })
+  await expect(
+    refreshAll,
+    'one action refreshes the whole receipt list',
+  ).toBeVisible()
+  await refreshAll.click()
+  await expect(
+    receipts.getByRole('listitem').filter({ hasText: enrolmentId }),
+  ).toContainText('Delivery status unavailable.')
+  await expect(refreshAll).toBeEnabled()
+  await expect(receipt).toContainText('Acknowledged')
+  expect(deliveryReads.slice(1).sort()).toEqual([...bulkIds].sort())
   const bulkRequests = inventoryRequests.slice(1)
   expect(bulkRequests).toHaveLength(2)
   expect(bulkRequests).toEqual(
@@ -9888,6 +10096,195 @@ function mobilePowerDetail() {
       }),
   }
 }
+
+function holdBulkFixtureReply() {
+  let resolve!: () => void
+  const promise = new Promise<void>((release) => {
+    resolve = release
+  })
+  return { promise, resolve }
+}
+
+async function selectBulkPhoneFixture(
+  page: Page,
+  count: number,
+  beforeEligibility: (index: number) => Promise<void>,
+) {
+  await installConsole(page, { signedInOwner: true })
+  const base = mdmDetailFixture
+  const enrolments = Array.from({ length: count }, (_, index) => ({
+    ...base.enrolment,
+    enrolmentId: `30303030-3030-4030-8030-${String(index).padStart(12, '0')}`,
+    serialNumber: `BULK-FIXTURE-${String(index).padStart(2, '0')}`,
+    lastSeenAt: new Date().toISOString(),
+  }))
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/enrolments',
+    (route) => route.fulfill({ json: { enrolments, nextCursor: null } }),
+  )
+  await page.route(
+    (url) =>
+      url.pathname.startsWith('/api/v1/mdm/enrolments/') &&
+      url.searchParams.get('view') === 'eligibility',
+    async (route) => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-1)
+      const index = enrolments.findIndex(
+        ({ enrolmentId }) => enrolmentId === id,
+      )
+      if (index === -1) return route.fallback()
+      await beforeEligibility(index)
+      return route.fulfill({
+        json: {
+          enrolment: enrolments[index],
+          actions: base.actions.map((item) =>
+            item.action === 'restart'
+              ? { ...item, available: true, reason: null }
+              : item,
+          ),
+          lostMode: null,
+        },
+      })
+    },
+  )
+  await page.goto('/')
+  await openConsoleSection(page, 'Devices')
+  const rows = page.getByRole('table', { name: 'All devices' }).getByRole('row')
+  for (const { enrolmentId } of enrolments) {
+    await rows
+      .filter({
+        has: page.locator(`a[href="/devices/enrolments/${enrolmentId}"]`),
+      })
+      .getByRole('checkbox')
+      .check()
+  }
+}
+
+test('bulk restart shows review and sending progress from Devices', async ({
+  page,
+}) => {
+  const firstReview = holdBulkFixtureReply()
+  const secondReview = holdBulkFixtureReply()
+  const firstSend = holdBulkFixtureReply()
+  const secondSend = holdBulkFixtureReply()
+  const requests: string[] = []
+  await selectBulkPhoneFixture(page, 2, (index) =>
+    index === 0 ? firstReview.promise : secondReview.promise,
+  )
+  await page.route(
+    '**/api/v1/mdm/enrolments/*/remote-operations',
+    async (route) => {
+      const path = new URL(route.request().url()).pathname
+      const enrolmentId = path.split('/').at(-2)!
+      requests.push(enrolmentId)
+      await (requests.length === 1 ? firstSend.promise : secondSend.promise)
+      return route.fulfill({
+        status: 202,
+        json: {
+          enrolmentId,
+          commandUuid: enrolmentId,
+          command: 'RestartDevice',
+          state: 'queued',
+          requestedAt: activationAt,
+        },
+      })
+    },
+  )
+  const bulk = page.getByRole('region', { name: 'Bulk MDM actions' })
+  try {
+    await bulk.getByRole('button', { name: 'Review 2 checked devices' }).click()
+    await bulk.getByRole('button', { name: 'Restart', exact: true }).click()
+    await expect(
+      bulk.getByRole('status'),
+      'review shows how many devices were checked',
+    ).toContainText('0 of 2')
+    firstReview.resolve()
+    await expect(bulk.getByRole('status')).toContainText('1 of 2')
+    secondReview.resolve()
+    const review = page.getByRole('dialog', {
+      name: 'Restart on multiple devices?',
+    })
+    await expect(review).toBeVisible()
+    expect(requests).toEqual([])
+    await review.getByRole('button', { name: 'Queue Restart' }).click()
+    await expect(bulk.getByRole('status')).toContainText('0 of 2')
+    await expect.poll(() => requests.length).toBe(1)
+    firstSend.resolve()
+    await expect(bulk.getByRole('status')).toContainText('1 of 2')
+    await expect.poll(() => requests.length).toBe(2)
+    secondSend.resolve()
+    await expect(
+      bulk.getByRole('link', { name: 'View queued command' }),
+    ).toHaveCount(2)
+  } finally {
+    firstReview.resolve()
+    secondReview.resolve()
+    firstSend.resolve()
+    secondSend.resolve()
+  }
+})
+
+test('bulk lock shows verification and keeps a long target list scrollable', async ({
+  page,
+}) => {
+  const verification = holdBulkFixtureReply()
+  const count = 14
+  await selectBulkPhoneFixture(page, count, () => verification.promise)
+  const writes: string[] = []
+  await page.route(
+    '**/api/v1/mdm/enrolments/*/destructive-commands',
+    (route) => {
+      writes.push(route.request().url())
+      return route.fulfill({ status: 400 })
+    },
+  )
+  const bulk = page.getByRole('region', {
+    name: 'Bulk actions for checked devices',
+  })
+  const dialog = page.getByRole('dialog', { name: `Lock ${count} devices?` })
+  try {
+    await bulk
+      .getByRole('button', { name: 'Send MDM command', exact: true })
+      .click()
+    await bulk.getByRole('button', { name: 'Lock', exact: true }).click()
+    await expect(
+      bulk.getByRole('status').filter({ hasText: 'Verifying' }),
+      'verification is visible before confirmation',
+    ).toContainText(`0 of ${count}`)
+    await expect(dialog).toHaveCount(0)
+    verification.resolve()
+    await expect(dialog).toBeVisible()
+    const list = dialog.getByRole('list', {
+      name: 'Exact MDM devices for this command',
+    })
+    await expect(list.getByRole('listitem')).toHaveCount(count)
+    expect(
+      await list.evaluate((node) => {
+        node.scrollTop = node.scrollHeight
+        return node.scrollTop > 0
+      }),
+    ).toBe(true)
+    await expect(
+      dialog.getByLabel('Confirmation', { exact: true }),
+    ).toBeInViewport()
+    await expect(
+      dialog.getByRole('button', {
+        name: `Lock ${count} devices`,
+        exact: true,
+      }),
+    ).toBeInViewport()
+    await expect(
+      dialog.getByRole('button', {
+        name: `Lock ${count} devices`,
+        exact: true,
+      }),
+    ).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(writes).toEqual([])
+  } finally {
+    verification.resolve()
+  }
+})
 
 test('Shared iPad analytics actions are reachable and send explicit booleans', async ({
   page,
@@ -10793,6 +11190,89 @@ for (const colorScheme of ['light', 'dark'] as const) {
   })
 }
 
+for (const [journey, fleet, scoped, query, destination] of [
+  [
+    'mixed-a-cmdk-hides-fleet-pages',
+    'policy.read',
+    'fleet.read',
+    'Admission',
+    '/software/admission',
+  ],
+  [
+    'mixed-b-cmdk-hides-scoped-pages',
+    'fleet.read',
+    'operations.read',
+    'Operations',
+    '/activity',
+  ],
+  ['owner-cmdk-admission', null, null, 'Admission', '/software/admission'],
+] as const) {
+  test(`global search: ${journey}`, async ({ page }) => {
+    await installConsole(page, { signedInOwner: true })
+    await seedSearchProof(page)
+    if (fleet !== null) {
+      const session = {
+        ...owner,
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        capabilities: [fleet, scoped],
+        assignments: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            customRoleId: '22222222-2222-4222-8222-222222222222',
+            limited: false,
+            capabilities: [fleet],
+          },
+          {
+            id: '44444444-4444-4444-8444-444444444444',
+            customRoleId: '55555555-5555-4555-8555-555555555555',
+            limited: true,
+            capabilities: [scoped],
+          },
+        ],
+      }
+      await page.route('**/api/v1/session', (route) =>
+        route.fulfill({ headers: { 'Set-Cookie': csrfCookie }, json: session }),
+      )
+    }
+    await page.goto('/devices')
+    await expect(
+      page.getByRole('button', { name: /^Search/u }).first(),
+    ).toBeVisible()
+    await page.keyboard.press('Meta+k')
+    const dialog = page.getByRole('dialog', { name: 'Search BrewMDM' })
+    const requests: string[] = []
+    page.on('request', (request) =>
+      requests.push(new URL(request.url()).pathname),
+    )
+    const deviceRead = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === '/api/v1/devices' &&
+        url.searchParams.get('search') === query
+      )
+    })
+    await dialog.getByRole('combobox').fill(query)
+    const response = await deviceRead
+    expect(response.status()).toBe(200)
+    expect(await response.json()).toMatchObject({ items: expect.any(Array) })
+    await expect(dialog.getByRole('status')).not.toHaveText('Searching…')
+    if (scoped === 'fleet.read') {
+      expect(requests).not.toContain('/api/v1/mdm/ade-devices')
+      expect(requests).not.toContain(
+        '/api/v1/inventory/homebrew/package-rollups',
+      )
+    }
+    if (scoped === 'operations.read')
+      expect(requests).not.toContain('/api/v1/operations')
+    const option = dialog.getByRole('option').getByText(query, { exact: true })
+    await expect(option, `Missing search destination: ${query}`).toBeVisible()
+    await option.click()
+    await expect(page).toHaveURL(`${localOrigin}${destination}`)
+  })
+}
+
 test('Devices and global search open the same unlinked awaiting-enrolment record', async ({
   page,
 }) => {
@@ -11652,7 +12132,12 @@ test.describe('Group member search', () => {
         },
       }),
     )
-    await signIn(page)
+    await signIn(
+      page,
+      fleetReadDenied
+        ? { path: '/devices/groups', title: 'Groups' }
+        : undefined,
+    )
     await page.goto(detailPath)
     return page.getByRole('table', { name: 'Group members' })
   }
@@ -14214,6 +14699,154 @@ async function installRetirementCandidateHandlers(page: Page) {
   })
 }
 
+test('check policy editor retries a failed approved script list', async ({
+  page,
+}) => {
+  const scriptsPath = '/api/v1/scripts'
+  const policiesPath = '/api/v1/posture/check-policies'
+  const policyName = 'Disk encryption check'
+  const ruleId = 'storage-encryption'
+  const script: ManagedScriptSummary = {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'Example remediation',
+    description: '',
+    latestRevision: 2,
+    interpreter: 'zsh',
+    executionContext: 'signed-in-user',
+    createdAt: activationAt,
+    archivedAt: null,
+    assignments: 1,
+    runs: 0,
+    failedRuns: 0,
+    latestRevisionApproved: true,
+  }
+  const assignment = {
+    id: '22222222-2222-4222-8222-222222222222',
+    groupId: '44444444-4444-4444-8444-444444444444',
+    groupName: 'Pilot Macs',
+    frequency: 'on-demand',
+    intervalSeconds: null,
+    retryCount: 0,
+    assignedAt: activationAt,
+  } as const
+  let scriptListStatus = 500
+  let policy: CheckPolicy | undefined
+  await installConsole(page, { signedInOwner: true })
+  await page.route(`**${scriptsPath}`, (route) =>
+    scriptListStatus === 500
+      ? route.fulfill({ status: 500 })
+      : route.fulfill({ json: { items: [script] } }),
+  )
+  await page.route(`**${scriptsPath}/${script.id}`, (route) =>
+    route.fulfill({ json: { ...script, assignmentList: [assignment] } }),
+  )
+  await page.route(`**${policiesPath}`, (route) => {
+    if (route.request().method() === 'POST') {
+      const input = route.request().postDataJSON() as Pick<
+        CheckPolicy,
+        'name' | 'ruleIds' | 'remediationScript'
+      >
+      expect(input.remediationScript).toEqual({
+        scriptId: script.id,
+        scriptRevision: script.latestRevision,
+        approvalAssignmentId: assignment.id,
+        retryCap: 0,
+      })
+      policy = {
+        id: '55555555-5555-4555-8555-555555555555',
+        name: input.name,
+        platform: 'macos',
+        revision: 1,
+        ruleIds: input.ruleIds,
+        graceDays: 0,
+        notifyUserDuringGrace: false,
+        remediationScript: input.remediationScript,
+        groups: [],
+        retired: false,
+        createdAt: activationAt,
+        updatedAt: activationAt,
+      }
+      return route.fulfill({ json: { schemaVersion: 1, policy } })
+    }
+    return route.fulfill({
+      json: {
+        schemaVersion: 1,
+        platforms: [
+          {
+            platform: 'macos',
+            checks: [{ id: ruleId, fact: 'filevault', collected: true }],
+          },
+        ],
+        policies: policy === undefined ? [] : [policy],
+        limits: {
+          nameMaxChars: 100,
+          maxChecks: 10,
+          maxGroups: 10,
+          maxPolicies: 10,
+          osVersionMaxChars: 20,
+          maxGraceDays: 30,
+          maxRestrictedBundleIds: 10,
+          bundleIdMaxChars: 100,
+        },
+      },
+    })
+  })
+
+  const scriptListResponse = () =>
+    page.waitForResponse((response) => response.url().endsWith(scriptsPath))
+  await page.goto('/compliance/device-posture')
+  const initialRead = scriptListResponse()
+  await page.getByRole('link', { name: 'Check policies', exact: true }).click()
+  expect((await initialRead).status()).toBe(500)
+  await page.getByRole('button', { name: 'New check policy' }).click()
+  const dialog = page.getByRole('dialog')
+  const scriptSelect = dialog.getByLabel('Approved remediation script')
+  const approvalSelect = dialog.getByLabel('Pinned approval assignment')
+  const alert = dialog
+    .getByRole('alert')
+    .filter({ hasText: 'Approved scripts could not be loaded' })
+  const retry = alert.getByRole('button', { name: 'Try again' })
+
+  await expect(
+    alert,
+    'a failed script read is not an empty library',
+  ).toBeVisible()
+  scriptListStatus = 200
+  await retry.click()
+  await expect(alert).toBeHidden()
+  await scriptSelect.selectOption(script.id)
+  await expect(approvalSelect).toHaveValue(assignment.id)
+  await dialog.getByLabel('Name', { exact: true }).fill(policyName)
+  await dialog.getByRole('checkbox', { name: 'FileVault on' }).check()
+
+  scriptListStatus = 500
+  const postSaveRefresh = scriptListResponse()
+  await dialog.getByRole('button', { name: 'Create policy' }).click()
+  expect((await postSaveRefresh).status()).toBe(500)
+  const row = page.getByRole('row').filter({ hasText: policyName })
+  await expect(
+    row.getByRole('cell', { name: /Example remediation/ }),
+  ).toBeVisible()
+  await row.getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(alert).toBeVisible()
+  await expect(scriptSelect).toHaveValue('') // A new revision still requires opt-in.
+  await scriptSelect.selectOption(script.id)
+  await expect(approvalSelect).toHaveValue(assignment.id)
+
+  const failedRetry = scriptListResponse()
+  await retry.click()
+  expect((await failedRetry).status()).toBe(500)
+  await expect(retry).toBeEnabled()
+  await expect(scriptSelect).toHaveValue(script.id)
+  await expect(approvalSelect).toHaveValue(assignment.id)
+
+  scriptListStatus = 200
+  await retry.click()
+  await expect(alert).toBeHidden()
+  await expect(scriptSelect).toHaveValue(script.id)
+  await expect(approvalSelect).toHaveValue(assignment.id)
+})
+
 for (const action of ['create', 'revise', 'failed refresh'] as const) {
   const failedRefresh = action === 'failed refresh'
   const title = failedRefresh
@@ -14536,8 +15169,9 @@ test('recurring script assignments keep the interval draft until save', async ({
   await editor.getByLabel('Group', { exact: true }).selectOption(groupId)
   await editor.getByLabel('Frequency').selectOption('recurring')
   const interval = editor.getByRole('spinbutton', {
-    name: 'Interval (seconds)',
+    name: 'Interval',
   })
+  const unit = editor.getByLabel('Interval unit')
   const save = editor.getByRole('button', { name: 'Approve revision 1' })
   const error = editor.getByRole('alert')
 
@@ -14547,17 +15181,19 @@ test('recurring script assignments keep the interval draft until save', async ({
   await expect(error).toContainText('Recurring interval')
   expect(writes).toEqual([])
 
+  await unit.selectOption('seconds')
   await interval.fill('7200.5')
   await expect(interval).toHaveValue('7200.5')
   await save.click()
   await expect(error).toContainText('Recurring interval')
   expect(writes).toEqual([])
 
+  await unit.selectOption('minutes')
   await interval.fill('')
-  await interval.pressSequentially('7')
-  await expect(interval).toHaveValue('7')
-  await interval.pressSequentially('200')
-  await expect(interval).toHaveValue('7200')
+  await interval.pressSequentially('1')
+  await expect(interval).toHaveValue('1')
+  await interval.pressSequentially('20')
+  await expect(interval).toHaveValue('120')
   await save.click()
   await expect(
     editor.getByRole('button', { name: 'Review assignments' }),

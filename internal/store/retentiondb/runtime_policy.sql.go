@@ -77,45 +77,6 @@ func (q *Queries) AdvanceRetentionRuntimePolicy(ctx context.Context, arg Advance
 	return i, err
 }
 
-const getRetentionPolicyOwnerReadAuthority = `-- name: GetRetentionPolicyOwnerReadAuthority :one
-SELECT session.idle_expires_at, session.absolute_expires_at, user_record.role
-FROM sessions AS session
-JOIN users AS user_record ON user_record.id = session.user_id
-WHERE session.id = $1
-  AND session.user_id = $2
-  AND session.scope = 'general'
-  AND session.revoked_at IS NULL
-  AND user_record.state = 'active'
-`
-
-type GetRetentionPolicyOwnerReadAuthorityParams struct {
-	SessionID pgtype.UUID
-	UserID    pgtype.UUID
-}
-
-type GetRetentionPolicyOwnerReadAuthorityRow struct {
-	IdleExpiresAt     pgtype.Timestamptz
-	AbsoluteExpiresAt pgtype.Timestamptz
-	Role              pgtype.Text
-}
-
-// GetRetentionPolicyOwnerReadAuthority
-//
-//	SELECT session.idle_expires_at, session.absolute_expires_at, user_record.role
-//	FROM sessions AS session
-//	JOIN users AS user_record ON user_record.id = session.user_id
-//	WHERE session.id = $1
-//	  AND session.user_id = $2
-//	  AND session.scope = 'general'
-//	  AND session.revoked_at IS NULL
-//	  AND user_record.state = 'active'
-func (q *Queries) GetRetentionPolicyOwnerReadAuthority(ctx context.Context, arg GetRetentionPolicyOwnerReadAuthorityParams) (GetRetentionPolicyOwnerReadAuthorityRow, error) {
-	row := q.db.QueryRow(ctx, getRetentionPolicyOwnerReadAuthority, arg.SessionID, arg.UserID)
-	var i GetRetentionPolicyOwnerReadAuthorityRow
-	err := row.Scan(&i.IdleExpiresAt, &i.AbsoluteExpiresAt, &i.Role)
-	return i, err
-}
-
 const getRetentionRuntimePolicy = `-- name: GetRetentionRuntimePolicy :one
 SELECT raw_evidence_retention_days, history_retention_days,
        maintenance_cadence_seconds, maintenance_batch_size, revision

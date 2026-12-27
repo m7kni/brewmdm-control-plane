@@ -339,7 +339,7 @@ func (routes httpRoutes) authorizeOwnerRequest(writer http.ResponseWriter, reque
 		writeHTTPError(writer, http.StatusServiceUnavailable, "authentication-unavailable")
 		return auth.Session{}, false
 	}
-	if err != nil || session.Scope != auth.GeneralSession || !validUUID(session.ID) || !validUUID(session.UserID) {
+	if err != nil || session.Scope != auth.GeneralSession || !canonicalid.Valid(session.ID) || !canonicalid.Valid(session.UserID) {
 		reportHTTPAuthenticationFailure(request, route, obs.CauseOwnerSessionUnauthorized)
 		writeHTTPError(writer, http.StatusUnauthorized, "authentication-unavailable")
 		return auth.Session{}, false
@@ -518,8 +518,6 @@ func decodeCredential(value string, want uint64) ([]byte, bool) {
 	decoded, err := base64.RawURLEncoding.DecodeString(value)
 	return decoded, err == nil && base64.RawURLEncoding.EncodeToString(decoded) == value && uint64(len(decoded)) == want
 }
-
-func validUUID(value string) bool { return canonicalid.Valid(value) }
 
 func clearOIDCCorrelationCookie(writer http.ResponseWriter) {
 	http.SetCookie(writer, &http.Cookie{Name: "__Host-brewmdm-oidc-correlation", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1, Expires: time.Unix(1, 0).UTC()})

@@ -2,6 +2,7 @@ package enrol
 
 import (
 	"crypto/rsa"
+	"encoding/json"
 	"math/big"
 	"os"
 	"regexp"
@@ -22,6 +23,10 @@ func TestACMEIngressBoundsComeFromTheLimitsAuthority(t *testing.T) {
 			`acmeIngressLimits\.rsaAccountKeyTooSmall\(k\)`,
 			`len\(req\.Identifiers\[0\]\.Value\)\s*!=\s*acmeIngressLimits\.PermanentIdentifierBytes`,
 			"make_interval\\(mins => \\$2\\)\\)`\\s*,\\s*digest\\[:\\]\\s*,\\s*acmeIngressLimits\\.NonceLifetimeMinutes\\)",
+			"LIMIT \\$2`\\s*,\\s*account\\s*,\\s*acmeIngressLimits\\.AccountOrdersLimit\\)",
+		}},
+		{"acme_service.go", []string{
+			"LIMIT \\$2`\\s*,\\s*account\\s*,\\s*acmeIngressLimits\\.AccountOrdersLimit\\)",
 		}},
 		{"acme_attestation.go", []string{
 			`MaxNestedLevels:\s*acmeIngressLimits\.CBORMaxNestedLevels\s*,`,
@@ -39,6 +44,35 @@ func TestACMEIngressBoundsComeFromTheLimitsAuthority(t *testing.T) {
 				t.Errorf("%s: ACME bound must come from acme-issuer-limits.v1.json (missing binding %s)", source.path, binding)
 			}
 		}
+	}
+}
+
+func TestACMEIssuerLimitsRequiresPositiveAccountOrdersLimit(t *testing.T) {
+	if limits, err := parseACMEIssuerLimits(acmeIngressLimitsJSON); err != nil || limits.AccountOrdersLimit <= 0 {
+		t.Fatalf("valid embedded limits refused: %+v, err=%v", limits, err)
+	}
+	for _, tc := range []struct {
+		name  string
+		apply func(map[string]any)
+	}{
+		{"missing", func(m map[string]any) { delete(m, "accountOrdersLimit") }},
+		{"zero", func(m map[string]any) { m["accountOrdersLimit"] = 0 }},
+		{"negative", func(m map[string]any) { m["accountOrdersLimit"] = -1 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var doc map[string]any
+			if err := json.Unmarshal(acmeIngressLimitsJSON, &doc); err != nil {
+				t.Fatal(err)
+			}
+			tc.apply(doc)
+			raw, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := parseACMEIssuerLimits(raw); err == nil {
+				t.Fatalf("accepted %s accountOrdersLimit", tc.name)
+			}
+		})
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appsbooks"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 )
@@ -41,7 +42,7 @@ func (r appsCatalogueRoutes) requestRemoval(w http.ResponseWriter, req *http.Req
 	bundle, bundleOK := decodeJSONString(fields["bundleIdentifier"])
 	kind, kindOK := decodeJSONString(fields["targetKind"])
 	target, targetOK := decodeJSONString(fields["targetId"])
-	if !bundleOK || !kindOK || !targetOK || !canonicalUUID(target) {
+	if !bundleOK || !kindOK || !targetOK || !canonicalid.Valid(target) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -87,7 +88,7 @@ func (r appsCatalogueRoutes) removalFailure(w http.ResponseWriter, err error) {
 
 func (r appsCatalogueRoutes) readRemoval(w http.ResponseWriter, req *http.Request) {
 	id := chi.URLParam(req, "removalId")
-	if !r.get.validGET(req) || !canonicalUUID(id) {
+	if !r.get.validGET(req) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

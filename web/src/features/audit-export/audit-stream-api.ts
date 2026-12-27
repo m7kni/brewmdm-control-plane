@@ -1,4 +1,5 @@
 import type { ConsoleReadOptions } from '../../lib/console-poll'
+import { exactKeys } from '../../lib/wire-json.ts'
 
 // The continuous audit log destination (#1572): GET/PUT/DELETE
 // /api/v1/audit-events/stream and POST .../pause and .../resume. The secret is
@@ -154,7 +155,7 @@ const viewKeys = [
 ]
 
 export function parseAuditStream(value: unknown): AuditStream {
-  if (!closedRecord(value, viewKeys)) throw new Error('invalid audit stream')
+  if (!exactKeys(value, viewKeys)) throw new Error('invalid audit stream')
   const date = (item: unknown): item is string =>
     typeof item === 'string' && !Number.isNaN(Date.parse(item))
   const nullableDate = (item: unknown): item is string | null =>
@@ -189,7 +190,7 @@ export function parseAuditStream(value: unknown): AuditStream {
   let gap: AuditStreamGap | null = null
   if (value.gap !== null) {
     if (
-      !closedRecord(value.gap, [
+      !exactKeys(value.gap, [
         'from',
         'to',
         'detectedAt',
@@ -229,17 +230,4 @@ export function parseAuditStream(value: unknown): AuditStream {
     gap,
     updatedAt: value.updatedAt,
   }
-}
-
-function closedRecord(
-  value: unknown,
-  keys: readonly string[],
-): value is Record<string, unknown> {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    Object.keys(value).length === keys.length &&
-    keys.every((key) => Object.hasOwn(value, key))
-  )
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -15,14 +16,15 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/emailaddress"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
-// maxPreassignSubjectBytes bounds the provider subject an Owner may name. It
+// maxPreassignSubjectBytes bounds the provider subject a caller may name. It
 // is the OpenID Connect Core limit on a subject identifier.
 const maxPreassignSubjectBytes = 255
 
-// RoleSourceLocal marks a role an Owner set explicitly through Access.
+// RoleSourceLocal marks a role set explicitly through Access.
 const RoleSourceLocal = "local"
 
 // PreassignRequest names a person by exact provider subject or email and
@@ -30,6 +32,7 @@ const RoleSourceLocal = "local"
 type PreassignRequest struct {
 	Subject      string
 	Email        string
+	Scope        Scope
 	Role         authz.Role
 	CustomRoleID string
 }
@@ -63,14 +66,8 @@ func ValidPreassignRequest(request PreassignRequest) bool {
 			}
 		}
 	}
-	if (request.Role == "") == (request.CustomRoleID == "") {
-		return false
-	}
-	if request.CustomRoleID != "" {
-		_, err := canonicalUUID(request.CustomRoleID)
-		return err == nil
-	}
-	return authz.ValidRole(request.Role) && request.Role != authz.Owner
+	choice := RoleChoice{Role: request.Role, CustomRoleID: request.CustomRoleID, Scope: request.Scope}
+	return request.Role != authz.Owner && choice.validate() == nil
 }
 
 // SetEmailAssignmentCustody attaches the instance cipher at composition time.
@@ -78,13 +75,12 @@ func (service *Service) SetEmailAssignmentCustody(cipher *brewcrypto.TxCipherFac
 	service.emailAssignments = cipher
 }
 
-// Preassign lets an elevated structural Owner assign an ordinary user Admin,
-// Operator, Auditor or a custom role within their grants, and an elevated Admin
-// assign Operator, Auditor or a custom role within their own grants, in the
+// Preassign lets a confirmed Owner or Admin assign Admin, Operator,
+// Auditor or a custom role within their grants in the
 // active identity-provider namespace. A subject binds immediately; an email
 // remains pending until verified sign-in. Neither mints a session or sends mail.
-// An agent credential an Owner issued carries that Owner's authority here
-// (owner ruling 2026-12-10, #3336): the grant is rechecked in the transaction,
+// An agent credential carries its issuer's authority here:
+// the grant is rechecked in the transaction,
 // there is no browser step-up, and the new user and its audit fact are linked
 // to the credential use.
 func (service *Service) Preassign(ctx context.Context, session auth.Session, request PreassignRequest) (PreassignResult, error) {
@@ -108,7 +104,19 @@ func (service *Service) Preassign(ctx context.Context, session auth.Session, req
 }
 
 func (service *Service) preassign(ctx context.Context, tx pgx.Tx, session auth.Session, actorID, sessionID uuid.UUID, request PreassignRequest) (PreassignResult, error) {
-	// The one outer authority lock, then the active connection, as sign-in
+	groups, err := request.Scope.groups()
+	if err != nil {
+		return PreassignResult{}, err
+	}
+	if groups != nil {
+		if request.CustomRoleID == "" && !allowsGroupScope(request.Role) {
+			return PreassignResult{}, ErrConflict
+		}
+		if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+			return PreassignResult{}, ErrUnavailable
+		}
+	}
+	// The outer authority lock, then the active connection, as sign-in
 	// takes the connection before any identity or user row.
 	if err := auth.AcquireOwnerInvariantLock(ctx, tx); err != nil {
 		return PreassignResult{}, ErrUnavailable
@@ -132,33 +140,28 @@ func (service *Service) preassign(ctx context.Context, tx pgx.Tx, session auth.S
 	} else if err != nil {
 		return PreassignResult{}, ErrUnavailable
 	}
-	// Owner assigns Admin, Operator, Auditor or a custom role within their
-	// grants; Admin assigns Operator, Auditor or a custom role within their grants.
-	if !principal.Capabilities.Has(authz.AccessMutate) {
-		return PreassignResult{}, ErrForbidden
+	actorRole, actorCaps, err := requireGlobalAccessMutate(ctx, tx, session, principal)
+	if err != nil {
+		return PreassignResult{}, err
 	}
 	if request.CustomRoleID == "" {
-		if !authorized(principal.Role, "", false, ChangeRole, request.Role) {
+		if !authorized(actorRole, "", false, replaceAssignments, request.Role) {
 			return PreassignResult{}, ErrForbidden
 		}
-	} else if !authorized(principal.Role, "", false, changeToCustomRoleAction, "") {
+	} else if !authorized(actorRole, "", false, replaceAssignments, authz.Custom) {
 		return PreassignResult{}, ErrForbidden
 	}
 	// Do not ask for a fresh proof for a role the caller cannot assign.
 	var customRoleID uuid.UUID
 	if request.CustomRoleID != "" {
-		customRoleID, err = lockAssignableCustomRole(ctx, tx, principal, request.CustomRoleID)
+		customRoleID, err = lockAssignableCustomRole(ctx, tx, actorCaps, request.CustomRoleID)
 		if err != nil {
 			return PreassignResult{}, err
 		}
 	}
-	if !agent {
-		if err := auth.RequireFreshGeneralSession(ctx, tx, actorID, sessionID, now); err != nil {
-			if errors.Is(err, auth.ErrSessionUnavailable) {
-				return PreassignResult{}, ErrForbidden
-			}
-			return PreassignResult{}, ErrUnavailable
-		}
+	now, err = confirmAccess(ctx, tx, session, actorID, sessionID)
+	if err != nil {
+		return PreassignResult{}, err
 	}
 	if request.Subject != "" {
 		var reserved bool
@@ -169,7 +172,7 @@ func (service *Service) preassign(ctx context.Context, tx pgx.Tx, session auth.S
 			return PreassignResult{}, ErrConflict
 		}
 	}
-	var existing existingBinding
+	var existing uuid.UUID
 	var found bool
 	var emailIndex [32]byte
 	var address []byte
@@ -195,8 +198,20 @@ func (service *Service) preassign(ctx context.Context, tx pgx.Tx, session auth.S
 		}
 	}
 	if found {
-		if existing.identical(request, customRoleID) {
-			return PreassignResult{UserID: existing.userID.String(), Role: request.Role, CustomRoleID: request.CustomRoleID}, nil
+		projection, err := ReadAssignments(ctx, tx, existing.String())
+		if err != nil {
+			return PreassignResult{}, err
+		}
+		if len(projection.Assignments) != 1 {
+			return PreassignResult{}, ErrConflict
+		}
+		a := projection.Assignments[0]
+		previous, err := a.Scope.groups()
+		if err != nil {
+			return PreassignResult{}, ErrUnavailable
+		}
+		if a.Source != nil && *a.Source == RoleSourceLocal && a.Role == request.Role && a.CustomRoleID == request.CustomRoleID && (groups == nil) == (previous == nil) && slices.Equal(previous, groups) {
+			return PreassignResult{UserID: existing.String(), Role: request.Role, CustomRoleID: request.CustomRoleID}, nil
 		}
 		return PreassignResult{}, ErrConflict
 	}
@@ -205,7 +220,7 @@ func (service *Service) preassign(ctx context.Context, tx pgx.Tx, session auth.S
 		storedRole, roleArg = authz.Custom, customRoleID
 	}
 	userID := uuid.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO users (id, role, custom_role_id, role_source) VALUES ($1,$2,$3,$4)`, userID, storedRole, roleArg, RoleSourceLocal); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO users (id) VALUES ($1)`, userID); err != nil {
 		return PreassignResult{}, mapWriteError(err)
 	}
 	var identityID uuid.UUID
@@ -224,8 +239,21 @@ func (service *Service) preassign(ctx context.Context, tx pgx.Tx, session auth.S
 	if err != nil {
 		return PreassignResult{}, fmt.Errorf("%w: append role assignment: %w", ErrUnavailable, err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE users SET current_role_event_id=$2 WHERE id=$1`, userID, event); err != nil {
+	var assignmentID string
+	if err := tx.QueryRow(ctx, `INSERT INTO access_assignments(user_id,role,custom_role_id,role_source,current_role_event_id,limited) VALUES($1,$2,$3,'local',$4,false) RETURNING id::text`, userID, storedRole, roleArg, event).Scan(&assignmentID); err != nil {
 		return PreassignResult{}, mapWriteError(err)
+	}
+	if groups != nil {
+		prior, err := secrettarget.ReadNameProtection(ctx, tx)
+		if err != nil {
+			return PreassignResult{}, ErrUnavailable
+		}
+		if err := service.writeScope(ctx, tx, assignmentID, actorID, userID, groups, now); err != nil {
+			return PreassignResult{}, err
+		}
+		if err := publishAssignments(ctx, tx, prior, actorID, userID, now); err != nil {
+			return PreassignResult{}, err
+		}
 	}
 	entry, err := audit.NewUserPreassigned(actorID.String(), userID.String(), string(request.Role), request.CustomRoleID)
 	if err != nil {
@@ -264,7 +292,7 @@ func validateSessionActor(session auth.Session) (uuid.UUID, uuid.UUID, bool, boo
 }
 
 // resolveAccessPrincipal resolves the acting principal. A browser session locks
-// its user and session. An agent credential use rechecks the live, Owner-issued
+// its user and session. An agent credential use rechecks the live
 // grant for access.mutate and holds the credential and its issuer through
 // commit, then resolves the issuer's current authority under the same share
 // lock; it has no browser session to make fresh.
@@ -278,14 +306,41 @@ func resolveAccessPrincipal(ctx context.Context, tx pgx.Tx, session auth.Session
 	return auth.ResolveActiveUserPrincipal(ctx, tx, actorID, auth.LockShare)
 }
 
+// requireGlobalAccessMutate checks access.mutate globally via Decide and
+// returns the qualifying assignment's role and capabilities.
+func requireGlobalAccessMutate(ctx context.Context, tx pgx.Tx, session auth.Session, principal auth.Principal) (authz.Role, authz.CapabilitySet, error) {
+	decision, err := auth.Decide(ctx, tx, auth.Actor{
+		Principal: principal,
+		TokenUse:  session.AgentUseID(),
+	}, auth.OperationFor("access.mutate", authz.AccessMutate))
+	if err != nil {
+		return "", authz.CapabilitySet{}, ErrUnavailable
+	}
+	if decision.Result != auth.Permit {
+		return "", authz.CapabilitySet{}, ErrForbidden
+	}
+	for _, preset := range authz.AdministrativePresets() {
+		for _, assignment := range principal.Assignments {
+			if assignment.Role == preset && assignment.Capabilities.Has(authz.AccessMutate) && slices.Contains(decision.Qualified, assignment.ID) {
+				return assignment.Role, assignment.Capabilities, nil
+			}
+		}
+	}
+	return "", authz.CapabilitySet{}, ErrForbidden
+}
+
 // RecheckCustomPreassignment checks a still-pending custom assignment against
 // the active assigner's delegation ceiling, without requiring a new session.
 func RecheckCustomPreassignment(ctx context.Context, tx pgx.Tx, actor, role uuid.UUID) error {
 	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, actor, auth.LockShare)
-	if err != nil || !principal.Capabilities.Has(authz.AccessMutate) || !authorized(principal.Role, "", false, changeToCustomRoleAction, "") {
+	if err != nil {
 		return ErrForbidden
 	}
-	_, err = lockAssignableCustomRole(ctx, tx, principal, role.String())
+	actorRole, actorCaps, err := requireGlobalAccessMutate(ctx, tx, auth.Session{}, principal)
+	if err != nil || !authorized(actorRole, "", false, replaceAssignments, authz.Custom) {
+		return ErrForbidden
+	}
+	_, err = lockAssignableCustomRole(ctx, tx, actorCaps, role.String())
 	return err
 }
 
@@ -293,7 +348,7 @@ func RecheckCustomPreassignment(ctx context.Context, tx pgx.Tx, actor, role uuid
 // ceiling: every capability the role grants must be one the acting Owner or
 // Admin itself holds.
 // A missing or retired role is refused as invalid input.
-func lockAssignableCustomRole(ctx context.Context, tx pgx.Tx, principal auth.Principal, value string) (uuid.UUID, error) {
+func lockAssignableCustomRole(ctx context.Context, tx pgx.Tx, actorCaps authz.CapabilitySet, value string) (uuid.UUID, error) {
 	roleID, err := canonicalUUID(value)
 	if err != nil {
 		return uuid.Nil, ErrInvalidInput
@@ -313,77 +368,65 @@ func lockAssignableCustomRole(ctx context.Context, tx pgx.Tx, principal auth.Pri
 	if err != nil {
 		return uuid.Nil, ErrUnavailable
 	}
-	if !WithinCeiling(principal.Capabilities, stored) {
+	if !WithinCeiling(actorCaps, stored) {
 		return uuid.Nil, ErrForbidden
 	}
 	return roleID, nil
 }
 
-// WithinCeiling reports whether every stored capability is grantable and
-// already held by the assigner. An existing principal ignores an unsupported
-// row when resolving authority, but a new assignment must not accept a
-// definition it cannot verify in full. The role picker applies the same rule.
+// WithinCeiling reports whether stored is non-empty, every stored capability
+// is grantable and already held by the assigner, and every read prerequisite in
+// authz.CheckImplications is satisfied. An existing principal drops unsupported
+// or incomplete rows when resolving authority, but a new assignment must not
+// accept a definition it cannot verify in full. The role picker applies the
+// same rule.
 func WithinCeiling(held authz.CapabilitySet, stored []string) bool {
-	grantable := authz.Grantable().Values()
-	assignable := make(map[string]struct{}, len(grantable))
-	for _, capability := range grantable {
-		if held.Has(capability) {
-			assignable[string(capability)] = struct{}{}
-		}
-	}
-	for _, value := range stored {
-		if _, ok := assignable[value]; !ok {
-			return false
-		}
-	}
-	return true
-}
-
-type existingBinding struct {
-	userID       uuid.UUID
-	role         string
-	customRoleID uuid.NullUUID
-	roleSource   *string
-}
-
-func (binding existingBinding) identical(request PreassignRequest, customRoleID uuid.UUID) bool {
-	if binding.roleSource == nil || *binding.roleSource != RoleSourceLocal {
+	if len(stored) == 0 {
 		return false
 	}
-	if customRoleID != uuid.Nil {
-		return binding.role == string(authz.Custom) && binding.customRoleID.Valid && binding.customRoleID.UUID == customRoleID
+	grantable := authz.Grantable().Values()
+	assignable := make(map[string]authz.Capability, len(grantable))
+	for _, capability := range grantable {
+		if held.Has(capability) {
+			assignable[string(capability)] = capability
+		}
 	}
-	return binding.role == string(request.Role) && !binding.customRoleID.Valid
+	resolved := make([]authz.Capability, 0, len(stored))
+	for _, value := range stored {
+		capability, ok := assignable[value]
+		if !ok {
+			return false
+		}
+		resolved = append(resolved, capability)
+	}
+	return authz.CheckImplications(resolved) == nil
 }
 
 // lockExistingBinding locks any identity ever bound to the subject, in any
 // state, and its user. A live, locally managed binding is returned for the
 // caller to compare; a disabled, removed or SCIM-managed one is a conflict.
-func lockExistingBinding(ctx context.Context, tx pgx.Tx, connectionID uuid.UUID, issuer, subject string) (existingBinding, bool, error) {
-	var identityState string
-	var binding existingBinding
-	err := tx.QueryRow(ctx, `SELECT user_id, state FROM oidc_identities WHERE connection_id=$1 AND issuer=$2 AND subject=$3 FOR UPDATE`, connectionID, issuer, subject).Scan(&binding.userID, &identityState)
+func lockExistingBinding(ctx context.Context, tx pgx.Tx, connectionID uuid.UUID, issuer, subject string) (uuid.UUID, bool, error) {
+	var id uuid.UUID
+	var active bool
+	err := tx.QueryRow(ctx, `SELECT i.user_id,i.state='active' AND u.state='active' AND u.removed_at IS NULL FROM oidc_identities i JOIN users u ON u.id=i.user_id WHERE i.connection_id=$1 AND i.issuer=$2 AND i.subject=$3 FOR UPDATE OF i,u`, connectionID, issuer, subject).Scan(&id, &active)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return existingBinding{}, false, nil
+		return uuid.Nil, false, nil
 	}
 	if err != nil {
-		return existingBinding{}, false, ErrUnavailable
+		return uuid.Nil, false, ErrUnavailable
 	}
-	var userState string
-	var role *string
-	var removedAt *time.Time
-	if err := tx.QueryRow(ctx, `SELECT role, custom_role_id, role_source, state, removed_at FROM users WHERE id=$1 FOR UPDATE`, binding.userID).Scan(&role, &binding.customRoleID, &binding.roleSource, &userState, &removedAt); err != nil {
-		return existingBinding{}, false, ErrUnavailable
-	}
+	return checkLocalBinding(ctx, tx, id, active)
+}
+
+func checkLocalBinding(ctx context.Context, tx pgx.Tx, id uuid.UUID, active bool) (uuid.UUID, bool, error) {
 	var managed bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scim_identities WHERE user_id=$1)`, binding.userID).Scan(&managed); err != nil {
-		return existingBinding{}, false, ErrUnavailable
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM scim_identities WHERE user_id=$1)`, id).Scan(&managed); err != nil {
+		return uuid.Nil, false, ErrUnavailable
 	}
-	if managed || identityState != "active" || userState != "active" || removedAt != nil || role == nil {
-		return existingBinding{}, true, ErrConflict
+	if !active || managed {
+		return uuid.Nil, true, ErrConflict
 	}
-	binding.role = *role
-	return binding, true, nil
+	return id, true, nil
 }
 
 // ProtectedEmergencyConstraint is the database refusal for any ordinary write

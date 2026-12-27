@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -77,6 +78,14 @@ func VisitComplianceDeviceRows(ctx context.Context, tx pgx.Tx, asOf time.Time, v
 	})
 }
 
+// VisitComplianceDeviceRowsForScope supplies compliance device rows restricted
+// to devices visible under the caller's qualifying assignments.
+func VisitComplianceDeviceRowsForScope(ctx context.Context, tx pgx.Tx, asOf time.Time, userID uuid.UUID, qualified []uuid.UUID, visit func(ComplianceDeviceRow) error) error {
+	return posture.VisitComplianceDevicesForScope(ctx, tx, asOf, userID, qualified, func(device posture.Device) error {
+		return visit(ProjectComplianceDevice(device))
+	})
+}
+
 // DevicePostureSnapshot is the current device view, separate from legacy
 // report rows and their historical window. Complete is false at the row bound.
 type DevicePostureSnapshot struct {
@@ -86,49 +95,73 @@ type DevicePostureSnapshot struct {
 
 type devicePostureSessionKey struct{}
 
-func canReadDevicePosture(ctx context.Context, tx pgx.Tx, session auth.Session) (bool, error) {
+func resolveDevicePostureScope(ctx context.Context, tx pgx.Tx, session auth.Session, parentScope reportScope) (reportScope, bool, error) {
 	if actor, ok := auth.AdmittedAgent(ctx); ok {
 		err := auth.RequireAgentGrant(ctx, tx, actor, authz.ReportsRead, false, authz.FleetRead)
 		if errors.Is(err, auth.ErrSessionUnavailable) {
-			return false, nil
+			return reportScope{}, false, nil
 		}
-		return err == nil, err
+		return parentScope, err == nil, err
 	}
 	user, userErr := canonicalid.Read(session.UserID)
 	id, idErr := canonicalid.Read(session.ID)
 	if session.Scope != authz.GeneralSession || session.AgentGrant != nil || session.ReadGrant != nil || userErr != nil || idErr != nil {
-		return false, nil
+		return reportScope{}, false, nil
 	}
 	now, err := store.DatabaseNow(ctx, tx)
 	if err != nil {
-		return false, err
+		return reportScope{}, false, err
 	}
 	principal, err := auth.ResolveSessionPrincipal(ctx, tx, user, id, now, auth.LockNone)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
-		return false, nil
+		return reportScope{}, false, nil
 	}
-	return err == nil && principal.Capabilities.Has(authz.ReportsRead) && principal.Capabilities.Has(authz.FleetRead), err
+	if err != nil {
+		return reportScope{}, false, err
+	}
+	actor := auth.Actor{Principal: principal}
+	op := auth.OperationFor("report.compliance-rows", authz.ReportsRead, authz.FleetRead)
+	if parentScope.restricted {
+		op = auth.OperationFor("report.compliance-rows", authz.ReportsRead, authz.PolicyRead, authz.FleetRead)
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, actor, op)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return reportScope{}, false, nil
+	}
+	if err != nil {
+		return reportScope{}, false, err
+	}
+	restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+	if err != nil {
+		return reportScope{}, false, err
+	}
+	return reportScope{restricted: restricted || parentScope.restricted, userID: actor.Principal.UserID, qualified: qualified}, true, nil
 }
 
 var errPostureRowLimit = errors.New("device posture row limit reached")
 
-func readDevicePosture(ctx context.Context, tx pgx.Tx, asOf time.Time, limit int) (*DevicePostureSnapshot, error) {
+func readDevicePosture(ctx context.Context, tx pgx.Tx, asOf time.Time, limit int, parentScope reportScope) (*DevicePostureSnapshot, error) {
 	session, ok := ctx.Value(devicePostureSessionKey{}).(auth.Session)
 	if !ok {
 		return nil, nil // CSV and scheduled reports never ask for device rows.
 	}
-	allowed, err := canReadDevicePosture(ctx, tx, session)
+	scope, allowed, err := resolveDevicePostureScope(ctx, tx, session, parentScope)
 	if err != nil || !allowed {
 		return nil, err
 	}
 	snapshot := &DevicePostureSnapshot{Complete: true, Devices: []ComplianceDeviceRow{}}
-	err = VisitComplianceDeviceRows(ctx, tx, asOf, func(row ComplianceDeviceRow) error {
+	visit := func(row ComplianceDeviceRow) error {
 		if len(snapshot.Devices) == limit {
 			return errPostureRowLimit
 		}
 		snapshot.Devices = append(snapshot.Devices, row)
 		return nil
-	})
+	}
+	if scope.restricted {
+		err = VisitComplianceDeviceRowsForScope(ctx, tx, asOf, scope.userID, scope.qualified, visit)
+	} else {
+		err = VisitComplianceDeviceRows(ctx, tx, asOf, visit)
+	}
 	if errors.Is(err, errPostureRowLimit) {
 		snapshot.Complete = false
 		return snapshot, nil

@@ -17,6 +17,22 @@ var ErrOwnerSessionForbidden = errors.New("owner session is forbidden")
 // RequireOwnerSession locks and verifies an active general Owner session inside
 // the caller's mutation transaction.
 func RequireOwnerSession(ctx context.Context, tx pgx.Tx, userID, sessionID string) error {
+	return lockPresetSession(ctx, tx, userID, sessionID, []authz.Role{authz.Owner})
+}
+
+// RequireAdministrativeSession is the Owner or Admin equivalent of RequireOwnerSession.
+// It returns the same refusal errors so callers can distinguish an ended session.
+func RequireAdministrativeSession(ctx context.Context, tx pgx.Tx, userID, sessionID string) error {
+	if ctx == nil {
+		return ErrOwnerSessionUnavailable
+	}
+	if _, delegated := AdmittedAgent(ctx); delegated {
+		return ErrOwnerSessionUnavailable
+	}
+	return lockPresetSession(ctx, tx, userID, sessionID, authz.AdministrativePresets())
+}
+
+func lockPresetSession(ctx context.Context, tx pgx.Tx, userID, sessionID string, presets []authz.Role) error {
 	user, err := canonicalid.Read(userID)
 	if err != nil {
 		return ErrOwnerSessionUnavailable
@@ -39,7 +55,7 @@ func RequireOwnerSession(ctx context.Context, tx pgx.Tx, userID, sessionID strin
 	if err != nil {
 		return err
 	}
-	if principal.Role != authz.Owner {
+	if !principal.HasPreset(presets) {
 		return ErrOwnerSessionForbidden
 	}
 	return nil

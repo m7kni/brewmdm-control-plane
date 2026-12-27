@@ -17,8 +17,8 @@ func params(values map[string]string) func(string) string {
 	return func(name string) string { return values[name] }
 }
 
-// A scoped person reaches only device routes for devices in scope and the
-// two device lists; every other governed route is fleet-wide and refused.
+// Scoped readers can reach authorised targets and filtered collections,
+// but cannot reach fleet-wide routes.
 func TestScopedPersonReachesOnlyInScopeDevicesAndTheDeviceLists(t *testing.T) {
 	id := uuid.MustParse(device)
 	for _, test := range []struct {
@@ -27,20 +27,62 @@ func TestScopedPersonReachesOnlyInScopeDevicesAndTheDeviceLists(t *testing.T) {
 		admitted bool
 		want     Outcome
 	}{
-		{"device read in scope", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": device})}, true, Pass},
-		{"device read out of scope is hidden", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": device})}, false, Hide},
-		{"device action out of scope is hidden", Route{"PUT /api/v1/devices/{deviceId}/update-ring", true, params(map[string]string{"deviceId": device})}, false, Hide},
-		{"enrolment action in scope", Route{"POST /api/v1/mdm/enrolments/{enrolmentId}/lost-mode", true, params(map[string]string{"enrolmentId": device})}, true, Pass},
-		{"enrolment action out of scope is hidden", Route{"POST /api/v1/mdm/enrolments/{enrolmentId}/destructive-commands", true, params(map[string]string{"enrolmentId": device})}, false, Hide},
-		{"posture read keyed by enrolment", Route{"GET /api/v1/posture/devices/{enrolmentId}", true, params(map[string]string{"enrolmentId": device})}, false, Hide},
-		{"malformed device id is hidden", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": "not-a-uuid"})}, true, Hide},
-		{"upper-case device id is hidden", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": "6F9619FF-8B86-4D01-B42D-00C04FC964FF"})}, true, Hide},
-		{"device list is narrowed", Route{"GET /api/v1/devices", true, nil}, false, Narrow},
-		{"enrolment list is narrowed", Route{"GET /api/v1/mdm/enrolments", true, nil}, false, Narrow},
-		{"fleet-wide read is refused", Route{"GET /api/v1/policy", true, nil}, true, Refuse},
-		{"fleet-wide group is refused", Route{"GET /api/v1/device-groups/{groupId}", true, params(map[string]string{"groupId": device})}, true, Refuse},
-		{"bulk retirement is refused", Route{"POST /api/v1/device-retirements", true, nil}, true, Refuse},
-		{"ungoverned session route passes", Route{"GET /api/v1/auth/session", false, nil}, false, Pass},
+		{"device read in scope", Route{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": device})}, true, Pass},
+		{"device read out of scope is hidden", Route{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": device})}, false, Hide},
+		{"device action out of scope is hidden", Route{Key: "PUT /api/v1/devices/{deviceId}/update-ring", Governed: true, Param: params(map[string]string{"deviceId": device})}, false, Hide},
+		{"enrolment action in scope", Route{Key: "POST /api/v1/mdm/enrolments/{enrolmentId}/lost-mode", Governed: true, Param: params(map[string]string{"enrolmentId": device})}, true, Pass},
+		{"enrolment action out of scope is hidden", Route{Key: "POST /api/v1/mdm/enrolments/{enrolmentId}/destructive-commands", Governed: true, Param: params(map[string]string{"enrolmentId": device})}, false, Hide},
+		{"posture read keyed by enrolment", Route{Key: "GET /api/v1/posture/devices/{enrolmentId}", Governed: true, Param: params(map[string]string{"enrolmentId": device})}, false, Hide},
+		{"malformed device id is hidden", Route{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": "not-a-uuid"})}, true, Hide},
+		{"upper-case device id is hidden", Route{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": "6F9619FF-8B86-4D01-B42D-00C04FC964FF"})}, true, Hide},
+		{"device list is narrowed", Route{Key: "GET /api/v1/devices", Governed: true}, false, Narrow},
+		{"enrolment list is narrowed", Route{Key: "GET /api/v1/mdm/enrolments", Governed: true}, false, Narrow},
+		{"group selector list is narrowed", Route{Key: "GET /api/v1/device-groups", Governed: true}, false, Narrow},
+		{"conformance list is narrowed", Route{Key: "GET /api/v1/conformance", Governed: true}, false, Narrow},
+		{"export list is narrowed", Route{Key: "GET /api/v1/exports", Governed: true}, false, Narrow},
+		{"export create is narrowed", Route{Key: "POST /api/v1/exports", Governed: true}, false, Narrow},
+		{"export download is narrowed", Route{Key: "GET /api/v1/exports/{exportID}/{format}", Governed: true, Param: params(map[string]string{"exportID": device, "format": "json"})}, false, Narrow},
+		{"report metadata is narrowed", Route{Key: "GET /api/v1/reports", Governed: true}, false, Narrow},
+		{"filterable report is narrowed", Route{Key: "GET /api/v1/reports/{type}", Governed: true, Param: params(map[string]string{"type": "compliance-posture"})}, false, Narrow},
+		{"patch-compliance report stays fleet-wide", Route{Key: "GET /api/v1/reports/{type}", Governed: true, Param: params(map[string]string{"type": "patch-compliance"})}, true, Refuse},
+		{"vulnerabilities overview is narrowed", Route{Key: "GET /api/v1/vulnerabilities", Governed: true}, false, Narrow},
+		{"vulnerabilities changes is narrowed", Route{Key: "GET /api/v1/vulnerabilities/changes", Governed: true}, false, Narrow},
+		{"vulnerabilities packages is narrowed", Route{Key: "GET /api/v1/vulnerabilities/packages", Governed: true}, false, Narrow},
+		{"vulnerabilities trend stays fleet-wide", Route{Key: "GET /api/v1/vulnerabilities/trend", Governed: true}, true, Refuse},
+		{"report schedules stay fleet-wide", Route{Key: "GET /api/v1/report-schedules", Governed: true}, true, Refuse},
+		{"report recipients stay fleet-wide", Route{Key: "GET /api/v1/report-recipients", Governed: true}, true, Refuse},
+		{"audit timeline stays fleet-wide", Route{Key: "GET /api/v1/audit-events/timeline", Governed: true}, true, Refuse},
+		{"audit exports stay fleet-wide", Route{Key: "GET /api/v1/audit-events/exports", Governed: true}, true, Refuse},
+		{"assignment sources stay fleet-wide", Route{Key: "GET /api/v1/access/users", Governed: true}, true, Refuse},
+		{"custom role references stay fleet-wide", Route{Key: "GET /api/v1/access/custom-roles", Governed: true}, true, Refuse},
+		{"directory mappings stay fleet-wide", Route{Key: "GET /api/v1/scim/status", Governed: true}, true, Refuse},
+		{"assignment edits stay fleet-wide", Route{Key: "PUT /api/v1/access/users/{userId}/assignments", Governed: true}, true, Refuse},
+		{"lifecycle edits stay fleet-wide", Route{Key: "POST /api/v1/access/users/{userId}/lifecycle", Governed: true}, true, Refuse},
+		{"release gains stay fleet-wide", Route{Key: "GET /api/v1/access/release-gains", Governed: true}, true, Refuse},
+		{"mapping preview stays fleet-wide", Route{Key: "POST /api/v1/scim/group-mappings/preview", Governed: true}, true, Refuse},
+		{"mapping edits stay fleet-wide", Route{Key: "PUT /api/v1/scim/group-mappings/{externalGroupId}", Governed: true}, true, Refuse},
+		{"oidc connection stays fleet-wide", Route{Key: "GET /api/v1/oidc/connection", Governed: true}, true, Refuse},
+		{"approved script list is narrowed", Route{Key: "GET /api/v1/scripts", Governed: true}, false, Narrow},
+		{"approved script detail is narrowed", Route{Key: "GET /api/v1/scripts/{scriptId}", Governed: true, Param: params(map[string]string{"scriptId": device})}, false, Narrow},
+		{"approved script runs are narrowed", Route{Key: "GET /api/v1/scripts/{scriptId}/runs", Governed: true, Param: params(map[string]string{"scriptId": device})}, false, Narrow},
+		{"approved script scheduled runs are narrowed", Route{Key: "GET /api/v1/scripts/{scriptId}/scheduled-runs", Governed: true, Param: params(map[string]string{"scriptId": device})}, false, Narrow},
+		{"approved script scheduled run cancel is narrowed", Route{Key: "POST /api/v1/scripts/{scriptId}/scheduled-runs/{requestId}/cancel", Governed: true, Param: params(map[string]string{"scriptId": device, "requestId": device})}, false, Narrow},
+		{"script authoring stays fleet-wide", Route{Key: "POST /api/v1/scripts", Governed: true}, true, Refuse},
+		{"script assignment edit stays fleet-wide", Route{Key: "PUT /api/v1/scripts/{scriptId}/assignments", Governed: true, Param: params(map[string]string{"scriptId": device})}, true, Refuse},
+		{"fleet-wide read is refused", Route{Key: "GET /api/v1/policy", Governed: true}, true, Refuse},
+		{"unfiltered custom attributes collection is refused", Route{Key: "GET /api/v1/custom-attributes", Governed: true}, true, Refuse},
+		{"custom attributes with unrelated query is refused", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "other=" + device}, true, Refuse},
+		{"filtered custom attributes in scope passes", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "deviceId=" + device}, true, Pass},
+		{"filtered custom attributes out of scope is hidden", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "deviceId=" + device}, false, Hide},
+		{"filtered custom attributes malformed device id is hidden", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "deviceId=not-a-uuid"}, true, Hide},
+		{"filtered custom attributes extra query param is hidden", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "deviceId=" + device + "&extra=1"}, true, Hide},
+		{"permitted group summary passes", Route{Key: "GET /api/v1/device-groups/{groupId}", Governed: true, Param: params(map[string]string{"groupId": device})}, true, Pass},
+		{"out-of-scope group summary is hidden", Route{Key: "GET /api/v1/device-groups/{groupId}", Governed: true, Param: params(map[string]string{"groupId": device})}, false, Hide},
+		{"permitted group revision passes", Route{Key: "GET /api/v1/device-groups/{groupId}/revisions/{revision}", Governed: true, Param: params(map[string]string{"groupId": device, "revision": "2"})}, true, Pass},
+		{"out-of-scope group revision is hidden", Route{Key: "GET /api/v1/device-groups/{groupId}/revisions/{revision}", Governed: true, Param: params(map[string]string{"groupId": device, "revision": "2"})}, false, Hide},
+		{"malformed group revision is hidden", Route{Key: "GET /api/v1/device-groups/{groupId}/revisions/{revision}", Governed: true, Param: params(map[string]string{"groupId": device, "revision": "0"})}, true, Hide},
+		{"bulk retirement is refused", Route{Key: "POST /api/v1/device-retirements", Governed: true}, true, Refuse},
+		{"ungoverned session route passes", Route{Key: "GET /api/v1/auth/session", Governed: false}, false, Pass},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			plan := PlanRoute(test.route)
@@ -58,11 +100,13 @@ func TestScopedPersonReachesOnlyInScopeDevicesAndTheDeviceLists(t *testing.T) {
 // target lookup says.
 func TestUnscopedPersonIsNeverNarrowed(t *testing.T) {
 	for _, route := range []Route{
-		{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": device})},
-		{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": "bad"})},
-		{"GET /api/v1/policy", true, nil},
-		{"POST /api/v1/device-retirements", true, nil},
-		{"GET /api/v1/devices", true, nil},
+		{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": device})},
+		{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": "bad"})},
+		{Key: "GET /api/v1/policy", Governed: true},
+		{Key: "POST /api/v1/device-retirements", Governed: true},
+		{Key: "GET /api/v1/devices", Governed: true},
+		{Key: "GET /api/v1/custom-attributes", Governed: true},
+		{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "deviceId=" + device},
 	} {
 		if got := Decide(PlanRoute(route), Verdict{}); got != Pass {
 			t.Errorf("%s: unscoped outcome = %d, want Pass", route.Key, got)
@@ -73,10 +117,10 @@ func TestUnscopedPersonIsNeverNarrowed(t *testing.T) {
 // Only routes a human role governs need a lookup, so the boundary costs
 // nothing for device and public routes.
 func TestOnlyGovernedRoutesNeedTheScope(t *testing.T) {
-	if plan := PlanRoute(Route{"POST /agent/v1/device-facts", false, nil}); plan.Outcome != Pass {
+	if plan := PlanRoute(Route{Key: "POST /agent/v1/device-facts", Governed: false}); plan.Outcome != Pass {
 		t.Errorf("device principal plan = %+v", plan)
 	}
-	plan := PlanRoute(Route{"GET /api/v1/mdm/enrolments/{enrolmentId}", true, params(map[string]string{"enrolmentId": device})})
+	plan := PlanRoute(Route{Key: "GET /api/v1/mdm/enrolments/{enrolmentId}", Governed: true, Param: params(map[string]string{"enrolmentId": device})})
 	if plan.Outcome != Check || plan.Target.Kind != TargetEnrolment {
 		t.Errorf("enrolment plan = %+v", plan)
 	}
@@ -124,7 +168,9 @@ func TestScopedGroupActionsCheckPathGroupAndKeepMembershipFleetWide(t *testing.T
 		})
 	}
 	for _, fleetWide := range []string{
-		"GET /api/v1/device-groups/{groupId}",
+		"GET /api/v1/device-groups/{groupId}/rule",
+		"POST /api/v1/device-groups",
+		"POST /api/v1/device-groups/{groupId}/revisions",
 		"PATCH /api/v1/device-groups/{groupId}",
 		"DELETE /api/v1/device-groups/{groupId}",
 		"PUT /api/v1/device-groups/{groupId}/members",
@@ -187,6 +233,12 @@ func TestExtractBodyTargetsAndDecideTargets(t *testing.T) {
 			want:     []Target{{Kind: TargetGroupRevision, ID: group, Revision: 4}},
 		},
 		{
+			name:     "operations group revision with exclusions",
+			routeKey: "POST /api/v1/operations",
+			body:     `{"command":"brew_upgrade","targetGroup":{"groupId":"` + groupID + `","revision":4},"excludedGroupIds":["` + otherDevice + `"]}`,
+			want:     []Target{{Kind: TargetGroupRevision, ID: group, Revision: 4}, {Kind: TargetGroup, ID: second}},
+		},
+		{
 			name:     "operation campaigns group revision",
 			routeKey: "POST /api/v1/operation-campaigns",
 			body:     `{"targetGroup":{"groupId":"` + groupID + `","revision":2}}`,
@@ -209,18 +261,6 @@ func TestExtractBodyTargetsAndDecideTargets(t *testing.T) {
 			routeKey: "POST /api/v1/commands",
 			body:     `{"subcommand":"list","targetEndpointIds":["` + device + `"]}`,
 			want:     []Target{{Kind: TargetEndpoint, ID: first}},
-		},
-		{
-			name:     "mdm application install",
-			routeKey: "POST /api/v1/mdm/applications",
-			body:     `{"enrolmentId":"` + device + `"}`,
-			want:     []Target{{Kind: TargetEnrolment, ID: first}},
-		},
-		{
-			name:     "mdm agent application install",
-			routeKey: "POST /api/v1/mdm/applications/agent",
-			body:     `{"enrolmentId":"` + device + `"}`,
-			want:     []Target{{Kind: TargetEnrolment, ID: first}},
 		},
 		{
 			name:     "mdm inventory query",
@@ -318,5 +358,85 @@ func TestExtractBodyTargetsAndDecideTargets(t *testing.T) {
 	}
 	if got := DecideTargets(nil, Verdict{Restricted: false, Admitted: false}); got != Pass {
 		t.Fatalf("DecideTargets unscoped = %d, want Pass", got)
+	}
+}
+
+// Stored operation, campaign and schedule read/mutation routes narrow into the
+// service transaction so each service resolves the stored targets and enforces
+// permitted reads and all-affected-devices mutations.
+func TestStoredOperationCampaignAndScheduleRoutesNarrowToService(t *testing.T) {
+	for _, routeKey := range []string{
+		"GET /api/v1/operations",
+		"GET /api/v1/operations/{operationId}",
+		"POST /api/v1/operations/{operationId}/cancel",
+		"GET /api/v1/operation-campaigns",
+		"GET /api/v1/operation-campaigns/{campaignId}",
+		"POST /api/v1/operation-campaigns/{campaignId}/cancel",
+		"POST /api/v1/operation-campaigns/{campaignId}/promote",
+		"GET /api/v1/operation-schedules",
+		"GET /api/v1/operation-schedules/{scheduleId}",
+		"POST /api/v1/operation-schedules/{scheduleId}/cancel",
+		"POST /api/v1/operation-schedules/{scheduleId}/maintenance-override",
+	} {
+		t.Run(routeKey, func(t *testing.T) {
+			plan := PlanRoute(Route{Key: routeKey, Governed: true})
+			if plan.Outcome != Narrow {
+				t.Fatalf("PlanRoute(%s) = %+v, want Narrow", routeKey, plan)
+			}
+			if got := Decide(plan, Verdict{Restricted: true, Admitted: false}); got != Narrow {
+				t.Fatalf("scoped Decide(%s) = %d, want Narrow", routeKey, got)
+			}
+			if got := Decide(plan, Verdict{Restricted: true, Forbidden: true}); got != Refuse {
+				t.Fatalf("forbidden Decide(%s) = %d, want Refuse", routeKey, got)
+			}
+			if got := Decide(plan, Verdict{Restricted: false}); got != Pass {
+				t.Fatalf("unscoped Decide(%s) = %d, want Pass", routeKey, got)
+			}
+		})
+	}
+}
+
+func TestScopedPackageCatalogueRoutesNarrowAndFleetEditsRefuse(t *testing.T) {
+	for _, routeKey := range []string{
+		"GET /api/v1/mdm/package-catalogue",
+		"GET /api/v1/mdm/package-catalogue/items/{itemId}",
+		"GET /api/v1/mdm/package-catalogue/items/{itemId}/assignment-status",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/delivery-retries",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/retry",
+		"GET /api/v1/mdm/package-catalogue/items/{itemId}/mac-requests",
+		"GET /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/output",
+	} {
+		t.Run("narrow "+routeKey, func(t *testing.T) {
+			plan := PlanRoute(Route{Key: routeKey, Governed: true})
+			if plan.Outcome != Narrow {
+				t.Fatalf("PlanRoute(%s) = %+v, want Narrow", routeKey, plan)
+			}
+			if got := Decide(plan, Verdict{Restricted: true, Admitted: false}); got != Narrow {
+				t.Fatalf("scoped Decide(%s) = %d, want Narrow", routeKey, got)
+			}
+			if got := Decide(plan, Verdict{Restricted: true, Forbidden: true}); got != Refuse {
+				t.Fatalf("forbidden Decide(%s) = %d, want Refuse", routeKey, got)
+			}
+			if got := Decide(plan, Verdict{Restricted: false}); got != Pass {
+				t.Fatalf("unscoped Decide(%s) = %d, want Pass", routeKey, got)
+			}
+		})
+	}
+	for _, routeKey := range []string{
+		"POST /api/v1/mdm/package-catalogue/items",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/assignments",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/assignments/{assignmentId}/withdrawal",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/self-service-offers",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/self-service-offers/{offerId}/withdrawal",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/rename",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/reconciliation",
+		"GET /api/v1/mdm/package-catalogue/items/{itemId}/assignments",
+	} {
+		t.Run("fleet "+routeKey, func(t *testing.T) {
+			plan := PlanRoute(Route{Key: routeKey, Governed: true})
+			if plan.Outcome != Refuse {
+				t.Fatalf("PlanRoute(%s) = %+v, want Refuse", routeKey, plan)
+			}
+		})
 	}
 }

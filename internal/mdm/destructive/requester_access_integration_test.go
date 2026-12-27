@@ -20,11 +20,11 @@ func TestDestructiveDeliveryFollowsRequesterAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			x.exec(t, `UPDATE users SET role='auditor' WHERE id=$1`, actor.UserID)
+			x.exec(t, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, actor.UserID)
 			if x.deliver(t, queue, id).Command != nil {
 				t.Fatal("expected closed request")
 			}
-			x.exec(t, `UPDATE users SET role='admin' WHERE id=$1`, actor.UserID)
+			x.exec(t, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, actor.UserID)
 			if x.deliver(t, queue, id).Command != nil {
 				t.Fatal("restored access reopened command")
 			}
@@ -51,7 +51,7 @@ func TestRestartRetryFollowsRequesterAccess(t *testing.T) {
 	if sent.Command == nil || sent.Command.UUID != receipt.CommandUUID.String() {
 		t.Fatal("restart not delivered")
 	}
-	x.exec(t, `UPDATE users SET role='auditor' WHERE id=$1`, actor.UserID)
+	x.exec(t, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, actor.UserID)
 	if _, err := queue.ReportAndNext(t.Context(), id, mdmcommand.Result{CommandUUID: sent.Command.UUID, Status: "NotNow"}); err != nil {
 		t.Fatal(err)
 	}

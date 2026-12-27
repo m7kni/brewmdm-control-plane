@@ -157,7 +157,8 @@ func seedAgentEndpointLogStreamDevice(ctx context.Context, t *testing.T, harness
 func seedAgentEndpointLogStreamDeviceWithKey(ctx context.Context, t *testing.T, harness *testdb.Harness, publicKey []byte) ([]byte, string) {
 	t.Helper()
 	deviceID := uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `WITH owner AS (INSERT INTO users(id,role,state) VALUES(gen_random_uuid(),'owner','active') RETURNING id)
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(state) VALUES('active') RETURNING id),
+owner AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id AS id)
 INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix) SELECT $1,$2,'test','active',clock_timestamp(),owner.id,'macos','/opt/homebrew' FROM owner`, deviceID, "endpoint log "+deviceID); err != nil {
 		t.Fatalf("seed endpoint: %v", err)
 	}

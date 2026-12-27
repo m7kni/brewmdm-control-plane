@@ -17,15 +17,66 @@ Owners and Admins can open **Devices > All devices > Suggested links** and selec
 2. For a posture result, open **Compliance > Device posture** or the **Compliance** tab on the device record. Read the individual rule, its reason and any exception before acting. **Unknown** means the evidence does not support a verdict; **Stale** means the evidence is too old to rely on. Neither is a pass. An unavailable source on the Overview is not a count of zero.
 3. Use **Check policies** from **Device posture** to see which checks apply to a group. Devices without a group policy use their platform's default checks. An exception sets aside a rule until it expires; it does not change the device or supply missing evidence. After a change, look for a new observation rather than treating a saved policy or a command acknowledgement as proof.
 
+## Run a script when a Mac fails a check
+
+An Owner or Admin can attach an optional remediation script to a macOS check policy. First
+[approve the script revision](../../device-administration.md#managed-scripts) with a group assignment.
+The policy author needs `identity.manage`, plus `fleet.read` and `scripts.run` over the policy's
+assigned groups. The same applies to an agent credential within its issuer's authority.
+
+Open **Compliance > Device posture > Check policies** and create or edit a macOS policy. Under
+**Remediation script (optional)**, select an **Approved remediation script**, its **Pinned approval
+assignment** and a **Retry cap** from 0 to 5. Save the policy. The action pins the latest script
+revision and that exact live approval; approval for a single manual request does not qualify. The
+script may run as root or as the signed-in user. Review it before approving it.
+
+If **Approved scripts could not be loaded** appears, choose **Try again**. Script
+information already shown may be out of date; a failed refresh keeps the current
+selection and draft.
+
+Remediation is off unless you select a script. When a check required by the policy has a fresh
+failure after its grace period, BrewMDM queues the script for the Mac. This also works for agent-only
+Macs. Missing, stale or ambiguous evidence and an offline Mac do not start a run. A retry follows
+only a definitively failed script run while the check is still freshly failing. A cap of 0 allows
+one attempt and no retries; 5 allows up to six attempts. A **Not started** report does not answer
+the request. If it has not expired, it remains pending and can be offered again. An expired request is not retried.
+
+The policy's **Remediation** column shows the selected script and exhausted episodes in your device scope. Open a Mac
+in **Device posture** to see its **Remediation scripts**, attempts, last result and status. A run
+answer is not proof that the check passed; look for fresh posture evidence. An exhausted or answered
+episode remains open until the check recovers, the Mac leaves the policy's scope or the action ends. Missing evidence does not reset it.
+After recovery, a later fresh failure can start another episode.
+
+Saving a new policy revision withdraws the current action. Select the script and approval again if
+the new revision should continue remediation. API clients must include `remediationScript` again,
+with `scriptId`, `scriptRevision`, `approvalAssignmentId` and `retryCap`.
+Retiring or changing the policy, changing or archiving the script, or ending the pinned approval
+withdraws pending work. BrewMDM also rechecks the policy author's current authority, credential
+and device scope before delivery.
+
 ## Triage vulnerability findings
 
 Open **Software > Vulnerabilities** and check mapping coverage and provider health before reading the findings total. The page assesses current Homebrew inventory against configured advisory sources. An unmapped package was not assessed; an unavailable or disabled provider leaves a gap. A valid zero means an available provider returned no retained findings for the mapped packages it assessed, not that the fleet is free of vulnerabilities. See [Advisory provider matching](../../advisory-provider-matching.md) for the assessment boundary.
+
+For group-limited readers, findings and installation counts cover permitted devices; provider health and refresh details describe the shared advisory service. The reported findings trend requires fleet-wide access.
 
 Use the installed version, severity and exploitation signals to decide what to investigate first. The **Known exploited** signal is separate from EPSS, which estimates the likelihood of exploitation. A missing signal is not evidence that exploitation is unlikely. Where a fixed version is shown, it is a candidate to check against the installed inventory, not evidence of a completed upgrade.
 
 ## Capture a report or schedule a digest
 
 In **Activity > Reports**, choose a report type and window, then select **View report**. Check the report's generation time, window and any retention notice before comparing it with another run. **Export full report CSV** requests a full export for the selected type and window. **Download visible CSV** exports the rows in the current table view. Use the full export when the filtered view would omit evidence, and handle exports as fleet data.
+
+If your access is limited to device groups, reports calculate rows and totals from your permitted devices. The report selector and `GET /api/v1/reports` list only the types available to your session. Each type requires `reports.read` and, for a group-limited reader, the supporting capability in the same role assignment:
+
+| Report type | Supporting capability |
+| --- | --- |
+| Compliance posture, policy violations | `policy.read` |
+| Software inventory, Mac app patch report | `fleet.read` |
+| Operation outcomes | `operations.read` |
+| Agent update variants | `endpoint.update.read` |
+| Custom attributes | `custom-attributes.read` |
+
+Custom attributes requires its supporting capability for fleet-wide readers too. Patch compliance requires fleet-wide access. To include individual device posture in the compliance posture report, a group-limited reader also needs `fleet.read` in the same assignment. A full CSV uses the authorised rows at export time; the visible CSV uses the current table view.
 
 The **Patch compliance** report distinguishes an affected device from one confirmed fixed, one where the package was removed, and one without enough evidence. A device going quiet is not a fix. Time to patch starts at BrewMDM's first advisory detection, not the advisory's publication date. A newer Homebrew release's availability is based on the first time the fleet observed it, not the upstream release date.
 
@@ -55,7 +106,15 @@ On the Mac's row, compare **Desired version** with **Last reported version** and
 - **Latest attempt queued** records when BrewMDM queued the attempt. **Last command dispatch recorded by server** records a send, not receipt by the Mac. **Mac acknowledgement** is a response to the command, not proof of installation. The latest attempt may be for an earlier revision.
 - **Desired version confirmed by inventory** means a fresh, authenticated app inventory observation matched the current desired version. It confirms what was present at that observation, not what installed it. Stale, unknown or incomparable inventory cannot confirm a match. Missing inventory is not evidence that the app is absent; that requires a fresh, complete app list from the current enrolment. Run the report again after new inventory arrives. Viewing it does not refresh device inventory.
 
-The console requires a signed-in session with `reports.read`. The API also accepts an admitted agent credential with that capability. No schedule management or device write permission is needed to read this report or open its assigned rows.
+The console requires a signed-in session with `reports.read`. The API also accepts an admitted agent credential with that capability. Group-limited readers also need `fleet.read`, as shown above. No schedule management or device write permission is needed to read this report or open its assigned rows.
+
+## Save an export
+
+In **Activity > Exports**, select a read model to save a snapshot for download in JSON or CSV. Export creation, history and download require `fleet.read`; operations and outcomes, vulnerability findings, and compliance posture devices also require `operations.read`, `vulnerabilities.read`, and `reports.read` respectively. Policy revisions additionally require `policy.read`. Each model's required capabilities must be in the same role assignment.
+
+**Export all matching rows** downloads a CSV from a list's filters and is not saved in export history. Group-limited readers can use this action for agent device inventory and groups, subject to the corresponding read permission.
+
+For group-limited readers, devices, installed packages, package rollups, operations and outcomes, vulnerability findings, and compliance posture devices cover permitted devices. Scoped package rollups count active devices; fleet-wide rollups also retain inventory from revoked devices. Licences and policy revisions require fleet-wide access. Saved export history and downloads recheck current authority and device membership. If a device leaves your scope, a snapshot containing it is no longer available to you; create a fresh export for your current scope. An empty snapshot is visible to its creator and fleet-wide readers with the required model permissions. Older compliance snapshots with an incomplete device index can also be refused to group-limited readers.
 
 ## Find and export audit events
 
@@ -66,13 +125,13 @@ Open **Activity > Audit log**. Narrow the **Event timeline** by event name or ca
 
 Check the **Export receipt** for the row count, truncation and evidence digest. A truncated export is incomplete even within its chosen scope. For retained history, narrow the time range or event types and try again. **Export history** shows each artifact's filter and expiry. An expired artifact cannot be downloaded again, even if the underlying events still exist. Treat the file as fleet data even though sensitive values are redacted.
 
-Erasing a retired device removes it from device pages and fleet and device exports. It does not rewrite the audit log. Existing raw audit files stay unchanged. New audit exports can still include key and challenge IDs from earlier security events, and an attachment ID, size and checksum for a deleted file. A spent enrolment token use may retain the original public key and fingerprint, but it cannot grant access again.
+Erasing a retired device removes it from device pages and removes saved export files that name it. Historical package rollup files contain no device identifiers and remain available to authorised fleet-wide readers until expiry, but become unavailable to group-limited readers if the erased device contributed. Erasure does not rewrite the audit log. Existing raw audit files stay unchanged. New audit exports can still include key and challenge IDs from earlier security events, and an attachment ID, size and checksum for a deleted file. A spent enrolment token use may retain the original public key and fingerprint, but it cannot grant access again.
 
 For commands sent to several devices, the command list omits the erased device. The original target list remains in storage because the request digest covers the whole list.
 
 ## Route alerts and check delivery
 
-The console health banner and outbound subscriptions serve different purposes. A banner can point you to a provider or delivery problem even when nobody is subscribed to that event. For infrastructure and service metrics alerts, use the [monitoring guide](../../monitoring.md).
+The console health banner and outbound subscriptions serve different purposes. A banner can point you to a provider or delivery problem even when nobody is subscribed to that event. Warning text can appear without a link when you cannot access its destination; ask someone with access to investigate. For infrastructure and service metrics alerts, use the [monitoring guide](../../monitoring.md).
 
 1. Open **Settings > Notifications** and select **Create subscription**.
 2. Choose a **Destination type** and enter the destination. For email, enter
@@ -83,6 +142,8 @@ The console health banner and outbound subscriptions serve different purposes. A
    the events under **Subscriptions**.
 
 Use **Signed webhook** for a generic HTTPS receiver. The console also offers email and chat destinations; they do not use the generic receiver's payload contract. Destination secrets are write-only. A browser session must step up in place to save a sealed webhook destination or its replacement. Keep destination URLs and signing keys out of tickets, logs and screenshots. **Send test delivery** sends a real message to the saved destination.
+
+Open a notification's console link to see its event type, time, record ID and any subject or related record. For an MDM command outcome, the panel shows the command UUID and links to the enrolment when those are available. Select **Show subscribed destinations** to filter the destination table by that event type. If the event is unavailable, check the link or try again later. A test delivery link opens a test ID and lets you check destination status or send another test; see the [webhook contract](../../api/notification-webhook-payload-v2.md#body) for the test payload.
 
 If a sink is paused, check its delivery health and correct the destination before selecting **Resume deliveries**. Resuming applies to future events; it does not replay skipped ones. A delivery failure says the notification could not be delivered, not that the underlying device action failed.
 

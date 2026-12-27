@@ -60,7 +60,8 @@ func TestOIDCOwnerAgentCredentialIssuance(t *testing.T) {
 	h := startAPITokenHarness(t)
 	pool := h.ApplicationPool()
 	ownerID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role) VALUES($1,'owner')`, ownerID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, ownerID); err != nil {
 		t.Fatal(err)
 	}
 	identityID := testdb.EnsureIdentity(ctx, t, pool, ownerID)
@@ -150,14 +151,16 @@ func TestAgentGrantReadRenameAuditAndRevocation(t *testing.T) {
 	h := startAPITokenHarness(t)
 	pool := h.ApplicationPool()
 	owner := seedAPITokenBrowserSession(ctx, t, h, authz.Owner)
-	admin := seedAPITokenBrowserSession(ctx, t, h, authz.Admin)
+	operator := seedAPITokenBrowserSession(ctx, t, h, authz.Operator)
 	tokens, err := apitoken.NewServiceWithRateLimit(pool, apitoken.RateLimit{Requests: 200, Window: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
 	input := apitoken.MintInput{Name: "fixture agent", Scopes: []apitoken.Scope{apitoken.AgentOperations}, ExpiresAt: time.Now().Add(time.Hour)}
-	if _, err := tokens.Mint(ctx, admin, input); !errors.Is(err, apitoken.ErrForbidden) {
-		t.Fatalf("admin mint: %v", err)
+	// Issue #89 (07-credential-lifecycle.md): Owners and Admins may issue
+	// agent credentials; Operators and other roles remain refused.
+	if _, err := tokens.Mint(ctx, operator, input); !errors.Is(err, apitoken.ErrForbidden) {
+		t.Fatalf("operator mint: %v", err)
 	}
 	staleOwner := seedAPITokenBrowserSession(ctx, t, h, authz.Owner)
 	if _, err := pool.Exec(ctx, "UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 day' WHERE id=$1", staleOwner.ID); err != nil {
@@ -638,15 +641,18 @@ func TestAgentGrantReadRenameAuditAndRevocation(t *testing.T) {
 	if err := auth.RequireAgentGrant(ctx, tx, stale, authz.FleetRead, true); !errors.Is(err, auth.ErrSessionUnavailable) {
 		t.Fatalf("revoked between admission and transaction: %v", err)
 	}
-	for _, state := range []string{"disabled", "admin"} {
+	// Issue #89 (07-credential-lifecycle.md): Owner -> Admin preserves agent
+	// credentials with Admin's rights; losing both roles (Operator) or
+	// disablement ends use.
+	for _, state := range []string{"disabled", "operator"} {
 		user := seedAPITokenBrowserSession(ctx, t, h, authz.Owner)
 		g, err := tokens.Mint(ctx, user, input)
 		if err != nil {
 			t.Fatal(err)
 		}
 		sql := "UPDATE users SET state='disabled' WHERE id=$1"
-		if state == "admin" {
-			sql = "UPDATE users SET role='admin' WHERE id=$1"
+		if state == "operator" {
+			sql = "UPDATE access_assignments SET role='operator' WHERE user_id=$1"
 		}
 		if _, err := h.MigrationPool().Exec(ctx, sql, user.UserID); err != nil {
 			t.Fatal(err)

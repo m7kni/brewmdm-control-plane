@@ -142,17 +142,22 @@ func (s *Service) ImportCuratedRevision(ctx context.Context, session auth.Sessio
 		s.recordStageCheck(ctx, who, itemID, title.ID, title.ReleaseSource.DiscoveryURL, now, Revision{}, err)
 		return Revision{}, false, err
 	}
-	kind := sourceFlatPackage
-	var digest *[sha256.Size]byte
-	if title.ReleaseSource.DiscoveryURL == microsoftEdgeDiscoveryURL {
-		kind, digest = sourceExactFlatPackage, &candidate.digest
-	}
 	admission.check = releaseAttempt{item: itemID, title: title.ID, source: title.ReleaseSource.DiscoveryURL, attemptedAt: now, version: candidate.version}
-	revision, created, err := s.fetchAndAdmit(ctx, who, itemID, target, now, client, candidate.installerURL, digest, &admission, kind)
+	revision, created, err := s.fetchCurated(ctx, who, target, now, client, candidate, &admission)
 	if err != nil || admission.before.title == "" {
 		s.recordStageCheck(ctx, who, itemID, title.ID, title.ReleaseSource.DiscoveryURL, now, revision, err)
 	}
 	return revision, created, err
+}
+
+// Interactive and scheduled imports enforce the same reviewed installer and digest rules.
+func (s *Service) fetchCurated(ctx context.Context, who actor, target itemTarget, now time.Time, client *http.Client, candidate curatedRelease, admission *curatedAdmission) (Revision, bool, error) {
+	kind := sourceFlatPackage
+	var digest *[sha256.Size]byte
+	if admission.check.source == microsoftEdgeDiscoveryURL {
+		kind, digest = sourceExactFlatPackage, &candidate.digest
+	}
+	return s.fetchAndAdmit(ctx, who, admission.check.item, target, now, client, candidate.installerURL, digest, admission, kind)
 }
 
 func resolveCuratedRelease(ctx context.Context, client *http.Client, source titles.ReleaseSource) (curatedRelease, error) {

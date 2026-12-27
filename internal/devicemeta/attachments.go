@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -61,7 +62,7 @@ type AttachmentUpload struct {
 
 // ListAttachments returns every attachment metadata record on a device, newest first.
 func (service *Service) ListAttachments(ctx context.Context, session auth.Session, deviceID string) (AttachmentList, error) {
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		return AttachmentList{}, ErrInvalidInput
 	}
 	result := AttachmentList{
@@ -72,6 +73,9 @@ func (service *Service) ListAttachments(ctx context.Context, session auth.Sessio
 	}
 	err := service.readSnapshot(ctx, session, func(tx pgx.Tx) error {
 		if err := service.authorizeRead(ctx, tx, session, authz.FleetMetadataRead); err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.list", authz.FleetMetadataRead); err != nil {
 			return err
 		}
 		if err := requireDevice(ctx, tx, deviceID, false); err != nil {
@@ -106,12 +110,15 @@ ORDER BY uploaded_at DESC, id DESC`, deviceID)
 
 // ReadAttachment returns one stored attachment's metadata and bytes.
 func (service *Service) ReadAttachment(ctx context.Context, session auth.Session, deviceID, attachmentID string) (AttachmentContent, error) {
-	if !canonicalUUID(deviceID) || !canonicalUUID(attachmentID) {
+	if !canonicalid.Valid(deviceID) || !canonicalid.Valid(attachmentID) {
 		return AttachmentContent{}, ErrInvalidInput
 	}
 	result := AttachmentContent{Attachment: Attachment{ID: attachmentID, DeviceID: deviceID}}
 	err := service.readSnapshot(ctx, session, func(tx pgx.Tx) error {
 		if err := service.authorizeRead(ctx, tx, session, authz.FleetMetadataRead); err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.read", authz.FleetMetadataRead); err != nil {
 			return err
 		}
 		if err := requireDevice(ctx, tx, deviceID, false); err != nil {
@@ -139,7 +146,7 @@ WHERE device_id = $1::uuid AND id = $2::uuid`, deviceID, attachmentID).Scan(
 // AddAttachment validates and stores one attachment within the protocol limits
 // and appends a device.attachment.added audit event in the same transaction.
 func (service *Service) AddAttachment(ctx context.Context, session auth.Session, deviceID string, input AttachmentUpload) (Attachment, error) {
-	if !canonicalUUID(deviceID) || len(input.Content) == 0 {
+	if !canonicalid.Valid(deviceID) || len(input.Content) == 0 {
 		return Attachment{}, ErrInvalidInput
 	}
 	fileName, ok := normalizeAttachmentFileName(input.FileName)
@@ -164,7 +171,13 @@ func (service *Service) AddAttachment(ctx context.Context, session auth.Session,
 	var created Attachment
 
 	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		if _, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage); err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.add", authz.FleetMetadataManage); err != nil {
 			return err
 		}
 		if err := requireDevice(ctx, tx, deviceID, true); err != nil {
@@ -173,6 +186,9 @@ func (service *Service) AddAttachment(ctx context.Context, session auth.Session,
 		// Locking the device row can wait; prove authority again before writing.
 		now, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage)
 		if err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.add", authz.FleetMetadataManage); err != nil {
 			return err
 		}
 		var count int64
@@ -215,7 +231,7 @@ VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8::uuid, $9)`,
 // RemoveAttachment deletes one attachment from a device record and appends a
 // device.attachment.removed audit event in the same transaction.
 func (service *Service) RemoveAttachment(ctx context.Context, session auth.Session, deviceID, attachmentID string) error {
-	if !canonicalUUID(deviceID) || !canonicalUUID(attachmentID) {
+	if !canonicalid.Valid(deviceID) || !canonicalid.Valid(attachmentID) {
 		return ErrInvalidInput
 	}
 	parsedAttachmentID, err := canonicalid.Read(attachmentID)
@@ -223,7 +239,13 @@ func (service *Service) RemoveAttachment(ctx context.Context, session auth.Sessi
 		return ErrInvalidInput
 	}
 	err = storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		if _, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage); err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.remove", authz.FleetMetadataManage); err != nil {
 			return err
 		}
 		if err := requireDevice(ctx, tx, deviceID, true); err != nil {
@@ -231,6 +253,9 @@ func (service *Service) RemoveAttachment(ctx context.Context, session auth.Sessi
 		}
 		now, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage)
 		if err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.remove", authz.FleetMetadataManage); err != nil {
 			return err
 		}
 		var byteSize int64

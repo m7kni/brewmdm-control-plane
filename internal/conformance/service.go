@@ -65,6 +65,31 @@ func NewService(pool *pgxpool.Pool, pageItems uint64) *Service {
 	return &Service{pool: pool, pageItems: pageItems}
 }
 
+type conformanceScope struct {
+	userID     uuid.UUID
+	qualified  []uuid.UUID
+	restricted bool
+}
+
+func (scope conformanceScope) cte(personParam, idsParam string) string {
+	return `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows(` + personParam + `::uuid, ` + idsParam + `::uuid[], false, NULL::uuid[])
+) `
+}
+
+func (scope conformanceScope) endpointPredicate(endpointExpr string) string {
+	return `(
+	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+	OR EXISTS (
+		SELECT 1 FROM access_scope AS sc
+		JOIN device_groups AS dg ON dg.id = sc.group_id
+		JOIN device_group_memberships AS dm
+			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+		WHERE dm.endpoint_id = ` + endpointExpr + `
+	)
+)`
+}
+
 func (service *Service) List(ctx context.Context, session auth.Session) (Page, error) {
 	if service == nil || service.pool == nil || service.pageItems == 0 || service.pageItems >= uint64(math.MaxInt64) || ctx == nil {
 		return Page{}, ErrForbidden
@@ -73,9 +98,22 @@ func (service *Service) List(ctx context.Context, session auth.Session) (Page, e
 	txCtx := obs.WithTransactionOperation(ctx, obs.TransactionConformanceList)
 	err := store.WithTx(txCtx, service.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		now, err := store.DatabaseNow(ctx, tx)
-		if err != nil || auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.ConformanceRead) != nil {
+		if err != nil {
 			return ErrForbidden
 		}
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.ConformanceRead, auth.LockNone)
+		if err != nil {
+			return ErrForbidden
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("conformance.list", authz.ConformanceRead))
+		if err != nil {
+			return ErrForbidden
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
+		scope := conformanceScope{userID: actor.Principal.UserID, qualified: qualified, restricted: restricted}
 		terms, err := activeTerms(ctx, tx)
 		if err != nil {
 			return err
@@ -87,7 +125,15 @@ func (service *Service) List(ctx context.Context, session auth.Session) (Page, e
 			identities = append(identities, key.Identity)
 		}
 		checkAll := len(terms.licences) > 0 || len(terms.taps) > 0
-		rows, err := tx.Query(ctx, `
+		scopeCTE := ""
+		scopeFilter := ""
+		args := []any{checkAll, identities}
+		if scope.restricted {
+			scopeCTE = scope.cte("$3", "$4")
+			scopeFilter = ` AND ` + scope.endpointPredicate("package.device_id")
+			args = append(args, scope.userID, scope.qualified)
+		}
+		rows, err := tx.Query(ctx, scopeCTE+`
 			SELECT package.device_id::text, package.kind,
 			       CASE WHEN package.tap_key='' THEN package.token ELSE package.tap_key || '/' || package.token END,
 			       NULLIF(package.tap_key,''), package.license, package.observation_id::text,
@@ -106,9 +152,9 @@ func (service *Service) List(ctx context.Context, session auth.Session) (Page, e
 			    AND history.change_kind IN ('added','changed')
 			  ORDER BY history_observation.collected_at DESC,history.after_observation_id DESC LIMIT 1
 			) AS change ON true
-			WHERE $1::boolean OR
-			      CASE WHEN package.tap_key='' THEN package.token ELSE package.tap_key || '/' || package.token END = ANY($2::text[])
-			ORDER BY package.device_id, package.kind, package.tap_key, package.token`, checkAll, identities)
+			WHERE ($1::boolean OR
+			      CASE WHEN package.tap_key='' THEN package.token ELSE package.tap_key || '/' || package.token END = ANY($2::text[]))`+scopeFilter+`
+			ORDER BY package.device_id, package.kind, package.tap_key, package.token`, args...)
 		if err != nil {
 			return err
 		}
@@ -157,11 +203,11 @@ func (service *Service) List(ctx context.Context, session auth.Session) (Page, e
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		if result.AssessedDeviceIDs, err = assessedDevices(ctx, tx); err != nil {
+		if result.AssessedDeviceIDs, err = assessedDevices(ctx, tx, scope); err != nil {
 			return err
 		}
 		var candidateTruncated bool
-		result.CandidateEvidence, candidateTruncated, err = candidateEvidenceReports(ctx, tx, terms, service.pageItems)
+		result.CandidateEvidence, candidateTruncated, err = candidateEvidenceReports(ctx, tx, terms, service.pageItems, scope)
 		result.Truncated = result.Truncated || candidateTruncated
 		return err
 	})
@@ -176,8 +222,14 @@ func (service *Service) List(ctx context.Context, session auth.Session) (Page, e
 
 // assessedDevices lists the endpoints whose current Homebrew inventory the
 // findings were evaluated against.
-func assessedDevices(ctx context.Context, tx pgx.Tx) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT device_id::text FROM device_homebrew_inventory_heads ORDER BY device_id`)
+func assessedDevices(ctx context.Context, tx pgx.Tx, scope conformanceScope) ([]string, error) {
+	query := `SELECT device_id::text FROM device_homebrew_inventory_heads`
+	var args []any
+	if scope.restricted {
+		query = scope.cte("$1", "$2") + query + ` WHERE ` + scope.endpointPredicate("device_id")
+		args = []any{scope.userID, scope.qualified}
+	}
+	rows, err := tx.Query(ctx, query+` ORDER BY device_id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -191,9 +243,15 @@ func assessedDevices(ctx context.Context, tx pgx.Tx) ([]string, error) {
 	return ids, nil
 }
 
-func candidateEvidenceReports(ctx context.Context, tx pgx.Tx, terms policyTerms, limit uint64) ([]CandidateReport, bool, error) {
-	rows, err := tx.Query(ctx, `SELECT device_id,observation_id,collected_at,candidate_kind,candidate_identity,closure_complete
-		FROM install_candidate_licence_evidence ORDER BY collected_at DESC,device_id,observation_id LIMIT $1`, int64(limit+1)) // #nosec G115 -- List rejects values at MaxInt64.
+func candidateEvidenceReports(ctx context.Context, tx pgx.Tx, terms policyTerms, limit uint64, scope conformanceScope) ([]CandidateReport, bool, error) {
+	query := `SELECT device_id,observation_id,collected_at,candidate_kind,candidate_identity,closure_complete
+		FROM install_candidate_licence_evidence`
+	args := []any{int64(limit + 1)} // #nosec G115 -- List rejects values at MaxInt64.
+	if scope.restricted {
+		query = scope.cte("$2", "$3") + query + ` WHERE ` + scope.endpointPredicate("device_id")
+		args = append(args, scope.userID, scope.qualified)
+	}
+	rows, err := tx.Query(ctx, query+` ORDER BY collected_at DESC,device_id,observation_id LIMIT $1`, args...)
 	if err != nil {
 		return nil, false, err
 	}

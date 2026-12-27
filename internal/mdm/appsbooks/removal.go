@@ -269,14 +269,34 @@ func (s *CatalogueService) appRemovalTargets(ctx context.Context, tx pgx.Tx, act
 // With no target selector, only an unscoped actor is admitted. A group edit can
 // trigger per-device removals across the fleet.
 func requireRemovalTargetScope(ctx context.Context, tx pgx.Tx, actor uuid.UUID, input RemovalRequest, ids []uuid.UUID) error {
+	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, actor, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrAssignmentForbidden
+	}
+	if err != nil {
+		return err
+	}
+	resolved := auth.Actor{Principal: principal}
+	op := auth.Operation{
+		Key: "mdm.appsbooks.removal",
+		AnyOf: []auth.Requirement{
+			{All: []authz.Capability{authz.DeviceDestructive}},
+			{All: []authz.Capability{authz.OperationsCreate}},
+			{All: []authz.Capability{authz.DeviceGroupsManage}},
+		},
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, resolved, op)
+	if err != nil {
+		return ErrAssignmentForbidden
+	}
 	var admitted bool
-	err := tx.QueryRow(ctx, `SELECT NOT device_scope_restricts($1::uuid) OR (
-		(CASE $2::text WHEN 'group' THEN EXISTS (
-			SELECT 1 FROM user_device_group_scope_groups WHERE user_id=$1 AND group_id=$3)
-			WHEN 'enrolment' THEN device_scope_admits_enrolment($1,$3)
+	err = tx.QueryRow(ctx, `SELECT NOT public.access_restricted($1::uuid, $2::uuid[], false, NULL::uuid[]) OR (
+		(CASE $3::text WHEN 'group' THEN public.access_group($1::uuid, $2::uuid[], false, NULL::uuid[], $4::uuid, NULL::bigint)
+			WHEN 'enrolment' THEN public.access_enrolment($1::uuid, $2::uuid[], false, NULL::uuid[], $4::uuid)
 			ELSE false END)
-		AND NOT EXISTS (SELECT 1 FROM unnest($4::uuid[]) AS target(id)
-			WHERE device_scope_admits_enrolment($1,target.id) IS NOT TRUE))`, actor, input.TargetKind, input.TargetID, ids).Scan(&admitted)
+		AND NOT EXISTS (SELECT 1 FROM unnest($5::uuid[]) AS target(id)
+			WHERE public.access_enrolment($1::uuid, $2::uuid[], false, NULL::uuid[], target.id) IS NOT TRUE))`,
+		actor, qualified, input.TargetKind, input.TargetID, ids).Scan(&admitted)
 	if err != nil {
 		return err
 	}
@@ -309,23 +329,31 @@ func (s *CatalogueService) ReadRemoval(ctx context.Context, session auth.Session
 	if s == nil || id == uuid.Nil {
 		return nil, ErrInvalid
 	}
-	actor, err := canonicalid.Read(session.UserID)
-	if err != nil {
+	if _, err := canonicalid.Read(session.UserID); err != nil {
 		return nil, ErrAssignmentForbidden
 	}
 	var outcomes []RemovalOutcome
-	err = store.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err := store.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		now, err := store.DatabaseNow(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.FleetRead); errors.Is(err, auth.ErrSessionUnavailable) {
+		resolvedActor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrAssignmentForbidden
-		} else if err != nil {
+		}
+		if err != nil {
 			return err
 		}
+		qualified, err := auth.QualifyForList(ctx, tx, resolvedActor, auth.OperationFor("mdm.appsbooks.removal.read", authz.FleetRead))
+		if err != nil {
+			return ErrAssignmentForbidden
+		}
 		// A stored receipt identifies the request, not authority to see its devices.
-		rows, err := tx.Query(ctx, `SELECT check_q.enrolment_id, CASE
+		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+ SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
+)
+SELECT check_q.enrolment_id, CASE
  WHEN coalesce(removal.closed_reason,check_q.closed_reason)='requester-ended' THEN 'requester-ended'
  WHEN a.refusal IS NOT NULL THEN a.refusal
  WHEN removal.state IN ('in_flight','queued') THEN 'removal-pending'
@@ -333,9 +361,13 @@ func (s *CatalogueService) ReadRemoval(ctx context.Context, session auth.Session
  WHEN check_q.state IN ('in_flight','queued') THEN 'checking'
  ELSE 'check-incomplete' END AS state,a.blocker
  FROM mdm_managed_app_removal_checks a JOIN mdm_enrolment_queue check_q ON check_q.id=a.queue_id
+ JOIN mdm_enrolments check_e ON check_e.id=check_q.enrolment_id
  LEFT JOIN mdm_enrolment_queue removal ON removal.id=a.removal_queue_id
- WHERE a.request_id=$1 AND device_scope_admits_enrolment($3,check_q.enrolment_id)
- ORDER BY check_q.enrolment_id LIMIT $2`, id, s.assign.RemovalTargets+1, actor)
+ WHERE a.request_id=$1
+   AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+     OR EXISTS (SELECT 1 FROM access_scope sc JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_enrolment_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE dm.enrolment_id=check_q.enrolment_id)
+     OR EXISTS (SELECT 1 FROM mdm_agent_device_correlations corr JOIN access_scope sc ON NOT sc.fleet JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE corr.device_channel_id=check_e.device_channel_id AND corr.status='verified' AND dm.endpoint_id=corr.agent_device_id))
+ ORDER BY check_q.enrolment_id LIMIT $2`, id, s.assign.RemovalTargets+1, resolvedActor.Principal.UserID, qualified)
 		if err != nil {
 			return err
 		}

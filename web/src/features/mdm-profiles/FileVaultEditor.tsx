@@ -1,6 +1,8 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button, Field, Panel } from '../../components'
+import { useUnsavedChanges } from '../../components/unsaved-changes'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { profileAPIErrorMessage } from './profile-refusal'
 import { EditorRevisionDownloadButton } from './ProfileDownloadButton'
@@ -32,6 +34,7 @@ interface Props {
   readonly enrolmentId: string
   readonly documentId?: string
   readonly copy?: EditorCopy<FileVaultEditorPayload>
+  readonly active?: boolean
   readonly disabled: boolean
   readonly onBusyChange: (busy: boolean) => void
   readonly onSaved: () => Promise<void>
@@ -43,6 +46,7 @@ export function FileVaultEditor({
   enrolmentId,
   documentId,
   copy,
+  active = true,
   disabled,
   onBusyChange,
   onSaved,
@@ -67,32 +71,38 @@ export function FileVaultEditor({
   )
   const [values, setValues] = useState<FileVaultValues>({})
   const [message, setMessage] = useState('')
+  const [edited, setEdited] = useState(false)
+  useUnsavedChanges(active && edited)
   const [anomalies, setAnomalies] = useState<FileVaultAnomalies | null>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
   // The scheduled rotation interval as the select holds it: '' is off.
   const [rotation, setRotation] = useState('')
   const request = useRef<{ fingerprint: string; key: string } | null>(null)
   const saving = useRef(false)
+  const hasTarget =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
+      enrolmentId,
+    )
   useEffect(() => {
     let live = true
-    if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
-        enrolmentId,
-      )
-    )
+    if (!active)
+      return () => {
+        live = false
+      }
+    if (enrolmentId !== '' && !hasTarget)
       return () => {
         live = false
       }
     void Promise.all([
-      getFileVaultEditorSchema(enrolmentId),
-      getFileVaultAnomalies(enrolmentId),
+      getFileVaultEditorSchema(hasTarget ? enrolmentId : undefined),
+      hasTarget ? getFileVaultAnomalies(enrolmentId) : Promise.resolve(null),
       documentId
         ? getFileVaultEditorDocument(documentId)
         : Promise.resolve(null),
     ])
       .then(([schema, open, existing]) => {
         if (!live) return
-        if (existing && existing.enrolmentId !== enrolmentId)
+        if (existing && hasTarget && existing.enrolmentId !== enrolmentId)
           throw ConsoleAPIError.invalidResponse()
         setDescriptor(schema)
         const initial = existing?.payload ?? copy?.payload
@@ -125,7 +135,7 @@ export function FileVaultEditor({
             (error.cause.status === 400 || error.cause.status === 403)
           )
             setEligibilityError(
-              'FileVault policy requires an eligible macOS device enrolment and Owner authority.',
+              'FileVault policy requires an eligible macOS device enrolment and profile editing authority.',
             )
           else
             onError(
@@ -138,9 +148,10 @@ export function FileVaultEditor({
     return () => {
       live = false
     }
-  }, [copy, enrolmentId, documentId, onError])
+  }, [active, copy, enrolmentId, hasTarget, documentId, onError])
   const changed = () => {
     request.current = null
+    setEdited(true)
     setMessage('')
   }
   const resolve = async (id: string) => {
@@ -260,6 +271,7 @@ export function FileVaultEditor({
   const save = async () => {
     if (
       !ready ||
+      !hasTarget ||
       busy ||
       disabled ||
       saving.current ||
@@ -298,6 +310,8 @@ export function FileVaultEditor({
           : 'Saved. Device effect and key confirmation remain pending.',
       )
       try {
+        // The caller may navigate immediately; release the editor's guard first.
+        flushSync(() => setEdited(false))
         await onSaved()
       } catch {
         onError(
@@ -382,7 +396,12 @@ export function FileVaultEditor({
               revisionId={document.revisionId}
             />
           ) : null}
-          <p>Apple schema revision: {descriptor?.appleRevision}</p>
+          <p>
+            Apple schema revision: {descriptor?.appleRevision}
+            {descriptor?.target === undefined
+              ? '. Choose a macOS device enrolment before saving.'
+              : ''}
+          </p>
           <Field id="filevault-profile-id" label="Profile identifier">
             <input
               value={profileIdentifier}
@@ -448,9 +467,15 @@ export function FileVaultEditor({
             disabled={
               disabled ||
               busy ||
+              !hasTarget ||
               !profileIdentifier.trim() ||
               !displayName.trim() ||
               errors.length > 0
+            }
+            disabledReason={
+              !hasTarget
+                ? 'Choose a macOS device enrolment to save FileVault policy.'
+                : undefined
             }
             onClick={() => void save()}
           >

@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 )
 
@@ -85,7 +86,17 @@ type browserSessionRoutes struct {
 	deviceGroupScopes      DeviceGroupScopeResolver
 }
 
+// A session describes each grant separately without exposing group membership.
+type sessionAssignment struct {
+	ID           string             `json:"id"`
+	Role         authz.Role         `json:"role,omitempty"`
+	CustomRoleID string             `json:"customRoleId,omitempty"`
+	Limited      bool               `json:"limited"`
+	Capabilities []authz.Capability `json:"capabilities"`
+}
+
 type browserSessionResponse struct {
+	Assignments   []sessionAssignment `json:"assignments,omitempty"`
 	Authenticated bool                `json:"authenticated"`
 	UserID        *string             `json:"userId"`
 	DisplayName   *string             `json:"displayName"`
@@ -103,9 +114,8 @@ type browserSessionResponse struct {
 	LinuxEnrolmentDisabled      bool `json:"linuxEnrolmentDisabled,omitempty"`
 	DeviceDataErasureAuthority  bool `json:"deviceDataErasureAuthority,omitempty"`
 	ProtectedRelayWriteEligible bool `json:"protectedRelayWriteEligible,omitempty"`
-	// DeviceGroupScoped is present and true only when this browser session's
-	// role assignment is scoped to device groups (#2927). The console hides
-	// fleet-wide navigation on this flag rather than comparing a role name.
+	// DeviceGroupScoped warns that a grant has limits. For mixed scopes,
+	// navigation must check the complete requirements on each assignment.
 	DeviceGroupScoped bool `json:"deviceGroupScoped,omitempty"`
 	// EndReason is present only on an anonymous view whose presented
 	// credentials name a session that ended on its own (#1567).
@@ -115,6 +125,7 @@ type browserSessionResponse struct {
 // oidcSessionResponse is the projection the served composition answers with.
 // Elevated mode has its own read.
 type oidcSessionResponse struct {
+	Assignments       []sessionAssignment    `json:"assignments,omitempty"`
 	Authenticated     bool                   `json:"authenticated"`
 	UserID            *string                `json:"userId"`
 	DisplayName       *string                `json:"displayName"`
@@ -168,14 +179,33 @@ func (routes browserSessionRoutes) session(writer http.ResponseWriter, request *
 		})
 	}
 	if view.Authenticated && routes.deviceGroupScopes != nil && len(sessionToken) > 0 {
-		verdict, err := routes.deviceGroupScopes.DeviceGroupScope(request.Context(), sessionToken)
-		if err != nil {
-			writeFailure(writer, FailureSet{Dependency: err})
-			return
+		if op, ok := sessionScopeOperation(response.Capabilities); ok {
+			verdict, err := routes.deviceGroupScopes.DeviceGroupScope(request.Context(), sessionToken, op)
+			if err != nil {
+				writeFailure(writer, FailureSet{Dependency: err})
+				return
+			}
+			response.DeviceGroupScoped = (response.DeviceGroupScoped || verdict.Restricted) && !hasAdministrativeAssignment(response.Assignments)
 		}
-		response.DeviceGroupScoped = verdict.Restricted && !response.OwnerAuthority
 	}
 	writeNoStoreJSON(writer, http.StatusOK, routes.project(response))
+}
+
+func sessionScopeOperation(capabilities []authz.Capability) (auth.Operation, bool) {
+	if len(capabilities) == 0 {
+		return auth.Operation{}, false
+	}
+	clauses := make([]auth.Requirement, 0, len(capabilities))
+	for _, capability := range capabilities {
+		if !authz.ValidCapability(capability) {
+			continue
+		}
+		clauses = append(clauses, auth.Requirement{All: []authz.Capability{capability}})
+	}
+	if len(clauses) == 0 {
+		return auth.Operation{}, false
+	}
+	return auth.Operation{Key: "session.scope-check", AnyOf: clauses}, true
 }
 
 func (routes browserSessionRoutes) protectedRelayWriteEligible(request *http.Request, session auth.Session) bool {
@@ -189,7 +219,7 @@ func (routes browserSessionRoutes) project(response browserSessionResponse) any 
 		return response
 	}
 	return oidcSessionResponse{
-		Authenticated: response.Authenticated, UserID: response.UserID, DisplayName: response.DisplayName, Role: response.Role,
+		Assignments: response.Assignments, Authenticated: response.Authenticated, UserID: response.UserID, DisplayName: response.DisplayName, Role: response.Role,
 		Capabilities: response.Capabilities, Scope: response.Scope, OwnerAuthority: response.OwnerAuthority, IdleExpiresAt: response.IdleExpiresAt,
 		AbsoluteExpiresAt: response.AbsoluteExpiresAt, EndReason: response.EndReason,
 		AppleMDMDisabled:            response.AppleMDMDisabled,
@@ -225,12 +255,14 @@ func (routes browserSessionRoutes) refresh(writer http.ResponseWriter, request *
 	}
 	projection.ProtectedRelayWriteEligible = routes.protectedRelayWriteEligible(request, session)
 	if routes.deviceGroupScopes != nil {
-		verdict, err := routes.deviceGroupScopes.DeviceGroupScope(request.Context(), sessionToken)
-		if err != nil {
-			writeFailure(writer, FailureSet{Dependency: err})
-			return
+		if op, ok := sessionScopeOperation(projection.Capabilities); ok {
+			verdict, err := routes.deviceGroupScopes.DeviceGroupScope(request.Context(), sessionToken, op)
+			if err != nil {
+				writeFailure(writer, FailureSet{Dependency: err})
+				return
+			}
+			projection.DeviceGroupScoped = (projection.DeviceGroupScoped || verdict.Restricted) && !hasAdministrativeAssignment(projection.Assignments)
 		}
-		projection.DeviceGroupScoped = verdict.Restricted && !projection.OwnerAuthority
 	}
 	credentials := auth.SessionCredentials{SessionToken: sessionToken, CSRFToken: csrfToken}
 	if routes.oidcOnly {
@@ -419,6 +451,12 @@ func requiredBrowserCredentials(request *http.Request) ([]byte, []byte, bool) {
 	return sessionToken, csrfToken, true
 }
 
+func hasAdministrativeAssignment(assignments []sessionAssignment) bool {
+	return slices.ContainsFunc(assignments, func(a sessionAssignment) bool {
+		return !a.Limited && slices.Contains(authz.AdministrativePresets(), a.Role)
+	})
+}
+
 func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSessionView) (browserSessionResponse, bool) {
 	if !view.Authenticated {
 		response := browserSessionResponse{Capabilities: []authz.Capability{}}
@@ -435,17 +473,37 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 	if view.EndReason != "" {
 		return browserSessionResponse{}, false
 	}
-	if !canonicalUUID(view.UserID) || view.Scope != auth.GeneralSession || view.IdleExpiresAt.IsZero() || view.AbsoluteExpiresAt.IsZero() || view.IdleExpiresAt.After(view.AbsoluteExpiresAt) {
+	if !canonicalid.Valid(view.UserID) || view.Scope != auth.GeneralSession || view.IdleExpiresAt.IsZero() || view.AbsoluteExpiresAt.IsZero() || view.IdleExpiresAt.After(view.AbsoluteExpiresAt) {
 		return browserSessionResponse{}, false
 	}
-	var capabilities []authz.Capability
-	switch {
-	case routes.oidcOnly && view.Role == authz.Custom:
-		capabilities = view.CustomCapabilities.Values()
-	case authz.ValidRole(view.Role):
-		capabilities = authz.Capabilities(view.Role)
-	default:
+	if len(view.Assignments) == 0 {
 		return browserSessionResponse{}, false
+	}
+	var owner, erasure, limited bool
+	assignments := make([]sessionAssignment, 0, len(view.Assignments))
+	for _, a := range view.Assignments {
+		item := sessionAssignment{ID: a.ID.String(), Limited: a.Limited}
+		switch {
+		case routes.oidcOnly && a.Role == authz.Custom && a.CustomRoleID.Valid:
+			item.CustomRoleID = a.CustomRoleID.UUID.String()
+			item.Capabilities = (auth.Principal{Assignments: []auth.Assignment{a}}).NavigationCapabilities()
+		case authz.ValidRole(a.Role) && !a.CustomRoleID.Valid:
+			if a.Limited && slices.Contains(authz.AdministrativePresets(), a.Role) {
+				return browserSessionResponse{}, false
+			}
+			item.Role = a.Role
+			item.Capabilities = authz.Capabilities(a.Role)
+			owner = owner || (!a.Limited && authz.IsStructuralOwner(a.Role))
+			erasure = erasure || (!a.Limited && authz.CanEraseDeviceData(a.Role))
+		default:
+			return browserSessionResponse{}, false
+		}
+		limited = limited || a.Limited
+		assignments = append(assignments, item)
+	}
+	capabilities := assignments[0].Capabilities
+	if len(assignments) > 1 {
+		capabilities = (auth.Principal{Assignments: view.Assignments}).NavigationCapabilities()
 	}
 	canApprove := slices.Contains(capabilities, authz.DeviceApprove)
 	canReadApple := canApprove || slices.Contains(capabilities, authz.FleetRead) ||
@@ -461,17 +519,18 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 	idle := view.IdleExpiresAt.UTC().Format(time.RFC3339Nano)
 	absolute := view.AbsoluteExpiresAt.UTC().Format(time.RFC3339Nano)
 	return browserSessionResponse{
-		Authenticated: true, UserID: &userID, DisplayName: displayName, Role: &role, Capabilities: capabilities, Scope: &scope,
-		OwnerAuthority:             authz.IsStructuralOwner(view.Role),
+		Assignments: assignments, Authenticated: true, UserID: &userID, DisplayName: displayName, Role: &role, Capabilities: capabilities, Scope: &scope,
+		OwnerAuthority:             owner,
+		DeviceGroupScoped:          limited && !hasAdministrativeAssignment(assignments),
 		AppleMDMDisabled:           routes.appleMDMDisabled && canReadApple,
 		LinuxEnrolmentDisabled:     routes.linuxEnrolmentDisabled && canApprove,
-		DeviceDataErasureAuthority: routes.oidcOnly && routes.deviceErasureMounted && authz.CanEraseDeviceData(view.Role),
+		DeviceDataErasureAuthority: routes.oidcOnly && routes.deviceErasureMounted && erasure,
 		IdleExpiresAt:              &idle, AbsoluteExpiresAt: &absolute,
 	}, true
 }
 
 func validRefreshSession(session auth.Session, view auth.BrowserSessionView) bool {
-	return view.Authenticated && canonicalUUID(session.ID) && session.UserID == view.UserID && session.Scope == auth.GeneralSession &&
+	return view.Authenticated && canonicalid.Valid(session.ID) && session.UserID == view.UserID && session.Scope == auth.GeneralSession &&
 		session.IdleExpiresAt.Equal(view.IdleExpiresAt) && session.ExpiresAt.Equal(view.AbsoluteExpiresAt) && session.IdleRemaining > 0
 }
 

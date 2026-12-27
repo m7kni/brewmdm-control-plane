@@ -64,7 +64,7 @@ func TestServiceExportSucceedsWhileManagedEndpointsAreRewritten(t *testing.T) {
 		query string
 		args  []any
 	}{
-		{`INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',$2)`, []any{actor, now}},
+		{`INSERT INTO users(id,role,state,created_at) VALUES ($1,'owner','active',$2)`, []any{actor, now}},
 		{`INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id) VALUES($1,'Mac','test','active',$2,$3)`, []any{device, now, actor}},
 	} {
 		if _, err := harness.ApplicationPool().Exec(ctx, statement.query, statement.args...); err != nil {
@@ -97,7 +97,12 @@ func TestServiceExportSucceedsWhileManagedEndpointsAreRewritten(t *testing.T) {
 	stopWriter := make(chan struct{})
 	writerDone := make(chan error, 1)
 	go func() {
-		<-started
+		select {
+		case <-started:
+		case <-stopWriter:
+			writerDone <- nil
+			return
+		}
 		for {
 			select {
 			case <-stopWriter:
@@ -132,7 +137,7 @@ func TestServiceExportsAdvancedUnchangedProjectionAtomically(t *testing.T) {
 	applySBOMTestSchema(ctx, t, harness)
 	now := time.Date(2026, 8, 12, 22, 0, 0, 0, time.UTC)
 	actor, device, contentObservation, headObservation := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',$2)`, actor, now); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES ($1,'owner','active',$2)`, actor, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id) VALUES($1,'Mac','test','active',$2,$3)`, device, now, actor); err != nil {
@@ -330,6 +335,8 @@ func TestServiceExportsAdvancedUnchangedProjectionAtomically(t *testing.T) {
 	}
 }
 
+// The SBOM storage fixture uses the early fragments, where the Owner role
+// lives on users. The service tests exercise export storage, not route admission.
 func applySBOMTestSchema(ctx context.Context, t *testing.T, harness *testdb.Harness) {
 	t.Helper()
 	entries, err := os.ReadDir("../../db/schema")

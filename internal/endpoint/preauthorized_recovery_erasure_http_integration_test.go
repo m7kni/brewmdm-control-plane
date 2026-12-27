@@ -958,7 +958,8 @@ func seedFirstOIDCHTTPActor(t *testing.T, fixture *preauthorizedEnrollmentFixtur
 	ctx := t.Context()
 	pool := fixture.harness.ApplicationPool()
 	userID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed OIDC %s: %v", role, err)
 	}
 	identityID := testdb.EnsureIdentity(ctx, t, pool, userID)
@@ -974,7 +975,8 @@ func seedSiblingOIDCHTTPActor(t *testing.T, fixture *preauthorizedEnrollmentFixt
 	ctx := t.Context()
 	pool := fixture.harness.ApplicationPool()
 	userID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed sibling OIDC %s: %v", role, err)
 	}
 	var identityID uuid.UUID

@@ -173,7 +173,7 @@ func TestGroupOverlapReadNeedsEveryAuthority(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := tx.Exec(o.ctx, `UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, reader.session.UserID, roleID); err != nil {
+		if _, err := tx.Exec(o.ctx, `UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, reader.session.UserID, roleID); err != nil {
 			t.Fatal(err)
 		}
 		if err := tx.Commit(o.ctx); err != nil {

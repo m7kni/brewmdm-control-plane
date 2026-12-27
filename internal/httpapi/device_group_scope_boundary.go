@@ -4,22 +4,27 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"slices"
+	"strings"
 
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
 // DeviceGroupScopeResolver reads a browser session's device-group scope
-// (#2927); auth.Store implements it. Passing no targets checks only whether
-// the session is restricted; passing one or more targets requires every target
-// to be inside the caller's scope for Admitted to be true.
+// (#2927) for an explicit access operation; auth.Store implements it. Passing
+// no targets checks only whether the qualifying role assignments for op are
+// restricted; passing one or more targets requires every target to be covered
+// by a complete qualifying assignment for Admitted to be true.
 type DeviceGroupScopeResolver interface {
-	DeviceGroupScope(context.Context, []byte, ...devicescope.Target) (devicescope.Verdict, error)
+	DeviceGroupScope(context.Context, []byte, auth.Operation, ...devicescope.Target) (devicescope.Verdict, error)
 }
 
 var (
@@ -27,6 +32,35 @@ var (
 	errFleetWideUnderScope     = errors.New("fleet-wide objects need an unscoped role")
 	errOutOfScopeTarget        = errors.New("every target must be inside the device group scope")
 )
+
+const maximumReportedOutOfScopeTargets = 16
+
+type outOfScopeTargetsError struct {
+	cause string
+}
+
+func (e *outOfScopeTargetsError) Error() string { return e.cause }
+
+func newOutOfScopeTargetsError(failed []devicescope.Target) error {
+	if len(failed) == 0 {
+		return errOutOfScopeTarget
+	}
+	ids := make([]string, 0, len(failed))
+	for _, target := range failed {
+		ids = append(ids, target.ID.String())
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) > maximumReportedOutOfScopeTargets {
+		extra := len(ids) - maximumReportedOutOfScopeTargets
+		return &outOfScopeTargetsError{
+			cause: fmt.Sprintf("Targets outside the permitted device scope: %s (+%d more).", strings.Join(ids[:maximumReportedOutOfScopeTargets], ", "), extra),
+		}
+	}
+	return &outOfScopeTargetsError{
+		cause: fmt.Sprintf("Targets outside the permitted device scope: %s.", strings.Join(ids, ", ")),
+	}
+}
 
 func deviceGroupScopeBodyLimit() uint64 {
 	limit := max(
@@ -60,7 +94,11 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 				next.ServeHTTP(writer, request)
 				return
 			}
-			route := devicescope.Route{Key: entry.key, Governed: entry.kind == routeCapability || entry.kind == routeStructural}
+			rawQuery := ""
+			if request.URL != nil {
+				rawQuery = request.URL.RawQuery
+			}
+			route := devicescope.Route{Key: entry.key, Governed: entry.kind == routeCapability || entry.kind == routeStructural, RawQuery: rawQuery}
 			if match, ok := routeMatchFromContext(request.Context()); ok {
 				route.Param = match.URLParam
 			}
@@ -69,6 +107,12 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 				next.ServeHTTP(writer, request)
 				return
 			}
+			// Carry the path target alongside the compiled operation so
+			// services (including bearer token paths) evaluate Decide against
+			// the exact target rather than treating a targeted route as global.
+			if plan.Target.Kind != devicescope.TargetNone && entry.operation.Key != "" {
+				request = request.WithContext(auth.WithOperation(request.Context(), entry.operation, plan.Target))
+			}
 			// Leave requests without a session pair to the route's authoriser.
 			sessionToken, _, ok := ownerEnrollmentCredentials(request)
 			if !ok {
@@ -76,9 +120,13 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 				return
 			}
 			if plan.Outcome == devicescope.CheckBody {
-				verdict, err := resolver.DeviceGroupScope(request.Context(), sessionToken)
+				verdict, err := resolver.DeviceGroupScope(request.Context(), sessionToken, entry.operation)
 				if err != nil {
 					writeFailure(writer, FailureSet{Dependency: err})
+					return
+				}
+				if verdict.Forbidden {
+					writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})
 					return
 				}
 				if !verdict.Restricted {
@@ -103,13 +151,20 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 					writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})
 					return
 				}
-				targetVerdict, err := resolver.DeviceGroupScope(request.Context(), sessionToken, targets...)
+				targetVerdict, err := resolver.DeviceGroupScope(request.Context(), sessionToken, entry.operation, targets...)
 				if err != nil {
 					writeFailure(writer, FailureSet{Dependency: err})
 					return
 				}
 				if devicescope.DecideTargets(targets, targetVerdict) == devicescope.Pass {
+					if entry.operation.Key != "" {
+						request = request.WithContext(auth.WithOperation(request.Context(), entry.operation, targets...))
+					}
 					next.ServeHTTP(writer, request)
+					return
+				}
+				if targetVerdict.Forbidden && len(targetVerdict.FailedTargets) > 0 {
+					writeFailure(writer, FailureSet{Authorization: newOutOfScopeTargetsError(targetVerdict.FailedTargets)})
 					return
 				}
 				writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})
@@ -118,9 +173,9 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 			var verdict devicescope.Verdict
 			var err error
 			if plan.Target.Kind == devicescope.TargetNone {
-				verdict, err = resolver.DeviceGroupScope(request.Context(), sessionToken)
+				verdict, err = resolver.DeviceGroupScope(request.Context(), sessionToken, entry.operation)
 			} else {
-				verdict, err = resolver.DeviceGroupScope(request.Context(), sessionToken, plan.Target)
+				verdict, err = resolver.DeviceGroupScope(request.Context(), sessionToken, entry.operation, plan.Target)
 			}
 			if err != nil {
 				writeFailure(writer, FailureSet{Dependency: err})

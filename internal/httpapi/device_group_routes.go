@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 )
@@ -122,7 +123,7 @@ func (routes deviceGroupRoutes) revise(writer http.ResponseWriter, request *http
 	}
 	groupID := chi.URLParam(request, "groupId")
 	input, ok := routes.mutation(request)
-	if !canonicalUUID(groupID) || !ok || (input.enrolments != nil && (input.expected == nil || *input.expected == 0)) {
+	if !canonicalid.Valid(groupID) || !ok || (input.enrolments != nil && (input.expected == nil || *input.expected == 0)) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -173,7 +174,7 @@ func (routes deviceGroupRoutes) read(writer http.ResponseWriter, request *http.R
 	if !ok {
 		return
 	}
-	if search != "" || cursor != "" || !canonicalUUID(groupID) {
+	if search != "" || cursor != "" || !canonicalid.Valid(groupID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -191,7 +192,7 @@ func (routes deviceGroupRoutes) read(writer http.ResponseWriter, request *http.R
 
 func (routes deviceGroupRoutes) delete(writer http.ResponseWriter, request *http.Request) {
 	groupID := chi.URLParam(request, "groupId")
-	if !canonicalUUID(groupID) || !validBodylessBrowserMutation(request, routes.config.ExpectedOrigin) {
+	if !canonicalid.Valid(groupID) || !validBodylessBrowserMutation(request, routes.config.ExpectedOrigin) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -228,7 +229,7 @@ func (routes deviceGroupRoutes) delete(writer http.ResponseWriter, request *http
 
 func (routes deviceGroupRoutes) readAssignedItems(writer http.ResponseWriter, request *http.Request) {
 	groupID := chi.URLParam(request, "groupId")
-	if !canonicalUUID(groupID) || request.URL.RawQuery != "" || request.URL.ForceQuery || !emptyBody(request) || headerPresent(request, "Authorization") {
+	if !canonicalid.Valid(groupID) || request.URL.RawQuery != "" || request.URL.ForceQuery || !emptyBody(request) || headerPresent(request, "Authorization") {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -286,7 +287,7 @@ func (routes deviceGroupRoutes) readRevision(writer http.ResponseWriter, request
 	if !ok {
 		return
 	}
-	if search != "" || cursor != "" || !canonicalUUID(groupID) {
+	if search != "" || cursor != "" || !canonicalid.Valid(groupID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -485,7 +486,7 @@ func canonicalDeviceGroupIDs(values []string) ([]string, bool) {
 	seen := make(map[string]struct{}, len(values))
 	result := make([]string, 0, len(values))
 	for _, value := range values {
-		if !canonicalUUID(value) {
+		if !canonicalid.Valid(value) {
 			return nil, false
 		}
 		if _, duplicate := seen[value]; duplicate {

@@ -243,7 +243,7 @@ func TestVersionCeilingAuthoringChecksTheOwnerBeforeTheBaseline(t *testing.T) {
 		name  string
 		actor auth.Session
 	}{
-		{"admin", ceilingActor(seedPolicyOwner(ctx, t, h, "admin", "general", true, true))},
+		{"operator", ceilingActor(seedPolicyOwner(ctx, t, h, "operator", "general", true, true))},
 		{"owner with no provider identity", ceilingActor(seedPolicyOwner(ctx, t, h, "owner", "general", true, false))},
 		{"no such session", ceilingActor(signedOut)},
 		{"no identity", auth.Session{}},

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appsbooks"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/raster"
@@ -20,8 +21,6 @@ func validManagedCursorText(cursor string) bool {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
 	return err == nil && base64.RawURLEncoding.EncodeToString(raw) == cursor
 }
-
-func managedUUID(value string) bool { return canonicalUUID(value) }
 
 func managedText(value string) bool {
 	return value != "" && uint64(len(value)) <= catalogueprotocol.CatalogueV1ManagedTextUTF8BytesMaximum && utf8.ValidString(value)
@@ -42,8 +41,8 @@ func managedRequestSummary(request pkgcatalogue.SelfServiceRequest) (cataloguepr
 	default:
 		return invalid, false
 	}
-	if request.Source != string(catalogueprotocol.ManagedCatalogueSourceV1SignedPackage) || !managedUUID(request.ID) || !managedUUID(request.ItemID) ||
-		!managedUUID(request.OfferID) || !managedUUID(request.RevisionID) || !managedText(request.TargetVersion) ||
+	if request.Source != string(catalogueprotocol.ManagedCatalogueSourceV1SignedPackage) || !canonicalid.Valid(request.ID) || !canonicalid.Valid(request.ItemID) ||
+		!canonicalid.Valid(request.OfferID) || !canonicalid.Valid(request.RevisionID) || !managedText(request.TargetVersion) ||
 		(state == catalogueprotocol.ManagedCatalogueStateV1Rejected && request.Reason == nil) || (request.Reason != nil && !managedReason(*request.Reason)) {
 		return invalid, false
 	}
@@ -62,8 +61,8 @@ func managedRequestSummary(request pkgcatalogue.SelfServiceRequest) (cataloguepr
 func managedCatalogueItem(entry pkgcatalogue.DeviceOfferedItem) (catalogueprotocol.ManagedCatalogueItemV1, bool) {
 	var invalid catalogueprotocol.ManagedCatalogueItemV1
 	approval := catalogueprotocol.ManagedCatalogueApprovalV1(entry.Approval)
-	if entry.Source != string(catalogueprotocol.ManagedCatalogueSourceV1SignedPackage) || !managedUUID(entry.ItemID) ||
-		!managedUUID(entry.OfferID) || !managedUUID(entry.RevisionID) || !managedText(entry.DisplayName) || !managedText(entry.TargetVersion) ||
+	if entry.Source != string(catalogueprotocol.ManagedCatalogueSourceV1SignedPackage) || !canonicalid.Valid(entry.ItemID) ||
+		!canonicalid.Valid(entry.OfferID) || !canonicalid.Valid(entry.RevisionID) || !managedText(entry.DisplayName) || !managedText(entry.TargetVersion) ||
 		(approval != catalogueprotocol.ManagedCatalogueApprovalV1Required && approval != catalogueprotocol.ManagedCatalogueApprovalV1NotRequired) {
 		return invalid, false
 	}
@@ -132,7 +131,7 @@ func managedStoreRequestSummary(request appsbooks.StoreRequest) (catalogueprotoc
 	}
 	requestedAt, requestedErr := request.RequestedAt.UTC().MarshalText()
 	stateAt, stateErr := request.StateAt.UTC().MarshalText()
-	if !managedUUID(request.ID.String()) || !managedUUID(request.ItemID.String()) || !managedUUID(request.OfferID.String()) || !managedAppStoreID(request.AppStoreID) ||
+	if !canonicalid.Valid(request.ID.String()) || !canonicalid.Valid(request.ItemID.String()) || !canonicalid.Valid(request.OfferID.String()) || !managedAppStoreID(request.AppStoreID) ||
 		(request.Reason != nil && !managedReason(*request.Reason)) || requestedErr != nil || stateErr != nil || request.RequestedAt.IsZero() || request.StateAt.IsZero() {
 		return invalid, false
 	}
@@ -155,7 +154,7 @@ func managedCatalogueStoreItem(entry appsbooks.StoreOffer) (catalogueprotocol.Ma
 	if !managedText(name) {
 		name = entry.Asset.AdamID
 	}
-	if !managedUUID(entry.ItemID.String()) || !managedUUID(entry.OfferID.String()) || !managedAppStoreID(entry.Asset.AdamID) {
+	if !canonicalid.Valid(entry.ItemID.String()) || !canonicalid.Valid(entry.OfferID.String()) || !managedAppStoreID(entry.Asset.AdamID) {
 		return invalid, false
 	}
 	item := catalogueprotocol.ManagedCatalogueStoreItemV3{ItemID: entry.ItemID.String(), DisplayName: name, OfferID: entry.OfferID.String(),

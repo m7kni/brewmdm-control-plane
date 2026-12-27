@@ -12,7 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
+	"github.com/m7kni/brewmdm-control-plane/internal/policyread"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -67,7 +68,7 @@ func (service *Service) SigningKeys(ctx context.Context, actor auth.Session) (Si
 		if err != nil {
 			return err
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, actor, now, authz.PolicyRead); err != nil {
+		if err := policyread.RequireRead(ctx, tx, actor, now); err != nil {
 			return err
 		}
 		queries := policydb.New(tx)
@@ -179,15 +180,15 @@ func (service *Service) ChangeSigningKey(ctx context.Context, actor auth.Session
 			func() (int64, error) { return queries.SetPolicySigningRootRetiring(ctx, expectedEpoch) },
 			func() (int64, error) {
 				return 1, queries.InsertPolicySigningRoot(ctx, policydb.InsertPolicySigningRootParams{
-					Epoch: nextEpoch, InstanceID: pgUUID(who.instance), PublicKey: next.PublicKey, PublicKeyFingerprint: next.Fingerprint,
-					WrappingKeyVersion: int64(next.WrappingKeyVersion), Nonce: next.Nonce, Ciphertext: next.Ciphertext, Tag: next.Tag, CreatedAt: pgTime(who.now),
+					Epoch: nextEpoch, InstanceID: pgconv.UUID(who.instance), PublicKey: next.PublicKey, PublicKeyFingerprint: next.Fingerprint,
+					WrappingKeyVersion: int64(next.WrappingKeyVersion), Nonce: next.Nonce, Ciphertext: next.Ciphertext, Tag: next.Tag, CreatedAt: pgconv.Timestamptz(who.now.UTC()),
 				})
 			},
 			func() (int64, error) {
 				return queries.MovePolicySigningEpoch(ctx, policydb.MovePolicySigningEpochParams{Epoch: nextEpoch, ExpectedEpoch: expectedEpoch})
 			},
 			func() (int64, error) {
-				return 1, queries.InsertPolicyKeyChange(ctx, policydb.InsertPolicyKeyChangeParams{FromEpoch: expectedEpoch, ToEpoch: nextEpoch, Document: document, ChangedAt: pgTime(who.now)})
+				return 1, queries.InsertPolicyKeyChange(ctx, policydb.InsertPolicyKeyChangeParams{FromEpoch: expectedEpoch, ToEpoch: nextEpoch, Document: document, ChangedAt: pgconv.Timestamptz(who.now.UTC())})
 			},
 		} {
 			if rows, err := change(); err != nil {
@@ -257,7 +258,7 @@ func (service *Service) RetireSigningKey(ctx context.Context, actor auth.Session
 		if macs != 0 {
 			return ErrSigningKeyInUse
 		}
-		if rows, err := queries.RetirePolicySigningRoot(ctx, policydb.RetirePolicySigningRootParams{Epoch: epoch, RetiredAt: pgTime(who.now)}); err != nil {
+		if rows, err := queries.RetirePolicySigningRoot(ctx, policydb.RetirePolicySigningRootParams{Epoch: epoch, RetiredAt: pgconv.Timestamptz(who.now.UTC())}); err != nil {
 			return err
 		} else if rows != 1 {
 			return ErrSigningKeyConflict
@@ -279,8 +280,8 @@ func (who signingKeyActor) fact(epoch int64, fingerprint []byte, macs int64) aud
 	return audit.PolicySigningKey{Actor: who.user, Session: who.session, AgentCredential: who.agentCredential, Epoch: epoch, Fingerprint: fingerprint, DevicesLeft: macs, At: who.now}
 }
 
-// changeKeys runs one change of the keys for an Owner. A person needs a recent
-// confirmation; an Owner's agent credential needs only its grant.
+// changeKeys runs one change of the keys for an Owner or Admin. A person needs
+// recent confirmation; an agent credential needs only its grant.
 func (service *Service) changeKeys(ctx context.Context, actor auth.Session, change func(context.Context, pgx.Tx, *policydb.Queries, signingKeyActor) error) error {
 	if service == nil || service.pool == nil || service.keys == nil || service.appender == nil || ctx == nil {
 		return ErrPolicyUnavailable
@@ -309,7 +310,7 @@ func (service *Service) changeKeys(ctx context.Context, actor auth.Session, chan
 			if who.now, err = store.DatabaseNow(ctx, tx); err != nil {
 				return err
 			}
-			if err := auth.RequireFreshNativeOwnerSession(ctx, tx, user, session, who.now); err != nil {
+			if err := auth.RequireFreshNativeAdministrativeSession(ctx, tx, user, session, who.now); err != nil {
 				return err
 			}
 		}

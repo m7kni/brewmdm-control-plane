@@ -42,7 +42,8 @@ func TestListCandidateEvidenceQueryCountDoesNotGrow(t *testing.T) {
 		}
 	}
 	owner, actor, session := uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES ($1,'owner','active'),($2,'operator','active')`, owner, actor)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active'),($2,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,CASE id WHEN $1 THEN 'owner' ELSE 'operator' END,false FROM person`, owner, actor)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
 		VALUES($1,$2,'general',sha256($3),sha256($4),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`,
 		session, actor, []byte(session.String()), []byte(actor.String()))

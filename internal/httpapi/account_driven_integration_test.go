@@ -441,7 +441,7 @@ func TestMountedAccountDrivenEnrolment(t *testing.T) {
 	if f.count(t, "SELECT count(*) FROM mdm_account_driven_issuances") != 3 || f.count(t, "SELECT count(*) FROM mdm_scep_challenges") != 3 {
 		t.Fatal("refused requests minted a profile or SCEP challenge")
 	}
-	if f.count(t, "SELECT count(*) FROM users WHERE role IS NULL") != 1 || f.count(t, "SELECT count(*) FROM users") != 1 ||
+	if f.count(t, "SELECT count(*) FROM users u WHERE NOT EXISTS (SELECT FROM access_assignments a WHERE a.user_id=u.id)") != 1 || f.count(t, "SELECT count(*) FROM users") != 1 ||
 		f.count(t, "SELECT count(*) FROM oidc_identities") != 1 || f.count(t, "SELECT count(*) FROM sessions") != 0 {
 		t.Fatal("MDM browser authentication changed console identity or session state")
 	}

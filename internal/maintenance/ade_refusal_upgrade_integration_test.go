@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	migrations "github.com/m7kni/brewmdm-control-plane/db/migrations"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
@@ -20,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/retention"
 	"github.com/m7kni/brewmdm-control-plane/internal/retentionpolicy"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -94,40 +96,29 @@ type preADEDatabase struct {
 func newPreADEDatabase(ctx context.Context, t *testing.T, prior *appschema.Source) preADEDatabase {
 	t.Helper()
 	db := preADEDatabase{h: testdb.StartEmpty(t)}
+	db.configured = retentionpolicy.NewService(db.h.ApplicationPool())
 	if prior == nil {
 		applyMaintenanceSchema(ctx, t, db.h)
-	} else if err := appschema.Apply(ctx, db.h.MigrationPool(), *prior); err != nil {
-		t.Fatalf("apply actual 057 schema: %v", err)
-	} else if _, err := db.h.MigrationPool().Exec(ctx, `ALTER TABLE oidc_connections ADD COLUMN trust_digest bytea`); err != nil {
-		// The Owner signs in under the current rules, which read a column step
-		// 164 adds. walkedPreADEDatabase drops it again before the walk.
-		t.Fatalf("add the sign-in binding column: %v", err)
-	}
-	db.configured = retentionpolicy.NewService(db.h.ApplicationPool())
-	db.owner = seedRetentionPolicyOwner(ctx, t, db.h)
-	initial, err := db.configured.Current(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	week := uint64(7)
-	changes := map[retentionpolicy.Class]*uint64{retentionpolicy.TransientAuthDeviceState: &week}
-	if prior != nil {
-		// The current audit sweep prunes notifications under step 210's
-		// grants. Keep audit events unbounded for the 057 parent using a
-		// supported policy choice, not extra schema or grants.
-		db.priorAuditDays = initial.Item(retentionpolicy.AuditEvents).RetentionDays
-		if db.priorAuditDays == nil {
-			t.Fatal("expected a bounded predecessor audit policy to restore after the upgrade")
+		db.owner = seedRetentionPolicyOwner(ctx, t, db.h)
+		initial, err := db.configured.Current(ctx)
+		if err != nil {
+			t.Fatal(err)
 		}
-		changes[retentionpolicy.AuditEvents] = nil
+		week := uint64(7)
+		request, err := retentionpolicy.NewUpdateRequest(db.owner.UserID, db.owner.ID, initial.Revision, "pre-ade-policy-revision", "Select retention windows for the pre-ADE parent", false, map[retentionpolicy.Class]*uint64{retentionpolicy.TransientAuthDeviceState: &week})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if db.revised, err = db.configured.Update(ctx, request); err != nil {
+			t.Fatalf("revise stated policy: %v", err)
+		}
+	} else {
+		if err := appschema.Apply(ctx, db.h.MigrationPool(), *prior); err != nil {
+			t.Fatalf("apply actual 057 schema: %v", err)
+		}
+		seedPreADEPolicy(ctx, t, &db)
 	}
-	request, err := retentionpolicy.NewUpdateRequest(db.owner.UserID, db.owner.ID, initial.Revision, "pre-ade-policy-revision", "Select retention windows for the pre-ADE parent", false, changes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if db.revised, err = db.configured.Update(ctx, request); err != nil {
-		t.Fatalf("revise stated policy: %v", err)
-	}
+	var err error
 	db.runtimePolicy = retention.NewRuntimePolicyService(db.h.ApplicationPool(), nil)
 	if err := db.runtimePolicy.Ensure(ctx); err != nil {
 		t.Fatal(err)
@@ -150,6 +141,52 @@ func newPreADEDatabase(ctx context.Context, t *testing.T, prior *appschema.Sourc
 	return db
 }
 
+// seedPreADEPolicy models an Owner's saved change on schema 057. The current
+// authoriser cannot run there, but the current scheduler can bind and run this
+// policy on the unchanged historical schema.
+func seedPreADEPolicy(ctx context.Context, t *testing.T, db *preADEDatabase) {
+	t.Helper()
+	owner := uuid.New()
+	const reason = "Select retention windows for the pre-ADE parent"
+	if err := store.WithTx(ctx, db.h.ApplicationPool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1,'owner','active')`, owner); err != nil {
+			return err
+		}
+		initial, err := retentionpolicy.CurrentInTransaction(ctx, tx)
+		if err != nil {
+			return err
+		}
+		db.priorAuditDays = initial.Item(retentionpolicy.AuditEvents).RetentionDays
+		if db.priorAuditDays == nil {
+			t.Fatal("expected a bounded predecessor audit policy to restore after the upgrade")
+		}
+		// Step 057 does not grant the audit sweep access to notification data.
+		// A supported unbounded policy avoids that sweep, not extra grants.
+		if _, err := tx.Exec(ctx, `UPDATE retention_class_policies SET retention_days=CASE WHEN retention_class='audit-events' THEN NULL ELSE 7 END,
+			revision=$2, updated_by_owner_user_id=$1, updated_at=transaction_timestamp()
+			WHERE retention_class IN ('audit-events','transient-auth-device-state')`, owner, initial.Revision+1); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE retention_policy_state SET revision=$2,updated_by_owner_user_id=$1,updated_at=transaction_timestamp() WHERE singleton`, owner, initial.Revision+1); err != nil {
+			return err
+		}
+		db.revised, err = retentionpolicy.CurrentInTransaction(ctx, tx)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `WITH change AS (
+			INSERT INTO retention_policy_change_events (revision,actor_owner_user_id,idempotency_digest,request_fingerprint,previous_policy,effective_policy,shortening_confirmed,reason,occurred_at)
+			VALUES ($2,$1,sha256('pre-ade fixture key'),sha256('pre-ade fixture request'),$3,$4,false,$5,transaction_timestamp())
+			RETURNING revision, occurred_at
+		) INSERT INTO audit_events (event_type,actor_user_id,occurred_at,data)
+		SELECT 'retention.policy.changed',$1,occurred_at,jsonb_build_object('revision',revision) FROM change`, owner, db.revised.Revision, initial, db.revised, reason)
+		return err
+	}); err != nil {
+		t.Fatalf("seed predecessor retention policy: %v", err)
+	}
+	db.owner.UserID = owner.String()
+}
+
 // walkedPreADEDatabase completes the parent at the actual 057 schema and then
 // performs the real upgrade through 058, 059 and 060 to the current schema.
 func walkedPreADEDatabase(ctx context.Context, t *testing.T) preADEDatabase {
@@ -160,16 +197,10 @@ func walkedPreADEDatabase(ctx context.Context, t *testing.T) preADEDatabase {
 		t.Fatal(err)
 	}
 	db := newPreADEDatabase(ctx, t, &prior)
-	if _, err := db.h.MigrationPool().Exec(ctx, `ALTER TABLE oidc_connections DROP COLUMN trust_digest`); err != nil {
-		t.Fatalf("restore the prior schema: %v", err)
-	}
 	if err := appschema.Apply(ctx, db.h.MigrationPool(), current); err != nil {
 		t.Fatalf("walk forward to current schema: %v", err)
 	}
-	// What a deployment apply does after the upgrade: it adopts the connection.
-	if _, err := db.h.MigrationPool().Exec(ctx, `UPDATE oidc_connections SET trust_digest = config_digest`); err != nil {
-		t.Fatalf("adopt the provider connection: %v", err)
-	}
+	db.owner = seedRetentionPolicyOwnerSession(ctx, t, db.h, uuid.MustParse(db.owner.UserID))
 	return db
 }
 

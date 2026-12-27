@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-protocol/go/protocol"
 )
@@ -374,7 +375,7 @@ func readPostinstallDebt(ctx context.Context, tx pgx.Tx, item, enrolment uuid.UU
 	for _, last := range sent {
 		ran := steps
 		if last.asked { // The ask has the id of its delivery.
-			own, err := readScriptSteps(ctx, tx, item, enrolment, hostedUUID(last.delivery), now, limits.SweepHistoryRows)
+			own, err := readScriptSteps(ctx, tx, item, enrolment, pgconv.ZeroToNullUUID(last.delivery), now, limits.SweepHistoryRows)
 			if err != nil {
 				return nil, err
 			}
@@ -613,9 +614,11 @@ func endScriptStep(ctx context.Context, tx pgx.Tx, step *scriptStep) error {
 		return ErrConflict
 	}
 	step.unstored = false
-	// Expiry is recorded on the package step. It has no script answer.
-	reason := ""
-	if step.reason == StepSuperseded {
+	reason := "answered"
+	switch step.reason {
+	case StepNotIssued, StepNoResult:
+		reason = "expired"
+	case StepSuperseded:
 		reason = "approval-ended"
 	}
 	return managedscript.CloseCatalogueRequest(ctx, tx, step.request, *step.closedAt, reason)

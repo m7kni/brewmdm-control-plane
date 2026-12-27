@@ -1,11 +1,7 @@
 .fleet-page,
 .device-detail-page,
-.fleet-device-workspace,
 .fleet-summary,
-.fleet-actions,
-.fleet-inventory,
-.fleet-compliance,
-.fleet-operations {
+.fleet-actions {
   display: grid;
   gap: var(--space-4);
 }
@@ -40,10 +36,7 @@
   border-top: var(--console-hairline) solid var(--color-border-default);
 }
 
-.fleet-page__header,
-.device-detail-page__header,
-.fleet-section__header,
-.fleet-operation__header {
+.fleet-section__header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -229,30 +222,16 @@
   line-height: 1.45;
 }
 
-.fleet-page__header,
-.device-detail-page__header {
-  flex-wrap: wrap;
-}
-
 .device-detail-page .fleet-section__header {
   flex-wrap: wrap;
 }
 
-.device-detail-page__badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-
 .device-detail-page,
-.device-detail-page__header,
 .fleet-summary {
   min-width: 0;
 }
 
 .device-detail-page > *,
-.device-detail-page__header > *,
 .fleet-summary > *,
 .device-declarations-tab,
 .device-declarations-tab > *,
@@ -350,27 +329,7 @@
   font-weight: var(--font-weight-medium);
 }
 
-.fleet-page__eyebrow,
-.fleet-section__eyebrow {
-  margin: 0;
-  color: var(--color-fg-soft);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-label);
-  line-height: 1.45;
-  text-transform: uppercase;
-}
-
-.fleet-page__title,
-.device-detail-page__title {
-  margin: 0;
-  color: var(--color-fg-default);
-  font-size: var(--font-size-2xl);
-  line-height: 1.3;
-}
-
 .fleet-page__description,
-.fleet-section__description,
 .fleet-muted {
   margin: 0;
   color: var(--color-fg-soft);
@@ -445,8 +404,7 @@
   );
 }
 
-.fleet-summary__item,
-.fleet-compliance__item {
+.fleet-summary__item {
   display: grid;
   gap: var(--space-1);
   padding: var(--space-3);
@@ -455,8 +413,7 @@
   border-radius: var(--radius-control);
 }
 
-.fleet-summary__label,
-.fleet-compliance__label {
+.fleet-summary__label {
   color: var(--color-fg-soft);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
@@ -465,8 +422,7 @@
   text-transform: uppercase;
 }
 
-.fleet-summary__value,
-.fleet-compliance__value {
+.fleet-summary__value {
   margin: 0;
   color: var(--color-fg-default);
   font-size: var(--font-size-md);
@@ -477,15 +433,6 @@
   align-content: start;
 }
 
-.fleet-operations__list {
-  display: grid;
-  gap: var(--space-3);
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.fleet-retirement,
 .fleet-retirement__list,
 .fleet-retirement__item {
   display: grid;
@@ -504,28 +451,6 @@
   background: var(--color-bg-hover);
   border: var(--console-hairline) solid var(--color-border-default);
   border-radius: var(--radius-control);
-}
-
-.fleet-retirement__confirmation {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.fleet-operation {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--color-bg-surface);
-  border: var(--console-hairline) solid var(--color-border-default);
-  border-radius: var(--radius-container);
-}
-
-.fleet-operation__title {
-  margin: 0;
-  color: var(--color-fg-default);
-  font-size: var(--font-size-md);
-  line-height: 1.5;
 }
 
 .fleet-operation__targets {
@@ -583,6 +508,13 @@
   gap: var(--space-1);
 }
 
+.fleet-bulk-targets {
+  max-block-size: min(9rem, 22dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
 .fleet-package-lookup > summary {
   list-style: none;
 }
@@ -606,10 +538,7 @@
 }
 
 @media (max-width: 56.1875rem) {
-  .fleet-page__header,
-  .device-detail-page__header,
-  .fleet-section__header,
-  .fleet-operation__header {
+  .fleet-section__header {
     flex-wrap: wrap;
     min-width: 0;
   }

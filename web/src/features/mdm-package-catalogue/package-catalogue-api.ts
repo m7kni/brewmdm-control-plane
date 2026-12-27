@@ -315,6 +315,8 @@ export const macRequestStates = [
   'changed',
   'expired',
   'credential-ended',
+  'scope-ended',
+  'offer-ended',
 ] as const
 export type MacRequestState = (typeof macRequestStates)[number]
 

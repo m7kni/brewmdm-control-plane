@@ -393,7 +393,7 @@ func TestQ4ServiceRemoveRefusesHistoricalReservedAbsentClaim(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := layerHarness(t)
 			ctx := context.Background()
-			writer := layerSession(t, h, "admin")
+			writer := layerSession(t, h, "operator")
 			enrolment := layerEnrolment(t, h)
 			if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO mdm_issued_access_rights(enrolment_id,rights_mask) VALUES($1,8191)`, enrolment); err != nil {
 				t.Fatal(err)
@@ -724,12 +724,12 @@ func TestDelegatedProfileDeliveryAndReplacement(t *testing.T) {
 				t.Fatal(err)
 			}
 			session := auth.Session{UserID: actor.MintedByUserID, AgentGrant: &auth.AgentGrant{TokenID: uuid.MustParse(actor.TokenID), UseID: actor.UseID, Capability: authz.OperationsCreate}}
-			ctx = auth.WithAdmittedAgent(ctx, session)
-			delivery, err := service.Upload(ctx, session, target.String(), raw, "first-profile-delivery")
+			agentCtx := auth.WithAdmittedAgent(ctx, session)
+			delivery, err := service.Upload(agentCtx, session, target.String(), raw, "first-profile-delivery")
 			if err != nil {
 				t.Fatal(err)
 			}
-			replay, err := service.Upload(ctx, session, target.String(), raw, "first-profile-delivery")
+			replay, err := service.Upload(agentCtx, session, target.String(), raw, "first-profile-delivery")
 			if err != nil || replay.AssignmentID != delivery.AssignmentID || replay.LayerAssignmentID != delivery.LayerAssignmentID {
 				t.Fatalf("replay: %v", err)
 			}
@@ -745,7 +745,7 @@ func TestDelegatedProfileDeliveryAndReplacement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			replaced, err := service.Upload(ctx, session, target.String(), replacement, "approved-replacement-key")
+			replaced, err := service.Upload(agentCtx, session, target.String(), replacement, "approved-replacement-key")
 			if err != nil {
 				t.Fatalf("approved replacement: %v", err)
 			}
@@ -765,7 +765,7 @@ func TestDelegatedProfileDeliveryAndReplacement(t *testing.T) {
 					t.Fatalf("superseded command state=%q err=%v", state, err)
 				}
 			}
-			replay, err = service.Upload(ctx, session, target.String(), replacement, "approved-replacement-key")
+			replay, err = service.Upload(agentCtx, session, target.String(), replacement, "approved-replacement-key")
 			if err != nil || replay.ProfileID != replaced.ProfileID || replay.LayerRevision != replaced.LayerRevision || replay.Generation != replaced.Generation {
 				t.Fatalf("replacement replay: %+v %v", replay, err)
 			}
@@ -791,12 +791,12 @@ func TestDelegatedProfileDeliveryAndReplacement(t *testing.T) {
 			if err != nil || same.ProfileID != replaced.ProfileID || same.LayerRevision != replaced.LayerRevision || same.Generation != replaced.Generation || same.CommandUUID != "" {
 				t.Fatalf("unchanged profile through another grant: %+v %v", same, err)
 			}
-			firstPresentation, err := service.Upload(ctx, session, other.String(), presentation, "first-presentation-key")
+			firstPresentation, err := service.Upload(agentCtx, session, other.String(), presentation, "first-presentation-key")
 			if err != nil {
 				t.Fatalf("first presentation: %v", err)
 			}
 			updatedPresentation := []byte(strings.Replace(string(presentation), "Presentation profile", "Updated presentation", 1))
-			updated, err := service.Upload(ctx, session, other.String(), updatedPresentation, "replace-presentation-key")
+			updated, err := service.Upload(agentCtx, session, other.String(), updatedPresentation, "replace-presentation-key")
 			if err != nil || updated.ProfileID == firstPresentation.ProfileID || updated.DisplayName != "Updated presentation" {
 				t.Fatalf("ordinary replacement without a pin: %+v %v", updated, err)
 			}

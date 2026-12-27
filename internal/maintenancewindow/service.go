@@ -15,6 +15,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -317,6 +319,9 @@ func (service *Service) OverrideSchedule(ctx context.Context, sessionValue auth.
 		return ErrNotFound
 	}
 	return storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
 			return ErrUnavailable
@@ -324,11 +329,46 @@ func (service *Service) OverrideSchedule(ctx context.Context, sessionValue auth.
 		if err := requireWindowWrite(ctx, tx, sessionValue, now); err != nil {
 			return err
 		}
+		accessActor, err := auth.ResolveActorForSession(ctx, tx, sessionValue, now, authz.OperationsCreate, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
 		var state string
 		if err = tx.QueryRow(ctx, `SELECT state FROM operation_schedules WHERE id=$1 FOR UPDATE`, schedule).Scan(&state); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
 			return ErrUnavailable
+		}
+		targetRows, err := tx.Query(ctx, `SELECT endpoint_id FROM operation_schedule_targets WHERE schedule_id=$1 ORDER BY endpoint_id`, schedule)
+		if err != nil {
+			return ErrUnavailable
+		}
+		endpoints, err := pgx.CollectRows(targetRows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return ErrUnavailable
+		}
+		if len(endpoints) > 0 {
+			targets := make([]devicescope.Target, len(endpoints))
+			for i, id := range endpoints {
+				targets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}
+			}
+			decision, err := auth.Decide(ctx, tx, accessActor, auth.OperationFor("operation-schedules.maintenance-override", authz.OperationsCreate), targets...)
+			if err != nil {
+				return ErrUnavailable
+			}
+			if decision.Result != auth.Permit {
+				anyVisible, err := auth.AnyReadableTargets(ctx, tx, accessActor, targets...)
+				if err != nil {
+					return ErrUnavailable
+				}
+				if !anyVisible {
+					return ErrNotFound
+				}
+				return ErrForbidden
+			}
 		}
 		if state != "pending" {
 			return ErrConflict

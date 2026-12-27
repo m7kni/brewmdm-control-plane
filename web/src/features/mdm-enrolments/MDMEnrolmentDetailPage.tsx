@@ -174,8 +174,7 @@ function CheckInWarning({
 export function EnrolmentRecord(props: EnrolmentRecordProps) {
   const { detail, busy, onRefresh } = props
   const {
-    role,
-    ownerAuthority,
+    administrativeAuthority,
     hasCapability,
     deviceGroupScoped,
     appleMDMDisabled,
@@ -249,10 +248,9 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
           detail.enrolment.state === 'active' &&
           detail.enrolment.enrolmentType === 'device' &&
           mayReviewLinks(
-            role,
-            hasCapability('device-groups.manage'),
+            hasCapability('device-groups.manage', 'fleet'),
             deviceGroupScoped,
-            ownerAuthority,
+            administrativeAuthority,
           ) ? (
             <SuggestedLinkReview
               record={{
@@ -876,8 +874,10 @@ function useReturnChoices(
   detail: MDMFleetEnrolmentDetail,
   actionVisit: object | null,
 ) {
-  const { hasCapability, ownerAuthority, sessionIdentity } = useCapabilities()
-  const mayChooseProfile = ownerAuthority && hasCapability('identity.manage')
+  const { hasCapability, administrativeAuthority, sessionIdentity } =
+    useCapabilities()
+  const mayChooseProfile =
+    administrativeAuthority && hasCapability('identity.manage', 'fleet')
   const mayRead =
     hasCapability('device.destructive') &&
     isReturnCandidate(detail) &&

@@ -22,9 +22,8 @@ func (failingAudit) Append(context.Context, audit.Transaction, audit.Entry) erro
 
 func TestLifecycleRequiresSignedInOwnerBeforeBusinessLookup(t *testing.T) {
 	for _, scenario := range []struct{ name, statement string }{
-		{"admin", `UPDATE users SET role='admin' WHERE id=$1`},
-		{"operator", `UPDATE users SET role='operator' WHERE id=$1`},
-		{"auditor", `UPDATE users SET role='auditor' WHERE id=$1`},
+		{"operator", `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`},
+		{"auditor", `UPDATE access_assignments SET role='auditor' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`},
 		{"disabled-user", `UPDATE users SET state='disabled',disabled_at=clock_timestamp() WHERE id=$1`},
 		{"session-without-identity", `UPDATE sessions SET oidc_identity_id=NULL WHERE user_id=$1`},
 		{"disabled-identity", `UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp() WHERE user_id=$1`},
@@ -214,9 +213,7 @@ func TestLifecycleRechecksFreshnessAfterIdempotencyLockWait(t *testing.T) {
 	}
 }
 
-// The structural Owner rule reads the live role: past authority the unknown
-// enrolment is the refusal, and the same session is refused once its user is an
-// Admin.
+// The same live session retains authority as Admin, then loses it as Operator.
 func TestLifecycleFollowsTheOwnersLiveRole(t *testing.T) {
 	h := lifecycleDatabase(t)
 	request := lifecycleOwner(t, h)
@@ -229,14 +226,20 @@ func TestLifecycleFollowsTheOwnersLiveRole(t *testing.T) {
 	if err := retire(); err == nil || errors.Is(err, ErrForbidden) {
 		t.Fatalf("Owner = %v, want past authority", err)
 	}
-	if _, err := h.MigrationPool().Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, request.OwnerUserID); err != nil {
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, request.OwnerUserID); err != nil {
+		t.Fatal(err)
+	}
+	if err := retire(); err == nil || errors.Is(err, ErrForbidden) {
+		t.Fatalf("Admin = %v, want past authority", err)
+	}
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, request.OwnerUserID); err != nil {
 		t.Fatal(err)
 	}
 	if err := retire(); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin = %v, want forbidden", err)
+		t.Fatalf("Operator = %v, want forbidden", err)
 	}
 	if _, err := service.Issue(ctx, request); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin issue = %v, want forbidden", err)
+		t.Fatalf("Operator issue = %v, want forbidden", err)
 	}
 }
 
@@ -332,7 +335,7 @@ func TestLifecycleAuthorityMutationWinsBeforeLockWait(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer func() { _ = blocker.Rollback(context.Background()) }()
-				statement := `UPDATE users SET role='admin' WHERE id=$1`
+				statement := `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`
 				if mutation == "revoke" {
 					statement = `UPDATE sessions SET revoked_at=clock_timestamp() WHERE user_id=$1`
 				}
@@ -399,7 +402,7 @@ func TestLifecycleAuthorityMutationWaitsUntilRetirementCommits(t *testing.T) {
 				t.Fatal(err)
 			}
 			changed := make(chan error, 1)
-			statement := `UPDATE users SET role='admin' WHERE id=$1`
+			statement := `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`
 			if mutation == "revoke" {
 				statement = `UPDATE sessions SET revoked_at=clock_timestamp() WHERE user_id=$1`
 			}

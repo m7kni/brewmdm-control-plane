@@ -72,7 +72,7 @@ func newADETestBrowser(t *testing.T) *adeTestBrowser {
 	exec("INSERT INTO oidc_connections (id,issuer,client_id,client_secret_reference,client_secret_version_locator,token_endpoint_auth_method,redirect_uri,discovery_document_uri,discovery_document_digest,authorization_endpoint,token_endpoint,jwks_uri,config_revision,config_digest) VALUES ($1,'https://issuer.example.test','client','secret://oidc/test','version/1','client_secret_basic','https://console.example.test/callback','https://issuer.example.test/discovery',sha256('d'),'https://issuer.example.test/authorize','https://issuer.example.test/token','https://issuer.example.test/jwks',1,sha256('c'))", connection)
 	for _, subject := range []string{"one", "two"} {
 		user, identity := uuid.New(), uuid.New()
-		exec("INSERT INTO users(id,role,state) VALUES ($1,NULL,'active')", user)
+		exec("INSERT INTO users(id,state) VALUES($1,'active')", user)
 		exec("INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) VALUES ($1,$2,'https://issuer.example.test',$4,$3)", identity, connection, user, subject)
 
 		provider.persons[subject] = oidc.EnrolmentIdentity{UserID: user, IdentityID: identity, AuthorityDigest: sha256.Sum256([]byte(subject))}

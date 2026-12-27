@@ -174,7 +174,7 @@ func addAdvisoryRiskOpenAPI(document map[string]any) {
 		"packageIdentity": text, "groupId": id,
 	})
 	receipt := closedOpenAPIObject([]string{"id"}, map[string]any{"id": id})
-	operation := waveSixBrowserOperation("Accept a retained CVE risk as Owner until expiresAt. Optional packageKind and packageIdentity must be supplied together; groupId limits coverage to current members. Both scopes can be combined. The change is audited and contacts no devices.", body, receipt, "201")
+	operation := waveSixBrowserOperation("Accept a retained CVE risk as Owner or Admin until expiresAt. Optional packageKind and packageIdentity must be supplied together; groupId limits coverage to current members. Both scopes can be combined. The change is audited and contacts no devices.", body, receipt, "201")
 	operation["responses"].(map[string]any)["404"] = map[string]any{"description": "No retained finding matches the requested scope"}
 	paths[advisoryRiskPath] = map[string]any{"post": operation}
 	addBrowserSessionPaths(document, paths)

@@ -11,7 +11,9 @@ Generated from the served OpenAPI document. See the [API reference](index.md) fo
 
 Exact fleet-config:apply bearer only; browser credentials are refused. Applies exactly the recomputed plan named by planDigest in one serializable transaction, or nothing; created or updated Brewfiles publish complete signed policy revisions in that same transaction. Absence never deletes; only an explicit absent resource with no retained reference does. Content-Type must be exactly application/json; non-empty Content-Encoding is refused; request transport at most 12582912 bytes.
 
-- Parameters: `Authorization` (header, required), `Idempotency-Key` (header, required).
+- Parameters:
+    - `Authorization` (header, required). Exact case-sensitive Bearer syntax, a single header, no whitespace in the presentation
+    - `Idempotency-Key` (header, required). Printable ASCII without spaces; a retry with identical request digests returns the original receipt
 - Request body: `application/json` with `bundleDigest` (required), `expiresAt` (required), `files` (required), `planDigest` (required), `root` (required), `sourceRevision` (required).
 - Responses: 200 Immutable apply receipt; an identical retry returns the same bytes; 400 Safe correlated fleet configuration refusal; nothing was applied; 401 Safe correlated fleet configuration refusal; nothing was applied; 403 Safe correlated fleet configuration refusal; nothing was applied; 404 Safe correlated fleet configuration refusal; nothing was applied; 409 Stale or expired plan, changed request under a used Idempotency-Key, retained reference, domain conflict or concurrent write; nothing was applied; 422 Safe correlated fleet configuration refusal; nothing was applied; 429 Safe correlated fleet configuration refusal; nothing was applied; 503 Safe correlated fleet configuration refusal; nothing was applied.
 
@@ -20,7 +22,12 @@ Exact fleet-config:apply bearer only; browser credentials are refused. Applies e
 Owner or Admin general browser session or exact scoped bearer, never both. Content-Type must be exactly application/json; non-empty Content-Encoding and any Idempotency-Key are refused. Decoded root plus files at most 8388608 bytes; request transport at most 12582912 bytes. No apply or ownership is granted.
 
 - Agent credential: `fleet-config:export`.
-- Parameters: `Authorization` (header), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Authorization` (header). Exact case-sensitive Bearer syntax, a single header, no whitespace in the presentation
+    - `Origin` (header). Required for browser sessions (omit for an agent credential).
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`. Required for browser sessions (omit for an agent credential).
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`. Required for browser sessions (omit for an agent credential).
+    - `X-CSRF-Token` (header). Must match the CSRF cookie for browser authentication. Omit for bearer authentication.
 - Request body: `application/json` with `scope` (required), `sourceRevision` (required), `reportOmissions`.
 - Responses: 200 Read-only content-addressed result; 400 Safe correlated fleet configuration refusal; 401 Safe correlated fleet configuration refusal; 403 Safe correlated fleet configuration refusal; 404 Safe correlated fleet configuration refusal; 409 Safe correlated fleet configuration refusal; 422 Safe correlated fleet configuration refusal; 429 Safe correlated fleet configuration refusal; 503 Safe correlated fleet configuration refusal.
 
@@ -112,7 +119,9 @@ Receive a GitHub webhook delivery
 
 Authenticated only by the signature of the saved webhook secret. A push to the saved repository and ref asks for a comparison with Git. Nothing in the delivery is used as configuration, and nothing is applied.
 
-- Parameters: `X-GitHub-Event` (header, required), `X-Hub-Signature-256` (header, required).
+- Parameters:
+    - `X-GitHub-Event` (header, required). push asks for a comparison. ping is answered. Anything else is ignored.
+    - `X-Hub-Signature-256` (header, required). sha256= and the HMAC of the body, in hex
 - Request body: `application/json`.
 - Responses: 202 Verified; 400 Not a JSON delivery; 401 The signature does not match, or no secret is saved; 413 The delivery is too large; 429 Too many deliveries; the hourly comparison still finds the change; 503 Unavailable.
 
@@ -120,7 +129,7 @@ Authenticated only by the signature of the saved webhook secret. A push to the s
 
 Browser session and double-submit CSRF required. Bearer and Idempotency-Key headers are refused. Suspension commits its audit and state atomically before any edit is possible. Only a fresh successful apply restores ownership.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `X-CSRF-Token` (header), `resourceClass` (path, required), `resourceId` (path, required).
 - Request body: `application/json` with `reason` (required).
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
@@ -130,6 +139,11 @@ Browser session and double-submit CSRF required. Bearer and Idempotency-Key head
 Owner or Admin general browser session or exact scoped bearer, never both. Content-Type must be exactly application/json; non-empty Content-Encoding and any Idempotency-Key are refused. Decoded root plus files at most 8388608 bytes; request transport at most 12582912 bytes. No apply or ownership is granted.
 
 - Agent credential: `fleet-config:plan`.
-- Parameters: `Authorization` (header), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Authorization` (header). Exact case-sensitive Bearer syntax, a single header, no whitespace in the presentation
+    - `Origin` (header). Required for browser sessions (omit for an agent credential).
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`. Required for browser sessions (omit for an agent credential).
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`. Required for browser sessions (omit for an agent credential).
+    - `X-CSRF-Token` (header). Must match the CSRF cookie for browser authentication. Omit for bearer authentication.
 - Request body: `application/json`.
 - Responses: 200 Read-only content-addressed result; 400 Safe correlated fleet configuration refusal; 401 Safe correlated fleet configuration refusal; 403 Safe correlated fleet configuration refusal; 404 Safe correlated fleet configuration refusal; 409 Safe correlated fleet configuration refusal; 422 Safe correlated fleet configuration refusal; 429 Safe correlated fleet configuration refusal; 503 Safe correlated fleet configuration refusal.

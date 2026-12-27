@@ -424,6 +424,7 @@ function mountRequestsPage(t, { role, ownerAuthority, capabilities }) {
   const authority = {
     role,
     ownerAuthority,
+    administrativeAuthority: ownerAuthority || role === 'admin',
     capabilities,
     hasCapability: (capability) => capabilities.includes(capability),
     sessionIdentity: {},
@@ -583,6 +584,10 @@ test('RequestsPage gates combined policy activation on server ownerAuthority rat
     assert.match(nonAuthorityOwner, />Approve<\/button>/u)
     assert.doesNotMatch(nonAuthorityOwner, />Approve and activate<\/button>/u)
 
+    assert.match(
+      await renderFor('admin', false),
+      />Approve and activate<\/button>/u,
+    )
     const customOwner = await renderFor('custom', true)
     assert.match(customOwner, />Approve and activate<\/button>/u)
   } finally {
@@ -999,6 +1004,7 @@ test('device-scoped self-service panels keep local user view without fleet-wide 
           displayName: 'Fixture',
           role: 'operator',
           ownerAuthority: false,
+          administrativeAuthority: false,
           deviceGroupScoped: false,
           capabilities: new Set(['fleet.read']),
           hasCapability: (capability) => capability === 'fleet.read',

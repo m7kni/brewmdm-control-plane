@@ -6,8 +6,8 @@ design_status: approved
 
 # Role storage and comparison queries
 
-**Design record, approved, mostly not built yet.** One part is in use: queued one-off MDM
-commands follow the requester's current access. For the current behaviour, see
+**Design record, approved.** It describes the release B conversion and the storage rules
+for multiple roles, with the release A layout for comparison. For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 This appendix belongs to [Roles and scoped access](design.md). Numbers refer to the [implementation plan](design.md#implementation-plan).
@@ -16,7 +16,7 @@ These SQL blocks describe the proposed migrations in the `public` schema. Each s
 
 | Before | Destination |
 | --- | --- |
-| users.id | Remains the user key. Also the assignment ID in A and on conversion. Later assignments take new UUIDs. |
+| users.id | Remains the user key. Also seeds the assignment ID on conversion. Resolve the real assignment ID for all reads and writes in B; new assignments take their own UUIDs. |
 | users.role, custom_role_id, role_source, current_role_event_id | Same columns on access_assignments. No role gives zero rows. A null source stays unknown. Keep the event pointer including null after retention. State, removal and identity stay on the person. |
 | user_device_group_scopes | limited, set_by_user_id, set_at. Absent means fleet-wide. Show dormant limits on roleless people and Owners separately in A. Discard dormant limits on conversion. |
 | user_device_group_scope_groups | Distinct group IDs in access_assignment_groups. Limited with zero groups means zero devices. Deleting groups removes links only. |
@@ -176,11 +176,18 @@ ALTER TABLE custom_role_capabilities DROP CONSTRAINT custom_role_capabilities_ca
 
 ## 08 - Stopped conversion in B
 
-Stop every writer and take a backup before the first B start. Use the ordinary migration runner. Refuse inside its transaction. Show only the page and remedy in the error. Resolve names on A as an Owner. The directory projection collapses equal winners, ignores lower roles until 09 and requires equality for the unrestricted people too. No plan means all mapping scopes default to fleet-wide. Reject a limited Admin independently. In A explicitly clear stale plans when their last affected person disappears.
+Follow the [stopped upgrade procedure](../../guide/self-hosting/upgrade-backup-restore.md#convert-to-role-assignments).
+Use the ordinary migration runner. Refuse inside its transaction. Show only the page and remedy in the error.
+Resolve names on A as an Owner. The directory projection collapses equal winners, ignores lower roles until 09
+and requires equality for unrestricted people too. No plan means all mapping scopes default to fleet-wide.
+Reject a limited Admin independently. In A explicitly clear stale plans when their last affected person disappears.
+B writers keep at most one assignment per person under the user lock. An empty scope remains a limited
+assignment with no group rows; it is not fleet-wide. Owners and Admins are fleet-wide. B leaves the release
+gains table empty and reads projections without writes.
 
 ```sql
 LOCK TABLE users,scim_identities,scim_group_memberships,scim_group_role_mappings,access_plan,
- access_plan_mappings,access_plan_groups,user_device_group_scopes,user_device_group_scope_groups,device_groups IN ACCESS EXCLUSIVE MODE;
+ access_plan_mappings,access_plan_groups,user_device_group_scopes,user_device_group_scope_groups,device_groups,device_group_revisions IN ACCESS EXCLUSIVE MODE;
 CREATE TABLE access_release_gains (
  release text PRIMARY KEY CHECK(release IN ('09','10')),
  gains jsonb NOT NULL CHECK(jsonb_typeof(gains)='array'),
@@ -226,15 +233,35 @@ GRANT SELECT,INSERT,DELETE ON access_assignment_groups,access_mapping_groups TO 
 
 The following snapshot comparison runs after adding columns. Exclude the two new mapping fields in the A snapshot definition in both releases. Directory choices are valid only while their confirmed inputs match.
 
+For installations with permanently removed people, apply this rule to the conversion below. Keep every limited row in the confirmation requirement and snapshot. Reject the plan if a person in the snapshot was removed after `confirmed_at`. Under the conversion locks, separate rows whose `users.removed_at` is not null before checking limited Admins, computing directory winners or inserting assignments. Preserve their complete `access_before` rows as history only, including empty limits and group IDs. No assignment may belong to a removed person. Include that retained history with `UNION ALL` in `access_after` for both comparisons and verify that it belongs only to removed people. Never change a removed person's state. Disabled people with a null `removed_at` still pass through every ordinary assignment and scope check.
+
 ```sql
+CREATE TABLE access_removed_history (
+ user_id uuid PRIMARY KEY REFERENCES users(id), role text NOT NULL, custom_role_id uuid,
+ role_source text, current_role_event_id uuid, limited boolean NOT NULL,
+ set_by_user_id uuid, set_at timestamptz, groups uuid[] NOT NULL
+);
+REVOKE ALL ON access_removed_history FROM PUBLIC, brewmdm_app;
+INSERT INTO access_removed_history SELECT b.* FROM access_before b JOIN users u ON u.id=b.user_id
+ WHERE u.removed_at IS NOT NULL;
 DO $$
 BEGIN
- IF EXISTS(SELECT FROM access_before WHERE limited AND role='admin')
+ IF EXISTS(SELECT FROM access_before b JOIN users u ON u.id=b.user_id
+           WHERE u.removed_at IS NULL AND b.limited AND b.role='admin')
  OR (EXISTS(SELECT FROM access_before WHERE limited) AND
  (NOT EXISTS(SELECT FROM access_plan p CROSS JOIN access_snapshot s WHERE p.snapshot=s.snapshot)
+ OR EXISTS(SELECT FROM access_plan p JOIN users u ON u.removed_at > p.confirmed_at
+           WHERE p.snapshot->'people' @> jsonb_build_array(jsonb_build_object('user_id',u.id))
+              OR p.snapshot->'members' @> jsonb_build_array(jsonb_build_object('user_id',u.id)))
  OR EXISTS(SELECT connection_id,external_group_id FROM access_matches w JOIN access_before b USING(user_id)
- WHERE b.limited AND b.role_source='scim' AND w.precedence=1 EXCEPT SELECT connection_id,external_group_id FROM access_plan_mappings)
- OR EXISTS(SELECT FROM access_plan_groups x JOIN device_groups d ON d.id=x.group_id
+ JOIN users u ON u.id=b.user_id WHERE u.removed_at IS NULL AND b.limited AND b.role_source='scim'
+ AND w.precedence=1 EXCEPT SELECT connection_id,external_group_id FROM access_plan_mappings)
+ OR EXISTS(SELECT FROM access_plan_groups x JOIN access_plan_mappings p USING(connection_id,external_group_id)
+           WHERE NOT p.limited)
+ OR EXISTS(SELECT FROM (
+     SELECT group_id FROM access_plan_groups
+     UNION SELECT unnest(b.groups) FROM access_before b JOIN users u ON u.id=b.user_id WHERE u.removed_at IS NULL
+ ) x JOIN device_groups d ON d.id=x.group_id
  LEFT JOIN device_group_revisions r ON r.group_id=d.id AND r.revision=d.current_revision
  WHERE r.protected_target_eligible IS NOT TRUE)
  OR EXISTS(SELECT FROM access_plan_mappings p JOIN scim_group_role_mappings m USING(connection_id,external_group_id) WHERE p.limited AND m.role='admin')))
@@ -250,18 +277,20 @@ CREATE VIEW access_winners AS
  FILTER(WHERE g.group_id IS NOT NULL),'{}'::uuid[]) ELSE '{}'::uuid[] END groups
  FROM access_matches w JOIN scim_group_role_mappings m USING(connection_id,external_group_id)
  LEFT JOIN access_mapping_groups g USING(connection_id,external_group_id)
- WHERE w.precedence=1 GROUP BY w.user_id,w.role;
+ JOIN users u ON u.id=w.user_id
+ WHERE u.removed_at IS NULL AND w.precedence=1 GROUP BY w.user_id,w.role;
 INSERT INTO access_assignments(id,user_id,role,custom_role_id,role_source,current_role_event_id,limited,set_by_user_id,set_at)
  SELECT b.user_id,b.user_id,b.role,b.custom_role_id,b.role_source,b.current_role_event_id,
  CASE WHEN b.role_source='scim' THEN w.limited ELSE b.limited END,b.set_by_user_id,b.set_at
- FROM access_before b LEFT JOIN access_winners w ON w.user_id=b.user_id AND w.role=b.role
- WHERE b.role_source IS DISTINCT FROM 'scim' OR w.user_id IS NOT NULL;
+ FROM access_before b JOIN users u ON u.id=b.user_id LEFT JOIN access_winners w ON w.user_id=b.user_id AND w.role=b.role
+ WHERE u.removed_at IS NULL AND (b.role_source IS DISTINCT FROM 'scim' OR w.user_id IS NOT NULL);
 INSERT INTO access_assignment_groups
  SELECT a.id,unnest(CASE WHEN a.role_source='scim' THEN w.groups ELSE b.groups END)
  FROM access_assignments a JOIN access_before b USING(user_id) LEFT JOIN access_winners w USING(user_id);
 CREATE VIEW access_after AS
  SELECT a.user_id,a.role,a.custom_role_id,a.role_source,a.current_role_event_id,a.limited,a.set_by_user_id,a.set_at,
- ARRAY(SELECT group_id FROM access_assignment_groups WHERE assignment_id=a.id ORDER BY 1) groups FROM access_assignments a;
+ ARRAY(SELECT group_id FROM access_assignment_groups WHERE assignment_id=a.id ORDER BY 1) groups FROM access_assignments a
+ UNION ALL SELECT * FROM access_removed_history;
 ```
 
 ### Both comparisons must return zero rows
@@ -273,7 +302,9 @@ SELECT * FROM access_before EXCEPT ALL SELECT * FROM access_after;
 SELECT * FROM access_after EXCEPT ALL SELECT * FROM access_before;
 DO $$
 BEGIN
- IF EXISTS(SELECT * FROM access_before EXCEPT ALL SELECT * FROM access_after)
+ IF EXISTS(SELECT FROM access_removed_history h JOIN users u ON u.id=h.user_id WHERE u.removed_at IS NULL)
+ OR EXISTS(SELECT FROM access_assignments a JOIN users u ON u.id=a.user_id WHERE u.removed_at IS NOT NULL)
+ OR EXISTS(SELECT * FROM access_before EXCEPT ALL SELECT * FROM access_after)
  OR EXISTS(SELECT * FROM access_after EXCEPT ALL SELECT * FROM access_before)
  THEN RAISE EXCEPTION 'Return to release A, People and roles > Upgrade access. Reconcile directory roles and scopes, then confirm again.'; END IF;
 END $$;
@@ -415,7 +446,7 @@ BEGIN
     ELSIF OLD.reader_occurrence_id IS NOT NULL AND OLD.reader_withdrawn_at IS NULL
         AND NEW.reader_withdrawn_at IS NOT NULL AND NEW.reader_withdrawal_digest IS NOT NULL
         AND (to_jsonb(NEW) - withdrawal) = (to_jsonb(OLD) - withdrawal)
-        AND EXISTS (SELECT FROM public.users u JOIN public.access_assignments a ON a.user_id=u.id WHERE u.id = NEW.reader_withdrawal_owner_user_id AND a.role = 'owner' AND u.state = 'active')
+        AND EXISTS (SELECT FROM public.users u JOIN public.access_assignments a ON a.user_id=u.id WHERE u.id = NEW.reader_withdrawal_owner_user_id AND a.role IN ('owner','admin') AND u.state = 'active')
         AND (EXISTS (SELECT FROM public.sessions s WHERE s.id = NEW.reader_withdrawal_session_id
                 AND s.user_id = NEW.reader_withdrawal_owner_user_id AND s.scope = 'general' AND s.revoked_at IS NULL
                 AND s.idle_expires_at > clock_timestamp() AND s.absolute_expires_at > clock_timestamp())
@@ -432,6 +463,19 @@ END;
 $$;
 ALTER TABLE users DROP COLUMN role,DROP COLUMN custom_role_id,DROP COLUMN role_source,DROP COLUMN current_role_event_id;
 ```
+
+## 09 - Multiple roles without a schema change
+
+Reuse the assignment, mapping and release gains tables from B. Preserve the assignment ID
+for a surviving directory role when its device groups change. Persist one directory assignment
+per matching preset or custom role, with source `scim`. An empty group scope has no group
+rows but still has an assignment or mapping row. Count those rows, and mappings with no
+members, when checking custom role references. Lock the role when adding, moving or checking
+references for retirement.
+
+The [startup transaction](appendix-interfaces.md#request-contracts) commits reconciled
+assignments, audit and the `09` completion record together. The completion record, not an
+audit row or the schema digest, tells later starts that the release ran.
 
 ## 10 - Reader withdrawal
 

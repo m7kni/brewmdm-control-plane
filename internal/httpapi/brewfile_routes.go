@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/brewfile"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
@@ -139,7 +140,7 @@ func (x brewfileRoutes) save(w http.ResponseWriter, r *http.Request, revise bool
 	}
 	schema := brewfileCreateSchema
 	if revise {
-		if !canonicalUUID(chi.URLParam(r, "brewfileId")) {
+		if !canonicalid.Valid(chi.URLParam(r, "brewfileId")) {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}
@@ -172,7 +173,7 @@ func (x brewfileRoutes) save(w http.ResponseWriter, r *http.Request, revise bool
 	var targetDeviceID *string
 	if value, ok := fields["targetDeviceId"]; ok {
 		var v string
-		if json.Unmarshal(value, &v) != nil || !canonicalUUID(v) || target != nil {
+		if json.Unmarshal(value, &v) != nil || !canonicalid.Valid(v) || target != nil {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}
@@ -213,7 +214,7 @@ func (x brewfileRoutes) activate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "brewfileId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -247,7 +248,7 @@ func (x brewfileRoutes) activate(w http.ResponseWriter, r *http.Request) {
 }
 func (x brewfileRoutes) history(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "brewfileId")
-	if !x.validRead(r) || !canonicalUUID(id) {
+	if !x.validRead(r) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

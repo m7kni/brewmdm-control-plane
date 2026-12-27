@@ -10,6 +10,7 @@ import (
 	"errors"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"io"
 	"io/fs"
 	"net/http"
@@ -753,9 +754,9 @@ WHERE c.command_uuid=$1`, first).Scan(&state, &parkReason, &hasAlarm); err != ni
 
 		now = now.Add(2 * time.Hour)
 		marked, err := mdmdb.New(pool).MarkMDMCommandTerminal(ctx, mdmdb.MarkMDMCommandTerminalParams{
-			QueueID:   toPGUUID(queueID),
+			QueueID:   pgconv.UUID(queueID),
 			State:     string(StateAcknowledged),
-			UpdatedAt: toPGTime(now),
+			UpdatedAt: pgconv.Timestamptz(now.UTC()),
 		})
 		if err != nil {
 			t.Fatal(err)

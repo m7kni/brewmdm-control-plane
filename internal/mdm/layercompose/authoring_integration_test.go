@@ -24,6 +24,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"github.com/micromdm/plist"
 )
 
@@ -63,7 +64,7 @@ func layerSession(t *testing.T, h *testdb.Harness, role string) auth.Session {
 	t.Helper()
 	ctx := context.Background()
 	user, session := uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role) VALUES($1,$2)`, user, role); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: user, Role: role}); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("token:"+session.String())), sha256.Sum256([]byte("csrf:"+session.String()))
@@ -102,6 +103,37 @@ func layerEnrolment(t *testing.T, h *testdb.Harness) uuid.UUID {
 		t.Fatal(err)
 	}
 	return id
+}
+
+func TestFileVaultExclusionChecksOperatorScope(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newStandingProfile(t)
+	pool := f.h.ApplicationPool()
+	operator, owner := layerSession(t, f.h, "operator"), layerSession(t, f.h, "owner")
+	if _, err := pool.Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, operator.UserID, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	exclude := func(actor auth.Session) error {
+		_, err := NewAuthoring(pool, nil, nil).ExcludeFileVault(ctx, actor, f.enrolment.String(), "com.example.exclusion", "FileVault", "operator-exclusion", "", func(pgx.Tx, profiles.Delivery, bool) error {
+			called = true
+			return nil
+		})
+		return err
+	}
+	if err := exclude(operator); !errors.Is(err, profiles.ErrForbidden) || called {
+		t.Fatalf("exclusion outside scope: callback=%v, err=%v", called, err)
+	}
+	var work bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM mdm_layer_assignments WHERE enrolment_id=$1)
+ OR EXISTS(SELECT FROM mdm_layer_triggers WHERE enrolment_id=$1)
+ OR EXISTS(SELECT FROM mdm_enrolment_queue WHERE enrolment_id=$1)`, f.enrolment).Scan(&work); err != nil || work {
+		t.Fatalf("work after refusal: %v, err=%v", work, err)
+	}
+	if err := exclude(layerSession(t, f.h, "operator")); err != nil || !called {
+		t.Fatalf("exclusion inside scope: callback=%v, err=%v", called, err)
+	}
 }
 
 func TestFileVaultExclusionCanonicalUserEnrollmentFence(t *testing.T) {

@@ -119,7 +119,8 @@ func TestPublishSnapshotCommitsSuccessfulRunAndCurrentPointerAtomically(t *testi
 	}
 
 	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
 	tokenDigest := sha256.Sum256([]byte(sessionID.String()))
@@ -178,7 +179,8 @@ func TestListExternalDevicesSynthesizesStableUncorrelatedResultWhenCorrelationIs
 		t.Fatal(err)
 	}
 	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatal(err)
 	}
 	tokenDigest := sha256.Sum256([]byte(sessionID.String()))

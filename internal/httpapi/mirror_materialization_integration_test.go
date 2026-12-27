@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mirrormaterialization"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
@@ -97,7 +98,7 @@ func TestMirrorMaterializationCredentialMintKeepsStepUpAndTheRestIsRoutine(t *te
 	}
 }
 
-func TestMirrorMaterializationOwnerMutationsRefuseAdmin(t *testing.T) {
+func TestMirrorMaterializationMutationsRequireAdministrativeAccess(t *testing.T) {
 	t.Parallel()
 	proof := newMirrorMaterializationProof(t)
 	credential := proof.issueCredential(t)
@@ -106,8 +107,8 @@ func TestMirrorMaterializationOwnerMutationsRefuseAdmin(t *testing.T) {
 	}
 	_ = readProofBody(t, credential)
 
-	if _, err := proof.harness.ApplicationPool().Exec(context.Background(), `UPDATE users SET role='admin' WHERE id=$1`, proof.ownerUserID); err != nil {
-		t.Fatalf("make materialisation actor Admin: %v", err)
+	if _, err := proof.harness.ApplicationPool().Exec(context.Background(), `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, proof.ownerUserID); err != nil {
+		t.Fatalf("make materialisation actor Operator: %v", err)
 	}
 	jobBody := fmt.Sprintf(`{"assignmentId":"%s","assignmentRevision":%d,"assignmentDigest":"%s","materialisationPlanId":"%s","materialisationPlanDigest":"%s","formulaName":"homebrew/core/wget","bottleTag":"arm64_sonoma","upstreamUrl":"https://upstream.example.test/homebrew/wget.arm64_sonoma.bottle.tar.gz","artefactSha256":"%s","mirrorUrl":"%s"}`,
 		proof.assignmentID, proof.assignmentRev, proof.assignmentHash, proof.planID, proof.planDigest, proofArtefactSHA, proofMirrorURL)
@@ -123,7 +124,7 @@ func TestMirrorMaterializationOwnerMutationsRefuseAdmin(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			response := proof.ownerPost(t, test.path, test.body)
 			if response.StatusCode != http.StatusUnauthorized {
-				t.Fatalf("Admin mutation = %d %q, want 401", response.StatusCode, readProofBody(t, response))
+				t.Fatalf("Operator mutation = %d %q, want 401", response.StatusCode, readProofBody(t, response))
 			}
 			_ = readProofBody(t, response)
 		})
@@ -135,10 +136,17 @@ func TestMirrorMaterializationOwnerMutationsRefuseAdmin(t *testing.T) {
 			(SELECT count(*) FROM mirror_materialiser_credentials),
 			(SELECT count(*) FROM mirror_materialisation_jobs),
 			(SELECT count(*) FROM mirror_materialiser_credentials WHERE revoked_at IS NOT NULL)`).Scan(&credentials, &jobs, &revoked); err != nil {
-		t.Fatalf("read refused Admin mutation effects: %v", err)
+		t.Fatalf("read refused Operator mutation effects: %v", err)
 	}
 	if credentials != 1 || jobs != 0 || revoked != 0 {
-		t.Fatalf("refused Admin mutation effects = credentials:%d jobs:%d revoked:%d, want 1/0/0", credentials, jobs, revoked)
+		t.Fatalf("refused Operator mutation effects = credentials:%d jobs:%d revoked:%d, want 1/0/0", credentials, jobs, revoked)
+	}
+	if _, err := proof.harness.ApplicationPool().Exec(t.Context(), `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, proof.ownerUserID); err != nil {
+		t.Fatal(err)
+	}
+	response := proof.ownerPost(t, "/api/v1/homebrew-mirror-materialiser-credentials/"+proof.materialiserCredentialID+"/revoke", `{}`)
+	if response.StatusCode != http.StatusNoContent || len(readProofBody(t, response)) != 0 {
+		t.Fatalf("Admin credential revocation = %d, want empty 204", response.StatusCode)
 	}
 }
 
@@ -911,7 +919,8 @@ func newMirrorMaterializationProof(t *testing.T) mirrorMaterializationProof {
 	tokenDigest := mirrorMaterializationBrowserDigest("brewmdm.session-token/v1", ownerToken)
 	csrfDigest := mirrorMaterializationBrowserDigest("brewmdm.session-csrf/v1", ownerCSRF)
 	if _, err := pool.Exec(ctx, `
-		INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp());
+		WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person;
 		INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at)
 		VALUES($2,$1,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`,
 		pgx.QueryExecModeSimpleProtocol, ownerID, sessionID, tokenDigest[:], csrfDigest[:]); err != nil {
@@ -1040,7 +1049,7 @@ func (proof *mirrorMaterializationProof) issueCredential(t *testing.T) *http.Res
 	if err := json.Unmarshal(body, &value); err != nil {
 		t.Fatalf("decode materialiser credential response: %v", err)
 	}
-	if !canonicalUUID(value.CredentialID) || value.Audience != mirrormaterialization.MaterialiserAudience || value.ExpiresAt == "" {
+	if !canonicalid.Valid(value.CredentialID) || value.Audience != mirrormaterialization.MaterialiserAudience || value.ExpiresAt == "" {
 		t.Fatalf("materialiser credential response = %#v, want authenticated credential metadata", value)
 	}
 	token, err := base64.RawURLEncoding.DecodeString(value.BearerToken)
@@ -1101,7 +1110,7 @@ func (proof *mirrorMaterializationProof) createAndClaim(t *testing.T) {
 		ID     string `json:"materialisationJobId"`
 		Digest string `json:"materialisationJobDigest"`
 	}
-	if err := json.Unmarshal(jobResponse, &job); err != nil || !canonicalUUID(job.ID) || len(job.Digest) != 43 {
+	if err := json.Unmarshal(jobResponse, &job); err != nil || !canonicalid.Valid(job.ID) || len(job.Digest) != 43 {
 		t.Fatalf("decode materialisation job response %q: %#v %v", jobResponse, job, err)
 	}
 	claimResponse := proof.claimJob(t)
@@ -1138,7 +1147,7 @@ func (proof *mirrorMaterializationProof) applyClaimResponse(t *testing.T, claimB
 		LeaseID    string `json:"claimLeaseId"`
 		Generation uint64 `json:"claimLeaseGeneration"`
 	}
-	if err := json.Unmarshal(claimBody, &claim); err != nil || !canonicalUUID(claim.JobID) || len(claim.JobDigest) != 43 || !canonicalUUID(claim.LeaseID) || claim.Generation == 0 {
+	if err := json.Unmarshal(claimBody, &claim); err != nil || !canonicalid.Valid(claim.JobID) || len(claim.JobDigest) != 43 || !canonicalid.Valid(claim.LeaseID) || claim.Generation == 0 {
 		t.Fatalf("decode materialisation claim response %q: %#v %v", claimBody, claim, err)
 	}
 	proof.jobID, proof.jobDigest, proof.claimLeaseID, proof.claimGeneration = claim.JobID, claim.JobDigest, claim.LeaseID, claim.Generation

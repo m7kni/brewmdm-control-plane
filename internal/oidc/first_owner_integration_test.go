@@ -54,7 +54,8 @@ func TestFirstEverydayOwnerUsesOnlyTheNamedOIDCEmail(t *testing.T) {
 			h.assertNotElevated(first)
 			if h.count(`SELECT count(*) FROM users u JOIN oidc_identities i ON i.user_id = u.id
 JOIN oidc_connections c ON c.id = i.connection_id
-WHERE u.role = 'owner' AND u.state = 'active' AND u.role_source = 'local'
+JOIN access_assignments a ON a.user_id=u.id
+WHERE a.role='owner' AND u.state='active' AND a.role_source='local' AND NOT a.limited
   AND i.subject = $1 AND i.issuer = c.issuer AND c.state = 'active' AND NOT c.jit_enabled`, firstOwnerTestSubject) != 1 ||
 				h.count(`SELECT count(*) FROM oidc_admission_policy WHERE singleton AND NOT jit_enabled`) != 1 ||
 				h.count(`SELECT count(*) FROM users`) != 1 {
@@ -138,7 +139,7 @@ func TestFirstEverydayOwnerDoesNotNeedAnEmergencyAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := h.signIn(map[string]any{"sub": firstOwnerTestSubject, "email": firstOwnerTestAddress})
-	if first.Code != http.StatusSeeOther || sessionCookie(first) == "" || h.count(`SELECT count(*) FROM users WHERE role = 'owner' AND state = 'active'`) != 1 {
+	if first.Code != http.StatusSeeOther || sessionCookie(first) == "" || h.count(`SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE a.role='owner' AND u.state='active'`) != 1 {
 		t.Fatal("the ordinary Owner could not sign in without an emergency account")
 	}
 }
@@ -200,7 +201,7 @@ func TestFirstEverydayOwnerConcurrentCallbacksCreateOneGrant(t *testing.T) {
 	close(start)
 	complete.Wait()
 	if !signedIn[0] || !signedIn[1] || h.auditCount(firstOwnerGrantedEvent) != 1 ||
-		h.count(`SELECT count(*) FROM users WHERE role = 'owner' AND state = 'active'`) != 1 ||
+		h.count(`SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE a.role='owner' AND u.state='active'`) != 1 ||
 		h.count(`SELECT count(*) FROM oidc_identities WHERE subject = $1`, firstOwnerTestSubject) != 1 {
 		t.Fatal("concurrent sign-ins did not converge on one grant and the same ordinary identity")
 	}
@@ -262,7 +263,7 @@ func TestFirstEverydayOwnerDoesNotRearmAfterAnotherOwnerWasEstablished(t *testin
 	// sign-in, the protected Owner is the only current Owner, but the history
 	// must not be mistaken for first setup.
 	ordinary := h.ordinaryUser("previous-ordinary-owner", "owner")
-	if _, err := h.db.ApplicationPool().Exec(h.ctx, `UPDATE users SET role = 'auditor' WHERE id = $1`, ordinary); err != nil {
+	if _, err := h.db.ApplicationPool().Exec(h.ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, ordinary); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.boot(trust); err != nil {

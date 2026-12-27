@@ -13,6 +13,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/iosdestructive"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 type fixture struct {
@@ -98,7 +99,7 @@ func TestPreflightRefusesOnPersistedTargets(t *testing.T) {
 			// Leave the enrolment enabled and checked in: only the terminal
 			// channel tombstone must cause this refusal.
 			actor := uuid.New()
-			if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+			if _, err := rolefixture.Create(ctx, h.MigrationPool(), rolefixture.RoleSpec{UserID: actor, Role: "owner"}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := h.MigrationPool().Exec(ctx, `WITH receipt AS (

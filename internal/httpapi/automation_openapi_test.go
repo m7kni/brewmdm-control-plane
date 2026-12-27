@@ -52,7 +52,11 @@ func TestAutomationOpenAPI(t *testing.T) {
 	const runs = "/api/v1/scripts/{scriptId}/runs"
 	requireParameter(runs, "get", "path", "scriptId")
 	requireParameter(runs, "post", "path", "scriptId")
-	requireParameter("/api/v1/devices/{deviceId}/script-runs", "get", "path", "deviceId")
+	const deviceRuns = "/api/v1/devices/{deviceId}/script-runs"
+	requireParameter(deviceRuns, "get", "path", "deviceId")
+	if at(doc, "paths", deviceRuns, "get", "responses", "404") == nil {
+		t.Errorf("GET %s missing 404 response for an out-of-scope device", deviceRuns)
+	}
 	for _, tc := range []struct{ path, method, code, list, field, kind string }{
 		{"/api/v1/scripts", "get", "200", "items", "latestRevision", "integer"},
 		{runs, "post", "201", "requests", "agentUpdateNeeded", "boolean"},

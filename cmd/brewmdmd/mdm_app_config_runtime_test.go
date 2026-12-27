@@ -143,7 +143,7 @@ AND a.data=jsonb_build_object('schemaVersion',1,'bundleIdentifier',r.bundle_iden
 			t.Fatal(err)
 		}
 	}
-	exec(`UPDATE users SET role='admin' WHERE id=$1`, actor.UserID)
+	exec(`UPDATE access_assignments SET role='admin',current_role_event_id=NULL WHERE user_id=$1`, actor.UserID)
 	request("", strings.Replace(create, `":0,`, `":2,`, 1), 200)
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_events a WHERE a.event_type='mdm.app-configuration.saved'
 AND a.actor_user_id=$1 AND a.actor_device_id IS NULL AND a.subject_id IS NULL
@@ -157,7 +157,7 @@ AND NOT EXISTS(SELECT 1 FROM api_agent_domain_events l WHERE l.event_id=a.id)`, 
 	if json.Unmarshal([]byte(request("", "", 200)), &page) != nil || len(page.Configurations) != 1 || len(page.Configurations[0]) != 3 || page.Configurations[0]["revision"] != float64(3) || page.Configurations[0]["bundleIdentifier"] != "com.example.app" || page.Configurations[0]["createdAt"] == nil {
 		t.Fatal("list is not current metadata only")
 	}
-	exec(`UPDATE users SET role='auditor' WHERE id=$1`, actor.UserID)
+	exec(`UPDATE access_assignments SET role='auditor',current_role_event_id=NULL WHERE user_id=$1`, actor.UserID)
 	request("", "", 403)
 	request("", strings.Replace(create, `":0,`, `":3,`, 1), 403)
 	if strings.Contains(logs.String(), "fixture-value") || strings.Contains(logs.String(), "serial_number") {

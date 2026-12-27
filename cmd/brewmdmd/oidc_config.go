@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/config"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
@@ -96,6 +97,9 @@ func runOIDCConfigCommand(ctx context.Context, action string, stdout io.Writer) 
 		// The serving process is stopped, so this command brings the schema
 		// forward exactly as server startup would.
 		if err := prepareOIDCApplySchema(ctx, applicationPool, processConfig, mailQuota); err != nil {
+			return err
+		}
+		if err := access.ApplyReleaseGains(ctx, applicationPool); err != nil {
 			return err
 		}
 		if err := preflightInstanceKeys(ctx, applicationPool, processConfig, mailQuota, false); err != nil {

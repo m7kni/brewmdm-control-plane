@@ -34,6 +34,7 @@ type MDMLayerAuthoringService interface {
 	Read(context.Context, auth.Session, uuid.UUID) (layercompose.AssignmentDetail, error)
 	ListMembers(context.Context, auth.Session, uuid.UUID, string, uint64) (layercompose.MemberPage, error)
 	ListGroupAssignments(context.Context, auth.Session, string, uint64) (layercompose.GroupAssignmentPage, error)
+	ReadGroupAssignment(context.Context, auth.Session, uuid.UUID) (layercompose.GroupAssignmentPage, error)
 	SetGroupPriority(context.Context, auth.Session, uuid.UUID, int, string) (layercompose.PriorityRevision, error)
 	SetGroupPriorityAt(context.Context, auth.Session, uuid.UUID, int, int64, string) (layercompose.PriorityRevision, error)
 	ReadGroupPriority(context.Context, auth.Session, uuid.UUID) (layercompose.GroupPriority, error)
@@ -495,9 +496,21 @@ func (r mdmLayerRoutes) pagedRead(request *http.Request) (string, bool) {
 	return cursor, valid && len(query) <= 1 && (len(query) == 0 || len(query["cursor"]) == 1) && len(cursor) <= 128
 }
 
-// listGroupAssignments pages the standing group profile assignments.
+// listGroupAssignments pages the standing group profile assignments, or
+// finds one active assignment for a console link from its group.
 func (r mdmLayerRoutes) listGroupAssignments(w http.ResponseWriter, request *http.Request) {
 	cursor, ok := r.pagedRead(request)
+	var filter uuid.UUID
+	query := request.URL.Query()
+	if ids, filtered := query["assignmentId"]; filtered {
+		if len(ids) != 1 || len(query) != 1 || request.URL.RawQuery != "assignmentId="+ids[0] || !validLayerReadTransport(request) {
+			layerBadRequest(w)
+			return
+		}
+		var err error
+		filter, err = canonicalid.Read(ids[0])
+		ok = err == nil
+	}
 	if !ok {
 		layerBadRequest(w)
 		return
@@ -510,7 +523,13 @@ func (r mdmLayerRoutes) listGroupAssignments(w http.ResponseWriter, request *htt
 		writeFailure(w, FailureSet{Dependency: errors.New("layer page size unavailable")})
 		return
 	}
-	result, err := r.config.Authoring.ListGroupAssignments(request.Context(), session, cursor, r.config.PageItems)
+	var result layercompose.GroupAssignmentPage
+	var err error
+	if filter == uuid.Nil {
+		result, err = r.config.Authoring.ListGroupAssignments(request.Context(), session, cursor, r.config.PageItems)
+	} else {
+		result, err = r.config.Authoring.ReadGroupAssignment(request.Context(), session, filter)
+	}
 	if err != nil {
 		layerFailure(w, err)
 		return

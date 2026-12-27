@@ -27,7 +27,8 @@ func startRevisionHarness(t *testing.T) (*testdb.Harness, *Service, auth.Session
 	ctx := context.Background()
 	userID, sessionID := uuid.New(), uuid.New()
 	pool := harness.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, userID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
 	token, csrf := sha256.Sum256([]byte("ca-token-"+sessionID.String())), sha256.Sum256([]byte("ca-csrf-"+sessionID.String()))
@@ -258,13 +259,14 @@ func TestConcurrentPublishesFromOneRevisionCommitExactlyOne(t *testing.T) {
 func TestAccessGroupAdminValues(t *testing.T) {
 	ctx := t.Context()
 	h, s, owner := startRevisionHarness(t)
-	actor := seedSession(ctx, t, h, "admin")
+	actor := seedSession(ctx, t, h, "operator")
 	device := seedDevice(ctx, t, h, owner)
 	f := definition("Cost")
 	f.AdminSet = true
 	if _, err := s.Create(ctx, owner, 0, []Definition{f}); err != nil {
 		t.Fatal(err)
 	}
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "custom-attributes.read", "custom-attributes.manage")
 	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
 	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"custom_attribute.`+f.DefinitionID+`","op":"equals","value":"Office"}}`)
 	change := AdminValueChange{SubjectKind: "endpoint", DeviceID: device, DefinitionID: f.DefinitionID, Value: []byte(`"Office"`)}
@@ -282,13 +284,14 @@ func TestAccessGroupAdminValues(t *testing.T) {
 func TestAccessGroupDefinitionAndValueLease(t *testing.T) {
 	ctx := t.Context()
 	h, s, owner := startRevisionHarness(t)
-	actor := seedSession(ctx, t, h, "admin")
+	actor := seedSession(ctx, t, h, "operator")
 	device := seedDevice(ctx, t, h, owner)
 	f := definition("Cost")
 	f.AdminSet = true
 	if _, err := s.Create(ctx, owner, 0, []Definition{f}); err != nil {
 		t.Fatal(err)
 	}
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "custom-attributes.read", "custom-attributes.manage")
 	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
 	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"custom_attribute.`+f.DefinitionID+`","op":"equals","value":"Office"}}`)
 	defs, _, err := s.List(ctx, actor)

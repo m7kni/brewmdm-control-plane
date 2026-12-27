@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// Every declared capability belongs to exactly one ordinary tier, except the
-// two explicit non-role atoms: recovery scope and structural enrolment proof.
+// Every declared capability belongs to exactly one ordinary tier, except
+// server-only enrolment approval.
 // S4 must additionally compare Grantable with the new SQL CHECK when it exists.
 func TestCapabilityTierPartitionIsClosed(t *testing.T) {
 	file, err := parser.ParseFile(token.NewFileSet(), "authz.go", nil, 0)
@@ -45,7 +45,7 @@ func TestCapabilityTierPartitionIsClosed(t *testing.T) {
 				}
 			}
 			want := 1
-			if capability == ManageAuthenticators || capability == ApproveDeviceEnrollment {
+			if capability == ApproveDeviceEnrollment {
 				want = 0
 			}
 			if count != want {
@@ -95,6 +95,16 @@ func TestCapabilityTierPartitionIsClosed(t *testing.T) {
 		}
 		if err := CheckImplications(append([]Capability{capability}, reads...)); err != nil {
 			t.Errorf("%s with required read: %v", capability, err)
+		}
+	}
+	for capability, reads := range GrantablePrerequisites() {
+		if !Grantable().Has(capability) {
+			t.Errorf("prerequisite owner %s is not grantable", capability)
+		}
+		for _, required := range reads {
+			if !Grantable().Has(required) {
+				t.Errorf("prerequisite %s for %s is not grantable", required, capability)
+			}
 		}
 	}
 }

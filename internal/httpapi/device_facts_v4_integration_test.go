@@ -205,7 +205,13 @@ func TestDeviceFactsV4MountedHTTP(t *testing.T) {
 		}
 		assertCurrent(t, foreignID, foreign, raw)
 
-		legacy := newLifecycleFactsFixture(ctx, t, testdb.StartWithSchema(t, fingerprinttest.EndpointPlatformBindingPredecessor(t)))
+		// The agent-only refusal runs against the actual endpoint predecessor.
+		h := testdb.StartWithSchema(t, fingerprinttest.EndpointPlatformBindingPredecessor(t))
+		ownerID := uuid.NewString()
+		if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, ownerID); err != nil {
+			t.Fatal(err)
+		}
+		legacy := lifecycleFactsForOwner(ctx, t, h, ownerID)
 		legacyID, legacyToken := uuid.NewString(), bytes.Repeat([]byte{6}, 32)
 		legacy.seedEndpoint(t, legacyID, "Unclassified Fixture", legacyToken, nil, nil)
 		refuse(t, legacy, raw, legacyToken, http.StatusUnauthorized)

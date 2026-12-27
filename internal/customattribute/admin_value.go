@@ -19,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/devicesubject"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -129,9 +130,32 @@ func (s *Service) writeAdminValues(ctx context.Context, session auth.Session, wr
 		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
 			return ErrUnavailable
 		}
-		actor, err := fresh(ctx, tx, session, authz.CustomAttributesManage, s.now().UTC())
+		nowAuth := s.now().UTC()
+		actor, err := fresh(ctx, tx, session, authz.CustomAttributesManage, nowAuth)
 		if err != nil {
 			return err
+		}
+		resolvedActor, err := auth.ResolveActorForSession(ctx, tx, session, nowAuth, authz.CustomAttributesManage, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		targets := make([]devicescope.Target, len(writes))
+		for i, write := range writes {
+			kind := devicescope.TargetEndpoint
+			if write.kind == "enrolment" {
+				kind = devicescope.TargetEnrolment
+			}
+			targets[i] = devicescope.Target{Kind: kind, ID: write.device}
+		}
+		decision, err := auth.Decide(ctx, tx, resolvedActor, auth.OperationFor("custom-attributes.values.write", authz.CustomAttributesManage), targets...)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
 		}
 		facts, err := secrettarget.AccessFacts(ctx, tx, actor.String())
 		if err != nil {

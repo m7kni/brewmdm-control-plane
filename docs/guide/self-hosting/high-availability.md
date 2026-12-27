@@ -142,8 +142,12 @@ Set up the [node alerts](../../monitoring.md#control-plane-nodes) before you rel
 
 ## Upgrade
 
-Follow [upgrade several nodes](upgrade-backup-restore.md#upgrade-several-nodes). When the new release changes
-the database, all the older nodes leave at about the same time, as soon as the first new node serves.
+Some upgrades require every node to stop. Follow the stopped procedure to
+[cross migration 323](upgrade-backup-restore.md#convert-to-role-assignments),
+[move from release B to multiple roles](upgrade-backup-restore.md#enable-multiple-role-assignments) or
+[expand Admin access](upgrade-backup-restore.md#expand-admin-access).
+For releases that support rolling upgrades, follow
+[upgrade several nodes](upgrade-backup-restore.md#upgrade-several-nodes).
 
 ## When a node is lost
 

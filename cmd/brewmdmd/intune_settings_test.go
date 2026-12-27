@@ -239,6 +239,27 @@ VALUES (gen_random_uuid(), $1, clock_timestamp(), clock_timestamp(), 'failed', '
 	if got := read(); got.FailureClass == nil || *got.FailureClass != "credential-unavailable" || fixture.reads != before {
 		t.Fatal("foreign envelope reached the provider or had the wrong failure receipt")
 	}
+
+	const staff, reader = "fixture-intune-admin", "fixture-intune-auditor"
+	seedConsoleRole(t, harness.ApplicationPool(), "admin", staff)
+	seedConsoleRole(t, harness.ApplicationPool(), "auditor", reader)
+	admin, auditor := console.signIn(staff), console.signIn(reader)
+	console.confirmIdentityProvider(auditor, reader)
+	console.endStepUp(admin)
+	fixture.credential = "fixture-replacement"
+	replace := saveBody(`"` + second.ConnectionID + `"`)
+	for reason, account := range map[string]consoleAccount{"confirmed Auditor": auditor, "unconfirmed Admin": admin} {
+		if code := console.call(account, http.MethodPut, intuneSettingsPath, replace, nil); code != http.StatusForbidden || read().ConnectionID != second.ConnectionID {
+			t.Fatalf("%s should not replace the connection: HTTP %d", reason, code)
+		}
+	}
+	console.confirmIdentityProvider(admin, staff)
+	if code := console.call(admin, http.MethodPut, intuneSettingsPath, replace, nil); code != http.StatusOK {
+		t.Fatalf("confirmed Admin replacement: HTTP %d", code)
+	}
+	if got := read(); got.State != "restart-required" || got.ProviderID != second.ProviderID || got.ConnectionID == "" || got.ConnectionID == second.ConnectionID || fixture.reads != before {
+		t.Fatal("Admin replacement did not persist a new connection without contacting Graph")
+	}
 }
 
 type intuneSettingsAnswer struct {

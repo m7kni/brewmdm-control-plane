@@ -145,7 +145,10 @@ test('each refusal says what to do next and only what the server supports', () =
   )
   const conflict = 'another management service has claimed this location'
   assert.equal(at(409, { code: 'invalid-state', detail: conflict }), conflict)
-  assert.match(at(403, { code: 'forbidden' }), /Only an Owner can register/u)
+  assert.match(
+    at(403, { code: 'forbidden' }),
+    /Only an Owner or Admin can register/u,
+  )
   assert.doesNotMatch(at(403, { code: 'forbidden' }), /passkey/u)
   // A step-up can be asked for after Apple holds the claim, so this never says
   // that nothing changed.

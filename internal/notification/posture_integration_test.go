@@ -59,7 +59,8 @@ func TestPostureNotificationsProducerBridgeAndCurrentDestination(t *testing.T) {
 		}
 	}
 	owner, mac, command, queue, sink := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner)
 	exec(`INSERT INTO mdm_devices(device_channel_id,operating_system,os_version,platform,model_family,serial_number,authentication_generation) VALUES($1,'macOS','27.0','macos','Mac','PRIVATE-SERIAL-CANARY',gen_random_uuid())`, mac.String())
 	exec(`INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,enabled,checked_out,topic,push_magic,token_hex,token_update_tally,last_seen_at) VALUES($1,$2,$2,'device',true,false,'PRIVATE-TOPIC-CANARY','PRIVATE-MAGIC-CANARY','aa',1,clock_timestamp())`, mac, mac.String())
 	exec(`INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,'SecurityInfo',$3,clock_timestamp()+interval '1 hour')`, command, command.String(), []byte("PRIVATE-PAYLOAD-CANARY"))

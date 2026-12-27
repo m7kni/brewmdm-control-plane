@@ -84,9 +84,9 @@ func addOwnerEnrolmentIssuerOpenAPI(document map[string]any, limits adminapi.Enr
 	write := append([]map[string]any{csrf, origin}, fetch...)
 	body := "At most " + strconv.FormatUint(limits.RequestBytes, 10) + " bytes (requestBytes)"
 	empty := map[string]any{"required": true, "description": body, "content": map[string]any{"application/json": map[string]any{"schema": closedOpenAPIObject([]string{}, map[string]any{})}}}
-	proof := "Needs a fresh native Owner session (a passkey step-up)."
+	proof := "Needs a fresh native Owner or Admin session (a passkey step-up)."
 	if oidcOnly {
-		proof = "The signed-in Owner must recently confirm with the identity provider."
+		proof = "The signed-in Owner or Admin must recently confirm with the identity provider."
 	}
 	proof += " A full-access agent credential needs no confirmation. Idempotency-Key is rejected."
 	paths["/api/v1/mdm/enrolment-issuer"] = map[string]any{"get": map[string]any{

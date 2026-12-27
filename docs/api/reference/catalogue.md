@@ -12,7 +12,17 @@ Generated from the served OpenAPI document. See the [API reference](index.md) fo
 Read endpoint-neutral catalogue projection
 
 - Agent credential: `catalogue.requests.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `cursor` (query), `direction` (query), `kind` (query), `required` (query), `search` (query), `selfInstallable` (query), `sort` (query).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `cursor` (query)
+    - `direction` (query)
+    - `kind` (query)
+    - `required` (query)
+    - `search` (query)
+    - `selfInstallable` (query)
+    - `sort` (query)
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/catalogue/availability/baseline`
@@ -20,7 +30,10 @@ Read endpoint-neutral catalogue projection
 Read the current control-plane catalogue availability baseline. No-bottle means no prebuilt binary for the exact platform and architecture; it does not prove the package cannot be installed.
 
 - Agent credential: `catalogue.requests.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Baseline is not available; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/catalogue/availability/disagreements`
@@ -28,7 +41,11 @@ Read the current control-plane catalogue availability baseline. No-bottle means 
 List current endpoint-versus-baseline catalogue availability disagreements. Hard-refused is reserved for a package-manager refusal, not bottle absence.
 
 - Agent credential: `catalogue.requests.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `limit` (query).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `limit` (query)
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/catalogue/availability/package`
@@ -36,7 +53,12 @@ List current endpoint-versus-baseline catalogue availability disagreements. Hard
 Read the built-in availability of one formula or cask for macOS and Linux on each architecture. It does not depend on any device. No-bottle means no prebuilt binary; it does not prove the package cannot be installed.
 
 - Agent credential: `catalogue.requests.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `identity` (query, required), `kind` (query, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `identity` (query, required). The full name, such as homebrew/core/jq.
+    - `kind` (query, required)
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/catalogue/presentation`
@@ -44,7 +66,11 @@ Read the built-in availability of one formula or cask for macOS and Linux on eac
 Replace the self-service presentation for a formula or cask. Omitted fields clear saved values. Requires catalogue.requests.manage.
 
 - Agent credential: `catalogue.requests.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
 - Request body: `application/json` with `identity` (required), `kind` (required), `category`, `description`, `iconPNG`.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
@@ -53,7 +79,17 @@ Replace the self-service presentation for a formula or cask. Omitted fields clea
 List catalogue requests
 
 - Agent credential: `catalogue.requests.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `creatorKind` (query), `cursor` (query), `direction` (query), `kind` (query), `search` (query), `sort` (query), `state` (query).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `creatorKind` (query)
+    - `cursor` (query)
+    - `direction` (query)
+    - `kind` (query)
+    - `search` (query)
+    - `sort` (query)
+    - `state` (query)
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/catalogue/requests`
@@ -61,7 +97,12 @@ List catalogue requests
 Create catalogue request
 
 - Agent credential: `catalogue.requests.manage`.
-- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
 - Request body: `application/json` with `identity` (required), `justification` (required), `kind` (required).
 - Responses: 201 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
@@ -70,7 +111,11 @@ Create catalogue request
 Read the exact approved catalogue request policy draft; requires catalogue.requests.read and policy.read
 
 - Agent credential: `catalogue.requests.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `proposalId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `proposalId` (path, required)
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Approved policy proposal not found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/catalogue/requests/{requestId}/approve`
@@ -78,7 +123,13 @@ Read the exact approved catalogue request policy draft; requires catalogue.reque
 Approve a catalogue request, optionally also activating the proposal
 
 - Agent credential: `catalogue.requests.manage`.
-- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `requestId` (path, required).
+- Parameters:
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `requestId` (path, required)
 - Request body: `application/json` with `activateAgainstRevision`.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
@@ -87,7 +138,13 @@ Approve a catalogue request, optionally also activating the proposal
 Rebase a stale approved catalogue request draft onto the current active policy baseline
 
 - Agent credential: `catalogue.requests.manage`.
-- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `requestId` (path, required).
+- Parameters:
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `requestId` (path, required)
 - Request body: `application/json`.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
@@ -96,7 +153,13 @@ Rebase a stale approved catalogue request draft onto the current active policy b
 Reject catalogue request
 
 - Agent credential: `catalogue.requests.manage`.
-- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `requestId` (path, required).
+- Parameters:
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `requestId` (path, required)
 - Request body: `application/json` with `rejectionReason` (required).
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
@@ -105,6 +168,12 @@ Reject catalogue request
 Withdraw caller catalogue request
 
 - Agent credential: `catalogue.requests.manage`.
-- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `requestId` (path, required).
+- Parameters:
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `requestId` (path, required)
 - Request body: `application/json`.
 - Responses: 204 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.

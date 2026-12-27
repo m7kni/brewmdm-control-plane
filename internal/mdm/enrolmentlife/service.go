@@ -65,7 +65,7 @@ func requireBrowserLifecycleRequest(ctx context.Context, tx pgx.Tx, r IssueReque
 }
 
 // fresh is the enrolment lifecycle authority (its name predates #1550):
-// identity.manage on the normal signed-in Owner session. Profile issue,
+// identity.manage on the normal signed-in Owner or Admin session. Profile issue,
 // enrolment retirement, inactive retirement and channel release are routine.
 func fresh(ctx context.Context, tx pgx.Tx, owner, session uuid.UUID) (time.Time, error) {
 	if owner == uuid.Nil || session == uuid.Nil {
@@ -124,10 +124,10 @@ func requireLifecycleAuthority(ctx context.Context, tx pgx.Tx, r IssueRequest, o
 }
 
 // oidcOwner closes the lifecycle authority under OIDC session authority: the
-// same structural Owner rule, on the session's OIDC provenance that check has
+// same administrative rule, on the session's OIDC provenance that check has
 // just proved, revalidated at a time read after the authority-row waits.
 func oidcOwner(ctx context.Context, tx pgx.Tx, owner, session uuid.UUID, check func(context.Context, pgx.Tx, uuid.UUID, uuid.UUID, time.Time, authz.Capability) error, now time.Time) (time.Time, error) {
-	err := auth.RequireOwnerSession(ctx, tx, owner.String(), session.String())
+	err := auth.RequireAdministrativeSession(ctx, tx, owner.String(), session.String())
 	if err == nil {
 		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 			return time.Time{}, ErrUnavailable
@@ -215,7 +215,7 @@ func ObserveReturnIssuer(ctx context.Context, tx pgx.Tx, reader auth.Session) er
 		}
 		return ErrUnavailable
 	}
-	if err := auth.RequireOIDCOwnerSessionRead(ctx, tx, actor, session, now); err != nil {
+	if err := auth.RequireOIDCAdministrativeSessionRead(ctx, tx, actor, session, now); err != nil {
 		return ErrForbidden
 	}
 	return nil

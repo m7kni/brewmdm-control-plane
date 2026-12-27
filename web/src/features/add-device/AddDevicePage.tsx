@@ -5,7 +5,7 @@ import { useCapabilities, useCapability } from '../../auth/CapabilityContext'
 import type { AuthClient } from '../../auth-client'
 import { PageHeader, Panel } from '../../components'
 import { DocumentationLink } from '../../components/documentation-link'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
 import { enrolPagePath } from '../../lib/user-enrolment'
 import {
@@ -61,7 +61,8 @@ function EnrolmentWorkLink({
 }
 
 function EnrolmentWork() {
-  const { hasCapability, linuxEnrolmentDisabled } = useCapabilities()
+  const { hasCapability, hasFleetCapability, linuxEnrolmentDisabled } =
+    useCapabilities()
   const visible = visibleEnrolmentHubTabs(hasCapability)
   const tasks = enrolmentTasks.flatMap<{ href: string; label: string }>(
     ({ id, label }) => {
@@ -72,7 +73,10 @@ function EnrolmentWork() {
         : [{ href: destination.path, label }]
     },
   )
-  if (hasCapability('mdm.enrolment-links.manage'))
+  if (
+    visible.some((tab) => tab.id === 'profiles') &&
+    hasFleetCapability('mdm.enrolment-links.manage')
+  )
     tasks.push({ href: enrolmentLinksHref, label: 'Enrolment links' })
   if (tasks.length === 0) return null
   return (
@@ -395,8 +399,9 @@ function AppleEnrolmentScope({
 }: {
   readonly platform: 'mac' | 'ios'
 }) {
-  const mayReadSettings = useCapability('governance.read')
-  const mayReadEnrolments = useCapability('fleet.read')
+  const session = useCapabilities()
+  const mayReadSettings = consoleLinkVisible('runtime-settings', session)
+  const mayReadEnrolments = consoleLinkVisible('fleet', session)
   return (
     <p>
       The manual profile uses Device Enrolment. For a personal device,
@@ -424,11 +429,14 @@ function AppleEnrolmentScope({
   )
 }
 
-// Issuing a profile is Owner-only and fresh-session-only on the server; the
+// Issuing a profile requires an Owner or Admin with a fresh session on the server; the
 // download component offers it only to a session that holds the capability.
 function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
   const mayIssue = useCapability('identity.manage')
-  const mayReadEnrolments = useCapability('fleet.read')
+  const mayReadEnrolments = consoleLinkVisible(
+    'mdm-enrolments',
+    useCapabilities(),
+  )
   const name = deviceNames[platform].one
   return (
     <Panel>
@@ -480,7 +488,10 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
 }
 
 function PortalMethod() {
-  const mayReadSettings = useCapability('governance.read')
+  const mayReadSettings = consoleLinkVisible(
+    'runtime-settings',
+    useCapabilities(),
+  )
   return (
     <Panel>
       <section
@@ -526,8 +537,9 @@ function AccountDrivenMethod({
 }: {
   readonly platform: 'mac' | 'ios'
 }) {
-  const mayReadSettings = useCapability('governance.read')
-  const mayReadEnrolments = useCapability('fleet.read')
+  const session = useCapabilities()
+  const mayReadSettings = consoleLinkVisible('runtime-settings', session)
+  const mayReadEnrolments = consoleLinkVisible('fleet', session)
   const name = deviceNames[platform].one
   return (
     <Panel>
@@ -570,11 +582,16 @@ function AccountDrivenMethod({
               })}
             >
               View existing User Enrolment records
-            </Link>{' '}
-            or open{' '}
-            <EnrolmentWorkLink to={consoleHref('mdm-enrolments')}>
-              MDM-only enrolments
-            </EnrolmentWorkLink>
+            </Link>
+            {consoleLinkVisible('mdm-enrolments', session) ? (
+              <>
+                {' '}
+                or open{' '}
+                <EnrolmentWorkLink to={consoleHref('mdm-enrolments')}>
+                  MDM-only enrolments
+                </EnrolmentWorkLink>
+              </>
+            ) : null}
             .
           </p>
         ) : null}
@@ -587,7 +604,7 @@ function AccountDrivenMethod({
 // is deliberately not in the console, so this only explains and links to the
 // records the last ADE sync found.
 function AutomatedMethod({ platform }: { readonly platform: ApplePlatform }) {
-  const mayReadEnrolments = useCapability('fleet.read')
+  const mayReadEnrolments = consoleLinkVisible('ade-devices', useCapabilities())
   const name = deviceNames[platform].many
   return (
     <Panel>

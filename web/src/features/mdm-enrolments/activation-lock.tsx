@@ -122,10 +122,12 @@ export function ServerUnavailableNotice({
   readonly reason: MDMActivationLockServerUnavailable
   readonly alert?: boolean
 }) {
+  const { hasFleetCapability } = useCapabilities()
   return (
     <p role={alert ? 'alert' : undefined}>
       {serverUnavailableText[reason]}
-      {reason === 'apple-business-not-connected' ? (
+      {reason === 'apple-business-not-connected' &&
+      hasFleetCapability('governance.read') ? (
         <>
           {' '}
           <Link to={appleBusinessSetupHref}>
@@ -144,7 +146,7 @@ const policyAllowNeedsEscrow =
 export const policyRefusals = {
   conflict: `The server refused: ${policyAllowNeedsEscrow} The enrolment may also no longer be active, or this request conflicts with an earlier one. Nothing was queued.`,
   forbidden:
-    'This needs a current Owner session with a recent confirmation from your identity provider. Nothing was queued.',
+    'This needs a current Owner or Admin session with a recent confirmation from your identity provider. Nothing was queued.',
   invalid:
     'This device cannot take the setting. It must be a supervised iPhone, iPad or Mac whose enrolment allows Settings commands. Nothing was queued.',
   unavailable:
@@ -183,7 +185,7 @@ export function ActivationLockSection({
   readonly deviceName: string
   readonly api: ActivationLockApi
 }) {
-  const { ownerAuthority, hasCapability } = useCapabilities()
+  const { administrativeAuthority, hasCapability } = useCapabilities()
   const [state, setState] = useState<
     | { readonly kind: 'loading' }
     | { readonly kind: 'failed' }
@@ -213,7 +215,7 @@ export function ActivationLockSection({
   }, [load, invalidate])
   if (!hasCapability('fleet.read')) return null
   const canReveal = hasCapability('device-secrets.reveal')
-  const owner = ownerAuthority
+  const owner = administrativeAuthority
   // The authority that changes the mdm.ade.activationLock setting.
   const canLock = hasCapability('governance.mutate')
   return (
@@ -504,7 +506,7 @@ function ActivationLockSummary({
   )
 }
 
-// Owner only, as on the server. Allowing user Activation Lock is refused here
+// Owner or Admin only, as on the server. Allowing user Activation Lock is refused here
 // for the same reason the server answers 409: no bypass code from the current
 // enrolment is escrowed. The server still decides.
 function ActivationLockPolicy({
@@ -567,8 +569,8 @@ function ActivationLockPolicy({
     <section aria-label="User Activation Lock policy">
       <h3>User Activation Lock</h3>
       <p>
-        Owner only. Sets whether a user may turn on Activation Lock with their
-        own Apple Account while this supervised device is managed.
+        Owner or Admin only. Sets whether a user may turn on Activation Lock
+        with their own Apple Account while this supervised device is managed.
       </p>
       <ul>
         <li>

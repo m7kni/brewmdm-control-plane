@@ -32,5 +32,5 @@ func (f deliveryFixture) agent(t *testing.T, route string, capability authz.Capa
 const (
 	revokeAgent  = `UPDATE api_tokens SET revoked_at=clock_timestamp(),revoked_by_user_id=created_by_user_id WHERE id=$1`
 	expireAgent  = `UPDATE api_tokens SET created_at=clock_timestamp()-interval '2 hours',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`
-	demoteIssuer = `UPDATE users SET role='operator' WHERE id=(SELECT created_by_user_id FROM api_tokens WHERE id=$1)`
+	demoteIssuer = `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT created_by_user_id FROM api_tokens WHERE id=$1)`
 )

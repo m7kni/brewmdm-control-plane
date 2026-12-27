@@ -127,10 +127,9 @@ func WithPlanIssuer(ctx context.Context, user uuid.UUID) context.Context {
 	return context.WithValue(ctx, planIssuerKey{}, user)
 }
 
-// requireDefaultWriter refuses a plan that only an Owner may apply, for anybody
-// else, so that the plan says so before an apply does: it changes a platform
-// default, or takes back a setting or default an Owner has suspended. It fails
-// closed when nobody is named.
+// requireDefaultWriter checks administrative authority to change a platform
+// default or resume management of a suspended setting or default before apply.
+// It fails closed when nobody is named.
 func (service *Service) requireDefaultWriter(ctx context.Context, session *auth.Session, plan Plan) error {
 	entries, keys := []PlanEntry{}, []string{}
 	for _, entry := range plan.Entries {
@@ -182,7 +181,11 @@ func (service *Service) requireDefaultWriter(ctx context.Context, session *auth.
 			return ErrForbidden
 		}
 		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx.tx, issuer, auth.LockNone)
-		if err != nil || !principal.Capabilities.Has(adeprofile.WriteCapability) {
+		if err != nil {
+			return refusal
+		}
+		decision, err := auth.Decide(ctx, tx.tx, auth.Actor{Principal: principal}, auth.OperationFor("fleetconfig.git-plan.ade", adeprofile.WriteCapability))
+		if err != nil || decision.Result != auth.Permit {
 			return refusal
 		}
 		return nil

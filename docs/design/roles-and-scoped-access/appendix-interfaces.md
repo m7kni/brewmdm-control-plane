@@ -6,8 +6,8 @@ design_status: approved
 
 # Access interfaces and route changes
 
-**Design record, approved, mostly not built yet.** One part is in use: queued one-off MDM
-commands follow the requester's current access. For the current behaviour, see
+**Design record, approved.** It distinguishes the assignment conversion, multiple roles
+and later changes. For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 This appendix belongs to [Roles and scoped access](design.md). Numbers refer to the [implementation plan](design.md#implementation-plan).
@@ -16,7 +16,7 @@ The [storage appendix](appendix-schema.md) defines the SQL functions. The [route
 
 ## 01 - Decide one action
 
-Keep the existing Principal timing and identity fields and resolver entry points. Replace scalar Role, CustomRoleID, RoleRevision and Capabilities with Assignments. A returns at most one, identified by the user ID. B reads the new rows. 09 admits several. No role means no assignment. In internal/auth add the following declarations. Define Operation, Requirement and WithOperation together in operation.go. Callers outside the package use the auth qualifier. Use the existing types from authz, devicescope, pgx and uuid.
+Keep the existing Principal timing and identity fields and resolver entry points. Replace scalar Role, CustomRoleID, RoleRevision and Capabilities with Assignments. A returns at most one, identified by the user ID. B reads at most one using the stored assignment ID. Only 09 admits several. No role means no assignment. In internal/auth add the following declarations. Define Operation, Requirement and WithOperation together in operation.go. Callers outside the package use the auth qualifier. Use the existing types from authz, devicescope, pgx and uuid.
 
 ```go
 type Assignment struct {
@@ -124,7 +124,9 @@ Unlisted single-capability operations keep their declared capability and prerequ
 | Package script attachment | software.manage + scripts.manage + scripts.run + fleet.read, fleet-wide |
 | Step output or approved Run now | fleet.read + scripts.run. A one-off approval also needs scripts.manage. |
 | Approved package installation | operations.create + fleet.read. Only limited access needs an offer or assignment per device. Owner, Admin and fleet-wide Operator may install any approved package on one Mac. |
-| Saved Homebrew check | vetted-commands.run + commands.run + commands.read |
+| Run a saved Homebrew check | vetted-commands.run + commands.run + commands.read. Recheck every default device and pinned group target at use. Filter results, history and skipped targets. |
+| Save, target or schedule a saved Homebrew check | Fleet-wide vetted-commands.manage and the Owner or Admin preset. |
+| Fleet configuration | An active fleet-wide Owner or Admin. For an existing fleet-configuration API token, also check its exact scope. Existing read-only API tokens still need the issuer's matching capability and coverage. |
 | Token mint, rotation | access.mutate plus every requested action's capability and issuer rule. Full agent credential issuance requires an active Owner or Admin in 07. Recheck the issuer's actual authority at use and delivery. |
 | Tool invocation | Match the requested read tool to fleet.read, vulnerabilities.read or policy.read. Refuse an unknown tool. |
 
@@ -191,14 +193,15 @@ A Scope is `{"kind":"fleet"}` or `{"kind":"groups","deviceGroupIds":[]}` with a 
 | --- | --- | --- |
 | 02 GET /access/upgrade-plan | No body. Return version, confirmed, limited people, mappings including proposed scopes, blockers and membership conflicts. | Only an Owner or their full agent credential can read the plan. Extract projection before mutation checks in PreviewGroupMapping. ErrLastOwner is a blocker, never a reason to omit a person. |
 | 02 PUT /access/upgrade-plan | expectedVersion, confirmed=true, mappings array of connectionId, externalGroupId and scope. Replace one plan. Return updated projection. | Fresh Owner, global. A full agent credential acts for Owner. Reject drift, incomplete choices and any unequal effective result. |
-| 08 Remove obsolete routes | Remove both plan verbs, PATCH /access/users/{userId} and PUT /access/users/{userId}/device-group-scope. No replacement aliases. | Old paths unmounted in B. |
+| 08 Remove obsolete routes | Remove the plan read, confirmation and replacement operations, PATCH /access/users/{userId} and PUT /access/users/{userId}/device-group-scope. No replacement aliases. | Old paths unmounted in B. |
 | 08 GET /access/users | Return assignments with id, source, role choice and version alongside unchanged person fields. | access.read, global |
 | 08 POST /access/users | Existing exclusive subject or email choice plus one role choice. | Fresh access.mutate, global. Standalone preassignment stays single. |
 | 08 PUT /access/users/{userId}/assignments | Assignment set. B requires exactly one local choice. 09 allows several distinct roles. | Fresh access.mutate, global. Reject self, emergency, directory-controlled and unauthorised Owner changes. |
 | 08 POST /access/users/{userId}/lifecycle | action is disable, reinstate or remove. Return 204. | Same ceiling as assignment changes. Lock the subject and surviving Owners. |
-| 08 POST /scim/group-mappings/preview | externalGroupId plus role choice. Return version and before/after by person. | identity.manage, global. 08 allows Admin, Operator or Auditor. 09 adds active custom roles. |
+| 08 POST /scim/group-mappings/preview | externalGroupId plus role choice. Return version and before/after by person. In 09 preview assignment sets, including local assignments replaced by directory adoption. | identity.manage, global. 08 allows Admin, Operator or Auditor. 09 adds active custom roles via `customRoleId` instead of a preset `role`. |
 | 08 PUT /scim/group-mappings/{externalGroupId} | role choice and expectedVersion from preview. Resolve active connection on server. | Fresh identity.manage. Same role choices. Reject a change touching a protected person. |
-| 08 GET /access/release-gains | No body. Return per-user projected then actual additions for 09 and 10, release and recorded time. | Global Owner. Include projection for 09 in 08, for 10 in 09. |
+| 08 GET /access/release-gains | No body. In B return projected gains for 09 only. In 09 return recorded gains for 09 and projected Admin and credential gains for 10. | Global Owner. Read-only in both releases. No activation route. |
+| 10 GET /access/release-gains | Return the recorded gains for 09 and 10. The Admin record identifies the affected fleet-wide assignments and counts eligible credentials, without token identifiers. | Read-only. No activation route. |
 | 11 `GET /mdm/builder/types` and `GET /mdm/builder/types/{family}/{schema}` | Return the type list or a static descriptor without device data. | Require `fleet.read` on a qualifying assignment. Check saved content separately. |
 | 11 GET /mdm/builder/library and POST /mdm/builder/library/search | Existing query or search body. Return assigned profile rows only for limited readers. | fleet.read, visible devices through live assignments |
 | 11 GET /mdm/builder/profiles/{profileId}/revisions | Existing pagination. Limit to assigned revisions. | fleet.read, visible devices |
@@ -212,9 +215,10 @@ A Scope is `{"kind":"fleet"}` or `{"kind":"groups","deviceGroupIds":[]}` with a 
 | 11 POST /mdm/profiles/library/{profileId}/form-revisions | expectedRevision integer, settings object validated and rendered by the existing form builder, reinstall boolean, groupIds UUID array, copy boolean. Return 201 with profileId and revision. | operations.create. Render settings on the server. A copy gets a new identifier. No raw file input. |
 | 11 POST /mdm/profiles/restore/{enrolmentId} | Existing restore input. Use FromSettingsForm on both requested and latest content, regardless of how the file arrived. | Require operations.create. If either revision is custom, also require software.manage and Owner or Admin on the same assignment. |
 | 14 POST /access/api-tokens | Existing name, expiresAt and scopes **or** name, expiresAt, actions and scope. Return 201 and the secret once. | Fresh Owner or Admin or full agent credential for its issuer, global. Owners and Admins can issue full agents. Reject mixed forms and unknown or missing prerequisites. |
-| 14 GET /access/api-tokens and POST /access/api-tokens/{tokenId}/rotate | No new input. Project actions and scope for selected tokens. Copy terms exactly on rotation. | Existing listing and same-issuer rotation checks plus current eligibility. |
+| 14 GET /access/api-tokens and POST /access/api-tokens/{tokenId}/rotate | No new input. Project `actions` and `scope` for selected tokens. Preserve actions and device scope on rotation. | Existing listing and same-issuer rotation checks plus current eligibility. |
+| 14 GET /access/api-token-audit-events | No new input. Project selected action evidence, scope and expiry without bearer material. | Existing audit access checks. Selected tokens cannot inspect token audit. |
 
-In 08 add `access.ApplyReleaseGains(ctx context.Context, pool *pgxpool.Pool) error` and call it once per process after migrations, before workers, synchronisation or HTTP start. B has no due transitions. Run due releases in order in one transaction under a common transaction advisory lock. Check access_release_gains after acquiring the lock. From 08 onward refuse startup before serving or launching workers if a committed marker exceeds the binary's supported release. In particular 08 refuses a 09 marker. Stop and keep all 08 nodes down before starting 09. Mixed-version operation is unsupported. Skip completed versions. In 09 retain pre-change winners, lock affected people in ID order, recompute every directory person from current memberships on the active connection and persist all distinct roles and unioned scopes, including removals. Recheck sessions, credentials and queued work. Compare with saved winners. In 10 compare old and new Admin rights for direct and mapped holders. For each due version write access.release.gains, then insert the matching marker, gains and UTC time. Commit before serving. Roll back and fail startup on error. A waiting node rereads the markers. Retention may remove the audit row alone. The GET reads actual gains from the marker and projections from the same comparison without writes. No activation setting.
+In 08 add `access.ApplyReleaseGains(ctx context.Context, pool *pgxpool.Pool) error` and call it once per process after migrations, before workers, synchronisation or HTTP start. B has no due transitions. Run due releases in order in one transaction under a common transaction advisory lock. Check access_release_gains after acquiring the lock. From 08 onward refuse startup before serving or launching workers if a committed marker exceeds the binary's supported release. In particular 08 refuses a 09 marker. Stop and keep all 08 nodes down before starting 09. Mixed-version operation is unsupported. Skip completed versions. In 09 retain pre-change winners, lock affected people in ID order, recompute every directory person from current memberships on the active connection and persist all distinct roles and unioned scopes, including removals. Recheck sessions, credentials and queued work. Compare with saved winners. In 10 compare old and new Admin rights for direct and mapped holders, including eligible full agent credentials. Do not recompute or replace assignments already reconciled in 09. For each due version write access.release.gains, then insert the matching marker, gains and UTC time. Commit before serving. Roll back and fail startup on error. A waiting node rereads the markers. Retention may remove the audit row alone. The GET reads actual gains from the marker and projections from the same comparison without writes. No activation setting.
 
 ### 13 - Report types
 
@@ -232,6 +236,8 @@ Require reports.read for the report, check field capabilities before filtering a
 | custom-attributes | Visible current rows and permitted fields only, require custom-attributes.read |
 
 ### 14 - Selected actions
+
+Use `scope.kind` of `fleet` or `groups`. Omit `deviceGroupIds` for fleet scope. Group scope requires eligible device group IDs at issue. If all those groups are later deleted, return `deviceGroupIds: []`, not fleet scope.
 
 No implicit actions. Require exactly the supporting reads shown for a write. Additional independent reads must be explicit. Offer no configuration, management, delegated approval or generic operation action. Keep existing fleet-config:export, fleet-config:plan and fleet-config:apply on the existing fleet-wide scope path.
 

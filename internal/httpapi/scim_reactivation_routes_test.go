@@ -64,7 +64,7 @@ func newSCIMDirectoryRoutes(t *testing.T) *scimDirectoryRoutes {
 		return n
 	}
 	for group, role := range map[string]scim.ProvisionedRole{"admins": scim.RoleAdmin, "auditors": scim.RoleAuditor} {
-		if err := service.SetGroupMapping(ctx, actor.session, group, role); err != nil {
+		if err := setFixtureMapping(ctx, service, actor.session, group, role); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -139,7 +139,7 @@ func (d *scimDirectoryRoutes) seedAuthority(user uuid.UUID) (session, token uuid
 // wantLocal asserts the local account state and role ("" is no role).
 func (d *scimDirectoryRoutes) wantLocal(when string, user uuid.UUID, state, role string) {
 	d.t.Helper()
-	if d.count(`SELECT count(*) FROM users WHERE id=$1 AND state=$2 AND COALESCE(role,'')=$3`, user, state, role) != 1 {
+	if d.count(`SELECT count(*) FROM users WHERE id=$1 AND state=$2 AND COALESCE((SELECT role FROM access_assignments WHERE user_id=$1),'')=$3`, user, state, role) != 1 {
 		d.t.Fatalf("%s: the local account is not %s with role %q", when, state, role)
 	}
 }

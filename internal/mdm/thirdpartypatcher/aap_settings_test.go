@@ -40,7 +40,7 @@ func TestAppAutoPatchSettingsWriteTheDocumentedKeys(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ignoring := content(renderAppAutoPatchProfile(true, tc.settings, true, limits))
-			updating := content(renderAppAutoPatchTitleProfile(true, tc.settings, "example", limits))
+			updating := content(renderAppAutoPatchTitleProfile(true, tc.settings, []string{"example"}, limits))
 			delete(updating, "OptionalLabels")
 			// Both profiles carry the choices: one replaces the other in place.
 			if !reflect.DeepEqual(ignoring, updating) {
@@ -104,7 +104,7 @@ func TestAppAutoPatchDeliveredPreferencesLockLocalSettings(t *testing.T) {
 	}
 	ignoring, err := renderAppAutoPatchProfile(true, AppAutoPatchSettings{}, true, limits)
 	stopped, _ := appAutoPatchPayloads(t, ignoring, err)
-	updating, err := renderAppAutoPatchTitleProfile(true, AppAutoPatchSettings{}, "example", limits)
+	updating, err := renderAppAutoPatchTitleProfile(true, AppAutoPatchSettings{}, []string{"example"}, limits)
 	started, _ := appAutoPatchPayloads(t, updating, err)
 	for name, preferences := range map[string]map[string]any{"ignore-all": stopped, "title": started} {
 		if preferences["LockSettings"] != true {

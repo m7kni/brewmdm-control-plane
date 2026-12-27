@@ -33,6 +33,7 @@ import {
   Table,
   Timestamp,
 } from '../../components'
+import { DiscardChangesDialog } from '../../components/dialog'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { deviceCountText } from '../../lib/device-count-text'
 import {
@@ -66,7 +67,6 @@ import {
   type LibraryItem,
 } from './builder-client'
 import {
-  devicesFailedMessage,
   groupsFailedMessage,
   conflictFallback,
   nameNeedsRepairMessage,
@@ -113,7 +113,7 @@ import {
   organisationInfoType,
   parameterDomId,
 } from './GeneratedForm'
-import { managedAppType, storeVersionProblem } from './managed-app-version'
+import { managedAppType, managedAppSourceProblem } from './managed-app-version'
 import { loadMDMOnlyEnrolments } from '../fleet/all-devices-sources'
 import {
   currentValues,
@@ -170,6 +170,14 @@ import { carriesSoftware, softwareSaveMessage } from './declaration-software'
 import { RenameDeclaration } from './RenameDeclaration'
 import { ReplaceAssetFile } from './ReplaceAssetFile'
 import { ProfileDuplicateBuilder } from './ProfileDuplicateBuilder'
+import {
+  enrolmentDetail,
+  enrolmentLabel,
+  enrolmentMatches,
+  EnrolmentsLoadFailure,
+  MacEnrolmentSelect,
+  type EnrolmentList,
+} from './EnrolmentSelect'
 import { RevisionHistory } from './revision-history'
 import {
   maskSecrets,
@@ -199,6 +207,7 @@ import {
 import { LibraryProfileImport } from './LibraryProfileImport'
 import {
   UnsavedQuery,
+  UnsavedScope,
   useUnsavedChanges,
 } from '../../components/unsaved-changes'
 
@@ -306,14 +315,7 @@ function BuilderRoute() {
 }
 
 function NewProfileCopy({ id }: { readonly id: string }) {
-  const { list } = useEnrolments()
-  const targets =
-    list === null || list === 'failed'
-      ? list
-      : list.map((device) => ({
-          id: device.enrolmentId,
-          name: enrolmentLabel(device),
-        }))
+  const targets = useEnrolments()
   return <ProfileDuplicateBuilder id={id} targets={targets} />
 }
 
@@ -371,12 +373,21 @@ export function ConfigurationEditPage() {
   return <BuilderWorkspace key={scope.key} editId={configurationId} />
 }
 
-function Steps({ step }: { readonly step: Step }) {
-  const steps: readonly [Step, string][] = [
+function Steps({
+  step,
+  singleDevice = false,
+}: {
+  readonly step: Step
+  readonly singleDevice?: boolean
+}) {
+  const steps: [Step, string][] = [
     ['pick', '1 Choose what to build'],
-    ['configure', '2 Configure'],
-    ['targets', '3 Targets and preview'],
+    [
+      'configure',
+      singleDevice ? '2 Choose device and configure' : '2 Configure',
+    ],
   ]
+  if (!singleDevice) steps.push(['targets', '3 Targets and preview'])
   return (
     <ol className="m-0 flex list-none flex-wrap gap-4 border-b border-border px-6 py-3 text-sm">
       {steps.map(([id, label]) => (
@@ -528,6 +539,7 @@ export function Picker({
   onPPPC,
   onFileVault,
   onStarter,
+  onRetry,
   view,
   onViewChange,
   canImport = true,
@@ -540,6 +552,7 @@ export function Picker({
   readonly onPPPC: (type: BuilderSummary) => void
   readonly onFileVault?: (type: BuilderSummary) => void
   readonly onStarter?: (starter: ConfigurationStarter) => void
+  readonly onRetry: () => void
   readonly view: PickerView
   readonly onViewChange: (view: PickerView) => void
 }) {
@@ -555,7 +568,8 @@ export function Picker({
       <div className="px-6 py-3">
         <ErrorState
           title="The configuration types could not be loaded"
-          message="Reload the page to try again."
+          message="The builder needs this list before you can choose a type."
+          action={<Button onClick={onRetry}>Try again</Button>}
         />
       </div>
     )
@@ -778,14 +792,16 @@ export function Picker({
 // Loads every enrolment page up to the bound of loadMDMOnlyEnrolments. `list`
 // is null while loading and 'failed' when a read failed; `truncated` is true
 // when the bound stopped the walk, so the list is not the whole fleet.
-function useEnrolments(): {
-  readonly list: readonly MDMFleetEnrolment[] | 'failed' | null
-  readonly truncated: boolean
-} {
-  const [state, setState] = useState<{
-    readonly list: readonly MDMFleetEnrolment[] | 'failed' | null
-    readonly truncated: boolean
-  }>({ list: null, truncated: false })
+function useEnrolments(): EnrolmentList & { readonly retry: () => void } {
+  const [attempt, setAttempt] = useState(0)
+  const [state, setState] = useState<EnrolmentList>({
+    list: null,
+    truncated: false,
+  })
+  const retry = () => {
+    setState({ list: null, truncated: false })
+    setAttempt((current) => current + 1)
+  }
   useEffect(() => {
     let live = true
     loadMDMOnlyEnrolments(ownerApi, 'active')
@@ -798,17 +814,8 @@ function useEnrolments(): {
     return () => {
       live = false
     }
-  }, [])
-  return state
-}
-
-function enrolmentLabel(enrolment: MDMFleetEnrolment): string {
-  return enrolment.enrolmentId
-}
-function enrolmentDetail(enrolment: MDMFleetEnrolment): string {
-  return [enrolment.modelFamily ?? enrolment.platform, enrolment.osVersion]
-    .filter(Boolean)
-    .join(', ')
+  }, [attempt])
+  return { ...state, retry }
 }
 
 export function ActivationPicker({
@@ -989,7 +996,12 @@ function BuilderWorkspace({
   readonly onRelaySelected?: (selected: boolean) => void
 }) {
   const navigate = useNavigate()
-  const { ownerAuthority, hasCapability, sessionIdentity } = useCapabilities()
+  const {
+    administrativeAuthority,
+    deviceGroupScoped,
+    hasCapability,
+    sessionIdentity,
+  } = useCapabilities()
   // The hint controls visibility, not whether this session can stage or save.
   const relayWriteEligible =
     'protectedRelayWriteEligible' in sessionIdentity &&
@@ -1002,6 +1014,7 @@ function BuilderWorkspace({
   const [types, setTypes] = useState<
     readonly BuilderSummary[] | 'failed' | null
   >(null)
+  const [typesAttempt, setTypesAttempt] = useState(0)
   const [step, setStep] = useState<Step>(
     editId === undefined && duplicateId === undefined ? 'pick' : 'configure',
   )
@@ -1012,7 +1025,6 @@ function BuilderWorkspace({
   const [type, setType] = useState<BuilderType | null>(null)
   const [pppc, setPPPC] = useState(false)
   const [fileVault, setFileVault] = useState(false)
-  const [editorSaved, setEditorSaved] = useState(false)
   const [payload, setPayload] = useState<Record<string, unknown>>({})
   const [loaded, setLoaded] = useState<Record<string, unknown>>({})
   const [identifier, setIdentifier] = useState('')
@@ -1172,7 +1184,7 @@ function BuilderWorkspace({
         if (!controller.signal.aborted) setTypes('failed')
       })
     return () => controller.abort()
-  }, [])
+  }, [typesAttempt])
 
   useEffect(() => {
     if (editId === undefined) return
@@ -1294,8 +1306,7 @@ function BuilderWorkspace({
   }, [duplicateId])
 
   const handleEditorSaved = useCallback(() => {
-    flushSync(() => setEditorSaved(true))
-    navigate('/library')
+    void navigate('/library')
   }, [navigate])
 
   const dataAsset = type?.payloadType === dataAssetType
@@ -1317,7 +1328,7 @@ function BuilderWorkspace({
     step !== 'pick' &&
     type !== null &&
     !pppc &&
-    !editorSaved &&
+    !fileVault &&
     !busy &&
     (stagedRelay !== null || payloadDirty)
   useUnsavedChanges(
@@ -1388,7 +1399,6 @@ function BuilderWorkspace({
         setRelayDraft(null)
         setTargetDraft(emptyTargetDraft)
         setSaved(null)
-        setEditorSaved(false)
         setIdentifier('')
         setDisplayName(options?.displayName ?? '')
         setType(full)
@@ -1464,7 +1474,11 @@ function BuilderWorkspace({
     return idempotency.current.key
   }
 
-  const canSaveProfile = hasCapability('software.manage')
+  const canManageReserved =
+    administrativeAuthority &&
+    hasCapability('software.manage') &&
+    !deviceGroupScoped
+  const canSaveProfile = canManageReserved
   const saveProfile = async (
     profileType: BuilderType,
     enrolmentIds: readonly string[],
@@ -1946,8 +1960,8 @@ function BuilderWorkspace({
           <FailureCard failure={failure} onRetry={() => undefined} />
         ) : null}
         <Picker
-          canImport={hasCapability('software.manage')}
-          canManageSoftware={hasCapability('software.manage')}
+          canImport={canManageReserved}
+          canManageSoftware={canManageReserved}
           types={types}
           view={pickerView}
           onViewChange={setPickerView}
@@ -1955,6 +1969,10 @@ function BuilderWorkspace({
           onPPPC={(t) => pick(t, { asPPPC: true })}
           onFileVault={(t) => pick(t, { asFileVault: true })}
           onStarter={start}
+          onRetry={() => {
+            setTypes(null)
+            setTypesAttempt((current) => current + 1)
+          }}
         />
       </div>
     )
@@ -1999,7 +2017,7 @@ function BuilderWorkspace({
         onDraftChange={setTargetDraft}
         pending={saved !== null && saved.fingerprint !== fingerprint}
         busy={busy}
-        owner={ownerAuthority}
+        owner={administrativeAuthority}
         directOnly={relayDraft !== null || saved?.protectedRelay === true}
         relayProblem={relayProblem}
         failure={failure}
@@ -2055,8 +2073,7 @@ function BuilderWorkspace({
     failure?.kind === 'identifier-taken' ? failure.message : null
   const canSaveUnassigned = editId !== undefined && family === 'declaration'
   const softwareRefused =
-    carriesSoftware(type.payloadType, payload) &&
-    !hasCapability('software.manage')
+    carriesSoftware(type.payloadType, payload) && !canManageReserved
   const current =
     libraryState.kind === 'loaded'
       ? libraryState.library.items.find((item) => item.id === editId)
@@ -2111,7 +2128,7 @@ function BuilderWorkspace({
               invalidProperties ||
               incompletePublicAsset ||
               (type.payloadType === managedAppType &&
-                storeVersionProblem(payload) !== null) ||
+                managedAppSourceProblem(payload) !== null) ||
               relayProblem !== null
             }
             onClick={() => {
@@ -2630,20 +2647,36 @@ function DeviceEditorStep({
     readonly setBusy: (busy: boolean) => void
   }) => ReactNode
 }) {
-  const { list: enrolments, truncated: enrolmentsTruncated } = useEnrolments()
+  const enrolments = useEnrolments()
   const [enrolmentId, setEnrolmentId] = useState('')
   const [busy, setBusy] = useState(false)
+  const [edited, setEdited] = useState(false)
+  const [pendingChange, setPendingChange] = useState<(() => void) | null>(null)
+  const claimEdit = useCallback(() => {
+    setEdited(true)
+    return () => setEdited(false)
+  }, [])
+  // A change within the step does not navigate the router. It still replaces
+  // the keyed editor, so ask before dropping input just as the shell does.
+  const changeEditor = (change: () => void) => {
+    if (edited) setPendingChange(() => change)
+    else change()
+  }
   return (
     <div className="flex min-w-0 flex-col">
       <Header
         back={
-          <Button variant="ghost" onClick={onBack}>
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() => changeEditor(onBack)}
+          >
             ‹ Choose type
           </Button>
         }
         title={title}
       />
-      <Steps step="configure" />
+      <Steps step="configure" singleDevice />
       <div role="note" className="flex flex-wrap items-center gap-3 px-6 py-3">
         <StatusWord status="warn" />
         <span>{note}</span>
@@ -2654,32 +2687,34 @@ function DeviceEditorStep({
       <div className="flex flex-col gap-3 px-6 py-4">
         <span className="font-mono">Profile, {payloadType}</span>
         {summary}
-        <label htmlFor={selectId}>Individual devices</label>
-        {enrolments === 'failed' ? (
-          <ErrorState message={devicesFailedMessage} />
-        ) : null}
-        <NativeSelect
+        <MacEnrolmentSelect
+          {...enrolments}
           id={selectId}
-          selectClassName="font-mono"
+          label="Target Mac"
           value={enrolmentId}
-          disabled={busy || !Array.isArray(enrolments)}
-          onChange={(event) => setEnrolmentId(event.target.value)}
-        >
-          <option value="">{''}</option>
-          {Array.isArray(enrolments)
-            ? enrolments.map((enrolment) => (
-                <option
-                  key={enrolment.enrolmentId}
-                  value={enrolment.enrolmentId}
-                >
-                  {enrolmentLabel(enrolment)} {enrolmentDetail(enrolment)}
-                </option>
-              ))
-            : null}
-        </NativeSelect>
-        <DevicesTruncatedNote truncated={enrolmentsTruncated} />
-        {enrolmentId !== '' ? children({ enrolmentId, busy, setBusy }) : null}
+          disabled={busy}
+          onChange={(next) =>
+            changeEditor(() => {
+              setFailure(null)
+              setEnrolmentId(next)
+            })
+          }
+        />
+        {enrolmentId === '' ? null : (
+          <UnsavedScope value={claimEdit}>
+            {children({ enrolmentId, busy, setBusy })}
+          </UnsavedScope>
+        )}
       </div>
+      <DiscardChangesDialog
+        open={pendingChange !== null}
+        discardLabel="Discard"
+        onKeep={() => setPendingChange(null)}
+        onDiscard={() => {
+          setPendingChange(null)
+          pendingChange?.()
+        }}
+      />
     </div>
   )
 }
@@ -2746,7 +2781,7 @@ function FileVaultStep({
   return (
     <DeviceEditorStep
       title="New FileVault profile"
-      note="Saving a FileVault profile requires Owner authority, a recent sign-in confirmed with your identity provider, and instance escrow custody."
+      note="Saving a FileVault profile requires a recent sign-in confirmed with your identity provider and instance escrow custody."
       payloadType={fileVaultPayloadType}
       selectId="filevault-enrolment"
       summary={
@@ -2826,7 +2861,12 @@ export function TargetsStep({
   readonly onRetry: () => void
 }) {
   const canAssignGroup = useCanAssignProfileToGroup()
-  const { list: enrolments, truncated: enrolmentsTruncated } = useEnrolments()
+  const {
+    list: enrolments,
+    truncated: enrolmentsTruncated,
+    retry: retryEnrolments,
+  } = useEnrolments()
+  const [deviceQuery, setDeviceQuery] = useState('')
   const [choices, setChoices] = useState<cohort.Choices | 'failed' | null>(null)
   const [groupQuery, setGroupQuery] = useState('')
   const { include, exclude } = draft
@@ -3006,6 +3046,9 @@ export function TargetsStep({
   const blocked = current !== null && !current.preview.publishable
   const knownEnrolments =
     enrolments === null || enrolments === 'failed' ? [] : enrolments
+  const visibleEnrolments = knownEnrolments.filter((enrolment) =>
+    enrolmentMatches(enrolment, deviceQuery),
+  )
   const enrolmentTypes = new Map(
     knownEnrolments.map((enrolment) => [
       enrolment.enrolmentId,
@@ -3325,39 +3368,58 @@ export function TargetsStep({
         )}
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="font-medium">Individual devices</div>
+          {enrolments === null ? <p role="status">Loading devices…</p> : null}
           {enrolments === 'failed' ? (
-            <ErrorState message={devicesFailedMessage} />
+            <EnrolmentsLoadFailure retry={retryEnrolments} />
           ) : null}
-          {Array.isArray(enrolments)
-            ? enrolments.map((enrolment) => (
-                <label
-                  key={enrolment.enrolmentId}
-                  className="flex flex-wrap items-baseline gap-2"
-                >
-                  <input
-                    type="checkbox"
-                    checked={devices.includes(enrolment.enrolmentId)}
-                    disabled={busy || working}
-                    onChange={(event) =>
-                      onDraftChange({
-                        ...draft,
-                        edited: true,
-                        devices: event.target.checked
-                          ? [...devices, enrolment.enrolmentId]
-                          : devices.filter(
-                              (id) => id !== enrolment.enrolmentId,
-                            ),
-                      })
-                    }
-                  />
-                  <span className="font-mono">{enrolmentLabel(enrolment)}</span>
-                  <span className="text-sm text-ink-muted">include</span>
-                  <span className="font-mono text-sm text-ink-muted">
-                    {enrolmentDetail(enrolment)}
-                  </span>
-                </label>
-              ))
-            : null}
+          {knownEnrolments.length > 0 ? (
+            <div>
+              <label htmlFor="builder-device-search">
+                Search individual devices
+              </label>
+              <Input
+                id="builder-device-search"
+                type="search"
+                value={deviceQuery}
+                onChange={(event) => setDeviceQuery(event.target.value)}
+              />
+            </div>
+          ) : null}
+          {enrolments !== null &&
+          enrolments !== 'failed' &&
+          visibleEnrolments.length === 0 ? (
+            <p role="status">
+              {knownEnrolments.length === 0
+                ? 'No active MDM enrolments are listed.'
+                : 'No listed devices match this search.'}
+            </p>
+          ) : null}
+          {visibleEnrolments.map((enrolment) => (
+            <label
+              key={enrolment.enrolmentId}
+              className="flex flex-wrap items-baseline gap-2"
+            >
+              <input
+                type="checkbox"
+                checked={devices.includes(enrolment.enrolmentId)}
+                disabled={busy || working}
+                onChange={(event) =>
+                  onDraftChange({
+                    ...draft,
+                    edited: true,
+                    devices: event.target.checked
+                      ? [...devices, enrolment.enrolmentId]
+                      : devices.filter((id) => id !== enrolment.enrolmentId),
+                  })
+                }
+              />
+              <span>{enrolmentLabel(enrolment)}</span>
+              <span className="text-sm text-ink-muted">include</span>
+              <span className="font-mono text-sm text-ink-muted">
+                {enrolmentDetail(enrolment)}
+              </span>
+            </label>
+          ))}
           <DevicesTruncatedNote truncated={enrolmentsTruncated} />
           {directRefusal !== null ? (
             <ErrorState message={directRefusal} />

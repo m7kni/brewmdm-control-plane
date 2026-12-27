@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -45,12 +46,12 @@ func requesterOf(session auth.Session) requester {
 	if err != nil {
 		return requester{}
 	}
-	if session.AgentGrant != nil {
-		if session.AgentGrant.UseID == uuid.Nil {
+	if session.AgentGrant != nil || session.SelectedGrant != nil {
+		use := session.TokenUseID()
+		if !use.Valid {
 			return requester{}
 		}
-		use := session.AgentGrant.UseID
-		return requester{user: &user, agentUse: &use}
+		return requester{user: &user, agentUse: &use.UUID}
 	}
 	sid, err := canonicalid.Read(session.ID)
 	if err != nil {
@@ -108,7 +109,12 @@ func deliveryReplayKey(session auth.Session, key string, canonical []byte) (*rep
 		return nil, ErrForbidden
 	}
 	scope := "session-user:" + actor.String()
-	if session.AgentGrant != nil {
+	if grant := session.SelectedGrant; grant != nil {
+		if grant.TokenID == uuid.Nil || session.AgentGrant != nil {
+			return nil, ErrForbidden
+		}
+		scope = "selected-token:" + grant.TokenID.String()
+	} else if session.AgentGrant != nil {
 		if session.AgentGrant.TokenID == uuid.Nil {
 			return nil, ErrForbidden
 		}
@@ -136,6 +142,13 @@ func (key *replayKey) replay(ctx context.Context, tx pgx.Tx, session auth.Sessio
 	if err != nil {
 		return false, err
 	}
+	// Catalogue replays must pin published membership before locking the
+	// requester, in the same order as the original selection.
+	if capability == authz.OperationsCreate {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return false, err
+		}
+	}
 	if err := requireCreateAuthority(ctx, tx, session, capability); err != nil {
 		return false, err
 	}
@@ -157,6 +170,16 @@ func (key *replayKey) replay(ctx context.Context, tx pgx.Tx, session auth.Sessio
 // target-discovery misses share it. It neither checks a target nor records an
 // agent grant effect.
 func requireCreateAuthority(ctx context.Context, tx pgx.Tx, session auth.Session, capability authz.Capability) error {
+	if session.SelectedGrant != nil {
+		if capability != authz.OperationsCreate {
+			return ErrForbidden
+		}
+		_, err := auth.ResolveSelectedActor(ctx, tx, session, "packages:install")
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return ErrForbidden
+		}
+		return err
+	}
 	if session.AgentGrant == nil {
 		return requireCreate(ctx, tx, session, capability)
 	}
@@ -192,7 +215,9 @@ func (service *Service) recordAccepted(ctx context.Context, tx pgx.Tx, session a
 		return ErrForbidden
 	}
 	fact := audit.MDMApplicationDelivery{Actor: *who.user, Enrolment: uuid.MustParse(input.EnrolmentID), Agent: agent != nil, BundleIdentifier: input.BundleIdentifier, ExpectedVersion: input.ExpectedVersion, PackageSHA256: input.Package.SHA256}
-	if session.AgentGrant != nil {
+	if session.SelectedGrant != nil {
+		fact.AgentCredential = session.SelectedGrant.TokenID
+	} else if session.AgentGrant != nil {
 		fact.AgentCredential = session.AgentGrant.TokenID
 	} else {
 		fact.Session = *who.session

@@ -231,7 +231,8 @@ func newErasureActor(t *testing.T, fixture *preauthorizedEnrollmentFixture) eras
 	ctx := t.Context()
 	pool := fixture.harness.ApplicationPool()
 	userID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'admin', 'active', clock_timestamp())`, userID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, userID); err != nil {
 		t.Fatalf("seed SSO Admin: %v", err)
 	}
 	identity := testdb.EnsureIdentity(ctx, t, pool, userID)

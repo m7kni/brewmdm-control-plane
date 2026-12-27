@@ -78,13 +78,13 @@ func (service *EscrowKeyService) PrepareFirst(ctx context.Context) (*PreparedEsc
 // write waited: no epoch or creation audit may commit from that transaction.
 func (service *EscrowKeyService) InstallFirst(ctx context.Context, tx pgx.Tx, prepared *PreparedEscrowKey, actor, session uuid.UUID) (bool, error) {
 	return service.installFirst(ctx, tx, prepared, actor, func() error {
-		return auth.RequireFreshNativeOwnerSession(ctx, tx, actor, session, time.Now().UTC())
+		return auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, session, time.Now().UTC())
 	})
 }
 
 // RequireEditorOwner checks the FileVault editor's two distinct proofs. A
-// browser retains native Owner step-up; a delegated write needs the exact
-// OperationsCreate use of a live credential issued by a still-authorised Owner.
+// browser requires fresh step-up confirmation with operations.create; a
+// delegated write needs the exact OperationsCreate use of a live credential.
 func RequireEditorOwner(ctx context.Context, tx pgx.Tx, session auth.Session) error {
 	actor, sid, err := auth.OperationIdentity(session)
 	if err != nil {
@@ -93,22 +93,21 @@ func RequireEditorOwner(ctx context.Context, tx pgx.Tx, session auth.Session) er
 	if session.AgentGrant != nil {
 		return auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true)
 	}
-	return auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sid, time.Now().UTC())
+	return auth.RequireFreshSessionCapability(ctx, tx, actor, sid, time.Now().UTC(), authz.OperationsCreate)
 }
 
 // InstallFirstForEditor accepts the editor's own authority; it does not expose
 // existing key material or grant the ability to replace or rotate an epoch.
 func (service *EscrowKeyService) InstallFirstForEditor(ctx context.Context, tx pgx.Tx, prepared *PreparedEscrowKey, session auth.Session) (bool, error) {
-	actor, sid, err := auth.OperationIdentity(session)
+	actor, _, err := auth.OperationIdentity(session)
 	if err != nil {
 		return false, err
 	}
-	if session.AgentGrant == nil {
-		return service.InstallFirst(ctx, tx, prepared, actor, sid)
+	if session.AgentGrant != nil {
+		ctx = audit.WithAgentUse(ctx, session.AgentGrant.UseID)
 	}
-	ctx = audit.WithAgentUse(ctx, session.AgentGrant.UseID)
 	return service.installFirst(ctx, tx, prepared, actor, func() error {
-		return auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true)
+		return RequireEditorOwner(ctx, tx, session)
 	})
 }
 

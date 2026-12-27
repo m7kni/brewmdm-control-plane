@@ -96,6 +96,22 @@ test('counts from the server wire shape read each outcome once and keep unreacha
   )
 })
 
+test('associating a saved check accepts the schedule route’s empty 204 response', async () => {
+  const client = createVettedCommandsApiClient({
+    cookies: () => '__Host-brewmdm-csrf=fixture',
+    fetch: async (path, options) => {
+      assert.equal(
+        path,
+        `/api/v1/vetted-commands/${check.id}/schedules/${beta}`,
+      )
+      assert.equal(options.method, 'POST')
+      assert.equal(options.body, '{}')
+      return new Response(null, { status: 204 })
+    },
+  })
+  await client.associateSchedule(check.id, beta)
+})
+
 test('a check row names its groups, and falls back to a count when names are unreadable', () => {
   assert.match(
     render(createElement(CheckGroupLinks, { check, directory })),

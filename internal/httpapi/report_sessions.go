@@ -10,6 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -42,7 +43,7 @@ func (sessions *ReportBrowserSessions) AuthorizeReportRequest(request *http.Requ
 	if err != nil {
 		return auth.Session{}, err
 	}
-	if session.Scope != auth.GeneralSession || !canonicalUUID(session.ID) || !canonicalUUID(session.UserID) {
+	if session.Scope != auth.GeneralSession || !canonicalid.Valid(session.ID) || !canonicalid.Valid(session.UserID) {
 		return auth.Session{}, auth.ErrSessionUnavailable
 	}
 	if err := sessions.authorizeCapability(request.Context(), session, capability); err != nil {
@@ -63,7 +64,7 @@ func (sessions *ReportBrowserSessions) PairedGeneralSession(request *http.Reques
 	if err != nil {
 		return auth.Session{}, err
 	}
-	if session.Scope != auth.GeneralSession || !canonicalUUID(session.ID) || !canonicalUUID(session.UserID) {
+	if session.Scope != auth.GeneralSession || !canonicalid.Valid(session.ID) || !canonicalid.Valid(session.UserID) {
 		return auth.Session{}, auth.ErrSessionUnavailable
 	}
 	return session, nil
@@ -84,7 +85,16 @@ func (sessions *ReportBrowserSessions) authorizeCapability(ctx context.Context, 
 		if err != nil {
 			return err
 		}
-		if !principal.Capabilities.Has(capability) {
+		op := auth.OperationFor("report.session."+string(capability), capability)
+		if devicescope.Narrowed(ctx) {
+			_, err := auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, op)
+			return err
+		}
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, op)
+		if err != nil {
+			return err
+		}
+		if decision.Result != auth.Permit {
 			return auth.ErrSessionUnavailable
 		}
 		return nil

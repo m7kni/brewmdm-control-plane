@@ -547,6 +547,8 @@ export function consoleAnswer(path, url) {
     return { commands: [], nextCursor: null }
   if (path === '/api/v1/scripts/11111111-1111-4111-8111-111111111111/runs')
     return { items: [], waitingForUser: [] }
+  if (/^\/api\/v1\/scripts\/[^/]+\/scheduled-runs$/u.test(path))
+    return { items: [] }
   if (path === '/api/v1/mdm/cohorts/update-preview') return {}
   if (path === '/api/v1/maintenance/health')
     return {

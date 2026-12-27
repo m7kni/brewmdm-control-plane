@@ -229,7 +229,9 @@ func tapTransportSchemaSource(t *testing.T) appschema.Source {
 func seedTapTransportOwner(ctx context.Context, t *testing.T, harness *testdb.Harness) (string, string) {
 	t.Helper()
 	var userID, sessionID string
-	err := harness.ApplicationPool().QueryRow(ctx, `WITH user_record AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO sessions(user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) SELECT id,'general',$1,$2,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour' FROM user_record RETURNING user_id::text,id::text`, tapTransportDigest("owner-token"), tapTransportDigest("owner-csrf")).Scan(&userID, &sessionID)
+	err := harness.ApplicationPool().QueryRow(ctx, `WITH person AS (INSERT INTO users(state) VALUES ('active') RETURNING id),
+		user_record AS (
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id AS id) INSERT INTO sessions(user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) SELECT id,'general',$1,$2,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour' FROM user_record RETURNING user_id::text,id::text`, tapTransportDigest("owner-token"), tapTransportDigest("owner-csrf")).Scan(&userID, &sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}

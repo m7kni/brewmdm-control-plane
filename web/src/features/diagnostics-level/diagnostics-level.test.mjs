@@ -175,3 +175,89 @@ test('every diagnostics save is a fleet-change confirmation naming its scope', a
   assert.deepEqual(device.object, { kind: 'Device', name: 'd-1' })
   assert.match(device.blastRadius, /one device/)
 })
+
+test('group-limited diagnostics manager keeps enabled group/device editing without fleet default controls', async () => {
+  const { DiagnosticsLevelPage } = await server.ssrLoadModule(
+    '/src/features/diagnostics-level/DiagnosticsLevelPage.tsx',
+  )
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
+  )
+  const markup = renderToStaticMarkup(
+    createElement(
+      CapabilityProvider,
+      {
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        sessionIdentity: {},
+        capabilities: [
+          'fleet.read',
+          'endpoint.update.read',
+          'diagnostics.manage',
+        ],
+      },
+      createElement(MemoryRouter, null, createElement(DiagnosticsLevelPage)),
+    ),
+  )
+  assert.match(
+    markup,
+    /<button(?![^>]*\sdisabled=)[^>]*>(?:<svg[\s\S]*?<\/svg>)?Set diagnostics levels<\/button>/u,
+    'group-limited diagnostics manager keeps Set diagnostics levels enabled without a fleet read',
+  )
+  assert.match(
+    markup,
+    /Fleet default diagnostics levels require fleet-wide access/,
+  )
+  assert.match(markup, /Check group or device diagnostics/)
+  assert.doesNotMatch(markup, /Loading diagnostics overrides/)
+})
+
+test('minimal diagnostics.manage role without endpoint.update.read reaches and uses diagnostics editing', async () => {
+  const { DiagnosticsLevelPage } = await server.ssrLoadModule(
+    '/src/features/diagnostics-level/DiagnosticsLevelPage.tsx',
+  )
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
+  )
+  const { consoleRouteForPath, consoleRouteVisible } =
+    await server.ssrLoadModule('/src/app/route-manifest.ts')
+  const { editorEntries, readableEntries } = await server.ssrLoadModule(
+    '/src/features/settings-directory/settings-directory.ts',
+  )
+
+  const minimal = new Set(['fleet.read', 'diagnostics.manage'])
+  const has = (capability) => minimal.has(capability)
+  const route = consoleRouteForPath('/settings/diagnostics')
+  assert.ok(route !== undefined)
+  assert.equal(consoleRouteVisible(route, has, false), true)
+  assert.ok(
+    readableEntries(editorEntries, has).some(
+      (entry) => entry.id === 'diagnostics',
+    ),
+    'settings directory exposes Diagnostics level to minimal diagnostics.manage holders',
+  )
+
+  for (const deviceGroupScoped of [false, true]) {
+    const markup = renderToStaticMarkup(
+      createElement(
+        CapabilityProvider,
+        {
+          role: 'custom',
+          ownerAuthority: false,
+          deviceGroupScoped,
+          sessionIdentity: {},
+          capabilities: ['fleet.read', 'diagnostics.manage'],
+        },
+        createElement(MemoryRouter, null, createElement(DiagnosticsLevelPage)),
+      ),
+    )
+    assert.match(
+      markup,
+      /<button(?![^>]*\sdisabled=)[^>]*>(?:<svg[\s\S]*?<\/svg>)?Set diagnostics levels<\/button>/u,
+      `Set diagnostics levels stays enabled (scoped=${deviceGroupScoped})`,
+    )
+    assert.doesNotMatch(markup, /Required permission/u)
+    assert.match(markup, /Current diagnostics levels/)
+  }
+})

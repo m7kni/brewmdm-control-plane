@@ -58,7 +58,7 @@ func (x policyAcknowledgementRoutes) accept(w http.ResponseWriter, r *http.Reque
 		agentAuthenticationFailure(w)
 		return
 	}
-	if device, err := x.authority.Authorize(r.Context(), endpoint.SessionTokenDigest(digest)); err != nil || !canonicalUUID(device) {
+	if device, err := x.authority.Authorize(r.Context(), endpoint.SessionTokenDigest(digest)); err != nil || !canonicalid.Valid(device) {
 		if errors.Is(err, ErrAgentSessionUnauthorized) {
 			agentAuthenticationFailure(w)
 		} else {

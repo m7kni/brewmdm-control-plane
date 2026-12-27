@@ -109,7 +109,7 @@ func TestMDMRemoveManagementSignedLifecycle(t *testing.T) {
 	if body := post(request, key, http.StatusForbidden); !bytes.Contains(body, []byte(`"step-up-required"`)) {
 		t.Fatalf("stale proof did not prompt for step-up: %s", body)
 	}
-	set(`UPDATE users SET role='operator'`)
+	set(`UPDATE access_assignments SET role='operator'`)
 	if body := post(request, key, http.StatusForbidden); bytes.Contains(body, []byte(`"step-up-required"`)) {
 		t.Fatal("Operator was prompted for an action they cannot run")
 	}
@@ -117,7 +117,7 @@ func TestMDMRemoveManagementSignedLifecycle(t *testing.T) {
 	post(request, key, http.StatusForbidden)
 	// Advance only this session's proof; the request still carries its original
 	// cookie, CSRF and idempotency key, as the console's step-up replay does.
-	set(`UPDATE users SET role='admin'; UPDATE sessions SET fresh_at=clock_timestamp()`)
+	set(`UPDATE access_assignments SET role='admin'; UPDATE sessions SET fresh_at=clock_timestamp()`)
 	post(`{"command":"RemoveManagement","identifier":"com.example.other"}`, key, http.StatusBadRequest)
 	post(request, key, http.StatusUnauthorized, "X-CSRF-Token")
 	post(request, key, http.StatusBadRequest, "Idempotency-Key")
@@ -285,9 +285,13 @@ AND a.data->>'payloadIdentifier'='app.brewmdm.enrollment'`, f.user, grant.Token.
 	if w := postOperationFixture(router, grant.Secret, path, request, key); w.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked grant replay = %d; want 401", w.Code)
 	}
-	oidcExec(t, f.h, `UPDATE users SET role='admin' WHERE id=$1`, f.user)
+	oidcExec(t, f.h, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.user)
+	if w := postOperationFixture(router, other.Secret, path, request, uuid.NewString()); w.Code != http.StatusConflict {
+		t.Fatalf("Admin credential = %d; want pending-command conflict", w.Code)
+	}
+	oidcExec(t, f.h, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.user)
 	if w := postOperationFixture(router, other.Secret, path, request, key); w.Code != http.StatusForbidden {
-		t.Fatalf("grant whose maker is no longer Owner = %d; want 403", w.Code)
+		t.Fatalf("grant whose issuer lost both administrative roles = %d; want 403", w.Code)
 	}
 	assertRemoveManagementEffects(t, f.h, 1)
 }
@@ -347,7 +351,8 @@ func seedRemovalOIDCAdmin(t *testing.T, h *testdb.Harness) (uuid.UUID, []byte, [
 	pool := h.ApplicationPool()
 	actor, connection, identity := uuid.New(), uuid.New(), uuid.New()
 	const issuer = "https://remove-management-issuer.example.test"
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'admin','active')`, actor); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, actor); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO oidc_connections(id,issuer,client_id,client_secret_reference,client_secret_version_locator,

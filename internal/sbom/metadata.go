@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 type EpochMetadata struct {
@@ -35,7 +36,7 @@ func NewVerifierMetadata(instanceID, authorityID uuid.UUID, generatedAt time.Tim
 	return m, m.Validate()
 }
 func (m VerifierMetadata) Validate() error {
-	if m.SchemaVersion != 1 || m.Type != "brewmdm.sbom-verifier-metadata" || !canonicalUUID(m.InstanceID) || !canonicalUUID(m.AuthorityID) || m.GeneratedAt.Location() != time.UTC || m.SignatureAlgorithm != SignatureAlgorithm || m.SignatureEncoding != SignatureEncoding || m.KeyFingerprintAlgorithm != "SHA-256-SEC1-uncompressed" || len(m.Epochs) == 0 {
+	if m.SchemaVersion != 1 || m.Type != "brewmdm.sbom-verifier-metadata" || !canonicalid.Valid(m.InstanceID) || !canonicalid.Valid(m.AuthorityID) || m.GeneratedAt.Location() != time.UTC || m.SignatureAlgorithm != SignatureAlgorithm || m.SignatureEncoding != SignatureEncoding || m.KeyFingerprintAlgorithm != "SHA-256-SEC1-uncompressed" || len(m.Epochs) == 0 {
 		return errors.New("invalid verifier metadata")
 	}
 	for i, e := range m.Epochs {

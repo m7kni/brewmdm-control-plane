@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/versionlock"
 )
 
@@ -29,7 +30,7 @@ type VersionLockGroupLocks interface {
 // has succeeds without a change, so it takes no Idempotency-Key.
 func (routes versionLockRoutes) setGroupLock(w http.ResponseWriter, r *http.Request) {
 	groupID := chi.URLParam(r, "groupId")
-	if !canonicalUUID(groupID) || r.URL.RawQuery != "" || r.URL.ForceQuery || r.Body == nil || !routes.browser.validSchemaRequest(r) || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") {
+	if !canonicalid.Valid(groupID) || r.URL.RawQuery != "" || r.URL.ForceQuery || r.Body == nil || !routes.browser.validSchemaRequest(r) || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

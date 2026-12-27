@@ -37,6 +37,8 @@ const {
   consoleTitleForPath,
   consoleRoutes,
   consoleSections,
+  consoleRouteVisible,
+  firstAccessibleRoute,
   consoleRedirectForPath,
   settingsAccessRedirect,
 } = await server.ssrLoadModule('/src/app/route-manifest.ts')
@@ -78,10 +80,36 @@ test('the frozen IA exposes seven consistently named, capability-aware sections'
   const restricted = shellNavigation('/settings/system', () => false)
   assert.deepEqual(
     restricted.map(({ label, href }) => [label, href]),
-    [
-      ['Dashboard', '/'],
-      ['Settings', '/settings'],
-    ],
+    [['Settings', '/settings']],
+  )
+})
+
+test('console landing follows the first permitted sidebar destination', async () => {
+  const { shellNavigation } = await server.ssrLoadModule(
+    '/src/app/AppShell.tsx',
+  )
+  const dashboard = consoleRoutes.find(({ id }) => id === 'dashboard')
+  for (const [fleet, scoped, destination] of [
+    [[], ['operations.read'], '/activity'],
+    [['policy.read'], [], '/software/admission'],
+    [['access.read'], [], '/settings'],
+    [['policy.read'], ['fleet.read'], '/devices'],
+    [['fleet.read'], ['operations.read'], '/'],
+    [[], [], undefined],
+  ]) {
+    const limited = fleet.length === 0
+    const permits = (key, scope) =>
+      fleet.includes(key) || (scope !== 'fleet' && scoped.includes(key))
+    assert.equal(
+      consoleRouteVisible(dashboard, permits, limited),
+      destination === '/',
+    )
+    assert.equal(shellNavigation('/', permits, limited)[0]?.href, destination)
+    assert.equal(firstAccessibleRoute(permits, limited), destination)
+  }
+  assert.equal(
+    firstAccessibleRoute(() => false, false),
+    undefined,
   )
 })
 
@@ -1349,17 +1377,30 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   )
   const allGranted = () => true
   // Even with every capability, the server-issued deviceGroupScoped flag hides
-  // every fleet-wide section and leaves only Devices (/devices).
+  // fleet-wide sections. Library opens Signed packages and Activity opens operations.
   const scopedNav = shellNavigation('/devices', allGranted, true)
   assert.deepEqual(
     scopedNav.map(({ label, href }) => [label, href]),
-    [['Devices', '/devices']],
+    [
+      ['Devices', '/devices'],
+      ['Library', '/library/signed-packages'],
+      ['Software', '/software/vulnerabilities'],
+      ['Compliance', '/compliance/conformance'],
+      ['Activity', '/activity'],
+    ],
+  )
+  assert.equal(
+    shellNavigation('/devices', (cap) => cap === 'reports.read', true).find(
+      (item) => item.label === 'Activity',
+    )?.href,
+    '/activity/reports',
   )
   // An unscoped session with the same capabilities keeps all seven sections.
   assert.equal(shellNavigation('/devices', allGranted, false).length, 7)
 
   const richCapabilities = [
     'fleet.read',
+    'scripts.run',
     'device-groups.read',
     'operations.read',
     'policy.read',
@@ -1412,6 +1453,7 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   // prop were set.
   globalThis.window = { localStorage: storage(), sessionStorage: storage() }
   let scopedShell
+  let scopedExportsShell
   let ownerShell
   try {
     scopedShell = renderInRouter(
@@ -1423,6 +1465,21 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
           deviceGroupScoped: true,
           sessionIdentity: {},
           capabilities: richCapabilities,
+        },
+        createElement(AppShell),
+      ),
+      '/devices',
+    )
+    // With no operations or report read, Activity opens saved exports.
+    scopedExportsShell = renderInRouter(
+      createElement(
+        CapabilityProvider,
+        {
+          role: 'auditor',
+          ownerAuthority: false,
+          deviceGroupScoped: true,
+          sessionIdentity: {},
+          capabilities: ['fleet.read'],
         },
         createElement(AppShell),
       ),
@@ -1446,24 +1503,49 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     delete globalThis.window
   }
   assert.match(scopedShell, /href="\/devices"/u)
+  assert.match(scopedShell, /href="\/library\/signed-packages"/u)
+  const libraryTabs = renderInRouter(
+    createElement(
+      CapabilityProvider,
+      {
+        role: 'operator',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        sessionIdentity: {},
+        capabilities: richCapabilities,
+      },
+      createElement(SectionTabs),
+    ),
+    '/library/signed-packages',
+  )
+  assert.match(libraryTabs, /href="\/library\/scripts"/u)
+  assert.match(libraryTabs, /href="\/library\/signed-packages"/u)
+  assert.doesNotMatch(libraryTabs, /href="\/library"/u)
+  assert.match(scopedShell, /href="\/activity"/u)
+  assert.match(ownerShell, /href="\/activity"/u)
+  assert.doesNotMatch(scopedShell, /href="\/activity\/audit-export"/u)
+  assert.match(scopedExportsShell, /href="\/activity\/exports"/u)
+  assert.match(scopedExportsShell, /href="\/library\/signed-packages"/u)
   for (const hidden of [
     'href="/settings"',
     'href="/settings/system"',
     'href="/library"',
     'href="/software"',
     'href="/compliance"',
-    'href="/activity"',
+    'href="/activity/audit-export"',
   ]) {
     assert.equal(
       scopedShell.includes(hidden),
       false,
       `scoped shell leaked ${hidden}`,
     )
-    assert.equal(
-      ownerShell.includes(hidden),
-      true,
-      `owner shell missing ${hidden}`,
-    )
+    if (hidden !== 'href="/activity/audit-export"') {
+      assert.equal(
+        ownerShell.includes(hidden),
+        true,
+        `owner shell missing ${hidden}`,
+      )
+    }
   }
 
   // Global search skips fleet-wide sources, pages, settings and recents when scoped.
@@ -1503,17 +1585,19 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   const reply = await search('mac', richCapabilities, undefined, true)
   assert.equal(fleetWideCalled, false)
   assert.deepEqual(reply.unavailable, [])
+  const scopedGrant = (key, scope) =>
+    scope !== 'fleet' && richCapabilities.includes(key)
   assert.deepEqual(
-    pageSearchResults('settings', consoleRoutes, richCapabilities, true),
+    pageSearchResults('settings', consoleRoutes, scopedGrant, true),
     [],
   )
   assert.deepEqual(
-    pageSearchResults('devices', consoleRoutes, richCapabilities, true).map(
+    pageSearchResults('devices', consoleRoutes, scopedGrant, true).map(
       ({ href }) => href,
     ),
     ['/devices'],
   )
-  assert.deepEqual(settingSearchResults('idle', richCapabilities, [], true), [])
+  assert.deepEqual(settingSearchResults('idle', scopedGrant, [], true), [])
   assert.deepEqual(
     visibleRecentResults(
       [
@@ -1546,7 +1630,7 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
           href: '/devices',
         },
       ],
-      richCapabilities,
+      scopedGrant,
       true,
     ).map(({ id }) => id),
     ['d1', 'fleet'],

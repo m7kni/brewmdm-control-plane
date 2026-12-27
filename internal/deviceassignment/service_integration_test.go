@@ -34,7 +34,8 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, ctx: context.Background(), harness: harness, service: service, actor: uuid.NewString()}
-	f.exec(`INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, f.actor)
+	f.exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, f.actor)
 	digest := make([]byte, 32)
 	f.exec(`INSERT INTO oidc_connections (singleton,id,issuer,client_id,client_secret_reference,client_secret_version_locator,token_endpoint_auth_method,redirect_uri,discovery_document_uri,discovery_document_digest,authorization_endpoint,token_endpoint,jwks_uri,jit_enabled,config_revision,config_digest,state,created_at,updated_at) VALUES (true,$1,$2,'client','secret://oidc/test','version/1','client_secret_basic','https://console.example.test/callback','https://issuer.example.test/discovery',$3,'https://issuer.example.test/authorize','https://issuer.example.test/token','https://issuer.example.test/jwks',false,1,$3,'active',clock_timestamp(),clock_timestamp())`, uuid.NewString(), testIssuer, digest)
 	return f
@@ -58,7 +59,8 @@ func (f *fixture) device() string {
 func (f *fixture) directoryUser(subject, userName string) string {
 	f.t.Helper()
 	user, identity := uuid.NewString(), uuid.NewString()
-	f.exec(`INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, user)
+	f.exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, user)
 	f.exec(`INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) SELECT $1,id,issuer,$2,$3 FROM oidc_connections`, identity, subject, user)
 	f.exec(`INSERT INTO scim_identities(id,external_id,user_name,user_id,oidc_identity_id,oidc_issuer,oidc_subject,active,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$2,true,clock_timestamp(),clock_timestamp())`, uuid.NewString(), subject, userName, user, identity, testIssuer)
 	return subject
@@ -465,7 +467,8 @@ func TestAReplacedNamespaceKeepsOneRowPerAssignment(t *testing.T) {
 	}
 	for name, subject := range map[string]string{"alice@new.example.test": "alice-subject", "bob@new.example.test": "bob-subject"} {
 		user, identity := uuid.NewString(), uuid.NewString()
-		f.exec(`INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, user)
+		f.exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, user)
 		f.exec(`INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) SELECT $1,id,issuer,$2,$3 FROM oidc_connections WHERE state='active'`, identity, subject, user)
 		f.exec(`INSERT INTO scim_identities(id,external_id,user_name,user_id,oidc_identity_id,oidc_issuer,oidc_subject,active,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$2,true,clock_timestamp()-interval '1 day',clock_timestamp()-interval '1 day')`, uuid.NewString(), subject, name, user, identity, testIssuer)
 	}

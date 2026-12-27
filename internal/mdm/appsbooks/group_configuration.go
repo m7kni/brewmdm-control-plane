@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appconfig"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
@@ -54,8 +55,8 @@ type CredentialReference struct {
 // Never expand the ordinary FleetRead response, including for older clients
 // with a closed response schema. No sealed Library or asset fields are read.
 func groupSelectionSQL() string {
-	return `CASE WHEN $2::boolean AND (NOT device_scope_restricts($3::uuid) OR EXISTS (
- SELECT FROM user_device_group_scope_groups s WHERE s.user_id=$3 AND s.group_id=a.group_id)) THEN
+	return `CASE WHEN $2::boolean AND EXISTS (
+ SELECT FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[]) s WHERE s.fleet OR s.group_id=a.group_id) THEN
  jsonb_build_object('assignmentId',a.id,'configuration',(
   SELECT jsonb_strip_nulls(jsonb_build_object('bundleIdentifier',b.bundle_identifier,'revision',r.revision,
    'assignmentId',c.id,'assigned',c.id IS NOT NULL))
@@ -102,11 +103,23 @@ func indexGroupConfigurations(entries []GroupConfiguration, wanted map[uuid.UUID
 // The PUT replaces the entire asset roster. Check withdrawn groups too, under
 // the group writer and the locked actor, rather than trusting the route check.
 func checkAssignmentScope(ctx context.Context, tx pgx.Tx, user, unit uuid.UUID, asset Asset, wanted []uuid.UUID) error {
+	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, user, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrAssignmentForbidden
+	}
+	if err != nil {
+		return ErrAssignmentUnavailable
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("mdm.appsbooks.group-assignment", authz.OperationsCreate))
+	if err != nil {
+		return ErrAssignmentForbidden
+	}
 	var allowed bool
-	if err := tx.QueryRow(ctx, `SELECT NOT device_scope_restricts($1) OR NOT EXISTS (
- SELECT group_id FROM (SELECT unnest($5::uuid[]) AS group_id UNION SELECT group_id FROM mdm_apps_books_group_assignments
- WHERE (unit_id,adam_id,pricing_param)=($2,$3,$4) AND removed_at IS NULL) g
- WHERE NOT EXISTS (SELECT FROM user_device_group_scope_groups s WHERE s.user_id=$1 AND s.group_id=g.group_id))`, user, unit, asset.AdamID, asset.PricingParam, wanted).Scan(&allowed); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT NOT public.access_restricted($1::uuid, $2::uuid[], false, NULL::uuid[]) OR NOT EXISTS (
+ SELECT group_id FROM (SELECT unnest($6::uuid[]) AS group_id UNION SELECT group_id FROM mdm_apps_books_group_assignments
+ WHERE (unit_id,adam_id,pricing_param)=($3,$4,$5) AND removed_at IS NULL) g
+ WHERE NOT EXISTS (SELECT FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[]) s WHERE s.fleet OR s.group_id=g.group_id))`,
+		user, qualified, unit, asset.AdamID, asset.PricingParam, wanted).Scan(&allowed); err != nil {
 		return ErrAssignmentUnavailable
 	}
 	if !allowed {

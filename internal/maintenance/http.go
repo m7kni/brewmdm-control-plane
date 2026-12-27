@@ -154,11 +154,7 @@ func decodeHealthCookie(value string, wantBytes uint64) ([]byte, bool) {
 }
 
 func validHealthGeneralSession(session auth.Session) bool {
-	return session.Scope == auth.GeneralSession && canonicalHealthUUID(session.ID) && canonicalHealthUUID(session.UserID)
-}
-
-func canonicalHealthUUID(value string) bool {
-	return canonicalid.Valid(value)
+	return session.Scope == auth.GeneralSession && canonicalid.Valid(session.ID) && canonicalid.Valid(session.UserID)
 }
 
 func validHealthHTTPSOrigin(value string) bool {

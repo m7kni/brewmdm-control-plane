@@ -62,13 +62,13 @@ func TestIdleRepeatChecksPersonalCommand(t *testing.T) {
 
 func TestMDMDeliveryChecksDeviceScope(t *testing.T) {
 	x := newHarness(t)
-	actor := x.session(t, "admin")
+	actor := x.session(t, "operator")
 	admin := x.session(t, "owner")
 	id, _ := x.enrol(t, mac)
 	if _, err := remoteops.NewService(x.app, audit.NewPostgresAppender()).Enqueue(t.Context(), actor, id, remoteops.Request{Command: "RestartDevice"}, key()); err != nil {
 		t.Fatal(err)
 	}
-	x.exec(t, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, actor.UserID, admin.UserID)
+	x.exec(t, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, actor.UserID, admin.UserID)
 	if got := x.deliver(t, mdmcommand.NewPostgresQueue(x.app), id); got.Command != nil {
 		t.Fatal("sent outside device scope")
 	}

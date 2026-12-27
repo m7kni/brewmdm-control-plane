@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 // A database fault while proving authority is a dependency failure (503),
@@ -24,7 +25,7 @@ func TestRequireOwnerReportsDatabaseFaultsApartFromRefusals(t *testing.T) {
 	}
 	h := testdb.StartWithSchema(t, source)
 	user := uuid.New()
-	if _, err = h.MigrationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err = rolefixture.Create(ctx, h.MigrationPool(), rolefixture.RoleSpec{UserID: user, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 

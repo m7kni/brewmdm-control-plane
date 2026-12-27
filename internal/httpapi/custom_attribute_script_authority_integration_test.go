@@ -35,7 +35,7 @@ func TestCustomAttributeScriptPublishAuthority(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'custom-attributes.read'),($1,'custom-attributes.manage')`, role); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.AdminPool().Exec(ctx, `UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, custom.UserID, role); err != nil {
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, custom.UserID, role); err != nil {
 		t.Fatal(err)
 	}
 	tokens, err := apitoken.NewServiceWithRateLimit(pool, apitoken.DefaultRateLimit)
@@ -51,7 +51,7 @@ func TestCustomAttributeScriptPublishAuthority(t *testing.T) {
 		return minted.Secret
 	}
 	ownerAgent, demotedAgent := mint(owner), mint(issuer)
-	if _, err := pool.Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, issuer.UserID); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, issuer.UserID); err != nil {
 		t.Fatal(err)
 	}
 	router := chi.NewRouter()

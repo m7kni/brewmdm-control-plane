@@ -929,7 +929,7 @@ jobs:
     permissions:
       contents: read
     env:
-      PROTOCOL_REF: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
+      PROTOCOL_REF: e859b8c0dbb0f004729634142920c3667a4463ed
       IMAGE_PROVENANCE: mode=min
       IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
     steps:

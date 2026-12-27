@@ -226,7 +226,7 @@ func TestAuditTimelineServesStoredSensitiveMDMReadsPostgres(t *testing.T) {
 	})
 
 	// Neither route should reveal evidence to a session without audit.read.
-	if _, err := pool.Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, actor); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, actor); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{cataloguePath, timelinePath + url.Values{"eventNames": {want[0]}}.Encode(), timelinePath + "category=sensitive"} {

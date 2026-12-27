@@ -3,11 +3,12 @@ import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router'
 import { UnsavedChangesGuard } from '../../components/unsaved-changes-guard'
 import { InstalledApplications } from '../mdm-enrolments/installed-applications'
 import { CapabilityProvider } from '../../auth/CapabilityContext'
-import { createAuthClient } from '../../auth-client'
+import { createAuthClient, humanRoles } from '../../auth-client'
 import type { MDMFleetEnrolment } from '../../admin-api'
 import withdrawalPreviewRequest from './withdrawal-preview-request.fixture.json' with { type: 'json' }
 import declarationResponse from '../mdm-declarations/server-response.fixture.json'
 import libraryResponse from './library.fixture.json'
+import pppcDescriptor from '../../../e2e/fixtures/pppc-editor-descriptor.json'
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -81,8 +82,19 @@ let blockIdentifier: string | undefined
 let activationAttempted = false
 const enrolments = (
   [
-    { enrolmentId: id(1), platform: 'macos', modelFamily: 'Mac' },
-    { enrolmentId: id(2), platform: 'ios', modelFamily: 'iPad' },
+    {
+      enrolmentId: id(1),
+      platform: 'macos',
+      modelFamily: 'Mac',
+      deviceName: 'Fixture workbench',
+      serialNumber: 'FIXTURE-MAC-SERIAL',
+    },
+    {
+      enrolmentId: id(2),
+      platform: 'ios',
+      modelFamily: 'iPad',
+      serialNumber: null,
+    },
   ] as const
 ).map((enrolment): MDMFleetEnrolment => ({
   ...enrolment,
@@ -100,7 +112,6 @@ const enrolments = (
   supervised: true,
   ade: false,
   bootstrapEscrow: 'absent',
-  serialNumber: null,
 }))
 const assignments = [id(3), id(4)].map((enrolmentId) => ({
   enrolmentId,
@@ -140,7 +151,11 @@ const editPath = `/library/configuration/declaration/${source}/edit`
 const sessionIdentity = {}
 const allDevicesScenario = fixtureMode === 'all-devices'
 const startersAnomalyScenario = fixtureMode === 'starters-anomaly'
-const startersScenario = fixtureMode === 'starters' || startersAnomalyScenario
+const pickerRetry = fixtureMode === 'picker-retry'
+const startersScenario =
+  fixtureMode === 'starters' || startersAnomalyScenario || pickerRetry
+let typesFailed = false
+let enrolmentsFailed = false
 let anomalyResolved = false
 const directProfileRetry = fixtureMode === 'direct-profile-retry'
 const profileRevisions =
@@ -220,6 +235,13 @@ const starterTypes = [
     fieldCount: 6,
   },
 ]
+const privacyType = {
+  ...starterTypes[0]!,
+  schema: pppcDescriptor.payloadType,
+  payloadType: pppcDescriptor.payloadType,
+  title: 'Fixture privacy preferences',
+  fieldCount: 0,
+}
 const starterField = (
   wireKey: string,
   valueType: string,
@@ -484,11 +506,37 @@ window.fetch = async (input, init) => {
         ],
       })
     case '/api/v1/mdm/builder/types':
+      if (pickerRetry && !typesFailed) {
+        typesFailed = true
+        return new Response(null, { status: 503 })
+      }
       return Response.json({
         ...envelope,
         types: startersScenario
-          ? [...starterTypes, profile, declaration]
+          ? [...starterTypes, privacyType, profile, declaration]
           : [profile, declaration],
+      })
+    case `/api/v1/mdm/builder/types/profile/${privacyType.schema}`:
+      if (!startersScenario) break
+      return Response.json({
+        ...envelope,
+        type: { ...privacyType, fields: [] },
+      })
+    case '/api/v1/mdm/profile-editors/pppc/schema':
+      if (!pickerRetry || url.searchParams.get('enrolmentId') !== id(11)) break
+      return Response.json({
+        ...pppcDescriptor,
+        target: {
+          OS: 'macOS',
+          OSVersion: '27.1',
+          Channel: 'device',
+          Enrollment: 'supervised',
+          Scope: 'system',
+        },
+        fields: pppcDescriptor.fields.map((field) => ({
+          ...field,
+          available: true,
+        })),
       })
     case '/api/v1/mdm/builder/types/profile/com.apple.MCX.FileVault2':
       if (!startersScenario) break
@@ -657,6 +705,7 @@ window.fetch = async (input, init) => {
       })
     }
     case `/api/v1/mdm/filevault/enrolments/${id(1)}/anomalies`:
+    case `/api/v1/mdm/filevault/enrolments/${id(11)}/anomalies`:
       if (!startersScenario) break
       return Response.json({
         deviceChannelId: 'channel-1',
@@ -779,6 +828,31 @@ window.fetch = async (input, init) => {
         },
       })
     case '/api/v1/mdm/enrolments': {
+      if (pickerRetry) {
+        if (!enrolmentsFailed) {
+          enrolmentsFailed = true
+          return new Response(null, { status: 503 })
+        }
+        if (url.searchParams.get('cursor') === id(3))
+          return Response.json({
+            enrolments: [{ ...enrolments[0]!, enrolmentId: id(11) }],
+            nextCursor: null,
+          })
+        return Response.json({
+          enrolments: [
+            enrolments[1],
+            {
+              ...enrolments[0],
+              enrolmentId: id(3),
+              deviceName: 'Fixture user channel',
+              enrolmentType: 'user',
+              bootstrapEscrow: 'not-applicable',
+              serialNumber: null,
+            },
+          ],
+          nextCursor: id(3),
+        })
+      }
       const mobile = { ...enrolments[1]!, osVersion: '27.1' }
       return Response.json({
         enrolments: blockMode
@@ -789,7 +863,15 @@ window.fetch = async (input, init) => {
               { ...mobile, enrolmentId: id(4), osVersion: '26.8' },
             ]
           : previewRetry
-            ? [...enrolments, { ...enrolments[0]!, enrolmentId: id(20) }]
+            ? [
+                ...enrolments,
+                {
+                  ...enrolments[0]!,
+                  enrolmentId: id(20),
+                  deviceName: 'Fixture group workbench',
+                  serialNumber: 'FIXTURE-GROUP-SERIAL',
+                },
+              ]
             : enrolments,
         nextCursor: null,
       })
@@ -1342,7 +1424,7 @@ const childRoutes = [
   },
 ]
 const router = createMemoryRouter(
-  startersAnomalyScenario
+  startersAnomalyScenario || pickerRetry
     ? [
         {
           Component: () => (
@@ -1391,7 +1473,7 @@ const root = createRoot(document.getElementById('root')!)
 function render(identity: object) {
   root.render(
     <CapabilityProvider
-      role="custom"
+      role={walk || groupOnly ? humanRoles.Admin : 'custom'}
       ownerAuthority={startersScenario}
       capabilities={
         fixtureMode === 'block-app' ||

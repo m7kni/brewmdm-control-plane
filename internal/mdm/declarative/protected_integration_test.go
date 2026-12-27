@@ -339,17 +339,21 @@ func TestRelayProtectedAssignmentRequiresBrowserOwner(t *testing.T) {
 	}
 	setRole := func(t *testing.T, role string) {
 		t.Helper()
-		if _, err := f.harness.AdminPool().Exec(t.Context(), `UPDATE users SET role=$1 WHERE id=$2`, role, f.session.UserID); err != nil {
+		if _, err := f.harness.AdminPool().Exec(t.Context(), `UPDATE access_assignments SET role=$1 WHERE user_id=$2`, role, f.session.UserID); err != nil {
 			t.Fatal(err)
 		}
 	}
 	setRole(t, "admin")
+	if !f.service.ProtectedRelayWriteEligible(ctx, f.session) {
+		t.Fatal("Admin cannot author protected relays")
+	}
+	setRole(t, "operator")
 	if f.service.ProtectedRelayWriteEligible(ctx, f.session) {
-		t.Fatal("the session kept protected relay authoring eligibility after losing its Owner role")
+		t.Fatal("the session kept protected relay authoring eligibility after losing administrative access")
 	}
 	const assignmentKey = "relay-assignment-owner-01"
 	if result, err := f.service.Assign(ctx, f.session, id, target, assignmentKey); !errors.Is(err, ErrOperatorForbidden) || len(result.Body) != 0 {
-		t.Fatalf("protected assignment by Admin: status %d, %d bytes, error %v", result.Status, len(result.Body), err)
+		t.Fatalf("protected assignment by Operator: status %d, %d bytes, error %v", result.Status, len(result.Body), err)
 	}
 	setRole(t, "owner")
 	assigned, err := f.service.Assign(ctx, f.session, id, target, assignmentKey)
@@ -397,9 +401,9 @@ func TestRelayProtectedAssignmentRequiresBrowserOwner(t *testing.T) {
 		}
 		requireOperatorEffectsUnchanged(t, f.operatorFixture, before)
 
-		t.Run("historical protected replay requires current browser Owner", func(t *testing.T) {
+		t.Run("historical protected replay requires current administrative role", func(t *testing.T) {
 			// The browser session is unchanged; only its current role is lost.
-			setRole(t, "admin")
+			setRole(t, "operator")
 			before := operatorEffects(t, f.operatorFixture)
 			refused, err := f.service.Assign(t.Context(), f.session, id, target, assignmentKey)
 			if !errors.Is(err, ErrOperatorForbidden) || refused.Status != 0 || len(refused.Body) != 0 {
@@ -706,7 +710,7 @@ func TestRelayProtectedValuesFollowTheAgentsOwner(t *testing.T) {
 	}
 	// The value is as safe as the Owner behind the credential.
 	ctx, agent, _ := grant.admit(t, "POST /api/v1/mdm/declarations")
-	if _, err := f.harness.MigrationPool().Exec(t.Context(), `UPDATE users SET role='admin' WHERE id=(SELECT created_by_user_id FROM api_tokens WHERE id=$1)`, grant.token); err != nil {
+	if _, err := f.harness.MigrationPool().Exec(t.Context(), `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT created_by_user_id FROM api_tokens WHERE id=$1)`, grant.token); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.service.Save(ctx, agent, relayRequest(relayIdentifier, OperatorSaveRequest{DeclarationID: id, Payload: renamed, ProtectedValues: setAuthorization(synthetic)}), "relay-agent-lost-key01"); !errors.Is(err, ErrOperatorForbidden) {

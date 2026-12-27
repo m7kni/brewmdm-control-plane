@@ -11,37 +11,53 @@ Generated from the served OpenAPI document. See the [API reference](index.md) fo
 
 Rotate the SCIM bearer and display it once
 
-- Parameters: `Origin` (header, required), `Sec-Fetch-Mode` (header, required), `Sec-Fetch-Site` (header, required), `X-CSRF-Token` (header, required).
+- Parameters:
+    - `Origin` (header, required). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header, required). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header, required). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header, required). Must match the paired CSRF cookie.
 - Responses: 201 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 503 Unavailable.
 
 ## `POST /api/v1/scim/group-mappings/preview`
 
 Preview effective console role changes for an SCIM mapping without saving it
 
-Requires identity.manage in a general browser session or a full-access Owner agent credential.
+Requires identity.manage in a general browser session or a full-access Owner or Admin agent credential.
 
 - Agent credential: `identity.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
-- Request body: `application/json` with `externalGroupId` (required), `role` (required).
-- Responses: 200 Read; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+- Parameters:
+    - `Origin` (header)
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+- Request body: `application/json`.
+- Responses: 200 Read; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Resource not found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `PUT /api/v1/scim/group-mappings/{externalGroupId}`
 
 Set the role for an external SCIM group
 
 - Agent credential: `identity.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `externalGroupId` (path, required).
-- Request body: `application/json` with `role` (required).
-- Responses: 204 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `externalGroupId` (path, required)
+- Request body: `application/json`.
+- Responses: 204 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Resource not found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/scim/status`
 
 Read SCIM setup, group mappings and recent verified requests (no bearer material)
 
-Requires identity.manage in a general browser session or a full-access Owner agent credential.
+Requires identity.manage in a general browser session or a full-access Owner or Admin agent credential.
 
 - Agent credential: `identity.manage`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
 - Responses: 200 Read; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /scim/v2/Groups`

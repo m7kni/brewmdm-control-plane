@@ -41,7 +41,10 @@ import {
   groupRosterKeys,
   groupRosterTarget,
 } from './group-roster'
-import { BulkCommandDelivery } from './bulk-command-delivery'
+import {
+  BulkCommandDeliveryList,
+  type BulkCommandReceipt,
+} from './bulk-command-delivery'
 import { BulkTagActions } from './device-bulk-tags'
 import { BulkRunScriptAction } from './device-bulk-run-script'
 import type { ManagedScriptsApiClient } from '../managed-scripts/managed-scripts-api'
@@ -88,7 +91,7 @@ const fleetCommands = [
 type FleetCommand = (typeof fleetCommands)[number]
 type FleetMDMRead = Pick<
   OwnerApiClient,
-  | 'getDeviceMDM'
+  | 'getDeviceMDMIdentity'
   | 'getMDMEnrolment'
   | 'getMDMCommandHistory'
   | 'queueLostModeCommand'
@@ -172,10 +175,7 @@ interface BulkCommandResult {
   readonly name: string
   readonly enrolmentId: string | null
   readonly outcome: string
-  readonly receipt: {
-    readonly enrolmentId: string
-    readonly commandUuid: string
-  } | null
+  readonly receipt: BulkCommandReceipt | null
 }
 
 function bulkCommandRefusal(error: unknown) {
@@ -240,7 +240,12 @@ export function FleetMDMBulkActions({
     readonly targets: readonly ReviewedTarget[] | null
   } | null>(null)
   const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [reviewedCount, setReviewedCount] = useState(0)
+  const [sendProgress, setSendProgress] = useState<{
+    readonly completed: number
+    readonly total: number
+  } | null>(null)
+  const busy = sendProgress !== null
   const [results, setResults] = useState<{
     readonly eligible: number
     readonly skipped: number
@@ -307,13 +312,23 @@ export function FleetMDMBulkActions({
     const pending = { command, signature, targets: null }
     setChoice(pending)
     setMessage('')
+    setReviewedCount(0)
     const current = () =>
       active.current && reviewing.current === request && isCurrentSession()
     // A replacement review waits for the previous review's in-flight reads.
     const reads = reviewReads.current.then(() =>
       readMDMInBatches(
         rows,
-        (row) => readFleetCommandTarget(api, row, command, current),
+        async (row) => {
+          const target = await readFleetCommandTarget(
+            api,
+            row,
+            command,
+            current,
+          )
+          if (current()) setReviewedCount((count) => count + 1)
+          return target
+        },
         current,
       ),
     )
@@ -360,13 +375,14 @@ export function FleetMDMBulkActions({
     )
       return
     running.current = true
-    setBusy(true)
+    setSendProgress({ completed: 0, total: targets.length })
     // The app's in-session step-up prompt can now take focus on its own.
     setChoice(null)
     setResults(null)
     const outcomes: BulkCommandResult[] = []
     let skipped = targets.length - eligible
     let submitted = 0
+    const current = () => active.current && isCurrentSession()
     const record = (
       row: AllDevicesRow,
       outcome: string,
@@ -379,8 +395,9 @@ export function FleetMDMBulkActions({
         outcome,
         receipt,
       })
+      if (current())
+        setSendProgress({ completed: outcomes.length, total: targets.length })
     }
-    const current = () => active.current && isCurrentSession()
     let stopped = false
     try {
       // Send one target at a time. A refused step-up stops the rest of the
@@ -443,7 +460,7 @@ export function FleetMDMBulkActions({
       running.current = false
       if (current()) {
         setResults({ eligible, skipped, submitted, outcomes })
-        setBusy(false)
+        setSendProgress(null)
         setMessage('')
       }
     }
@@ -515,7 +532,7 @@ export function FleetMDMBulkActions({
       ) : null}
       {review !== null && targets === null ? (
         <>
-          <p role="status">Checking the selected MDM enrolments…</p>
+          <p role="status">{`Checking MDM enrolments: ${reviewedCount} of ${rows.length} devices checked.`}</p>
           <Button
             variant="ghost"
             size="sm"
@@ -550,7 +567,11 @@ export function FleetMDMBulkActions({
           onCancel={() => setChoice(null)}
           onConfirm={send}
         >
-          <ul aria-label="Reviewed MDM targets">
+          <ul
+            className="fleet-bulk-targets"
+            aria-label="Reviewed MDM targets"
+            tabIndex={0}
+          >
             {targets.map((target) => (
               <li key={target.row.key}>
                 {target.row.name}:{' '}
@@ -572,31 +593,25 @@ export function FleetMDMBulkActions({
           ) : null}
         </ConfirmWithBlastRadius>
       ) : null}
-      {busy ? (
-        <p role="status">Submitting bulk MDM command…</p>
+      {sendProgress !== null ? (
+        <p role="status">{`Sending MDM commands: ${sendProgress.completed} of ${sendProgress.total} devices processed.`}</p>
       ) : results !== null ? (
         <details open>
           <summary>
             Bulk MDM command results ({results.outcomes.length})
           </summary>
           <p>{`Eligible at review: ${results.eligible}. Skipped: ${results.skipped}. Submitted: ${results.submitted}.`}</p>
-          <ul aria-label="Bulk MDM command results">
-            {results.outcomes.map(
-              ({ key, name, enrolmentId, outcome, receipt }) => (
-                <li key={key}>
-                  {name}: {outcome}{' '}
-                  {enrolmentId ? `Enrolment: ${enrolmentId} ` : null}
-                  {receipt === null ? null : (
-                    <BulkCommandDelivery
-                      key={receipt.commandUuid}
-                      api={api}
-                      {...receipt}
-                    />
-                  )}
-                </li>
-              ),
+          <BulkCommandDeliveryList
+            api={api}
+            label="Bulk MDM command results"
+            items={results.outcomes.map(
+              ({ key, name, enrolmentId, outcome, receipt }) => ({
+                key,
+                content: `${name}: ${outcome}${enrolmentId ? ` Enrolment: ${enrolmentId}` : ''}`,
+                receipt,
+              }),
             )}
-          </ul>
+          />
         </details>
       ) : null}
     </section>
@@ -650,7 +665,7 @@ export interface DevicesBulkBarProps {
     | 'syncDeclarativeManagement'
     | 'queueDestructiveCommand'
     | 'queueSettingsCommand'
-    | 'getDeviceMDM'
+    | 'getDeviceMDMIdentity'
     | 'getMDMEnrolment'
     | 'getMDMCommandHistory'
   >
@@ -815,6 +830,11 @@ export function DevicesBulkBar({
   if (bulkDestructiveChoice !== null && bulkDestructive === null)
     setBulkDestructive(null)
   const [mdmBusy, setMDMBusy] = useState(false)
+  const [verifiedCount, setVerifiedCount] = useState(0)
+  const [commandProgress, setCommandProgress] = useState<{
+    readonly completed: number
+    readonly total: number
+  } | null>(null)
   const verifyingDestructive = useRef<symbol | null>(null)
   useLayoutEffect(() => {
     return () => {
@@ -861,6 +881,7 @@ export function DevicesBulkBar({
     const current = () => verifyingDestructive.current === request
     setBulkDestructive(choice)
     setMDMBusy(true)
+    setVerifiedCount(0)
     setNotice('')
     try {
       // Read every enrolment afresh; one that is not current voids the whole
@@ -891,6 +912,7 @@ export function DevicesBulkBar({
             /[^!-~]/.test(serial)
           )
             throw new Error('Enrolment is no longer current')
+          if (current()) setVerifiedCount((count) => count + 1)
           return {
             enrolmentId: item.enrolmentId,
             name: item.name,
@@ -986,10 +1008,22 @@ export function DevicesBulkBar({
         return
     }
     setMDMBusy(true)
+    setCommandProgress({ completed: 0, total: commandTargets.length })
     setNotice('')
     const results = await Promise.allSettled(
-      commandTargets.map((item) => send(item.enrolmentId)),
+      commandTargets.map(async (item) => {
+        try {
+          return await send(item.enrolmentId)
+        } finally {
+          setCommandProgress((progress) =>
+            progress === null
+              ? null
+              : { ...progress, completed: progress.completed + 1 },
+          )
+        }
+      }),
     )
+    setCommandProgress(null)
     const receipts: {
       enrolmentId: string
       commandUuid: string
@@ -1036,19 +1070,14 @@ export function DevicesBulkBar({
           ? ''
           : ` Queue outcome unknown for ${unknown.length} (${unknown.join(', ')}). These requests may already be queued. Do not resend them until you verify whether they were queued.`),
       receipts.length === 0 ? undefined : (
-        <ul aria-label="Queued command receipts">
-          {receipts.map(({ enrolmentId, commandUuid, identity }) => (
-            <li key={enrolmentId}>
-              {identity}:{' '}
-              <BulkCommandDelivery
-                key={commandUuid}
-                api={api}
-                enrolmentId={enrolmentId}
-                commandUuid={commandUuid}
-              />
-            </li>
-          ))}
-        </ul>
+        <BulkCommandDeliveryList
+          api={api}
+          items={receipts.map(({ enrolmentId, commandUuid, identity }) => ({
+            key: enrolmentId,
+            content: `${identity}:`,
+            receipt: { enrolmentId, commandUuid },
+          }))}
+        />
       ),
     )
   }
@@ -1264,6 +1293,11 @@ export function DevicesBulkBar({
           ) : null}
         </div>
       ) : null}
+      {bulkDestructive?.targets === null ? (
+        <p role="status">{`Verifying MDM enrolments: ${verifiedCount} of ${bulkDestructive.resolution.targets.length} devices verified.`}</p>
+      ) : destructive?.review === null ? (
+        <p role="status">Verifying the selected MDM enrolment…</p>
+      ) : null}
       {canGroup
         ? (['add', 'remove'] as const).map((action) => (
             <Button
@@ -1306,7 +1340,7 @@ export function DevicesBulkBar({
       {allowedSelection &&
       platform === 'macos' &&
       hasCapability('scripts.run') &&
-      !deviceGroupScoped ? (
+      (!deviceGroupScoped || hasCapability('fleet.read')) ? (
         <BulkRunScriptAction
           rows={rows}
           client={scriptsClient}
@@ -1347,6 +1381,9 @@ export function DevicesBulkBar({
           if (mdmCommand !== null) void sendMDMCommand(mdmCommand)
         }}
       >
+        {commandProgress !== null ? (
+          <p role="status">{`Sending MDM commands: ${commandProgress.completed} of ${commandProgress.total} devices processed.`}</p>
+        ) : null}
         {mdmCommand === 'rename' ? (
           <Field
             id={deviceNameId}
@@ -1367,7 +1404,11 @@ export function DevicesBulkBar({
             settings accept this. Others are refused and listed in the result.
           </p>
         ) : null}
-        <ul aria-label="Exact MDM devices for this command">
+        <ul
+          className="fleet-bulk-targets"
+          aria-label="Exact MDM devices for this command"
+          tabIndex={0}
+        >
           {commandTargets.map((item) => (
             <li key={item.enrolmentId}>
               {item.name} <code>{item.enrolmentId}</code>

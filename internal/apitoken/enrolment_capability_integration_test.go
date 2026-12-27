@@ -19,10 +19,8 @@ func enrolmentInput(scopes ...apitoken.Scope) apitoken.MintInput {
 	return apitoken.MintInput{Name: "enrol-" + uuid.NewString(), Scopes: scopes, ExpiresAt: time.Now().UTC().Add(time.Hour)}
 }
 
-// Issuing an enrolment profile is Owner authority proved at the identity
-// provider (#1668). Giving it to a credential needs the same authority, freshly
-// proved; nothing else mints it.
-func TestEnrolmentProfileCapabilityIsMintedOnlyByTheOwnerWhoCouldIssue(t *testing.T) {
+// Only a person with fresh proof and authority to issue a profile can delegate it.
+func TestEnrolmentProfileCapabilityRequiresConfirmedAdministrator(t *testing.T) {
 	t.Parallel()
 	c := startOIDCCustody(t)
 	ctx := context.Background()
@@ -58,7 +56,7 @@ func TestEnrolmentProfileCapabilityIsMintedOnlyByTheOwnerWhoCouldIssue(t *testin
 
 	for name, statement := range map[string]string{
 		"stale":            `UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 hour' WHERE user_id=$1`,
-		"admin":            `UPDATE users SET role='admin' WHERE id=$1`,
+		"operator":         `UPDATE access_assignments SET role='operator' WHERE user_id=$1`,
 		"recovery session": `UPDATE sessions SET scope='recovery',oidc_identity_id=NULL WHERE user_id=$1`,
 	} {
 		session := seedAdmissionOwner(ctx, t, c.pool)
@@ -80,11 +78,14 @@ func TestEnrolmentProfileCapabilityIsMintedOnlyByTheOwnerWhoCouldIssue(t *testin
 	if _, err := service.Mint(ctx, bearer, enrolmentInput(pair...)); !errors.Is(err, apitoken.ErrForbidden) {
 		t.Errorf("mint by a bearer = %v", err)
 	}
+	if _, err := service.Mint(auth.WithAdmittedAgent(ctx, bearer), local, enrolmentInput(pair...)); !errors.Is(err, apitoken.ErrForbidden) {
+		t.Errorf("delegated mint with issuer's session = %v", err)
+	}
 	if after := c.count(`SELECT count(*) FROM api_tokens`); after != before {
 		t.Errorf("refused mints left %d rows", after-before)
 	}
 
-	// An elevated Owner, and nobody else.
+	// Both administrative roles require confirmation.
 	sso := c.minter(authz.Owner, 0)
 	if _, err := service.Mint(ctx, sso.session, enrolmentInput(pair...)); err != nil {
 		t.Errorf("OIDC Owner mint = %v", err)
@@ -94,8 +95,19 @@ func TestEnrolmentProfileCapabilityIsMintedOnlyByTheOwnerWhoCouldIssue(t *testin
 	if _, err := service.Mint(signal, aged.session, enrolmentInput(pair...)); !errors.Is(err, apitoken.ErrForbidden) || !auth.StepUpRequired(signal) {
 		t.Errorf("aged OIDC Owner mint = %v", err)
 	}
-	if _, err := service.Mint(ctx, c.minter(authz.Admin, 0).session, enrolmentInput(pair...)); !errors.Is(err, apitoken.ErrForbidden) {
-		t.Errorf("OIDC Admin mint = %v", err)
+	admin := c.minter(authz.Admin, 0)
+	profile, err := service.Mint(ctx, admin.session, enrolmentInput(pair...))
+	if err != nil {
+		t.Fatalf("OIDC Admin mint = %v", err)
+	}
+	use, err := service.AdmitGrantedAgent(ctx, profile.Secret, "POST /api/v1/mdm/enrolment-profiles", apitoken.AgentEnrolmentProfiles)
+	if err != nil || use.MintedByUserID != admin.user.String() {
+		t.Fatalf("Admin profile admission = %+v, %v", use, err)
+	}
+	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		return auth.RequireEnrolmentProfileIssuer(ctx, tx, admin.user, uuid.MustParse(profile.Token.ID), use.UseID, true)
+	}); err != nil {
+		t.Fatalf("Admin profile issuer at delivery: %v", err)
 	}
 	unsigned := seedAdmissionOwner(ctx, t, c.pool)
 	c.exec(`UPDATE sessions SET oidc_identity_id=NULL WHERE user_id=$1`, unsigned.UserID)

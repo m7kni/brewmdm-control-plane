@@ -44,10 +44,11 @@ func TestFileVaultRotationScheduleIsOwnerSetOnTheDocument(t *testing.T) {
 	}
 	months := func(n int) *int { return &n }
 
-	// Only a freshly proved Owner, and only inside the limits file's bounds.
-	operator := seedProfileOwnerWithRole(x.ctx, t, x.h, "operator")
-	if _, err = x.service.SetFileVaultRotationSchedule(x.ctx, operator, document, months(3)); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("operator set err=%v", err)
+	// Issue #93 AC1: rotation schedule requires fresh operations.create, and only
+	// inside the limits file's bounds; an Auditor is refused.
+	auditor := seedProfileOwnerWithRole(x.ctx, t, x.h, "auditor")
+	if _, err = x.service.SetFileVaultRotationSchedule(x.ctx, auditor, document, months(3)); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("auditor set err=%v", err)
 	}
 	for _, refused := range []int{0, 13, -1} {
 		if _, err = x.service.SetFileVaultRotationSchedule(x.ctx, owner, document, months(refused)); !errors.Is(err, ErrInvalidProfile) {

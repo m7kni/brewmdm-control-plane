@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 )
 
@@ -47,7 +48,7 @@ func (routes mdmInventoryRoutes) enqueue(writer http.ResponseWriter, request *ht
 	}
 	enrolment, one := decodeJSONString(fields["enrolmentId"])
 	query, two := decodeJSONString(fields["requestType"])
-	if !one || !two || !canonicalUUID(enrolment) {
+	if !one || !two || !canonicalid.Valid(enrolment) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

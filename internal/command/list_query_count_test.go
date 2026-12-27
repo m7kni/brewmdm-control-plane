@@ -103,6 +103,47 @@ func TestOperationListQueriesAreConstantAndOrdered(t *testing.T) {
 	}
 }
 
+func TestOperatorCommandScopeAndHistory(t *testing.T) {
+	ctx := t.Context()
+	h := startOperationSchema(t)
+	user, sid := seedOperationOwner(ctx, t, h)
+	owner, _ := seedOperationOwner(ctx, t, h)
+	macs := seedOperationFleet(ctx, t, h, owner, 2)
+	session := auth.Session{UserID: user, ID: sid, Scope: auth.GeneralSession}
+	s := NewStore(h.ApplicationPool())
+	create := func(targets []string) string {
+		t.Helper()
+		inv, err := s.CreateCommand(ctx, session, CommandDoctor, nil, targets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return inv.ID
+	}
+	mixed := create(macs)
+	hidden := create(macs[1:])
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE command_targets SET state='failed' WHERE endpoint_id=$1`, macs[1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, user); err != nil {
+		t.Fatal(err)
+	}
+	testdb.DeviceAccessGroup(t, h, owner, user, macs[0])
+	if _, err := s.CreateCommand(ctx, session, CommandDoctor, nil, macs); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("mixed scope command: %v", err)
+	}
+	if _, err := s.ListCommands(ctx, session, hidden, 1); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("invisible cursor: %v", err)
+	}
+	value, err := s.ListCommands(ctx, session, "", 1)
+	page, ok := value.(commandListResponse)
+	if err != nil || !ok || len(page.Items) != 1 || page.Items[0].ID != mixed || !slices.Equal(page.Items[0].TargetEndpointIDs, macs[:1]) || len(page.Items[0].Failures) != 0 || page.NextCursor != "" {
+		t.Fatalf("scoped history: %+v %v", page, err)
+	}
+	if id := create(macs[:1]); id == "" {
+		t.Fatal("ordinary Operator command not queued")
+	}
+}
+
 // A page of command history takes the same number of queries whatever its size,
 // and the cursor reaches every older invocation.
 func TestCommandListQueriesAreConstantAndPaged(t *testing.T) {

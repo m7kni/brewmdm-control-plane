@@ -66,7 +66,7 @@ function OperatorMetadataView({ id, active }: OperatorMetadataProps) {
     snapshot.readOnlyFields?.includes(field) === true
   const details = snapshot.details
   const directory =
-    deviceGroupScoped || !hasCapability('fleet.read')
+    deviceGroupScoped || !hasCapability('fleet.read', 'fleet')
       ? {
           ...snapshot.directory,
           current:

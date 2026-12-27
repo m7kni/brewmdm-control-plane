@@ -71,10 +71,16 @@ function closureReason(reason: string) {
   switch (reason) {
     case 'requester-ended':
       return 'The requester lost permission to run this script on this Mac.'
+    case 'expired':
+      return 'The request expired.'
+    case 'scope-ended':
+      return 'This Mac left the groups covered by the request.'
     case 'approval-ended':
       return 'Approval for this revision ended.'
     case 'archived':
       return 'The script was archived.'
+    case 'cancelled':
+      return 'The scheduled run was cancelled.'
     default:
       return 'The request ended.'
   }
@@ -246,7 +252,7 @@ function ScopedScriptRunsPanel({
   const filterId = useId()
   const capabilities = useContext(CapabilityContext)
   const hasScriptsRun = capabilities?.hasCapability('scripts.run') ?? true
-  const canManage = capabilities?.hasCapability('scripts.manage') ?? false
+  const canManage = capabilities?.hasFleetCapability('scripts.manage') ?? false
   const canRerunRow =
     canRun &&
     hasScriptsRun &&

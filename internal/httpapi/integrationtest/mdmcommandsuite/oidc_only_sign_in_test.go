@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/accessread"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/config"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
@@ -293,22 +295,39 @@ func (browser *oidcOnlyBrowser) signInWithClaims(provider *oidcOnlyProvider, sub
 	return callback.Code
 }
 
-func (browser *oidcOnlyBrowser) session(wantRelay, wantLinuxEnrolmentDisabled bool) map[string]any {
+func (browser *oidcOnlyBrowser) session(h *testdb.Harness, wantRelay, wantLinuxEnrolmentDisabled bool) map[string]any {
 	browser.t.Helper()
 	recorder := browser.api(http.MethodGet, "/api/v1/session")
 	var view map[string]any
 	if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil || recorder.Code != http.StatusOK {
 		browser.t.Fatalf("session = %d %s", recorder.Code, recorder.Body)
 	}
-	assertOIDCOnlySessionMembers(browser.t, view, wantRelay, wantLinuxEnrolmentDisabled)
+	assertOIDCOnlySessionMembers(browser.t, h, view, wantRelay, wantLinuxEnrolmentDisabled)
 	return view
 }
 
-func assertOIDCOnlySessionMembers(t *testing.T, view map[string]any, wantRelay, wantLinuxEnrolmentDisabled bool) {
+func assertOIDCOnlySessionMembers(t *testing.T, h *testdb.Harness, view map[string]any, wantRelay, wantLinuxEnrolmentDisabled bool) {
 	t.Helper()
 	want := []string{
 		"absoluteExpiresAt", "authenticated", "capabilities", "displayName", "idleExpiresAt",
 		"ownerAuthority", "role", "scope", "userId",
+	}
+	if view["authenticated"] == true {
+		want = append(want, "assignments")
+		// Each signed-in fixture has one fleet-wide preset grant. Check its
+		// stored identity on ordinary reads, proof-bound reads and refresh.
+		var id, role string
+		if err := h.AdminPool().QueryRow(t.Context(), `SELECT id::text,role FROM access_assignments WHERE user_id=$1 AND NOT limited`, view["userId"]).Scan(&id, &role); err != nil {
+			t.Fatal(err)
+		}
+		var capabilities []any
+		for _, capability := range authz.Capabilities(authz.Role(role)) {
+			capabilities = append(capabilities, string(capability))
+		}
+		grants := []any{map[string]any{"id": id, "role": role, "limited": false, "capabilities": capabilities}}
+		if view["role"] != role || !reflect.DeepEqual(view["capabilities"], capabilities) || !reflect.DeepEqual(view["assignments"], grants) {
+			t.Fatal("session did not project exactly the signed-in user's preset assignment")
+		}
 	}
 	if wantRelay {
 		want = append(want, "protectedRelayWriteEligible")
@@ -347,7 +366,7 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 	// Unassigned people and an unentitled emergency subject get no session.
 	for subject, entitled := range map[string]any{"somebody-else": true, "break-glass-subject": false} {
 		browser := open()
-		if code := browser.signIn(provider, subject, entitled); code != http.StatusUnauthorized || browser.session(false, false)["authenticated"] != false {
+		if code := browser.signIn(provider, subject, entitled); code != http.StatusUnauthorized || browser.session(h, false, false)["authenticated"] != false {
 			t.Fatalf("%s entitled=%v signed in: %d", subject, entitled, code)
 		}
 	}
@@ -356,13 +375,13 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 	}
 
 	browser := open()
-	if browser.session(false, false)["authenticated"] != false {
+	if browser.session(h, false, false)["authenticated"] != false {
 		t.Fatal("a new browser is signed in")
 	}
 	if code := browser.signIn(provider, "break-glass-subject", true); code != http.StatusSeeOther {
 		t.Fatalf("first Owner sign-in = %d", code)
 	}
-	view := browser.session(true, true)
+	view := browser.session(h, true, true)
 	owner := view["userId"]
 	if view["authenticated"] != true || view["role"] != "owner" || owner == nil {
 		t.Fatalf("first Owner session = %v", view)
@@ -373,7 +392,7 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 		t.Fatal("the first sign-in created other than exactly one user")
 	}
 	var bound int
-	if err := h.AdminPool().QueryRow(context.Background(), `SELECT count(*) FROM users u JOIN oidc_identities i ON i.user_id = u.id WHERE u.id = $1 AND u.role = 'owner' AND u.state = 'active' AND i.subject = 'break-glass-subject'`, owner).Scan(&bound); err != nil || bound != 1 {
+	if err := h.AdminPool().QueryRow(context.Background(), `SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id JOIN oidc_identities i ON i.user_id = u.id WHERE u.id = $1 AND a.role = 'owner' AND u.state = 'active' AND i.subject = 'break-glass-subject'`, owner).Scan(&bound); err != nil || bound != 1 {
 		t.Fatalf("first Owner is not stored as one active Owner bound to the provider subject: %d %v", bound, err)
 	}
 	var live int
@@ -429,7 +448,7 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 				}
 				return
 			}
-			assertOIDCOnlySessionMembers(t, projection, tc.relayEligible, true)
+			assertOIDCOnlySessionMembers(t, h, projection, tc.relayEligible, true)
 			if projection["authenticated"] != true || projection["userId"] != owner {
 				t.Fatal("expected the current Owner's OIDC-only session projection")
 			}
@@ -440,7 +459,10 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 	if refreshed.Code != http.StatusOK || json.Unmarshal(refreshed.Body.Bytes(), &envelope) != nil || len(envelope) != 1 {
 		t.Fatalf("unexpected refresh projection, status %d", refreshed.Code)
 	}
-	assertOIDCOnlySessionMembers(t, envelope["session"], true, true)
+	assertOIDCOnlySessionMembers(t, h, envelope["session"], true, true)
+	if envelope["session"]["authenticated"] != true || envelope["session"]["userId"] != owner {
+		t.Fatal("refresh did not preserve the signed-in Owner")
+	}
 	if connection := browser.api(http.MethodGet, "/api/v1/oidc/connection"); connection.Code != http.StatusOK {
 		t.Fatalf("connection summary = %d %s", connection.Code, connection.Body)
 	}
@@ -452,10 +474,10 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 	for key, value := range browser.cookies {
 		revoked.cookies[key] = value
 	}
-	if out := browser.api(http.MethodPost, "/api/v1/session/logout"); out.Code != http.StatusOK || browser.session(false, false)["authenticated"] != false {
+	if out := browser.api(http.MethodPost, "/api/v1/session/logout"); out.Code != http.StatusOK || browser.session(h, false, false)["authenticated"] != false {
 		t.Fatalf("sign out = %d %s", out.Code, out.Body)
 	}
-	if revoked.session(false, false)["authenticated"] != false {
+	if revoked.session(h, false, false)["authenticated"] != false {
 		t.Fatal("a revoked session remained authenticated")
 	}
 	if err := h.AdminPool().QueryRow(context.Background(), `SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL`, owner).Scan(&live); err != nil || live != 0 {
@@ -471,7 +493,7 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 	console = oidcOnlyConsole(t, h, provider)
 	provider.down.Store(false)
 	browser = open()
-	if code := browser.signIn(provider, "break-glass-subject", true); code != http.StatusSeeOther || browser.session(true, true)["userId"] != owner {
+	if code := browser.signIn(provider, "break-glass-subject", true); code != http.StatusSeeOther || browser.session(h, true, true)["userId"] != owner {
 		t.Fatalf("sign-in after a restart did not restore the eligible Owner, status %d", code)
 	}
 
@@ -532,7 +554,7 @@ func TestStartupOIDCEnrolmentDeclarativeSyncAuthority(t *testing.T) {
 			request.Header.Set("Idempotency-Key", "oidc-declarative-sync-"+role)
 		})
 	}
-	ownerID, _ := owner.session(true, true)["userId"].(string)
+	ownerID, _ := owner.session(h, true, true)["userId"].(string)
 	for _, role := range []string{"owner", "admin", "operator", "auditor"} {
 		t.Run(role, func(t *testing.T) {
 			browser := owner
@@ -540,14 +562,15 @@ func TestStartupOIDCEnrolmentDeclarativeSyncAuthority(t *testing.T) {
 			if role != "owner" {
 				actor = uuid.NewString()
 				subject := "sync-" + role
-				oidcExec(t, h, `INSERT INTO users (id, role) VALUES ($1, $2)`, actor, role)
+				oidcExec(t, h, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, actor, role)
 				oidcExec(t, h, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id)
 					SELECT id, issuer, $2, $1 FROM oidc_connections WHERE state = 'active'`, actor, subject)
 				browser = &oidcOnlyBrowser{t: t, console: console, cookies: map[string]*http.Cookie{}}
 				if code := browser.signIn(provider, subject, nil); code != http.StatusSeeOther {
 					t.Fatalf("sign-in = %d, want 303", code)
 				}
-				if view := browser.session(false, false); view["role"] != role || view["userId"] != actor {
+				if view := browser.session(h, role == "admin", role == "admin"); view["role"] != role || view["userId"] != actor {
 					t.Fatalf("session did not identify the %s actor", role)
 				}
 			}

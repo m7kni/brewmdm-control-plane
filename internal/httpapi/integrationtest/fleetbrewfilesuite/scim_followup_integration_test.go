@@ -15,6 +15,24 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/scim"
 )
 
+func (f *scimDeprovisionFixture) makeLocal(t *testing.T) {
+	t.Helper()
+	// Only a local person can be edited through Access. Keep the same user,
+	// provider identity and revoked credentials for the restoration proof.
+	pool := f.h.MigrationPool()
+	if _, err := pool.Exec(f.ctx, `DELETE FROM scim_group_memberships WHERE scim_identity_id=$1`, f.scimID); err != nil {
+		t.Fatal(err)
+	}
+	// A remap retains a directory assignment. Access also protects that
+	// assignment if the identity is gone, so detach both parts of the fixture.
+	if _, err := pool.Exec(f.ctx, `DELETE FROM access_assignments WHERE user_id=$1 AND role_source='scim'`, f.minter.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if tag, err := pool.Exec(f.ctx, `DELETE FROM scim_identities WHERE id=$1`, f.scimID); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("detach directory fixture: %v", err)
+	}
+}
+
 func TestMountedSCIMDemotionRevokesTokens(t *testing.T) {
 	t.Parallel()
 	for _, operation := range []string{"replace", "delete", "mapping", "upsert"} {
@@ -24,10 +42,21 @@ func TestMountedSCIMDemotionRevokesTokens(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := service.SetGroupMapping(f.ctx, f.actor, "managed", scim.RoleOperator); err != nil {
+			mapRole := func(role scim.ProvisionedRole) error {
+				choice := scim.GroupMappingChoice{Role: role}
+				preview, err := service.PreviewGroupMapping(f.ctx, "managed", choice)
+				if err != nil {
+					return err
+				}
+				return service.SetGroupMapping(f.ctx, f.actor, "managed", choice, preview.Version)
+			}
+			if err := mapRole(scim.RoleOperator); err != nil {
 				t.Fatal(err)
 			}
-			// Seed membership without first demoting this legacy token holder.
+			// Seed membership and provenance without first demoting this legacy token holder.
+			if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE access_assignments SET role_source='scim' WHERE user_id=$1`, f.minter.UserID); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := f.h.ApplicationPool().Exec(f.ctx, `INSERT INTO scim_groups(external_group_id,display_name,created_at,updated_at) VALUES('managed','Managed',clock_timestamp(),clock_timestamp());`); err != nil {
 				t.Fatal(err)
 			}
@@ -45,7 +74,7 @@ func TestMountedSCIMDemotionRevokesTokens(t *testing.T) {
 			}
 			switch operation {
 			case "mapping":
-				if err := service.SetGroupMapping(f.ctx, f.actor, "managed", scim.RoleAuditor); err != nil {
+				if err := mapRole(scim.RoleAuditor); err != nil {
 					t.Fatal(err)
 				}
 			case "upsert":
@@ -79,7 +108,7 @@ func TestMountedSCIMDemotionRevokesTokens(t *testing.T) {
 			if operation != "mapping" {
 				wantRole = ""
 			}
-			if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT role FROM users WHERE id=$1`, f.minter.UserID).Scan(&role); err != nil || (wantRole == "") != (role == nil) || (role != nil && *role != wantRole) {
+			if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=$1)`, f.minter.UserID).Scan(&role); err != nil || (wantRole == "") != (role == nil) || (role != nil && *role != wantRole) {
 				t.Fatalf("role=%v want=%q err=%v", role, wantRole, err)
 			}
 			f.expectUse("after demotion", http.StatusUnauthorized)
@@ -90,17 +119,21 @@ func TestMountedSCIMDemotionRevokesTokens(t *testing.T) {
 			} else {
 				f.expectSCIMRevocation()
 			}
-			// Restore through Access so the Owner edit supersedes any pending
-			// directory assignment. Prove the role is live before testing refusal.
-			if err := f.access.Mutate(f.ctx, f.actor, f.minter.UserID, access.ChangeRole, authz.Owner); err != nil {
+			// Each edit reads the current version: detaching the directory can
+			// change the assignment set. Prove the restored role is live below.
+			if err := f.assignRole(f.minter.UserID, authz.Owner); !errors.Is(err, access.ErrConflict) {
+				t.Fatalf("directory person accepted local edit: %v", err)
+			}
+			f.makeLocal(t)
+			if err := f.assignRole(f.minter.UserID, authz.Owner); err != nil {
 				t.Fatalf("restore Owner: %v", err)
 			}
 			var restored bool
 			if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT EXISTS (
-				SELECT 1 FROM users u JOIN audit_events a ON a.id=u.current_role_event_id
-				WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL AND u.role=$2 AND u.role_source='local'
+				SELECT 1 FROM users u JOIN access_assignments x ON x.user_id=u.id JOIN audit_events a ON a.id=x.current_role_event_id
+				WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL AND x.role=$2 AND x.role_source='local'
 				AND a.event_type='user.role-assigned' AND a.actor_user_id=$3 AND a.subject_id=u.id
-				AND a.data->>'source'='edit' AND a.data->>'preset'=u.role
+				AND a.data->>'source'='edit' AND a.data->>'preset'=x.role
 			)`, f.minter.UserID, authz.Owner, f.actor.UserID).Scan(&restored); err != nil || !restored {
 				t.Fatalf("active Owner with the current role edit = %t, err=%v", restored, err)
 			}
@@ -120,6 +153,9 @@ func TestLifecycleAndSessionAuthorityShareUserFirstOrder(t *testing.T) {
 		for _, authority := range []string{"principal", "fresh", "enrollment"} {
 			t.Run(lifecycle+"/"+authority, func(t *testing.T) {
 				f := newSCIMDeprovisionFixture(t)
+				if lifecycle == "disable" {
+					f.makeLocal(t)
+				}
 				if _, err := f.h.MigrationPool().Exec(f.ctx, `
 CREATE FUNCTION pause_followup_lifecycle() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -149,7 +185,7 @@ FOR EACH ROW WHEN (OLD.state IS DISTINCT FROM NEW.state) EXECUTE FUNCTION pause_
 						}
 						finished <- nil
 					} else {
-						finished <- f.access.Mutate(f.ctx, f.actor, f.minter.UserID, access.Disable, "")
+						finished <- f.access.ChangeLifecycle(f.ctx, f.actor, f.minter.UserID, "disable")
 					}
 				}()
 				var lifecyclePID int

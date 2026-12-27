@@ -39,7 +39,7 @@ func TestTokenOfACustomRoleMinterFollowsTheRolesCurrentGrants(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO custom_role_capabilities (role_id, capability) VALUES ($1,'fleet.read'),($1,'policy.read')`, roleID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role='custom', custom_role_id=$2 WHERE id=$1`, session.UserID, roleID); err != nil {
+	if _, err := harness.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='custom', custom_role_id=$2 WHERE user_id=$1`, session.UserID, roleID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Mint(ctx, session, apitoken.MintInput{Name: "custom minter", Scopes: []apitoken.Scope{apitoken.FleetRead}, ExpiresAt: fleet.Token.ExpiresAt}); !errors.Is(err, apitoken.ErrForbidden) {

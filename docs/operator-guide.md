@@ -27,8 +27,27 @@ these pages:
 - [Agent credentials](agent-credentials.md)
 - [Privacy for operators](operator-privacy.md)
 - [Device administration in the console](device-administration.md)
+- [Approve and run scripts](device-administration.md#managed-scripts)
 - [Server operations](server-operations.md)
 - [Back up and restore a self-hosted instance](backup-and-restore.md)
+
+## Audit a manual script run
+
+In **Library > Scripts**, a group-limited Operator can run a revision approved
+for another group. Approval covers the exact revision. The Operator's role
+covers the target Macs. Recurring group assignments and their retries stay in the assigned group.
+
+Find `managed-script.run-requested` for the script and revision. Match its
+actor and timestamp to the `access.delivery.decision` for each target. Follow
+that decision's request ID to the delivery decision. Check the approving
+assignment, the requester's role assignment, the target and any credential use.
+A one-off approval has no approving assignment. Neither a one-off approval nor
+a package step approves other requests. The audit omits script bodies, parameter
+values and output.
+
+The server checks each requester again even when the Mac fetches cached work.
+A different approval for the same revision can keep a request valid. A Mac can
+still report work already issued without restoring anyone's access.
 
 ## ADE host token custody
 
@@ -533,7 +552,7 @@ capability's state and what still needs setup.
 
 FileVault escrow runs wherever Apple device management is configured. A Mac
 must send the recovery key itself, as Apple documents; other shapes are
-rejected and shown as unusable escrow. An authorised Owner or Admin can reveal
+rejected and shown as unusable escrow. A person with fleet-wide `device-secrets.reveal` can reveal
 it from the Mac's enrolment configuration after confirming their sign-in in
 place. To let an agent reveal it once, the credential's issuing Owner must
 review and approve the current generation on that same Mac's enrolment. The
@@ -635,7 +654,7 @@ at the origin bound to the agent API for this instance.
 If the Mac agent is bound to the separate device origin, the **Agent** method
 under **Devices > Add a device > Mac** explains the restriction. Configure
 [pre-authorised enrolment custody](#pre-authorised-enrolment-custody) first.
-As an Owner, go to **Devices > Enrolment > Pre-authorisations**, select **New authorisations**
+As an Owner, go to **Devices > Add a device > Pre-authorisations**, select **New authorisations**
 and issue a token. Supply it through the Mac's protected provisioning file before
 running the agent. A token for one Mac and a token for many are supplied the same
 way, without the instance or authorisation ID. Use a release built for the split and provision its agent API
@@ -714,7 +733,7 @@ not be read is shown as unknown, which is not the same as off.
 | `notifications.purchasingExpiryAlarmDays` | 30 | 1 to 365 | How far ahead to warn about warranty and lease expiry |
 | `notifications.endpointStoppedReportingSeconds` | 604800 (seven days) | 900 to 7776000 | The liveness check that raises a stopped-reporting notification. The patch compliance report uses the same threshold to mark a Mac's open findings as insufficient evidence |
 | `packages.approvedPublisherTeams` | empty | Up to 64 distinct Apple Developer ID team identifiers (ten capital letters or digits) | Signed package catalogue admission, each time it creates an item, admits a revision or lists its trusted publishers. The publishers of the built-in catalogue titles are approved without it |
-| `packages.releaseCheckIntervalSeconds` | 21600 (six hours) | 900 to 604800 | The release check worker, before every round (it wakes about once a minute): how often each built-in catalogue title with a reviewed release source has its vendor metadata read for the latest version. The Mac app patch report shows that version as `upstreamVersion`. The check downloads no package and stages or approves nothing |
+| `packages.releaseCheckIntervalSeconds` | 21600 (six hours) | 900 to 604800 | The release check worker, before every round (it wakes about once a minute): how often each built-in catalogue title with a reviewed release source has its vendor metadata read for the latest version. The Mac app patch report shows that version as `upstreamVersion`. [Follow latest verified release](guide/software-delivery/index.md#check-for-a-release) also allows scheduled staging, never approval or promotion |
 | `vulnerabilities.remediationDays.critical` | 15 | 1 to 365 days | The remediation deadline for a critical finding, counted from its first retained detection. Detections are kept without limit unless the stored finding transition retention is finite; a finite one also removes the detection of a finding that is still open, and its clock then restarts at the next advisory refresh. Read by the `patch-compliance` report (console, CSV and JSON export, scheduled digest) and the `vulnerability.remediation-overdue` notification |
 | `vulnerabilities.remediationDays.high` | 30 | 1 to 365 days | The same, for a high finding |
 | `vulnerabilities.remediationDays.medium` | 90 | 1 to 365 days | The same, for a medium (or moderate) finding |
@@ -796,7 +815,7 @@ automatically to your organisation. The setting ships off. It needs:
 
 BrewMDM asks Apple for the lock while the device waits in Setup Assistant and
 releases the device once Apple has answered. It creates the bypass code first and
-keeps it, so an Owner or Admin can reveal it from the device record. It asks for
+keeps it, so a person with `device-secrets.reveal` covering the device can reveal it from the device record. It asks for
 up to four devices at once, longest wait first, so one slow answer does not stop
 the others. When BrewMDM itself fails to make a request, it tries that device
 again after 10 seconds, then waits longer each time, up to a minute.

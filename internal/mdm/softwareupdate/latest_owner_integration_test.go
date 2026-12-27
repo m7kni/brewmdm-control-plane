@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func latestOwnerSession(t *testing.T, h *testdb.Harness, role string) auth.Session {
@@ -22,7 +23,7 @@ func latestOwnerSession(t *testing.T, h *testdb.Harness, role string) auth.Sessi
 	user, sid := uuid.New(), uuid.New()
 	digest := sha256.Sum256([]byte(sid.String()))
 	csrf := sha256.Sum256([]byte("csrf-" + sid.String()))
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role)VALUES($1,$2)`, user, role); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: user, Role: role}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day')`, sid, user, digest[:], csrf[:]); err != nil {

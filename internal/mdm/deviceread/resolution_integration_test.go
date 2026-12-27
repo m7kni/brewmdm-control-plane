@@ -14,13 +14,14 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func resolutionSession(t *testing.T, h *testdb.Harness, role string) auth.Session {
 	t.Helper()
 	ctx := context.Background()
 	user, session := uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role) VALUES($1,$2)`, user, role); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: user, Role: role}); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("token:"+session.String())), sha256.Sum256([]byte("csrf:"+session.String()))
@@ -284,10 +285,12 @@ func TestUnconfirmedConflictClearsWhenTheOtherReportLeaves(t *testing.T) {
 func TestAccessGroupCorrelation(t *testing.T) {
 	h := startDeviceReadHarness(t)
 	ctx := t.Context()
-	admin := resolutionSession(t, h, "admin")
 	owner := resolutionSession(t, h, "owner")
-	agent := resolutionAgent(t, h, admin.UserID)
-	group := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, agent.String())
+	scoped := resolutionSession(t, h, "operator")
+	// Even a scoped custom role that manages groups cannot review links.
+	testdb.AssignCustomRole(t, h, owner.UserID, scoped.UserID, string(authz.FleetRead), string(authz.DeviceGroupsRead), string(authz.DeviceGroupsManage))
+	agent := resolutionAgent(t, h, owner.UserID)
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, scoped.UserID, agent.String())
 	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"supervised","op":"equals","value":"true"}}`)
 	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO mdm_devices(device_channel_id,serial_number,model_identifier,operating_system,os_version) VALUES('correlation-a','SERIAL','Mac1','macOS','14.0')`); err != nil {
 		t.Fatal(err)
@@ -296,14 +299,26 @@ func TestAccessGroupCorrelation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.ResolveCorrelation(ctx, admin, "correlation-a", &agent, uuid.NewString()); !errors.Is(err, ErrForbidden) {
+	if err := service.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := service.Device(ctx, owner, agent.String()); err != nil || view.MDM.Correlation == nil || view.MDM.Correlation.Status != "high" {
+		t.Fatalf("Owner did not see the tentative correlation: %+v, %v", view.MDM, err)
+	}
+	if view, err := service.Device(ctx, scoped, agent.String()); err != nil || view.Agent == nil || view.MDM.Correlation != nil {
+		t.Fatalf("scoped reader did not get agent facts without the tentative correlation: %+v, %v", view.MDM, err)
+	}
+	if _, err := service.ResolveCorrelation(ctx, scoped, "correlation-a", &agent, uuid.NewString()); !errors.Is(err, ErrForbidden) {
 		t.Errorf("limited link: %v", err)
 	}
 	if _, err := service.ResolveCorrelation(ctx, owner, "correlation-a", &agent, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.ResolveCorrelation(ctx, admin, "correlation-a", nil, uuid.NewString()); !errors.Is(err, ErrForbidden) {
+	if _, err := service.ResolveCorrelation(ctx, scoped, "correlation-a", nil, uuid.NewString()); !errors.Is(err, ErrForbidden) {
 		t.Errorf("limited unlink: %v", err)
+	}
+	if view, err := service.Device(ctx, scoped, agent.String()); err != nil || view.MDM.Correlation == nil || view.MDM.Correlation.Status != "verified" {
+		t.Fatalf("scoped reader did not see the verified correlation after the refused unlink: %+v, %v", view.MDM, err)
 	}
 }
 

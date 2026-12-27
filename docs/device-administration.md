@@ -26,7 +26,7 @@ edits them one device at a time. **All devices**, then **Device details**, expor
 - The export lists every active device. Its columns are `serialNumber`, `deviceName`, `custodian`,
   `assetTag`, `department`, `location`, `notes`, `purchaseDate`, `supplier`, `orderNumber`, `warrantyEnd`,
   `leaseEnd` and `price`. Exporting needs `fleet.metadata.read`, importing
-  `fleet.metadata.manage`. An [Owner's agent credential](agent-credentials.md) can export, preview and apply an import.
+  `fleet.metadata.manage`. An [agent credential](agent-credentials.md) with the required authority can export, preview and apply an import.
 - An import matches each row to exactly one active device by serial number, as the agent or a verified MDM
   correlation reports it. A serial an agent reports for itself that an MDM enrolment also reports, with no
   verified correlation between them, is a conflict row (`uncorrelated_enrolment`), and the export leaves that
@@ -106,7 +106,9 @@ A Mac may already have changed its FileVault key, Recovery Lock password or loca
 password. BrewMDM shows the change as uncertain and holds off another change until the Mac
 answers or the command expires. Expiry leaves the outcome unconfirmed. BrewMDM stores a valid
 returned FileVault key for confirmation. A password reveal and its audit entry show when the
-password is uncertain.
+password is uncertain. For Recovery Lock, an unanswered change that may have reached the Mac
+can also make the held password uncertain. Verification can confirm an earlier password; only
+changes requested after that confirmation can make it uncertain again.
 
 A profile saved for one enrolment is standing configuration, just like a profile assigned to a group.
 This covers uploads and the privacy, FileVault and system extension editors. BrewMDM checks your
@@ -146,33 +148,37 @@ with the key each Mac holds, and **Stop using this key** is refused while an enr
 | Approve a revision and assign it to device groups (`scripts.manage`) | yes | yes | no | no |
 | Open scripts, see runs and run an approved revision (`scripts.run`) | yes | yes | yes | no |
 
-An Owner's agent credential can do all of it. Custom roles cannot hold either capability.
+An Owner or Admin's agent credential can do it within its issuer's authority. Custom roles can hold either capability; see [custom roles](guide/identity/console-access.md#give-people-a-role-at-the-right-source) for prerequisites and scope.
 
 - To approve a revision, open the script, choose **Review assignments**, add a group and choose **Approve revision**. Set
   the frequency to **On demand** to approve the script without scheduling it.
+- For each target Mac, **Run now** needs one role assignment that covers it and grants both `fleet.read` and `scripts.run`.
 - An Operator can run an approved revision on any active Mac they can reach, not only on Macs in the assigned groups.
-- When an Owner or Admin chooses **Run now** on a revision that is not approved, they approve it for that request alone. It
-  stays closed to Operators.
+- When a revision has no live approval, **Run now** needs one fleet-wide role assignment granting `fleet.read`, `scripts.run`
+  and `scripts.manage`. This approves the revision for that request alone; it stays closed to Operators.
 - A new revision clears the assignments and ends waiting runs, so it needs its own approval. Only the latest revision of
   a script that is not archived can run.
 - If an older revision names the service account, publish a new revision and choose who it runs as before approving it.
 - A signed package can run a script before and after it installs, and one to uninstall it. The package item has its own
-  approval of the exact revision, apart from any group assignment. See
+  approval of the exact revision, apart from any group assignment. It does not allow manual runs. See
   [software delivery](guide/software-delivery/index.md).
 - If you clear every approval, BrewMDM withdraws the waiting runs that Operators queued, and those of anyone whose role
   has changed since they asked. A Mac that already has a request may still run it.
 - A **Run now** lasts only while whoever asked for it could still ask. BrewMDM checks each time the Mac fetches its work: the
-  person's role and account, the device groups their role covers, or the agent credential and the Owner who issued it.
+  person's role and account, the device groups their role covers, or the agent credential and its issuer.
   If the right has gone at that moment, the run ends and does not come back with the right. A right that
   is lost and restored between two fetches leaves the run in place. If several people asked for the same run,
   it lasts while one of them could still ask. A Mac that already started it still reports the result. The run list
-  shows a run that ended before it started, with the reason. Assigned scripts, retries and package scripts do not depend on a person.
-- A person whose role covers only some device groups cannot open the script library or start a run from the console,
-  because the library covers the whole fleet. They still see script runs on the Macs in their groups.
+  shows a run that ended before it started, with the reason. Group-assigned scripts, their retries and package scripts do not depend on a person.
+- If you can run scripts only on some groups, open **Library > Scripts** to see approved revisions. You can run them
+  on eligible Macs in your groups even when another group holds the only approval. You see counts and results for your
+  groups, not drafts, script bodies or other groups' assignments. Only the latest revision is visible, and only while it
+  is approved. A direct link to an unapproved or archived script shows a not-found page. Recurring group assignments and their retries stay
+  with the assigned groups.
 
 ### Create a script
 
-1. As an Owner or Admin, open **Library > Scripts** and choose **Upload script**.
+1. With fleet-wide `scripts.manage`, open **Library > Scripts** and choose **Upload script**.
 2. Enter a name. Use **Upload script file (optional)** or enter the **Script body**.
 3. Check **Interpreter**, **Run as** and **Time-out (seconds)**. A new script
    starts with zsh, **Root** and 300 seconds. Choose **Signed-in user** for a
@@ -208,9 +214,25 @@ from the revision that failed; the dialog identifies a change in revision.
 The current approval and permission rules still apply.
 
 If you have a receipt but no result, check **Withdrawn Run now requests** for
-a reason the request ended. If it is still pending, check **Script readiness** on the Mac's record.
+the reason the request ended. This includes scheduled requests that expired.
+A Mac that already had the script can still report a result after expiry.
+If the request is still pending, check **Script readiness** on the Mac's record.
 A request can wait for an agent update or for someone to sign in. A receipt alone
 cannot tell you whether running the script again would repeat a change.
+
+### Schedule a one-off script run
+
+In the **Run now** dialog, choose **Schedule for later**, enter a future **Start time (viewer local time)**
+and confirm the target Macs. The same approval and target permissions as **Run now** apply. Each
+scheduled request is separate from other requests for the script. The Mac cannot receive it before
+the start time, and it expires 24 hours after that time. Approval and the requester's current rights
+are checked again before delivery.
+
+On the script page, **Pending scheduled runs** lists requests waiting for their start time or handoff.
+Choose **Cancel** on a row to cancel it before handoff. Cancellation is refused once the Mac has
+received the run, or the request has completed or expired. A cancelled request cannot be resumed;
+schedule another if needed. Cancellation records `operation.schedule.cancelled` and
+`operation.target.terminal` audit events for the request.
 
 ### Who a script runs as
 
@@ -301,7 +323,7 @@ Runs for a package say **Package**.
 | Interrupted | The Mac stopped during the script. It may have finished. It counts as a failure, so an assignment that allows retries runs it again. |
 | Interpreter unavailable | The script did not run, because the Mac has no copy of the interpreter that only root can change. For Python, [install the Command Line Tools](#what-a-python-script-needs). For zsh, the Mac has its own `/etc/zshenv`: use bash. |
 | Could not start | The Mac could not start the script. |
-| Not started | The run expired before the Mac could start it. For a script that runs as the signed-in user, this is not a failure. |
+| Not started | The Mac reports that it did not start the run. A one-off request can remain pending until its own expiry and can be offered again. For a script that runs as the signed-in user, this is not a failure. |
 
 ### Custom attribute scripts
 
@@ -319,7 +341,7 @@ Everyone who can open a script can read its body, its parameters and the capture
 key or token in a script.
 
 New revisions, assignment changes, archiving and run requests are written to the audit log with the person, or with the
-agent credential and the Owner who issued it.
+agent credential and its issuer.
 
 ## Third-Party-Patcher profile
 
@@ -327,6 +349,18 @@ Use **Settings > All settings > Third-Party-Patcher** to roll out App Auto-Patch
 It updates selected apps already on a Mac. To install an app for the first time,
 see [software delivery](guide/software-delivery/index.md). **Previous provider**
 only keeps profile revisions. Publishing there sends nothing to Macs.
+
+You can update Audacity 3 (`audacity3`), Firefox (`firefoxpkg`), Google Chrome
+(`googlechromepkg`), Microsoft Edge (`microsoftedge`) and Nextcloud (`nextcloud`).
+Select one or more together. Each catalogue entry needs the matching label,
+bundle and publisher. Preview other titles separately for planning.
+
+New assignments use one shared definitions package. A Mac receives it only
+after its paired BrewMDM agent reports that it can read the shared files. The
+declaration must be from the current pairing and no more than an hour old. If it
+expires or the agent withdraws support, delivery stops and BrewMDM begins
+withdrawal. An existing Audacity assignment keeps its original package until
+you review and assign it again.
 
 ### Roll out App Auto-Patch
 
@@ -336,7 +370,7 @@ only keeps profile revisions. Publishing there sends nothing to Macs.
    the reviewed App Auto-Patch installer before assigning Macs. In **Library >
    Signed packages**, use the **App Auto-Patch** delivery route for the title
    to update. Changing the route alone assigns nothing.
-3. Under **Preview**, choose a **Proposed device group**, add the catalogue title
+3. Under **Preview**, choose a **Proposed device group**, add the catalogue titles
    and review the settings. With no title selected the patcher updates nothing.
    Choose **Generate preview**. Check the Macs and the permissions the profile grants.
 4. Under **Assignment target**, choose the entire group or one Mac. A group includes
@@ -357,6 +391,8 @@ that ignore every title and the definition files. Only then can the installer fo
 
 App Auto-Patch is not sent to a Mac until the reviewed definition files are in place, and those files arrive in a
 package you sign. The page lists each file with its full path, size and SHA-256, and the pinned source to take it from.
+Include all five label files even if you select just one title. Leave out `LabelVersionHelper.zsh`.
+App Auto-Patch supplies that helper itself.
 
 1. Copy the files unchanged into an empty folder that mirrors their full paths. Make directories mode 755 and
    `Installomator.sh` executable. Nothing may be writable by a group or by everyone.
@@ -365,7 +401,7 @@ package you sign. The page lists each file with its full path, size and SHA-256,
 3. Sign it as a product archive with `productbuild --package definitions-component.pkg --sign <Developer ID Installer>
    definitions.pkg`. The signing team must be an approved publisher.
 4. Upload it under **Definitions package**, check the listed publisher and digest, then choose **Approve package**. Uploading and
-   approving need `software.manage` (Owner or Admin).
+   approving need fleet-wide `software.manage`.
 
 A package with an install script, an app, a link, another file or different bytes is refused and nothing is stored.
 The check does not read JavaScript in a Distribution file, so approve only a package that you built as above. Approving
@@ -421,10 +457,10 @@ Auto-Patch by its build. An entry added earlier that compares the short version 
 package again.
 
 Once the Mac runs the reviewed App Auto-Patch and has confirmed the files within the last hour, BrewMDM replaces the
-preferences with ones that let the assigned title be updated. App Auto-Patch updates it only where the app is installed
-and out of date, and never installs it. The title needs an approved, active version in the catalogue. When you make another
-version active, the Mac ignores every title for a short time, then the title starts for the new version. An assignment
-recorded before titles could be updated needs a new review.
+preferences with ones that let the assigned titles be updated. App Auto-Patch updates each only where the app is installed
+and out of date, and never installs it. Every assigned title needs an approved, active version in the catalogue before any
+can start. When you make another version active, the Mac ignores every title for a short time, then the titles start for the
+active versions. An assignment recorded before titles could be updated needs a new review.
 
 ### Check rollout and progress
 
@@ -618,15 +654,15 @@ enrolment token whose managers you trust with it.
 
 These rules also apply:
 
-- An agent credential has the same authority as the Owner who issued it over a
+- An agent credential has its issuer's current authority and scope over a
   group that an endpoint secret targets, or that a managed package is offered to
   for self-service without approval. It may change the group's members or rule,
   evaluate it, and store any device fact its rule reads: a custodian, update ring,
   note, device detail, tag, migration wave, device correlation or custom attribute.
   A leaked credential could therefore move a device into a group that receives a
   secret. Permission is the control: each write needs the permission it needs from
-  a person, and the credential stops working when its Owner loses the role. Each
-  change is recorded against both the credential and its Owner. Revoke a
+  a person, and the credential stops working when its issuer loses both Owner and Admin roles. Each
+  change is recorded against both the credential and its issuer. Revoke a
   credential you no longer use, and target devices directly for a secret that must
   not follow group changes.
 - A verified correlation made by an agent credential counts the same as one made
@@ -635,15 +671,15 @@ These rules also apply:
   shows the latest manual binding author. For an offer that does need approval,
   check the **Install enrolment** in Managed app requests. It shows the enrolment
   that will receive the package and the latest manual author of its current
-  binding, when known. An agent credential can approve with its issuing Owner's
+  binding, when known. An agent credential can approve with its issuer's
   authority, and the approval is audited against that credential.
 - An install, an approved request or an uninstall from an agent credential can wait
-  for a script to run on the Mac. The server checks the credential and its Owner
+  for a script to run on the Mac. The server checks the credential and its issuer
   again before it sends the script or the package. If either no longer qualifies,
   nothing is sent and the request ends as `credential-ended`. After the package
   goes to the Mac, its post-install script still runs.
 - An offer without approval is a standing choice, as an assignment is. An agent
-  credential can make one with its issuing Owner's authority. The offer stays
+  credential can make one with its issuer's authority. The offer stays
   live when the person who made it loses their role or account, or the credential
   ends: withdraw it
   (`POST /api/v1/mdm/package-catalogue/items/{itemId}/self-service-offers/{offerId}/withdrawal`)

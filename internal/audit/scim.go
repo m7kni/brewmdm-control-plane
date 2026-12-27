@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
 // SCIM provisioning facts reach the primary audit trail as six closed events.
@@ -37,10 +38,12 @@ func (scimEntry) auditEntry() {}
 
 var errSCIMAuditIdentity = errors.New("SCIM audit identity is invalid")
 
-// scimRoleValid only requires a name. A role-change event is the one place an
-// empty name is meaningful: it records the removal of the user's role. The service validates it with its own
-// provisioning-role check and the database trigger admits only a role it holds.
-func scimRoleValid(role string) bool { return role != "" }
+// SCIM facts record the stored role kind. The corresponding assignment
+// event identifies the particular custom role by its local key.
+func scimRoleValid(role string) bool {
+	r := authz.Role(role)
+	return r == authz.Custom || authz.ValidRole(r) && !authz.IsStructuralOwner(r)
+}
 
 // NewSCIMCredentialRotated records an Owner issuing a replacement SCIM bearer.
 // credentialID is the new credential row id.
@@ -60,11 +63,11 @@ func NewSCIMGroupMappingSet(actorUserID uuid.UUID, role string) (Entry, error) {
 }
 
 // NewSCIMUserRoleChanged records a role change made through a SCIM credential.
-// An empty role records that the user's console role was removed: the event
+// An empty role records that the user's last console role was removed: the event
 // then carries the credential id alone, and the database requires the subject
 // to hold no role.
 func NewSCIMUserRoleChanged(subjectUserID, credentialID uuid.UUID, role string) (Entry, error) {
-	if subjectUserID == uuid.Nil || credentialID == uuid.Nil {
+	if subjectUserID == uuid.Nil || credentialID == uuid.Nil || role != "" && !scimRoleValid(role) {
 		return nil, errSCIMAuditIdentity
 	}
 	return scimEntry{name: SCIMUserRoleChanged, subject: subjectUserID, credentialID: credentialID, role: role}, nil
@@ -112,7 +115,7 @@ func (e scimEntry) record() (postgresAuditRecord, error) {
 		record.actor = pgtype.UUID{Bytes: e.actor, Valid: true}
 		record.data = roleData(map[string]string{"role": e.role})
 	case SCIMUserRoleChanged:
-		if e.subject == uuid.Nil || e.credentialID == uuid.Nil {
+		if e.subject == uuid.Nil || e.credentialID == uuid.Nil || e.role != "" && !scimRoleValid(e.role) {
 			return postgresAuditRecord{}, errSCIMAuditIdentity
 		}
 		record.subject = pgtype.UUID{Bytes: e.subject, Valid: true}

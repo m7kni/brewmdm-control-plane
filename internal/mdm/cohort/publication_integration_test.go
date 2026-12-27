@@ -15,13 +15,16 @@ import (
 
 func publicationFixture(t *testing.T) (*Service, *testdb.Harness, auth.Session, Request, uuid.UUID) {
 	t.Helper()
-	return publicationFixtureOn(t, cohortDB(t))
+	h := cohortDB(t)
+	owner := cohortSession(t, h, "owner")
+	return publicationFixtureOn(t, h, owner, func(issuance uuid.UUID) error {
+		return AnnotateProfileRole(t.Context(), h.ApplicationPool(), owner, issuance, "server")
+	})
 }
 
-func publicationFixtureOn(t *testing.T, h *testdb.Harness) (*Service, *testdb.Harness, auth.Session, Request, uuid.UUID) {
+func publicationFixtureOn(t *testing.T, h *testdb.Harness, owner auth.Session, annotate func(uuid.UUID) error) (*Service, *testdb.Harness, auth.Session, Request, uuid.UUID) {
 	t.Helper()
 	ctx := t.Context()
-	owner := cohortSession(t, h, "owner")
 	enrolment, channel, generation := uuid.New(), "cohort-publish-"+uuid.NewString(), uuid.New()
 	endpoint := uuid.New()
 	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO mdm_devices(device_channel_id,platform,model_family,operating_system,os_version,authentication_generation)VALUES($1,'macos','Mac','macOS','27.0',$2)`, channel, generation); err != nil {
@@ -34,7 +37,7 @@ func publicationFixtureOn(t *testing.T, h *testdb.Harness) (*Service, *testdb.Ha
 		t.Fatal(err)
 	}
 	issuance, cert := seedIssuance(t, h, owner, channel)
-	if err := AnnotateProfileRole(ctx, h.ApplicationPool(), owner, issuance, "server"); err != nil {
+	if err := annotate(issuance); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO mdm_certificate_auth_associations(device_channel_id,certificate_sha256)VALUES($1,$2)`, channel, cert); err != nil {

@@ -25,7 +25,7 @@ func fileVaultApprovalHandler(config MDMFileVaultRevealRoutesConfig, browser own
 	return func(writer http.ResponseWriter, request *http.Request) {
 		received := time.Now()
 		id := chi.URLParam(request, "enrolmentId")
-		if !canonicalUUID(id) || request.URL.RawQuery != "" || request.URL.ForceQuery || !fileVaultRevealTransport(request, config.ExpectedOrigin) ||
+		if !canonicalid.Valid(id) || request.URL.RawQuery != "" || request.URL.ForceQuery || !fileVaultRevealTransport(request, config.ExpectedOrigin) ||
 			headerPresent(request, "Authorization") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") {
 			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 			return

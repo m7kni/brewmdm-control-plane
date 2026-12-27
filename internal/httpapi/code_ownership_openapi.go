@@ -47,7 +47,7 @@ func AddCodeOwnershipOpenAPI(document map[string]any) error {
 	schemas["CodeOwnershipV1"] = codeOwnershipMetadataSchema()
 	schemas["CodeOwnedConflictV1"] = codeOwnedConflictSchema()
 	reason := closedOpenAPIObject([]string{"reason"}, map[string]any{"reason": map[string]any{"type": "string", "minLength": 1, "maxLength": limits.GeneralStringUTF8Bytes, "description": fmt.Sprintf("Nonblank reason; at most %d UTF-8 bytes. Control characters are refused.", limits.GeneralStringUTF8Bytes)}})
-	operation := waveSixBrowserOperation("Suspend code ownership with a fresh native Owner session and an immutable reason audit", reason, closedOpenAPIObject([]string{"ownership"}, map[string]any{"ownership": codeOwnershipMetadataSchema()}), "200")
+	operation := waveSixBrowserOperation("Suspend code ownership with a fresh native Owner or Admin session and an immutable reason audit", reason, closedOpenAPIObject([]string{"ownership"}, map[string]any{"ownership": codeOwnershipMetadataSchema()}), "200")
 	addOpenAPIErrorSchemas(operation, map[string]string{"400": "invalid-request", "401": "unauthorized", "403": "forbidden", "404": "not-found", "409": "invalid-state", "503": "unavailable"})
 	operation["description"] = "Browser session and double-submit CSRF required. Bearer and Idempotency-Key headers are refused. Suspension commits its audit and state atomically before any edit is possible. Only a fresh successful apply restores ownership."
 	operation["parameters"] = []map[string]any{

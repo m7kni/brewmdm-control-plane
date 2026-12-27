@@ -4,12 +4,16 @@ import { createServer } from 'vite'
 
 let server
 let roster
+let groupsAPI
 before(async () => {
   server = await createServer({
     server: { middlewareMode: true, ws: false },
     appType: 'custom',
   })
   roster = await server.ssrLoadModule('/src/features/fleet/group-roster.ts')
+  groupsAPI = await server.ssrLoadModule(
+    '/src/features/fleet/device-groups-api.ts',
+  )
 })
 after(() => server.close())
 
@@ -169,4 +173,125 @@ test('a long serial list reads both lists once instead of searching for each', a
   )
   assert.equal(review.matched.length, 60)
   assert.equal(client.reads.length, 3)
+})
+
+test('device-reported fact warning detects direct and transitive group dependencies', () => {
+  const reportedGroupId = '11111111-1111-4111-8111-111111111111'
+  const serverGroupId = '22222222-2222-4222-8222-222222222222'
+  const groups = [
+    {
+      ownership: null,
+      id: reportedGroupId,
+      name: 'Reported macOS',
+      description: null,
+      kind: 'dynamic',
+      currentRevision: 1,
+      memberCount: 0,
+      endpointCount: 0,
+      deviceReportedMembership: true,
+      createdAt: '2026-08-20T08:00:00Z',
+      updatedAt: '2026-08-20T08:00:00Z',
+    },
+    {
+      ownership: null,
+      id: serverGroupId,
+      name: 'London static',
+      description: null,
+      kind: 'static',
+      currentRevision: 1,
+      memberCount: 0,
+      endpointCount: 0,
+      createdAt: '2026-08-20T08:00:00Z',
+      updatedAt: '2026-08-20T08:00:00Z',
+    },
+  ]
+  const options = [
+    { fact: 'os_version', operators: ['equals'] },
+    { fact: 'department', operators: ['equals'] },
+    { fact: 'assigned_directory_group', operators: ['present'] },
+    {
+      fact: 'custom_attribute.admin-id',
+      operators: ['equals'],
+      source: 'The value an admin set for this device.',
+    },
+    {
+      fact: 'custom_attribute.agent-id',
+      operators: ['equals'],
+      source: 'The value the agent last reported for this custom attribute.',
+    },
+  ]
+  assert.equal(
+    groupsAPI.ruleUsesDeviceReportedFacts(
+      { predicate: { fact: 'os_version', op: 'equals', value: '15.0' } },
+      options,
+      groups,
+    ),
+    true,
+  )
+  assert.equal(
+    groupsAPI.ruleUsesDeviceReportedFacts(
+      {
+        any: [
+          { predicate: { fact: 'department', op: 'equals', value: 'Ops' } },
+          {
+            predicate: {
+              fact: 'device_group',
+              op: 'equals',
+              value: reportedGroupId,
+            },
+          },
+        ],
+      },
+      options,
+      groups,
+    ),
+    true,
+  )
+  assert.equal(
+    groupsAPI.ruleUsesDeviceReportedFacts(
+      {
+        all: [
+          { predicate: { fact: 'department', op: 'equals', value: 'Ops' } },
+          {
+            predicate: {
+              fact: 'assigned_directory_group',
+              op: 'present',
+              value: 'eng',
+            },
+          },
+          {
+            predicate: {
+              fact: 'custom_attribute.admin-id',
+              op: 'equals',
+              value: 'tier-1',
+            },
+          },
+          {
+            predicate: {
+              fact: 'device_group',
+              op: 'equals',
+              value: serverGroupId,
+            },
+          },
+        ],
+      },
+      options,
+      groups,
+    ),
+    false,
+  )
+  assert.equal(
+    groupsAPI.ruleUsesDeviceReportedFacts(
+      {
+        predicate: {
+          fact: 'custom_attribute.agent-id',
+          op: 'equals',
+          value: 'yes',
+        },
+      },
+      options,
+      groups,
+    ),
+    true,
+  )
 })

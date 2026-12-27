@@ -443,16 +443,14 @@ const (
 )
 
 // PackageReleaseCheckIntervalSeconds is how often the server asks each built-in
-// catalogue title's vendor metadata for its latest version. The check reads
-// one small public document per title and never downloads a package, approves a
-// revision or changes an assignment. Read by the release check worker before
-// every round (internal/mdm/pkgcatalogue.TitleReleaseChecker, #1580).
+// catalogue title's vendor metadata for its latest version. Follow-latest
+// items use the same interval for staging, never for promotion.
 var PackageReleaseCheckIntervalSeconds = Integer(Shipped, Metadata{
 	Key:         "packages.releaseCheckIntervalSeconds",
 	Group:       groupPackages,
 	GroupLabel:  "Signed packages",
 	Label:       "Check vendors for new package versions every",
-	Description: "How often the server reads each built-in title's vendor release metadata to learn its latest version, which the title patch report shows beside the versions installed on Macs. Nothing is downloaded, staged or approved by this check.",
+	Description: "How often the server reads each built-in title's vendor release metadata to learn its latest version, which the title patch report shows beside the versions installed on Macs. For titles set to follow the latest verified release, the server also downloads and stages newer verified packages. It never approves or promotes them on schedule.",
 	Scope:       "Every built-in catalogue title that has a reviewed release source",
 	Applies:     "Within about a minute for a title that is waiting; a check already running finishes first.",
 }, UnitSeconds, minimumReleaseCheckIntervalSeconds, maximumReleaseCheckIntervalSeconds, defaultReleaseCheckIntervalSeconds)
@@ -978,8 +976,8 @@ var managementAppBundle = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
 // Distribution framework, so a service that offers optional items has to
 // provide one. Read by the System View readiness check
 // (pkgcatalogue.ReadSelfServiceOffers), which looks for the app in the
-// selected device's current managed app report. It ships empty because
-// BrewMDM does not yet ship a management app of its own.
+// selected device's current managed app report. The owner chooses which
+// distribution of the management app to deploy.
 var ManagementAppBundleID = OptionalText(Shipped, Metadata{
 	Key:         "mdm.managementApp.bundleId",
 	Group:       groupManagementApp,

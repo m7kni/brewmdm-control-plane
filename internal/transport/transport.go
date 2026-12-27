@@ -254,7 +254,7 @@ func (r routes) resolveAuthority(ctx context.Context, digest endpoint.SessionTok
 	if err != nil {
 		return command.DeviceBinding{}, err
 	}
-	if !canonicalUUID(binding.EndpointID) || !canonicalUUID(binding.KeyID) || !canonicalUUID(binding.SessionID) {
+	if !canonicalid.Valid(binding.EndpointID) || !canonicalid.Valid(binding.KeyID) || !canonicalid.Valid(binding.SessionID) {
 		return command.DeviceBinding{}, ErrUnavailable
 	}
 	return binding, nil
@@ -687,7 +687,7 @@ func readBounded(body io.ReadCloser, maximum uint64) ([]byte, int) {
 
 func pathMatches(request *http.Request, input any) bool {
 	id := chi.URLParam(request, "operationId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		return false
 	}
 	switch value := input.(type) {
@@ -704,4 +704,3 @@ func pathMatches(request *http.Request, input any) bool {
 	}
 	return false
 }
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }

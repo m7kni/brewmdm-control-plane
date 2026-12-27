@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 )
@@ -50,7 +51,7 @@ func (service *Service) Activate(ctx context.Context, request ActivationRequest)
 }
 
 // lockSessionOwnerAuthority checks routine browser activation with a live
-// Owner session. The serving composition requires startup-bound OIDC.
+// administrative session. The serving composition requires startup-bound OIDC.
 func lockSessionOwnerAuthority(ctx context.Context, tx pgx.Tx, queries *policydb.Queries, ownerUserID, sessionID uuid.UUID) (uuid.UUID, time.Time, error) {
 	instanceRow, err := queries.LockPolicyInstance(ctx)
 	if err != nil {
@@ -60,7 +61,7 @@ func lockSessionOwnerAuthority(ctx context.Context, tx pgx.Tx, queries *policydb
 	if err != nil {
 		return uuid.Nil, time.Time{}, err
 	}
-	authority, err := queries.LockPolicyOwnerAuthority(ctx, policydb.LockPolicyOwnerAuthorityParams{SessionID: pgUUID(sessionID), UserID: pgUUID(ownerUserID)})
+	authority, err := queries.LockPolicyOwnerAuthority(ctx, policydb.LockPolicyOwnerAuthorityParams{SessionID: pgconv.UUID(sessionID), UserID: pgconv.UUID(ownerUserID)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, time.Time{}, ErrActivationForbidden
 	}
@@ -71,12 +72,11 @@ func lockSessionOwnerAuthority(ctx context.Context, tx pgx.Tx, queries *policydb
 	if err != nil {
 		return uuid.Nil, time.Time{}, ErrPolicyUnavailable
 	}
-	if !authority.Role.Valid || authority.Role.String != string(authz.Owner) || !policyTimestampAfter(authority.IdleExpiresAt, now) || !policyTimestampAfter(authority.AbsoluteExpiresAt, now) || authority.FreshAt.InfinityModifier != pgtype.Finite {
+	if !policyTimestampAfter(authority.IdleExpiresAt, now) || !policyTimestampAfter(authority.AbsoluteExpiresAt, now) || authority.FreshAt.InfinityModifier != pgtype.Finite {
 		return uuid.Nil, time.Time{}, ErrActivationForbidden
 	}
-	// The session itself must be bound to an active native Owner credential,
-	// not merely belong to an Owner who has one.
-	if err := auth.RequireNativeOwnerSession(ctx, tx, ownerUserID, sessionID, now); err != nil {
+	// Check every assignment and the identity bound to this exact session.
+	if err := auth.RequireNativeAdministrativeSession(ctx, tx, ownerUserID, sessionID, now); err != nil {
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return uuid.Nil, time.Time{}, ErrActivationForbidden
 		}
@@ -96,9 +96,9 @@ func (service *Service) publishFleetTx(ctx context.Context, tx pgx.Tx, queries *
 		}
 		var err error
 		if agent := auth.ReadActor(ctx, ownerUserID.String(), ""); sessionID == uuid.Nil && agent.AgentGrant != nil {
-			err = auth.RequireActorOwner(ctx, tx, agent, now, auth.StepUp)
+			err = auth.RequireActorAdministrative(ctx, tx, agent, now, auth.StepUp)
 		} else {
-			err = auth.RequireFreshOIDCOwnerSession(ctx, tx, ownerUserID, sessionID, now)
+			err = auth.RequireFreshOIDCAdministrativeSession(ctx, tx, ownerUserID, sessionID, now)
 		}
 		if err != nil {
 			return ErrActivationForbidden
@@ -167,8 +167,8 @@ func (service *Service) publishFleetTx(ctx context.Context, tx pgx.Tx, queries *
 	canonical := append([]byte(nil), input.canonical...)
 	canonicalDigest := sha256.Sum256(canonical)
 	baseline := policydb.PolicyBaseline{
-		ID: pgUUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgUUID(ownerUserID),
-		ActivatedAt: pgTime(now), SigningEpoch: signingEpoch, CanonicalPayload: canonical,
+		ID: pgconv.UUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgconv.UUID(ownerUserID),
+		ActivatedAt: pgconv.Timestamptz(now.UTC()), SigningEpoch: signingEpoch, CanonicalPayload: canonical,
 		CanonicalPayloadDigest: append([]byte(nil), canonicalDigest[:]...),
 	}
 	if err := queries.InsertPolicyBaseline(ctx, policydb.InsertPolicyBaselineParams(baseline)); err != nil {
@@ -208,7 +208,7 @@ func (service *Service) publishFleetTx(ctx context.Context, tx pgx.Tx, queries *
 	}
 	if err := queries.InsertPolicyActivationReceipt(ctx, policydb.InsertPolicyActivationReceiptParams{
 		IdempotencyDigest: idempotencyDigest, RequestFingerprint: requestFingerprint,
-		PolicyID: pgUUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgUUID(ownerUserID), ActivatedAt: pgTime(now),
+		PolicyID: pgconv.UUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgconv.UUID(ownerUserID), ActivatedAt: pgconv.Timestamptz(now.UTC()),
 	}); err != nil {
 		return ActivationReceipt{}, publishFailure(err)
 	}
@@ -266,7 +266,7 @@ func (service *Service) ActivateInTx(ctx context.Context, tx pgx.Tx, request Act
 }
 
 // lockActivationAuthority takes the browser session authority, or, for an
-// admitted agent grant, the live grant and its issuing Owner.
+// admitted agent grant, the live grant and its issuer.
 func lockActivationAuthority(ctx context.Context, tx pgx.Tx, queries *policydb.Queries, request ActivationRequest) (uuid.UUID, time.Time, error) {
 	if request.agent == nil {
 		return lockSessionOwnerAuthority(ctx, tx, queries, request.ownerUserID, request.sessionID)
@@ -275,8 +275,8 @@ func lockActivationAuthority(ctx context.Context, tx pgx.Tx, queries *policydb.Q
 }
 
 // lockAgentOwnerAuthority is the agent half of the same authority: the exact
-// admitted use is rechecked (revocation, expiry, issuer still an active Owner
-// holding the route capability and policy.activate), and the Owner still has
+// admitted use is rechecked (revocation, expiry, active Owner or Admin
+// holding the route capability and policy.activate), and the issuer still has
 // the native credential every activation requires. The instance lock comes
 // first, as in the browser half.
 func lockAgentOwnerAuthority(ctx context.Context, tx pgx.Tx, queries *policydb.Queries, ownerUserID uuid.UUID, agent auth.Session) (uuid.UUID, time.Time, error) {

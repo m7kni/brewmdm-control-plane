@@ -145,7 +145,7 @@ func TestBrewPublicProxyPublicationAndDelivery(t *testing.T) {
 	if _, err := protocol.DecodeBrewConfigurationV2(v2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.MigrationPool().Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, admin.UserID); err != nil {
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, admin.UserID); err != nil {
 		t.Fatal(err)
 	}
 	console(owner, "", 200)

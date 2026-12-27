@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -30,6 +31,9 @@ type ManagedScriptService interface {
 	Archive(context.Context, auth.Session, string) error
 	SetAssignments(context.Context, auth.Session, string, []managedscript.AssignmentInput) ([]managedscript.Assignment, error)
 	RunNow(context.Context, auth.Session, string, []string, int64) ([]managedscript.RunRequest, error)
+	ScheduleRun(context.Context, auth.Session, string, []string, int64, time.Time) ([]managedscript.RunRequest, error)
+	ScheduledRuns(context.Context, auth.Session, managedscript.ScheduledRunFilter) ([]managedscript.ScheduledRun, error)
+	CancelScheduledRun(context.Context, auth.Session, string, string) error
 	Runs(context.Context, auth.Session, managedscript.RunFilter) ([]managedscript.RunView, error)
 	ClosedRequests(context.Context, auth.Session, managedscript.RunFilter) ([]managedscript.ClosedRequest, error)
 	WaitingForUser(context.Context, auth.Session, managedscript.RunFilter) ([]managedscript.WaitingRun, error)
@@ -43,18 +47,21 @@ type ManagedScriptRoutesConfig struct {
 }
 
 const (
-	managedScriptsPath       = "/api/v1/scripts"
-	managedScriptPath        = "/api/v1/scripts/{scriptId}"
-	managedScriptRevisions   = "/api/v1/scripts/{scriptId}/revisions"
-	managedScriptArchive     = "/api/v1/scripts/{scriptId}/archive"
-	managedScriptAssignments = "/api/v1/scripts/{scriptId}/assignments"
-	managedScriptRunNow      = "/api/v1/scripts/{scriptId}/runs"
-	managedScriptDeviceRuns  = "/api/v1/devices/{deviceId}/script-runs"
+	managedScriptsPath              = "/api/v1/scripts"
+	managedScriptPath               = "/api/v1/scripts/{scriptId}"
+	managedScriptRevisions          = "/api/v1/scripts/{scriptId}/revisions"
+	managedScriptArchive            = "/api/v1/scripts/{scriptId}/archive"
+	managedScriptAssignments        = "/api/v1/scripts/{scriptId}/assignments"
+	managedScriptRunNow             = "/api/v1/scripts/{scriptId}/runs"
+	managedScriptScheduledRuns      = "/api/v1/scripts/{scriptId}/scheduled-runs"
+	managedScriptCancelScheduledRun = "/api/v1/scripts/{scriptId}/scheduled-runs/{requestId}/cancel"
+	managedScriptDeviceRuns         = "/api/v1/devices/{deviceId}/script-runs"
 )
 
-// MountManagedScriptRoutes mounts the script library, assignment, run now and
-// results routes. Writes need scripts.manage; reads and Run now need
-// scripts.run. An Owner's agent credential holds both.
+// MountManagedScriptRoutes mounts the script library, assignment, run now,
+// scheduled run and results routes. Writes need scripts.manage; reads, Run now
+// and scheduled run cancellation need scripts.run. An Owner's agent credential
+// holds both.
 func MountManagedScriptRoutes(r chi.Router, c *ManagedScriptRoutesConfig) error {
 	if c == nil {
 		return nil
@@ -71,6 +78,8 @@ func MountManagedScriptRoutes(r chi.Router, c *ManagedScriptRoutesConfig) error 
 	r.Method(http.MethodPut, managedScriptAssignments, agentOperation{authz.ScriptsManage, x.assign})
 	r.Method(http.MethodPost, managedScriptRunNow, agentOperation{authz.ScriptsRun, x.runNow})
 	r.Method(http.MethodGet, managedScriptRunNow, agentOperation{authz.ScriptsRun, x.scriptRuns})
+	r.Method(http.MethodGet, managedScriptScheduledRuns, agentOperation{authz.ScriptsRun, x.scheduledRuns})
+	r.Method(http.MethodPost, managedScriptCancelScheduledRun, agentOperation{authz.ScriptsRun, x.cancelScheduledRun})
 	r.Method(http.MethodGet, managedScriptDeviceRuns, agentOperation{authz.ScriptsRun, x.deviceRuns})
 	return nil
 }
@@ -247,17 +256,101 @@ func (x managedScriptRoutes) runNow(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		DeviceIDs        *[]string `json:"deviceIds"`
 		ApprovedRevision int64     `json:"approvedRevision"`
+		StartsAt         *string   `json:"startsAt"`
 	}
 	if !decodeClosed(body, &input) || input.DeviceIDs == nil {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	requests, err := x.service.RunNow(r.Context(), session, chi.URLParam(r, "scriptId"), *input.DeviceIDs, input.ApprovedRevision)
+	var requests []managedscript.RunRequest
+	var err error
+	if input.StartsAt != nil {
+		startsAt, parseErr := time.Parse(time.RFC3339Nano, *input.StartsAt)
+		if parseErr != nil {
+			writeFailure(w, FailureSet{Schema: errInvalidRequest})
+			return
+		}
+		requests, err = x.service.ScheduleRun(r.Context(), session, chi.URLParam(r, "scriptId"), *input.DeviceIDs, input.ApprovedRevision, startsAt)
+	} else {
+		requests, err = x.service.RunNow(r.Context(), session, chi.URLParam(r, "scriptId"), *input.DeviceIDs, input.ApprovedRevision)
+	}
 	if err != nil {
 		x.failure(w, err)
 		return
 	}
 	writeNoStoreJSON(w, http.StatusCreated, map[string]any{"requests": requests})
+}
+
+func scheduledRunFilter(values url.Values) (managedscript.ScheduledRunFilter, bool) {
+	var filter managedscript.ScheduledRunFilter
+	for name, list := range values {
+		if len(list) != 1 {
+			return filter, false
+		}
+		value := list[0]
+		switch name {
+		case "limit":
+			limit, err := strconv.Atoi(value)
+			if err != nil || limit < 1 {
+				return filter, false
+			}
+			filter.Limit = limit
+		case "after":
+			after, err := time.Parse(time.RFC3339Nano, value)
+			if err != nil {
+				return filter, false
+			}
+			filter.After = &after
+		case "afterId":
+			if !canonicalid.Valid(value) {
+				return filter, false
+			}
+			filter.AfterID = value
+		default:
+			return filter, false
+		}
+	}
+	if (filter.After != nil) != (filter.AfterID != "") {
+		return filter, false
+	}
+	return filter, true
+}
+
+func (x managedScriptRoutes) scheduledRuns(w http.ResponseWriter, r *http.Request) {
+	session, ok := x.readRequest(w, r, true)
+	if !ok {
+		return
+	}
+	filter, valid := scheduledRunFilter(r.URL.Query())
+	if !valid {
+		writeFailure(w, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	filter.ScriptID = chi.URLParam(r, "scriptId")
+	items, err := x.service.ScheduledRuns(r.Context(), session, filter)
+	if err != nil {
+		x.failure(w, err)
+		return
+	}
+	writeNoStoreJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (x managedScriptRoutes) cancelScheduledRun(w http.ResponseWriter, r *http.Request) {
+	session, body, ok := x.writeRequest(w, r)
+	if !ok {
+		return
+	}
+	var exact map[string]json.RawMessage
+	if !decodeClosed(body, &exact) || exact == nil || len(exact) != 0 {
+		writeFailure(w, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	if err := x.service.CancelScheduledRun(r.Context(), session, chi.URLParam(r, "scriptId"), chi.URLParam(r, "requestId")); err != nil {
+		x.failure(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // runFilter reads the closed query vocabulary for run history.
@@ -287,12 +380,12 @@ func runFilter(values url.Values) (managedscript.RunFilter, bool) {
 			}
 			filter.Before = &before
 		case "beforeRunId":
-			if !canonicalUUID(value) {
+			if !canonicalid.Valid(value) {
 				return filter, false
 			}
 			filter.BeforeRunID = value
 		case "beforeDeviceId":
-			if !canonicalUUID(value) {
+			if !canonicalid.Valid(value) {
 				return filter, false
 			}
 			filter.BeforeDeviceID = value
@@ -326,7 +419,8 @@ func (x managedScriptRoutes) runs(w http.ResponseWriter, r *http.Request, script
 	// A waiting script has not run, so it belongs to no older page and no failure.
 	waiting := []managedscript.WaitingRun{}
 	closed := []managedscript.ClosedRequest{}
-	if !filter.FailedOnly && filter.Before == nil {
+	// Selected reads cover results, not outstanding work or other requesters' withdrawals.
+	if session.SelectedGrant == nil && !filter.FailedOnly && filter.Before == nil {
 		if closed, err = x.service.ClosedRequests(r.Context(), session, filter); err != nil {
 			x.failure(w, err)
 			return
@@ -438,7 +532,7 @@ func (routes managedScriptAgentRoutes) accept(writer http.ResponseWriter, reques
 		writeFailure(writer, FailureSet{Dependency: managedscript.ErrUnavailable})
 		return
 	}
-	if (result.Status != "committed" && result.Status != "replayed") || !canonicalUUID(result.RunID) || result.ReceivedAt.IsZero() {
+	if (result.Status != "committed" && result.Status != "replayed") || !canonicalid.Valid(result.RunID) || result.ReceivedAt.IsZero() {
 		writeFailure(writer, FailureSet{Dependency: managedscript.ErrUnavailable})
 		return
 	}

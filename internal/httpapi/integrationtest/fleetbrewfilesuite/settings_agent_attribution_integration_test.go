@@ -404,7 +404,7 @@ func TestSettingsAgentAttributionGitWebhook(t *testing.T) {
 		t.Fatalf("the secret is not attributed to the Owner and the credential's use: %v", err)
 	}
 
-	exec(`UPDATE users SET role='operator' WHERE id=$1`, kit.owner.UserID)
+	exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, kit.owner.UserID)
 	if got := kit.bearer(kit.grant.Secret, http.MethodPut, path, create(2), "").Code; got != http.StatusForbidden && got != http.StatusUnauthorized {
 		t.Fatalf("agent credential whose issuer lost the right got HTTP %d, want a refusal", got)
 	}

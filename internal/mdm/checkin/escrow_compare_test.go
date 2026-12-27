@@ -110,7 +110,8 @@ func TestEscrowPreparationSelectorsAfterEnvelopeWait(t *testing.T) {
 			case "retired-channel", "retired-lineage":
 				actor, receipt := uuid.New(), uuid.New()
 				d := sha256.Sum256([]byte(uuid.NewString()))
-				escrowExec(f.ctx, t, hold, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+				escrowExec(f.ctx, t, hold, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor)
 				escrowExec(f.ctx, t, hold, `INSERT INTO mdm_enrolment_retirement_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,target_enrolment_id,device_channel_id,retired_at,enrolment_count,identity_count,lineage_count,parked_command_count) VALUES($1,$2,$3,$2,$4,$5,clock_timestamp(),1,1,1,0)`, receipt, d[:], actor, id, f.channel)
 				if name == "retired-channel" {
 					escrowExec(f.ctx, t, hold, `INSERT INTO mdm_retired_device_channels(device_channel_id,retirement_id,retired_at) VALUES($1,$2,clock_timestamp())`, f.channel, receipt)

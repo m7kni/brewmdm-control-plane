@@ -9,8 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
 var updateAPIReference = flag.Bool("update-api-reference", false, "rewrite docs/api/reference")
@@ -22,16 +25,7 @@ const apiReferenceSmallArea = 6
 // `just gen-api-reference`.
 func TestAPIReferenceMatchesServedDocument(t *testing.T) {
 	t.Parallel()
-	response := httptest.NewRecorder()
-	composeFullManifestRouter(t, oidcOnlyManifestConfig(t)).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil))
-	if response.Code != http.StatusOK {
-		t.Fatalf("OpenAPI document: HTTP %d", response.Code)
-	}
-	var document map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
-		t.Fatal(err)
-	}
-	files := renderAPIReference(document)
+	files := renderAPIReference(servedAPIReferenceDocument(t))
 
 	root := filepath.Join("..", "..", "docs", "api")
 	committed, err := filepath.Glob(filepath.Join(root, "reference", "*.md"))
@@ -63,6 +57,80 @@ func TestAPIReferenceMatchesServedDocument(t *testing.T) {
 		got, err := os.ReadFile(filepath.Join(root, name)) // #nosec G304 -- names come from the renderer, under docs/api.
 		if err != nil || string(got) != string(content) {
 			t.Errorf("docs/api/%s does not match the served document; run just gen-api-reference", name)
+		}
+	}
+}
+
+func TestAPIReferenceDefinitionReader(t *testing.T) {
+	t.Parallel()
+	page := string(renderAPIReference(servedAPIReferenceDocument(t))["reference/agent.md"])
+	for _, endpoint := range []struct {
+		name, operation string
+	}{
+		{"scope", "GET /agent/v1/app-reporting/definition-files/scope"},
+		{"receipt", "POST /agent/v1/app-reporting/definition-files"},
+	} {
+		t.Run(endpoint.name, func(t *testing.T) {
+			_, rest, ok := strings.Cut(page, "## `"+endpoint.operation+"`\n")
+			if !ok {
+				t.Fatalf("agent reference is missing %s", endpoint.operation)
+			}
+			section, _, _ := strings.Cut(rest, "\n## ")
+			_, rest, ok = strings.Cut(section, "`BrewMDM-Definition-Reader`")
+			if !ok {
+				t.Fatal("definition reader parameter is missing")
+			}
+			header, _, _ := strings.Cut(rest, "\n")
+			for _, want := range []string{
+				"(header)", // Required only for capable agents, not for legacy readers.
+				"`shared-labels-v1`",
+				"Send once on each page and receipt if this agent can read the shared App Auto-Patch definitions",
+				"withdraws previous support",
+				"Only the original Audacity locations are available without it",
+			} {
+				if !strings.Contains(header, want) {
+					t.Errorf("definition reader parameter is missing %q", want)
+				}
+			}
+			if endpoint.name == "scope" && !strings.Contains(section, "`after` (query)") {
+				t.Error("definition scope is missing the optional after query parameter")
+			}
+		})
+	}
+}
+
+func servedAPIReferenceDocument(t *testing.T) map[string]any {
+	t.Helper()
+	response := httptest.NewRecorder()
+	composeFullManifestRouter(t, oidcOnlyManifestConfig(t)).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("OpenAPI document: HTTP %d", response.Code)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
+		t.Fatal(err)
+	}
+	return document
+}
+
+func TestAPIReferenceAgentCredentialPresets(t *testing.T) {
+	t.Parallel()
+	const revoke = "/api/v1/devices/{deviceId}/revoke"
+	paths := map[string]any{revoke: map[string]any{"post": map[string]any{}}}
+	document := map[string]any{"paths": paths}
+	addDeviceErasureOpenAPI(document)
+	agent := map[string]any{"POST " + deviceErasurePath: "", "POST " + revoke: ""}
+	for path, want := range map[string]string{deviceErasurePath: "Owner or Admin", revoke: "Owner or Admin"} {
+		var page strings.Builder
+		body := apiReferenceMap(apiReferenceMap(paths[path])["post"])
+		renderAPIReferenceOperation(&page, document, agent, apiReferenceOperation{"POST", path, body})
+		if !strings.Contains(page.String(), "Agent credential: any "+want+" credential.") {
+			t.Errorf("POST %s: want %s credential, got %s", path, want, page.String())
+		}
+		_, after, _ := strings.Cut(page.String(), "Bearer requests")
+		bearer, _, _ := strings.Cut(after, ".")
+		if path == deviceErasurePath && !strings.Contains(bearer, "Owner or Admin") {
+			t.Error("device erasure must describe the issuer's current Owner or Admin authority")
 		}
 	}
 }
@@ -149,15 +217,25 @@ func renderAPIReferenceOperation(page *strings.Builder, document, agent map[stri
 		}
 	}
 	var facts []string
-	if capability, ok := agent[operation.method+" "+operation.path].(string); ok {
+	key := operation.method + " " + operation.path
+	if capability, ok := agent[key].(string); ok {
 		if capability == "" {
-			facts = append(facts, "Agent credential: any Owner credential.")
+			// The empty capability does not distinguish structural presets.
+			presets := "Owner"
+			for _, clause := range buildRouteOperation(key, routeAuthorityManifest[key]).AnyOf {
+				if !clause.PersonOnly && slices.Contains(clause.Presets, authz.Admin) {
+					presets = "Owner or Admin"
+					break
+				}
+			}
+			facts = append(facts, "Agent credential: any "+presets+" credential.")
 		} else {
 			facts = append(facts, "Agent credential: `"+capability+"`.")
 		}
 	}
 	parameters, _ := operation.body["parameters"].([]any)
 	var described []string
+	var parameterDetails bool
 	for _, raw := range parameters {
 		parameter := apiReferenceResolve(document, apiReferenceMap(raw))
 		name, _ := parameter["name"].(string)
@@ -165,15 +243,33 @@ func renderAPIReferenceOperation(page *strings.Builder, document, agent map[stri
 		if name == "" {
 			continue
 		}
-		label := fmt.Sprintf("`%s` (%s", name, in)
+		label := apiReferenceCode(name) + " (" + in
 		if required, _ := parameter["required"].(bool); required {
 			label += ", required"
 		}
-		described = append(described, label+")")
+		label += ")"
+		schema := apiReferenceResolve(document, apiReferenceMap(parameter["schema"]))
+		if fixed := apiReferenceFixedValue(schema); fixed != "" {
+			label += ". Fixed value: " + fixed
+			parameterDetails = true
+		}
+		text, _ := parameter["description"].(string)
+		if strings.TrimSpace(text) == "" {
+			text, _ = schema["description"].(string)
+		}
+		if text = apiReferenceParameterText(text); text != "" {
+			label += ". " + text
+			parameterDetails = true
+		}
+		described = append(described, label)
 	}
 	if len(described) > 0 {
 		slices.Sort(described)
-		facts = append(facts, "Parameters: "+strings.Join(described, ", ")+".")
+		if parameterDetails {
+			facts = append(facts, "Parameters:\n    - "+strings.Join(described, "\n    - "))
+		} else {
+			facts = append(facts, "Parameters: "+strings.Join(described, ", ")+".")
+		}
 	}
 	request := apiReferenceMap(operation.body["requestBody"])
 	content := apiReferenceMap(request["content"])
@@ -206,6 +302,45 @@ func renderAPIReferenceOperation(page *strings.Builder, document, agent map[stri
 	for _, fact := range facts {
 		page.WriteString("- " + fact + "\n")
 	}
+}
+
+func apiReferenceFixedValue(schema map[string]any) string {
+	value, ok := schema["const"]
+	if !ok {
+		return ""
+	}
+	if text, ok := value.(string); ok {
+		if text == "" {
+			return "the empty string"
+		}
+		return apiReferenceCode(text)
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	return apiReferenceCode(string(encoded))
+}
+
+func apiReferenceCode(value string) string {
+	if strings.ContainsAny(value, "\r\n\t") {
+		value = strconv.Quote(value)
+	}
+	fence := "`"
+	for strings.Contains(value, fence) {
+		fence += "`"
+	}
+	if strings.HasPrefix(value, "`") || strings.HasSuffix(value, "`") ||
+		(strings.HasPrefix(value, " ") && strings.HasSuffix(value, " ") && strings.TrimSpace(value) != "") {
+		value = " " + value + " "
+	}
+	return fence + value + fence
+}
+
+func apiReferenceParameterText(value string) string {
+	// Keep parameter prose literal within the generated list item.
+	value = strings.NewReplacer("&", "&amp;", "\\", `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`, "\r", " ").Replace(value)
+	return apiReferenceText(value)
 }
 
 // apiReferenceFields lists the top-level fields of an object schema, required

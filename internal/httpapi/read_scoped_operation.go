@@ -38,9 +38,8 @@ type scopedReadHandler func(http.ResponseWriter, *http.Request, auth.Session)
 
 // readScopedOperation opts one registered GET into read-scoped bearer
 // admission beside its existing agent-credential and browser behaviour. Without
-// a bearer it is the browser handler; with a token carrying exactly its read
-// scope it serves the scoped projection; any other token follows the agent
-// admission, which refuses a read-scoped token with the generic 403.
+// a bearer it is the browser handler. Both selected actions and legacy read
+// scopes get the masked projection, never the browser or agent projection.
 type readScopedOperation struct {
 	agentOperation
 	scope  apitoken.Scope
@@ -59,49 +58,14 @@ func (op readScopedOperation) readScope() apitoken.Scope { return op.scope }
 type registeredReadScopeOperation interface{ readScope() apitoken.Scope }
 
 func (op readScopedOperation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	authority, enabled := r.Context().Value(readAuthorityKey{}).(readScopeAuthority)
-	if !enabled || !headerPresent(r, "Authorization") {
-		op.agentOperation.ServeHTTP(w, r)
-		return
-	}
-	if entry, ok := routeAuthorityFromContext(r.Context()); ok && !entry.allowsReadScope(op.scope, op.capability) {
-		writeFailure(w, FailureSet{Authorization: apitoken.ErrForbidden})
-		return
-	}
-	r, ok := bearerWithoutBrowserState(r)
-	if !ok {
-		writeFailure(w, FailureSet{Schema: errInvalidRequest})
-		return
-	}
-	secret, ok := bearerPresentation(r)
-	if !ok {
-		writeFailure(w, FailureSet{Authentication: apitoken.ErrUnauthorized})
-		return
-	}
-	pattern := chi.RouteContext(r.Context()).RoutePattern()
-	actor, err := authority.AdmitRead(withTrustedBearerSource(r.Context(), r.RemoteAddr), secret, op.scope, r.Method+" "+pattern)
-	if err != nil {
-		writeAgentAdmissionFailure(w, err)
-		return
-	}
-	if actor.Scope == apitoken.AgentOperations {
-		if entry, ok := routeAuthorityFromContext(r.Context()); ok && !entry.allowsAgent(op.capability, "") {
-			writeFailure(w, FailureSet{Authorization: apitoken.ErrForbidden})
-			return
-		}
-		serveAgentUse(w, r, actor, op.capability, op.handler)
-		return
-	}
-	admitted := r.Clone(r.Context())
-	admitted.Header.Del("Authorization")
-	op.serveScopedActor(w, admitted, actor)
+	serveAgentOperation(w, r, op.agentOperation, "", &op)
 }
 
 // serveScopedActor reaches only the masked handler with the route's exact
 // admitted read grant. It must never fall back to the browser or agent handler.
 func (op readScopedOperation) serveScopedActor(w http.ResponseWriter, r *http.Request, actor apitoken.Actor) {
 	token, err := canonicalid.Read(actor.TokenID)
-	if err != nil || actor.UseID == uuid.Nil || !canonicalUUID(actor.MintedByUserID) || actor.Scope != op.scope {
+	if err != nil || actor.UseID == uuid.Nil || !canonicalid.Valid(actor.MintedByUserID) || actor.Scope != op.scope {
 		writeFailure(w, FailureSet{Dependency: apitoken.ErrUnavailable})
 		return
 	}
@@ -326,7 +290,7 @@ func (routes ownerWaveTwoRoutes) devicesScoped(w http.ResponseWriter, r *http.Re
 
 func (routes ownerWaveTwoRoutes) deviceScoped(w http.ResponseWriter, r *http.Request, session auth.Session) {
 	deviceID := chi.URLParam(r, "deviceId")
-	if r.URL.RawQuery != "" || r.URL.ForceQuery || !scopedFraming(r) || !canonicalUUID(deviceID) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || !scopedFraming(r) || !canonicalid.Valid(deviceID) {
 		scopedInvalid(w)
 		return
 	}
@@ -526,7 +490,7 @@ var scopedPolicyLeaf = regexp.MustCompile(`^(formulae|casks)\.(admission|allowed
 
 func (routes effectivePolicyExplainerRoutes) explainScoped(w http.ResponseWriter, r *http.Request, session auth.Session) {
 	deviceID := chi.URLParam(r, "deviceId")
-	if r.URL.RawQuery != "" || r.URL.ForceQuery || !scopedFraming(r) || !canonicalUUID(deviceID) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || !scopedFraming(r) || !canonicalid.Valid(deviceID) {
 		scopedInvalid(w)
 		return
 	}

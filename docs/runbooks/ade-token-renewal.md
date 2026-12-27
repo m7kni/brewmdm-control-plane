@@ -14,7 +14,7 @@ a renewal lands. A device that is already enrolled keeps its management channel.
 
 ## Renew in the console
 
-1. Open **Devices > Enrolment > Automated > Manage ADE token** and confirm your identity if asked.
+1. Open **Devices > Automated > Manage ADE token** and confirm your identity if asked.
 2. Choose **Renew token**. For a token previously imported with an external key, choose **Create instance certificate** instead.
 3. Download the public certificate and upload it to the **existing** service in Apple Business. Downloading a replacement token can invalidate the current token.
 4. Choose the encrypted `.p7m` file and select **Check token**. Verify the service ID and Apple Account before choosing **Activate token**.
@@ -46,14 +46,15 @@ a renewal lands. A device that is already enrolled keeps its management channel.
    65,536 bytes, owned by the user that runs the import, with no group or world
    permissions, at an absolute, clean path with no symlink in it.
 3. Import it by path, with the instance's application database role and wrapping
-   key configuration (never the schema-owner role):
+    key configuration (never the schema-owner role):
 
-   ```sh
-   brewmdmd mdm-import-ade /absolute/canonical/private/ade-token
-   ```
+    ```sh
+    brewmdmd mdm-import-ade /absolute/canonical/private/ade-token
+    ```
 
-   Success is silent. Never paste token fields into arguments, shell traces, logs
-   or evidence.
+    Success is silent. Never paste token fields into arguments, shell traces, logs
+    or evidence.
+
 4. If the import refuses and names a changed downloading-account hint, confirm the
    account change is intended, then rerun with `--acknowledge-account-hint-change`.
    There is no `--yes` or `--force`.
@@ -72,8 +73,7 @@ console health strip clears when the next alarm read sees the new expiry.
 
 A successful import is not a successful fleet fetch. The import clears the active
 ADE cursors, so the next scheduled sync starts from a full fetch. Confirm the
-sync completes in the ADE devices list under Devices, then Enrolment, then
-Automated.
+sync completes in the ADE devices list under **Devices > Automated**.
 
 ## If the import refuses
 

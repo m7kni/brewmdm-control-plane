@@ -258,7 +258,7 @@ func TestRecoveryLockRetiredEnrolmentRevealKeepsEveryRefusal(t *testing.T) {
 			t.Fatalf("%s: password returned=%v err=%v", name, got.Password != "", err)
 		}
 	}
-	sessions := map[string]auth.Session{"admin": x.session(t, "admin"), "operator": x.session(t, "operator"), "auditor": x.session(t, "auditor"), "stale": stale, "revoked": revoked, "without an identity": unproved}
+	sessions := map[string]auth.Session{"operator": x.session(t, "operator"), "auditor": x.session(t, "auditor"), "stale": stale, "revoked": revoked, "without an identity": unproved}
 	for name, session := range sessions {
 		if got, err := x.service.Reveal(ctx, session, mac, held.CredentialID, "device_recovery"); !errors.Is(err, recoverylock.ErrForbidden) || got.Password != "" {
 			t.Fatalf("%s session: password returned=%v err=%v", name, got.Password != "", err)

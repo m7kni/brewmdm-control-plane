@@ -84,8 +84,8 @@ func TestEnrolmentEligibilityMatchesFullDetailAndSkipsHeavyTables(t *testing.T) 
 			{`INSERT INTO device_group_enrolment_membership_spans (group_id, added_revision, enrolment_id) VALUES ($1, 1, $2)`, []any{scopeGroup, supervisedPhone.id}},
 			{`INSERT INTO device_group_membership_spans (group_id, added_revision, endpoint_id)
 				SELECT $1, 1, agent_device_id FROM mdm_agent_device_correlations WHERE device_channel_id=$2`, []any{scopeGroup, correlatedIn.channel}},
-			{`INSERT INTO user_device_group_scopes (user_id, set_by_user_id, set_at) VALUES ($1, $2, now())`, []any{scopedOperator.UserID, c.owner.UserID}},
-			{`INSERT INTO user_device_group_scope_groups (user_id, group_id) VALUES ($1, $2)`, []any{scopedOperator.UserID, scopeGroup}},
+			{`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, []any{scopedOperator.UserID, c.owner.UserID}},
+			{`INSERT INTO access_assignment_groups(assignment_id,group_id) VALUES((SELECT id FROM access_assignments WHERE user_id=$1),$2)`, []any{scopedOperator.UserID, scopeGroup}},
 		} {
 			if _, err := tx.Exec(t.Context(), stmt.sql, stmt.args...); err != nil {
 				return err

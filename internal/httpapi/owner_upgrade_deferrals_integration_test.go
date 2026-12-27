@@ -167,8 +167,12 @@ func TestOwnerReadsUpgradeDeferralsUnderOIDCSessionAuthority(t *testing.T) {
 		t.Fatalf("ordinary lease elapsed independently of the reported policy deadline: %+v and %+v", last, previous)
 	}
 
-	admin(`UPDATE users SET role = 'admin' WHERE id = $1`, f.owner.UserID)
+	admin(`UPDATE access_assignments SET role = 'admin' WHERE user_id= $1`, f.owner.UserID)
+	if visible := page(); len(visible.Items) != 2 || visible.Items[0].DeferralID != withDeadline || visible.Items[1].DeferralID != withoutDeadline {
+		t.Fatalf("Admin deferrals: %+v", visible)
+	}
+	admin(`UPDATE access_assignments SET role = 'operator' WHERE user_id= $1`, f.owner.UserID)
 	if response := read(nil); response.Code != http.StatusForbidden {
-		t.Fatalf("OIDC Admin deferral read: %d %s", response.Code, response.Body.String())
+		t.Fatalf("OIDC Operator deferral read: %d %s", response.Code, response.Body.String())
 	}
 }

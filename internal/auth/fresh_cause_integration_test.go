@@ -30,12 +30,19 @@ import (
 type freshnessFaultTx struct {
 	pgx.Tx
 	match string
-	row   pgx.Row
+	err   error
+}
+
+func (tx freshnessFaultTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if strings.Contains(sql, tx.match) {
+		return nil, tx.err
+	}
+	return tx.Tx.Query(ctx, sql, args...)
 }
 
 func (tx freshnessFaultTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 	if strings.Contains(sql, tx.match) {
-		return tx.row
+		return freshnessErrorRow{err: tx.err}
 	}
 	return tx.Tx.QueryRow(ctx, sql, args...)
 }
@@ -44,7 +51,7 @@ type freshnessErrorRow struct{ err error }
 
 func (row freshnessErrorRow) Scan(...any) error { return row.err }
 
-const freshnessPrincipalStatement = `SELECT user_record.role, session.idle_expires_at`
+const freshnessPrincipalStatement = `session.idle_expires_at, session.absolute_expires_at, session.created_at, session.last_seen_at`
 
 type freshnessFixture struct {
 	harness *testdb.Harness
@@ -109,7 +116,7 @@ func TestSessionFreshnessRefusalsNameEachCondition(t *testing.T) {
 		}},
 		{name: "native/principal unresolved", cause: obs.CauseSessionFreshnessPrincipalUnresolved, run: func(ctx context.Context, t *testing.T) ([]uuid.UUID, error) {
 			userID, sessionID := seedSignedInSession(setup, t, harness, "owner")
-			fault := &freshnessFaultTx{match: freshnessPrincipalStatement, row: freshnessErrorRow{err: errors.New("connection reset")}}
+			fault := &freshnessFaultTx{match: freshnessPrincipalStatement, err: errors.New("connection reset")}
 			return []uuid.UUID{userID, sessionID}, fixture.native(ctx, t, userID, sessionID, fault)
 		}},
 		{name: "native/role not owner", cause: obs.CauseSessionFreshnessRoleNotOwner, run: func(ctx context.Context, t *testing.T) ([]uuid.UUID, error) {

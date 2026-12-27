@@ -64,12 +64,30 @@ func newOnboardFixture(t *testing.T) *onboardFixture {
 	if adeOnboardSchemaErr != nil {
 		t.Fatal(adeOnboardSchemaErr)
 	}
-	return newOnboardFixtureWithSchema(t, adeOnboardSchemaSource)
+	h := testdb.StartWithSchema(t, adeOnboardSchemaSource)
+	f := newOnboardFixtureWithHarness(t, h)
+	f.owner = newOnboardFixtureOwner(t, h)
+	return f
 }
 
-func newOnboardFixtureWithSchema(t *testing.T, schema appschema.Source) *onboardFixture {
+func newOnboardFixtureOwner(t *testing.T, h *testdb.Harness) auth.Session {
 	t.Helper()
-	h := testdb.StartWithSchema(t, schema)
+	user, sid := uuid.NewString(), uuid.NewString()
+	tokenDigest := sha256.Sum256([]byte(sid + "token"))
+	csrfDigest := sha256.Sum256([]byte(sid + "csrf"))
+	if _, err := h.ApplicationPool().Exec(t.Context(), `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ApplicationPool().Exec(t.Context(), `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, sid, user, tokenDigest[:], csrfDigest[:]); err != nil {
+		t.Fatal(err)
+	}
+	testdb.SignIn(t.Context(), t, h.ApplicationPool(), sid)
+	return auth.Session{ID: sid, UserID: user, Scope: authz.GeneralSession}
+}
+
+func newOnboardFixtureWithHarness(t *testing.T, h *testdb.Harness) *onboardFixture {
+	t.Helper()
 	wrapping := sha256.Sum256([]byte("onboarding synthetic wrapping material"))
 	keys, err := brewcrypto.NewStaticKeyCustody(brewcrypto.WrappingKey{Version: 1, Material: wrapping[:]})
 	if err != nil {
@@ -86,17 +104,7 @@ func newOnboardFixtureWithSchema(t *testing.T, schema appschema.Source) *onboard
 	if err = manager.Prepare(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	user, sid := uuid.NewString(), uuid.NewString()
-	tokenDigest := sha256.Sum256([]byte(sid + "token"))
-	csrfDigest := sha256.Sum256([]byte(sid + "csrf"))
-	if _, err = h.ApplicationPool().Exec(t.Context(), `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = h.ApplicationPool().Exec(t.Context(), `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, sid, user, tokenDigest[:], csrfDigest[:]); err != nil {
-		t.Fatal(err)
-	}
-	testdb.SignIn(t.Context(), t, h.ApplicationPool(), sid)
-	f := &onboardFixture{h: h, owner: auth.Session{ID: sid, UserID: user, Scope: authz.GeneralSession}, manager: manager, account: AccountIdentity{ServerUUID: "opaque-server", ServerName: "synthetic server", AccountHint: "synthetic account", OrgID: "synthetic-org"}}
+	f := &onboardFixture{h: h, manager: manager, account: AccountIdentity{ServerUUID: "opaque-server", ServerName: "synthetic server", AccountHint: "synthetic account", OrgID: "synthetic-org"}}
 	// Every lifecycle fixture uses the actual ephemeral client and fixed-origin
 	// transport, not a conceptual session/account callback. No live egress is possible.
 	verifier := func(ctx context.Context, raw []byte, c CredentialCoordinates, guard func(context.Context) error) (AccountIdentity, error) {

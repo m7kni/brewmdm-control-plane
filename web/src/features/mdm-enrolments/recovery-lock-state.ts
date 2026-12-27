@@ -275,7 +275,7 @@ export function recoveryLockChangeRefusal(
       refreshes: false,
       message: retryInPlace
         ? `Nothing was queued. ${providerRetry}`
-        : `Not authorised. This session is not permitted to complete the ${name}. Only Owners can change the Recovery Lock. Nothing was queued.`,
+        : `Not authorised. This session is not permitted to complete the ${name}. Only Owners and Admins can change the Recovery Lock. Nothing was queued.`,
     }
   }
   if (code === 409)
@@ -314,7 +314,7 @@ export function recoveryLockRevealRefusal(error: unknown): RecoveryLockRefusal {
       refreshes: false,
       message: retryInPlace
         ? `Nothing was revealed. ${providerRetry}`
-        : 'Not authorised. This session is not permitted to reveal the password. Only Owners can reveal a Recovery Lock password. Nothing was revealed.',
+        : 'Not authorised. This session is not permitted to reveal the password. Only Owners and Admins can reveal a Recovery Lock password. Nothing was revealed.',
     }
   }
   if (code === 409)

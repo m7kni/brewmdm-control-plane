@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/authdb"
 )
 
@@ -57,7 +58,7 @@ func (service *Service) ListUsersForConsole(ctx context.Context, session auth.Se
 			if idErr != nil || timeErr != nil {
 				return ErrInvalidInput
 			}
-			afterID, afterCreatedAt, afterRole, afterState = pgUUID(parsedID), pgTime(parsedTime), cursor.RowRole, cursor.RowState
+			afterID, afterCreatedAt, afterRole, afterState = pgconv.UUID(parsedID), pgconv.Timestamptz(parsedTime.UTC()), cursor.RowRole, cursor.RowState
 		}
 		var rows []accessUserLifecycleRow
 		if normalized.DirectoryOnly {
@@ -68,7 +69,7 @@ func (service *Service) ListUsersForConsole(ctx context.Context, session auth.Se
 			}
 		} else {
 			found, err := authdb.New(tx).ListAccessUsersForConsole(ctx, authdb.ListAccessUsersForConsoleParams{
-				Role: nullableText(normalized.Role), State: nullableText(normalized.State), Search: nullableText(escapeLike(normalized.Search)),
+				Role: pgconv.EmptyToNullText(normalized.Role), State: pgconv.EmptyToNullText(normalized.State), Search: pgconv.EmptyToNullText(escapeLike(normalized.Search)),
 				AfterID: afterID, SortKey: normalized.Sort, SortDirection: normalized.Direction, AfterCreatedAt: afterCreatedAt,
 				AfterRole: afterRole, AfterState: afterState, PageSize: service.queryLimit(),
 			})
@@ -77,7 +78,7 @@ func (service *Service) ListUsersForConsole(ctx context.Context, session auth.Se
 			}
 			rows = make([]accessUserLifecycleRow, 0, len(found))
 			for _, row := range found {
-				rows = append(rows, accessUserLifecycleRow{ID: row.ID, Role: row.Role, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
+				rows = append(rows, accessUserLifecycleRow{ID: row.ID, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
 			}
 		}
 		items := make([]User, 0, len(rows))
@@ -153,8 +154,6 @@ func validSort(sort, direction string, allowed ...string) bool {
 	}
 	return false
 }
-
-func nullableText(value string) pgtype.Text { return pgtype.Text{String: value, Valid: value != ""} }
 
 func escapeLike(value string) string {
 	return strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(value)

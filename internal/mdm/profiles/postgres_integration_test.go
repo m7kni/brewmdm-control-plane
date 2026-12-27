@@ -285,7 +285,7 @@ VALUES ($1,$2,$3,$4,1,$5,$6,'operations.create',false,$7)`, uuid.New(), bytes.Re
 	}
 }
 
-func TestArbitraryRemovalStaysOwnerOnly(t *testing.T) {
+func TestArbitraryRemovalRequiresAdministrativeAccess(t *testing.T) {
 	harness := startProfileSchema(t)
 	ctx := context.Background()
 	session := seedProfileOwnerWithRole(ctx, t, harness, "operator")
@@ -314,6 +314,10 @@ func TestArbitraryRemovalStaysOwnerOnly(t *testing.T) {
 	removal, err := service.Remove(signal, owner, enrolmentID.String(), "com.example.unassigned", "arbitrary-remove-owner")
 	if err != nil || removal.CommandUUID == "" || removal.State != "queued" || auth.StepUpRequired(signal) {
 		t.Fatalf("Owner arbitrary removal an hour after sign-in = %#v, error = %v, marked=%t", removal, err, auth.StepUpRequired(signal))
+	}
+	admin := seedProfileOwnerWithRole(ctx, t, harness, "admin")
+	if removal, err := service.Remove(ctx, admin, enrolmentID.String(), "com.example.another", "arbitrary-remove-admin"); err != nil || removal.CommandUUID == "" || removal.State != "queued" {
+		t.Fatalf("Admin arbitrary removal = %#v, error = %v", removal, err)
 	}
 }
 
@@ -796,14 +800,14 @@ FROM mdm_commands AS command WHERE command.command_uuid=$1`, first.CommandUUID).
 	}
 }
 
-func TestPostgresStoreRemovalRefusesAdminAndRollsBackAuditFailure(t *testing.T) {
+func TestPostgresStoreRemovalRefusesOperatorAndRollsBackAuditFailure(t *testing.T) {
 	t.Parallel()
 	for _, candidate := range []struct {
 		name     string
 		role     string
 		appender audit.Appender
 	}{
-		{name: "admin", role: "admin", appender: audit.NewPostgresAppender()},
+		{name: "operator", role: "operator", appender: audit.NewPostgresAppender()},
 		{name: "audit failure", role: "owner", appender: failingProfileRemovalAppender{}},
 	} {
 		t.Run(candidate.name, func(t *testing.T) {
@@ -907,7 +911,7 @@ func TestPostgresStoreDirectRemovalRefusesOutOfScopeOperator(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed assigned profile: %v", err)
 	}
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO user_device_group_scopes(user_id, set_by_user_id, set_at) VALUES($1, $2, clock_timestamp())`, scopedOperator.UserID, owner.UserID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, scopedOperator.UserID, owner.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Remove(ctx, scopedOperator, enrolmentID.String(), delivery.ProfileIdentifier, "out-of-scope-direct-removal"); !errors.Is(err, ErrForbidden) {
@@ -953,19 +957,19 @@ func seedProfileOwner(ctx context.Context, t *testing.T, harness *testdb.Harness
 
 func seedProfileOwnerWithRole(ctx context.Context, t *testing.T, harness *testdb.Harness, role string) auth.Session {
 	t.Helper()
-	session := seedUnprovedProfileSession(ctx, t, harness, role)
+	userID := uuid.NewString()
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
+		t.Fatal(err)
+	}
+	session := seedUnprovedProfileSession(ctx, t, harness, userID)
 	testdb.SignIn(ctx, t, harness.ApplicationPool(), session.ID)
 	return session
 }
 
-// seedUnprovedProfileSession seeds a user and a session no provider sign-in
-// proved, which every schema since the first can hold.
-func seedUnprovedProfileSession(ctx context.Context, t *testing.T, harness *testdb.Harness, role string) auth.Session {
+func seedUnprovedProfileSession(ctx context.Context, t *testing.T, harness *testdb.Harness, userID string) auth.Session {
 	t.Helper()
-	userID, sessionID := uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, role); err != nil {
-		t.Fatal(err)
-	}
+	sessionID := uuid.NewString()
 	tokenDigest, csrfDigest := sha256.Sum256([]byte("token:"+sessionID)), sha256.Sum256([]byte("csrf:"+sessionID))
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), 'infinity'::timestamptz, 'infinity'::timestamptz)`, sessionID, userID, tokenDigest[:], csrfDigest[:]); err != nil {
 		t.Fatal(err)

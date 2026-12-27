@@ -878,3 +878,144 @@ test('ScriptRevisionContent and ScriptAssignmentsEditor expose comparison and pr
   )
   assert.doesNotMatch(alreadyAssigned, /Load previous assignments/u)
 })
+
+test('scoped script runners omit script bodies and unrelated assignment text', () => {
+  const withoutBody = renderToStaticMarkup(
+    createElement(ScriptRevisionContent, {
+      revision: {
+        revision: 1,
+        createdAt: '2026-12-13T10:00:00Z',
+        interpreter: 'zsh',
+        executionContext: 'root',
+        parameters: [{ name: 'PARAM_MODE', value: 'check' }],
+        timeoutMilliseconds: 30_000,
+        outputBytesPerStream: 4096,
+      },
+    }),
+  )
+  assert.match(withoutBody, /PARAM_MODE/u)
+  assert.doesNotMatch(withoutBody, /<pre/u)
+
+  const scopedAssignments = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(ScriptAssignmentsEditor, {
+        scriptId: '11111111-1111-4111-8111-111111111111',
+        archived: false,
+        canEdit: false,
+        scopedRunner: true,
+        approvedForRun: true,
+        libraryOnly: false,
+        runAs: 'root',
+        approvedRevision: 1,
+        assignments: [],
+        previousAssignments: [],
+        client: { setAssignments: async () => ({ assignments: [] }) },
+        onSaved: () => {},
+      }),
+    ),
+  )
+  assert.match(scopedAssignments, /approved for Run now on Macs in your scope/u)
+  assert.doesNotMatch(scopedAssignments, /Review assignments/u)
+})
+
+test('scheduled run API client, start-time parsing, receipts and readable intervals', async () => {
+  const calls = []
+  const scriptId = '11111111-1111-4111-8111-111111111111'
+  const deviceId = '22222222-2222-4222-8222-222222222222'
+  const requestId = '33333333-3333-4333-8333-333333333333'
+  const startsAt = '2027-01-15T10:30:00.000Z'
+  const client = api.createManagedScriptsApiClient({
+    cookies: () => '__Host-brewmdm-csrf=fixture-csrf',
+    fetch: async (url, init) => {
+      calls.push({ url, init })
+      if (String(url).endsWith('/cancel')) {
+        return new Response(null, { status: 204 })
+      }
+      return new Response(JSON.stringify({ items: [], requests: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+
+  await client.runNow(scriptId, [deviceId], 2, startsAt)
+  await client.scheduledRuns(scriptId, {
+    limit: 20,
+    after: startsAt,
+    afterId: requestId,
+  })
+  await client.cancelScheduledRun(scriptId, requestId)
+
+  assert.equal(calls.length, 3)
+  assert.equal(calls[0].init.method, 'POST')
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    deviceIds: [deviceId],
+    approvedRevision: 2,
+    startsAt,
+  })
+  assert.equal(calls[1].init.method, 'GET')
+  assert.equal(calls[1].init.headers['Content-Type'], undefined)
+  assert.equal(
+    calls[1].url,
+    `/api/v1/scripts/${scriptId}/scheduled-runs?limit=20&after=${encodeURIComponent(startsAt)}&afterId=${requestId}`,
+  )
+  assert.equal(calls[2].init.method, 'POST')
+  assert.equal(
+    calls[2].url,
+    `/api/v1/scripts/${scriptId}/scheduled-runs/${requestId}/cancel`,
+  )
+  assert.equal(calls[2].init.body, '{}')
+
+  const nowMs = Date.parse('2027-01-15T10:00:00Z')
+  assert.ok('error' in api.parseFutureStartTime('', nowMs))
+  assert.ok('error' in api.parseFutureStartTime('not-a-date', nowMs))
+  assert.ok('error' in api.parseFutureStartTime('2027-01-15T10:00:00Z', nowMs))
+  assert.ok('error' in api.parseFutureStartTime('2027-01-15T09:59:00Z', nowMs))
+  const parsed = api.parseFutureStartTime('2027-01-15T10:30:00Z', nowMs)
+  assert.deepEqual(parsed, { iso: startsAt })
+
+  const scheduledSummary = api.runRequestSummary(
+    { name: 'Nightly cleanup', latestRevision: 2 },
+    [
+      {
+        id: requestId,
+        deviceId,
+        scriptRevision: 2,
+        startsAt,
+        expiresAt: '2027-01-16T10:30:00.000Z',
+        agentUpdateNeeded: false,
+      },
+    ],
+  )
+  assert.match(
+    scheduledSummary,
+    /^Scheduled "Nightly cleanup" \(r2\) for 1 Mac starting at 2027-01-15T10:30:00\.000Z\./u,
+  )
+
+  const receiptsHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(RunRequestReceipts, {
+        requests: [
+          {
+            id: requestId,
+            deviceId,
+            scriptRevision: 2,
+            startsAt,
+            expiresAt: '2027-01-16T10:30:00.000Z',
+            agentUpdateNeeded: false,
+          },
+        ],
+      }),
+    ),
+  )
+  assert.match(receiptsHtml, /Starts/u)
+
+  assert.equal(api.frequencyLabel('recurring', 900), 'Every 15 minutes')
+  assert.equal(api.frequencyLabel('recurring', 7200), 'Every 2 hours')
+  assert.equal(api.frequencyLabel('recurring', 172800), 'Every 2 days')
+  assert.equal(api.frequencyLabel('recurring', 305), 'Every 305s')
+})

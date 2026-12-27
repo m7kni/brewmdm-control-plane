@@ -98,8 +98,15 @@ func TestSystemExtensionsEditorAuthenticatedSave(t *testing.T) {
 	}
 	pppc := PPPCEditorSaveRequest(request)
 	pppc.Payload = []byte(`{"Services":{"AddressBook":[{"Identifier":"app.example.app","IdentifierType":"bundleID","CodeRequirement":"identifier app.example.app","Authorization":"Allow"}]}}`)
+	if _, err := service.GetPPPCEditor(ctx, session, first.Document.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("PPPC read of system extensions document = %v, want not found", err)
+	}
 	if _, err := service.SavePPPCEditor(ctx, session, pppc, "sysext-editor-pppc-collision"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("PPPC kind collision=%v", err)
+	}
+	unchanged, err := service.GetSystemExtensionsEditor(ctx, session, first.Document.ID)
+	if err != nil || !reflect.DeepEqual(unchanged, document) {
+		t.Fatalf("kind collision changed the original document: %v", err)
 	}
 }
 
@@ -208,7 +215,11 @@ func TestSystemExtensionsActualParentMigrationForward(t *testing.T) {
 	}
 	// Immutable 036 predecessor seeding cannot use the current sign-in or target
 	// helpers: startup-bound connections came with migration 164.
-	session := seedUnprovedProfileSession(ctx, t, h, "operator")
+	userID := uuid.NewString()
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, userID); err != nil {
+		t.Fatal(err)
+	}
+	session := seedUnprovedProfileSession(ctx, t, h, userID)
 	enrolment, channel := uuid.New(), "historical-sysext-"+uuid.NewString()
 	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO mdm_devices(device_channel_id,operating_system,os_version) VALUES($1,'macOS','14.0')`, channel); err != nil {
 		t.Fatal(err)

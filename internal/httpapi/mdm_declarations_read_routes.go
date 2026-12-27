@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auditexport"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
 	mdminventory "github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
@@ -146,7 +147,7 @@ func (routes mdmDeclarationsReadRoutes) list(w http.ResponseWriter, r *http.Requ
 	var declarationID *uuid.UUID
 	if r.URL.RawQuery != "" {
 		value, present := strings.CutPrefix(r.URL.RawQuery, "declarationId=")
-		id, valid := canonicalDeclarationAssignmentsUUID(value)
+		id, valid := canonicalid.Parse(value)
 		if !present || !valid {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return

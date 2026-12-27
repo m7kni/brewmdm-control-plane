@@ -30,7 +30,8 @@ func TestOIDCSchemaEnforcesSingleConnectionIdentityKeyAndApplicationPrivilege(t 
 		) RETURNING id::text`).Scan(&connectionID); err != nil {
 		t.Fatalf("insert OIDC connection: %v", err)
 	}
-	if err := application.QueryRow(ctx, `INSERT INTO users (role) VALUES ('auditor') RETURNING id::text`).Scan(&userID); err != nil {
+	if err := application.QueryRow(ctx, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false FROM person RETURNING user_id::text`).Scan(&userID); err != nil {
 		t.Fatalf("insert JIT auditor: %v", err)
 	}
 	if _, err := application.Exec(ctx, `

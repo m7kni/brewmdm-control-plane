@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auditexport"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	"github.com/micromdm/plist"
 )
@@ -184,7 +185,7 @@ func canonicalUploadedProfileSpec(v any) (uploadedProfileSpec, error) {
 	}
 	sort.Strings(s.EnrolmentIDs)
 	for i, id := range s.EnrolmentIDs {
-		if !canonicalUUID(id) || i > 0 && s.EnrolmentIDs[i-1] == id {
+		if !canonicalid.Valid(id) || i > 0 && s.EnrolmentIDs[i-1] == id {
 			return uploadedProfileSpec{}, invalid()
 		}
 	}

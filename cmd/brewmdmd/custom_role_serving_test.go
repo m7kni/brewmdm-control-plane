@@ -6,18 +6,23 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/access"
+	"github.com/m7kni/brewmdm-control-plane/internal/accessread"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/compliance"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	"github.com/m7kni/brewmdm-control-plane/internal/ownerread"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
+	"github.com/m7kni/brewmdm-control-plane/internal/policyread"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
@@ -25,6 +30,9 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	defer cancel()
 	harness := startLedgerSchemaHarness(t)
 	pool := harness.ApplicationPool()
+	if err := access.ApplyReleaseGains(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
 	idp := newFixtureIdentityProvider(t)
 	idp.claims = map[string]map[string]any{oidcOnlySubject: {oidcOnlyClaim: true}}
 	limits, err := adminapi.LimitsV1()
@@ -35,6 +43,11 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 		appender := audit.NewPostgresAppender()
 		routes.AccessLifecycle = &httpapi.AccessLifecycleRoutesConfig{
 			Sessions: routes.BrowserSessions, Service: access.NewService(pool, appender), ExpectedOrigin: firstOwnerOrigin,
+		}
+		routes.WaveFiveReads = &httpapi.WaveFiveReadRoutesConfig{
+			Sessions: routes.BrowserSessions, Policy: policyread.NewService(pool, limits.PageItems, limits.ResponseBytes),
+			Access: accessread.NewService(pool, limits.PageItems), ExpectedOrigin: firstOwnerOrigin,
+			CursorUTF8Bytes: limits.CursorUTF8Bytes, ResponseBytes: limits.ResponseBytes,
 		}
 		routes.OwnerWaveTwo = &httpapi.OwnerWaveTwoRoutesConfig{
 			Sessions: routes.BrowserSessions, Reads: ownerread.NewService(pool, limits.PageItems, limits.ResponseBytes),
@@ -60,11 +73,72 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 		t.Fatal("could not establish synthetic Owner")
 	}
 
+	const gainsPath = "/api/v1/access/release-gains"
+	preview := console.browserRequest(owner, http.MethodGet, gainsPath, "")
+	assertStatus(preview, http.StatusOK)
+	var gains struct {
+		Releases []struct {
+			Release    string
+			RecordedAt time.Time
+			Gains      []json.RawMessage
+		}
+	}
+	decode(preview, &gains)
+	if len(gains.Releases) != 2 || gains.Releases[0].Release != "09" || gains.Releases[0].RecordedAt.IsZero() || gains.Releases[0].Gains == nil || len(gains.Releases[0].Gains) != 0 ||
+		gains.Releases[1].Release != "10" || gains.Releases[1].RecordedAt.IsZero() || gains.Releases[1].Gains == nil || len(gains.Releases[1].Gains) != 0 {
+		t.Fatal("fresh console did not expose both recorded releases")
+	}
+
 	const path = "/api/v1/access/custom-roles"
+	var openAPI map[string]any
+	if status := console.call(owner, http.MethodGet, "/api/v1/openapi.json", "", &openAPI); status != http.StatusOK {
+		t.Fatalf("read served OpenAPI: status %d", status)
+	}
+	validateSchema := func(routePattern, method string, status int, body []byte) {
+		t.Helper()
+		response := openAPI["paths"].(map[string]any)[routePattern].(map[string]any)[method].(map[string]any)["responses"].(map[string]any)[strconv.Itoa(status)].(map[string]any)
+		schema := response["content"].(map[string]any)["application/json"].(map[string]any)["schema"]
+		resource := map[string]any{"components": openAPI["components"], "allOf": []any{schema}}
+		encoded, err := json.Marshal(resource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded any
+		if err := json.Unmarshal(encoded, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		compiler := jsonschema.NewCompiler()
+		compiler.AssertFormat()
+		if err := compiler.AddResource("https://example.test/custom-role-response", decoded); err != nil {
+			t.Fatal(err)
+		}
+		compiled, err := compiler.Compile("https://example.test/custom-role-response")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var value any
+		if err := json.Unmarshal(body, &value); err != nil {
+			t.Fatal(err)
+		}
+		if err := compiled.Validate(value); err != nil {
+			t.Fatalf("%s %s %d body %s violates served OpenAPI: %v", strings.ToUpper(method), routePattern, status, body, err)
+		}
+	}
+	routePattern := func(url string) string {
+		switch {
+		case strings.HasSuffix(url, "/revise"):
+			return path + "/{roleId}/revise"
+		case strings.HasSuffix(url, "/retire"):
+			return path + "/{roleId}/retire"
+		default:
+			return path
+		}
+	}
 	type definition struct {
 		ID           string
 		Revision     int64
 		Name         string
+		InUse        bool
 		Capabilities []authz.Capability
 	}
 	list := func() []definition {
@@ -72,10 +146,17 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 		response := console.browserRequest(owner, http.MethodGet, path, "")
 		assertStatus(response, http.StatusOK)
 		var view struct {
-			Items     []definition
-			Grantable []authz.Capability
+			Items         []definition
+			Grantable     []authz.Capability
+			Prerequisites map[authz.Capability][]authz.Capability
 		}
 		decode(response, &view)
+		if got := view.Prerequisites[authz.ScriptsManage]; !slices.Equal(got, []authz.Capability{authz.ScriptsRun, authz.FleetRead}) {
+			t.Fatalf("scripts.manage prerequisites = %v, want scripts.run and fleet.read", got)
+		}
+		if _, ok := view.Prerequisites[authz.MDMRemoteOperations]; ok {
+			t.Fatal("catalogue offered prerequisites for a preset-only permission")
+		}
 		if !slices.Contains(view.Grantable, authz.FleetRead) || slices.Contains(view.Grantable, authz.EndpointSecretsManage) || slices.Contains(view.Grantable, authz.AccessMutate) || view.Items == nil {
 			t.Fatalf("catalogue grant ceiling or empty shape wrong: %v", view.Grantable)
 		}
@@ -92,21 +173,36 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 		assertStatus(response, status)
 		return response
 	}
+	stepUp := post(owner, path, create, http.StatusForbidden)
+	validateSchema(path, "post", http.StatusForbidden, stepUp.Body.Bytes())
 	var denial struct{ Error string }
-	decode(post(owner, path, create, http.StatusForbidden), &denial)
+	decode(stepUp, &denial)
 	if denial.Error != "step-up-required" {
 		t.Fatalf("unconfirmed Owner refusal = %q", denial.Error)
 	}
 	console.confirmIdentityProvider(owner, oidcOnlySubject)
 	for _, set := range []string{`["endpoint-secrets.manage"]`, `["access.mutate"]`, `["fleet.read","fleet.read"]`, `[]`} {
-		post(owner, path, `{"name":"Fixture rejected","capabilities":`+set+`}`, http.StatusBadRequest)
+		invalid := post(owner, path, `{"name":"Fixture rejected","capabilities":`+set+`}`, http.StatusBadRequest)
+		validateSchema(path, "post", http.StatusBadRequest, invalid.Body.Bytes())
 	}
-	post(owner, path, `{"name":"Owner","capabilities":["fleet.read"]}`, http.StatusBadRequest)
+	refused := func(url, body string, status int, code string) {
+		t.Helper()
+		response := post(owner, url, body, status)
+		validateSchema(routePattern(url), "post", status, response.Body.Bytes())
+		var failure struct{ Error string }
+		decode(response, &failure)
+		if failure.Error != code {
+			t.Fatalf("refusal = %q, want %q", failure.Error, code)
+		}
+	}
+	refused(path, `{"name":"Owner","capabilities":["fleet.read"]}`, http.StatusBadRequest, "custom-role-invalid-name")
+	refused(path, `{"name":"Incomplete","capabilities":["scripts.manage"]}`, http.StatusBadRequest, "custom-role-invalid-permissions")
 	var created definition
 	decode(post(owner, path, create, http.StatusCreated), &created)
 	if uuid.Validate(created.ID) != nil || created.Revision != 1 {
 		t.Fatalf("bad committed version: %+v", created)
 	}
+	refused(path, create, http.StatusConflict, "custom-role-name-in-use")
 	resource := path + "/" + created.ID
 	post(owner, resource+"/revise", `{"name":"Fixture fleet reader","capabilities":["fleet.read"],"expectedRevision":1}`, http.StatusOK)
 	if roles := list(); len(roles) != 1 || roles[0].ID != created.ID || roles[0].Name != "Fixture fleet reader" || roles[0].Revision != 2 || !slices.Equal(roles[0].Capabilities, []authz.Capability{authz.FleetRead}) {
@@ -115,15 +211,19 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 
 	const subject = "fixture-assigned-role-holder"
 	var assigned struct{ UserID, CustomRoleID string }
-	decode(post(owner, "/api/v1/access/users", `{"subject":"`+subject+`","customRoleId":"`+created.ID+`"}`, http.StatusCreated), &assigned)
+	decode(post(owner, "/api/v1/access/users", `{"subject":"`+subject+`","customRoleId":"`+created.ID+`","scope":{"kind":"fleet"}}`, http.StatusCreated), &assigned)
 	if uuid.Validate(assigned.UserID) != nil || assigned.CustomRoleID != created.ID {
 		t.Fatalf("wrong assignment: %+v", assigned)
+	}
+	if roles := list(); len(roles) != 1 || !roles[0].InUse {
+		t.Fatal("preassignment did not mark the role in use")
 	}
 	reader := console.signIn(subject)
 	if status := console.call(reader, http.MethodGet, "/api/v1/devices", "", nil); status != http.StatusOK {
 		t.Fatalf("fleet read with custom grant returned %d", status)
 	}
 	assertStatus(console.browserRequest(reader, http.MethodGet, path, ""), http.StatusForbidden)
+	assertStatus(console.browserRequest(reader, http.MethodGet, gainsPath, ""), http.StatusForbidden)
 	console.confirmIdentityProvider(reader, subject)
 	decode(post(reader, path, create, http.StatusForbidden), &denial)
 	if denial.Error != "forbidden" {
@@ -134,19 +234,36 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	// session takes its grants without signing in again.
 	const existingSubject = "fixture-existing-person"
 	var existing struct{ UserID string }
-	decode(post(owner, "/api/v1/access/users", `{"subject":"`+existingSubject+`","role":"auditor"}`, http.StatusCreated), &existing)
+	decode(post(owner, "/api/v1/access/users", `{"subject":"`+existingSubject+`","role":"auditor","scope":{"kind":"fleet"}}`, http.StatusCreated), &existing)
 	if uuid.Validate(existing.UserID) != nil || existing.UserID == assigned.UserID {
 		t.Fatalf("wrong existing person: %+v", existing)
 	}
 	existingAccount := console.signIn(existingSubject)
-	toCustom := `{"action":"change-role","customRoleId":"` + created.ID + `"}`
-	if status := console.call(reader, http.MethodPatch, "/api/v1/access/users/"+existing.UserID, toCustom, nil); status != http.StatusForbidden {
+	assignmentSet := func(id, choice string) string {
+		t.Helper()
+		var page struct {
+			Items []struct{ ID, Version string }
+		}
+		if status := console.call(owner, http.MethodGet, "/api/v1/access/users", "", &page); status != http.StatusOK {
+			t.Fatalf("read assignment versions: %d", status)
+		}
+		for _, person := range page.Items {
+			if person.ID == id && person.Version != "" {
+				return `{"expectedVersion":"` + person.Version + `","assignments":[{` + choice + `,"scope":{"kind":"fleet"}}]}`
+			}
+		}
+		t.Fatal("no assignment version for holder")
+		return ""
+	}
+	toCustom := assignmentSet(existing.UserID, `"customRoleId":"`+created.ID+`"`)
+	assignURL := "/api/v1/access/users/" + existing.UserID + "/assignments"
+	if status := console.call(reader, http.MethodPut, assignURL, toCustom, nil); status != http.StatusForbidden {
 		t.Fatalf("a custom role holder changed a role: %d", status)
 	}
-	if status := console.call(owner, http.MethodPatch, "/api/v1/access/users/"+existing.UserID, toCustom, nil); status != http.StatusNoContent {
+	if status := console.call(owner, http.MethodPut, assignURL, toCustom, nil); status != http.StatusOK {
 		t.Fatalf("change an existing person to the custom role: %d", status)
 	}
-	if status := console.call(owner, http.MethodPatch, "/api/v1/access/users/"+existing.UserID, toCustom, nil); status != http.StatusConflict {
+	if status := console.call(owner, http.MethodPut, assignURL, toCustom, nil); status != http.StatusConflict {
 		t.Fatalf("repeat change to the same custom role: %d", status)
 	}
 	var changed struct {
@@ -159,19 +276,25 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	if status := console.call(existingAccount, http.MethodGet, "/api/v1/devices", "", nil); status != http.StatusOK {
 		t.Fatalf("fleet read after the change: %d", status)
 	}
-	post(owner, resource+"/retire", `{"expectedRevision":2}`, http.StatusConflict)
+	refused(resource+"/revise", `{"name":"Fixture fleet reader","capabilities":["fleet.read","access.read"],"expectedRevision":2}`, http.StatusConflict, "custom-role-in-use")
+	refused(resource+"/retire", `{"expectedRevision":2}`, http.StatusConflict, "custom-role-in-use")
 	console.confirmIdentityProvider(owner, oidcOnlySubject)
 	for _, holder := range []string{assigned.UserID, existing.UserID} {
-		if status := console.call(owner, http.MethodPatch, "/api/v1/access/users/"+holder, `{"action":"change-role","role":"auditor"}`, nil); status != http.StatusNoContent {
+		if status := console.call(owner, http.MethodPut, "/api/v1/access/users/"+holder+"/assignments", assignmentSet(holder, `"role":"auditor"`), nil); status != http.StatusOK {
 			t.Fatalf("unassign role: %d", status)
 		}
 	}
-	post(owner, resource+"/retire", `{"expectedRevision":1}`, http.StatusConflict)
+	if roles := list(); len(roles) != 1 || roles[0].InUse {
+		t.Fatal("role still marked in use after removing assignments")
+	}
+	refused(resource+"/retire", `{"expectedRevision":1}`, http.StatusConflict, "custom-role-stale")
 	post(owner, resource+"/retire", `{"expectedRevision":2}`, http.StatusOK)
+	refused(resource+"/retire", `{"expectedRevision":2}`, http.StatusConflict, "custom-role-retired")
+	refused(path+"/"+uuid.NewString()+"/retire", `{"expectedRevision":1}`, http.StatusNotFound, "custom-role-not-found")
 	if len(list()) != 0 {
 		t.Fatal("retired role still listed")
 	}
-	post(owner, "/api/v1/access/users", `{"subject":"fixture-unassignable","customRoleId":"`+created.ID+`"}`, http.StatusBadRequest)
+	post(owner, "/api/v1/access/users", `{"subject":"fixture-unassignable","customRoleId":"`+created.ID+`","scope":{"kind":"fleet"}}`, http.StatusBadRequest)
 	for event, subjectID := range map[audit.FoundationEventName]string{
 		audit.CustomRoleCreated: created.ID, audit.CustomRoleUpdated: created.ID, audit.CustomRoleRetired: created.ID,
 		audit.UserPreassigned: assigned.UserID,

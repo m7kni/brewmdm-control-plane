@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/scim"
@@ -545,9 +546,16 @@ func (routes scimRoutes) setMapping(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	var body struct {
-		Role scim.ProvisionedRole `json:"role"`
+		access.RoleChoice
+		ExpectedVersion string `json:"expectedVersion"`
 	}
-	if !decodeBrowserJSON(writer, request, &body) {
+	if !decodeAccessRequest(request, &body, 4096) || !validAccessVersion(body.ExpectedVersion) {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	choice, ok := mappingChoice(body.RoleChoice)
+	if !ok {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
 	groupID := chi.URLParam(request, "externalGroupId")
@@ -561,7 +569,7 @@ func (routes scimRoutes) setMapping(writer http.ResponseWriter, request *http.Re
 			return
 		}
 	}
-	if err := routes.config.Service.SetGroupMapping(request.Context(), session, groupID, body.Role); err != nil {
+	if err := routes.config.Service.SetGroupMapping(request.Context(), session, groupID, choice, body.ExpectedVersion); err != nil {
 		writeFailure(writer, scimMappingFailure(err))
 		return
 	}
@@ -575,8 +583,10 @@ func scimMappingFailure(err error) FailureSet {
 		return FailureSet{Authorization: err}
 	case errors.Is(err, scim.ErrInvalidRole), errors.Is(err, scim.ErrInvalidRequest):
 		return FailureSet{Schema: errInvalidRequest}
-	case errors.Is(err, scim.ErrLastOwner):
+	case errors.Is(err, scim.ErrLastOwner), errors.Is(err, scim.ErrConflict):
 		return FailureSet{State: err}
+	case errors.Is(err, scim.ErrNotFound):
+		return FailureSet{Resource: err}
 	default:
 		return FailureSet{Dependency: err}
 	}
@@ -767,19 +777,6 @@ func exactSCIMEqFilter(filter, attribute string) (string, bool) {
 	}
 	value := strings.TrimSuffix(strings.TrimPrefix(filter, prefix), `"`)
 	return value, value != "" && !strings.Contains(value, `"`)
-}
-func decodeBrowserJSON(writer http.ResponseWriter, request *http.Request, value any) bool {
-	if !exactSingletonHeader(request, "Content-Type", "application/json") {
-		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
-		return false
-	}
-	decoder := json.NewDecoder(io.LimitReader(request.Body, 4097))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(value) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
-		return false
-	}
-	return true
 }
 func userResponse(user scim.User) map[string]any {
 	schemas := []string{scimCoreUserSchema}

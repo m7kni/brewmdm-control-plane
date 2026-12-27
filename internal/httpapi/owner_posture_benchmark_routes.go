@@ -11,6 +11,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/benchmark"
 )
 
@@ -139,7 +140,7 @@ func (r postureRoutes) benchmarkFleet(w http.ResponseWriter, request *http.Reque
 
 func (r postureRoutes) benchmarkDevice(w http.ResponseWriter, request *http.Request) {
 	enrolment := chi.URLParam(request, "enrolmentId")
-	if !canonicalUUID(enrolment) {
+	if !canonicalid.Valid(enrolment) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

@@ -155,11 +155,11 @@ func TestPreauthorizationGrantMintListRotateAndAdmission(t *testing.T) {
 		t.Fatalf("rotated AdmitGrantedAgent = %v", err)
 	}
 
-	// Stale, Admin, and recovery sessions are refused minting the grant; OIDC Owner succeeds under OIDC authority.
+	// The grant needs a confirmed administrative session.
 	beforeCount := c.count(`SELECT count(*) FROM api_tokens`)
 	for name, statement := range map[string]string{
 		"stale":    `UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 hour' WHERE user_id=$1`,
-		"admin":    `UPDATE users SET role='admin' WHERE id=$1`,
+		"operator": `UPDATE access_assignments SET role='operator' WHERE user_id=$1`,
 		"recovery": `UPDATE sessions SET scope='recovery',oidc_identity_id=NULL WHERE user_id=$1`,
 	} {
 		session := seedAdmissionOwner(ctx, t, c.pool)
@@ -168,8 +168,8 @@ func TestPreauthorizationGrantMintListRotateAndAdmission(t *testing.T) {
 			t.Errorf("%s mint = %v, want ErrForbidden", name, err)
 		}
 	}
-	if _, err := service.Mint(ctx, c.minter(authz.Admin, 0).session, input(grant, scopes...)); !errors.Is(err, apitoken.ErrForbidden) {
-		t.Errorf("OIDC Admin mint = %v, want ErrForbidden", err)
+	if _, err := service.Mint(ctx, c.minter(authz.Admin, time.Hour).session, input(grant, scopes...)); !errors.Is(err, apitoken.ErrForbidden) {
+		t.Errorf("aged OIDC Admin mint = %v, want ErrForbidden", err)
 	}
 	if _, err := service.Mint(ctx, c.minter(authz.Owner, time.Hour).session, input(grant, scopes...)); !errors.Is(err, apitoken.ErrForbidden) {
 		t.Errorf("aged OIDC Owner mint = %v, want ErrForbidden", err)
@@ -177,12 +177,15 @@ func TestPreauthorizationGrantMintListRotateAndAdmission(t *testing.T) {
 	if after := c.count(`SELECT count(*) FROM api_tokens`); after != beforeCount {
 		t.Errorf("refused mints left %d token rows", after-beforeCount)
 	}
-	oidcOwner := c.minter(authz.Owner, 0)
-	oidcMinted, err := service.Mint(ctx, oidcOwner.session, input(grant, scopes...))
-	if err != nil || oidcMinted.Token.PreauthorizationGrant == nil {
-		t.Fatalf("fresh OIDC Owner mint = %+v %v", oidcMinted.Token, err)
-	}
-	if _, err := service.AdmitGrantedAgent(ctx, oidcMinted.Secret, route, apitoken.AgentEnrolmentPreauthorizations); err != nil {
-		t.Fatalf("OIDC Owner credential AdmitGrantedAgent = %v", err)
+	for _, role := range []authz.Role{authz.Owner, authz.Admin} {
+		issuer := c.minter(role, 0)
+		issued, err := service.Mint(ctx, issuer.session, input(grant, scopes...))
+		if err != nil || issued.Token.PreauthorizationGrant == nil {
+			t.Fatalf("fresh OIDC %s mint = %+v %v", role, issued.Token, err)
+		}
+		use, err := service.AdmitGrantedAgent(ctx, issued.Secret, route, apitoken.AgentEnrolmentPreauthorizations)
+		if err != nil || use.MintedByUserID != issuer.user.String() {
+			t.Fatalf("OIDC %s credential admission = %+v, %v", role, use, err)
+		}
 	}
 }

@@ -46,19 +46,26 @@ func (s *Service) Targets(ctx context.Context, actor auth.Session, bundle, view 
 		if err != nil {
 			return err
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, actor, now, authz.OperationsCreate); err != nil {
+		resolvedActor, err := auth.ResolveActorForSession(ctx, tx, actor, now, authz.OperationsCreate, auth.LockNone)
+		if err != nil {
 			return authorityError(err)
 		}
-		rows, err := tx.Query(ctx, `WITH request AS (SELECT $1::text AS bundle,$2::text AS view,$3::uuid AS actor,$4::uuid AS after),
+		qualified, err := auth.QualifyForList(ctx, tx, resolvedActor, auth.OperationFor("mdm.appconfig.targets", authz.OperationsCreate))
+		if err != nil {
+			return authorityError(err)
+		}
+		rows, err := tx.Query(ctx, `WITH request AS (SELECT $1::text AS bundle,$2::text AS view,$3::uuid AS actor,$4::uuid[] AS ids,$5::uuid AS after),
+ access_scope AS MATERIALIZED (
+  SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
+ ),
  result AS (
  SELECT a.id,COALESCE(a.group_id,a.enrolment_id) AS target_id,CASE WHEN a.group_id IS NULL THEN 'enrolment' ELSE 'group' END AS kind,
  COALESCE(g.name,NULLIF(d.serial_number,''),a.enrolment_id::text) AS label,'assigned' AS state,
  NULL::bigint AS desired_revision,NULL::bigint AS acknowledged_revision,NULL::text AS delivery_channel,NULL::uuid AS declarative_intent
  FROM request r JOIN mdm_app_config_assignments a ON r.view='assignments' AND a.bundle_identifier=r.bundle AND a.removed_at IS NULL AND a.id>r.after
  LEFT JOIN device_groups g ON g.id=a.group_id LEFT JOIN mdm_enrolments e ON e.id=a.enrolment_id LEFT JOIN mdm_devices d ON d.device_channel_id=e.device_channel_id
- WHERE NOT device_scope_restricts(r.actor) OR CASE WHEN a.group_id IS NOT NULL THEN EXISTS (
-   SELECT 1 FROM user_device_group_scope_groups scope WHERE scope.user_id=r.actor AND scope.group_id=a.group_id)
-   ELSE device_scope_admits_enrolment(r.actor,a.enrolment_id) END
+ WHERE CASE WHEN a.group_id IS NOT NULL THEN public.access_group(r.actor, r.ids, false, NULL::uuid[], a.group_id, NULL::bigint)
+   ELSE public.access_enrolment(r.actor, r.ids, false, NULL::uuid[], a.enrolment_id) END
  UNION ALL
  SELECT t.enrolment_id,t.enrolment_id,'enrolment',COALESCE(NULLIF(d.serial_number,''),t.enrolment_id::text),
  CASE WHEN t.ddm_conflict THEN 'ddm-conflict'
@@ -73,17 +80,21 @@ func (s *Service) Targets(ctx context.Context, actor auth.Session, bundle, view 
  JOIN mdm_enrolments e ON e.id=t.enrolment_id AND e.enabled AND NOT e.checked_out
  JOIN mdm_devices d ON d.device_channel_id=e.device_channel_id AND d.authentication_generation=t.authentication_generation
  LEFT JOIN mdm_app_config_commands c ON c.intent_id=t.intent_id LEFT JOIN mdm_enrolment_queue q ON q.id=c.queue_id
- WHERE device_scope_admits_enrolment(r.actor,t.enrolment_id)
+ WHERE EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+   OR EXISTS (SELECT 1 FROM access_scope sc JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_enrolment_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE dm.enrolment_id=t.enrolment_id)
+   OR EXISTS (SELECT 1 FROM mdm_agent_device_correlations corr JOIN access_scope sc ON NOT sc.fleet JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE corr.device_channel_id=e.device_channel_id AND corr.status='verified' AND dm.endpoint_id=corr.agent_device_id)
  UNION ALL
  SELECT g.id,g.id,'group',g.name,'selectable',NULL,NULL,NULL,NULL FROM request r JOIN device_groups g ON r.view='groups' AND g.id>r.after
- WHERE NOT device_scope_restricts(r.actor) OR EXISTS (SELECT 1 FROM user_device_group_scope_groups scope WHERE scope.user_id=r.actor AND scope.group_id=g.id)
+ WHERE EXISTS (SELECT 1 FROM access_scope sc WHERE sc.fleet OR sc.group_id=g.id)
  UNION ALL
  SELECT e.id,e.id,'enrolment',COALESCE(NULLIF(d.serial_number,''),e.id::text),'selectable',NULL,NULL,NULL,NULL
  FROM request r JOIN mdm_enrolments e ON r.view='enrolments' AND e.id>r.after AND e.enabled AND NOT e.checked_out AND e.enrolment_type='device' AND e.user_channel_id IS NULL
  JOIN mdm_devices d ON d.device_channel_id=e.device_channel_id AND d.authentication_generation IS NOT NULL
- WHERE device_scope_admits_enrolment(r.actor,e.id)
+ WHERE EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+   OR EXISTS (SELECT 1 FROM access_scope sc JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_enrolment_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE dm.enrolment_id=e.id)
+   OR EXISTS (SELECT 1 FROM mdm_agent_device_correlations corr JOIN access_scope sc ON NOT sc.fleet JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE corr.device_channel_id=e.device_channel_id AND corr.status='verified' AND dm.endpoint_id=corr.agent_device_id)
  ) SELECT id,target_id,kind,label,state,desired_revision,acknowledged_revision,delivery_channel,declarative_intent
- FROM result ORDER BY id LIMIT $5`, bundle, view, user, after, s.pageItems+1)
+ FROM result ORDER BY id LIMIT $6`, bundle, view, user, qualified, after, s.pageItems+1)
 		if err != nil {
 			return err
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicedb"
 )
@@ -89,7 +90,7 @@ func (service *OwnerRevocationService) Revoke(ctx context.Context, request Owner
 			return err
 		}
 		queries := devicedb.New(tx)
-		locked, err := queries.LockDeviceForOwnerRevocation(ctx, pgUUID(deviceID))
+		locked, err := queries.LockDeviceForOwnerRevocation(ctx, pgconv.UUID(deviceID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrDeviceRevocationNotFound
 		}
@@ -148,7 +149,7 @@ func (service *OwnerRevocationService) Revoke(ctx context.Context, request Owner
 			KeyID: uuid.UUID(keys[0].ID.Bytes).String(), Generation: keys[0].Generation,
 			State: "revoked", RevokedAt: now.UTC(),
 		}
-		authorityVersion, err := queries.RevokeLockedDeviceAuthority(ctx, devicedb.RevokeLockedDeviceAuthorityParams{DeviceID: locked.ID, Now: pgTime(now)})
+		authorityVersion, err := queries.RevokeLockedDeviceAuthority(ctx, devicedb.RevokeLockedDeviceAuthorityParams{DeviceID: locked.ID, Now: pgconv.Timestamptz(now.UTC())})
 		if err != nil {
 			return fmt.Errorf("revoke device authority: %w", err)
 		}
@@ -166,7 +167,7 @@ func (service *OwnerRevocationService) Revoke(ctx context.Context, request Owner
 		}
 		if err := queries.StoreAuthorityReceipt(ctx, devicedb.StoreAuthorityReceiptParams{
 			IdempotencyDigest: request.IdempotencyDigest, Operation: "owner-revocation", DeviceID: locked.ID,
-			KeyID: keys[0].ID, RequestFingerprint: request.RequestFingerprint, Receipt: receipt, CreatedAt: pgTime(now),
+			KeyID: keys[0].ID, RequestFingerprint: request.RequestFingerprint, Receipt: receipt, CreatedAt: pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return fmt.Errorf("store owner revocation receipt: %w", err)
 		}
@@ -194,7 +195,7 @@ func requireActiveGlobalOwner(ctx context.Context, tx pgx.Tx, ownerID, sessionID
 	}
 	// Device revocation is routine (owner decision P4): it needs a live OIDC
 	// Owner session, with no step-up window.
-	err := auth.RequireOwnerSession(ctx, tx, ownerID.String(), sessionID.String())
+	err := auth.RequireAdministrativeSession(ctx, tx, ownerID.String(), sessionID.String())
 	if errors.Is(err, auth.ErrOwnerSessionUnavailable) || errors.Is(err, auth.ErrOwnerSessionForbidden) {
 		return ErrDeviceRevocationForbidden
 	}

@@ -318,7 +318,7 @@ func TestAWaveRequestIsRefusedBeforeAppleIsCalled(t *testing.T) {
 	check("an old revision", f.service, owner, wave.ID, with(func(r *ActivityRequest) { r.ExpectedRevision = 1 }), ErrChanged)
 	check("a closed wave", f.service, owner, closed.ID, valid, ErrClosed)
 	check("a missing wave", f.service, owner, uuid.NewString(), valid, ErrNotFound)
-	check("an Admin", f.service, f.session(t, "admin"), wave.ID, valid, ErrForbidden)
+	check("an Operator", f.service, f.session(t, "operator"), wave.ID, valid, ErrForbidden)
 	check("no connection", unconnected, owner, wave.ID, valid, ErrNotConnected)
 	f.seed(t, `UPDATE mdm_instance_credentials SET expires_at=now()-interval '1 day' WHERE credential_kind='push-certificate'`)
 	check("an expired push certificate", f.service, owner, wave.ID, valid, ErrNotReady)
@@ -327,7 +327,7 @@ func TestAWaveRequestIsRefusedBeforeAppleIsCalled(t *testing.T) {
 		t.Fatalf("%s activities were recorded and Apple was called %d times, want none", got, len(apple.sent()))
 	}
 	f.seed(t, `UPDATE mdm_instance_credentials SET expires_at=now()+interval '200 days' WHERE credential_kind='push-certificate'`)
-	if result, err := f.service.SubmitActivity(ctx, owner, wave.ID, valid); err != nil || result.SubmittedDevices != 1 {
+	if result, err := f.service.SubmitActivity(ctx, f.session(t, "admin"), wave.ID, valid); err != nil || result.SubmittedDevices != 1 {
 		t.Fatalf("the same request with nothing in its way = %+v, %v", result, err)
 	}
 }

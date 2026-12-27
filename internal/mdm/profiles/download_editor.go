@@ -13,14 +13,15 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
 // DownloadEditorRevision returns the editor's exact saved profile.
-// It neither reads the current document pointer nor claims these bytes were sent.
+// Scoped readers must reach the requested revision, not just its document.
 func (service *Service) DownloadEditorRevision(ctx context.Context, session auth.Session, kind, documentID, revisionID string) (Download, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(documentID) || !canonicalUUID(revisionID) {
+	if !ok || !canonicalid.Valid(documentID) || !canonicalid.Valid(revisionID) {
 		return Download{}, ErrInvalidDelivery
 	}
 	var download Download
@@ -64,6 +65,19 @@ WHERE d.id=$1 AND r.id=$2 AND d.editor_kind=$3 AND p.source=$4
 	}
 	if err != nil {
 		return Download{}, err
+	}
+	actor, qualified, restricted, err := requireEditorSchemaReadTx(ctx, tx, session)
+	if err != nil {
+		return Download{}, err
+	}
+	if restricted {
+		visible, err := ProfileVisibleTx(ctx, tx, actor.Principal.UserID, qualified, profile)
+		if err != nil {
+			return Download{}, err
+		}
+		if !visible {
+			return Download{}, ErrNotFound
+		}
 	}
 	if !matchesProfileDigest(raw, digest) {
 		return Download{}, ErrNotFound

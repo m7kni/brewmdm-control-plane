@@ -1,10 +1,19 @@
-import { type HumanRole } from '../../auth-client'
+import {
+  isRoleChoice,
+  isRoleAssignment,
+  type HumanRole,
+  type SessionRole,
+  type RoleAssignment,
+  type RoleChoice,
+  type AssignmentScope,
+} from '../../auth-client'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
 
 export type LifecycleReason =
   | 'self'
   | 'protected-role'
+  | 'directory-managed'
   | 'last-active-owner'
   | 'last-native-owner'
   | 'emergency-owner'
@@ -16,21 +25,19 @@ export type LifecycleDecision = {
   readonly reasons: readonly LifecycleReason[]
 }
 type SignInMethod = 'passkey' | 'development' | 'email' | 'sso'
-/** A user's role: a built-in role, or a custom role held through an assignment. */
-export type AccessUserRole = HumanRole | 'custom'
-/** How the current role was set. null is a role that predates provenance. */
-export type RoleSource = 'local' | 'scim' | 'jit' | 'emergency'
-
-/** One device group assigned to a person's device-group scope (#2927). */
-export type DeviceGroupScopeGroup = {
-  readonly id: string
-  readonly name: string
-}
-
 export type AccessUser = {
   readonly protectedOwner: boolean
   readonly ownerProtectionReasons: readonly LifecycleReason[]
-  readonly deviceGroupScope?: readonly DeviceGroupScopeGroup[]
+  readonly assignments: readonly RoleAssignment[]
+  readonly version: string
+  readonly role: SessionRole | null
+  readonly roleSource: RoleAssignment['source']
+  readonly customRoleId: string | null
+  readonly customRoleName: string | null
+  readonly deviceGroupScope?: readonly {
+    readonly id: string
+    readonly name: string
+  }[]
   readonly deviceGroupScopeEditable?: true
   readonly lifecycle: {
     readonly changeRoleOptions: readonly HumanRole[]
@@ -51,14 +58,8 @@ export type AccessUser = {
   readonly directoryUsername?: string
   readonly signInMethods: readonly SignInMethod[]
   readonly lastSignInAt: string | null
-  // null is a person with no console role, such as a directory user whose
-  // groups map to none.
-  readonly role: AccessUserRole | null
-  readonly roleSource: RoleSource | null
   // The directory provisions this person, so it can reinstate a Disable.
   readonly directoryManaged: boolean
-  readonly customRoleId: string | null
-  readonly customRoleName: string | null
   readonly state: 'active' | 'disabled'
   readonly createdAt: string
   readonly disabledAt: string | null
@@ -76,13 +77,24 @@ export type AccessAssignment = (
   (
     | { readonly role: AssignableRole; readonly customRoleId?: never }
     | { readonly customRoleId: string; readonly role?: never }
-  )
+  ) & { readonly scope: AssignmentScope }
 
-/** One lifecycle change to an existing person. A custom role is named by ID. */
-export type AccessUserMutation =
-  | { readonly action: 'change-role'; readonly role: HumanRole }
-  | { readonly action: 'change-role'; readonly customRoleId: string }
-  | { readonly action: 'disable' | 'reinstate' | 'remove' }
+export type LifecycleMutation = {
+  readonly action: 'disable' | 'reinstate' | 'remove'
+}
+
+export type ReleaseGains = {
+  readonly releases: readonly {
+    readonly release: '09' | '10'
+    readonly recordedAt: string
+    readonly gains: readonly {
+      readonly userId: string
+      readonly assignments: readonly RoleAssignment[]
+      readonly addedCapabilities?: readonly string[]
+      readonly agentCredentialCount?: number
+    }[]
+  }[]
+}
 
 export type CustomRoleVersion = {
   readonly id: string
@@ -94,11 +106,16 @@ export type CustomRoleDefinition = {
   readonly capabilities: readonly string[]
 }
 
-export type CustomRole = CustomRoleVersion & CustomRoleDefinition
+export type CustomRole = CustomRoleVersion &
+  CustomRoleDefinition & {
+    // Only the administrative catalogue discloses usage.
+    readonly inUse?: boolean
+  }
 
 export type CustomRoleCatalogue = {
   readonly items: readonly CustomRole[]
   readonly grantable: readonly string[]
+  readonly prerequisites: Readonly<Record<string, readonly string[]>>
 }
 
 export type AccessAssignmentResult = {
@@ -203,10 +220,11 @@ export function accessQueriesToSearchParams(queries: {
 export type AccessApiClient = {
   listUsers(query?: UserListQuery): Promise<AccessUserPage>
   listCustomRoles(): Promise<readonly AccessCustomRole[]>
-  mutateUser(userId: string, input: AccessUserMutation): Promise<void>
-  setDeviceGroupScope(
+  changeLifecycle(userId: string, input: LifecycleMutation): Promise<void>
+  setAssignments(
     userId: string,
-    deviceGroupIds: readonly string[] | null,
+    expectedVersion: string,
+    assignments: readonly RoleChoice[],
   ): Promise<void>
   assignUser(input: AccessAssignment): Promise<AccessAssignmentResult>
   listCustomRoleCatalogue(): Promise<CustomRoleCatalogue>
@@ -217,6 +235,7 @@ export type AccessApiClient = {
   retireCustomRole(version: CustomRoleVersion): Promise<CustomRoleVersion>
   getAdmission(): Promise<AdmissionPolicy>
   setAdmission(input: AdmissionUpdate): Promise<AdmissionPolicy>
+  getReleaseGains(): Promise<ReleaseGains>
 }
 
 export type AccessApiOptions = {
@@ -224,9 +243,6 @@ export type AccessApiOptions = {
   readonly cookies?: () => string
 }
 
-/**
- * The Access projections intentionally contain lifecycle metadata only.
- */
 export function createAccessApiClient(
   options: AccessApiOptions = {},
 ): AccessApiClient {
@@ -260,71 +276,6 @@ export function createAccessApiClient(
     }
   }
 
-  async function putDeviceGroupScope(
-    userId: string,
-    deviceGroupIds: readonly string[] | null,
-  ): Promise<void> {
-    if (
-      !isUUID(userId) ||
-      (deviceGroupIds !== null &&
-        (deviceGroupIds.length === 0 ||
-          !deviceGroupIds.every(isUUID) ||
-          new Set(deviceGroupIds).size !== deviceGroupIds.length))
-    )
-      throw ConsoleAPIError.invalidResponse()
-    const csrf = readCSRFCookie(cookies())
-    if (csrf === null) throw ConsoleAPIError.fromHTTPStatus(401)
-    let response: Response
-    try {
-      response = await requestFetch(
-        `/api/v1/access/users/${userId}/device-group-scope`,
-        {
-          method: 'PUT',
-          credentials: 'same-origin',
-          redirect: 'error',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-          body: JSON.stringify({ deviceGroupIds }),
-        },
-      )
-    } catch (error) {
-      const apiError = ConsoleAPIError.fromTransportFailure(error)
-      if (apiError === null) throw error
-      throw apiError
-    }
-    if (response.status !== 204)
-      throw await ConsoleAPIError.fromHTTPResponse(response)
-  }
-
-  async function patchUser(
-    userId: string,
-    input: AccessUserMutation,
-  ): Promise<void> {
-    if (
-      !isUUID(userId) ||
-      ('customRoleId' in input && !isUUID(input.customRoleId))
-    )
-      throw ConsoleAPIError.invalidResponse()
-    const csrf = readCSRFCookie(cookies())
-    if (csrf === null) throw ConsoleAPIError.fromHTTPStatus(401)
-    let response: Response
-    try {
-      response = await requestFetch(`/api/v1/access/users/${userId}`, {
-        method: 'PATCH',
-        credentials: 'same-origin',
-        redirect: 'error',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify(input),
-      })
-    } catch (error) {
-      const apiError = ConsoleAPIError.fromTransportFailure(error)
-      if (apiError === null) throw error
-      throw apiError
-    }
-    if (response.status !== 204)
-      throw await ConsoleAPIError.fromHTTPResponse(response)
-  }
-
-  // A JSON mutation that answers with a JSON body (an assignment or a policy).
   async function sendJSON(
     path: string,
     method: 'POST' | 'PUT',
@@ -349,6 +300,7 @@ export function createAccessApiClient(
     }
     if (!accepted.includes(response.status))
       throw await ConsoleAPIError.fromHTTPResponse(response)
+    if (response.status === 204) return { status: response.status, body: null }
     if (!response.headers.get('Content-Type')?.startsWith('application/json'))
       throw ConsoleAPIError.invalidResponse()
     try {
@@ -388,6 +340,13 @@ export function createAccessApiClient(
       )
     },
     async assignUser(input) {
+      const { subject, email, ...choice } = input
+      if (
+        (subject === undefined) === (email === undefined) ||
+        !isRoleChoice(choice) ||
+        (choice.role !== undefined && !isAssignableRole(choice.role))
+      )
+        throw ConsoleAPIError.invalidResponse()
       const outcome = await sendJSON(
         '/api/v1/access/users',
         'POST',
@@ -418,8 +377,99 @@ export function createAccessApiClient(
     async listCustomRoles() {
       return parseCustomRoles(await request('/api/v1/access/roles'))
     },
-    mutateUser: patchUser,
-    setDeviceGroupScope: putDeviceGroupScope,
+    async getReleaseGains() {
+      const view = exactRecord(await request('/api/v1/access/release-gains'), [
+        'releases',
+      ])
+      if (!Array.isArray(view.releases) || view.releases.length !== 2)
+        throw ConsoleAPIError.invalidResponse()
+      for (const [index, entry] of view.releases.entries()) {
+        const projection = exactRecord(entry, [
+          'release',
+          'recordedAt',
+          'gains',
+        ])
+        if (
+          projection.release !== (index === 0 ? '09' : '10') ||
+          !isTimestamp(projection.recordedAt) ||
+          !Array.isArray(projection.gains)
+        )
+          throw ConsoleAPIError.invalidResponse()
+        const seen = new Set<string>()
+        for (const item of projection.gains) {
+          const gain = exactRecord(
+            item,
+            index === 0
+              ? ['userId', 'assignments']
+              : [
+                  'userId',
+                  'assignments',
+                  'addedCapabilities',
+                  'agentCredentialCount',
+                ],
+          )
+          if (
+            !isUUID(gain.userId) ||
+            seen.has(gain.userId) ||
+            !validAssignments(gain.assignments) ||
+            gain.assignments.length === 0 ||
+            (index === 1 &&
+              (!gain.assignments.some((a) => a.role === 'admin') ||
+                !Array.isArray(gain.addedCapabilities) ||
+                !gain.addedCapabilities.every(isCatalogueCapability) ||
+                typeof gain.agentCredentialCount !== 'number' ||
+                !Number.isSafeInteger(gain.agentCredentialCount) ||
+                gain.agentCredentialCount < 0))
+          )
+            throw ConsoleAPIError.invalidResponse()
+          seen.add(gain.userId)
+        }
+      }
+      return view as ReleaseGains
+    },
+    async changeLifecycle(userId, input) {
+      if (
+        !isUUID(userId) ||
+        !['disable', 'reinstate', 'remove'].includes(input.action)
+      )
+        throw ConsoleAPIError.invalidResponse()
+      await sendJSON(
+        `/api/v1/access/users/${userId}/lifecycle`,
+        'POST',
+        { action: input.action },
+        [204],
+      )
+    },
+    async setAssignments(userId, expectedVersion, assignments) {
+      if (
+        !isUUID(userId) ||
+        !isSHA256Hex(expectedVersion) ||
+        !Array.isArray(assignments) ||
+        assignments.length === 0 ||
+        !assignments.every(isRoleChoice) ||
+        !distinctRoles(assignments)
+      )
+        throw ConsoleAPIError.invalidResponse()
+      const { body } = await sendJSON(
+        `/api/v1/access/users/${userId}/assignments`,
+        'PUT',
+        { assignments, expectedVersion },
+        [200],
+      )
+      const projection = exactRecord(body, ['assignments', 'version'])
+      if (
+        !isSHA256Hex(projection.version) ||
+        !validAssignments(projection.assignments) ||
+        projection.assignments.length !== assignments.length ||
+        projection.assignments.some(
+          (a) =>
+            a.source === 'scim' ||
+            a.source === 'emergency' ||
+            !assignments.some((choice) => sameChoice(a, choice)),
+        )
+      )
+        throw ConsoleAPIError.invalidResponse()
+    },
   }
 }
 
@@ -459,27 +509,51 @@ function customRoleCapabilities(value: unknown): readonly string[] {
 }
 
 function parseCustomRoleCatalogue(value: unknown): CustomRoleCatalogue {
-  const { items, grantable: rawGrantable } = exactRecord(value, [
-    'items',
-    'grantable',
-  ])
+  const {
+    items,
+    grantable: rawGrantable,
+    prerequisites: required,
+  } = exactRecord(value, ['items', 'grantable', 'prerequisites'])
   const grantable = customRoleCapabilities(rawGrantable)
   const bound = new Set(grantable)
+  const prerequisites = Object.fromEntries(
+    Object.entries(exactRecord(required, [], grantable)).map(([key, value]) => {
+      const entries = customRoleCapabilities(value)
+      if (
+        !entries.length ||
+        entries.some((entry) => entry === key || !bound.has(entry))
+      )
+        throw ConsoleAPIError.invalidResponse()
+      return [key, entries] as const
+    }),
+  )
   if (!Array.isArray(items)) throw ConsoleAPIError.invalidResponse()
   const definitions = items.map((item) => {
-    const row = exactRecord(item, ['id', 'revision', 'name', 'capabilities'])
+    const row = exactRecord(item, [
+      'id',
+      'revision',
+      'name',
+      'capabilities',
+      'inUse',
+    ])
     const capabilities = customRoleCapabilities(row.capabilities)
     if (
       typeof row.name !== 'string' ||
       row.name.trim() === '' ||
+      typeof row.inUse !== 'boolean' ||
       !capabilities.every((entry) => bound.has(entry))
     )
       throw ConsoleAPIError.invalidResponse()
-    return { ...parseCustomRoleVersion(row), name: row.name, capabilities }
+    return {
+      ...parseCustomRoleVersion(row),
+      name: row.name,
+      capabilities,
+      inUse: row.inUse,
+    }
   })
   if (new Set(definitions.map(({ id }) => id)).size !== definitions.length)
     throw ConsoleAPIError.invalidResponse()
-  return { items: definitions, grantable }
+  return { items: definitions, grantable, prerequisites }
 }
 
 function parseUserPage(value: unknown): AccessUserPage {
@@ -555,6 +629,7 @@ function withQuery(path: string, query: object): string {
 const lifecycleReasons = [
   'self',
   'protected-role',
+  'directory-managed',
   'last-active-owner',
   'last-native-owner',
   'emergency-owner',
@@ -605,20 +680,52 @@ function validateSSOProfile(value: unknown): void {
     throw ConsoleAPIError.invalidResponse()
 }
 
-function validateDeviceGroupScope(value: unknown): void {
-  if (!Array.isArray(value)) throw ConsoleAPIError.invalidResponse()
-  const seen = new Set<string>()
-  for (const entry of value) {
-    const group = exactRecord(entry, ['id', 'name'])
-    if (
-      !isUUID(group.id) ||
-      typeof group.name !== 'string' ||
-      group.name.trim() === '' ||
-      seen.has(group.id)
-    )
-      throw ConsoleAPIError.invalidResponse()
-    seen.add(group.id)
-  }
+function sameChoice(a: RoleChoice, b: RoleChoice): boolean {
+  if (a.role !== b.role || a.customRoleId !== b.customRoleId) return false
+  if (a.scope.kind === 'fleet' || b.scope.kind === 'fleet')
+    return a.scope.kind === b.scope.kind
+  const expected = new Set(b.scope.deviceGroupIds)
+  return (
+    expected.size === a.scope.deviceGroupIds.length &&
+    a.scope.deviceGroupIds.every((id) => expected.has(id))
+  )
+}
+
+export function distinctRoles(choices: readonly RoleChoice[]): boolean {
+  return (
+    new Set(choices.map((choice) => choice.role ?? choice.customRoleId))
+      .size === choices.length
+  )
+}
+
+export function validAssignments(value: unknown): value is RoleAssignment[] {
+  return (
+    Array.isArray(value) &&
+    value.every(isRoleAssignment) &&
+    distinctRoles(value) &&
+    new Set(value.map(({ id }) => id)).size === value.length &&
+    (!value.some((a) => a.source === 'scim') ||
+      value.every((a) => a.source === 'scim')) &&
+    (value.length <= 1 || !value.some((a) => a.source === 'emergency'))
+  )
+}
+
+/** Replace or drop one assignment by ID. With no ID, add a new role. */
+export function editAssignments(
+  user: AccessUser,
+  id: string | undefined,
+  choice?: RoleChoice,
+): RoleChoice[] {
+  const choices = user.assignments.flatMap((a): RoleChoice[] => {
+    if (a.id === id) return choice ? [choice] : []
+    return [
+      a.role
+        ? { role: a.role, scope: a.scope }
+        : { customRoleId: a.customRoleId, scope: a.scope },
+    ]
+  })
+  if (!id && choice) choices.push(choice)
+  return choices
 }
 
 function parseUser(value: unknown): AccessUser {
@@ -635,11 +742,13 @@ function parseUser(value: unknown): AccessUser {
       'protectedOwner',
       'ownerProtectionReasons',
       'lifecycle',
+      'assignments',
+      'version',
       'role',
       'roleSource',
-      'directoryManaged',
       'customRoleId',
       'customRoleName',
+      'directoryManaged',
       'removedAt',
       'state',
       'createdAt',
@@ -678,18 +787,9 @@ function parseUser(value: unknown): AccessUser {
         reason !== 'emergency-owner',
     ) ||
     record.protectedOwner !== record.ownerProtectionReasons.length > 0 ||
-    !(
-      record.role === null ||
-      isHumanRole(record.role) ||
-      record.role === 'custom'
-    ) ||
-    !(record.roleSource === null || isRoleSource(record.roleSource)) ||
+    !isSHA256Hex(record.version) ||
+    !validAssignments(record.assignments) ||
     typeof record.directoryManaged !== 'boolean' ||
-    !(record.customRoleId === null || isUUID(record.customRoleId)) ||
-    !(
-      record.customRoleName === null ||
-      typeof record.customRoleName === 'string'
-    ) ||
     !(record.removedAt === null || isTimestamp(record.removedAt)) ||
     (record.state !== 'active' && record.state !== 'disabled') ||
     !isTimestamp(record.createdAt) ||
@@ -698,14 +798,35 @@ function parseUser(value: unknown): AccessUser {
     throw ConsoleAPIError.invalidResponse()
   }
   validateSSOProfile(record.ssoProfile)
-  if ('deviceGroupScope' in record)
-    validateDeviceGroupScope(record.deviceGroupScope)
-  if ((record.state === 'disabled') !== (record.disabledAt !== null))
+  const assignments = record.assignments
+  const assignment = assignments.length === 1 ? assignments.at(0) : undefined
+  const role = assignment ? (assignment.role ?? 'custom') : null
+  if (assignment?.scope.kind === 'groups') {
+    const ids = new Set(assignment.scope.deviceGroupIds)
+    if (!Array.isArray(record.deviceGroupScope))
+      throw ConsoleAPIError.invalidResponse()
+    for (const entry of record.deviceGroupScope) {
+      const group = exactRecord(entry, ['id', 'name'])
+      if (
+        !isUUID(group.id) ||
+        !ids.delete(group.id) ||
+        typeof group.name !== 'string' ||
+        !group.name.trim()
+      )
+        throw ConsoleAPIError.invalidResponse()
+    }
+    if (ids.size) throw ConsoleAPIError.invalidResponse()
+  } else if ('deviceGroupScope' in record)
     throw ConsoleAPIError.invalidResponse()
-  // A custom role is held with its ID and name; a tombstone is a disabled user.
   if (
-    (record.role === 'custom') !== (record.customRoleId !== null) ||
-    (record.customRoleId === null) !== (record.customRoleName === null) ||
+    record.role !== role ||
+    record.roleSource !== (assignment?.source ?? null) ||
+    record.customRoleId !== (assignment?.customRoleId ?? null) ||
+    (role === 'custom'
+      ? typeof record.customRoleName !== 'string' ||
+        !record.customRoleName.trim()
+      : record.customRoleName !== null) ||
+    (record.state === 'disabled') !== (record.disabledAt !== null) ||
     (record.removedAt !== null && record.state !== 'disabled')
   )
     throw ConsoleAPIError.invalidResponse()
@@ -718,12 +839,12 @@ function parseUser(value: unknown): AccessUser {
   if (
     !Array.isArray(lifecycle.changeRoleOptions) ||
     !lifecycle.changeRoleOptions.every(
-      (role) => isHumanRole(role) && role !== record.role,
+      (option) => isHumanRole(option) && option !== role,
     ) ||
     new Set(lifecycle.changeRoleOptions).size !==
       lifecycle.changeRoleOptions.length ||
     (record.protectedOwner &&
-      (record.role !== 'owner' ||
+      (!assignments.some((a) => a.role === 'owner') ||
         record.state !== 'active' ||
         lifecycle.changeRoleOptions.length !== 0))
   )
@@ -749,15 +870,6 @@ function parseUser(value: unknown): AccessUser {
   return record as AccessUser
 }
 
-function isRoleSource(value: unknown): value is RoleSource {
-  return (
-    value === 'local' ||
-    value === 'scim' ||
-    value === 'jit' ||
-    value === 'emergency'
-  )
-}
-
 function parseAssignment(
   value: unknown,
   created: boolean,
@@ -768,7 +880,7 @@ function parseAssignment(
     'customRoleId',
     'roleSource',
   ])
-  const presetRole = isHumanRole(record.role) && record.role !== 'owner'
+  const presetRole = isAssignableRole(record.role)
   if (
     !isUUID(record.userId) ||
     record.roleSource !== 'local' ||
@@ -816,6 +928,10 @@ function exactRecord(
   return record
 }
 
+export function isAssignableRole(value: unknown): value is AssignableRole {
+  return isHumanRole(value) && value !== 'owner'
+}
+
 function isHumanRole(value: unknown): value is HumanRole {
   return (
     value === 'owner' ||
@@ -840,4 +956,8 @@ function isUUID(value: unknown): value is string {
 
 function isTimestamp(value: unknown): value is string {
   return typeof value === 'string' && !Number.isNaN(Date.parse(value))
+}
+
+function isSHA256Hex(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 }

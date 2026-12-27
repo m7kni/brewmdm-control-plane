@@ -13,7 +13,9 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiledispatch"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
@@ -31,7 +33,7 @@ type Download struct {
 // dispatch or an authenticated declarative profile fetch.
 func (service *Service) DownloadDelivery(ctx context.Context, session auth.Session, enrolmentID, deliveryID string) (Download, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(enrolmentID) || !canonicalUUID(deliveryID) {
+	if !ok || !canonicalid.Valid(enrolmentID) || !canonicalid.Valid(deliveryID) {
 		return Download{}, ErrInvalidDelivery
 	}
 	var download Download
@@ -72,14 +74,30 @@ func (service *Service) DownloadDelivery(ctx context.Context, session auth.Sessi
 // dispatchAccess requires a current operational reader in the target scope.
 // Its result grants the wider admin view for this transaction only.
 func dispatchAccess(ctx context.Context, tx pgx.Tx, session auth.Session, enrolment uuid.UUID, audited bool) (bool, error) {
-	if err := requireCapability(ctx, tx, session, authz.OperationsRead, false); err != nil {
+	if session.ReadGrant != nil {
+		return false, ErrForbidden
+	}
+	now, err := storepkg.DatabaseNow(ctx, tx)
+	if err != nil {
 		return false, err
 	}
-	var admitted bool
-	if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment($1,$2)`, mustUUID(session.UserID), enrolment).Scan(&admitted); err != nil {
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsRead, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return false, ErrForbidden
+	}
+	if err != nil {
 		return false, err
 	}
-	if !admitted {
+	op := auth.OperationFor("mdm.profiles.download", authz.OperationsRead)
+	if _, err := auth.QualifyForList(ctx, tx, actor, op); err != nil {
+		return false, ErrForbidden
+	}
+	decision, err := auth.Decide(ctx, tx, actor, op,
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+	if err != nil {
+		return false, err
+	}
+	if decision.Result != auth.Permit {
 		return false, ErrNotFound
 	}
 	if session.AgentGrant != nil {
@@ -89,11 +107,12 @@ func dispatchAccess(ctx context.Context, tx pgx.Tx, session auth.Session, enrolm
 		}
 		return err == nil, err
 	}
-	err := requireCapability(ctx, tx, session, authz.DeviceSecretsReveal, false)
-	if errors.Is(err, ErrForbidden) {
-		return false, nil
+	secretDecision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("mdm.profiles.download.secrets", authz.OperationsRead, authz.DeviceSecretsReveal),
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+	if err != nil {
+		return false, err
 	}
-	return err == nil, err
+	return secretDecision.Result == auth.Permit, nil
 }
 
 func (store *PostgresStore) readDeliveryDownload(ctx context.Context, tx pgx.Tx, enrolment, delivery uuid.UUID, validator *Validator, admin bool) (sentProfile, Download, error) {

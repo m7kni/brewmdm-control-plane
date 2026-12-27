@@ -59,8 +59,12 @@ func TestMDMProductivityDocumentHTTPPersistedCurrentAndNativeOwner(t *testing.T)
 	if json.Unmarshal(second.Payload, &payload) != nil || payload["MaximumVirtualDisplays"] != 2 {
 		t.Fatal("did not read persisted selected payload")
 	}
-	if code, _ := get(admin, nil); code != 403 {
-		t.Fatalf("operations-capable admin read=%d", code)
+	if code, document := get(admin, nil); code != 200 || document != body {
+		t.Fatalf("admin did not read the current document: %d", code)
+	}
+	operator := seedDeclarationsReader(ctx, t, h, 2, "operator")
+	if code, _ := get(operator, nil); code != 403 {
+		t.Fatalf("operations-capable operator read=%d", code)
 	}
 	if code, _ := get(owner, func(r *http.Request) { r.Header.Del("X-CSRF-Token") }); code != 401 && code != 400 {
 		t.Fatalf("missing CSRF=%d", code)

@@ -145,7 +145,10 @@ export function FleetGroupsPage() {
             />
           </>
         }
-        canReadDiagnostics={hasCapability('endpoint.update.read')}
+        canReadDiagnostics={
+          hasCapability('endpoint.update.read') ||
+          hasCapability('diagnostics.manage')
+        }
         canOpenFleet={hasCapability('fleet.read')}
         canManage={hasCapability('device-groups.manage')}
         refreshToken={refreshKey}

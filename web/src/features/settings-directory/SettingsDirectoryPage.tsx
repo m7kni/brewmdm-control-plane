@@ -12,7 +12,7 @@ import {
   Table,
   type TableSort,
 } from '../../components'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { useAddressDraft } from '../../lib/use-applied-draft'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
@@ -49,8 +49,8 @@ export function SettingsDirectoryPage({
 }: {
   readonly api?: RuntimeSettingsApi
 }) {
-  const { hasCapability } = useCapabilities()
-  return hasCapability('governance.read') ? (
+  const session = useCapabilities()
+  return consoleLinkVisible('runtime-settings', session) ? (
     <DirectoryWithValues api={api} />
   ) : (
     <Directory settings={[]} writeAvailable={false} read="denied" />
@@ -109,7 +109,7 @@ export function Directory({
     hasCapability,
   )
   const shown = query.trim() === '' ? entries : matchingEntries(query, entries)
-  const canPlan = hasCapability('fleet-config:plan')
+  const canPlan = hasCapability('fleet-config:plan', 'fleet')
   const showGit =
     canPlan &&
     'compare groups from github repository preprod prod environment fleet configuration plan'.includes(

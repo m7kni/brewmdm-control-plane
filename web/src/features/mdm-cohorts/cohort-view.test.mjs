@@ -96,6 +96,7 @@ function mountCohortsPage(
   const authority = {
     role,
     ownerAuthority,
+    administrativeAuthority: ownerAuthority || role === 'admin',
     capabilities,
     hasCapability: (capability) => capabilities.includes(capability),
     sessionIdentity: {},

@@ -15,6 +15,8 @@ supported pages it also links to a guide or troubleshooting page for the current
 
 For a Linux-only fleet, follow stages 1 to 3 and then [enrol a Linux machine](#enrol-a-linux-machine). Skip stages 4 and 6. You need no Apple account or push certificate. An empty Dashboard still lists Apple setup. After a Linux agent joins, the Dashboard leaves out the missing certificate step while the fleet has only Linux devices.
 
+The Dashboard **Needs attention** panel links to pending software requests and automatic remediation halted by a failure when your permissions allow those reads. Counts can be lower bounds when a list has more pages or a read fails. A manual remediation pause is not a failure halt.
+
 ## The stages at a glance
 
 | Stage | You have done it when | Detail |
@@ -57,7 +59,7 @@ Sign in through the real HTTPS edge as the first Owner, using the [first Owner s
 
 Then decide how everyone else gets access:
 
-- Assign a role in **Settings > People and roles**, or provision people and groups from your directory with SCIM and map a directory group to Admin, Operator or Auditor.
+- Assign roles in **Settings > People and roles**, or use [directory group mappings](../identity/console-access.md#scim-provisions-people-and-groups) in **Settings > Authentication**.
 - Keep the emergency Owner for emergencies. It is not a fallback for an identity provider outage.
 - Give automation its own credential. See [give automation a separate credential](../identity/console-access.md#give-automation-a-separate-credential).
 
@@ -70,7 +72,7 @@ For a Linux-only fleet, go straight to [enrolling a Linux machine](#enrol-a-linu
 Apple push, device identity and Automated Device Enrolment (ADE) use separate credentials. Setting up one does not set up the others.
 
 1. As an Owner, open **Settings > Setup** and choose **Set up push certificate**. See [set up Apple push](../apple-mdm-onboarding/index.md#set-up-apple-push). Check the expiry shown in the console after you save it. For a first Mac you have in hand, choose **Enrol a Mac manually**. You can [enrol the Mac](#5-enrol-a-test-device) without an ADE token or an Apple Business device sync.
-2. If you enrol organisation-owned devices through Apple Business, import the ADE token with **Manage ADE token** on **Devices > Enrolment > Automated**. See [Automated Device Enrolment](../apple-mdm-onboarding/index.md#automated-device-enrolment-what-the-console-can-do). Saving a token is not evidence that a device has synced or enrolled, so check that the next full sync succeeds.
+2. If you enrol organisation-owned devices through Apple Business, import the ADE token with **Manage ADE token** on **Devices > Automated**. See [Automated Device Enrolment](../apple-mdm-onboarding/index.md#automated-device-enrolment-what-the-console-can-do). Saving a token is not evidence that a device has synced or enrolled, so check that the next full sync succeeds.
 3. To read your organisation’s devices from Apple Business, give the server your [Apple Business API account and key](../self-hosting/apple.md#apple-business-api-account).
 4. If you deliver apps and books, set them up in **Settings > Setup > Set up Apps and Books**. This is optional. See [Apps and Books](../software-delivery/index.md#apps-and-books).
 
@@ -103,6 +105,8 @@ For Linux, skip the Apple setup in stage 4. Before you open the enrolment page:
 - Use a physical machine or a virtual machine with systemd. The device key signer needs Linux 6.5 or later, Landlock, control groups v2 and a state directory on ext4, XFS or btrfs. It cannot run in a container.
 - To see inventory, prepare Homebrew in `/home/linuxbrew/.linuxbrew` with a working runtime and readable formula metadata. The agent package does not install it. A machine can enrol without Homebrew but its first report can fail.
 
+Then install and enrol the agent:
+
 1. Open **Devices > Add a device > Linux** and follow the release link. Check for all four packages, `SHA256SUMS` and the package attestations. The filenames use the release number without the leading `v` in place of `VERSION`. Ubuntu 24.04 and 26.04 use `brewmdm_VERSION_amd64.deb` or `brewmdm_VERSION_arm64.deb`. Fedora 44 uses `brewmdm-VERSION-1.x86_64.rpm` or `brewmdm-VERSION-1.aarch64.rpm`.
 2. Back in the console, choose your **Distribution**. For **Agent address**, enter the [address bound to agents](../../operator-guide.md#separate-agent-and-console-origins). In the Compose lab, use the console HTTPS origin. Use a lower-case host name, include any non-default port and omit the trailing slash. Check that the machine trusts the certificate. Run `timedatectl status` on the machine and check that its UTC clock is synchronised with the server before you request a token. A slow clock can make a valid certificate or enrolment challenge appear too new.
 3. Choose **Copy commands**. Run the block in Bash as an ordinary user with sudo, curl, systemd and a signed-in GitHub CLI. It selects the local architecture, checks the checksum and verifies that the release workflow built the package before installing it. Stop on any error. Keep RPM signature checks enabled. Use Fedora only where the local policy accepts the unsigned RPM.
@@ -115,7 +119,7 @@ For Linux, skip the Apple setup in stage 4. Before you open the enrolment page:
 | The token was used but the machine is missing | Run `sudo brewmdm status` and check **All devices** again. If the server ended enrolment, check the clocks before trying again. If neither side has an enrolment, issue a fresh token. |
 | The machine already has an enrolment | Run `sudo brewmdm status`. Reinstalling the package preserves the identity. A second enrolment cannot replace it. |
 | The machine is leaving the fleet | In **All devices**, select only that machine, choose **Retire**, check the name and device ID, then choose **Retire exact selection**. Open **Filters** and select **Retired only** to find the record. **Actions > Revoke device** on the record ends access without marking the machine retired. Both leave local status showing the stored enrolment. |
-| The operating system was reinstalled and the key was lost | Retire the old device, then issue a new token. Expect a new device record even if the host name is unchanged. For a damaged binding, follow **Start again** in the Linux agent guide **Enrol a Linux machine**. Never clone an enrolled identity. |
+| The operating system was reinstalled and the key was lost | Retire the old device, then issue a new token. Expect a new device record even if the host name is unchanged. For a damaged binding, follow [Start again](https://github.com/m7kni/brewmdm-linux-agent/blob/main/docs/enrol.md#start-again) in the Linux agent guide **Enrol a Linux machine**. Never clone an enrolled identity. |
 
 #### Remove the Linux agent
 

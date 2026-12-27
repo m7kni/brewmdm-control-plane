@@ -59,7 +59,7 @@ WHERE target.enrolment_id = $1
 // without device-secrets.reveal, and for an enrolment that is not the
 // channel's one current Mac device enrolment.
 func enrolmentFileVaultReveal(ctx context.Context, tx pgx.Tx, session auth.Session, id uuid.UUID, runtime EnrolmentRuntime) (*EnrolmentFileVaultReveal, error) {
-	if !runtime.FileVaultReveal || session.AgentGrant != nil || session.Scope != auth.GeneralSession {
+	if !runtime.FileVaultReveal || session.ReadGrant != nil || session.AgentGrant != nil || session.Scope != auth.GeneralSession {
 		return nil, nil
 	}
 	user, userErr := canonicalid.Read(session.UserID)
@@ -78,8 +78,16 @@ func enrolmentFileVaultReveal(ctx context.Context, tx pgx.Tx, session auth.Sessi
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	if !principal.Capabilities.Has(authz.DeviceSecretsReveal) {
+	fleetAllowed, err := auth.HasFleetCapability(ctx, tx, principal, authz.DeviceSecretsReveal)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if !fleetAllowed {
 		return nil, nil
+	}
+	permitted, err := enrolmentActionPermitted(ctx, tx, auth.Actor{Principal: principal}, id, "mdm.filevault.reveal", authz.DeviceSecretsReveal)
+	if err != nil || !permitted {
+		return nil, err
 	}
 	var channel string
 	err = tx.QueryRow(ctx, fileVaultRevealChannelSQL, id).Scan(&channel)
@@ -90,8 +98,16 @@ func enrolmentFileVaultReveal(ctx context.Context, tx pgx.Tx, session auth.Sessi
 		return nil, ErrUnavailable
 	}
 	locator := &EnrolmentFileVaultReveal{DeviceChannelID: channel}
-	if runtime.FileVaultAgentApproval && authz.CanIssueAgentGrant(principal.Role) {
-		if err = tx.QueryRow(ctx, `SELECT role_source IS DISTINCT FROM 'emergency' FROM users WHERE id=$1`, user).Scan(&locator.AgentRevealApprovalAvailable); err != nil {
+	var ownerAssignment uuid.UUID
+	for _, assignment := range principal.Assignments {
+		if assignment.ID != uuid.Nil && authz.CanIssueAgentGrant(assignment.Role) && assignment.Capabilities.Has(authz.DeviceSecretsReveal) {
+			ownerAssignment = assignment.ID
+			break
+		}
+	}
+	if runtime.FileVaultAgentApproval && ownerAssignment != uuid.Nil {
+		if err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM access_assignments
+ WHERE user_id=$1 AND id=$2 AND role_source IS DISTINCT FROM 'emergency')`, user, ownerAssignment).Scan(&locator.AgentRevealApprovalAvailable); err != nil {
 			return nil, ErrUnavailable
 		}
 	}

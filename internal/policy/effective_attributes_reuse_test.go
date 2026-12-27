@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 	"github.com/m7kni/brewmdm-control-plane/internal/versionlock"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -64,7 +65,7 @@ func storedScriptPolicyIsReplaced(t *testing.T, caps []string) {
 	at := time.Unix(issued, 0)
 	stored := func(revision int64, signed signedEffectiveTransport) policydb.PolicyEffectiveBundle {
 		return policydb.PolicyEffectiveBundle{
-			DeviceID: pgUUID(device), EffectiveRevision: revision, BaselineRevision: 1, SigningEpoch: 1, IssuedAt: pgTime(at),
+			DeviceID: pgconv.UUID(device), EffectiveRevision: revision, BaselineRevision: 1, SigningEpoch: 1, IssuedAt: pgconv.Timestamptz(at.UTC()),
 			ReaderCapabilitySetDigest: reader.digest[:], CanonicalPayloadDigest: signed.canonicalPayloadDigest,
 			AuthenticatedEnvelopeDigest: signed.authenticatedEnvelopeDigest, Transport: signed.transport, TransportDigest: signed.transportDigest,
 		}

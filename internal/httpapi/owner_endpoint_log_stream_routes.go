@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpointlogstream"
 	endpointlogcontract "github.com/m7kni/brewmdm-protocol/go/endpointlogstream"
 )
@@ -46,7 +47,7 @@ type ownerEndpointLogStreamRoutes struct {
 
 func (x ownerEndpointLogStreamRoutes) configure(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "deviceId")
-	if !canonicalUUID(id) || !x.browser.validSchemaRequest(r) || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") {
+	if !canonicalid.Valid(id) || !x.browser.validSchemaRequest(r) || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -85,7 +86,7 @@ func (x ownerEndpointLogStreamRoutes) configure(w http.ResponseWriter, r *http.R
 
 func (x ownerEndpointLogStreamRoutes) configuration(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "deviceId")
-	if !canonicalUUID(id) || r.URL.RawQuery != "" || headerPresent(r, "Content-Type") || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") {
+	if !canonicalid.Valid(id) || r.URL.RawQuery != "" || headerPresent(r, "Content-Type") || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -107,7 +108,7 @@ func (x ownerEndpointLogStreamRoutes) configuration(w http.ResponseWriter, r *ht
 func (x ownerEndpointLogStreamRoutes) query(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "deviceId")
 	parameters, parseErr := url.ParseQuery(r.URL.RawQuery)
-	if !canonicalUUID(id) || parameters.Get("from") == "" || parameters.Get("to") == "" || headerPresent(r, "Content-Type") || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") {
+	if !canonicalid.Valid(id) || parameters.Get("from") == "" || parameters.Get("to") == "" || headerPresent(r, "Content-Type") || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

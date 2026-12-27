@@ -29,8 +29,26 @@ func TestMDMPackageCatalogueDefinitionsRoutes(t *testing.T) {
 	if read.Code != http.StatusOK || json.Unmarshal(read.Body.Bytes(), &listed) != nil {
 		t.Fatalf("definitions = %d %s, want 200", read.Code, read.Body.Bytes())
 	}
-	if len(listed.Files) != 3 || listed.Files[0].Path != "/Library/Application Support/AppAutoPatch/Installomator/Installomator.sh" || listed.Files[0].Size != 677099 || listed.Packages == nil || len(listed.Packages) != 0 {
+	const root = "/Library/Application Support/AppAutoPatch/Installomator/"
+	want := []struct {
+		path string
+		size int
+	}{
+		{"Installomator.sh", 677099},
+		{"fragments/functions.sh", 43023},
+		{"fragments/labels/audacity3.sh", 503},
+		{"fragments/labels/firefoxpkg.sh", 390},
+		{"fragments/labels/googlechromepkg.sh", 978},
+		{"fragments/labels/microsoftedge.sh", 368},
+		{"fragments/labels/nextcloud.sh", 255},
+	}
+	if len(listed.Files) != len(want) || listed.Packages == nil || len(listed.Packages) != 0 {
 		t.Fatalf("definitions = %+v", listed)
+	}
+	for i, file := range listed.Files {
+		if file.Path != root+want[i].path || file.Size != want[i].size || len(file.SHA256) != 64 {
+			t.Fatalf("unexpected definition at %d: %+v", i, file)
+		}
 	}
 
 	p := flatpkgtest.Default()

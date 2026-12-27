@@ -195,7 +195,8 @@ VALUES($1,$2,$3,$4,1,'active',$5,$5,$4,$6,clock_timestamp())`, challenge[:], ade
 func (d *orgDatabase) session(t *testing.T, role string) auth.Session {
 	t.Helper()
 	user, identity, session := uuid.New(), uuid.New(), uuid.New()
-	d.exec(t, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+	d.exec(t, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 	testdb.SeedStartupBoundIdentity(t.Context(), t, d.h.MigrationPool(), identity, user)
 	token := sha256.Sum256([]byte("token" + session.String()))
 	csrf := sha256.Sum256([]byte("csrf" + session.String()))

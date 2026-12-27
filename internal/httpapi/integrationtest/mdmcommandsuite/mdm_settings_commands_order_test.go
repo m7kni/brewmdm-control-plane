@@ -212,7 +212,7 @@ func TestMDMSettingsCommandsMissingTargetAndStorageDisposition(t *testing.T) {
 	}{
 		{"", 409},
 		{`UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 day'; UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp()`, 401},
-		{`UPDATE oidc_identities SET state='active',disabled_at=NULL; UPDATE sessions SET fresh_at=clock_timestamp(); UPDATE users SET role='auditor'`, 403},
+		{`UPDATE oidc_identities SET state='active',disabled_at=NULL; UPDATE sessions SET fresh_at=clock_timestamp(); UPDATE access_assignments SET role='auditor'`, 403},
 	} {
 		if tc.sql != "" {
 			if _, err = h.MigrationPool().Exec(t.Context(), tc.sql); err != nil {
@@ -227,7 +227,7 @@ func TestMDMSettingsCommandsMissingTargetAndStorageDisposition(t *testing.T) {
 			t.Fatalf("missing status=%d want=%d %s", response.Code, tc.want, response.Body.String())
 		}
 	}
-	if _, err = h.MigrationPool().Exec(t.Context(), `UPDATE users SET role='owner'`); err != nil {
+	if _, err = h.MigrationPool().Exec(t.Context(), `UPDATE access_assignments SET role='owner'`); err != nil {
 		t.Fatal(err)
 	}
 	holder, err := h.MigrationPool().Begin(t.Context())

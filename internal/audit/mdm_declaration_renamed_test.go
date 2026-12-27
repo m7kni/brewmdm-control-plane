@@ -44,7 +44,8 @@ func TestMDMDeclarationRenamedAuditAdmissionIsClosedAndValueFree(t *testing.T) {
 	harness := startPreauthorizedAuditSchema(t)
 	ctx := context.Background()
 	actor, declaration := uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, actor); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, time.October, 30, 9, 0, 0, 0, time.UTC)

@@ -26,8 +26,8 @@ type CuratedPolicy struct {
 }
 
 type curatedState struct {
-	title          string
-	change, active pgtype.UUID
+	title                        string
+	change, active, authorisedBy pgtype.UUID
 }
 
 func (state curatedState) policy() CuratedPolicy {
@@ -45,8 +45,8 @@ func (state curatedState) policy() CuratedPolicy {
 
 func readCuratedState(ctx context.Context, tx pgx.Tx, item uuid.UUID) (curatedState, error) {
 	var state curatedState
-	err := tx.QueryRow(ctx, `SELECT COALESCE(curated_title_id,''),curated_policy_change_id,active_revision_id
- FROM mdm_package_catalogue_items WHERE id=$1 AND delivery_route <> 'definitions'`, item).Scan(&state.title, &state.change, &state.active)
+	err := tx.QueryRow(ctx, `SELECT COALESCE(curated_title_id,''),curated_policy_change_id,active_revision_id,curated_authorised_by_user_id
+ FROM mdm_package_catalogue_items WHERE id=$1 AND delivery_route <> 'definitions'`, item).Scan(&state.title, &state.change, &state.active, &state.authorisedBy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return curatedState{}, ErrNotFound
 	}
@@ -74,14 +74,23 @@ func (s *Service) ReadCuratedPolicy(ctx context.Context, session auth.Session, i
 	return state.policy(), nil
 }
 
-// A policy change needs the Owner's consent. requireFresh already checks the
-// current Owner issuer and exact use for an agent, which has no browser proof.
+// A policy change needs the Owner's consent. An agent credential must still
+// prove an active structural Owner issuer.
 func (who actor) requirePolicyOwner(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	now, err := who.requireFresh(ctx, tx)
-	if err != nil || who.agent != nil {
+	if err != nil {
 		return now, err
 	}
-	err = auth.RequireFreshNativeOwnerSession(ctx, tx, who.user, who.session, now)
+	if who.agent != nil {
+		if err := auth.RequireAgentGrant(ctx, tx, *who.agent, who.agent.AgentGrant.Capability, true); err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return time.Time{}, ErrForbidden
+			}
+			return time.Time{}, err
+		}
+		return now, nil
+	}
+	err = auth.RequireFreshNativeAdministrativeSession(ctx, tx, who.user, who.session, now)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return time.Time{}, ErrForbidden
 	}
@@ -132,7 +141,8 @@ func (s *Service) SetCuratedPolicy(ctx context.Context, session auth.Session, it
 		}
 		change := uuid.New()
 		state.change = pgtype.UUID{Bytes: change, Valid: true}
-		if _, err := tx.Exec(ctx, `UPDATE mdm_package_catalogue_items SET curated_title_id=NULLIF($2,''),curated_policy_change_id=$3 WHERE id=$1`, item, state.title, change); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE mdm_package_catalogue_items SET curated_title_id=NULLIF($2,''),curated_policy_change_id=$3,
+ curated_authorised_by_user_id=CASE WHEN $2='' THEN NULL ELSE $4::uuid END WHERE id=$1`, item, state.title, change, who.user); err != nil {
 			return err
 		}
 		if err := auth.RecordAgentResource(ctx, tx, item.String()); err != nil {
@@ -162,7 +172,7 @@ func (who actor) requireAdvancement(ctx context.Context, tx pgx.Tx, now time.Tim
 	if who.agent != nil {
 		err = auth.RequireAgentGrant(ctx, tx, *who.agent, authz.SoftwareManage, true)
 	} else {
-		err = auth.RequireFreshSessionCapability(ctx, tx, who.user, who.session, now, authz.SoftwareManage)
+		err = auth.RequireFleetSessionCapability(ctx, tx, who.user, who.session, now, authz.SoftwareManage, true)
 	}
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden

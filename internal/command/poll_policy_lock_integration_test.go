@@ -405,6 +405,42 @@ func TestConcurrentPollsAndStartsDoNotQueueBehindPolicyLock(t *testing.T) {
 	})
 }
 
+// Losing a required capability is decisive even when endpoint coverage is
+// temporarily unreadable. A request that still needs a coverage decision must
+// stay pending, not be handed out or closed with its neighbour.
+func TestNextOfferLegacyTapLossPrecedesEndpointLookup(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newCeilingFixture(ctx, t)
+	device := f.binding(ctx, t)
+	legacy, err := f.create(ctx, ceilingInstall, "formula", "owner/tools/widget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordinary, err := f.create(ctx, ceilingInstall, "formula", "homebrew/core/sl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(ctx, t, `UPDATE operation_targets SET requires_software_manage=NULL WHERE operation_id=$1`, legacy.Request.OperationID)
+	f.exec(ctx, t, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.ownerID)
+	func() {
+		f.exec(ctx, t, `REVOKE EXECUTE ON FUNCTION public.access_endpoint(uuid,uuid[],boolean,uuid[],uuid) FROM brewmdm_app`)
+		defer f.exec(ctx, t, `GRANT EXECUTE ON FUNCTION public.access_endpoint(uuid,uuid[],boolean,uuid[],uuid) TO brewmdm_app`)
+		if _, err := f.service.NextOffer(ctx, device); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("poll without coverage = %v, want no offer", err)
+		}
+	}()
+	if state, reason := f.target(ctx, t, legacy.Request.OperationID); state != "target-authority-revoked" || reason != "requester-ended" {
+		t.Fatalf("legacy target = %q/%q, want target-authority-revoked/requester-ended", state, reason)
+	}
+	if state, reason := f.target(ctx, t, ordinary.Request.OperationID); state != "queued" || reason != "" {
+		t.Fatalf("ordinary target = %q/%q, want pending", state, reason)
+	}
+	if offer, err := f.service.NextOffer(ctx, device); err != nil || offer.OperationID != ordinary.Request.OperationID {
+		t.Fatalf("poll after recovery = %q, %v, want ordinary operation", offer.OperationID, err)
+	}
+}
+
 // Regression for #126 (hazard 1): NextOffer holds policy_state in shared mode
 // before evaluating a legacy target whose requires_software_manage is NULL.
 // Calling exclusive InstallAddsTap would attempt to upgrade FOR SHARE to FOR
@@ -421,7 +457,7 @@ func TestNextOfferLegacyTapAuthorityStaysShared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.exec(ctx, t, `UPDATE users SET role='operator' WHERE id=$1`, f.ownerID)
+	f.exec(ctx, t, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.ownerID)
 	f.exec(ctx, t, `UPDATE operation_targets SET requires_software_manage=NULL WHERE operation_id=$1`, created.Request.OperationID)
 
 	sharedTx, err := f.harness.ApplicationPool().Begin(ctx)

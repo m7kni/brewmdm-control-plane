@@ -120,19 +120,6 @@ type Querier interface {
 	//      (SELECT state.active_signing_epoch FROM policy_state AS state WHERE state.singleton),
 	//      0)::bigint AS signing_epoch
 	GetPolicyDeviceSigningEpoch(ctx context.Context, deviceID pgtype.UUID) (int64, error)
-	//GetPolicyReadAuthority
-	//
-	//  SELECT user_record.role
-	//  FROM sessions AS session_record
-	//  JOIN users AS user_record ON user_record.id = session_record.user_id
-	//  WHERE session_record.id = $1
-	//    AND session_record.user_id = $2
-	//    AND session_record.scope = 'general'
-	//    AND session_record.revoked_at IS NULL
-	//    AND session_record.idle_expires_at > clock_timestamp()
-	//    AND session_record.absolute_expires_at > clock_timestamp()
-	//    AND user_record.state = 'active'
-	GetPolicyReadAuthority(ctx context.Context, arg GetPolicyReadAuthorityParams) (pgtype.Text, error)
 	//GetPolicyReadBaselineByRevision
 	//
 	//  SELECT id, revision, activated_by_owner_user_id, activated_at, signing_epoch,
@@ -417,14 +404,14 @@ type Querier interface {
 	LockPolicyInstance(ctx context.Context) (LockPolicyInstanceRow, error)
 	//LockPolicyOwnerAuthority
 	//
-	//  SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at, user_record.role
+	//  SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at
 	//  FROM sessions AS session
 	//  JOIN users AS user_record ON user_record.id = session.user_id
 	//  WHERE session.id = $1
 	//    AND session.user_id = $2
 	//    AND session.scope = 'general'
 	//    AND session.revoked_at IS NULL
-	//    AND user_record.state = 'active'
+	//    AND user_record.state = 'active' AND user_record.removed_at IS NULL
 	//  FOR UPDATE OF session, user_record
 	LockPolicyOwnerAuthority(ctx context.Context, arg LockPolicyOwnerAuthorityParams) (LockPolicyOwnerAuthorityRow, error)
 	//LockPolicySigningRoot

@@ -9,11 +9,12 @@ func deviceGroupOpenAPISchema() map[string]any {
 	return closedOpenAPIObject([]string{"ownership", "id", "name", "description", "kind", "currentRevision", "memberCount", "endpointCount", "createdAt", "updatedAt"}, map[string]any{
 		"ownership": nullableCodeOwnershipSchema(),
 		"id":        uuid, "name": map[string]any{"type": "string"}, "description": nullableString,
-		"kind":            map[string]any{"type": "string", "enum": []string{groups.KindStatic, groups.KindDynamic}},
-		"currentRevision": map[string]any{"type": "integer", "minimum": 1},
-		"memberCount":     map[string]any{"type": "integer", "minimum": 0, "description": "Total members of the current revision, including MDM-only enrolments."},
-		"endpointCount":   map[string]any{"type": "integer", "minimum": 0, "description": "Agent endpoint members of the current revision."},
-		"createdAt":       dateTime, "updatedAt": dateTime,
+		"kind":                     map[string]any{"type": "string", "enum": []string{groups.KindStatic, groups.KindDynamic}},
+		"currentRevision":          map[string]any{"type": "integer", "minimum": 1},
+		"memberCount":              map[string]any{"type": "integer", "minimum": 0, "description": "Total members of the current revision, including MDM-only enrolments."},
+		"endpointCount":            map[string]any{"type": "integer", "minimum": 0, "description": "Agent endpoint members of the current revision."},
+		"deviceReportedMembership": map[string]any{"type": "boolean", "description": "True when the group rule or a referenced group reads device-reported facts that can change membership."},
+		"createdAt":                dateTime, "updatedAt": dateTime,
 	})
 }
 

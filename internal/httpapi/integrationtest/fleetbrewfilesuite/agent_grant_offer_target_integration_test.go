@@ -782,12 +782,16 @@ func TestAccessGroupCredentialUsesCurrentIssuer(t *testing.T) {
 	device := kit.mac().device
 	issuer := seedAPITokenBrowserSession(kit.ctx, t, kit.h, authz.Owner)
 	grant := kit.mint(issuer)
-	if _, err := kit.h.MigrationPool().Exec(kit.ctx, `UPDATE users SET role='admin' WHERE id=$1`, issuer.UserID); err != nil {
+	if _, err := kit.h.MigrationPool().Exec(kit.ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, issuer.UserID); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/devices/" + device + "/details"
+	kit.accepted("fleet-wide Admin issuer", kit.as(grant.Secret, "POST", path, `{"assetTag":null,"department":"Lab","location":null}`))
+	if _, err := kit.h.MigrationPool().Exec(kit.ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, issuer.UserID); err != nil {
 		t.Fatal(err)
 	}
 	group := testdb.DeviceAccessGroup(t, kit.h, kit.owner.UserID, issuer.UserID, device)
 	testdb.SetAccessRule(t, kit.h, kit.owner.UserID, group, `{"predicate":{"fact":"department","op":"equals","value":"Office"}}`)
-	path := "/api/v1/devices/" + device + "/details"
 	const body = `{"assetTag":null,"department":"Office","location":null}`
 	kit.denied("group-limited issuer", kit.as(grant.Secret, "POST", path, body))
 	kit.accepted("fleet-wide issuer", kit.agent("POST", path, body))

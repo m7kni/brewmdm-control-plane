@@ -12,6 +12,7 @@ import (
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 // FV r2.1 §5.3: a rejected acknowledgement cannot leave its bound rotation open.
@@ -65,7 +66,7 @@ func TestRejectedBoundRotationNeedsPostAckConfirmationBeforeReissue(t *testing.T
 	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,enabled,topic,push_magic,token_hex,token_update_tally) VALUES($1,$2,$2,'device',true,'topic','magic','00',1)`, enrolment, device); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role) VALUES($1,'owner')`, owner); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: owner, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	addCommand := func(requestType string) uuid.UUID {

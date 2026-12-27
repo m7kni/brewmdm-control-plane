@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyname"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
@@ -100,10 +101,10 @@ func (service *Service) issueEffectiveBundle(ctx context.Context, tx pgx.Tx, que
 			return issuedEffectiveBundle{}, ErrPolicyUnavailable
 		}
 	}
-	if err := queries.EnsurePolicyDeviceHead(ctx, pgUUID(deviceID)); err != nil {
+	if err := queries.EnsurePolicyDeviceHead(ctx, pgconv.UUID(deviceID)); err != nil {
 		return issuedEffectiveBundle{}, ErrPolicyUnavailable
 	}
-	highest, err := queries.LockPolicyDeviceHead(ctx, pgUUID(deviceID))
+	highest, err := queries.LockPolicyDeviceHead(ctx, pgconv.UUID(deviceID))
 	if err != nil || highest < 0 {
 		return issuedEffectiveBundle{}, ErrPolicyUnavailable
 	}
@@ -121,7 +122,7 @@ func (service *Service) issueEffectiveBundle(ctx context.Context, tx pgx.Tx, que
 		group = combined.group
 	}
 	stored, err := queries.GetCurrentEffectivePolicyBundle(ctx, policydb.GetCurrentEffectivePolicyBundleParams{
-		DeviceID: pgUUID(deviceID), EffectiveRevision: highest, BaselineRevision: baseline.Revision,
+		DeviceID: pgconv.UUID(deviceID), EffectiveRevision: highest, BaselineRevision: baseline.Revision,
 		SigningEpoch: baseline.SigningEpoch, ReaderCapabilitySetDigest: reader.digest[:],
 	})
 	if err == nil && signedUnderLongNames(stored) {
@@ -215,8 +216,8 @@ func (service *Service) issueEffectiveBundle(ctx context.Context, tx pgx.Tx, que
 		return issuedEffectiveBundle{}, err
 	}
 	if err := queries.InsertEffectivePolicyBundle(ctx, policydb.InsertEffectivePolicyBundleParams{
-		DeviceID: pgUUID(deviceID), EffectiveRevision: next, BaselineRevision: baseline.Revision,
-		SigningEpoch: baseline.SigningEpoch, IssuedAt: pgTime(now), ReaderCapabilitySetDigest: reader.digest[:],
+		DeviceID: pgconv.UUID(deviceID), EffectiveRevision: next, BaselineRevision: baseline.Revision,
+		SigningEpoch: baseline.SigningEpoch, IssuedAt: pgconv.Timestamptz(now.UTC()), ReaderCapabilitySetDigest: reader.digest[:],
 		CanonicalPayloadDigest: signed.canonicalPayloadDigest, AuthenticatedEnvelopeDigest: signed.authenticatedEnvelopeDigest,
 		Transport: signed.transport, TransportDigest: signed.transportDigest,
 		SetupDeliveryPreissued: false,
@@ -224,7 +225,7 @@ func (service *Service) issueEffectiveBundle(ctx context.Context, tx pgx.Tx, que
 		return issuedEffectiveBundle{}, ErrPolicyUnavailable
 	}
 	rows, err := queries.AdvancePolicyDeviceHead(ctx, policydb.AdvancePolicyDeviceHeadParams{
-		EffectiveRevision: next, DeviceID: pgUUID(deviceID), ExpectedEffectiveRevision: highest,
+		EffectiveRevision: next, DeviceID: pgconv.UUID(deviceID), ExpectedEffectiveRevision: highest,
 	})
 	if err != nil || rows != 1 {
 		return issuedEffectiveBundle{}, ErrPolicyUnavailable

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
 )
 
@@ -18,7 +19,7 @@ import (
 // Other kinds recheck the actor's current capability and credential.
 // Browser session freshness was required for acceptance; an asynchronous
 // worker never reuses that session as if it were still fresh. Browser overrides
-// outside app assignments still require Owner proof. Delegated work retains the exact accepted use.
+// outside app assignments still require administrative proof. Delegated work retains the exact accepted use.
 type AcceptedCohortAuthority struct {
 	tx        pgx.Tx
 	enrolment uuid.UUID
@@ -148,7 +149,15 @@ func RequireAcceptedCohortAuthorityTx(ctx context.Context, tx pgx.Tx, scope *Tar
 		if err != nil {
 			return nil, err
 		}
-		if !principal.Capabilities.Has(authz.OperationsCreate) || (overridden && principal.Role != authz.Owner) {
+		op := auth.OperationFor("cohort.materialise", authz.OperationsCreate)
+		if overridden {
+			op.AnyOf[0].Presets = authz.AdministrativePresets()
+		}
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, op, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: a.enrolment})
+		if err != nil {
+			return nil, err
+		}
+		if decision.Result != auth.Permit {
 			return nil, errors.New("accepted cohort authority is no longer current")
 		}
 	}

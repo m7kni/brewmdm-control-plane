@@ -1,5 +1,6 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { exactKeys } from '../../lib/wire-json'
 
 // Strict clients for the configuration-builder reads (BMC-0181.01 gaps A2 to
 // A4, internal/mdm/builderread). Every record is exact-key: a field the server
@@ -131,16 +132,8 @@ function exact(
   value: unknown,
   keys: readonly string[],
 ): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
-    fail()
-  const record = value as Record<string, unknown>
-  const present = Object.keys(record)
-  if (
-    present.length !== keys.length ||
-    keys.some((key) => !Object.hasOwn(record, key))
-  )
-    fail()
-  return record
+  if (!exactKeys(value, keys)) return fail()
+  return value
 }
 function text(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) fail()

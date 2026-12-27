@@ -347,8 +347,8 @@ func TestPreauthorizedEnrollmentServiceRefusalsUseLiveAuthority(t *testing.T) {
 		name   string
 		mutate func(context.Context, *testdb.Harness, *preauthorizedEnrollmentFixture) error
 	}{
-		{name: "admin lacks approval capability", mutate: func(ctx context.Context, harness *testdb.Harness, fixture *preauthorizedEnrollmentFixture) error {
-			_, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role = 'admin' WHERE id = $1`, fixture.session.UserID)
+		{name: "operator lacks approval capability", mutate: func(ctx context.Context, harness *testdb.Harness, fixture *preauthorizedEnrollmentFixture) error {
+			_, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`, fixture.session.UserID)
 			return err
 		}},
 		// Mint, List and Revoke are routine (#1550), so the one session every
@@ -432,6 +432,9 @@ func TestPreauthorizedEnrollmentMintAndRevokeAreRoutine(t *testing.T) {
 	if err != nil || len(minted.Authorizations) != 1 || auth.StepUpRequired(mint) {
 		t.Fatalf("day-old proof Mint() = %#v, %v, marked=%t; want routine success", minted, err, auth.StepUpRequired(mint))
 	}
+	if _, err := fixture.harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, fixture.session.UserID); err != nil {
+		t.Fatal(err)
+	}
 	revoke := auth.WithStepUpSignal(ctx)
 	if _, err := service.Revoke(revoke, fixture.session, minted.Authorizations[0].ID); err != nil || auth.StepUpRequired(revoke) {
 		t.Fatalf("day-old proof Revoke() = %v, marked=%t; want routine success", err, auth.StepUpRequired(revoke))
@@ -484,7 +487,7 @@ func TestPreauthorizedEnrollmentRefusalAuditFailureTakesPrecedence(t *testing.T)
 	t.Parallel()
 	fixture := newPreauthorizedEnrollmentFixture(t)
 	ctx := context.Background()
-	if _, err := fixture.harness.ApplicationPool().Exec(ctx, `UPDATE users SET role = 'admin' WHERE id = $1`, fixture.session.UserID); err != nil {
+	if _, err := fixture.harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`, fixture.session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	service, err := endpoint.NewPreauthorizedEnrollmentService(fixture.harness.ApplicationPool(), preauthorizedFailingAppender{}, 7, fixture.lookupKey)
@@ -567,7 +570,8 @@ func newPreauthorizedEnrollmentFixture(t *testing.T) *preauthorizedEnrollmentFix
 	tokenDigest := sha256.Sum256([]byte("preauthorized-session-token-" + sessionID.String()))
 	csrfDigest := sha256.Sum256([]byte("preauthorized-session-csrf-" + sessionID.String()))
 	if err := store.WithTx(ctx, harness.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, userID); err != nil {
+		if _, err := tx.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '2 hours')`, sessionID, userID, tokenDigest[:], csrfDigest[:]); err != nil {
@@ -634,10 +638,11 @@ func TestAccessGroupPreauthorisation(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := uuid.NewString()
-	if _, err = f.harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner); err != nil {
+	if _, err = f.harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.harness.ApplicationPool().Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, f.session.UserID); err != nil {
+	if _, err = f.harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	root := testdb.DeviceAccessGroup(t, f.harness, owner, f.session.UserID, "")

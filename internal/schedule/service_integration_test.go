@@ -21,14 +21,21 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/campaign"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/maintenancewindow"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
+	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/vettedcommand"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 // The outbox supervises schedule preparation. A demoted primary still
@@ -283,6 +290,100 @@ func TestRunNextDueDefersVisiblyUntilMaintenanceWindowOpensAndOverrideIsAudited(
 	}
 }
 
+func TestRunNextDueSkipsDeferredCreatorWithoutMovingWindow(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, h, "owner")
+	mac := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	seedScheduleEndpointAuthority(ctx, t, h, mac)
+	seedScheduleEffectivePolicy(ctx, t, h, owner.UserID, mac)
+	s := newScheduleService(t, h)
+	first := createPendingSchedule(ctx, t, s, seedScheduleSession(ctx, t, h, "operator"), mac, "dispatch-first")
+	second := createPendingSchedule(ctx, t, s, seedScheduleSession(ctx, t, h, "operator"), mac, "dispatch-second")
+	// Both schedules open together. Only the ID breaks the tie.
+	if first.ID > second.ID {
+		first, second = second, first
+	}
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE operation_schedules SET not_before=now()-interval '1 second' WHERE id IN ($1,$2)`, first.ID, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, err := loadScheduleByID(ctx, h, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback(context.Background()) }()
+	if _, err := writer.Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, first.CreatorUserID); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("dispatch behind deferred creator = (%t, %v), want unrelated materialisation", worked, err)
+	}
+	assertScheduleOperationEffects(ctx, t, h, second.ID, 1, 1)
+	assertScheduleOperationEffects(ctx, t, h, first.ID, 1, 0)
+	pending, err := loadScheduleByID(ctx, h, first.ID)
+	if err != nil || pending.State != "pending" || !pending.NotBefore.Equal(before.NotBefore) || !pending.NotAfter.Equal(before.NotAfter) {
+		t.Fatalf("deferred schedule = %#v (%v), want original pending window", pending, err)
+	}
+	if err := writer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("dispatch after downgrade = (%t, %v), want terminal refusal", worked, err)
+	}
+	assertTerminalSchedule(ctx, t, h, first.ID, "failed", "creator-authority-unavailable")
+	assertScheduleOperationEffects(ctx, t, h, first.ID, 1, 1)
+}
+
+func TestScheduleHandoffDefersBeforeSavedChecks(t *testing.T) {
+	ctx := t.Context()
+	h := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, h, "owner")
+	mac := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	s := newScheduleService(t, h)
+	created := createPendingSchedule(ctx, t, s, owner, mac, "dispatch-saved-checks")
+	seedScheduleEndpointAuthority(ctx, t, h, mac)
+	seedScheduleEffectivePolicy(ctx, t, h, owner.UserID, mac)
+	forceScheduleDue(ctx, t, h, created.ID)
+	// Bound an unexpected blocking acquisition. The production materializer
+	// checks the creator even when the schedule has no associated checks.
+	cfg := h.ApplicationPool().Config()
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "1s"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	s.pool = pool
+	if err := s.SetSavedCheckMaterializer(vettedcommand.NewService(pool, s.commands)); err != nil {
+		t.Fatal(err)
+	}
+	// Model another dispatcher holding the same creator through commit.
+	other, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Rollback(context.Background()) }()
+	if _, err := other.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR SHARE`, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.RunNextDue(ctx); err != nil || worked {
+		t.Fatalf("contended saved-check dispatch = (%t, %v), want pending deferral", worked, err)
+	}
+	assertScheduleOperationEffects(ctx, t, h, created.ID, 0, 0)
+	if err := other.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("dispatch after release = (%t, %v), want materialisation", worked, err)
+	}
+	assertScheduleOperationEffects(ctx, t, h, created.ID, 1, 1)
+}
+
 func TestRunNextDueMaterializesAssociatedSavedChecksAtTheSameDueEvent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -365,7 +466,7 @@ func TestRunNextDueFailsTerminallyWhenCreatorLosesAuthority(t *testing.T) {
 	endpointID := seedScheduleEndpoint(ctx, t, harness, session.UserID)
 	service := newScheduleService(t, harness)
 	created := createPendingSchedule(ctx, t, service, session, endpointID, "creator-downgraded")
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, session.UserID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, session.UserID); err != nil {
 		t.Fatalf("downgrade schedule creator: %v", err)
 	}
 	forceScheduleDue(ctx, t, harness, created.ID)
@@ -957,6 +1058,167 @@ func TestCreateRejectsExplicitTargetsAboveLimitWithBoundedCount(t *testing.T) {
 	}
 }
 
+func TestStoredGroupProvenanceFollowsViewerAcrossMutations(t *testing.T) {
+	ctx := t.Context()
+	h := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, h, "owner")
+	operator := seedScheduleSession(ctx, t, h, "operator")
+	mac := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	seedScheduleEndpointAuthority(ctx, t, h, mac)
+	seedScheduleEffectivePolicy(ctx, t, h, owner.UserID, mac)
+	s := newScheduleService(t, h)
+	source, err := s.groups.Create(ctx, groups.CreateInput{
+		UserID: owner.UserID, SessionID: owner.ID, Name: "Original group", EndpointIDs: []string{mac},
+		IdempotencyDigest: scheduleDigest("source"), RequestFingerprint: scheduleDigest("source-request"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().Add(time.Hour)
+	input := CreateInput{Session: operator, Operation: protocol.HomebrewPolicyOperationV1Install,
+		Target:    protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: "homebrew/core/tree"},
+		Selector:  TargetSelector{GroupID: source.Group.ID, GroupRevision: 1},
+		NotBefore: start, NotAfter: start.Add(time.Hour), IdempotencyKey: "source-schedule"}
+	created, err := s.Create(ctx, input)
+	if err != nil || created.Group == nil || created.Group.GroupID != source.Group.ID {
+		t.Fatalf("initial schedule group = %+v, %v", created.Group, err)
+	}
+	createCampaign := func() (campaign.View, error) {
+		return s.campaigns.CreateResolved(ctx, campaign.CreateInput{
+			OwnerUserID: operator.UserID, SessionID: operator.ID, Operation: input.Operation, Target: input.Target,
+			IdempotencyDigest: scheduleDigest("source-campaign"), RequestFingerprint: scheduleDigest("source-campaign-create"),
+			CumulativeStageBasisPoints: []uint64{protocol.OperationCampaignV1StagedRatioBasisPointsDenominator},
+		}, func(context.Context, pgx.Tx) ([]string, *campaign.GroupProvenance, error) {
+			return []string{mac}, &campaign.GroupProvenance{GroupID: source.Group.ID, Name: created.Group.Name, Revision: 1, MembershipDigest: created.Group.MembershipDigest}, nil
+		})
+	}
+	rollout, err := createCampaign()
+	if err != nil || rollout.Group == nil || rollout.Group.GroupID != source.Group.ID {
+		t.Fatalf("initial campaign group = %+v, %v", rollout.Group, err)
+	}
+	// The same operator can still act on every target, but only via another group.
+	other := seedScheduleGroup(ctx, t, h, owner.UserID, "Other group", mac)
+	scopeScheduleUser(ctx, t, h, owner.UserID, operator.UserID, other)
+	checkSchedule := func(stage string, got Schedule, err error, state string, replay bool) {
+		t.Helper()
+		if err != nil || got.ID != created.ID || got.State != state || got.Replayed != replay || len(got.EndpointIDs) != 1 || got.EndpointIDs[0] != mac || got.Group != nil {
+			t.Errorf("%s schedule = %+v, %v; want visible Mac without source group", stage, got, err)
+		}
+	}
+	checkCampaign := func(stage string, got campaign.View, err error, state string, replay bool) {
+		t.Helper()
+		if err != nil || got.CampaignID != rollout.CampaignID || got.State != state || got.Replayed != replay || len(got.Targets) != 1 || got.Targets[0].EndpointID != mac || got.Group != nil {
+			t.Errorf("%s campaign = %+v, %v; want visible Mac without source group", stage, got, err)
+		}
+	}
+	detail, err := s.Read(ctx, operator, created.ID)
+	checkSchedule("read", detail, err, "pending", false)
+	view, err := s.campaigns.Read(ctx, operator.UserID, operator.ID, rollout.CampaignID)
+	checkCampaign("read", view, err, "active", false)
+	detail, err = s.Create(ctx, input)
+	checkSchedule("create replay", detail, err, "pending", true)
+	view, err = createCampaign()
+	checkCampaign("create replay", view, err, "active", true)
+	mutation := campaign.MutationInput{OwnerUserID: operator.UserID, SessionID: operator.ID, CampaignID: rollout.CampaignID,
+		IdempotencyDigest: scheduleDigest("source-cancel"), RequestFingerprint: scheduleDigest("source-cancel-request")}
+	for _, replay := range []bool{false, true} {
+		detail, err = s.Cancel(ctx, operator, created.ID, "source-schedule-cancel")
+		checkSchedule("cancel", detail, err, "cancelled", replay)
+		view, err = s.campaigns.Cancel(ctx, mutation)
+		checkCampaign("cancel", view, err, "cancelled", replay)
+	}
+	if full, err := s.Read(ctx, owner, created.ID); err != nil || full.Group == nil || full.Group.GroupID != source.Group.ID {
+		t.Fatalf("stored schedule provenance changed: %+v, %v", full.Group, err)
+	}
+	if full, err := s.campaigns.Read(ctx, owner.UserID, owner.ID, rollout.CampaignID); err != nil || full.Group == nil || full.Group.GroupID != source.Group.ID {
+		t.Fatalf("stored campaign provenance changed: %+v, %v", full.Group, err)
+	}
+}
+
+func TestScheduleHandoffProjectsCurrentSkippedMembers(t *testing.T) {
+	ctx := t.Context()
+	h := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, h, "owner")
+	reader := seedScheduleSession(ctx, t, h, "operator")
+	mac := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	kept := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	moved := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE managed_endpoints SET platform='linux',homebrew_prefix='/home/linuxbrew/.linuxbrew' WHERE id IN ($1,$2)`, kept, moved); err != nil {
+		t.Fatal(err)
+	}
+	s := newScheduleService(t, h)
+	members := []string{mac, kept, moved}
+	group, err := s.groups.Create(ctx, groups.CreateInput{
+		UserID: owner.UserID, SessionID: owner.ID, Name: "Mixed devices", EndpointIDs: members,
+		IdempotencyDigest: scheduleDigest("mixed-group"), RequestFingerprint: scheduleDigest("mixed-group-create"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().Add(time.Hour)
+	input := CreateInput{Session: owner, Operation: protocol.HomebrewPolicyOperationV1Install,
+		Target:    protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: "homebrew/core/tree"},
+		Selector:  TargetSelector{GroupID: group.Group.ID, GroupRevision: 1},
+		NotBefore: start, NotAfter: start.Add(time.Hour), IdempotencyKey: "mixed-schedule"}
+	created, err := s.Create(ctx, input)
+	if err != nil || created.Group == nil || len(created.Group.Skipped) != 2 {
+		t.Fatalf("initial group = %+v, %v", created.Group, err)
+	}
+	seedScheduleEndpointAuthority(ctx, t, h, mac)
+	seedScheduleEffectivePolicy(ctx, t, h, owner.UserID, mac)
+	forceScheduleDue(ctx, t, h, created.ID)
+	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("dispatch = (%t, %v)", worked, err)
+	}
+	rollout, err := s.campaigns.CreateResolved(ctx, campaign.CreateInput{
+		OwnerUserID: owner.UserID, SessionID: owner.ID, Operation: input.Operation, Target: input.Target,
+		IdempotencyDigest: scheduleDigest("mixed-campaign"), RequestFingerprint: scheduleDigest("mixed-campaign-create"),
+		CumulativeStageBasisPoints: []uint64{protocol.OperationCampaignV1StagedRatioBasisPointsDenominator},
+	}, func(context.Context, pgx.Tx) ([]string, *campaign.GroupProvenance, error) {
+		return members, &campaign.GroupProvenance{GroupID: group.Group.ID, Name: created.Group.Name, Revision: 1, MembershipDigest: created.Group.MembershipDigest}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.groups.Revise(ctx, groups.ReviseInput{
+		UserID: owner.UserID, SessionID: owner.ID, GroupID: group.Group.ID, Name: "Mixed devices", EndpointIDs: []string{mac, kept},
+		IdempotencyDigest: scheduleDigest("mixed-revise"), RequestFingerprint: scheduleDigest("mixed-revise-request"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	scopeScheduleUser(ctx, t, h, owner.UserID, reader.UserID, uuid.MustParse(group.Group.ID))
+	check := func(source string, skipped []targetplatform.Skipped) {
+		t.Helper()
+		if len(skipped) != 1 || skipped[0].EndpointID != kept || skipped[0].Reason != targetplatform.SkipReasonPlatform {
+			t.Errorf("%s skipped members = %+v, want only the currently visible Linux member", source, skipped)
+		}
+	}
+	page, err := s.List(ctx, ListInput{Session: reader})
+	if err != nil || len(page.Items) != 1 || page.Items[0].Group == nil {
+		t.Fatalf("list = %+v, %v", page, err)
+	}
+	check("schedule list", page.Items[0].Group.Skipped)
+	detail, err := s.Read(ctx, reader, created.ID)
+	if err != nil || detail.Group == nil || detail.OperationID == nil {
+		t.Fatalf("schedule = %+v, %v", detail, err)
+	}
+	check("schedule detail", detail.Group.Skipped)
+	op, err := s.commands.Read(ctx, command.ReadInput{OwnerUserID: reader.UserID, SessionID: reader.ID, OperationID: *detail.OperationID, PageItems: 8})
+	if err != nil || op.Group == nil {
+		t.Fatalf("operation group = %+v, %v", op.Group, err)
+	}
+	check("operation detail", op.Group.Skipped)
+	view, err := s.campaigns.Read(ctx, reader.UserID, reader.ID, rollout.CampaignID)
+	if err != nil || view.Group == nil {
+		t.Fatalf("campaign group = %+v, %v", view.Group, err)
+	}
+	check("campaign detail", view.Group.Skipped)
+	full, err := s.Read(ctx, owner, created.ID)
+	if err != nil || full.Group == nil || len(full.Group.Skipped) != 2 {
+		t.Fatalf("fleet-wide historical group = %+v, %v", full.Group, err)
+	}
+}
+
 func TestRunNextDueCarriesFrozenGroupProvenanceIntoOperation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -985,7 +1247,8 @@ func TestRunNextDueCarriesFrozenGroupProvenanceIntoOperation(t *testing.T) {
 	seedScheduleEndpointAuthority(ctx, t, harness, endpointID)
 	seedScheduleEffectivePolicy(ctx, t, harness, owner.UserID, endpointID)
 	forceScheduleDue(ctx, t, harness, created.ID)
-	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("RunNextDue() = (%t, %v)", worked, err)
 	}
 	materialized, err := loadScheduleByID(ctx, harness, created.ID)
@@ -1246,7 +1509,8 @@ func newScheduleServiceWithLimits(t *testing.T, harness *testdb.Harness, groupSe
 func seedScheduleSession(ctx context.Context, t *testing.T, harness *testdb.Harness, role string) auth.Session {
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,$2,'active')`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s user: %v", role, err)
 	}
 	token, csrf := scheduleDigest("token-"+sessionID), scheduleDigest("csrf-"+sessionID)
@@ -1378,5 +1642,349 @@ func TestCreateRefusesALinuxTarget(t *testing.T) {
 	})
 	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "Linux") {
 		t.Fatalf("Create() for a Linux device error = %v, want a conflict naming Linux", err)
+	}
+}
+
+// These tests observe the process-wide deferral counter and must run serially.
+func scheduleDeferralReader(t *testing.T) *sdkmetric.ManualReader {
+	t.Helper()
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	prevProvider := otel.GetMeterProvider()
+	otel.SetMeterProvider(provider)
+	t.Cleanup(func() {
+		otel.SetMeterProvider(prevProvider)
+		_ = provider.Shutdown(context.Background())
+	})
+	return reader
+}
+
+func scheduleDeferredCounts(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
+	t.Helper()
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &rm); err != nil {
+		t.Fatalf("collect metrics: %v", err)
+	}
+	counts := map[string]int64{}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != "brewmdm.delivery.deferred" {
+				continue
+			}
+			sum, ok := m.Data.(metricdata.Sum[int64])
+			if !ok {
+				t.Fatalf("brewmdm.delivery.deferred data type = %T", m.Data)
+			}
+			for _, dp := range sum.DataPoints {
+				val, present := dp.Attributes.Value(attribute.Key("reason"))
+				if !present || dp.Attributes.Len() != 1 {
+					t.Fatalf("brewmdm.delivery.deferred attributes = %v, want only reason", dp.Attributes.ToSlice())
+				}
+				counts[val.AsString()] += dp.Value
+			}
+		}
+	}
+	return counts
+}
+
+func seedScheduleGroup(ctx context.Context, t *testing.T, harness *testdb.Harness, ownerID string, name string, endpointIDs ...string) uuid.UUID {
+	t.Helper()
+	groupID := uuid.New()
+	if _, err := harness.MigrationPool().Exec(ctx, `WITH g AS (
+		INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
+		VALUES($1,$2,1,$3,clock_timestamp(),clock_timestamp()) RETURNING id
+	) INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+	SELECT id,1,$2,$4,$3,clock_timestamp() FROM g`, groupID, name, ownerID, scheduleDigest("rev1-"+groupID.String())); err != nil {
+		t.Fatalf("seed group %s: %v", name, err)
+	}
+	for _, ep := range endpointIDs {
+		if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id)
+			VALUES($1,1,$2)`, groupID, ep); err != nil {
+			t.Fatalf("seed group member %s: %v", ep, err)
+		}
+	}
+	return groupID
+}
+
+func scopeScheduleUser(ctx context.Context, t *testing.T, harness *testdb.Harness, ownerID, userID string, groupIDs ...uuid.UUID) {
+	t.Helper()
+	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, userID, ownerID); err != nil {
+		t.Fatalf("scope user: %v", err)
+	}
+	for _, groupID := range groupIDs {
+		if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, userID, groupID); err != nil {
+			t.Fatalf("scope user group: %v", err)
+		}
+	}
+}
+
+func TestRunNextDueKeepsFleetDueAfterDeliveryTimeout(t *testing.T) {
+	ctx := t.Context()
+	reader := scheduleDeferralReader(t)
+	harness := startScheduleSchema(t)
+	_, _, created, _ := dueFleetSchedule(ctx, t, harness)
+	checks := &dispatchTrace{batchDelay: 250 * time.Millisecond}
+	service, _, err := newFleetScheduleService(tracedDispatchPool(ctx, t, harness, checks))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The production delivery deadline can expire even with the window open.
+	if worked, err := service.RunNextDue(ctx); err != nil || worked {
+		t.Fatalf("delayed dispatch = (%t, %v), want no work", worked, err)
+	}
+	if counts := scheduleDeferredCounts(t, reader); counts["timeout"] != 1 {
+		t.Fatalf("delivery deferrals = %v, want one timeout", counts)
+	}
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT id FROM operation_schedules WHERE id=$1 AND state='pending'
+		AND not_before <= clock_timestamp() AND not_after > clock_timestamp()`, created.ID).Scan(nil); err != nil {
+		t.Fatalf("schedule must still be due after timeout: %v", err)
+	}
+	if campaigns, operations, targets := startedByFleet(ctx, t, harness); campaigns != 0 || operations != 0 || targets != 0 {
+		t.Fatalf("timeout started %d campaigns, %d operations and %d targets", campaigns, operations, targets)
+	}
+	// Keep the same delay on the poll which proves materialisation.
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || !worked {
+		t.Fatalf("dispatch after timeout = (%t, %v), want materialisation", worked, err)
+	}
+	if campaigns, operations, targets := startedByFleet(ctx, t, harness); campaigns != 1 || operations != 3 || targets != fleetTargets {
+		t.Fatalf("retry started %d campaigns, %d operations and %d targets", campaigns, operations, targets)
+	}
+}
+
+// TestRunNextDueDefersOnGroupLockAndRefusesAfterMove implements the primary
+// acceptance proof for step 06: hold the protected group lock while a due
+// schedule tries to release, verify one bounded jittered retry and a single
+// counted pending deferral with no delivery, then release the lock after
+// moving the device out of scope and verify the next check-in closes the
+// schedule permanently (never restarting when access is restored), plus a
+// successful later check-in when access remains intact and expiry handling.
+func TestRunNextDueDefersOnGroupLockAndRefusesAfterMove(t *testing.T) {
+	ctx := t.Context()
+	reader := scheduleDeferralReader(t)
+
+	harness := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, harness, "owner")
+	operator := seedScheduleSession(ctx, t, harness, "operator")
+	ep1 := seedScheduleEndpoint(ctx, t, harness, owner.UserID)
+	ep2 := seedScheduleEndpoint(ctx, t, harness, owner.UserID)
+	seedScheduleEndpointAuthority(ctx, t, harness, ep1)
+	seedScheduleEndpointAuthority(ctx, t, harness, ep2)
+	seedScheduleEffectivePolicy(ctx, t, harness, owner.UserID, ep1)
+
+	groupA := seedScheduleGroup(ctx, t, harness, owner.UserID, "Team Alpha", ep1)
+	scopeScheduleUser(ctx, t, harness, owner.UserID, operator.UserID, groupA)
+
+	service := newScheduleService(t, harness)
+	notBefore := time.Now().UTC().Add(time.Hour)
+	created, err := service.Create(ctx, CreateInput{
+		Session: operator, Operation: protocol.HomebrewPolicyOperationV1Install,
+		Target:         protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: "homebrew/core/tree"},
+		Selector:       TargetSelector{GroupID: groupA.String(), GroupRevision: 1},
+		NotBefore:      notBefore,
+		NotAfter:       notBefore.Add(time.Hour),
+		IdempotencyKey: "deferred-due-schedule-1",
+	})
+	if err != nil {
+		t.Fatalf("Create scoped schedule: %v", err)
+	}
+	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE operation_schedules SET not_before=clock_timestamp()-interval '1 second' WHERE id=$1`, created.ID); err != nil {
+		t.Fatalf("make schedule due: %v", err)
+	}
+
+	// AC2: Adding ep2 to Group A later must never expand the one-off schedule.
+	if _, err := harness.MigrationPool().Exec(ctx, `WITH rev AS (
+		INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+		VALUES($1,2,1,'Team Alpha',$2,$3,clock_timestamp()) RETURNING group_id
+	) UPDATE device_groups SET current_revision=2 FROM rev WHERE id=rev.group_id`, groupA, scheduleDigest("rev2"), owner.UserID); err != nil {
+		t.Fatalf("publish rev 2: %v", err)
+	}
+	if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,2,$2)`, groupA, ep2); err != nil {
+		t.Fatalf("add ep2 to groupA: %v", err)
+	}
+
+	// AC4 & AC5: Hold LockGroupWriter while RunNextDue tries to release.
+	writerTx, err := harness.MigrationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writerTx.Rollback(context.Background()) }()
+	if err := secrettarget.LockGroupWriter(ctx, writerTx); err != nil {
+		t.Fatalf("LockGroupWriter: %v", err)
+	}
+
+	start := time.Now()
+	worked, err := service.RunNextDue(ctx)
+	elapsed := time.Since(start)
+	if err != nil || worked {
+		t.Fatalf("RunNextDue under group lock = (%t, %v), want (false, nil)", worked, err)
+	}
+	if elapsed < 10*time.Millisecond {
+		t.Fatalf("RunNextDue elapsed %v, want >= 10ms bounded jitter retry", elapsed)
+	}
+	counts := scheduleDeferredCounts(t, reader)
+	if counts["busy"] != 1 {
+		t.Fatalf("brewmdm.delivery.deferred busy = %d, want 1", counts["busy"])
+	}
+	pending, err := loadScheduleByID(ctx, harness, created.ID)
+	if err != nil || pending.State != "pending" || pending.OperationID != nil {
+		t.Fatalf("schedule after deferral = %#v (err=%v), want still pending", pending, err)
+	}
+
+	// Move ep1 out of Group A while holding the writer lease, then commit.
+	if _, err := writerTx.Exec(ctx, `WITH rev AS (
+		INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+		VALUES($1,3,2,'Team Alpha',$2,$3,clock_timestamp()) RETURNING group_id
+	) UPDATE device_groups SET current_revision=3 FROM rev WHERE id=rev.group_id`, groupA, scheduleDigest("rev3"), owner.UserID); err != nil {
+		t.Fatalf("publish rev 3: %v", err)
+	}
+	if _, err := writerTx.Exec(ctx, `UPDATE device_group_membership_spans SET removed_revision=3 WHERE group_id=$1 AND endpoint_id=$2`, groupA, ep1); err != nil {
+		t.Fatalf("remove ep1: %v", err)
+	}
+	if err := writerTx.Commit(ctx); err != nil {
+		t.Fatalf("commit group move: %v", err)
+	}
+
+	// Next check-in refuses the former requester and closes permanently.
+	worked, err = service.RunNextDue(ctx)
+	if err != nil || !worked {
+		t.Fatalf("RunNextDue after move = (%t, %v), want (true, nil)", worked, err)
+	}
+	closed, err := loadScheduleByID(ctx, harness, created.ID)
+	if err != nil || closed.State != "failed" || closed.TerminalReason == nil || *closed.TerminalReason != "creator-authority-unavailable" {
+		t.Fatalf("schedule after move = %#v (err=%v), want failed/creator-authority-unavailable", closed, err)
+	}
+	var auditReason string
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT data->>'reason' FROM audit_events WHERE event_type='access.delivery.decision' AND subject_id=$1`, created.ID).Scan(&auditReason); err != nil || auditReason != "scope-ended" {
+		t.Fatalf("delivery audit reason = %q (%v), want scope-ended", auditReason, err)
+	}
+
+	// AC3: Restoring access later must never restart the closed schedule.
+	if _, err := harness.MigrationPool().Exec(ctx, `WITH rev AS (
+		INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+		VALUES($1,4,3,'Team Alpha',$2,$3,clock_timestamp()) RETURNING group_id
+	) UPDATE device_groups SET current_revision=4 FROM rev WHERE id=rev.group_id`, groupA, scheduleDigest("rev4"), owner.UserID); err != nil {
+		t.Fatalf("publish rev 4: %v", err)
+	}
+	if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,4,$2)`, groupA, ep1); err != nil {
+		t.Fatalf("re-add ep1: %v", err)
+	}
+	if worked, err := service.RunNextDue(ctx); err != nil || worked {
+		t.Fatalf("RunNextDue after restore = (%t, %v), want (false, nil)", worked, err)
+	}
+
+	// AC5: Verify a successful later check-in after deferral when access remains.
+	second, err := service.Create(ctx, CreateInput{
+		Session: operator, Operation: protocol.HomebrewPolicyOperationV1Install,
+		Target:         protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: "homebrew/core/jq"},
+		Selector:       TargetSelector{EndpointIDs: []string{ep1}},
+		NotBefore:      notBefore,
+		NotAfter:       notBefore.Add(time.Hour),
+		IdempotencyKey: "deferred-due-schedule-2",
+	})
+	if err != nil {
+		t.Fatalf("Create second schedule: %v", err)
+	}
+	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE operation_schedules SET not_before=clock_timestamp()-interval '1 second' WHERE id=$1`, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	holdTx, err := harness.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holdTx.Rollback(context.Background()) }()
+	if err := secrettarget.LockGroupWriter(ctx, holdTx); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := service.RunNextDue(ctx); err != nil || worked {
+		t.Fatalf("second RunNextDue under lock = (%t, %v), want deferred", worked, err)
+	}
+	_ = holdTx.Rollback(ctx)
+	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("second RunNextDue after unlock = (%t, %v), want materialized", worked, err)
+	}
+	mat, err := loadScheduleByID(ctx, harness, second.ID)
+	if err != nil || mat.State != "materialized" || mat.OperationID == nil {
+		t.Fatalf("second schedule after unlock = %#v (%v), want materialized", mat, err)
+	}
+	// Verify one-off schedule only materialized its single frozen target (never ep2).
+	var targetCount int
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM operation_targets WHERE operation_id=$1`, *mat.OperationID).Scan(&targetCount); err != nil || targetCount != 1 {
+		t.Fatalf("materialized target count = %d (%v), want 1", targetCount, err)
+	}
+}
+
+// TestScheduleScopedReadListAndCancelEnforceStoredTargets verifies AC1 for
+// stored operation schedules: reads show only permitted targets and hide
+// invisible schedules as 404, while cancellation requires every affected device.
+func TestScheduleScopedReadListAndCancelEnforceStoredTargets(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	harness := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, harness, "owner")
+	opA := seedScheduleSession(ctx, t, harness, "operator")
+	opAB := seedScheduleSession(ctx, t, harness, "operator")
+	opC := seedScheduleSession(ctx, t, harness, "operator")
+
+	ep1 := seedScheduleEndpoint(ctx, t, harness, owner.UserID)
+	ep2 := seedScheduleEndpoint(ctx, t, harness, owner.UserID)
+	ep3 := seedScheduleEndpoint(ctx, t, harness, owner.UserID)
+
+	groupA := seedScheduleGroup(ctx, t, harness, owner.UserID, "Group A", ep1)
+	groupB := seedScheduleGroup(ctx, t, harness, owner.UserID, "Group B", ep2)
+	groupC := seedScheduleGroup(ctx, t, harness, owner.UserID, "Group C", ep3)
+
+	scopeScheduleUser(ctx, t, harness, owner.UserID, opA.UserID, groupA)
+	scopeScheduleUser(ctx, t, harness, owner.UserID, opAB.UserID, groupA, groupB)
+	scopeScheduleUser(ctx, t, harness, owner.UserID, opC.UserID, groupC)
+
+	service := newScheduleService(t, harness)
+	notBefore := time.Now().UTC().Add(time.Hour)
+	mixed, err := service.Create(ctx, CreateInput{
+		Session: owner, Operation: protocol.HomebrewPolicyOperationV1Install,
+		Target:         protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: "homebrew/core/tree"},
+		Selector:       TargetSelector{EndpointIDs: []string{ep1, ep2}},
+		NotBefore:      notBefore,
+		NotAfter:       notBefore.Add(time.Hour),
+		IdempotencyKey: "scoped-mixed-schedule",
+	})
+	if err != nil {
+		t.Fatalf("Create mixed schedule: %v", err)
+	}
+
+	// opA sees only ep1 in Read and TargetCount==1 in List.
+	readA, err := service.Read(ctx, opA, mixed.ID)
+	if err != nil {
+		t.Fatalf("opA Read: %v", err)
+	}
+	if len(readA.EndpointIDs) != 1 || readA.EndpointIDs[0] != ep1 {
+		t.Fatalf("opA Read endpoints = %v, want [%s]", readA.EndpointIDs, ep1)
+	}
+	listA, err := service.List(ctx, ListInput{Session: opA})
+	if err != nil || len(listA.Items) != 1 || listA.Items[0].TargetCount != 1 {
+		t.Fatalf("opA List = %#v (%v), want 1 item with targetCount=1", listA, err)
+	}
+
+	// opC sees nothing in List and gets ErrNotFound on Read and Cancel.
+	listC, err := service.List(ctx, ListInput{Session: opC})
+	if err != nil || len(listC.Items) != 0 {
+		t.Fatalf("opC List = %#v (%v), want empty", listC, err)
+	}
+	if _, err := service.Read(ctx, opC, mixed.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("opC Read err = %v, want ErrNotFound", err)
+	}
+	if _, err := service.Cancel(ctx, opC, mixed.ID, "cancel-by-c"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("opC Cancel err = %v, want ErrNotFound", err)
+	}
+
+	// opA cannot cancel the parent schedule because ep2 is outside opA's scope.
+	if _, err := service.Cancel(ctx, opA, mixed.ID, "cancel-by-a"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("opA Cancel err = %v, want ErrForbidden", err)
+	}
+
+	// opAB covers both ep1 and ep2 and cancels cleanly.
+	cancelled, err := service.Cancel(ctx, opAB, mixed.ID, "cancel-by-ab")
+	if err != nil || cancelled.State != "cancelled" {
+		t.Fatalf("opAB Cancel = (%#v, %v), want cancelled", cancelled, err)
 	}
 }

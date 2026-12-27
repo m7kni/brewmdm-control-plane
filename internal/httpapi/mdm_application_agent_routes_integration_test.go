@@ -51,7 +51,8 @@ func newAgentRouteFixture(t *testing.T, role string) agentRouteFixture {
 	user, sid := uuid.NewString(), uuid.NewString()
 	tokenDigest := profileRemovalHTTPDigest("brewmdm.session-token/v1", f.token)
 	csrfDigest := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", f.csrf)
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, tokenDigest[:], csrfDigest[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), sid)
 	exec(`INSERT INTO mdm_devices(device_channel_id,platform,model_family,operating_system,os_version,authentication_generation) VALUES('agent-route-device','macos','Mac','macOS','26.0',gen_random_uuid())`)
@@ -65,7 +66,7 @@ func newAgentRouteFixture(t *testing.T, role string) agentRouteFixture {
 	f.session = auth.Session{ID: sid, UserID: user, Scope: authz.GeneralSession}
 	// The supervision witness is produced by an Owner query; the role under test applies afterwards.
 	f.observeSupervision(t, true)
-	exec(`UPDATE users SET role=$2 WHERE id=$1`, user, role)
+	exec(`UPDATE access_assignments SET role=$2 WHERE user_id=$1`, user, role)
 
 	service, err := appinstall.NewService(h.ApplicationPool(), ownerEnrollmentTestOrigin)
 	if err != nil {

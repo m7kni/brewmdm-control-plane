@@ -14,7 +14,7 @@ these credentials.
 
 | Area | Operations |
 | --- | --- |
-| [access](access.md) | 14 |
+| [access](access.md) | 15 |
 | [agent](agent.md) | 65 |
 | [audit-events](audit-events.md) | 11 |
 | [brewfiles](brewfiles.md) | 8 |
@@ -37,14 +37,14 @@ these credentials.
 | [mdm-migration-waves](mdm-migration-waves.md) | 10 |
 | [mdm-package-catalogue](mdm-package-catalogue.md) | 38 |
 | [mdm-profile-editors](mdm-profile-editors.md) | 15 |
-| [mdm-profiles](mdm-profiles.md) | 10 |
+| [mdm-profiles](mdm-profiles.md) | 11 |
 | [notifications](notifications.md) | 12 |
 | [other](other.md) | 122 |
 | [policy](policy.md) | 12 |
 | [posture](posture.md) | 21 |
 | [remediation](remediation.md) | 7 |
 | [scim](scim.md) | 19 |
-| [scripts](scripts.md) | 8 |
+| [scripts](scripts.md) | 10 |
 | [session](session.md) | 7 |
 | [settings](settings.md) | 26 |
 | [user-enrolment](user-enrolment.md) | 8 |

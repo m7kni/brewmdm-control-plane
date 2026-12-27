@@ -152,7 +152,8 @@ func TestMDMDeclarationAuditAdmissionPreservesExistingVocabulary(t *testing.T) {
 		}
 		pool := testdb.StartWithSchema(t, source).ApplicationPool()
 		var currentActor string
-		if err := pool.QueryRow(ctx, `INSERT INTO users (role, state) VALUES ('owner', 'active') RETURNING id`).Scan(&currentActor); err != nil {
+		if err := pool.QueryRow(ctx, `WITH person AS (INSERT INTO users(state) VALUES ('active') RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id`).Scan(&currentActor); err != nil {
 			t.Fatal(err)
 		}
 		for _, event := range []struct {

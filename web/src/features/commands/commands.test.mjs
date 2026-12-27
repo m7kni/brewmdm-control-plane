@@ -58,7 +58,7 @@ test('the seven-section navigation regroups every stable route ID without changi
     readFile(new URL('../../app/Navigation.tsx', import.meta.url), 'utf8'),
   ])
   const routes = [
-    ['dashboard', '/', 'Dashboard', true, null, null],
+    ['dashboard', '/', 'Dashboard', true, null, 'fleet.read'],
     ['fleet', '/devices', 'Devices', true, 'fleet', 'fleet.read'],
     [
       'fleet-groups',

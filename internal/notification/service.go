@@ -579,6 +579,14 @@ func (s *Service) PublishInTx(ctx context.Context, tx pgx.Tx, eventType EventTyp
 		}
 		wanted = append(wanted, match.id)
 	}
+	if len(wanted) == 0 && len(paused) == 0 {
+		return nil
+	}
+	// Plain Publish callers have no subject record yet. Keep the original
+	// occurrence time and any references on retries and deferred fan-out.
+	if _, recorded, err := recordSubject(ctx, tx, eventType, record.String(), nil, nil, now); err != nil || !recorded {
+		return err
+	}
 	if len(paused) > 0 {
 		// A paused sink receives nothing, but the skipped event is recorded so
 		// the loss is visible and countable on resume.

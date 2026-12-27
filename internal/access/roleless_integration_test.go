@@ -8,33 +8,27 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
-// An Owner can manage a user who holds no console role (a SCIM user with no
-// mapped group): give it a role, then disable it, and the lifecycle step reads
-// the empty role instead of failing on NULL. The lifecycle test schema is
-// narrow, so the one column change the full schema makes is applied here.
+// An Owner can grant a local person their first role or disable them without granting one.
 func TestLifecycleManagesAUserWithNoRole(t *testing.T) {
 	t.Parallel()
 	harness := startAccessLifecycleCompleteSchema(t)
 	ctx := context.Background()
-	if _, err := harness.AdminPool().Exec(ctx, `ALTER TABLE users ALTER COLUMN role DROP NOT NULL`); err != nil {
-		t.Fatal(err)
-	}
 	owner := seedLifecycleSession(ctx, t, harness, authz.Owner)
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
 	roleOf := func(id string) *string {
 		t.Helper()
 		var role *string
-		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, id).Scan(&role); err != nil {
+		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=$1)`, id).Scan(&role); err != nil {
 			t.Fatal(err)
 		}
 		return role
 	}
 
 	given := seedLifecycleSession(ctx, t, harness, authz.Operator)
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role=NULL WHERE id=$1`, given.UserID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `DELETE FROM access_assignments WHERE user_id=$1`, given.UserID); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Mutate(ctx, owner, given.UserID, ChangeRole, authz.Auditor); err != nil {
+	if err := assignChoice(ctx, t, service, owner, given.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("give a role-less user a role: %v", err)
 	}
 	if role := roleOf(given.UserID); role == nil || *role != "auditor" {
@@ -42,10 +36,10 @@ func TestLifecycleManagesAUserWithNoRole(t *testing.T) {
 	}
 
 	disabled := seedLifecycleSession(ctx, t, harness, authz.Operator)
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role=NULL WHERE id=$1`, disabled.UserID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `DELETE FROM access_assignments WHERE user_id=$1`, disabled.UserID); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Mutate(ctx, owner, disabled.UserID, Disable, ""); err != nil {
+	if err := service.ChangeLifecycle(ctx, owner, disabled.UserID, Disable); err != nil {
 		t.Fatalf("disable a role-less user: %v", err)
 	}
 	var state string

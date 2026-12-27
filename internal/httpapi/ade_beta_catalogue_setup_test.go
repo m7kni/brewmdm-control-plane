@@ -67,13 +67,14 @@ VALUES ($1,$2,1,$3,$3,'available')`, server, revision, observed); err != nil {
 	secondTime := failedAt.Format(time.RFC3339)
 	check("available", firstTime, firstTime, pilot)
 
-	// A fleet-reading non-Owner retains connector status, not catalogue access.
+	// Admin sees the catalogue. Fleet read alone only gives connector status.
 	viewer, sid := uuid.New(), uuid.New()
 	viewerToken := bytes.Repeat([]byte{0x51}, 32)
 	viewerCSRF := bytes.Repeat([]byte{0x52}, 32)
 	tokenDigest := profileRemovalHTTPDigest("brewmdm.session-token/v1", viewerToken)
 	csrfDigest := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", viewerCSRF)
-	f.exec(`INSERT INTO users(id,role,state) VALUES($1,'admin','active')`, viewer)
+	f.exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, viewer)
 	f.exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, viewer, tokenDigest[:], csrfDigest[:])
 	testdb.SignIn(f.ctx, t, f.h.MigrationPool(), sid)
 	req := mdmDeviceRouteRequest(http.MethodGet, adeTokenStatusPath)
@@ -84,9 +85,16 @@ VALUES ($1,$2,1,$3,$3,'available')`, server, revision, observed); err != nil {
 	req.Header.Set("X-CSRF-Token", csrf)
 	res := httptest.NewRecorder()
 	f.router.ServeHTTP(res, req)
+	var admin map[string]json.RawMessage
+	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &admin) != nil || !bytes.Contains(admin["betaCatalogue"], []byte("Fixture Pilot")) {
+		t.Fatalf("Admin catalogue: HTTP %d", res.Code)
+	}
+	f.exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, viewer)
+	res = httptest.NewRecorder()
+	f.router.ServeHTTP(res, req.Clone(f.ctx))
 	var ordinary map[string]json.RawMessage
 	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &ordinary) != nil || len(ordinary) != 2 || ordinary["asOf"] == nil || ordinary["token"] == nil {
-		t.Fatalf("non-Owner must retain only the existing ADE connection status: HTTP %d", res.Code)
+		t.Fatalf("Operator must retain only the existing ADE connection status: HTTP %d", res.Code)
 	}
 
 	f.exec(`UPDATE mdm_beta_catalogue_refresh_state SET last_completed_at=$2,outcome='failed' WHERE server_id=$1`, server, failedAt)

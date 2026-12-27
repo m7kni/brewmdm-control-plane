@@ -114,7 +114,7 @@ func proveMigrationConfigurationEvidence(ctx context.Context, t *testing.T, grap
 func proveMigrationAppReportedByDeclaration(ctx context.Context, t *testing.T, graph *ownedCheckinGraph, engine *declarative.PostgresEngine, _ *profiles.PostgresStore, enrolment uuid.UUID) {
 	t.Helper()
 	const bundle = "com.example.migration-app"
-	request := declarative.SaveRequest{DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: bundle, Payload: []byte(`{"BundleID":"com.example.migration-app","InstallBehavior":{"Install":"Required"}}`), EnrolmentIDs: []uuid.UUID{enrolment}}
+	request := declarative.SaveRequest{DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: bundle, Payload: []byte(`{"BundleID":"com.example.migration-app","InstallBehavior":{"Install":"Required","License":{"Assignment":"Device"}}}`), EnrolmentIDs: []uuid.UUID{enrolment}}
 	id, err := engine.Save(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func proveMigrationAppReportedByDeclaration(ctx context.Context, t *testing.T, g
 	// not withdraw it: the next update corrects the older one.
 	request.DeclarationID = id
 	request.EnrolmentIDs = nil
-	request.Payload = []byte(`{"BundleID":"com.example.migration-app"}`)
+	request.Payload = []byte(`{"BundleID":"com.example.migration-app","InstallBehavior":{"License":{"Assignment":"Device"}}}`)
 	if _, err = engine.Save(ctx, request); err != nil {
 		t.Fatal(err)
 	}

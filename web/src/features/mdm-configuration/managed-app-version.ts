@@ -50,17 +50,30 @@ export function parseStoreVersionInput(
     : text
 }
 
-export function storeVersionProblem(
+export function managedAppSourceProblem(
   payload: Record<string, unknown>,
-): string | null {
-  if (!hasStoreVersion(payload)) return null
-  if (!hasStoreSource(payload))
-    return 'A version pin needs one App Store ID or Store bundle ID as its only source. Clear the pin to use another source.'
+): { path: string; message: string } | null {
+  if (!hasStoreSource(payload)) {
+    if (!hasStoreVersion(payload)) return null
+    return {
+      path: storeVersionPath,
+      message:
+        'A version pin needs one App Store ID or Store bundle ID as its only source. Clear the pin to use another source.',
+    }
+  }
   const install = dictionary(payload.InstallBehavior)
-  if (!Number.isSafeInteger(install.Version))
-    return 'Enter a whole external version identifier this editor can represent exactly, or clear the field to leave it unpinned.'
+  if (hasStoreVersion(payload) && !Number.isSafeInteger(install.Version))
+    return {
+      path: storeVersionPath,
+      message:
+        'Enter a whole external version identifier this editor can represent exactly, or clear the field to leave it unpinned.',
+    }
   const assignment = dictionary(install.License).Assignment
   return assignment === 'Device' || assignment === 'User'
     ? null
-    : 'Set the licence assignment to Device or User before publishing a pin.'
+    : {
+        path: 'InstallBehavior.License.Assignment',
+        message:
+          'Choose Device or User to match the App Store licence assignment. Set up the licence in Apps and Books before installation.',
+      }
 }

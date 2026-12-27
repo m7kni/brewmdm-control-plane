@@ -1023,7 +1023,8 @@ func seedUpdateHumanSession(ctx context.Context, t *testing.T, harness *testdb.H
 	token := sha256.Sum256([]byte("update-browser-token-" + sessionID))
 	csrf := sha256.Sum256([]byte("update-browser-csrf-" + sessionID))
 	if _, err := harness.ApplicationPool().Exec(ctx, `
-		INSERT INTO users (id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+		WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s user: %v", role, err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `
@@ -1166,12 +1167,13 @@ func TestAccessGroupRing(t *testing.T) {
 	h := startEndpointUpdateServiceSchema(t)
 	ctx := t.Context()
 	owner := seedUpdateHumanSession(ctx, t, h, authz.Owner)
-	admin := seedUpdateHumanSession(ctx, t, h, authz.Admin)
+	actor := seedUpdateHumanSession(ctx, t, h, authz.Operator)
 	device := seedUpdateDevice(ctx, t, h)
 	s := NewService(h.ApplicationPool(), &updateAuditAppender{delegate: audit.NewPostgresAppender()}, acceptUpdateManifest, acceptUpdateRollback)
-	root := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, device.id)
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "fleet.ring.read", "fleet.ring.manage")
+	root := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device.id)
 	testdb.SetAccessRule(t, h, owner.UserID, root, `{"predicate":{"fact":"ring","op":"equals","value":"broad"}}`)
-	if err := s.AssignRing(ctx, admin, device.id, RingEarly); !errors.Is(err, ErrForbidden) {
+	if err := s.AssignRing(ctx, actor, device.id, RingEarly); !errors.Is(err, ErrForbidden) {
 		t.Errorf("assign ring = %v, want forbidden", err)
 	}
 	if err := s.AssignRing(ctx, owner, device.id, RingEarly); err != nil {

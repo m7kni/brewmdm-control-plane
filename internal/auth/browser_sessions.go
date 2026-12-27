@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/authdb"
 )
@@ -25,14 +26,15 @@ type BrowserSessionView struct {
 	UserID            string
 	DisplayName       string
 	Role              authz.Role
+	Assignments       []Assignment `json:"-"`
 	Scope             authz.SessionScope
 	IdleExpiresAt     time.Time
 	AbsoluteExpiresAt time.Time
 	// EndReason, on an anonymous view only, says why the session the browser
 	// still presents ended on its own; empty when it did not or is unknown.
 	EndReason SessionEndReason
-	// CustomCapabilities is resolved from the current role only for an OIDC
-	// custom session. It is display data, never request authority.
+	// CustomCapabilities projects navigation for custom and multi-role
+	// sessions. It is display data, never request authority.
 	CustomCapabilities authz.CapabilitySet `json:"-"`
 }
 
@@ -59,7 +61,7 @@ func (store *Store) GetBrowserSession(ctx context.Context, sessionToken, csrfTok
 		}
 		queries := authdb.New(tx)
 		row, err := queries.GetBrowserSession(ctx, authdb.GetBrowserSessionParams{
-			TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Now: pgAuthTimestamp(now),
+			TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Now: pgconv.Timestamptz(now.UTC()),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			result.EndReason, err = endedBrowserSessionReason(ctx, queries, tokenDigest[:], csrfDigest[:], now)
@@ -71,9 +73,8 @@ func (store *Store) GetBrowserSession(ctx context.Context, sessionToken, csrfTok
 			}
 			return err
 		}
-		role := roleFromText(row.Role)
 		scope := authz.SessionScope(row.Scope)
-		if (!authz.ValidRole(role) && role != authz.Custom) || scope != authz.GeneralSession {
+		if scope != authz.GeneralSession {
 			return errors.New("browser session authority is invalid")
 		}
 		lifetimes, err := generalSessionLifetimes(ctx, tx)
@@ -83,7 +84,7 @@ func (store *Store) GetBrowserSession(ctx context.Context, sessionToken, csrfTok
 		bounds := boundGeneralSession(lifetimes, row.CreatedAt.Time, row.LastSeenAt.Time, row.IdleExpiresAt, row.AbsoluteExpiresAt)
 		if bounds.endedAt(now) != "" {
 			locked, err := queries.GetSessionForAuthorization(ctx, authdb.GetSessionForAuthorizationParams{
-				TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Scope: string(GeneralSession), Now: pgAuthTimestamp(now),
+				TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Scope: string(GeneralSession), Now: pgconv.Timestamptz(now.UTC()),
 			})
 			if errors.Is(err, pgx.ErrNoRows) {
 				// Another request ended or revoked it first.
@@ -105,12 +106,7 @@ func (store *Store) GetBrowserSession(ctx context.Context, sessionToken, csrfTok
 			bounds = lockedBounds
 		}
 		userID, sessionID := uuid.UUID(row.UserID.Bytes), uuid.UUID(row.ID.Bytes)
-		var customCapabilities authz.CapabilitySet
-		if role == authz.Custom {
-			customCapabilities, err = browserCustomCapabilities(ctx, tx, userID, sessionID, now)
-		} else {
-			_, err = readOIDCProvenance(ctx, tx, userID, sessionID)
-		}
+		assignments, customCapabilities, err := browserAssignments(ctx, tx, userID, sessionID, now)
 		// A session every other route refuses reads as signed out.
 		if errors.Is(err, ErrSessionUnavailable) {
 			return nil
@@ -119,7 +115,8 @@ func (store *Store) GetBrowserSession(ctx context.Context, sessionToken, csrfTok
 			return err
 		}
 		result = BrowserSessionView{
-			SessionID: sessionID.String(), Authenticated: true, UserID: userID.String(), Role: role, Scope: scope,
+			SessionID: sessionID.String(), Authenticated: true, UserID: userID.String(), Role: displayRole(assignments), Scope: scope,
+			Assignments:        assignments,
 			DisplayName:        store.browserDisplayName(ctx, tx, userID, sessionID),
 			CustomCapabilities: customCapabilities,
 			IdleExpiresAt:      bounds.idle, AbsoluteExpiresAt: bounds.absolute,
@@ -134,7 +131,7 @@ func (store *Store) GetBrowserSession(ctx context.Context, sessionToken, csrfTok
 // holder of both exact credentials learns why.
 func endedBrowserSessionReason(ctx context.Context, queries *authdb.Queries, tokenDigest, csrfDigest []byte, now time.Time) (SessionEndReason, error) {
 	ended, err := queries.GetEndedBrowserSession(ctx, authdb.GetEndedBrowserSessionParams{
-		TokenDigest: tokenDigest, CsrfDigest: csrfDigest, Now: pgAuthTimestamp(now),
+		TokenDigest: tokenDigest, CsrfDigest: csrfDigest, Now: pgconv.Timestamptz(now.UTC()),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -165,7 +162,7 @@ func (store *Store) RefreshBrowserSession(ctx context.Context, sessionToken, csr
 		}
 		queries := authdb.New(tx)
 		locked, err := queries.GetSessionForAuthorization(ctx, authdb.GetSessionForAuthorizationParams{
-			TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Scope: string(GeneralSession), Now: pgAuthTimestamp(now),
+			TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Scope: string(GeneralSession), Now: pgconv.Timestamptz(now.UTC()),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrSessionUnavailable
@@ -193,7 +190,7 @@ func (store *Store) RefreshBrowserSession(ctx context.Context, sessionToken, csr
 			return nil
 		}
 		row, err := queries.RefreshBrowserSession(ctx, authdb.RefreshBrowserSessionParams{
-			Now: pgAuthTimestamp(now), AbsoluteExpiresAt: pgAuthTimestamp(bounds.absolute), IdleExpiresAt: pgAuthTimestamp(now.Add(lifetimes.Idle)),
+			Now: pgconv.Timestamptz(now.UTC()), AbsoluteExpiresAt: pgconv.Timestamptz(bounds.absolute.UTC()), IdleExpiresAt: pgconv.Timestamptz(now.Add(lifetimes.Idle).UTC()),
 			TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:],
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -205,19 +202,15 @@ func (store *Store) RefreshBrowserSession(ctx context.Context, sessionToken, csr
 			}
 			return err
 		}
-		role := roleFromText(row.Role)
 		scope := authz.SessionScope(row.Scope)
-		if (!authz.ValidRole(role) && role != authz.Custom) || scope != authz.GeneralSession {
+		if scope != authz.GeneralSession {
 			return errors.New("refreshed browser session authority is invalid")
 		}
 		id := uuid.UUID(row.ID.Bytes)
 		userID := uuid.UUID(row.UserID.Bytes)
-		var customCapabilities authz.CapabilitySet
-		if role == authz.Custom {
-			customCapabilities, err = browserCustomCapabilities(ctx, tx, userID, id, now)
-			if err != nil {
-				return err
-			}
+		assignments, customCapabilities, err := browserAssignments(ctx, tx, userID, id, now)
+		if err != nil {
+			return err
 		}
 		freshAt := row.FreshAt.Time.UTC()
 		idleExpiresAt := row.IdleExpiresAt.Time.UTC()
@@ -227,7 +220,8 @@ func (store *Store) RefreshBrowserSession(ctx context.Context, sessionToken, csr
 			IdleExpiresAt: idleExpiresAt, IdleRemaining: idleExpiresAt.Sub(now), ExpiresAt: absoluteExpiresAt,
 		}
 		view = BrowserSessionView{
-			Authenticated: true, UserID: session.UserID, Role: role, Scope: scope,
+			Authenticated: true, UserID: session.UserID, Role: displayRole(assignments), Scope: scope,
+			Assignments:        assignments,
 			DisplayName:        store.browserDisplayName(ctx, tx, userID, id),
 			CustomCapabilities: customCapabilities,
 			IdleExpiresAt:      idleExpiresAt, AbsoluteExpiresAt: absoluteExpiresAt,
@@ -240,19 +234,30 @@ func (store *Store) RefreshBrowserSession(ctx context.Context, sessionToken, csr
 	return session, view, err
 }
 
-// browserCustomCapabilities uses the business-route resolver, including its
-// OIDC provenance and live capability set. The paired-cookie caller supplied
-// the session locator. Do not acquire user locks after the refresh locks its
-// session or project a preset if the user changed roles between the two reads.
-func browserCustomCapabilities(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time) (authz.CapabilitySet, error) {
+// displayRole matches the people list's sort key, not the user's authority.
+func displayRole(assignments []Assignment) authz.Role {
+	for _, role := range []authz.Role{authz.Owner, authz.Admin, authz.Operator, authz.Auditor} {
+		for _, a := range assignments {
+			if a.Role == role {
+				return role
+			}
+		}
+	}
+	return authz.Custom
+}
+
+// Project the same assignments and provenance as business routes. Do not
+// acquire user locks after the refresh locks its session.
+func browserAssignments(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time) ([]Assignment, authz.CapabilitySet, error) {
 	principal, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, LockNone)
+	var custom authz.CapabilitySet
 	if err != nil {
-		return authz.CapabilitySet{}, err
+		return nil, custom, err
 	}
-	if principal.Role != authz.Custom {
-		return authz.CapabilitySet{}, ErrSessionUnavailable
+	if len(principal.Assignments) > 1 || displayRole(principal.Assignments) == authz.Custom {
+		custom = authz.CapabilitySetOf(principal.NavigationCapabilities()...)
 	}
-	return principal.Capabilities, nil
+	return principal.Assignments, custom, nil
 }
 
 // LogoutBrowserSession revokes exactly the general session named by the paired
@@ -271,7 +276,7 @@ func (store *Store) LogoutBrowserSession(ctx context.Context, sessionToken, csrf
 			return err
 		}
 		return authdb.New(tx).RevokeBrowserSession(ctx, authdb.RevokeBrowserSessionParams{
-			RevokedAt: pgAuthTimestamp(now), TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:],
+			RevokedAt: pgconv.Timestamptz(now.UTC()), TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:],
 		})
 	})
 }

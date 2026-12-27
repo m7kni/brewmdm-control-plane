@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
@@ -65,6 +67,49 @@ func TestPackageFindingsGroupLatestRefreshByCanonicalPackageAndDistinctDevice(t 
 	if second.AdvisoryID != "OSV-B" || second.FixedVersion != nil || second.AffectedDevices != 1 || second.PackageAdvisories != 2 || second.PackageAffectedDevices != 2 {
 		t.Fatalf("second package finding = %#v", second)
 	}
+
+	t.Run("selected token filters before counts and limits", func(t *testing.T) {
+		pool := harness.ApplicationPool()
+		person := uuid.NewString()
+		if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, person); err != nil {
+			t.Fatal(err)
+		}
+		group := testdb.DeviceAccessGroup(t, harness, owner.UserID, person, secondDevice)
+		tokens, err := apitoken.NewService(pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		minted, err := tokens.EnableReadScopes().Mint(ctx, owner, apitoken.MintInput{
+			Name: "Finding reader", ExpiresAt: time.Now().Add(time.Hour), Actions: []string{"vulnerabilities:read"},
+			Scope: &apitoken.ActionScope{Kind: "groups", DeviceGroupIDs: []string{group}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, err := tokens.AdmitSelected(ctx, minted.Secret, "vulnerabilities:read", "GET /api/v1/vulnerabilities/packages")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reads := NewReadService(pool, 1)
+		page, err := reads.PackageFindings(ctx, session)
+		if err != nil || page.Truncated || len(page.Items) != 1 || page.Items[0].AdvisoryID != "OSV-A" || page.Items[0].AffectedDevices != 1 || page.Items[0].PackageAdvisories != 1 || page.Items[0].SeverityVaries {
+			t.Fatalf("wrong group totals: %+v, %v", page, err)
+		}
+		overview, err := reads.Overview(ctx, session)
+		if err != nil || overview.Truncated || overview.Coverage.AssessedInstallations != 1 || len(overview.Findings) != 1 || overview.Findings[0].InstalledVersion != "8.10.0" || overview.AppAssessments != nil {
+			t.Fatalf("wrong scoped overview: %+v, %v", overview, err)
+		}
+		if _, err := reads.OpenFindingTrend(ctx, session); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("fleet-wide trend with selected groups: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `SELECT fleet_config_delete_resource('group',$1)`, group); err != nil {
+			t.Fatal(err)
+		}
+		if page, err := reads.PackageFindings(ctx, session); err != nil || len(page.Items) != 0 || page.Truncated {
+			t.Fatalf("findings after group deletion: %+v, %v", page, err)
+		}
+	})
 }
 
 func TestOverviewReturnsRecordedProviderFailureCount(t *testing.T) {
@@ -474,7 +519,8 @@ func seedAdvisoryReadSession(ctx context.Context, t *testing.T, harness *testdb.
 	userID, sessionID := uuid.NewString(), uuid.NewString()
 	tokenDigest := sha256.Sum256([]byte("token"))
 	csrfDigest := sha256.Sum256([]byte("csrf"))
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES ($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),'infinity','infinity')`, sessionID, userID, tokenDigest[:], csrfDigest[:]); err != nil {

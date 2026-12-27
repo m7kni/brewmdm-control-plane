@@ -166,6 +166,9 @@ test(
       if (pathname === `/api/v1/scripts/${scriptId}/runs`) {
         return route.fulfill({ json: { items: [], waitingForUser: [] } })
       }
+      if (pathname === `/api/v1/scripts/${scriptId}/scheduled-runs`) {
+        return route.fulfill({ json: { items: [] } })
+      }
       if (pathname === '/api/v1/device-groups') {
         return route.fulfill({ json: { items: groups, nextCursor: null } })
       }
@@ -240,7 +243,8 @@ test(
 
     await expect(page.locator('#assign-group-0')).toHaveValue(pilotGroupId)
     await expect(page.locator('#assign-freq-0')).toHaveValue('recurring')
-    await expect(page.locator('#assign-interval-0')).toHaveValue('3600')
+    await expect(page.locator('#assign-interval-0')).toHaveValue('1')
+    await expect(page.locator('#assign-unit-0')).toHaveValue('hours')
     await expect(page.locator('#assign-retry-0')).toHaveValue('2')
     await expect(page.locator('#assign-group-1')).toHaveValue(canaryGroupId)
     await expect(page.locator('#assign-freq-1')).toHaveValue('once')

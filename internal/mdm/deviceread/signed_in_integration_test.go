@@ -26,7 +26,7 @@ func TestASignedInEnrolmentNamesItsPersonAndGivesItsAgentACustodian(t *testing.T
 	}
 	const channel = "signed-in-channel"
 	user, identity, enrolment := uuid.New(), uuid.New(), uuid.New()
-	exec("INSERT INTO users(id,role,state) VALUES ($1,NULL,'active')", user)
+	exec("INSERT INTO users(id,state) VALUES($1,'active')", user)
 	// The administrator's sign-in made the connection that issues this identity.
 	exec("INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) SELECT $1,id,issuer,'person',$2 FROM oidc_connections", identity, user)
 	for _, lineage := range []string{"signed-in", "owner"} {

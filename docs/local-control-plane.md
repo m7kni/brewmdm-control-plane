@@ -107,19 +107,19 @@ Continue with the [offline check, startup and first Owner sign-in](guide/self-ho
 
 ### Directory users and console roles
 
-An unknown identity cannot sign in by default. An Owner can assign a person
-explicitly, or allow just-in-time admission as Auditor after confirming the
-provider already restricts application assignment. A person the directory
+An unknown identity cannot sign in by default. An Owner or Admin can assign a
+person explicitly or allow just-in-time admission as Auditor after confirming
+the provider already restricts application assignment. A person the directory
 (SCIM) provisions without a mapped group has no role and cannot open a console
-session. When their groups stop mapping to any role, the role is removed, their
-sessions and API tokens end, and a `scim.user.role-changed` audit event records
-the removal. They remain active so a later mapping restores access.
+session. See [console identity and access](guide/identity/console-access.md#scim-provisions-people-and-groups)
+for how group mappings determine their assignments and device scopes.
 
-On upgrade, one reconcile applies the same rule to existing data: every non-Owner SCIM user in no mapped group
-loses whatever console role they held (the old Auditor fallback, but also an Admin, Operator or custom role
-assigned by hand), along with their sessions, API tokens and agent grants. The group mapping is the only role
-authority for a SCIM user, as it is for every later SCIM change. Owners are never touched. Map the groups before
-upgrading if any SCIM user should keep a role.
+Membership, group and account changes reconcile directory assignments together.
+The server rechecks sessions, credentials and pending personal work against the
+remaining authority. Losing all mappings ends console sessions and revokes
+dependent credentials, but does not by itself disable the person. A later mapping
+can grant access again without reviving revoked credentials. Removing the active
+connection does not restore hand-assigned roles.
 
 A directory change reinstates a disabled person only when the request itself says `active: true`. A name, user name or
 group update never does, on PATCH, PUT or POST, so it cannot undo **Disable** in **Settings > People and roles**.
@@ -133,8 +133,7 @@ then rotate the SCIM credential and map the groups again.
 
 ### Who can add software
 
-Putting new software, or your own code, in reach of a Mac needs the `software.manage` capability. Owners and Admins
-hold it. No custom role can. An agent credential works on these routes with the authority of the Owner who issued it.
+Managing software sources and delivering a package from a web address need fleet-wide `software.manage`. Owners and Admins hold it, and it can be granted to a custom role. An agent credential works on these routes with the current authority and scope of its issuer. Profile imports, protected replacements, reusable data files and declarations that carry code also require the Owner or Admin role.
 
 | Needs `software.manage` | Stays with `operations.create` (Owner, Admin, Operator) |
 | --- | --- |
@@ -142,10 +141,10 @@ hold it. No custom role can. An agent credential works on these routes with the 
 | Approve or promote a revision, and approve an App Auto-Patch definitions package | Assign or install an approved revision, and offer it in self-service |
 | Send one package to a Mac from a web address, including the Homebrew and agent steps | Retry, reconcile or withdraw a delivery |
 | Save a declaration that installs software or runs code | Save any other declaration type, and assign a saved declaration |
-| Add a Homebrew tap, or point a known tap at another address | Add a tap that is already set up to more Macs, and install, upgrade or remove packages from it |
+| Add a Homebrew tap, or point a known tap at another address, when tap operations are available | Add a tap that is already set up to more Macs, and install, upgrade or remove packages from it |
 | Upload, import, replace or restore a custom configuration profile | Assign or remove an existing profile, and save profiles from the console's settings forms |
 
-Attaching a script to a catalogue item needs `software.manage` and `scripts.manage`, because it decides what runs as root.
+Attaching a script to a catalogue item needs fleet-wide `software.manage` and `scripts.manage`, because it decides what runs on the Mac.
 Uninstalling an item from a Mac needs `software.manage`.
 Reading what the script printed needs `fleet.read` and `scripts.run`.
 
@@ -165,15 +164,17 @@ A tap is its name and its address together. It is already set up when one of the
 Installing a formula by its full name, `owner/tap/formula`, adds the tap to a Mac only when that Mac's policy trusts
 the tap. The agent clones the remote that the policy names. The formula needs a bottle, and a Mac that uses a package
 mirror gets no new tap. An install, a campaign or a schedule that names a package in full needs `software.manage`
-unless the tap is set up or already on the Mac. A schedule checks again when it runs. Installing one package does not set the tap up for other Macs.
+unless the tap is set up or already on the Mac. The capability must be fleet-wide, in addition to `operations.create`. A schedule checks again when it runs. Installing one package does not set the tap up for other Macs.
 
 A custom profile is any profile that the settings forms could not have made. The forms make a profile with one payload
-of a type that Apple documents. These always count as custom: a file that has several payloads, the custom preferences
-editor, managed preferences (`com.apple.ManagedClient.preferences`), login and logout scripts
-(`com.apple.mcxloginscripts`), a file imported to the library, a restored file and a profile offered as an optional
-install. A benchmark that BrewMDM ships is not custom, so an Operator can assign it. An Operator cannot replace a custom profile from a settings form.
+of a type that Apple documents. A file with several payloads, managed preferences
+(`com.apple.ManagedClient.preferences`) or login and logout scripts (`com.apple.mcxloginscripts`) is custom.
+Library imports, protected replacements and optional profile offers also require Owner or Admin authority.
+The typed custom preferences editor uses `operations.create` within the caller's scope. Restoration also uses that
+authority when the restored profile and any latest stored revision under its identifier match the settings forms.
+A benchmark that BrewMDM ships is not custom, so an Operator can assign it. An Operator cannot replace a custom profile from a settings form.
 
-A custom role that holds `operations.create` can do what an Operator can.
+A custom role with `operations.create` can perform operations permitted by that capability within its scope.
 Approved publishers are a setting, so changing them needs `governance.mutate`.
 
 ## 2. Establish Owner access
@@ -315,14 +316,14 @@ supported claim queue and decision requests. Do not recreate the agent's
 signed enrolment requests by hand.
 
 If a device must no longer be trusted, use
-`POST /api/v1/devices/{deviceId}/revoke` through the Owner surface. Revocation
+`POST /api/v1/devices/{deviceId}/revoke` as an Owner or Admin. Revocation
 invalidates its authority and is not reversible. Returning that Mac requires
 a new enrolment rather than direct edits to device, key, session, or policy
 rows.
 
 ## 4. Author and activate Homebrew policy
 
-The mounted Owner policy interface is:
+Owners and Admins use these policy operations:
 
 - `GET /api/v1/policy`
 - `POST /api/v1/policy/activate`
@@ -333,7 +334,7 @@ identities. It uses an expected current revision and an idempotency key. Read
 the current policy immediately before authoring, and use the live OpenAPI
 schema rather than copying an old request example.
 
-Activation re-establishes the required Owner authority inside the service; a
+Activation rechecks the required Owner or Admin authority inside the service; a
 stale or insufficient session is refused. A development-auth session exists
 only for an isolated development run and does not relax policy authority or
 make the configuration production-safe.
@@ -717,8 +718,9 @@ device-specific evidence.
 ### Stored declarations Apple's schema refuses
 
 Saving, revising, assigning and enabling check a declaration payload against the pinned Apple schema: required keys,
-value types, choices, bounds and Apple's stated presence rules, at every depth of a nested value. A declaration stored
-before a check existed stays delivered and is never rewritten. To find and repair one:
+value types, choices, bounds and Apple's stated presence rules, at every depth of a nested value. The server also checks
+the licence type of managed Store apps. A declaration stored before a check existed stays delivered and is never
+rewritten. To find and repair one:
 
 1. Run `brewmdmd declaration-payload-report`. It only reads, and prints one line per assigned declaration with the
    key path and a fixed reason, never a value. Assigning or enabling names the same declaration and key.

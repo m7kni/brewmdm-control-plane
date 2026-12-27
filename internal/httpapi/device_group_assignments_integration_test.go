@@ -142,13 +142,21 @@ func TestDeviceGroupAssignedItemsHTTP(t *testing.T) {
 		t.Fatalf("atomic audit outbox=%d error=%v", outbox, err)
 	}
 
+	f.exec(t, `UPDATE access_assignments SET role='admin'`)
+	read(t, assignedGroupA, true,
+		"profile:Fixture network profile:included", "brewfile:Fixture tools:targeted", "profile-layer:Fixture layer:targeted",
+		"remediation-exclusion:Automatic remediation:excluded", "diagnostics-level:Diagnostics levels:targeted", "operation-schedule:fixture-formula:targeted",
+		"maintenance-window:Fixture window:targeted", "endpoint-secret:"+endpointAuditName+":targeted")
+	if count := f.auditCount(t); count != 4 {
+		t.Fatalf("Admin sensitive read audit count=%d", count)
+	}
 	// A forbidden source returning zero rows could hide a faulty read. Remove
 	// app SELECT altogether to prove these requests do not touch those sources.
 	f.exec(t, `REVOKE SELECT ON endpoint_secret_group_targets, brewfiles, remediation_group_exclusions FROM brewmdm_app`)
 	visible := []string{"profile:Fixture network profile:included", "profile-layer:Fixture layer:targeted", "operation-schedule:fixture-formula:targeted", "maintenance-window:Fixture window:targeted"}
-	for _, role := range []string{"admin", "operator", "auditor"} {
+	for _, role := range []string{"operator", "auditor"} {
 		t.Run(role, func(t *testing.T) {
-			f.exec(t, `UPDATE users SET role=$1`, role)
+			f.exec(t, `UPDATE access_assignments SET role=$1`, role)
 			want := slices.Clone(visible)
 			if role != "operator" {
 				want = append(want, "diagnostics-level:Diagnostics levels:targeted")
@@ -164,7 +172,7 @@ func TestDeviceGroupAssignedItemsHTTP(t *testing.T) {
 		})
 	}
 	f.exec(t, `GRANT SELECT ON endpoint_secret_group_targets, brewfiles, remediation_group_exclusions TO brewmdm_app`)
-	f.exec(t, `UPDATE users SET role='owner'`)
+	f.exec(t, `UPDATE access_assignments SET role='owner'`)
 	for _, csrf := range []string{"", "mismatched"} {
 		req := endpointSecretOwnerRequest(http.MethodGet, path(assignedGroupA), "").WithContext(f.ctx)
 		req.Body = nil
@@ -183,7 +191,7 @@ func TestDeviceGroupAssignedItemsHTTP(t *testing.T) {
 	if response := f.request(http.MethodGet, path("99999999-9999-4999-8999-999999999999"), ""); response.Code != http.StatusNotFound {
 		t.Fatalf("missing group: status=%d", response.Code)
 	}
-	if count := f.auditCount(t); count != 3 {
+	if count := f.auditCount(t); count != 4 {
 		t.Fatalf("denied/missing reads changed audit count to %d", count)
 	}
 
@@ -196,7 +204,7 @@ func TestDeviceGroupAssignedItemsHTTP(t *testing.T) {
 		}
 		response := f.request(http.MethodGet, path(assignedGroupA), "")
 		if response.Code != http.StatusServiceUnavailable || response.Header().Get("Cache-Control") != "no-store" ||
-			strings.Contains(response.Body.String(), `"items"`) || strings.Contains(response.Body.String(), endpointAuditName) || f.auditCount(t) != 3 {
+			strings.Contains(response.Body.String(), `"items"`) || strings.Contains(response.Body.String(), endpointAuditName) || f.auditCount(t) != 4 {
 			t.Fatalf("audit %s failure did not fail closed: status=%d", phase, response.Code)
 		}
 		f.exec(t, `DROP TRIGGER fail_group_secret ON audit_events`)

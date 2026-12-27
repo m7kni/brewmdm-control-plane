@@ -150,13 +150,13 @@ func TestEndpointSecretMetadataReadAuthorizationAndFreshWritesHTTP(t *testing.T)
 		}
 	}
 	// Current persisted role, not the role at login, controls capability checks.
-	f.exec(t, `UPDATE users SET role='auditor'`)
+	f.exec(t, `UPDATE access_assignments SET role='auditor'`)
 	for _, path := range []string{"/api/v1/endpoint-secrets", "/api/v1/endpoint-secrets/" + id} {
 		if response := f.request(http.MethodGet, path, ""); response.Code != http.StatusForbidden {
 			t.Fatalf("missing capability read=%d", response.Code)
 		}
 	}
-	f.exec(t, `UPDATE users SET role='owner'`)
+	f.exec(t, `UPDATE access_assignments SET role='owner'`)
 	f.exec(t, `UPDATE sessions SET idle_expires_at=clock_timestamp()-interval '1 second'`)
 	if response := f.request(http.MethodGet, "/api/v1/endpoint-secrets/"+id, ""); response.Code != http.StatusUnauthorized {
 		t.Fatalf("expired read=%d", response.Code)

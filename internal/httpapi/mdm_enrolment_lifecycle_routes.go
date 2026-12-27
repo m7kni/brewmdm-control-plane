@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrol"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrolmentlife"
 )
@@ -128,7 +129,7 @@ func (r mdmEnrolmentLifecycleRoutes) request(w http.ResponseWriter, req *http.Re
 	}
 	if retire {
 		var text string
-		if json.Unmarshal(fields[targetField], &text) != nil || !canonicalUUID(text) {
+		if json.Unmarshal(fields[targetField], &text) != nil || !canonicalid.Valid(text) {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return enrolmentlife.IssueRequest{}, uuid.Nil, false
 		}

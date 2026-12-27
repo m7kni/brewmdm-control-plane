@@ -16,8 +16,10 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -93,20 +95,66 @@ type PPPCEditorSchemaField struct {
 type PPPCEditorSchemaResponse struct {
 	AppleRevision string                  `json:"appleRevision"`
 	PayloadType   string                  `json:"payloadType"`
-	Target        schema.Target           `json:"target"`
+	Target        *schema.Target          `json:"target,omitempty"`
 	Fields        []PPPCEditorSchemaField `json:"fields"`
+}
+
+// requireEditorSchemaReadTx authorises static form-definition reads through
+// QualifyForList with operations.read so a qualifying assignment succeeds even
+// when it covers zero devices, while a caller lacking operations.read is
+// refused.
+func requireEditorSchemaReadTx(ctx context.Context, tx pgx.Tx, session auth.Session) (auth.Actor, []uuid.UUID, bool, error) {
+	now, err := storepkg.DatabaseNow(ctx, tx)
+	if err != nil {
+		return auth.Actor{}, nil, false, err
+	}
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsRead, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return auth.Actor{}, nil, false, ErrForbidden
+	}
+	if err != nil {
+		return auth.Actor{}, nil, false, err
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.profile-editors.read", authz.OperationsRead))
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return auth.Actor{}, nil, false, ErrForbidden
+	}
+	if err != nil {
+		return auth.Actor{}, nil, false, err
+	}
+	restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+	if err != nil {
+		return auth.Actor{}, nil, false, err
+	}
+	return actor, qualified, restricted, nil
 }
 
 func (service *Service) PPPCEditorSchema(ctx context.Context, session auth.Session, enrolmentID string) (PPPCEditorSchemaResponse, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(enrolmentID) {
+	if !ok {
+		return PPPCEditorSchemaResponse{}, ErrInvalidDelivery
+	}
+	if enrolmentID == "" {
+		if err := storepkg.WithTx(ctx, store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			_, _, _, err := requireEditorSchemaReadTx(ctx, tx, session)
+			return err
+		}); err != nil {
+			return PPPCEditorSchemaResponse{}, err
+		}
+		response := PPPCEditorSchemaResponse{AppleRevision: schema.GeneratedPPPCEditorDescriptor.AppleRevision, PayloadType: schema.GeneratedPPPCEditorDescriptor.PayloadType}
+		for _, field := range PPPCEditorSchema() {
+			response.Fields = append(response.Fields, PPPCEditorSchemaField{PPPCEditorField: field, Available: true})
+		}
+		return response, nil
+	}
+	if !canonicalid.Valid(enrolmentID) {
 		return PPPCEditorSchemaResponse{}, ErrInvalidDelivery
 	}
 	target, err := store.editorTarget(ctx, session, enrolmentID)
 	if err != nil {
 		return PPPCEditorSchemaResponse{}, err
 	}
-	response := PPPCEditorSchemaResponse{AppleRevision: schema.GeneratedPPPCEditorDescriptor.AppleRevision, PayloadType: schema.GeneratedPPPCEditorDescriptor.PayloadType, Target: target}
+	response := PPPCEditorSchemaResponse{AppleRevision: schema.GeneratedPPPCEditorDescriptor.AppleRevision, PayloadType: schema.GeneratedPPPCEditorDescriptor.PayloadType, Target: &target}
 	for _, field := range PPPCEditorSchema() {
 		entry := PPPCEditorSchemaField{PPPCEditorField: field, Available: true}
 		if err := schema.ValidateKey(schema.FamilyProfile, schema.GeneratedPPPCEditorDescriptor.PayloadType, field.Path, target); err != nil {
@@ -138,7 +186,7 @@ func editorDocumentReader(session auth.Session) (auth.Session, error) {
 
 func (service *Service) SavePPPCEditor(ctx context.Context, session auth.Session, request PPPCEditorSaveRequest, idempotencyKey string) (PPPCEditorSaveResponse, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(request.EnrolmentID) || !validPayloadIdentifier(request.ProfileIdentifier) || request.DisplayName == "" || len(request.DisplayName) > EditorDisplayNameMaxBytes || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
+	if !ok || !canonicalid.Valid(request.EnrolmentID) || !validPayloadIdentifier(request.ProfileIdentifier) || request.DisplayName == "" || len(request.DisplayName) > EditorDisplayNameMaxBytes || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
 		return PPPCEditorSaveResponse{}, ErrInvalidDelivery
 	}
 	if request.RestoreBackup && (request.DocumentID != "" || service.layer == nil) {
@@ -166,7 +214,7 @@ func (service *Service) SavePPPCEditor(ctx context.Context, session auth.Session
 		if err != nil {
 			return PPPCEditorSaveResponse{}, ErrInvalidDelivery
 		}
-		existing, err := store.loadEditorDocument(ctx, readSession, parsed)
+		existing, err := store.loadEditorDocumentByKind(ctx, readSession, parsed, "pppc", true)
 		if err != nil {
 			return PPPCEditorSaveResponse{}, err
 		}
@@ -242,18 +290,28 @@ func (service *Service) GetPPPCEditor(ctx context.Context, session auth.Session,
 	if !ok {
 		return PPPCEditorDocument{}, ErrInvalidDelivery
 	}
-	return store.loadEditorDocument(ctx, session, parsed)
+	return store.loadEditorDocumentByKind(ctx, session, parsed, "pppc", false)
 }
 
 func (store *PostgresStore) editorTarget(ctx context.Context, session auth.Session, enrolmentID string) (schema.Target, error) {
 	parsed, _ := canonicalid.Read(enrolmentID)
 	var target schema.Target
 	err := storepkg.WithTx(ctx, store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if err := requireCapability(ctx, tx, session, authz.OperationsRead, false); err != nil {
+		actor, _, restricted, err := requireEditorSchemaReadTx(ctx, tx, session)
+		if err != nil {
 			return err
 		}
-		var err error
-		target, err = editorTargetTx(ctx, tx, toPGUUID(parsed))
+		if restricted {
+			decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("mdm.profile-editors.target.read", authz.OperationsRead),
+				devicescope.Target{Kind: devicescope.TargetEnrolment, ID: parsed})
+			if err != nil {
+				return err
+			}
+			if decision.Result != auth.Permit {
+				return ErrNotFound
+			}
+		}
+		target, err = editorTargetTx(ctx, tx, pgconv.UUID(parsed))
 		return err
 	})
 	return target, err
@@ -315,20 +373,39 @@ WHERE document.id=$1 FOR UPDATE OF document`, documentID).Scan(&persistedEnrolme
 	return PPPCEditorDocument{ID: documentID.String(), RevisionID: revisionID.String(), ProfileID: profileID.String(), EnrolmentID: request.EnrolmentID, ProfileIdentifier: request.ProfileIdentifier, ProfileUUID: profileUUID.String(), PayloadUUID: payloadUUID.String(), DisplayName: request.DisplayName, Payload: append(json.RawMessage(nil), canonical...)}, nil
 }
 
-func (store *PostgresStore) loadEditorDocument(ctx context.Context, session auth.Session, documentID uuid.UUID) (PPPCEditorDocument, error) {
+func (store *PostgresStore) loadEditorDocumentByKind(ctx context.Context, session auth.Session, documentID uuid.UUID, editorKind string, forEdit bool) (PPPCEditorDocument, error) {
 	var result PPPCEditorDocument
 	err := storepkg.WithTx(ctx, store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if err := requireCapability(ctx, tx, session, authz.OperationsRead, false); err != nil {
+		actor, qualified, restricted, err := requireEditorSchemaReadTx(ctx, tx, session)
+		if err != nil {
 			return err
 		}
 		var id, revisionID, profileID, enrolmentID, profileUUID, payloadUUID pgtype.UUID
 		var payload []byte
-		err := tx.QueryRow(ctx, `SELECT document.id,revision.id,revision.profile_id,document.enrolment_id,document.profile_identifier,document.profile_uuid,document.payload_uuid,profile.display_name,revision.canonical_payload FROM mdm_profile_documents document JOIN mdm_profile_document_revisions revision ON revision.id=document.current_revision_id JOIN mdm_profiles profile ON profile.id=revision.profile_id WHERE document.id=$1`, documentID).Scan(&id, &revisionID, &profileID, &enrolmentID, &result.ProfileIdentifier, &profileUUID, &payloadUUID, &result.DisplayName, &payload)
+		var kind string
+		err = tx.QueryRow(ctx, `SELECT document.id,revision.id,revision.profile_id,document.enrolment_id,document.profile_identifier,document.profile_uuid,document.payload_uuid,profile.display_name,revision.canonical_payload,document.editor_kind FROM mdm_profile_documents document JOIN mdm_profile_document_revisions revision ON revision.id=document.current_revision_id JOIN mdm_profiles profile ON profile.id=revision.profile_id WHERE document.id=$1`, documentID).Scan(&id, &revisionID, &profileID, &enrolmentID, &result.ProfileIdentifier, &profileUUID, &payloadUUID, &result.DisplayName, &payload, &kind)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if restricted {
+			visible, err := DocumentVisibleTx(ctx, tx, actor.Principal.UserID, qualified, documentID)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
+		}
+		// Only a visible document can conflict with a different editor's
+		// save. A GET must never return another editor's document.
+		if kind != editorKind {
+			if forEdit {
+				return ErrConflict
+			}
+			return ErrNotFound
 		}
 		result.ID = fromPGUUID(id).String()
 		result.RevisionID = fromPGUUID(revisionID).String()
@@ -337,7 +414,14 @@ func (store *PostgresStore) loadEditorDocument(ctx context.Context, session auth
 		result.ProfileUUID = fromPGUUID(profileUUID).String()
 		result.PayloadUUID = fromPGUUID(payloadUUID).String()
 		result.Payload = append(json.RawMessage(nil), payload...)
-		rows, err := tx.Query(ctx, `SELECT revision.id,revision.profile_id,profile.display_name,revision.created_at FROM mdm_profile_document_revisions revision JOIN mdm_profiles profile ON profile.id=revision.profile_id WHERE revision.document_id=$1 ORDER BY revision.created_at DESC,revision.id DESC`, documentID)
+		query := `SELECT revision.id,revision.profile_id,profile.display_name,revision.created_at FROM mdm_profile_document_revisions revision JOIN mdm_profiles profile ON profile.id=revision.profile_id WHERE revision.document_id=$1`
+		args := []any{documentID}
+		if restricted {
+			query += ` AND revision.id=$2`
+			args = append(args, fromPGUUID(revisionID))
+		}
+		query += ` ORDER BY revision.created_at DESC,revision.id DESC`
+		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
 			return err
 		}
@@ -352,5 +436,8 @@ func (store *PostgresStore) loadEditorDocument(ctx context.Context, session auth
 		}
 		return rows.Err()
 	})
-	return result, err
+	if err != nil {
+		return PPPCEditorDocument{}, err
+	}
+	return result, nil
 }

@@ -129,18 +129,17 @@ func (s *Service) Search(ctx context.Context, session auth.Session, cursor, sear
 	return s.page(ctx, session, after, "", "", strings.TrimSpace(search))
 }
 func (s *Service) ForEnrolment(ctx context.Context, session auth.Session, id string) (Page, error) {
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		return Page{}, ErrInvalid
 	}
 	return s.page(ctx, session, "", id, "", "")
 }
 func (s *Service) ForDevice(ctx context.Context, session auth.Session, id string) (Page, error) {
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		return Page{}, ErrInvalid
 	}
 	return s.page(ctx, session, "", "", id, "")
 }
-func canonicalUUID(id string) bool { return canonicalid.Valid(id) }
 
 // adeRecordSerials is the shared registered-server population, including retained evidence.
 const adeRecordSerials = `SELECT serial_number FROM mdm_ade_devices WHERE server_id=$1

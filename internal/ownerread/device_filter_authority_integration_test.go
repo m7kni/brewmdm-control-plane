@@ -33,7 +33,7 @@ func seedOwnerReadCustomRole(ctx context.Context, t *testing.T, harness *testdb.
 	for _, capability := range capabilities {
 		exec(`INSERT INTO custom_role_capabilities (role_id, capability) VALUES ($1, $2)`, role, capability)
 	}
-	exec(`UPDATE users SET role='custom', custom_role_id=$2 WHERE id=$1`, session.UserID, role)
+	exec(`UPDATE access_assignments SET role='custom', custom_role_id=$2 WHERE user_id=$1`, session.UserID, role)
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

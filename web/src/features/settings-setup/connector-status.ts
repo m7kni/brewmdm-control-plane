@@ -544,7 +544,7 @@ const appleMdmInstructions: ConnectorAction = {
 }
 
 function adeRow(read: ConnectorReads['adeToken']): ConnectorRow {
-  // Fleet readers can check status. Only Owners can manage the token there.
+  // Fleet readers can check status. Only Owners and Admins can manage the token there.
   const base = {
     id: 'ade-token',
     name: 'ADE server token',

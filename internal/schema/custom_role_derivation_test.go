@@ -50,10 +50,8 @@ type customRoleFixture struct {
 
 func newCustomRoleFixture(t *testing.T, h *testdb.Harness) customRoleFixture {
 	t.Helper()
-	f := customRoleFixture{h: h}
-	if err := h.MigrationPool().QueryRow(t.Context(), `INSERT INTO users (role, state) VALUES ('admin', 'active') RETURNING id`).Scan(&f.actor); err != nil {
-		t.Fatal(err)
-	}
+	f := customRoleFixture{h: h, actor: uuid.New()}
+	seedSchemaRole(t, h.MigrationPool(), f.actor, "admin")
 	return f
 }
 
@@ -373,7 +371,8 @@ func TestCustomRoleDerivationMigration(t *testing.T) {
 	fresh := fingerprinttest.CatalogFingerprint(ctx, t, h)
 	h.Reset(t)
 	fingerprinttest.Apply(ctx, t, h, prior)
-	f := newCustomRoleFixture(t, h)
+	f := customRoleFixture{h: h, actor: uuid.New()}
+	mustExec(ctx, t, h.MigrationPool(), `INSERT INTO users (id, role, state) VALUES ($1, 'admin', 'active')`, f.actor)
 	app := h.ApplicationPool()
 
 	live, err := f.insertFold(ctx, app, "Field Support", "not derived")

@@ -65,7 +65,7 @@ func TestSigningKeyDevicesPageMatchesRetirementGate(t *testing.T) {
 	if len(seen) != 53 || seen[linux] != "agent" || seen[both] != "both" || seen[runner] != "script-runner" || seen[wrong] != "" || seen[revoked] != "" {
 		t.Errorf("holders = %v", seen)
 	}
-	reader := seedPolicyOwner(ctx, t, h, "admin", "general", true, true)
+	reader := seedPolicyOwner(ctx, t, h, "operator", "general", true, true)
 	if _, err := service.SigningKeyDevices(ctx, reader.actor(), 1, ""); !errors.Is(err, ErrActivationForbidden) {
 		t.Errorf("policy reader without activation = %v", err)
 	}

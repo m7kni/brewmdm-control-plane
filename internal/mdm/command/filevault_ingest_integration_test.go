@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/asn1"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -60,7 +61,7 @@ func TestFileVaultAcceptAndRejectHaveIdenticalDeviceReply(t *testing.T) {
 	}
 	// Construct a freshly signed-in Owner for the production audited first-epoch path.
 	owner, session := uuid.New(), uuid.New()
-	if _, err = tx.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner); err != nil {
+	if _, err = rolefixture.Create(ctx, tx, rolefixture.RoleSpec{UserID: owner, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',decode(repeat('03',32),'hex'),decode(repeat('04',32),'hex'),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, owner); err != nil {
@@ -409,7 +410,7 @@ func TestFileVaultAcceptAndRejectHaveIdenticalDeviceReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	ownerID, rotationID := uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role) VALUES($1,'owner')`, ownerID); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: ownerID, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	rotateResponse, _ := resultFor(rotationDevice, rotationEnrolment, "RotateFileVaultKey", commandSyntheticCMS(t, parsed, []byte("7777-8888-9999-AAAA-BBBB-CCCC")), func(commandID uuid.UUID) {

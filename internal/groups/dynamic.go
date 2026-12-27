@@ -826,7 +826,7 @@ func (service *Service) ReadRule(ctx context.Context, userIDString, sessionIDStr
 		}
 		rule, err = CanonicalizeRule(rule)
 		if err == nil && usesAssignedDirectory(rule) {
-			err = requireRuleReads(ctx, tx, actor, now, rule)
+			err = requireRuleReads(ctx, tx, actor, now, rule, authz.DeviceGroupsRead)
 		}
 		return err
 	})
@@ -873,7 +873,7 @@ func (service *Service) SetRule(ctx context.Context, input SetRuleInput) error {
 		if err := requireCheckPolicyAuthority(ctx, tx, groupID, userID, sessionID); err != nil {
 			return err
 		}
-		if err := requireRuleReads(ctx, tx, auth.ReadActor(ctx, input.UserID, input.SessionID), now, canonical); err != nil {
+		if err := requireRuleReads(ctx, tx, auth.ReadActor(ctx, input.UserID, input.SessionID), now, canonical, authz.DeviceGroupsManage); err != nil {
 			return err
 		}
 		var exists bool
@@ -1096,7 +1096,7 @@ func (service *Service) Preview(ctx context.Context, input PreviewInput) (Previe
 		if err := requireRead(ctx, tx, actor, now); err != nil {
 			return err
 		}
-		if err := requireRuleReads(ctx, tx, actor, now, canonical); err != nil {
+		if err := requireRuleReads(ctx, tx, actor, now, canonical, authz.DeviceGroupsRead); err != nil {
 			return err
 		}
 		reasons := &PreviewUnknownReasons{}
@@ -1226,7 +1226,7 @@ func (service *Service) evaluateOnce(ctx context.Context, groupID uuid.UUID, tri
 			if *sessionID != uuid.Nil {
 				session = sessionID.String()
 			}
-			if err := requireRuleReads(ctx, tx, auth.ReadActor(ctx, triggeredByUserID.String(), session), now, rule); err != nil {
+			if err := requireRuleReads(ctx, tx, auth.ReadActor(ctx, triggeredByUserID.String(), session), now, rule, authz.DeviceGroupsManage); err != nil {
 				return err
 			}
 		}

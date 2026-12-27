@@ -12,6 +12,15 @@ import listFixture from '../../../../internal/httpapi/testdata/preauthorized-enr
 import mintFixture from '../../../../internal/httpapi/testdata/preauthorized-enrollment/mint-201.json' with { type: 'json' }
 import revokeFixture from '../../../../internal/httpapi/testdata/preauthorized-enrollment/revoke-200.json' with { type: 'json' }
 
+const version = 'a'.repeat(64)
+const assignedUserId = '33333333-3333-4333-8333-333333333333'
+const assignedCustomRoleId = '44444444-4444-4444-8444-444444444444'
+const fleet = { kind: 'fleet' }
+const limited = (...deviceGroupIds) => ({ kind: 'groups', deviceGroupIds })
+function assignment(role = 'auditor', scope = fleet, source = 'local') {
+  return { id: '55555555-5555-4555-8555-555555555555', role, scope, source }
+}
+
 const server = await createServer({
   appType: 'custom',
   server: { middlewareMode: true },
@@ -19,6 +28,7 @@ const server = await createServer({
 const {
   accessQueriesFromSearchParams,
   accessQueriesToSearchParams,
+  editAssignments,
   createAccessApiClient,
 } = await server.ssrLoadModule('/src/features/access/access-api.ts')
 const {
@@ -43,14 +53,16 @@ const {
 } = await server.ssrLoadModule(
   '/src/features/access/PreauthorisationsPanel.tsx',
 )
-const { CapabilityProvider } = await server.ssrLoadModule(
+const { consoleRouteVisible } = await server.ssrLoadModule(
+  '/src/app/route-manifest.ts',
+)
+const { CapabilityProvider, useCapabilities } = await server.ssrLoadModule(
   '/src/auth/CapabilityContext.tsx',
 )
 const {
   DeviceGroupScopeDialog,
   deviceGroupScopeChanged,
   deviceGroupScopeLabel,
-  deviceGroupScopeSelectionError,
 } = await server.ssrLoadModule(
   '/src/features/access/DeviceGroupScopeDialog.tsx',
 )
@@ -64,8 +76,52 @@ const { ConsoleAPIError: AccessConsoleAPIError } = await server.ssrLoadModule(
   '/src/lib/console-api-error.ts',
 )
 
+const { createSCIMClient } = await server.ssrLoadModule(
+  '/src/features/access/scim-api.ts',
+)
+
+test('directory adoption previews use source and role choices, never assignment IDs or mixed authority', async () => {
+  const mapping = {
+    externalGroupId: 'lab',
+    customRoleId: assignedCustomRoleId,
+    scope: limited(),
+  }
+  const next = {
+    customRoleId: assignedCustomRoleId,
+    source: 'scim',
+    scope: limited(),
+  }
+  const change = {
+    userId: assignedUserId,
+    userName: 'fixture',
+    displayName: null,
+    active: false,
+    currentAssignments: [{ role: 'operator', scope: fleet, source: null }],
+    nextAssignments: [next],
+  }
+  const preview = async (overrides) =>
+    createSCIMClient(
+      async () =>
+        Response.json({
+          version,
+          observedAt: '2026-12-25T22:00:00Z',
+          changes: [{ ...change, ...overrides }],
+        }),
+      () => '__Host-brewmdm-csrf=csrf-token',
+    ).preview(mapping)
+  assert.deepEqual((await preview({})).changes, [change])
+  for (const bad of [
+    { currentAssignments: undefined },
+    { currentAssignments: [assignment()] },
+    { nextAssignments: [{ ...next, source: 'local' }] },
+    { nextAssignments: [next, next] },
+    { nextAssignments: [{ role: 'admin', source: 'scim', scope: limited() }] },
+  ])
+    await assert.rejects(preview(bad), AccessConsoleAPIError)
+})
+
 test(
-  'Settings Authentication only lets the Owner review SCIM access and reveal a bearer once',
+  'Settings Authentication requires identity management to review SCIM access and reveal a bearer once',
   { timeout: 60_000 },
   async () => {
     const bundle = await preview({
@@ -86,6 +142,7 @@ test(
         displayName: 'Directory operators',
         memberCount: 1,
         role: 'admin',
+        scope: fleet,
         lastPushedAt: now,
       }
       let groups = []
@@ -93,10 +150,11 @@ test(
       let connectionConfigured = false
       let created = null
       let changes = 0
+      let previewVersion = version
       let rotates = 0
       let rejected = false
       let reads = 0
-      const visit = async (owner) => {
+      const visit = async (owner, managesIdentity = owner) => {
         const context = await browser.newContext({ serviceWorkers: 'block' })
         await context.route('**/*', async (route) => {
           const request = route.request()
@@ -118,8 +176,8 @@ test(
                 displayName: 'Fixture person',
                 role: owner ? 'owner' : 'admin',
                 ownerAuthority: owner,
-                capabilities: owner
-                  ? ['access.read', 'identity.manage']
+                capabilities: managesIdentity
+                  ? ['access.read', 'access.mutate', 'identity.manage']
                   : ['access.read', 'access.mutate'],
                 scope: 'general',
                 idleExpiresAt: expiresAt,
@@ -135,9 +193,29 @@ test(
                 windowSeconds: 300,
               },
             })
+          if (
+            managesIdentity &&
+            method === 'GET' &&
+            pathname === '/api/v1/access/custom-roles'
+          )
+            return route.fulfill({
+              json: {
+                grantable: ['fleet.read'],
+                prerequisites: {},
+                items: [
+                  {
+                    id: assignedCustomRoleId,
+                    inUse: true,
+                    name: 'Lab reader',
+                    capabilities: ['fleet.read'],
+                    revision: 1,
+                  },
+                ],
+              },
+            })
           if (pathname.startsWith('/api/v1/scim/')) {
             if (
-              !owner ||
+              !managesIdentity ||
               request.headers()['x-csrf-token'] !== 'scim-console-fixture' ||
               request.headers().authorization !== undefined
             )
@@ -177,27 +255,102 @@ test(
             if (method === 'POST' && pathname.endsWith('/preview')) {
               assert.deepEqual(request.postDataJSON(), {
                 externalGroupId: group.externalGroupId,
-                role: 'auditor',
+                ...(changes
+                  ? { customRoleId: assignedCustomRoleId }
+                  : { role: 'auditor' }),
+                scope: limited(),
               })
               return route.fulfill({
                 json: {
                   observedAt: now,
+                  version: previewVersion,
                   changes: [
                     {
-                      userId: 'fixture-member',
+                      userId: assignedUserId,
                       userName: 'directory-user',
                       displayName: 'Fixture member',
-                      currentRole: 'admin',
-                      nextRole: 'operator',
+                      active: true,
+                      currentAssignments:
+                        changes === 0
+                          ? [
+                              { role: 'admin', scope: fleet, source: 'local' },
+                              {
+                                role: 'auditor',
+                                scope: limited(),
+                                source: null,
+                              },
+                            ]
+                          : changes === 1
+                            ? [
+                                {
+                                  role: 'auditor',
+                                  scope: limited(),
+                                  source: 'scim',
+                                },
+                                {
+                                  role: 'operator',
+                                  scope: fleet,
+                                  source: 'scim',
+                                },
+                              ]
+                            : [
+                                {
+                                  role: 'operator',
+                                  scope: fleet,
+                                  source: 'local',
+                                },
+                              ],
+                      nextAssignments:
+                        changes === 2
+                          ? [
+                              {
+                                customRoleId: assignedCustomRoleId,
+                                scope: limited(),
+                                source: 'scim',
+                              },
+                            ]
+                          : [
+                              changes
+                                ? {
+                                    customRoleId: assignedCustomRoleId,
+                                    scope: limited(),
+                                    source: 'scim',
+                                  }
+                                : {
+                                    role: 'auditor',
+                                    scope: limited(),
+                                    source: 'scim',
+                                  },
+                              {
+                                role: 'operator',
+                                scope: fleet,
+                                source: 'scim',
+                              },
+                            ],
                     },
                   ],
                 },
               })
             }
             if (method === 'PUT' && pathname.endsWith('/fixture%2Fgroup')) {
-              assert.deepEqual(request.postDataJSON(), { role: 'auditor' })
+              assert.deepEqual(request.postDataJSON(), {
+                ...(changes
+                  ? { customRoleId: assignedCustomRoleId }
+                  : { role: 'auditor' }),
+                scope: limited(),
+                expectedVersion: 'b'.repeat(64),
+              })
               changes++
-              groups = [{ ...group, role: 'auditor' }]
+              groups = [
+                {
+                  ...group,
+                  role: changes === 1 ? 'auditor' : undefined,
+                  ...(changes >= 2
+                    ? { customRoleId: assignedCustomRoleId }
+                    : {}),
+                  scope: limited(),
+                },
+              ]
               return route.fulfill({ status: 204 })
             }
             if (method === 'POST' && pathname.endsWith('/credentials/rotate')) {
@@ -246,6 +399,13 @@ test(
       unavailable = false
       await panel.getByRole('button', { name: 'Refresh SCIM' }).click()
       await expect(panel.getByText(baseUrl, { exact: true })).toBeVisible()
+      const admin = await visit(false, true)
+      await expect(
+        admin
+          .getByRole('region', { name: 'SCIM provisioning' })
+          .getByText(baseUrl, { exact: true }),
+      ).toBeVisible()
+      await admin.close()
       await expect(
         panel.getByRole('link', {
           name: 'Identity-provider setup instructions',
@@ -286,23 +446,68 @@ test(
       await expect(
         select.getByRole('option', { name: 'Owner', exact: true }),
       ).toHaveCount(0)
+      await expect(row.getByRole('radio')).toHaveCount(0)
       await select.selectOption('auditor')
+      await row.getByRole('radio', { name: 'Selected device groups' }).check()
       await row.getByRole('button', { name: 'Review mapping' }).click()
       const impact = panel.getByRole('region', { name: 'Mapping impact' })
       const person = impact
         .getByRole('row')
         .filter({ hasText: 'Fixture member' })
       await expect(
-        person.getByRole('cell', { name: 'Admin', exact: true }),
+        person.getByRole('cell', {
+          name: 'Admin (manual): All devices; Auditor (source unknown): No devices',
+          exact: true,
+        }),
       ).toBeVisible()
       await expect(
-        person.getByRole('cell', { name: 'Operator', exact: true }),
+        person.getByRole('cell', {
+          name: 'Auditor (directory): No devices; Operator (directory): All devices',
+          exact: true,
+        }),
       ).toBeVisible()
+      await row.getByRole('radio', { name: /All devices/ }).check()
+      await expect(impact).toHaveCount(0)
+      previewVersion = 'b'.repeat(64)
+      await row.getByRole('radio', { name: 'Selected device groups' }).check()
+      await row.getByRole('button', { name: 'Review mapping' }).click()
+      await expect(impact).toContainText('Scope: No devices')
       assert.equal(changes, 0)
       await impact.getByRole('button', { name: 'Save mapping' }).click()
       await expect(panel.getByText('Group mapping saved.')).toBeVisible()
       await expect(select).toHaveValue('auditor')
       assert.equal(changes, 1)
+      await select.selectOption(assignedCustomRoleId)
+      await row.getByRole('button', { name: 'Review mapping' }).click()
+      await expect(
+        person.getByRole('cell', {
+          name: 'Lab reader (directory): No devices; Operator (directory): All devices',
+          exact: true,
+        }),
+      ).toBeVisible()
+      assert.equal(changes, 1)
+      await impact.getByRole('button', { name: 'Save mapping' }).click()
+      await expect(panel.getByText('Group mapping saved.')).toBeVisible()
+      await expect(select).toHaveValue(assignedCustomRoleId)
+      assert.equal(changes, 2)
+      // Re-review an unchanged standing mapping so newly linked manual members
+      // can be previewed and adopted without editing role or scope.
+      await row.getByRole('button', { name: 'Review mapping' }).click()
+      await expect(
+        person.getByRole('cell', {
+          name: 'Operator (manual): All devices',
+          exact: true,
+        }),
+      ).toBeVisible()
+      await expect(
+        person.getByRole('cell', {
+          name: 'Lab reader (directory): No devices',
+          exact: true,
+        }),
+      ).toBeVisible()
+      await impact.getByRole('button', { name: 'Save mapping' }).click()
+      await expect(panel.getByText('Group mapping saved.')).toBeVisible()
+      assert.equal(changes, 3)
 
       await panel.getByRole('button', { name: 'Generate bearer' }).click()
       const confirm = panel.getByRole('button', {
@@ -1072,11 +1277,13 @@ test('people projection exposes identity, sign-in and server role capabilities',
               reinstate: { allowed: false, reasons: ['invalid-state'] },
             },
             lastSignInAt: '2026-08-25T08:00:00Z',
+            version,
             role: 'admin',
             roleSource: null,
-            directoryManaged: false,
             customRoleId: null,
             customRoleName: null,
+            assignments: [assignment('admin', fleet, null)],
+            directoryManaged: false,
             removedAt: null,
             state: 'active',
             createdAt: '2026-08-20T08:00:00Z',
@@ -1128,11 +1335,13 @@ test('people projection accepts a person with no console role', async () => {
       reinstate: { allowed: false, reasons: ['invalid-state'] },
     },
     lastSignInAt: null,
+    version,
     role,
     roleSource: null,
-    directoryManaged: false,
     customRoleId: null,
     customRoleName: null,
+    assignments: role === null ? [] : [assignment(role, fleet, null)],
+    directoryManaged: false,
     removedAt: null,
     state: 'active',
     createdAt: '2026-08-20T08:00:00Z',
@@ -1151,7 +1360,7 @@ test('people projection accepts a person with no console role', async () => {
         }),
     }).listUsers()
   const page = await respond(null)
-  assert.equal(page.items[0].role, null)
+  assert.deepEqual(page.items[0].assignments, [])
   await assert.rejects(respond('superuser'))
 })
 
@@ -1174,6 +1383,20 @@ test('people projection requires the closed directory management flag', async ()
   )
   await assert.rejects(respond({ directoryManaged: null }))
   await assert.rejects(respond({ directoryManaged: undefined }))
+  const denied = { allowed: false, reasons: ['directory-managed'] }
+  const managed = await respond({
+    directoryManaged: true,
+    lifecycle: {
+      changeRoleOptions: [],
+      disable: denied,
+      remove: denied,
+      reinstate: {
+        allowed: false,
+        reasons: ['directory-managed', 'invalid-state'],
+      },
+    },
+  })
+  assert.deepEqual(managed.items[0].lifecycle.disable, denied)
 })
 
 test('Access advises how to suspend a directory-managed person for good', () => {
@@ -1186,7 +1409,7 @@ test('Access advises how to suspend a directory-managed person for good', () => 
         onQueryChange: () => undefined,
         onLoadMore: () => undefined,
         canMutate,
-        api: { mutateUser: async () => undefined },
+        api: { changeLifecycle: async () => undefined },
         onChanged: async () => true,
       }),
     )
@@ -1207,8 +1430,7 @@ test('Access advises how to suspend a directory-managed person for good', () => 
     markup({
       ...listedPerson(),
       directoryManaged: true,
-      role: 'owner',
-      roleSource: 'local',
+      assignments: [assignment('owner')],
     }),
     advice,
   )
@@ -1243,7 +1465,7 @@ test('People shows labelled SSO values alongside account identity', () => {
       onQueryChange: () => undefined,
       onLoadMore: () => undefined,
       canMutate: false,
-      api: { mutateUser: async () => undefined },
+      api: { changeLifecycle: async () => undefined },
       onChanged: async () => true,
     }),
   )
@@ -1273,11 +1495,13 @@ function listedPerson() {
       reinstate: { allowed: false, reasons: ['invalid-state'] },
     },
     lastSignInAt: null,
+    version,
     role: 'auditor',
     roleSource: 'scim',
-    directoryManaged: false,
     customRoleId: null,
     customRoleName: null,
+    assignments: [assignment('auditor', fleet, 'scim')],
+    directoryManaged: false,
     removedAt: null,
     state: 'active',
     createdAt: '2026-08-20T08:00:00Z',
@@ -1285,7 +1509,7 @@ function listedPerson() {
   }
 }
 
-test('user lifecycle mutation uses the closed PATCH body and paired CSRF proof', async () => {
+test('user lifecycle changes send only the action and paired CSRF proof', async () => {
   const calls = []
   const client = createAccessApiClient({
     cookies: () => '__Host-brewmdm-csrf=csrf-token',
@@ -1294,23 +1518,14 @@ test('user lifecycle mutation uses the closed PATCH body and paired CSRF proof',
       return new Response(null, { status: 204 })
     },
   })
-  await client.mutateUser('11111111-1111-4111-8111-111111111111', {
-    action: 'change-role',
-    role: 'auditor',
-  })
-  assert.equal(
-    calls[0][0],
-    '/api/v1/access/users/11111111-1111-4111-8111-111111111111',
-  )
-  assert.equal(calls[0][1].method, 'PATCH')
-  assert.deepEqual(JSON.parse(calls[0][1].body), {
-    action: 'change-role',
-    role: 'auditor',
-  })
-  assert.equal(
-    new Headers(calls[0][1].headers).get('X-CSRF-Token'),
-    'csrf-token',
-  )
+  for (const action of ['disable', 'reinstate', 'remove']) {
+    await client.changeLifecycle(listedPerson().id, { action })
+    const [path, init] = calls.shift()
+    assert.equal(path, `/api/v1/access/users/${listedPerson().id}/lifecycle`)
+    assert.equal(init.method, 'POST')
+    assert.deepEqual(JSON.parse(init.body), { action })
+    assert.equal(new Headers(init.headers).get('X-CSRF-Token'), 'csrf-token')
+  }
 })
 
 test('access lists ignore a response that started before a newer list request', () => {
@@ -1396,7 +1611,7 @@ test('Access sections render published Label, Input and Button with closed statu
   const markup = renderToStaticMarkup(
     createElement(AssignUserPanel, {
       canAssign: true,
-      canAssignPresets: true,
+      ownerAuthority: true,
       api: { assignUser: async () => assert.fail('not submitted') },
       onAssigned: async () => true,
     }),
@@ -1466,9 +1681,6 @@ function recordingAccessClient(status, body) {
   return { client, calls }
 }
 
-const assignedUserId = '33333333-3333-4333-8333-333333333333'
-const assignedCustomRoleId = '44444444-4444-4444-8444-444444444444'
-
 test('preassignment posts the exact subject and one role with the paired CSRF proof', async () => {
   for (const [status, created] of [
     [201, true],
@@ -1482,6 +1694,7 @@ test('preassignment posts the exact subject and one role with the paired CSRF pr
     })
     const result = await client.assignUser({
       subject: 'subject-0001',
+      scope: fleet,
       role: 'operator',
     })
     assert.deepEqual(result, {
@@ -1496,6 +1709,7 @@ test('preassignment posts the exact subject and one role with the paired CSRF pr
     assert.equal(calls[0].headers['X-CSRF-Token'], 'csrf-token')
     assert.deepEqual(JSON.parse(calls[0].body), {
       subject: 'subject-0001',
+      scope: fleet,
       role: 'operator',
     })
   }
@@ -1507,6 +1721,7 @@ test('preassignment posts the exact subject and one role with the paired CSRF pr
   })
   const custom = await client.assignUser({
     subject: 'subject-0002',
+    scope: limited(),
     customRoleId: assignedCustomRoleId,
   })
   assert.deepEqual(custom, {
@@ -1517,6 +1732,7 @@ test('preassignment posts the exact subject and one role with the paired CSRF pr
   })
   assert.deepEqual(JSON.parse(calls[0].body), {
     subject: 'subject-0002',
+    scope: limited(),
     customRoleId: assignedCustomRoleId,
   })
 })
@@ -1570,7 +1786,11 @@ test('a preassignment answer that grants Owner, mixes roles or claims another so
   ]) {
     const { client } = recordingAccessClient(201, body)
     await assert.rejects(
-      client.assignUser({ subject: 'subject-0001', role: 'auditor' }),
+      client.assignUser({
+        subject: 'subject-0001',
+        scope: fleet,
+        role: 'auditor',
+      }),
       (error) =>
         error instanceof AccessConsoleAPIError &&
         error.cause.kind === 'invalid-response',
@@ -1578,7 +1798,11 @@ test('a preassignment answer that grants Owner, mixes roles or claims another so
   }
   const refused = recordingAccessClient(409, { error: 'conflict' })
   await assert.rejects(
-    refused.client.assignUser({ subject: 'subject-0001', role: 'auditor' }),
+    refused.client.assignUser({
+      subject: 'subject-0001',
+      scope: fleet,
+      role: 'auditor',
+    }),
     (error) =>
       error instanceof AccessConsoleAPIError &&
       error.cause.kind === 'http-status' &&
@@ -1662,7 +1886,7 @@ test('just-in-time access is shown off by default and enabling it needs the prov
     }),
   )
   assert.doesNotMatch(readOnly, /<form/)
-  assert.match(readOnly, /Only an Owner can change this setting/)
+  assert.match(readOnly, /Only an Owner or Admin can change this setting/)
 
   const stale = AccessConsoleAPIError.fromHTTPStatus(409)
   assert.match(admissionErrorMessage(stale), /changed since this page was read/)
@@ -1675,7 +1899,11 @@ test('an Owner can move an existing local person to a custom role', async () => 
     revision: 1,
     capabilities: ['fleet.read'],
   }
-  const local = { ...listedPerson(), roleSource: 'local' }
+  const local = {
+    ...listedPerson(),
+    roleSource: 'local',
+    assignments: [assignment()],
+  }
   const directory = { ...local, directoryManaged: true }
   assert.equal(offersCustomRoles(local, [role]), true)
   assert.equal(offersCustomRoles(local, []), false)
@@ -1697,7 +1925,7 @@ test('an Owner can move an existing local person to a custom role', async () => 
         onLoadMore: () => undefined,
         canMutate: true,
         customRoles,
-        api: { mutateUser: async () => assert.fail('not submitted') },
+        api: { setAssignments: async () => assert.fail('not submitted') },
         onChanged: async () => true,
       }),
     )
@@ -1711,31 +1939,39 @@ test('an Owner can move an existing local person to a custom role', async () => 
     role: 'custom',
     customRoleId: role.id,
     customRoleName: role.name,
+    assignments: [
+      {
+        id: assignment().id,
+        customRoleId: role.id,
+        scope: fleet,
+        source: 'local',
+      },
+    ],
   }
   assert.match(markup(holder, [role]), /Fixture fleet reader/)
   assert.doesNotMatch(markup(holder, [role]), /Fixture fleet reader \(custom\)/)
 
-  const calls = []
-  const client = createAccessApiClient({
-    cookies: () => '__Host-brewmdm-csrf=csrf-token',
-    fetch: async (input, init) => {
-      calls.push([input, init])
-      return new Response(null, { status: 204 })
+  const { client, calls } = recordingAccessClient(200, {
+    version: 'b'.repeat(64),
+    assignments: holder.assignments,
+  })
+  await client.setAssignments(local.id, version, [
+    {
+      customRoleId: role.id,
+      scope: fleet,
     },
-  })
-  await client.mutateUser(local.id, {
-    action: 'change-role',
-    customRoleId: role.id,
-  })
-  assert.deepEqual(JSON.parse(calls[0][1].body), {
-    action: 'change-role',
-    customRoleId: role.id,
+  ])
+  assert.deepEqual(JSON.parse(calls[0].body), {
+    expectedVersion: version,
+    assignments: [{ customRoleId: role.id, scope: fleet }],
   })
   await assert.rejects(
-    client.mutateUser(local.id, {
-      action: 'change-role',
-      customRoleId: 'not-a-role',
-    }),
+    client.setAssignments(local.id, version, [
+      {
+        customRoleId: 'not-a-role',
+        scope: fleet,
+      },
+    ]),
     AccessConsoleAPIError,
   )
   assert.equal(calls.length, 1)
@@ -1744,24 +1980,37 @@ test('an Owner can move an existing local person to a custom role', async () => 
 test('custom-role catalogue refuses role capabilities outside its grantable set', async () => {
   let items = []
   const grantable = ['fleet.read']
+  let prerequisites = {}
   const client = createAccessApiClient({
     cookies: () => '__Host-brewmdm-csrf=fixture',
     fetch: async (path, init) => {
       assert.equal(path, '/api/v1/access/custom-roles')
       assert.equal(init.headers['X-CSRF-Token'], 'fixture')
-      return Response.json({ items, grantable })
+      return Response.json({ items, grantable, prerequisites })
     },
   })
-  assert.deepEqual(await client.listCustomRoleCatalogue(), { items, grantable })
+  assert.deepEqual(await client.listCustomRoleCatalogue(), {
+    items,
+    grantable,
+    prerequisites,
+  })
   items = [
     {
       id: assignedCustomRoleId,
       name: 'Fixture reader',
+      inUse: false,
       revision: 2,
       capabilities: ['fleet.read'],
     },
   ]
-  assert.deepEqual(await client.listCustomRoleCatalogue(), { items, grantable })
+  assert.deepEqual(await client.listCustomRoleCatalogue(), {
+    items,
+    grantable,
+    prerequisites,
+  })
+  prerequisites = { 'fleet.read': ['access.mutate'] }
+  await assert.rejects(client.listCustomRoleCatalogue(), AccessConsoleAPIError)
+  prerequisites = {}
   items = [{ ...items[0], capabilities: ['access.mutate'] }]
   await assert.rejects(client.listCustomRoleCatalogue(), AccessConsoleAPIError)
 })
@@ -1770,7 +2019,7 @@ test('an Owner gets the preassignment form, and it never offers Owner', () => {
   const owner = renderToStaticMarkup(
     createElement(AssignUserPanel, {
       canAssign: true,
-      canAssignPresets: true,
+      ownerAuthority: true,
       api: { assignUser: async () => assert.fail('not submitted') },
       onAssigned: async () => true,
     }),
@@ -1786,7 +2035,7 @@ test('an Owner gets the preassignment form, and it never offers Owner', () => {
   const other = renderToStaticMarkup(
     createElement(AssignUserPanel, {
       canAssign: false,
-      canAssignPresets: false,
+      ownerAuthority: false,
       api: { assignUser: async () => assert.fail('not submitted') },
       onAssigned: async () => true,
     }),
@@ -1796,15 +2045,15 @@ test('an Owner gets the preassignment form, and it never offers Owner', () => {
   assert.match(assignmentErrorMessage(conflict), /Nothing was changed/)
 })
 
-test('an Admin gets the assignment form with Operator, Auditor and directory lookup, with no Owner or Admin role', () => {
+test('an Admin can preassign Admin and lower roles but never Owner', () => {
   const admin = renderToStaticMarkup(
     createElement(AssignUserPanel, {
       canAssign: true,
-      canAssignPresets: false,
+      ownerAuthority: false,
       api: {
         assignUser: async () => assert.fail('not submitted'),
         listUsers: async () => assert.fail('not searched'),
-        mutateUser: async () => assert.fail('not mutated'),
+        setAssignments: async () => assert.fail('not mutated'),
         listCustomRoles: async () => [],
       },
       onAssigned: async () => true,
@@ -1812,10 +2061,9 @@ test('an Admin gets the assignment form with Operator, Auditor and directory loo
   )
   assert.match(admin, /<form/)
   assert.match(admin, /Choose a role/)
-  for (const role of ['operator', 'auditor', 'directory'])
+  for (const role of ['admin', 'operator', 'auditor', 'directory'])
     assert.match(admin, new RegExp(`value="${role}"`))
-  for (const role of ['owner', 'admin'])
-    assert.doesNotMatch(admin, new RegExp(`value="${role}"`))
+  assert.doesNotMatch(admin, /value="owner"/)
 })
 
 test('assignment distinguishes in-session confirmation from a role refusal', () => {
@@ -1849,12 +2097,12 @@ test('an Admin with no available custom role is told which presets they can stil
   assert.equal(noAssignableRoleNote(false, true, 1), null)
   assert.match(
     noAssignableRoleNote(false, true, 0),
-    /You can still choose Operator or Auditor/,
+    /You can still choose Admin, Operator or Auditor/,
   )
   const form = renderToStaticMarkup(
     createElement(AssignUserPanel, {
       canAssign: true,
-      canAssignPresets: false,
+      ownerAuthority: false,
       api: { assignUser: async () => assert.fail('not submitted') },
       onAssigned: async () => true,
     }),
@@ -1948,7 +2196,7 @@ test(
       const csrf = 'admin-preassign-fixture'
       const csrfCookie = '__Host-brewmdm-csrf'
       const firstPersonName = 'Fixture person, first page'
-      const scopePath = `/api/v1/access/users/${listedPerson().id}/device-group-scope`
+      const scopePath = `/api/v1/access/users/${listedPerson().id}/assignments`
       const scopeGroup = {
         id: '66666666-6666-4666-8666-666666666666',
         name: 'Fixture workstations',
@@ -1982,6 +2230,7 @@ test(
       let rolesLoadGate
       let roleReads = 0
       const authoringRequests = []
+      const reviseWrites = []
       let assignRefusal
       let canAssign = true
       let canReadAccess = true
@@ -1989,6 +2238,7 @@ test(
       let deviceGroupScoped = false
       let directorySearchAttempts = 0
       let directoryWrites = 0
+      let scopedPeopleReads = 0
       let peopleAvailable = true
       let peopleEmpty = false
       let peopleLoadGate
@@ -2085,14 +2335,21 @@ test(
           url.pathname === scopePath
         ) {
           scopeWrites.push(request)
-          return route.fulfill({ status: 204 })
+          return route.fulfill({
+            json: {
+              version: 'b'.repeat(64),
+              assignments: [assignment('auditor', limited(scopeGroup.id))],
+            },
+          })
         }
         if (
           request.method() === 'GET' &&
           url.pathname === '/api/v1/access/users'
         ) {
-          if (deviceGroupScoped)
+          if (deviceGroupScoped) {
+            scopedPeopleReads++
             return route.fulfill({ status: 403, json: { error: 'forbidden' } })
+          }
           const directory = url.searchParams.get('directory') === 'active'
           const search = url.searchParams.get('search')
           if (!directory) await peopleLoadGate
@@ -2110,14 +2367,36 @@ test(
             ? search !== 'Directory fixture'
             : peopleEmpty || search === 'No such person'
           const next = url.searchParams.get('cursor') === 'people-next'
-          const person = listedPerson()
+          const person = {
+            ...listedPerson(),
+            roleSource: 'local',
+            assignments: [assignment()],
+          }
           return route.fulfill({
             json: {
               items: empty
                 ? []
                 : [
                     directory
-                      ? { ...person, directoryManaged: true }
+                      ? {
+                          ...person,
+                          directoryManaged: true,
+                          lifecycle: {
+                            changeRoleOptions: [],
+                            disable: {
+                              allowed: false,
+                              reasons: ['directory-managed'],
+                            },
+                            remove: {
+                              allowed: false,
+                              reasons: ['directory-managed'],
+                            },
+                            reinstate: {
+                              allowed: false,
+                              reasons: ['directory-managed', 'invalid-state'],
+                            },
+                          },
+                        }
                       : next
                         ? {
                             ...person,
@@ -2131,7 +2410,16 @@ test(
                               ? {
                                   deviceGroupScopeEditable: true,
                                   ...(scopeWrites.length > 0
-                                    ? { deviceGroupScope: [scopeReadback] }
+                                    ? {
+                                        version: 'b'.repeat(64),
+                                        deviceGroupScope: [scopeReadback],
+                                        assignments: [
+                                          assignment(
+                                            'auditor',
+                                            limited(scopeGroup.id),
+                                          ),
+                                        ],
+                                      }
                                     : {}),
                                 }
                               : {}),
@@ -2156,10 +2444,50 @@ test(
         }
         if (url.pathname.startsWith('/api/v1/access/custom-roles')) {
           authoringRequests.push(request.method())
-          if (ownerAuthority && request.method() === 'GET') {
-            const { assignableByMe: _, ...definition } = assignableRole
+          if (
+            canAssign &&
+            ownerAuthority &&
+            request.method() === 'POST' &&
+            url.pathname ===
+              `/api/v1/access/custom-roles/${assignableRole.id}/revise`
+          ) {
+            const payload = request.postDataJSON()
+            reviseWrites.push(payload)
+            assignableRole.name = payload.name
+            assignableRole.revision++
             return route.fulfill({
-              json: { items: [definition], grantable: ['fleet.read'] },
+              json: {
+                id: assignableRole.id,
+                revision: assignableRole.revision,
+              },
+            })
+          }
+          if (canAssign && request.method() === 'GET') {
+            const definitions = ownerAuthority
+              ? [assignableRole]
+              : [assignableRole, unassignableRole]
+            return route.fulfill({
+              json: {
+                items: definitions.map(
+                  ({ id, name, revision, capabilities }) => ({
+                    id,
+                    name,
+                    revision,
+                    capabilities,
+                    inUse: id === assignedCustomRoleId,
+                  }),
+                ),
+                grantable: [
+                  'fleet.read',
+                  'access.read',
+                  'scripts.run',
+                  'scripts.manage',
+                ],
+                prerequisites: {
+                  'scripts.run': ['fleet.read'],
+                  'scripts.manage': ['scripts.run', 'fleet.read'],
+                },
+              },
             })
           }
           return route.fulfill({ status: 403, json: { error: 'forbidden' } })
@@ -2195,7 +2523,7 @@ test(
           return route.fulfill({ status: 404, json: { error: 'not-found' } })
         }
         if (
-          request.method() === 'PATCH' &&
+          request.method() === 'PUT' &&
           url.pathname.startsWith('/api/v1/access/users/')
         )
           directoryWrites++
@@ -2278,8 +2606,27 @@ test(
       for (const name of ['New role', 'Edit', 'Retire'])
         await expect(
           page.getByRole('button', { name, exact: true }),
-        ).toHaveCount(0)
-      assert.deepEqual(authoringRequests, [])
+        ).toBeVisible()
+      await expect(
+        customRoles.getByText('In use', { exact: true }),
+      ).toBeVisible()
+      await expect(
+        customRoles.getByRole('button', { name: 'Retire' }),
+      ).toBeDisabled()
+      await customRoles.getByRole('button', { name: 'Edit' }).click()
+      const editRole = page.getByRole('dialog', { name: 'Edit role' })
+      await expect(
+        editRole.getByRole('textbox', { name: 'Role name' }),
+      ).toBeEditable()
+      await expect(
+        editRole.getByRole('checkbox', { name: 'View fleet' }),
+      ).toBeDisabled()
+      await expect(
+        editRole.getByRole('checkbox', { name: 'Manage scripts' }),
+      ).toBeDisabled()
+      await editRole.getByRole('button', { name: 'Cancel' }).click()
+      assert.ok(authoringRequests.length > 0)
+      assert.ok(authoringRequests.every((method) => method === 'GET'))
       await page.getByRole('tab', { name: 'People', exact: true }).click()
 
       const table = page.getByRole('table', {
@@ -2331,10 +2678,13 @@ test(
       await drawer
         .getByLabel('Directory person', { exact: true })
         .selectOption(listedPerson().id)
-      await drawer.getByLabel('Assigned role').selectOption('operator')
+      await expect(
+        drawer.getByText('Current access: auditor (All devices).'),
+      ).toBeVisible()
+      await expect(drawer.getByLabel('Assigned role')).toHaveCount(0)
       await expect(
         drawer.getByRole('button', { name: 'Assign person', exact: true }),
-      ).toBeEnabled()
+      ).toBeDisabled()
       await drawer.getByRole('button', { name: 'Cancel', exact: true }).click()
 
       await expect(drawer).toBeHidden()
@@ -2392,7 +2742,12 @@ test(
       await expect(
         roleSelect.locator(`option[value="custom:${unassignableRole.id}"]`),
       ).toHaveCount(0)
-      await expect(roleSelect.locator('option[value="admin"]')).toHaveCount(0)
+      await expect(roleSelect.locator('option[value="owner"]')).toHaveCount(0)
+      await roleSelect.selectOption('admin')
+      await expect(
+        drawer.getByText('Admin applies to all devices.'),
+      ).toBeVisible()
+      await roleSelect.selectOption('')
       await expect(roleSelect.locator('option[value="operator"]')).toHaveCount(
         1,
       )
@@ -2412,7 +2767,11 @@ test(
       await expect(page.getByText('Assignment pending.')).toBeVisible()
       assertSingleAssignPost(
         0,
-        { email: 'new-person@example.test', customRoleId: assignableRole.id },
+        {
+          email: 'new-person@example.test',
+          customRoleId: assignableRole.id,
+          scope: fleet,
+        },
         'Admin assignment',
       )
 
@@ -2422,7 +2781,7 @@ test(
       await submit.click()
       await expect(
         page.getByText(
-          'An Admin can assign only Operator, Auditor, or a custom role whose capabilities they all hold. Nothing was changed.',
+          'An Admin can assign Admin, Operator, Auditor, or a custom role whose capabilities they all hold. Nothing was changed.',
         ),
       ).toBeVisible()
 
@@ -2434,6 +2793,7 @@ test(
       ).toBeVisible()
 
       canAssign = false
+      authoringRequests.length = 0
       await page.reload()
       await expect(table.getByText('Fixture person, first page')).toBeVisible()
       await expect(open).toHaveCount(0)
@@ -2504,7 +2864,8 @@ test(
       canAssign = true
       deviceGroupScoped = true
       await page.reload()
-      await expect(page.getByText(/Unable to load this view/)).toBeVisible()
+      await expect(page.getByText('access.read', { exact: true })).toBeVisible()
+      assert.equal(scopedPeopleReads, 0)
       await expect(reloadRoles).toHaveCount(0)
       deviceGroupScoped = false
       canAssign = false
@@ -2564,6 +2925,20 @@ test(
           await expect(
             row.getByRole('cell', { name: 'All devices', exact: true }),
           ).toBeVisible()
+          const picker = row.getByRole('combobox', {
+            name: `Role for ${firstPersonName}`,
+          })
+          await picker.selectOption('admin')
+          const confirm = page.getByRole('dialog', { name: 'Change role' })
+          await expect(confirm).toContainText('Scope: All devices')
+          await expect(confirm.getByRole('radio')).toHaveCount(0)
+          await confirm.getByRole('button', { name: 'Cancel' }).click()
+          await expect(confirm).toBeHidden()
+          assert.equal(
+            scopeWrites.length,
+            0,
+            'Cancelled promotion changed access',
+          )
           await row.getByRole('button', { name: 'Scope', exact: true }).click()
           const scope = page.getByRole('dialog', {
             name: `Device-group scope for ${firstPersonName}`,
@@ -2597,7 +2972,12 @@ test(
             write.url() === `${origin}${scopePath}` &&
               write.method() === 'PUT' &&
               headers['content-type'] === 'application/json' &&
-              matchesRequestJSON(write, { deviceGroupIds: [scopeGroup.id] }),
+              matchesRequestJSON(write, {
+                expectedVersion: version,
+                assignments: [
+                  { role: 'auditor', scope: limited(scopeGroup.id) },
+                ],
+              }),
             'Scope PUT did not match the route, content type and JSON body',
           )
           await expect(
@@ -2612,7 +2992,11 @@ test(
           // Keep the outcome independent of any scope dialog left open on failure.
           await page.reload()
           const email = 'owner-assignment-target@example.test'
-          const expectedPost = { email, customRoleId: assignableRole.id }
+          const expectedPost = {
+            email,
+            customRoleId: assignableRole.id,
+            scope: fleet,
+          }
           const customChoice = `custom:${assignableRole.id}`
           assignRefusal = 'step-up-required'
           await open.click()
@@ -2656,6 +3040,35 @@ test(
           assertSingleAssignPost(postsBeforeOwner, expectedPost, 'After cancel')
         },
       )
+
+      await t.test(
+        'Renaming an in-use custom role preserves its capabilities',
+        async () => {
+          await page.reload()
+          await page.getByRole('tab', { name: 'Roles', exact: true }).click()
+          await expect(page).toHaveURL(/tab=roles/u)
+          await customRoles.getByRole('button', { name: 'Edit' }).click()
+          const editRole = page.getByRole('dialog', { name: 'Edit role' })
+          await expect(
+            editRole.getByRole('checkbox', { name: 'View fleet' }),
+          ).toBeDisabled()
+          await editRole
+            .getByRole('textbox', { name: 'Role name' })
+            .fill('Renamed fleet viewer')
+          await editRole.getByRole('button', { name: 'Save role' }).click()
+          await expect(editRole).toBeHidden()
+          assert.deepEqual(reviseWrites, [
+            {
+              name: 'Renamed fleet viewer',
+              capabilities: ['fleet.read'],
+              expectedRevision: 2,
+            },
+          ])
+          await expect(
+            customRoles.getByRole('button', { name: 'Renamed fleet viewer' }),
+          ).toBeVisible()
+        },
+      )
     } finally {
       try {
         await browser?.close()
@@ -2666,7 +3079,104 @@ test(
   },
 )
 
-test('people projection parses device-group scope and setDeviceGroupScope sends the closed PUT contract', async () => {
+test('mixed roles show fleet audit navigation without extending group operations or combining prerequisites', () => {
+  const auditor = {
+    role: 'auditor',
+    limited: false,
+    capabilities: ['fleet.read', 'audit.read'],
+  }
+  const operator = {
+    role: 'operator',
+    limited: true,
+    capabilities: ['operations.create', 'fleet.read'],
+  }
+  const custom = {
+    customRoleId: assignedCustomRoleId,
+    limited: false,
+    capabilities: ['software.manage', 'fleet.read'],
+  }
+  for (const assignments of [
+    [operator, auditor, custom],
+    [auditor, custom, operator],
+  ]) {
+    function Probe() {
+      const grants = useCapabilities()
+      assert.equal(
+        consoleRouteVisible(
+          { capability: 'audit.read' },
+          grants.hasCapability,
+          grants.deviceGroupScoped,
+        ),
+        true,
+      )
+      assert.equal(
+        consoleRouteVisible(
+          { capability: 'operations.create' },
+          grants.hasCapability,
+        ),
+        false,
+      )
+      assert.equal(
+        consoleRouteVisible(
+          { capability: 'operations.create', deviceGroupScoped: true },
+          grants.hasCapability,
+        ),
+        true,
+      )
+      assert.equal(grants.hasOperation('operations.create', 'fleet.read'), true)
+      assert.equal(
+        grants.hasOperation('operations.create', 'software.manage'),
+        false,
+      )
+      assert.equal(grants.hasFleetCapability('operations.create'), false)
+      return null
+    }
+    renderToStaticMarkup(
+      createElement(
+        CapabilityProvider,
+        {
+          assignments,
+          deviceGroupScoped: true,
+          ownerAuthority: false,
+          role: 'operator',
+          sessionIdentity: {},
+          capabilities: [
+            'fleet.read',
+            'audit.read',
+            'software.manage',
+            'operations.create',
+          ],
+        },
+        createElement(Probe),
+      ),
+    )
+  }
+})
+
+test('a selected role can be added, switched to a copy or removed without changing unrelated scopes', () => {
+  const first = assignment('auditor')
+  const custom = {
+    id: assignedUserId,
+    source: 'local',
+    customRoleId: assignedCustomRoleId,
+    scope: limited(),
+  }
+  const user = { ...listedPerson(), assignments: [first, custom] }
+  const copy = {
+    customRoleId: '77777777-7777-4777-8777-777777777777',
+    scope: limited(),
+  }
+  const reader = { role: 'auditor', scope: fleet }
+  assert.deepEqual(editAssignments(user, custom.id, copy), [reader, copy])
+  assert.deepEqual(editAssignments(user, custom.id), [reader])
+  assert.deepEqual(editAssignments(user, undefined, copy), [
+    reader,
+    { customRoleId: assignedCustomRoleId, scope: limited() },
+    copy,
+  ])
+})
+
+test('people projection and versioned assignment writes distinguish fleet, limited and empty scopes', async () => {
   const groupA = '55555555-5555-4555-8555-555555555555'
   const groupB = '66666666-6666-4666-8666-666666666666'
   const respond = (extra) =>
@@ -2682,146 +3192,154 @@ test('people projection parses device-group scope and setDeviceGroupScope sends 
         }),
     }).listUsers()
 
-  const fleetWide = await respond({})
-  assert.equal(fleetWide.items[0].deviceGroupScope, undefined)
-  assert.equal(fleetWide.items[0].deviceGroupScopeEditable, undefined)
-
-  const scoped = await respond({
-    deviceGroupScope: [
-      { id: groupA, name: 'London' },
-      { id: groupB, name: 'Tokyo' },
-    ],
-    deviceGroupScopeEditable: true,
+  const saved = { assignments: [assignment()], version: 'b'.repeat(64) }
+  const { client, calls } = recordingAccessClient(200, saved)
+  for (const scope of [fleet, limited(groupA, groupB), limited()]) {
+    const assignments = [assignment('auditor', scope)]
+    const projection = await respond({
+      assignments,
+      roleSource: 'local',
+      ...(scope.kind === 'groups'
+        ? {
+            deviceGroupScope: scope.deviceGroupIds.map((id) => ({
+              id,
+              name: id === groupA ? 'London' : 'Tokyo',
+            })),
+          }
+        : {}),
+      deviceGroupScopeEditable: true,
+    })
+    assert.deepEqual(projection.items[0].assignments, assignments)
+    assert.equal(projection.items[0].deviceGroupScopeEditable, true)
+    const choice = { role: 'auditor', scope }
+    saved.assignments = assignments
+    await client.setAssignments(assignedUserId, projection.items[0].version, [
+      choice,
+    ])
+    const call = calls.shift()
+    assert.equal(call.method, 'PUT')
+    assert.equal(
+      call.path,
+      `/api/v1/access/users/${assignedUserId}/assignments`,
+    )
+    assert.equal(call.headers['X-CSRF-Token'], 'csrf-token')
+    assert.deepEqual(JSON.parse(call.body), {
+      expectedVersion: version,
+      assignments: [choice],
+    })
+  }
+  const operator = {
+    ...assignment('operator', limited(groupA)),
+    id: assignedUserId,
+  }
+  const multiple = [assignment(), operator]
+  const multi = {
+    role: null,
+    roleSource: null,
+    assignments: multiple,
+  }
+  assert.deepEqual((await respond(multi)).items[0].assignments, multiple)
+  saved.assignments = multiple
+  const choices = [
+    { role: 'auditor', scope: fleet },
+    { role: 'operator', scope: limited(groupA) },
+  ]
+  await client.setAssignments(assignedUserId, version, choices)
+  assert.deepEqual(JSON.parse(calls.shift().body), {
+    expectedVersion: version,
+    assignments: choices,
   })
-  assert.deepEqual(scoped.items[0].deviceGroupScope, [
-    { id: groupA, name: 'London' },
-    { id: groupB, name: 'Tokyo' },
-  ])
-  assert.equal(scoped.items[0].deviceGroupScopeEditable, true)
-
-  const emptyScoped = await respond({ deviceGroupScope: [] })
-  assert.deepEqual(emptyScoped.items[0].deviceGroupScope, [])
-
+  await assert.rejects(
+    recordingAccessClient(200, {
+      ...saved,
+      assignments: [assignment(), { ...operator, scope: fleet }],
+    }).client.setAssignments(assignedUserId, version, choices),
+    AccessConsoleAPIError,
+  )
   for (const bad of [
+    [],
+    [choices[0], choices[0]],
+    [...choices, { role: 'operator', scope: fleet }],
+  ])
+    await assert.rejects(client.setAssignments(assignedUserId, version, bad))
+  for (const bad of [
+    { ...multi, deviceGroupScope: [{ id: groupA, name: 'Lab' }] },
+    { ...multi, assignments: [assignment(), { ...operator, source: 'scim' }] },
+    { ...multi, assignments: [assignment(), { ...operator, role: 'auditor' }] },
     { deviceGroupScopeEditable: false },
     { deviceGroupScopeEditable: 'yes' },
+    { version: 'old' },
+    { roleSource: 'local' },
+    { role: 'operator' },
+    { deviceGroupScope: [] },
     { deviceGroupScope: null },
-    { deviceGroupScope: [{ id: 'not-a-uuid', name: 'London' }] },
-    { deviceGroupScope: [{ id: groupA, name: '   ' }] },
-    {
-      deviceGroupScope: [
-        { id: groupA, name: 'London' },
-        { id: groupA, name: 'Duplicate' },
-      ],
-    },
-    { deviceGroupScope: [{ id: groupA, name: 'London', extra: 1 }] },
-  ]) {
+    { assignments: [assignment(), assignment('admin')] },
+    { assignments: [{ ...assignment(), id: 'bad' }] },
+    { assignments: [{ ...assignment(), source: 'invalid' }] },
+    { assignments: [{ ...assignment(), customRoleId: assignedCustomRoleId }] },
+  ])
     await assert.rejects(respond(bad))
-  }
-
-  const calls = []
-  const client = createAccessApiClient({
-    cookies: () => '__Host-brewmdm-csrf=csrf-token',
-    fetch: async (input, init = {}) => {
-      calls.push({
-        path: input,
-        method: init.method ?? 'GET',
-        headers: init.headers ?? {},
-        body: init.body ?? null,
-      })
-      return new Response(null, { status: 204 })
-    },
-  })
-  await client.setDeviceGroupScope(assignedUserId, [groupA, groupB])
-  await client.setDeviceGroupScope(assignedUserId, null)
-  assert.deepEqual(
-    calls.map(({ path, method, headers, body }) => ({
-      path,
-      method,
-      csrf: headers['X-CSRF-Token'],
-      body: JSON.parse(body),
-    })),
+  for (const groups of [
+    undefined,
+    [],
+    [{ id: groupA, name: ' ' }],
+    [{ id: groupB, name: 'Tokyo' }],
+    [{ id: groupA, name: 'London', extra: true }],
     [
-      {
-        path: `/api/v1/access/users/${assignedUserId}/device-group-scope`,
-        method: 'PUT',
-        csrf: 'csrf-token',
-        body: { deviceGroupIds: [groupA, groupB] },
-      },
-      {
-        path: `/api/v1/access/users/${assignedUserId}/device-group-scope`,
-        method: 'PUT',
-        csrf: 'csrf-token',
-        body: { deviceGroupIds: null },
-      },
+      { id: groupA, name: 'London' },
+      { id: groupA, name: 'Duplicate' },
     ],
-  )
-  for (const invalid of [
-    ['not-a-uuid', [groupA]],
-    [assignedUserId, []],
-    [assignedUserId, ['not-a-uuid']],
-    [assignedUserId, [groupA, groupA]],
+  ])
+    await assert.rejects(
+      respond({
+        assignments: [assignment('auditor', limited(groupA), 'scim')],
+        deviceGroupScope: groups,
+      }),
+    )
+  for (const [role, scope] of [
+    ['admin', limited(groupA)],
+    ['owner', limited()],
+    ['operator', limited(groupA, groupA)],
+    ['operator', limited('bad')],
+    ['auditor', null],
+    ['auditor', { kind: 'fleet', deviceGroupIds: [] }],
+    ['operator', { ...limited(), extra: true }],
   ]) {
-    await assert.rejects(client.setDeviceGroupScope(invalid[0], invalid[1]))
+    await assert.rejects(respond({ assignments: [assignment(role, scope)] }))
+    await assert.rejects(
+      client.setAssignments(assignedUserId, version, [{ role, scope }]),
+    )
   }
+  await assert.rejects(
+    client.setAssignments('bad', version, [{ role: 'operator', scope: fleet }]),
+  )
+  await assert.rejects(
+    client.setAssignments(assignedUserId, 'stale', [
+      {
+        role: 'operator',
+        scope: fleet,
+      },
+    ]),
+  )
+  assert.deepEqual(calls, [])
 })
 
-test('UsersPanel shows device-group scope and gates authoring on deviceGroupScopeEditable', () => {
+test('UsersPanel shows assignment scope and gates authoring on deviceGroupScopeEditable', () => {
   const groupA = '55555555-5555-4555-8555-555555555555'
   const groupB = '66666666-6666-4666-8666-666666666666'
-  const groupC = '77777777-7777-4777-8777-777777777777'
-
-  assert.equal(deviceGroupScopeLabel({}), 'All devices')
+  assert.equal(deviceGroupScopeLabel(undefined), 'No assignment')
+  assert.equal(deviceGroupScopeLabel(fleet), 'All devices')
+  assert.equal(deviceGroupScopeLabel(limited()), 'No devices')
   assert.equal(
-    deviceGroupScopeLabel({ deviceGroupScope: [] }),
-    'Scoped (no groups)',
+    deviceGroupScopeLabel(limited(groupA, groupB)),
+    `${groupA}, ${groupB}`,
   )
+  assert.equal(deviceGroupScopeChanged(fleet, fleet), false)
+  assert.equal(deviceGroupScopeChanged(fleet, limited()), true)
+  assert.equal(deviceGroupScopeChanged(limited(), fleet), true)
+  assert.equal(deviceGroupScopeChanged(limited(groupA), limited(groupB)), true)
   assert.equal(
-    deviceGroupScopeLabel({
-      deviceGroupScope: [{ id: groupA, name: 'London' }],
-    }),
-    'London',
-  )
-  assert.equal(
-    deviceGroupScopeLabel({
-      deviceGroupScope: [
-        { id: groupA, name: 'London' },
-        { id: groupB, name: 'Tokyo' },
-        { id: groupC, name: 'Berlin' },
-      ],
-    }),
-    'London, Tokyo +1',
-  )
-  assert.match(
-    deviceGroupScopeSelectionError('groups', []) ?? '',
-    /Select at least one device group/,
-  )
-  assert.equal(deviceGroupScopeSelectionError('fleet', []), null)
-  assert.equal(deviceGroupScopeChanged({}, 'fleet', []), false)
-  assert.equal(deviceGroupScopeChanged({}, 'groups', [groupA]), true)
-  assert.equal(
-    deviceGroupScopeChanged(
-      { deviceGroupScope: [{ id: groupA, name: 'London' }] },
-      'fleet',
-      [],
-    ),
-    true,
-  )
-  assert.equal(
-    deviceGroupScopeChanged({ deviceGroupScope: [] }, 'fleet', []),
-    true,
-  )
-  assert.equal(
-    deviceGroupScopeChanged(
-      {
-        deviceGroupScope: [
-          { id: groupA, name: 'London' },
-          { id: groupB, name: 'Tokyo' },
-        ],
-      },
-      'groups',
-      [groupB, groupA],
-    ),
+    deviceGroupScopeChanged(limited(groupA, groupB), limited(groupB, groupA)),
     false,
   )
 
@@ -2834,16 +3352,27 @@ test('UsersPanel shows device-group scope and gates authoring on deviceGroupScop
         onQueryChange: () => undefined,
         onLoadMore: () => undefined,
         canMutate: true,
+        canReadGroups: true,
         api: {
-          mutateUser: async () => undefined,
-          setDeviceGroupScope: async () => undefined,
+          changeLifecycle: async () => undefined,
+          setAssignments: async () => undefined,
         },
         onChanged: async () => true,
       }),
     )
 
+  const protectedTarget = renderPanel({
+    ...listedPerson(),
+    assignments: [assignment('auditor'), assignment('owner')],
+  })
+  assert.doesNotMatch(
+    protectedTarget,
+    />Disable<|>Reinstate<|>Remove<|>Remove Auditor role<|aria-label="Add assignment for/u,
+  )
   const editable = renderPanel({
     ...listedPerson(),
+    assignments: [assignment('auditor', limited(groupA))],
+    roleSource: 'local',
     deviceGroupScope: [{ id: groupA, name: 'London' }],
     deviceGroupScopeEditable: true,
   })
@@ -2859,10 +3388,12 @@ test('UsersPanel shows device-group scope and gates authoring on deviceGroupScop
 
   const dialog = renderToStaticMarkup(
     createElement(DeviceGroupScopeDialog, {
+      assignment: assignment('auditor', limited()),
+      roleLabel: 'Auditor',
       user: {
         ...listedPerson(),
         displayName: 'Fixture person',
-        deviceGroupScope: [],
+        assignments: [assignment('auditor', limited())],
         deviceGroupScopeEditable: true,
       },
       groups: [
@@ -2886,6 +3417,125 @@ test('UsersPanel shows device-group scope and gates authoring on deviceGroupScop
   assert.match(dialog, /Device-group scope for Fixture person/u)
   assert.match(dialog, /All devices \(fleet-wide\)/u)
   assert.match(dialog, /Selected device groups/u)
-  assert.match(dialog, /previously assigned to this scope has been deleted/u)
+  assert.match(dialog, /gives access to no devices/u)
   assert.match(dialog, /Save scope/u)
+  assert.doesNotMatch(dialog, /device-reported facts/u)
+
+  const reportedDialog = renderToStaticMarkup(
+    createElement(DeviceGroupScopeDialog, {
+      assignment: assignment('auditor', limited(groupA)),
+      roleLabel: 'Auditor',
+      user: {
+        ...listedPerson(),
+        displayName: 'Fixture person',
+        assignments: [assignment('auditor', limited(groupA))],
+        deviceGroupScopeEditable: true,
+      },
+      groups: [
+        {
+          ownership: null,
+          id: groupA,
+          name: 'Reported Macs',
+          description: null,
+          kind: 'dynamic',
+          currentRevision: 2,
+          memberCount: 4,
+          endpointCount: 4,
+          deviceReportedMembership: true,
+          createdAt: '2026-08-20T08:00:00Z',
+          updatedAt: '2026-08-20T08:00:00Z',
+        },
+      ],
+      onClose: () => undefined,
+      onSave: async () => undefined,
+    }),
+  )
+  assert.match(
+    reportedDialog,
+    /Warning: Reported Macs uses device-reported facts for membership/u,
+  )
+})
+
+test('Release gains requires separate recorded assignment and Admin upgrades', async () => {
+  const defaultTabs = accessTabs('people-and-roles').map((tab) => tab.id)
+  assert.deepEqual(defaultTabs, ['people', 'roles'])
+  const ownerTabs = accessTabs('people-and-roles', {
+    includeReleaseGains: true,
+  }).map((tab) => tab.id)
+  assert.deepEqual(ownerTabs, ['people', 'roles', 'release-gains'])
+
+  const params = new URLSearchParams('tab=release-gains')
+  assert.equal(accessTabFromSearchParams(params, 'people-and-roles'), 'people')
+  assert.equal(
+    accessTabFromSearchParams(params, 'people-and-roles', {
+      includeReleaseGains: true,
+    }),
+    'release-gains',
+  )
+
+  const projection = {
+    release: '09',
+    recordedAt: '2026-12-25T22:00:00Z',
+    gains: [
+      {
+        userId: assignedUserId,
+        assignments: [assignment('operator', limited(), 'scim')],
+      },
+    ],
+  }
+  const next = {
+    release: '10',
+    recordedAt: '2026-12-26T22:00:00Z',
+    gains: [
+      {
+        userId: assignedUserId,
+        assignments: [assignment('admin')],
+        addedCapabilities: ['identity.manage', 'approve_device_enrollment'],
+        agentCredentialCount: 0,
+      },
+    ],
+  }
+  const view = { releases: [projection, next] }
+  const { client, calls } = recordingAccessClient(200, view)
+  assert.deepEqual(await client.getReleaseGains(), view)
+  assert.equal(calls[0].method, 'GET')
+  assert.equal(calls[0].path, '/api/v1/access/release-gains')
+  assert.equal(calls[0].headers['X-CSRF-Token'], 'csrf-token')
+  await assert.rejects(
+    recordingAccessClient(200, {
+      releases: [projection, { ...next, recordedAt: null }],
+    }).client.getReleaseGains(),
+  )
+  for (const bad of [
+    { assignments: [assignment('operator')] },
+    { agentCredentialCount: -1 },
+    { agentCredentialCount: undefined },
+    { addedCapabilities: [null] },
+  ])
+    await assert.rejects(
+      recordingAccessClient(200, {
+        releases: [
+          projection,
+          { ...next, gains: [{ ...next.gains[0], ...bad }] },
+        ],
+      }).client.getReleaseGains(),
+    )
+  for (const bad of [
+    { ...projection, release: '10' },
+    { ...projection, recordedAt: null },
+    {
+      ...projection,
+      gains: [
+        {
+          userId: assignedUserId,
+          assignments: [assignment('admin', limited())],
+        },
+      ],
+    },
+  ])
+    await assert.rejects(
+      recordingAccessClient(200, {
+        releases: [bad, next],
+      }).client.getReleaseGains(),
+    )
 })

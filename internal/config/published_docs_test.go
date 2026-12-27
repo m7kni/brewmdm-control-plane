@@ -22,11 +22,13 @@ var publishedDocsRefusals = []struct {
 	{"a link into a private repository", false, regexp.MustCompile(`(github|githubusercontent)\.com/m7kni/`), "https://github.com/m7kni/example/issues/1"},
 }
 
-// publishedDocsPublicSource matches a link to the front page or a file of the
-// one repository under m7kni that the site sends self-hosters to. It has been
-// public since 22 December 2026, so a reader can open it. Every other link
-// under m7kni is still refused.
-var publishedDocsPublicSource = regexp.MustCompile(`https://github\.com/m7kni/brewmdm-signing-service(/blob/main/|\))`)
+// publishedDocsPublicSource matches approved public GitHub links: the signing
+// service front page or a file on main, and the exact inline Markdown link to
+// the Linux agent's recovery section. Every other link under m7kni is refused.
+var publishedDocsPublicSource = regexp.MustCompile(
+	`https://github\.com/m7kni/brewmdm-signing-service(/blob/main/|\))` +
+		`|\]\(https://github\.com/m7kni/brewmdm-linux-agent/blob/main/docs/enrol\.md#start-again\)`,
+)
 
 func withoutPublicSource(line string) string {
 	return publishedDocsPublicSource.ReplaceAllString(line, "")
@@ -82,11 +84,17 @@ func TestPublishedDocsCarryNoInternalReferences(t *testing.T) {
 	}
 	private := regexp.MustCompile(`github\.com/m7kni/`)
 	for link, refused := range map[string]bool{
-		"[a](https://github.com/m7kni/brewmdm-signing-service)":                   false,
-		"[a](https://github.com/m7kni/brewmdm-signing-service/blob/main/LICENSE)": false,
-		"[a](https://github.com/m7kni/brewmdm-signing-service/issues/1)":          true,
-		"[a](https://github.com/m7kni/brewmdm-signing-service-example)":           true,
-		"[a](https://github.com/m7kni/brewmdm-control-plane/blob/main/LICENSE)":   true,
+		"[a](https://github.com/m7kni/brewmdm-signing-service)":                                         false,
+		"[a](https://github.com/m7kni/brewmdm-signing-service/blob/main/LICENSE)":                       false,
+		"[a](https://github.com/m7kni/brewmdm-signing-service/issues/1)":                                true,
+		"[a](https://github.com/m7kni/brewmdm-signing-service-example)":                                 true,
+		"[a](https://github.com/m7kni/brewmdm-control-plane/blob/main/LICENSE)":                         true,
+		"[a](https://github.com/m7kni/brewmdm-linux-agent/blob/main/docs/enrol.md#start-again)":         false,
+		"[a](https://github.com/m7kni/brewmdm-linux-agent/blob/main/docs/other.md#start-again)":         true,
+		"[a](https://github.com/m7kni/brewmdm-linux-agent/blob/main/docs/enrol.md#start-again-extra)":   true,
+		"[a](https://github.com/m7kni/brewmdm-linux-agent-example/blob/main/docs/enrol.md#start-again)": true,
+		"[a](https://github.com/m7kni/brewmdm-linux-agent/issues/1)":                                    true,
+		"https://github.com/m7kni/brewmdm-linux-agent/blob/main/docs/enrol.md#start-again":              true,
 	} {
 		if private.MatchString(withoutPublicSource(link)) != refused {
 			t.Errorf("link %q: refused is not %t", link, refused)

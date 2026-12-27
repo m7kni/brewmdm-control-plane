@@ -23,6 +23,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/micromdm/plist"
 )
 
 func TestMountedAppAutoPatchPreviewIsReadOnly(t *testing.T) {
@@ -237,7 +238,7 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 		if _, err := tx.Exec(ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'operations.read'),($1,'fleet.read')`, role); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE users SET role='custom',custom_role_id=$1 WHERE id=$2`, role, reader.Session.UserID)
+		_, err := tx.Exec(ctx, `UPDATE access_assignments SET role='custom',custom_role_id=$1 WHERE user_id=$2`, role, reader.Session.UserID)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -252,7 +253,7 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 	// A catalogue selection is a fleet read even when no group was selected.
 	titleRequest := strings.TrimSuffix(valid, "}") + `,"titles":[{"itemId":"` + uuid.NewString() + `","patcherLabel":"fixture-tool"}]}`
 	decodePatcherHTTP[map[string]json.RawMessage](t, post(previewPath, titleRequest, ""), http.StatusUnprocessableEntity)
-	if tag, err := h.MigrationPool().Exec(ctx, `DELETE FROM custom_role_capabilities WHERE capability='fleet.read' AND role_id=(SELECT custom_role_id FROM users WHERE id=$1)`, reader.Session.UserID); err != nil || tag.RowsAffected() != 1 {
+	if tag, err := h.MigrationPool().Exec(ctx, `DELETE FROM custom_role_capabilities WHERE capability='fleet.read' AND role_id=(SELECT custom_role_id FROM access_assignments WHERE user_id=$1)`, reader.Session.UserID); err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("remove catalogue read from preview fixture: %v", err)
 	}
 	deniedTitle := decodePatcherHTTP[map[string]json.RawMessage](t, post(previewPath, titleRequest, ""), http.StatusForbidden)
@@ -571,6 +572,33 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 				t.Fatalf("deliverable consent was not reported: %+v", current)
 			}
 			write(withdraw(target, consent), 200)
+
+			// A mixed-case bundle must survive preview, publication and replay.
+			browser := uuid.NewString()
+			if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_package_catalogue_items(id,display_name,installer_identifier,publisher_team_id,target_bundle_identifier,target_version_field,created_by_user_id,created_at,delivery_route,patcher_label)
+ VALUES($1,'Fixture Browser','com.example.browser.pkg','EQHXZ8M8AV','com.google.Chrome','CFBundleShortVersionString',$2,clock_timestamp(),'patcher','googlechromepkg')`, browser, owner.Session.UserID); err != nil {
+				t.Fatal(err)
+			}
+			both := strings.TrimSuffix(audio, `]}`) + `,{"itemId":"` + browser + `","patcherLabel":"googlechromepkg"}]}`
+			pair := decodePatcherHTTP[thirdpartypatcher.AppAutoPatchPreview](t, post(previewPath, both, admitted.Secret), 200)
+			if len(pair.Titles) != 2 || pair.Titles[1].TargetBundleIdentifier != "com.google.Chrome" || pair.TitlePreferencesSHA256 == preview.TitlePreferencesSHA256 {
+				t.Fatalf("wrong two-title preview: %+v", pair)
+			}
+			assigned := write(`{`+target+`,"effect":"include","review":`+both+`,"contentSha256":"`+pair.ContentSHA256+`"}`, 200)
+			needsReview(false)
+			var raw []byte
+			if err := pool.QueryRow(ctx, `SELECT p.title_preferences_profile FROM third_party_patcher_rollout_assignments a
+ JOIN third_party_patcher_profile_publications p ON p.definition_revision_id=a.definition_revision_id AND p.reviewed_content_sha256=a.reviewed_content_sha256
+ WHERE a.id=$1 AND a.definition_revision_id=$2 AND sha256(p.title_preferences_profile)=decode($3,'hex')`, assigned, exact, pair.TitlePreferencesSHA256).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			var profile struct {
+				PayloadContent []struct{ OptionalLabels []string }
+			}
+			if err := plist.Unmarshal(raw, &profile); err != nil || len(profile.PayloadContent) == 0 || !slices.Equal(profile.PayloadContent[0].OptionalLabels, []string{"audacity3", "googlechromepkg"}) {
+				t.Fatalf("wrong published labels: %+v, %v", profile, err)
+			}
+			write(withdraw(target, assigned), 200)
 		})
 
 		t.Run("AssignmentsIncludeMacNames", func(t *testing.T) {

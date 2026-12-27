@@ -6,8 +6,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
-// Retired vocabulary must fail closed even for Owner. Recovery authority must
-// not leak through the general-session preset while its dedicated scope lives.
+// Retired vocabulary must fail closed even for Owner. Recovery scope grants
+// no authority.
 func TestLegacyFoldRejectsRetiredAndRecoveryGeneralAuthority(t *testing.T) {
 	for _, name := range []authz.Capability{"view_inventory", "manage_users", "activate_policy", "manage_policy", "policy.terms.manage", "view_audit"} {
 		if authz.ValidCapability(name) || authz.AllowsSession(authz.GeneralSession, name) {
@@ -19,15 +19,15 @@ func TestLegacyFoldRejectsRetiredAndRecoveryGeneralAuthority(t *testing.T) {
 			}
 		}
 	}
-	if authz.AllowsSession(authz.SessionScope("recovery"), authz.ManageAuthenticators) {
+	if authz.AllowsSession(authz.SessionScope("recovery"), "manage_authenticators") {
 		t.Error("recovery scope admits a capability")
 	}
-	if authz.AllowsSession(authz.GeneralSession, authz.ManageAuthenticators) {
+	if authz.AllowsSession(authz.GeneralSession, "manage_authenticators") {
 		t.Error("general scope admits the retired authenticator capability")
 	}
 	for _, role := range []authz.Role{authz.Owner, authz.Admin, authz.Operator, authz.Auditor} {
-		if authz.Allows(role, authz.ManageAuthenticators) || authz.Preset(role).Has(authz.ManageAuthenticators) {
-			t.Errorf("%s carries recovery-only authority in its ordinary preset", role)
+		if authz.Allows(role, "manage_authenticators") || authz.Preset(role).Has("manage_authenticators") {
+			t.Errorf("%s grants the retired authenticator capability", role)
 		}
 		if !authz.Preset(role).Has(authz.FleetRead) {
 			t.Errorf("%s lost inventory reads", role)

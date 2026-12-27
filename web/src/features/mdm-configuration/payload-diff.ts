@@ -1,3 +1,4 @@
+import { record } from '../../lib/wire-json'
 import {
   managementPropertiesView,
   managementPropertySource,
@@ -27,10 +28,6 @@ export interface PayloadChange {
   // The value is an inline declarations member: its base64 items are decoded
   // and masked item by item, not shown as blobs.
   readonly inline: boolean
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 // payloadType is the selected builder type, the type of the top-level
@@ -87,7 +84,7 @@ function collect(
 ): PayloadChange[] {
   // An inline declarations member is a leaf: changeText decodes and masks it
   // item by item, or masks it whole when it is not an array.
-  if (!changedSource && !inline && isObject(before) && isObject(after)) {
+  if (!changedSource && !inline && record(before) && record(after)) {
     const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])]
     keys.sort()
     return keys.flatMap((key) =>

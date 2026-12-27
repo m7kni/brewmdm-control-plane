@@ -18,6 +18,7 @@ import (
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func TestSealedAssetRevisionRequiresExactIssuance(t *testing.T) {
@@ -53,7 +54,7 @@ JOIN mdm_declaration_assignments assignment ON assignment.declaration_id = decla
 		t.Fatal(err)
 	}
 	actor := uuid.New()
-	if _, err := fixture.harness.MigrationPool().Exec(ctx, `INSERT INTO users (id,role) VALUES ($1,'owner')`, actor); err != nil {
+	if _, err := rolefixture.Create(ctx, fixture.harness.MigrationPool(), rolefixture.RoleSpec{UserID: actor, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	const contentType = "application/json"

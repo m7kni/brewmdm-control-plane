@@ -66,7 +66,7 @@ func TestGroupAssignmentReachesTheFrozenRevisionOnEveryRun(t *testing.T) {
 	ctx := context.Background()
 	h := startVettedSchema(t)
 	owner, reader, one, two := seedVettedAuthority(ctx, t, h)
-	runner := &vettedRunner{pool: h, actor: owner.UserID}
+	runner := &vettedRunner{}
 	service := NewService(h.ApplicationPool(), runner)
 	three := seedVettedEndpoint(ctx, t, h, owner, "active")
 	revoked := seedVettedEndpoint(ctx, t, h, owner, "active")
@@ -167,7 +167,7 @@ func TestGroupAssignmentRefusals(t *testing.T) {
 	ctx := context.Background()
 	h := startVettedSchema(t)
 	owner, reader, one, _ := seedVettedAuthority(ctx, t, h)
-	service := NewService(h.ApplicationPool(), &vettedRunner{pool: h, actor: owner.UserID})
+	service := NewService(h.ApplicationPool(), &vettedRunner{})
 	check, err := service.Save(ctx, owner, SaveInput{Name: "refusals", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{one}})
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func TestRunOutcomesComeFromSeededDeliveryRows(t *testing.T) {
 	owner, _, one, two := seedVettedAuthority(ctx, t, h)
 	three := seedVettedEndpoint(ctx, t, h, owner, "active")
 	four := seedVettedEndpoint(ctx, t, h, owner, "active")
-	service := NewService(h.ApplicationPool(), &vettedRunner{pool: h, actor: owner.UserID})
+	service := NewService(h.ApplicationPool(), &vettedRunner{})
 	check, err := service.Save(ctx, owner, SaveInput{Name: "outcomes", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{one, two, three, four}})
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +247,7 @@ func TestSaveRefusesALinuxTarget(t *testing.T) {
 	if _, err := h.MigrationPool().Exec(ctx, `UPDATE managed_endpoints SET platform='linux', homebrew_prefix='/home/linuxbrew/.linuxbrew' WHERE id=$1`, endpointTwo); err != nil {
 		t.Fatal(err)
 	}
-	service := NewService(h.ApplicationPool(), &vettedRunner{pool: h, actor: owner.UserID})
+	service := NewService(h.ApplicationPool(), &vettedRunner{})
 	_, err := service.Save(ctx, owner, SaveInput{Name: "doctor check", Description: "saved", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{endpointOne, endpointTwo}})
 	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "Linux") {
 		t.Fatalf("Save() with a Linux device error = %v, want invalid input naming Linux", err)

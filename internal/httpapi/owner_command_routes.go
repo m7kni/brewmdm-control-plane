@@ -13,6 +13,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -117,7 +118,7 @@ func (x ownerCommandRoutes) create(w http.ResponseWriter, r *http.Request) {
 	}
 	targets := body.TargetEndpointIDs
 	if body.TargetGroup != nil {
-		if x.groups == nil || !canonicalUUID(body.TargetGroup.GroupID) || body.TargetGroup.Revision == 0 {
+		if x.groups == nil || !canonicalid.Valid(body.TargetGroup.GroupID) || body.TargetGroup.Revision == 0 {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}
@@ -152,7 +153,7 @@ func (x ownerCommandRoutes) validRead(r *http.Request) bool {
 // The only query the list takes is one before cursor.
 func validCommandListQuery(query url.Values) bool {
 	before := query["before"]
-	return len(query) == 0 || len(query) == 1 && len(before) == 1 && canonicalUUID(before[0])
+	return len(query) == 0 || len(query) == 1 && len(before) == 1 && canonicalid.Valid(before[0])
 }
 
 func (x ownerCommandRoutes) failure(w http.ResponseWriter, e error) {

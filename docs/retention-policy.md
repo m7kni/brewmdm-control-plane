@@ -11,6 +11,10 @@ Defaults preserve the pre-existing behaviour. Raw inventory evidence is 30 days;
 
 The raw inventory evidence window also covers the status reports a device sends through declarative management. Once nothing reads a report older than the window, its contents are removed. A short fingerprint stays, so that the same report sent again is not treated as new. The latest full report a device has sent since it last enrolled or authenticated anew stays whole, and so does any report that a value still on show came from. A full report from before that is kept only while something still shows what it said.
 
+The raw inventory evidence window also covers Homebrew availability lists, measured from activation. BrewMDM keeps the active list, the most recently activated complete list and any list named in a disagreement, even a resolved one. It leaves incomplete lists alone. Large lists can take more than one retention run to clear.
+
+BrewMDM keeps quota and retention maintenance receipts for 90 days after completion. It keeps receipts needed to resume unfinished work or report the latest maintenance health, even if they are older. The retention job clears old receipts in batches. This does not shorten the audit log window.
+
 Migration waves are outside these windows. A closed wave keeps its serial numbers and notes until someone removes the rows from the wave; closing it deletes nothing.
 
 Each class has an immutable minimum and maximum. Audit events and audit endpoint logs have a 365-day floor enforced both by PostgreSQL and by the service catalogue. A change from unbounded to bounded, or from a longer window to a shorter one, is rejected unless the Owner or Admin making it explicitly confirms shortening and supplies a reason. Every accepted change atomically writes:

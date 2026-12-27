@@ -2,38 +2,58 @@ package authz
 
 import "slices"
 
-// Grantable is the closed vocabulary that a future custom role may hold.
+// Grantable is the closed vocabulary that a custom role may hold.
 // It is explicit, not derived from Admin: adding an administrative capability
 // to a preset must never silently make it grantable.
 func Grantable() CapabilitySet {
 	return capabilitySet(
 		FleetRead, VulnerabilitiesRead, FleetMetadataRead, FleetMetadataManage, FleetMetadataRedact,
 		DeviceGroupsRead, DeviceGroupsManage, FleetRingRead, FleetRingManage, EndpointUpdateRead, EndpointUpdateManage,
-		OperationsRead, OperationsCreate, OperationsCancel, PolicyRead, AccessRead, GovernanceRead,
+		OperationsRead, OperationsCreate, OperationsCancel, SoftwareManage, PolicyRead, AccessRead, GovernanceRead,
 		CatalogueRequestsRead, CatalogueRequestsManage, ReportsRead, ReportsManage,
 		BrewConfigurationRead, BrewConfigurationManage, CommandsRead, CommandsRun,
-		CustomAttributesRead, CustomAttributesManage, ConformanceRead, MDMLostModeManage, MDMLocationRead,
-		AuditRead, VettedCommandsRun, DeviceDestructive,
+		CustomAttributesRead, CustomAttributesManage, ConformanceRead, DiagnosticsManage,
+		MDMLostModeManage, MDMLocationRead, DeviceSecretsReveal, MDMCommandsCancel,
+		AuditRead, VettedCommandsRun, DeviceDestructive, ScriptsManage, ScriptsRun,
 	)
 }
 
-// PresetOnly cannot appear in custom roles, even though Admin holds it.
-// DiagnosticsManage joined Admin for #359 (Admin edits diagnostics levels);
-// it stays out of Grantable so the custom-role CHECK is unchanged. The script
-// capabilities stay out for the same reason. SoftwareManage is the Owner and
-// Admin decision on what may run on a Mac. Fleet configuration is theirs too: an
-// apply writes groups, profile assignments and ADE definitions in one step.
-func PresetOnly() CapabilitySet {
-	return capabilitySet(AccessMutate, GovernanceMutate, DeviceSecretsReveal, DiagnosticsManage, MDMRemoteOperations, MDMCommandsCancel, MDMEnrolmentLinksManage,
-		ScriptsManage, ScriptsRun, SoftwareManage, FleetConfigExport, FleetConfigPlan, FleetConfigApply)
+// GrantablePrerequisites returns a detached copy of the editor requirements.
+// CheckImplications remains authoritative when a role is saved.
+func GrantablePrerequisites() map[Capability][]Capability {
+	grantable := Grantable()
+	result := make(map[Capability][]Capability)
+	for capability, required := range impliedReads {
+		if grantable.Has(capability) {
+			result[capability] = slices.Clone(required)
+		}
+	}
+	return result
 }
 
-// OwnerReserved remains confined to the immutable Owner preset. Structural
-// Owner predicates are separate and cannot be manufactured by holding a set.
-func OwnerReserved() CapabilitySet {
-	return capabilitySet(DeviceApprove, DeviceRevoke,
+// PresetOnly cannot appear in custom roles, even though Admin holds it.
+// Fleet configuration stays preset-only: an apply writes groups, profile
+// assignments and ADE definitions in one step. Reserved profile imports,
+// reusable data files and code-bearing declarations check AdministrativePresets
+// separately from SoftwareManage.
+func PresetOnly() CapabilitySet {
+	return capabilitySet(AccessMutate, GovernanceMutate, MDMRemoteOperations, MDMEnrolmentLinksManage,
+		FleetConfigExport, FleetConfigPlan, FleetConfigApply,
+		DeviceApprove, DeviceRevoke,
 		PolicyActivate, EndpointSecretsManage, VettedCommandsManage, NotificationsManage,
 		BrewfilesManage, AuditExport, SBOMExport, SBOMVerifierMetadata, IdentityManage, RemediationManage, ManageADECredential)
+}
+
+// OwnerReserved is empty: Owner-only actions require the actual Owner preset,
+// not a capability that an administrative role could inherit.
+func OwnerReserved() CapabilitySet { return capabilitySet() }
+
+// AdminCapabilityGains records the fixed release delta, including server-only
+// enrolment approval. Never infer historical gains from today's preset tiers.
+func AdminCapabilityGains() CapabilitySet {
+	return capabilitySet(DeviceApprove, DeviceRevoke, PolicyActivate, EndpointSecretsManage,
+		VettedCommandsManage, NotificationsManage, BrewfilesManage, AuditExport, SBOMExport,
+		SBOMVerifierMetadata, IdentityManage, RemediationManage, ManageADECredential, ApproveDeviceEnrollment)
 }
 
 // OwnerAssigned is presentation only: a derived difference, never assignment

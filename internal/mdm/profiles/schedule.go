@@ -4,14 +4,45 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 )
+
+// Each initial action has one pending state and one device request. When
+// leaving declarative delivery, observe the old declaration before sending
+// either an installation or a removal.
+type profileStep struct {
+	state, action, requestType string
+}
+
+func firstProfileStep(present bool, route Route, declared bool) profileStep {
+	switch {
+	case present && route == RouteDeclarative:
+		return profileStep{"declarative_apply_pending", "declarative_apply", "DeclarativeManagement"}
+	case declared:
+		return profileStep{"declarative_withdrawal_observation_pending", "withdrawal_observation", "ProfileList"}
+	case present:
+		return profileStep{"imperative_install_pending", "install", "InstallProfile"}
+	default:
+		return profileStep{"imperative_remove_pending", "remove", "RemoveProfile"}
+	}
+}
+
+// Apply and removal record different declaration evidence. Once the action
+// exists, both must link its initial observation to the exact queued command.
+func (step profileStep) enqueueTx(ctx context.Context, store *PostgresStore, tx pgx.Tx, scope *mdm.TargetMutationScope, origin commandorigin.Origin, enrolment, assignment uuid.UUID, generation int64, actionID, profileID, declarationID uuid.UUID, commandUUID string, payload []byte, now time.Time) error {
+	queue, err := enqueueProfileCommand(ctx, store, tx, scope, origin, enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, step.requestType, payload, now)
+	if err != nil || step.action != "withdrawal_observation" {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE mdm_profile_route_actions SET pre_observation_queue_id=$2 WHERE id=$1`, actionID, queue)
+	return err
+}
 
 // scheduleAssignmentTx starts only a current generation with no conflicting
 // action. A terminal predecessor is insufficient until its observation clears
@@ -46,7 +77,6 @@ FOR UPDATE OF assignment`, assignment, enrolment).Scan(&generation, &present, &r
 		return err
 	}
 	commandUUID := uuid.NewString()
-	action, requestType, state := "install", "InstallProfile", "imperative_install_pending"
 	payload, err := installProfileCommand(commandUUID, raw)
 	if err != nil {
 		return err
@@ -55,34 +85,26 @@ FOR UPDATE OF assignment`, assignment, enrolment).Scan(&generation, &present, &r
 	if declaration != nil {
 		declarationID = *declaration
 	}
+	step := firstProfileStep(present, Route(route), declarationID != uuid.Nil)
 	if !present {
-		action, requestType, state = "remove", "RemoveProfile", "imperative_remove_pending"
 		payload, err = removeProfileCommand(commandUUID, identifier)
 		if err != nil {
 			return err
 		}
 	}
-	if declarationID != uuid.Nil && (!present || route == "imperative") {
-		action, requestType, state = "withdrawal_observation", "ProfileList", "declarative_withdrawal_observation_pending"
-		profileID, err = profileForDeclarationTx(ctx, tx, declarationID, identifier)
-		if err != nil {
-			return err
-		}
-		payload, err = profileListCommand(commandUUID)
+	if step.action == "withdrawal_observation" {
+		profileID, payload, err = withdrawalObservationTx(ctx, tx, declarationID, identifier, commandUUID)
 		if err != nil {
 			return err
 		}
 	}
-	if present && route == "declarative" {
-		action, requestType, state = "declarative_apply", "DeclarativeManagement", "declarative_apply_pending"
-	}
-	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolment, requestType, action == "withdrawal_observation"); err != nil {
+	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolment, step.requestType, step.action == "withdrawal_observation"); err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return nil
 		}
 		return err
 	}
-	if action == "declarative_apply" {
+	if step.action == "declarative_apply" {
 		if !store.routing.DeclarativeEnabled || !store.routing.ProfileHostReady || store.routing.ProfileOrigin == "" {
 			return nil
 		}
@@ -107,24 +129,18 @@ FOR UPDATE OF assignment`, assignment, enrolment).Scan(&generation, &present, &r
 		}
 	}
 	actionID := uuid.New()
-	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignment, generation, action, profileID, nullableUUID(declarationID)); err != nil {
+	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignment, generation, step.action, profileID, nullableUUID(declarationID)); err != nil {
 		return err
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, requestType, payload, nowUTC())
-	if err != nil {
+	if err := step.enqueueTx(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, payload, nowUTC()); err != nil {
 		return err
 	}
-	if action == "withdrawal_observation" {
-		if _, err := tx.Exec(ctx, `UPDATE mdm_profile_route_actions SET pre_observation_queue_id=$2 WHERE id=$1`, actionID, queueID); err != nil {
-			return err
-		}
-	}
-	if action == "remove" {
+	if step.action == "remove" {
 		if err := store.recordQueuedRemovalTx(ctx, tx, enrolment, assignment, identifier, commandUUID); err != nil {
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE mdm_profile_assignments SET profile_declaration_id=$3,transition_state=$4,updated_at=clock_timestamp() WHERE id=$1 AND generation=$2`, assignment, generation, nullableUUID(declarationID), state)
+	_, err = tx.Exec(ctx, `UPDATE mdm_profile_assignments SET profile_declaration_id=$3,transition_state=$4,updated_at=clock_timestamp() WHERE id=$1 AND generation=$2`, assignment, generation, nullableUUID(declarationID), step.state)
 	return err
 }
 
@@ -190,8 +206,7 @@ WHERE assignment.id=$1 AND assignment.enrolment_id=$2 FOR UPDATE OF assignment`,
 		return false, nil
 	}
 	if present {
-		input.Templated = configvariable.HasXMLMarker(raw)
-		decision, err := SelectRoute(input)
+		decision, err := input.selectForProfile(raw)
 		if err != nil || !decision.Persistable || string(decision.Route) != route {
 			return false, nil
 		}

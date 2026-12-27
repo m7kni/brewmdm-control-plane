@@ -50,7 +50,7 @@ func TestStartupBoundJITWithDisplayClaimsFollowsTheAdmissionPolicy(t *testing.T)
 		t.Fatalf("policy on: %v", err)
 	}
 	var role, source string
-	if err := app.QueryRow(f.ctx, `SELECT role, role_source FROM users WHERE id = $1`, session.UserID).Scan(&role, &source); err != nil || role != "auditor" || source != "jit" {
+	if err := app.QueryRow(f.ctx, `SELECT role, role_source FROM access_assignments WHERE user_id = $1 AND NOT limited`, session.UserID).Scan(&role, &source); err != nil || role != "auditor" || source != "jit" {
 		t.Fatalf("JIT user role %q source %q, %v; want an Auditor admitted by JIT", role, source, err)
 	}
 	f.assertDisplay(t, session, `{"name":"Synthetic Display","email":"Display@fixture.example.test","emailVerified":true}`)

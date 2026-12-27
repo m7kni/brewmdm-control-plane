@@ -242,7 +242,8 @@ func startPolicyReadSchema(t *testing.T) *testdb.Harness {
 func seedPolicyReadSession(ctx context.Context, t *testing.T, harness *testdb.Harness, role, scope, state string, revoked bool) auth.Session {
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, $3)`, userID, role, state); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,$3) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role, state); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
 	token := sha256.Sum256([]byte("policy-read-session-" + sessionID))

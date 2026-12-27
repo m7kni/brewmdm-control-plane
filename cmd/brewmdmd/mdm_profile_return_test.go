@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrol"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/micromdm/nanomdm/test/protocol"
 	"github.com/micromdm/plist"
 	"github.com/smallstep/pkcs7"
@@ -33,11 +34,11 @@ func exerciseProfileReturn(t *testing.T, scenario string) {
 			t.Fatalf("fixture update failed: %v", err)
 		}
 	}
-	exec(`UPDATE users SET role='admin' WHERE id=$1`, owner.UserID)
+	testdb.AssignCustomRole(t, f.h, owner.UserID, owner.UserID, "fleet.read", "device.destructive")
 	if request(uuid.NewString()) != http.StatusForbidden {
 		t.Fatal("destructive right alone did not refuse profile issuance")
 	}
-	exec(`UPDATE users SET role='owner' WHERE id=$1`, owner.UserID)
+	exec(`UPDATE access_assignments SET role='owner',custom_role_id=NULL,current_role_event_id=NULL WHERE user_id=$1`, owner.UserID)
 	exec(`UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 hour' WHERE id=$1`, owner.ID)
 	if request(uuid.NewString()) == http.StatusAccepted {
 		t.Fatal("stale step-up queued a profile return")

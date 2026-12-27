@@ -20,10 +20,10 @@ boundaries.
 
 Open **Library**, then **Signed packages**. A session with `fleet.read` can view items, revision
 history and promotions, and download the exact stored revision bytes. Creating items, uploading or
-importing revisions, approving and promoting need `software.manage` (Owner or Admin). Managing
+importing revisions, approving and promoting need fleet-wide `software.manage`. Managing
 assignments and self-service offers uses routine `operations.create` authority. Both work on an
 eligible signed-in session, except for [curated advancement](#advance-a-reviewed-title). The console and the API use the same routes under `/api/v1/mdm/package-catalogue`.
-Those routes also accept an admitted [Owner-issued agent credential](agent-credentials.md#agent-credentials).
+Those routes also accept an admitted [agent credential](agent-credentials.md#agent-credentials).
 The service rechecks the credential and its issuer's current capability: `fleet.read` for reads and
 the same capability as a person needs for each change.
 
@@ -89,11 +89,13 @@ Use the API under `/api/v1/mdm/package-catalogue/items/{itemId}`:
    `200` for a reverified staged revision). A changed policy or active revision during the fetch,
    an equal or older version, or an incomparable version returns `409` without promotion.
 
-Browser users may need in-session step-up. A full-access agent uses its issuing Owner's current
+Browser users may need in-session step-up. A full-access agent uses its issuer's current
 rights. The `mdm.package-catalogue.curated-policy-changed` and
 `mdm.package-catalogue.curated-policy-applied` events share the policy change ID and identify
-who set the choice and who imported the release. Metadata checks, including scheduled checks,
-never promote. Uploads and imports from custom or saved URLs still need manual approval.
+who set the choice and who imported the release. [Scheduled checks](guide/software-delivery/index.md#check-for-a-release)
+can stage a newer verified release but never promote it. The `mdm.package-catalogue.scheduled-stage`
+event links the attempt to the Owner's policy change. Uploads and imports from custom or saved URLs
+still need manual approval.
 
 ### Import a vendor ZIP
 
@@ -127,7 +129,7 @@ The status table shows, for each Mac, the desired revision, the latest delivery'
 
 ## Deliver a package from the console
 
-Open the Mac's record (**Devices**, then the Mac), then its **Configuration** tab. **Signed package delivery** lists the Mac's deliveries, newest first, to anyone with `fleet.read`. A user with `operations.create` (Owner, Admin or Operator) can install an approved catalogue revision there. Sending a package from a web address needs `software.manage` (Owner or Admin), who also see the delivery form.
+Open the Mac's record (**Devices**, then the Mac), then its **Configuration** tab. **Signed package delivery** lists the Mac's deliveries, newest first, to anyone with `fleet.read`. A user with `operations.create` can install an approved catalogue revision there. Sending a package from a web address needs fleet-wide `software.manage`, which also makes the delivery form available.
 
 For an approved package, under **Install from catalogue** choose a **Catalogue title** and an **Approved revision**.
 **Latest approved** uses the promoted revision at queue time. Choose a numbered revision to pin it instead.
@@ -139,7 +141,7 @@ To use a URL instead, expand **Advanced: install from a package URL**.
 2. Enter the verification bundle identifier and the expected version: the app bundle and version that inventory reports once the package is installed.
 3. Select **Review delivery**. Check the destination Mac and every value, then select **Queue delivery**.
 
-The server refuses an ineligible target and the console shows why, with nothing queued: 404 for an unknown, disabled or checked-out enrolment or one without issued access rights, 403 when the session lacks routine `software.manage` authority or the issued rights do not allow both installing an application and listing installed applications, and 400 for invalid package details. The server never fetches the package, so it cannot refuse a version mismatch when you submit: a wrong version shows later as not verified.
+The server refuses an ineligible target and the console shows why, with nothing queued: 404 for an unknown, disabled or checked-out enrolment or one without issued access rights, 403 when the session lacks fleet-wide `software.manage` authority or the issued rights do not allow both installing an application and listing installed applications, and 400 for invalid package details. The server never fetches the package, so it cannot refuse a version mismatch when you submit: a wrong version shows later as not verified.
 
 Each submission carries one Idempotency-Key, made when you review it. If the outcome is unknown (a network failure or a server error), the dialog stays open and **Retry delivery** sends the same request with the same key, so the server queues it at most once. A new review is a new submission with a new key.
 
@@ -172,7 +174,7 @@ version string.
 
 ## API equivalent
 
-The console calls the same route as any other caller: `POST /api/v1/mdm/applications`, with the same contract, authority and audit. An agent credential (see the operator guide's agent credentials section) can call it with its issuing Owner's authority. Write the request body to `delivery.json`:
+The console calls the same route as any other caller: `POST /api/v1/mdm/applications`, with the same contract, authority and audit. An agent credential (see the operator guide's agent credentials section) can call it with its issuer's authority. Write the request body to `delivery.json`:
 
 ```json
 {

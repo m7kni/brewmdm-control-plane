@@ -438,7 +438,7 @@ func TestAppsBooksSetupOwnerAgentUsesBearerOrBrowserExclusively(t *testing.T) {
 		}
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, request)
-		if test.recovery && !strings.Contains(response.Body.String(), "Owner agent credential") {
+		if test.recovery && !strings.Contains(response.Body.String(), "Owner or Admin agent credential") {
 			t.Fatal("the retry instructions omitted credential recovery")
 		}
 		if response.Code != test.status || calls != test.calls || strings.Contains(response.Body.String(), "fixture-apple-token") {

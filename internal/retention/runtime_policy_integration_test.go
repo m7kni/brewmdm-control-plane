@@ -417,6 +417,43 @@ func TestRuntimePolicyPreviewExcludesCatalogueAnchoredObservations(t *testing.T)
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM homebrew_inventory_observations WHERE device_id = $1`, device).Scan(&remaining); err != nil || remaining != 4 {
 		t.Fatalf("observations after read-only preview = %d, %v; want 4", remaining, err)
 	}
+
+	// A superseded disagreement still names its baseline. Only the other
+	// obsolete header and its two rows may be previewed and removed.
+	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE catalogue_availability_baseline_snapshots
+		SET complete=true, freshness_state='stale', activated_at=$2 WHERE id=$1`, baseline, oldestObservationAt); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO catalogue_availability_baseline_snapshots SELECT gen_random_uuid(),label,d,d,sha256('list'),'stale',true,d
+		 FROM (VALUES ('obsolete',now()-interval '4000 days'),('current',now())) v(label,d)`,
+		`INSERT INTO catalogue_availability_baseline_rows(snapshot_id,package_kind,package_identity,platform,architecture,status)
+		 SELECT id,'formula','test-'||n,'macos','arm64','unknown' FROM catalogue_availability_baseline_snapshots CROSS JOIN generate_series(1,2) n`,
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	preview, err = service.PreviewForOwner(ctx, userID.String(), sessionID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected uint64
+	for _, item := range preview.Items {
+		if item.RetentionClass == RawInventoryEvidence {
+			expected = item.AffectedCount
+		}
+	}
+	if expected != 3 {
+		t.Fatalf("raw preview = %d, want one header and two rows", expected)
+	}
+	result, err := NewService(pool, &recordingAppender{}).Run(ctx, RunInput{RunID: uuid.NewString(), Class: RawInventoryEvidence, Policy: testPolicy{window: 24 * time.Hour, batch: 10}})
+	if err != nil || result.AffectedCount() != 3 {
+		t.Fatalf("pruned %d, want 3: %v", result.AffectedCount(), err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM catalogue_availability_baseline_rows WHERE snapshot_id=$1`, baseline).Scan(&remaining); err != nil || remaining != 2 {
+		t.Fatalf("disagreement evidence left = %d, %v", remaining, err)
+	}
 }
 
 type recordingRuntimePolicyAppender struct {
@@ -448,7 +485,8 @@ func seedRuntimePolicyOwner(ctx context.Context, t *testing.T, harness *testdb.H
 	}
 	// Separate statements: the sessions trigger needs the user row visible, and
 	// an unreferenced data-modifying CTE may run after the main insert.
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed runtime policy owner: %v", err)
 	}
 	testdb.SeedStartupBoundIdentity(ctx, t, harness.ApplicationPool(), identityID, userID)

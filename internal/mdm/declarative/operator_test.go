@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 type operatorFixture struct {
@@ -32,7 +33,7 @@ func newOperatorFixture(t *testing.T, twoTargets bool) operatorFixture {
 	harness := startDeclarativeEngineHarness(t)
 	ctx := context.Background()
 	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, userID); err != nil {
+	if _, err := rolefixture.Create(ctx, harness.ApplicationPool(), rolefixture.RoleSpec{UserID: userID, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	token := sha256.Sum256([]byte("operator-token"))

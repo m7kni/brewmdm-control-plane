@@ -23,7 +23,9 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
 )
@@ -36,7 +38,7 @@ var (
 )
 
 type Runner interface {
-	CreateCommand(context.Context, auth.Session, command.ReadOnlySubcommand, *protocol.HomebrewPackageReferenceV1, []string) (command.CommandInvocation, error)
+	CreateSavedCommandInTx(context.Context, pgx.Tx, auth.Session, command.ReadOnlySubcommand, *protocol.HomebrewPackageReferenceV1, []string) (command.CommandInvocation, error)
 }
 
 // ScheduledRunner prepares an invocation without writing it. Its returned
@@ -152,7 +154,12 @@ func (s *Service) SweepResults(ctx context.Context, batchSize uint64) (uint64, e
 		if now, err = store.DatabaseNow(ctx, tx); err != nil {
 			return ErrUnavailable
 		}
-		if err = tx.QueryRow(ctx, `SELECT sweep_vetted_command_runs($1,$2)`, now.AddDate(0, 0, -int(days)), int64(batchSize)).Scan(&affected); err != nil || affected < 0 { // #nosec G115 -- batchSize is bounded above.
+		// Delivery distinguishes saved checks from ordinary commands by the
+		// receipt. Never sweep through a check still awaiting delivery.
+		if err = tx.QueryRow(ctx, `SELECT sweep_vetted_command_runs(least($1::timestamptz,(
+			SELECT min(r.created_at) FROM vetted_command_runs r WHERE EXISTS (
+				SELECT FROM command_targets t WHERE t.invocation_id=r.command_invocation_id AND t.state IN ('queued','offered')
+			))),$2)`, now.AddDate(0, 0, -int(days)), int64(batchSize)).Scan(&affected); err != nil || affected < 0 { // #nosec G115 -- batchSize is bounded above.
 			return ErrUnavailable
 		}
 		return nil
@@ -348,14 +355,13 @@ func (s *Service) Save(ctx context.Context, session auth.Session, input SaveInpu
 	return check, err
 }
 
-// Start uses Runner, which is the existing command service. Runner performs its
-// own commands.run authorization, preventing the saved-check capability from
-// laundering command execution authority.
+// Start locks the definition until both the command and its saved-check
+// receipt commit. Delivery must never see this as an ordinary command.
 func (s *Service) Start(ctx context.Context, session auth.Session, checkID string) (Run, error) {
 	if s == nil || s.pool == nil || s.runner == nil || ctx == nil {
 		return Run{}, ErrInvalid
 	}
-	user, sid, err := auth.OperationIdentity(session)
+	user, _, err := auth.OperationIdentity(session)
 	if err != nil {
 		return Run{}, ErrForbidden
 	}
@@ -363,22 +369,30 @@ func (s *Service) Start(ctx context.Context, session auth.Session, checkID strin
 	if err != nil {
 		return Run{}, ErrNotFound
 	}
+	// Direct callers need the same complete assignment as the HTTP route.
+	if _, _, ok := auth.OperationFromContext(ctx); !ok {
+		ctx = auth.WithOperation(ctx, command.SavedCheckOperation())
+	}
 	var input SaveInput
+	var run Run
 	err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := store.DatabaseNow(ctx, tx)
 		if err != nil {
 			return ErrUnavailable
 		}
-		if session.AgentGrant != nil {
-			err = auth.RequireAgentGrant(ctx, tx, session, authz.VettedCommandsRun, true, authz.CommandsRun)
-		} else {
-			err = auth.RequireRoutineSessionCapability(ctx, tx, user, sid, now, authz.VettedCommandsRun)
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
 		}
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.VettedCommandsRun, auth.LockUpdate)
 		if err != nil {
-			return ErrForbidden
+			return runAuthorityError(err)
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, actor, command.SavedCheckOperation())
+		if err != nil {
+			return runAuthorityError(err)
 		}
 		var target []byte
-		if err := tx.QueryRow(ctx, `SELECT name,description,subcommand,target FROM vetted_commands WHERE id=$1 AND archived_at IS NULL`, parsed).Scan(&input.Name, &input.Description, &input.Subcommand, &target); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT name,description,subcommand,target FROM vetted_commands WHERE id=$1 AND archived_at IS NULL FOR SHARE`, parsed).Scan(&input.Name, &input.Description, &input.Subcommand, &target); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -387,51 +401,63 @@ func (s *Service) Start(ctx context.Context, session auth.Session, checkID strin
 		if string(target) != "null" && len(target) != 0 && json.Unmarshal(target, &input.Target) != nil {
 			return ErrUnavailable
 		}
-		rows, err := tx.Query(ctx, `SELECT endpoint_id::text FROM vetted_command_default_targets WHERE vetted_command_id=$1 UNION SELECT m.endpoint_id::text FROM vetted_command_group_targets g JOIN device_group_memberships m ON m.group_id=g.group_id AND m.revision=g.group_revision JOIN managed_endpoints e ON e.id=m.endpoint_id AND e.status='active' WHERE g.vetted_command_id=$1 AND g.removed_at IS NULL ORDER BY 1`, parsed)
-		if err != nil {
-			return ErrUnavailable
+		input.TargetEndpointIDs, err = runTargets(ctx, tx, parsed.String(), user, qualified)
+		if errors.Is(err, ErrForbidden) {
+			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var endpoint string
-			if rows.Scan(&endpoint) != nil {
-				return ErrUnavailable
-			}
-			input.TargetEndpointIDs = append(input.TargetEndpointIDs, endpoint)
-		}
-		if rows.Err() != nil {
-			return ErrUnavailable
-		}
-		// A group's Linux members are left out; a default target is never Linux.
-		input.TargetEndpointIDs, err = targetplatform.DropLinux(ctx, tx, input.TargetEndpointIDs)
 		if errors.Is(err, targetplatform.ErrLinux) {
 			return fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 		if err != nil || !validSave(input) {
 			return ErrUnavailable
 		}
-		return nil
-	})
-	if err != nil {
-		return Run{}, err
-	}
-	invocation, err := s.runner.CreateCommand(ctx, session, input.Subcommand, input.Target, input.TargetEndpointIDs)
-	if err != nil {
-		return Run{}, err
-	}
-	run := Run{ID: uuid.NewString(), CheckID: parsed.String(), CommandInvocationID: invocation.ID, ActorUserID: user.String(), Trigger: OnDemand, LeftOut: invocation.LeftOut}
-	err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		now, err := store.DatabaseNow(ctx, tx)
+		invocation, err := s.runner.CreateSavedCommandInTx(ctx, tx, session, input.Subcommand, input.Target, input.TargetEndpointIDs)
 		if err != nil {
-			return ErrUnavailable
+			return err
 		}
+		run = Run{ID: uuid.NewString(), CheckID: parsed.String(), CommandInvocationID: invocation.ID, ActorUserID: user.String(), Trigger: OnDemand, LeftOut: invocation.LeftOut}
 		if _, err = tx.Exec(ctx, `INSERT INTO vetted_command_runs(id,vetted_command_id,command_invocation_id,actor_user_id,trigger,created_at) VALUES($1,$2,$3,$4,$5,$6)`, run.ID, parsed, invocation.ID, user, run.Trigger, now); err != nil {
 			return ErrUnavailable
 		}
 		run.CreatedAt = now.UTC()
 		return auth.RecordAgentResource(ctx, tx, run.ID)
 	})
-	return run, err
+	if err != nil {
+		return Run{}, err
+	}
+	return run, nil
+}
+
+func runAuthorityError(err error) error {
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	return ErrUnavailable
+}
+
+// runTargets checks the pinned group itself and all its original members
+// before excluding inactive and unsupported devices. Both callers hold the
+// membership lease and a share lock on the check against SetGroups.
+func runTargets(ctx context.Context, tx pgx.Tx, check string, user uuid.UUID, qualified []uuid.UUID) ([]string, error) {
+	var allowed bool
+	var endpoints []string
+	err := tx.QueryRow(ctx, `WITH defaults AS (
+		SELECT endpoint_id FROM vetted_command_default_targets WHERE vetted_command_id=$1
+	), pinned AS (
+		SELECT group_id,group_revision FROM vetted_command_group_targets WHERE vetted_command_id=$1 AND removed_at IS NULL
+	)
+	SELECT NOT EXISTS (SELECT FROM defaults WHERE NOT public.access_endpoint($2,$3,false,NULL::uuid[],endpoint_id))
+		AND NOT EXISTS (SELECT FROM pinned WHERE NOT public.access_group($2,$3,false,NULL::uuid[],group_id,group_revision)),
+		ARRAY(SELECT endpoint_id::text FROM defaults UNION SELECT m.endpoint_id::text FROM pinned g
+		JOIN device_group_memberships m ON m.group_id=g.group_id AND m.revision=g.group_revision
+		JOIN managed_endpoints e ON e.id=m.endpoint_id AND e.status='active' ORDER BY 1)`, check, user, qualified).Scan(&allowed, &endpoints)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if !allowed {
+		return nil, ErrForbidden
+	}
+	return targetplatform.DropLinux(ctx, tx, endpoints)
 }
 
 // MaterializeScheduleInTx prepares and persists the associated checks in tx.
@@ -458,16 +484,34 @@ func (s *Service) PrepareScheduleInTx(ctx context.Context, tx pgx.Tx, now time.T
 	if err != nil {
 		return nil, ErrInvalid
 	}
-	// Require both capabilities before looking up checks, even if none are runnable.
-	for _, capability := range []authz.Capability{authz.VettedCommandsRun, authz.CommandsRun} {
-		if err := auth.RequireActiveUserCapability(ctx, tx, actor, capability); err != nil {
-			if errors.Is(err, auth.ErrSessionUnavailable) {
-				return nil, ErrForbidden
-			}
-			return nil, ErrUnavailable
+	// Check the whole operation before looking up checks, even when none are runnable.
+	// Each associated check narrows and verifies its own default and pinned targets below.
+	ctx = auth.WithOperation(ctx, command.SavedCheckOperation())
+	if err := auth.RequireActiveUserCapability(devicescope.WithNarrowed(ctx), tx, actor, authz.VettedCommandsRun); err != nil {
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return nil, ErrForbidden
 		}
+		return nil, ErrUnavailable
 	}
-	rows, err := tx.Query(ctx, `SELECT command.id::text,command.subcommand,command.target,targets.endpoint_id::text FROM vetted_command_schedule_associations association JOIN vetted_commands command ON command.id=association.vetted_command_id AND command.archived_at IS NULL JOIN LATERAL (SELECT d.endpoint_id FROM vetted_command_default_targets d WHERE d.vetted_command_id=command.id UNION SELECT m.endpoint_id FROM vetted_command_group_targets g JOIN device_group_memberships m ON m.group_id=g.group_id AND m.revision=g.group_revision JOIN managed_endpoints e ON e.id=m.endpoint_id AND e.status='active' WHERE g.vetted_command_id=command.id AND g.removed_at IS NULL) targets ON true WHERE association.schedule_id=$1 ORDER BY command.id,targets.endpoint_id`, schedule)
+	// Bind the caller to the stored creator and keep the schedule's original
+	// credential use for the command delivery check.
+	var use, token uuid.NullUUID
+	err = tx.QueryRow(ctx, `SELECT admitted.id,admitted.actor_token_id FROM operation_schedules s
+		LEFT JOIN LATERAL (SELECT e.id,e.actor_token_id FROM api_agent_resource_effects r
+		JOIN api_token_audit_events e ON e.id=r.use_event_id
+		WHERE r.resource_id=s.id AND e.operation='use' AND e.request_operation='POST /api/v1/operation-schedules'
+		ORDER BY e.occurred_at DESC,e.id DESC LIMIT 1) admitted ON true
+		WHERE s.id=$1 AND s.creator_user_id=$2`, schedule, actor).Scan(&use, &token)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrForbidden
+	}
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+		return nil, ErrUnavailable
+	}
+	rows, err := tx.Query(ctx, `SELECT command.id::text,command.subcommand,command.target FROM vetted_command_schedule_associations association JOIN vetted_commands command ON command.id=association.vetted_command_id AND command.archived_at IS NULL WHERE association.schedule_id=$1 ORDER BY command.id FOR SHARE OF command`, schedule)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -481,33 +525,51 @@ func (s *Service) PrepareScheduleInTx(ctx context.Context, tx pgx.Tx, now time.T
 	}
 	byCheck := []materialization{}
 	for rows.Next() {
-		var id string
-		var subcommand command.ReadOnlySubcommand
+		var item materialization
 		var targetRaw []byte
-		var endpoint string
-		if err := rows.Scan(&id, &subcommand, &targetRaw, &endpoint); err != nil {
+		if err := rows.Scan(&item.id, &item.subcommand, &targetRaw); err != nil {
 			return nil, ErrUnavailable
 		}
-		if len(byCheck) == 0 || byCheck[len(byCheck)-1].id != id {
-			item := materialization{id: id, subcommand: subcommand}
-			if string(targetRaw) != "null" && len(targetRaw) != 0 && json.Unmarshal(targetRaw, &item.target) != nil {
-				return nil, ErrUnavailable
-			}
-			byCheck = append(byCheck, item)
+		if string(targetRaw) != "null" && len(targetRaw) != 0 && json.Unmarshal(targetRaw, &item.target) != nil {
+			return nil, ErrUnavailable
 		}
-		byCheck[len(byCheck)-1].endpoints = append(byCheck[len(byCheck)-1].endpoints, endpoint)
+		byCheck = append(byCheck, item)
 	}
 	if rows.Err() != nil {
 		return nil, ErrUnavailable
 	}
+	// An ordinary operation schedule has no saved checks to authorise.
+	if len(byCheck) == 0 {
+		return func() ([]Run, error) { return []Run{}, nil }, nil
+	}
+	if use.Valid {
+		issuer := auth.Session{UserID: actorUserID, AgentGrant: &auth.AgentGrant{TokenID: token.UUID, UseID: use.UUID, Capability: authz.VettedCommandsRun}}
+		if err := auth.RequireAgentGrant(ctx, tx, issuer, authz.VettedCommandsRun, true, authz.CommandsRun, authz.CommandsRead); err != nil {
+			return nil, runAuthorityError(err)
+		}
+	}
+	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, actor, auth.LockShare)
+	if err != nil {
+		return nil, runAuthorityError(err)
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal, TokenUse: use}, command.SavedCheckOperation())
+	if err != nil {
+		return nil, runAuthorityError(err)
+	}
 	runnable := byCheck[:0]
 	for _, item := range byCheck {
-		kept, err := targetplatform.DropLinux(ctx, tx, item.endpoints)
+		kept, err := runTargets(ctx, tx, item.id, actor, qualified)
+		if errors.Is(err, ErrForbidden) {
+			return nil, err
+		}
 		if errors.Is(err, targetplatform.ErrLinux) {
 			continue
 		}
 		if err != nil {
 			return nil, ErrUnavailable
+		}
+		if len(kept) == 0 {
+			continue
 		}
 		item.endpoints = kept
 		runnable = append(runnable, item)
@@ -553,6 +615,12 @@ func (s *Service) PrepareScheduleInTx(ctx context.Context, tx pgx.Tx, now time.T
 			if err != nil {
 				return nil, err
 			}
+			if use.Valid {
+				tag, err := tx.Exec(ctx, `UPDATE command_invocations SET agent_use_id=$1 WHERE id=$2 AND actor_user_id=$3`, use.UUID, invocation.ID, actor)
+				if err != nil || tag.RowsAffected() != 1 {
+					return nil, ErrUnavailable
+				}
+			}
 			run := Run{ID: uuid.NewString(), CheckID: item.id, CommandInvocationID: invocation.ID, ActorUserID: actorUserID, Trigger: Scheduled, ScheduleID: &scheduleID, CreatedAt: now.UTC()}
 			if _, err := tx.Exec(ctx, `INSERT INTO vetted_command_runs(id,vetted_command_id,command_invocation_id,actor_user_id,trigger,schedule_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, run.ID, item.id, invocation.ID, actor, run.Trigger, schedule, now); err != nil {
 				return nil, ErrUnavailable
@@ -568,14 +636,24 @@ func (s *Service) List(ctx context.Context, session auth.Session) ([]Check, erro
 		return nil, ErrInvalid
 	}
 	checks := []Check{}
-	err := store.WithTx(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err := store.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		now, err := store.DatabaseNow(ctx, tx)
 		if err != nil {
 			return ErrUnavailable
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.CommandsRead); err != nil {
-			return ErrForbidden
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.CommandsRead, auth.LockNone)
+		if err != nil {
+			return runAuthorityError(err)
 		}
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("vetted-commands.list", authz.CommandsRead))
+		if err != nil {
+			return runAuthorityError(err)
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
+		visibleGroup := targetplatform.VisibleGroup(actor.Principal.UserID, qualified)
 		rows, err := tx.Query(ctx, `SELECT id::text,name,description,subcommand,target,created_at FROM vetted_commands WHERE archived_at IS NULL ORDER BY name`)
 		if err != nil {
 			return ErrUnavailable
@@ -598,7 +676,7 @@ func (s *Service) List(ctx context.Context, session auth.Session) ([]Check, erro
 		}
 		rows.Close()
 		for index := range checks {
-			checks[index].Runs, err = loadRuns(ctx, tx, checks[index].ID)
+			checks[index].Runs, err = loadRuns(ctx, tx, checks[index].ID, actor.Principal.UserID, qualified)
 			if err != nil {
 				return err
 			}
@@ -623,17 +701,29 @@ func (s *Service) List(ctx context.Context, session auth.Session) ([]Check, erro
 				return ErrUnavailable
 			}
 			seen := map[string]bool{}
-			for _, target := range checks[index].Groups {
-				skipped, err := targetplatform.SkippedInGroup(ctx, tx, target.GroupID, target.Revision)
+			groups := checks[index].Groups
+			checks[index].Groups = groups[:0]
+			for _, target := range groups {
+				skipped, visible, err := visibleGroup(ctx, tx, target.GroupID, target.Revision)
 				if err != nil {
 					return ErrUnavailable
 				}
+				if !visible {
+					continue
+				}
+				checks[index].Groups = append(checks[index].Groups, target)
 				for _, device := range skipped {
 					if !seen[device.EndpointID] {
 						seen[device.EndpointID] = true
 						checks[index].SkippedTargets = append(checks[index].SkippedTargets, device)
 					}
 				}
+			}
+			if restricted {
+				for i := range checks[index].Runs {
+					checks[index].Runs[i].ScheduleID = nil
+				}
+				continue
 			}
 			scheduleRows, err := tx.Query(ctx, `SELECT schedule_id::text FROM vetted_command_schedule_associations WHERE vetted_command_id=$1 ORDER BY schedule_id`, checks[index].ID)
 			if err != nil {
@@ -657,8 +747,8 @@ func (s *Service) List(ctx context.Context, session auth.Session) ([]Check, erro
 	return checks, err
 }
 
-func loadRuns(ctx context.Context, tx pgx.Tx, checkID string) ([]Run, error) {
-	rows, err := tx.Query(ctx, `SELECT id::text,vetted_command_id::text,command_invocation_id::text,actor_user_id::text,trigger,schedule_id::text,created_at FROM vetted_command_runs WHERE vetted_command_id=$1 ORDER BY created_at DESC LIMIT 2`, checkID)
+func loadRuns(ctx context.Context, tx pgx.Tx, checkID string, user uuid.UUID, qualified []uuid.UUID) ([]Run, error) {
+	rows, err := tx.Query(ctx, `SELECT id::text,vetted_command_id::text,command_invocation_id::text,actor_user_id::text,trigger,schedule_id::text,created_at FROM vetted_command_runs r WHERE vetted_command_id=$1 AND EXISTS (SELECT FROM command_targets t WHERE t.invocation_id=r.command_invocation_id AND public.access_endpoint($2,$3,false,NULL::uuid[],t.endpoint_id)) ORDER BY created_at DESC,id DESC LIMIT 2`, checkID, user, qualified)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -677,7 +767,7 @@ func loadRuns(ctx context.Context, tx pgx.Tx, checkID string) ([]Run, error) {
 	}
 	rows.Close()
 	for index := range runs {
-		results, err := loadResults(ctx, tx, runs[index].CommandInvocationID)
+		results, err := loadResults(ctx, tx, runs[index].CommandInvocationID, user, qualified)
 		if err != nil {
 			return nil, err
 		}
@@ -702,8 +792,8 @@ func loadRuns(ctx context.Context, tx pgx.Tx, checkID string) ([]Run, error) {
 	}
 	return runs, nil
 }
-func loadResults(ctx context.Context, tx pgx.Tx, invocation string) ([]Result, error) {
-	rows, err := tx.Query(ctx, `SELECT target.endpoint_id::text,target.state,snapshot.outcome,snapshot.exit_status FROM command_targets target LEFT JOIN vetted_command_runs run ON run.command_invocation_id=target.invocation_id LEFT JOIN vetted_command_results snapshot ON snapshot.run_id=run.id AND snapshot.endpoint_id=target.endpoint_id WHERE target.invocation_id=$1 ORDER BY target.endpoint_id`, invocation)
+func loadResults(ctx context.Context, tx pgx.Tx, invocation string, user uuid.UUID, qualified []uuid.UUID) ([]Result, error) {
+	rows, err := tx.Query(ctx, `SELECT target.endpoint_id::text,target.state,snapshot.outcome,snapshot.exit_status FROM command_targets target LEFT JOIN vetted_command_runs run ON run.command_invocation_id=target.invocation_id LEFT JOIN vetted_command_results snapshot ON snapshot.run_id=run.id AND snapshot.endpoint_id=target.endpoint_id WHERE target.invocation_id=$1 AND public.access_endpoint($2,$3,false,NULL::uuid[],target.endpoint_id) ORDER BY target.endpoint_id`, invocation, user, qualified)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -784,10 +874,6 @@ func validResult(value Result) bool {
 	return false
 }
 
-// The Start and MaterializeScheduleInTx target queries select the active
-// endpoints that the frozen revision of each assigned group held; a revoked
-// endpoint can no longer take a command, so it is left out. They stay single
-// string literals so the dbquery generator names them.
 func validSave(input SaveInput) bool {
 	if !input.Subcommand.Valid() || !utf8.ValidString(input.Name) || !utf8.ValidString(input.Description) || len(strings.TrimSpace(input.Name)) == 0 || len(input.Name) > 160 || len(input.Description) > 2000 || len(input.TargetEndpointIDs) == 0 {
 		return false
@@ -809,21 +895,15 @@ func validSave(input SaveInput) bool {
 	return true
 }
 
-// managerIDs is sessionIDs for the saved-check writes an agent grant may make:
-// a grant has no session, so its session ID is the nil UUID.
 func managerIDs(session auth.Session) (uuid.UUID, uuid.UUID, error) {
-	if session.AgentGrant != nil {
-		user, err := canonicalid.Read(session.UserID)
-		if err != nil || session.ID != "" {
-			return uuid.Nil, uuid.Nil, errors.New("agent grant is malformed")
-		}
-		return user, uuid.Nil, nil
+	if session.ReadGrant != nil {
+		return uuid.Nil, uuid.Nil, ErrForbidden
 	}
-	return sessionIDs(session)
+	return auth.OperationIdentity(session)
 }
 
 // requireManage checks vetted-commands.manage in the write transaction: the
-// fresh browser session, or the exact admitted agent use and its issuing Owner.
+// active Owner or Admin session, or the exact admitted use and its issuer.
 func requireManage(ctx context.Context, tx pgx.Tx, session auth.Session, user, sid uuid.UUID, now time.Time) error {
 	if session.AgentGrant != nil {
 		if err := auth.RequireAgentGrant(ctx, tx, session, authz.VettedCommandsManage, true); err != nil {
@@ -834,20 +914,8 @@ func requireManage(ctx context.Context, tx pgx.Tx, session auth.Session, user, s
 		}
 		return nil
 	}
-	if err := auth.RequireRoutineSessionCapability(ctx, tx, user, sid, now, authz.VettedCommandsManage); err != nil {
+	if err := auth.RequireFleetAdministrativeCapability(ctx, tx, user, sid, now, false, authz.VettedCommandsManage); err != nil {
 		return ErrForbidden
 	}
 	return nil
-}
-
-func sessionIDs(session auth.Session) (uuid.UUID, uuid.UUID, error) {
-	user, err := canonicalid.Read(session.UserID)
-	if err != nil {
-		return uuid.Nil, uuid.Nil, err
-	}
-	sid, err := canonicalid.Read(session.ID)
-	if err != nil {
-		return uuid.Nil, uuid.Nil, err
-	}
-	return user, sid, nil
 }

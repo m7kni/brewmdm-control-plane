@@ -358,8 +358,8 @@ func TestMDMBuilderDiffValuesNeedFreshOwnerAndAreAudited(t *testing.T) {
 	}
 
 	// Everyone else is refused with no values and no audit event: a fleet.read
-	// role (admin, operator, auditor), and an Owner session that is not fresh.
-	for name, identity := range map[string]mountedSyncIdentity{"admin": admin, "operator": operator, "auditor": auditor, "stale owner": stale} {
+	// role (operator or auditor), and an Owner session that is not fresh.
+	for name, identity := range map[string]mountedSyncIdentity{"operator": operator, "auditor": auditor, "stale owner": stale} {
 		status, body := read(identity, path, nil)
 		if status != 403 || strings.Contains(body, `"changes"`) || strings.Contains(body, "corp") || strings.Contains(body, "MinimumLength") {
 			t.Errorf("%s status=%d want 403 body=%.200s", name, status, body)
@@ -435,9 +435,9 @@ func TestMDMBuilderDiffValuesNeedFreshOwnerAndAreAudited(t *testing.T) {
 		t.Fatalf("refused reads left %d audit events, want only the one successful read", got)
 	}
 
-	// A second successful read is a second event.
-	if status, _ := read(owner, path, nil); status != 200 {
-		t.Fatalf("second owner read status=%d", status)
+	// A successful Admin read is a second event.
+	if status, body := read(admin, path, nil); status != 200 || !strings.Contains(body, `"changes"`) {
+		t.Fatalf("Admin read status=%d", status)
 	}
 	if got := len(auditReads(ctx, t, pool)); got != 2 {
 		t.Fatalf("audit events = %d, want 2", got)
@@ -523,8 +523,8 @@ func TestMDMBuilderDiffValuesOpenAPIMatchesGoContract(t *testing.T) {
 	if want := []string{"200", "400", "401", "403", "404", "503"}; !reflect.DeepEqual(statuses, want) {
 		t.Errorf("statuses = %v, want %v", statuses, want)
 	}
-	if !strings.Contains(get["description"].(string), "fresh native Owner") {
-		t.Error("description does not name the fresh native Owner authority")
+	if !strings.Contains(get["description"].(string), "fresh native Owner or Admin") {
+		t.Error("description does not name the fresh native Owner or Admin authority")
 	}
 	schemaValue := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 	documented := func(value map[string]any) []string {

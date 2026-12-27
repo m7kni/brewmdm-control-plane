@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpointlogstream"
 	contract "github.com/m7kni/brewmdm-protocol/go/endpointlogstream"
@@ -58,7 +59,7 @@ func (x agentEndpointLogStreamRoutes) configuration(w http.ResponseWriter, r *ht
 		}
 		return
 	}
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		writeFailure(w, FailureSet{Dependency: ErrAgentSessionUnavailable})
 		return
 	}

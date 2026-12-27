@@ -704,7 +704,8 @@ func startRemediationSchema(t *testing.T) *testdb.Harness {
 func seedRemediationFinding(ctx context.Context, t *testing.T, harness *testdb.Harness) (string, string) {
 	t.Helper()
 	actor := uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'owner','active') ON CONFLICT (id) DO NOTHING`, actor); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') ON CONFLICT (id) DO NOTHING RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor); err != nil {
 		t.Fatal(err)
 	}
 	// The scheduler acts as this Owner without a session.

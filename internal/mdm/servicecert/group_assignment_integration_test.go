@@ -182,7 +182,7 @@ func TestGroupCertificateRejoinRenewsAndRevocationStopsRetry(t *testing.T) {
 	group := testCertificateGroup(t, f, "Renewal", mac)
 	input := servicecert.Input{Settings: settings(), GroupIDs: []string{group.String()}}
 	input.SoleManagementRoute = false
-	operator := f.session(t, authz.Admin)
+	operator := f.session(t, authz.Operator)
 	unauthorised := input
 	unauthorised.Challenge = []byte(canary)
 	if _, err := f.service.Save(f.ctx, operator, groupCertSlug, unauthorised); !errors.Is(err, servicecert.ErrForbidden) {

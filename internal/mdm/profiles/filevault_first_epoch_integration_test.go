@@ -109,10 +109,11 @@ func TestFileVaultEditorFirstSaveCreatesTheSealedAuditedEpoch(t *testing.T) {
 	owner := seedProfileOwner(x.ctx, t, x.h)
 	enrolment := seedProfileDeliveryTarget(x.ctx, t, x.h)
 
-	// Only a freshly proved Owner may cause key generation, and a refusal stores nothing.
-	operator := seedProfileOwnerWithRole(x.ctx, t, x.h, "operator")
-	if _, err := x.service.SaveFileVaultEditor(x.ctx, operator, firstEpochRequest(enrolment), "filevault-first-epoch-operator"); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("operator first save = %v", err)
+	// Issue #93 AC1/AC2: FileVault editor requires fresh operations.create, so an
+	// Auditor is refused without creating any epoch or audit row.
+	auditor := seedProfileOwnerWithRole(x.ctx, t, x.h, "auditor")
+	if _, err := x.service.SaveFileVaultEditor(x.ctx, auditor, firstEpochRequest(enrolment), "filevault-first-epoch-auditor"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("auditor first save = %v", err)
 	}
 	if total, _, audits := x.keyRows(t); total != 0 || audits != 0 {
 		t.Fatalf("refused save created %d epoch(s), %d audit(s)", total, audits)

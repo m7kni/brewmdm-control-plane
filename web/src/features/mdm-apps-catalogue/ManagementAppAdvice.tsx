@@ -11,11 +11,11 @@ export const managementAppKey = 'mdm.managementApp.bundleId'
 /** Plain words for the state, without the next step. */
 export const managementAppText: Record<ManagementAppState, string> = {
   'not-configured':
-    'An iPhone or iPad shows Optional apps only inside a management app, and Settings names none, so this device cannot show them yet.',
+    'Optional apps need a management app on iPhone and iPad. Settings names none, so BrewMDM cannot check for it.',
   'not-reported':
-    'An iPhone or iPad shows Optional apps only inside a management app. The one named in Settings is not in this device’s current managed app report, so this device cannot show them yet.',
+    'The management app named in Settings is not in this device’s current managed app report as installed and managed.',
   installed:
-    'The management app named in Settings is installed and managed on this device, so its Optional apps appear inside it.',
+    'The management app named in Settings is installed and managed on this device. Check each Optional app below for its licence and delivery status.',
 }
 
 /** Whether the device carries at least one Optional app offer. */
@@ -24,8 +24,8 @@ export function hasOptionalOffer(page: Pick<DeviceAppInstalls, 'installs'>) {
 }
 
 /**
- * The management app state for a device that has an Optional app offer. It is
- * advice: the offer is published and appears once the app arrives.
+ * The device can report the management app even while an Optional assignment
+ * is waiting for a licence. It cannot confirm that the person saw an offer.
  */
 export function ManagementAppAdvice({
   page,
@@ -44,11 +44,13 @@ export function ManagementAppAdvice({
             Name the management app in Settings
           </Link>
           {state === 'not-configured'
-            ? ', or assign '
+            ? ', then assign '
             : ' if it is the wrong app, or assign '}
           the management app to this device as Required.
         </>
-      )}
+      )}{' '}
+      The report cannot confirm the app’s Managed App Installation UI
+      entitlement.
     </p>
   )
 }

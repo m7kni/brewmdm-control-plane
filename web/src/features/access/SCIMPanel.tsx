@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router'
+import { humanRoles, type AssignmentScope } from '../../auth-client'
+import {
+  ScopeFields,
+  deviceGroupScopeLabel,
+  fleetScope,
+} from './DeviceGroupScopeDialog'
 import { Button, Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import { Table, Timestamp, type TableColumn } from '../../components'
 import { DocumentationLink } from '../../components/documentation-link'
@@ -25,9 +32,12 @@ import {
   type SCIMGroup,
   type SCIMMapping,
   type SCIMPreview,
-  type SCIMRole,
+  type SCIMChoice,
+  type MappingAssignment,
   type SCIMStatus,
 } from './scim-api'
+
+import type { CustomRole } from './access-api'
 
 const api = createSCIMClient()
 const rfc3339 = (value: string) => ({ kind: 'rfc3339' as const, value })
@@ -39,16 +49,28 @@ function roleLabel(role: string | null): string {
     : 'Custom role'
 }
 
+function selectedRole(choice: SCIMChoice): string {
+  return choice.role ? choice.role : choice.customRoleId
+}
+
+function mappingChoice(value: string, scope: AssignmentScope): SCIMChoice {
+  return isSCIMRole(value)
+    ? { role: value, scope: value === humanRoles.Admin ? fleetScope : scope }
+    : { customRoleId: value, scope }
+}
+
 function RoleSelector({
+  customRoles,
   label,
   value,
   disabled,
   onChange,
 }: {
   readonly label: string
-  readonly value: SCIMRole
+  readonly customRoles: readonly CustomRole[]
+  readonly value: string
   readonly disabled: boolean
-  readonly onChange: (role: SCIMRole) => void
+  readonly onChange: (role: string) => void
 }) {
   return (
     <NativeSelect
@@ -56,9 +78,23 @@ function RoleSelector({
       value={value}
       disabled={disabled}
       onChange={(event) => {
-        if (isSCIMRole(event.target.value)) onChange(event.target.value)
+        if (
+          isSCIMRole(event.target.value) ||
+          customRoles.some((role) => role.id === event.target.value)
+        )
+          onChange(event.target.value)
       }}
     >
+      {!isSCIMRole(value) && !customRoles.some((role) => role.id === value) && (
+        <NativeSelectOption disabled value={value}>
+          {value}
+        </NativeSelectOption>
+      )}
+      {customRoles.map(({ id, name }) => (
+        <NativeSelectOption key={id} value={id}>
+          {name} (custom)
+        </NativeSelectOption>
+      ))}
       {scimRoles.map((role) => (
         <NativeSelectOption key={role} value={role}>
           {roleLabel(role)}
@@ -79,7 +115,22 @@ type MappingReview = {
   readonly preview: SCIMPreview
 }
 
-const changeColumns: readonly TableColumn<SCIMPreview['changes'][number]>[] = [
+function accessLabel(
+  { role, source, scope, customRoleId }: MappingAssignment,
+  customRoles: readonly CustomRole[],
+) {
+  const origin =
+    source === 'local'
+      ? 'manual'
+      : source === 'scim'
+        ? 'directory'
+        : (source ?? 'source unknown')
+  return `${customRoles.find((r) => r.id === customRoleId)?.name ?? customRoleId ?? roleLabel(role ?? null)} (${origin}): ${deviceGroupScopeLabel(scope)}`
+}
+
+const changeColumns = (
+  roles: readonly CustomRole[],
+): readonly TableColumn<SCIMPreview['changes'][number]>[] => [
   {
     key: 'userName',
     header: 'Person',
@@ -90,14 +141,23 @@ const changeColumns: readonly TableColumn<SCIMPreview['changes'][number]>[] = [
         : person.userName,
   },
   {
-    key: 'currentRole',
-    header: 'Current access',
-    render: (person) => roleLabel(person.currentRole),
+    key: 'active',
+    header: 'State',
+    render: (person) => (person.active ? 'Active' : 'Disabled'),
   },
   {
-    key: 'nextRole',
+    key: 'currentAssignments',
+    header: 'Current access',
+    render: (person) =>
+      person.currentAssignments.map((a) => accessLabel(a, roles)).join('; ') ||
+      'No console role',
+  },
+  {
+    key: 'nextAssignments',
     header: 'Access after saving',
-    render: (person) => roleLabel(person.nextRole),
+    render: (person) =>
+      person.nextAssignments.map((a) => accessLabel(a, roles)).join('; ') ||
+      'No console role',
   },
 ]
 
@@ -122,15 +182,20 @@ const requestColumns: readonly TableColumn<SCIMStatus['requests'][number]>[] = [
   },
 ]
 
-/** Owner-only setup and mapping review in Settings > Authentication. */
-export function SCIMPanel() {
+/** Owner and Admin setup and mapping review in Settings > Authentication. */
+export function SCIMPanel({
+  customRoles,
+}: {
+  readonly customRoles: readonly CustomRole[]
+}) {
   const [read, setRead] = useState<StatusRead>({ status: null, failed: false })
   const [pending, setPending] = useState(false)
   const [rotation, setRotation] = useState(false)
   const [token, setToken] = useState<string | null>(null)
   const [draft, setDraft] = useState<SCIMMapping | null>(null)
   const [newId, setNewId] = useState('')
-  const [newRole, setNewRole] = useState<SCIMRole>(defaultSCIMRole)
+  const [newScope, setNewScope] = useState<AssignmentScope>(fleetScope)
+  const [newRole, setNewRole] = useState<string>(defaultSCIMRole)
   const [review, setReview] = useState<MappingReview | null>(null)
   const [feedback, setFeedback] = useState<{
     readonly text: string
@@ -239,25 +304,62 @@ export function SCIMPanel() {
       header: 'Console role',
       render: (group) => {
         const id = group.externalGroupId
-        const proposed = draft?.externalGroupId === id ? draft.role : group.role
+        const editing = draft?.externalGroupId === id
+        const proposed = editing ? selectedRole(draft) : selectedRole(group)
+        const scope =
+          proposed === humanRoles.Admin
+            ? fleetScope
+            : editing
+              ? draft.scope
+              : group.scope
+        const edit = (role: string, nextScope: AssignmentScope) => {
+          // Keep the selected groups if the editor switches away from Admin.
+          setDraft({
+            externalGroupId: id,
+            ...mappingChoice(role, nextScope),
+            scope: nextScope,
+          })
+          setReview(null)
+        }
         const name = group.displayName ?? id
         return (
           <div className={accessActionsClassName}>
             <RoleSelector
+              customRoles={customRoles}
               label={`Console role for ${name}`}
               value={proposed}
               disabled={!editable || !validSCIMGroupId(id)}
-              onChange={(role) => {
-                setDraft({ externalGroupId: id, role })
-                setReview(null)
-              }}
+              onChange={(role) =>
+                edit(role, editing ? draft.scope : group.scope)
+              }
             />
+            {proposed === humanRoles.Admin ? (
+              'All devices'
+            ) : editing ? (
+              <ScopeFields
+                scope={scope}
+                disabled={!editable}
+                onChange={(value) => edit(proposed, value)}
+              />
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!editable || !validSCIMGroupId(id)}
+                onClick={() => edit(proposed, scope)}
+              >
+                Edit scope: {deviceGroupScopeLabel(scope)}
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
-              disabled={!editable || proposed === group.role}
+              disabled={!editable || !validSCIMGroupId(id)}
               onClick={() =>
-                reviewMapping({ externalGroupId: id, role: proposed }, name)
+                reviewMapping(
+                  { externalGroupId: id, ...mappingChoice(proposed, scope) },
+                  name,
+                )
               }
             >
               Review mapping
@@ -287,6 +389,10 @@ export function SCIMPanel() {
         <DocumentationLink href={connectorGuideHrefs.directoryProvisioning}>
           Directory provisioning guide
         </DocumentationLink>
+        {' · '}
+        <Link to="/settings/people?tab=release-gains" className="underline">
+          Review recorded access gains
+        </Link>
       </p>
       {read.failed ? (
         <AccessMessage failed>
@@ -405,7 +511,10 @@ export function SCIMPanel() {
           <h3 className="m-0 font-semibold text-ink">Group-to-role mappings</h3>
           <p className={accessCopyClassName}>
             Set a role for the exact external group ID before pushing the group
-            from your directory. A person without a mapped group has no console
+            from your directory. Each matching group on the active connection
+            counts. Groups granting the same role combine their device scopes.
+            All devices overrides limits for that role only. Directory roles
+            replace manual roles. Losing the last mapping leaves no console
             access.
           </p>
           <form
@@ -418,7 +527,13 @@ export function SCIMPanel() {
                 status.groups.some((group) => group.externalGroupId === newId)
               )
                 return
-              reviewMapping({ externalGroupId: newId, role: newRole }, newId)
+              reviewMapping(
+                {
+                  externalGroupId: newId,
+                  ...mappingChoice(newRole, newScope),
+                },
+                newId,
+              )
             }}
           >
             <AccessField id="scim-group-id" label="New external group ID">
@@ -433,6 +548,7 @@ export function SCIMPanel() {
               />
             </AccessField>
             <RoleSelector
+              customRoles={customRoles}
               label="Console role for new group"
               value={newRole}
               disabled={!editable}
@@ -441,6 +557,18 @@ export function SCIMPanel() {
                 setReview(null)
               }}
             />
+            {newRole === humanRoles.Admin ? (
+              <p>Admin applies to all devices.</p>
+            ) : (
+              <ScopeFields
+                scope={newScope}
+                disabled={!editable}
+                onChange={(scope) => {
+                  setReview(null)
+                  setNewScope(scope)
+                }}
+              />
+            )}
             <Button
               type="submit"
               variant="outline"
@@ -466,28 +594,32 @@ export function SCIMPanel() {
               className="flex flex-col gap-2 border border-border p-3"
             >
               <h3 className="m-0 font-semibold text-ink">
-                Review {review.name} as {roleLabel(review.mapping.role)}
+                Review {review.name} as{' '}
+                {customRoles.find((r) => r.id === review.mapping.customRoleId)
+                  ?.name ??
+                  review.mapping.customRoleId ??
+                  roleLabel(review.mapping.role ?? null)}
               </h3>
               <p className={accessCopyClassName}>
                 Preview from current directory membership as of{' '}
-                <Timestamp value={rfc3339(review.preview.observedAt)} />. No one
-                would lose all console access; a different role may remove
-                permissions.
+                <Timestamp value={rfc3339(review.preview.observedAt)} />. Scope:{' '}
+                {deviceGroupScopeLabel(review.mapping.scope)}. Directory
+                mappings can replace manual assignments and remove permissions.
               </p>
               <Table
-                caption="People whose console role would change"
-                columns={changeColumns}
+                caption="People whose access would change"
+                columns={changeColumns(customRoles)}
                 rows={review.preview.changes}
                 rowKey={(person) => person.userId}
-                empty="No active member’s console role would change."
+                empty="No member’s access would change."
               />
               <div className={accessActionsClassName}>
                 <Button
                   disabled={!editable}
                   onClick={() =>
                     void run(async () => {
-                      await api.save(review.mapping)
                       setReview(null)
+                      await api.save(review.mapping, review.preview.version)
                       setDraft(null)
                       if (newId === review.mapping.externalGroupId) setNewId('')
                       setFeedback({

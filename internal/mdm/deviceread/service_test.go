@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func TestCorrelationEvidenceDigestAuthenticatesCanonicalSafeSummary(t *testing.T) {
@@ -87,7 +88,7 @@ func TestDeviceScopedDeclarativeEnablerNameForOperator(t *testing.T) {
 	harness := startDeviceReadHarness(t)
 	ownerID, _ := seedDeviceReadSession(ctx, t, harness)
 	operatorID, operatorSessionID := uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, operatorID); err != nil {
+	if _, err := rolefixture.Create(ctx, harness.ApplicationPool(), rolefixture.RoleSpec{UserID: operatorID, Role: "operator"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, operatorSessionID, operatorID, bytes.Repeat([]byte{0x41}, 32), bytes.Repeat([]byte{0x42}, 32)); err != nil {
@@ -98,7 +99,8 @@ func TestDeviceScopedDeclarativeEnablerNameForOperator(t *testing.T) {
 		t.Fatal("operator authority assumptions changed")
 	}
 	actorID, deviceID, enrolmentID := uuid.New(), uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,display_name,display_name_source,display_name_updated_at,display_name_updated_by_user_id) VALUES($1,'auditor','active','Named Enabler','owner-maintained',clock_timestamp(),$2)`, actorID, ownerID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,display_name,display_name_source,display_name_updated_at,display_name_updated_by_user_id) VALUES($1,'active','Named Enabler','owner-maintained',clock_timestamp(),$2) RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false FROM person`, actorID, ownerID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix) VALUES($1,'Bound endpoint','test','active',clock_timestamp(),$2,'macos','/opt/homebrew')`, deviceID, ownerID); err != nil {
@@ -341,15 +343,21 @@ func TestLatestBindGuardsReDerivationAfterDrift(t *testing.T) {
 
 func seedDeviceReadSession(ctx context.Context, t *testing.T, harness *testdb.Harness) (uuid.UUID, uuid.UUID) {
 	t.Helper()
-	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, userID); err != nil {
+	userID, err := rolefixture.Create(ctx, harness.ApplicationPool(), rolefixture.RoleSpec{Role: "owner"})
+	if err != nil {
 		t.Fatalf("seed Owner: %v", err)
 	}
+	return userID, seedDeviceReadBrowserSession(ctx, t, harness, userID)
+}
+
+func seedDeviceReadBrowserSession(ctx context.Context, t *testing.T, harness *testdb.Harness, userID uuid.UUID) uuid.UUID {
+	t.Helper()
+	sessionID := uuid.New()
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '2 hours')`, sessionID, userID, bytes.Repeat([]byte{0x31}, 32), bytes.Repeat([]byte{0x32}, 32)); err != nil {
 		t.Fatalf("seed browser session: %v", err)
 	}
 	testdb.SignIn(ctx, t, harness.ApplicationPool(), sessionID)
-	return userID, sessionID
+	return sessionID
 }
 
 func TestRetriableConcurrencyFailureCoversLostRacesOnly(t *testing.T) {

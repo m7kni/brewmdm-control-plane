@@ -35,7 +35,7 @@ func TestMDMMaintenanceSweepsUnfinishedAccountDrivenEnrolments(t *testing.T) {
 	const identity = "00000000-0000-4000-8000-0000000000a3"
 	const directory = "00000000-0000-4000-8000-0000000000a4"
 	const account = "person@directory.example"
-	exec(`INSERT INTO users(id,role,state) VALUES($1,NULL,'active')`, person)
+	exec(`INSERT INTO users(id,state) VALUES($1,'active')`, person)
 	exec(`INSERT INTO oidc_connections(id,issuer,client_id,client_secret_reference,client_secret_version_locator,token_endpoint_auth_method,redirect_uri,discovery_document_uri,discovery_document_digest,authorization_endpoint,token_endpoint,jwks_uri,config_revision,config_digest)
  VALUES($1,'https://issuer.example.test','fixture','secret://oidc/test','version/1','client_secret_basic','https://console.example.test/callback','https://issuer.example.test/discovery',sha256('discovery'),'https://issuer.example.test/authorize','https://issuer.example.test/token','https://issuer.example.test/jwks',1,sha256('config'))`, connection)
 	exec(`INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) VALUES($1,$2,'https://issuer.example.test','person',$3)`, identity, connection, person)

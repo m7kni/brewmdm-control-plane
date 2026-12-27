@@ -1531,3 +1531,113 @@ test('the fleet posture page leads an administrator to the two periods in Settin
   assert.ok(markup(['fleet.read', 'governance.read']).includes(href))
   assert.equal(markup(['fleet.read']).includes(href), false)
 })
+
+test('update delay forms open for fleet-wide Operators and stay read-only for scoped Operators (#93 AC2)', async () => {
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
+  )
+  const sampleFleet = api.parseFleet(fixture('fleet'))
+  const renderFleet = ({ mayManage, mayManageUpdateDelay }) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/compliance/device-posture'] },
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'operator',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            capabilities: ['fleet.read', 'operations.create'],
+          },
+          createElement(fleetPage.FleetView, {
+            fleet: sampleFleet,
+            mayManage,
+            mayManageUpdateDelay,
+            busy: false,
+            onToggle: () => {},
+            onSaveDelay: () => {},
+            onRevokeCohort: () => {},
+          }),
+        ),
+      ),
+    )
+  const fleetOperator = renderFleet({
+    mayManage: false,
+    mayManageUpdateDelay: true,
+  })
+  assert.match(fleetOperator, /aria-label="iOS and iPadOS update delay"/u)
+  assert.match(fleetOperator, /aria-label="macOS update delay"/u)
+  assert.match(
+    fleetOperator,
+    /Only an Owner or Admin can switch a rule off or on\./u,
+  )
+  const scopedOperator = renderFleet({
+    mayManage: false,
+    mayManageUpdateDelay: false,
+  })
+  assert.doesNotMatch(
+    scopedOperator,
+    /aria-label="iOS and iPadOS update delay"/u,
+  )
+  assert.doesNotMatch(scopedOperator, /aria-label="macOS update delay"/u)
+  assert.match(
+    scopedOperator,
+    /requires fleet-wide operations editing rights\./u,
+  )
+})
+
+test('device and fleet posture parsers enforce remediation episode and status shapes', () => {
+  const deviceFixture = fixture('device')
+  const macId = '44444444-4444-4444-8444-444444444444'
+  const episode = {
+    episodeId: '55555555-5555-4555-8555-555555555555',
+    policyId: '66666666-6666-4666-8666-666666666666',
+    policyName: 'Mac baseline',
+    policyRevision: 1,
+    scriptId: '77777777-7777-4777-8777-777777777777',
+    scriptRevision: 2,
+    attempts: 1,
+    retryCap: 0,
+    status: 'exhausted',
+    startedAt: '2026-10-30T11:00:00Z',
+    lastAttemptAt: '2026-10-30T11:05:00Z',
+    lastOutcome: 'exited',
+    lastExitCode: 1,
+  }
+  const parsed = api.parseDeviceView({
+    ...deviceFixture,
+    device: {
+      ...deviceFixture.device,
+      deviceId: macId,
+      remediationStatus: 'exhausted',
+    },
+    remediations: [episode],
+  })
+  assert.equal(parsed.device.remediationStatus, 'exhausted')
+  assert.deepEqual(parsed.remediations, [episode])
+  assert.throws(() =>
+    api.parseDeviceView({
+      ...deviceFixture,
+      device: { ...deviceFixture.device, deviceId: null },
+      remediations: [episode],
+    }),
+  )
+  assert.throws(() =>
+    api.parseDeviceView({
+      ...deviceFixture,
+      device: { ...deviceFixture.device, deviceId: macId },
+      remediations: [{ ...episode, attempts: 2, retryCap: 0 }],
+    }),
+  )
+  assert.throws(() =>
+    api.parseDeviceView({
+      ...deviceFixture,
+      device: {
+        ...deviceFixture.device,
+        deviceId: macId,
+        remediationStatus: 'bogus',
+      },
+    }),
+  )
+})

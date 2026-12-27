@@ -12,7 +12,7 @@ Separate a server-side validation refusal from a device report about a delivered
 ## An older assigned declaration still delivers
 
 Validation does not rewrite or withdraw a stored assignment. The read-only
-`brewmdmd declaration-payload-report` reports schema refusals for assigned declarations it can
+`brewmdmd declaration-payload-report` reports payload validation refusals for assigned declarations it can
 validate. An empty report is not proof of application: it does not read device status and can skip
 an assignment it cannot read well enough to validate. Use the
 [declaration repair steps](../../local-control-plane.md#stored-declarations-apples-schema-refuses).

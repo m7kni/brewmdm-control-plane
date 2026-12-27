@@ -1,4 +1,4 @@
-// Package customrole manages custom role definitions for the OIDC Owner.
+// Package customrole manages custom role definitions for Owners and Admins.
 // It does not assign roles or change how their authority is resolved.
 package customrole
 
@@ -56,6 +56,80 @@ type Service struct {
 // NewService constructs the role-definition service.
 func NewService(pool *pgxpool.Pool, appender audit.Appender) *Service {
 	return &Service{pool: pool, appender: appender}
+}
+
+// EnsureResult describes the outcome of ensuring an exact named custom role
+// inside an existing transaction.
+type EnsureResult struct {
+	Version Version
+	Created bool
+}
+
+// EnsureInTx finds a live custom role with the exact normalised name and
+// capability set, or creates it at revision 1 inside tx. A live role sharing
+// the case-folded name with a different name or capability set returns
+// ErrNameInUse; a full catalogue returns ErrLimit. The caller holds
+// auth.AcquireOwnerInvariantLock and has already authorised the actor.
+func EnsureInTx(ctx context.Context, tx pgx.Tx, appender audit.Appender, session auth.Session, actor uuid.UUID, now time.Time, definition Definition) (EnsureResult, error) {
+	if tx == nil || appender == nil || actor == uuid.Nil || now.IsZero() {
+		return EnsureResult{}, ErrUnavailable
+	}
+	name, set, err := parseDefinition(definition)
+	if err != nil {
+		return EnsureResult{}, err
+	}
+	var existingID uuid.UUID
+	var existingName string
+	var existingRevision int64
+	var existingCaps []string
+	lookupErr := tx.QueryRow(ctx, `SELECT id, name, revision, ARRAY(SELECT capability FROM custom_role_capabilities WHERE role_id = custom_roles.id ORDER BY capability)
+FROM custom_roles
+WHERE retired_at IS NULL AND name_fold = pg_catalog.casefold($1 COLLATE pg_catalog.pg_c_utf8)
+FOR SHARE`, name).Scan(&existingID, &existingName, &existingRevision, &existingCaps)
+	switch {
+	case lookupErr == nil:
+		if existingName == name && slices.Equal(existingCaps, capabilityNames(set)) {
+			return EnsureResult{Version: Version{ID: existingID, Revision: existingRevision}, Created: false}, nil
+		}
+		return EnsureResult{}, ErrNameInUse
+	case !errors.Is(lookupErr, pgx.ErrNoRows):
+		return EnsureResult{}, closed(lookupErr)
+	}
+	var live int64
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM custom_roles WHERE retired_at IS NULL`).Scan(&live); err != nil {
+		return EnsureResult{}, closed(err)
+	}
+	if accesscontrol.ValidateBoundV1("liveCustomRolesMaximum", live+1) != nil {
+		return EnsureResult{}, ErrLimit
+	}
+	id := uuid.New()
+	if _, err := tx.Exec(ctx, `INSERT INTO custom_roles (id, name, revision, created_by_user_id, created_at, updated_by_user_id, updated_at)
+VALUES ($1,$2,1,$3,$4,$3,$4)`, id, name, actor, now); err != nil {
+		return EnsureResult{}, closed(err)
+	}
+	if err := insertCapabilities(ctx, tx, id, set); err != nil {
+		return EnsureResult{}, closed(err)
+	}
+	revision, err := currentRevision(ctx, tx, id)
+	if err != nil {
+		return EnsureResult{}, closed(err)
+	}
+	if revision != 1 {
+		return EnsureResult{}, ErrUnavailable
+	}
+	entry, err := audit.NewCustomRoleCreated(actor, id, set)
+	if err != nil {
+		return EnsureResult{}, closed(err)
+	}
+	if err := appender.Append(ctx, tx, entry); err != nil {
+		return EnsureResult{}, fmt.Errorf("%w: append role audit: %w", ErrUnavailable, err)
+	}
+	if session.AgentGrant != nil {
+		if err := auth.RecordAgentResource(ctx, tx, id.String()); err != nil {
+			return EnsureResult{}, fmt.Errorf("%w: link role to credential use: %w", ErrUnavailable, err)
+		}
+	}
+	return EnsureResult{Version: Version{ID: id, Revision: revision}, Created: true}, nil
 }
 
 // Create defines an unassigned role at revision one.
@@ -191,7 +265,7 @@ func (s *Service) write(ctx context.Context, session auth.Session, operation fun
 				}
 				return now, nil
 			}
-			if err := auth.RequireFreshOIDCOwnerSession(ctx, tx, actor, sessionID, now); err != nil {
+			if err := auth.RequireFleetAdministrativeCapability(ctx, tx, actor, sessionID, now, true, authz.AccessMutate); err != nil {
 				return time.Time{}, ErrForbidden
 			}
 			return now, nil
@@ -257,7 +331,8 @@ func lockLiveRole(ctx context.Context, tx pgx.Tx, id uuid.UUID, expected int64, 
 // the shared advisory lock serialises authority-bearing reference producers.
 func requireUnreferenced(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	var blocked bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE custom_role_id=$1 AND removed_at IS NULL)`, id).Scan(&blocked); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM access_assignments WHERE custom_role_id=$1)
+ OR EXISTS (SELECT FROM scim_group_role_mappings WHERE custom_role_id=$1)`, id).Scan(&blocked); err != nil {
 		return err
 	}
 	if blocked {
@@ -336,7 +411,7 @@ func actorIDs(ctx context.Context, session auth.Session) (uuid.UUID, uuid.UUID, 
 	if session.ReadGrant != nil {
 		return uuid.Nil, uuid.Nil, false, false
 	}
-	actor, actorOK := canonicalUUID(session.UserID)
+	actor, actorOK := canonicalid.Parse(session.UserID)
 	if session.AgentGrant != nil {
 		if session.ID != "" || session.Scope != "" {
 			return uuid.Nil, uuid.Nil, false, false
@@ -349,8 +424,6 @@ func actorIDs(ctx context.Context, session auth.Session) (uuid.UUID, uuid.UUID, 
 	if _, delegated := auth.AdmittedAgent(ctx); delegated {
 		return uuid.Nil, uuid.Nil, false, false
 	}
-	sessionID, sessionOK := canonicalUUID(session.ID)
+	sessionID, sessionOK := canonicalid.Parse(session.ID)
 	return actor, sessionID, false, actorOK && sessionOK
 }
-
-func canonicalUUID(value string) (uuid.UUID, bool) { return canonicalid.Parse(value) }

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/setupbinding"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 	"github.com/m7kni/brewmdm-control-plane/internal/versionceiling"
@@ -209,7 +210,7 @@ func insertGroupAssignment(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, r
 		return ErrPolicyUnavailable
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO version_lock_assignments(endpoint_id,effective_revision,manifest_digest,snapshot_id,signed_assignment,assigned_at)
-		VALUES($1,$2,$3,$4,$5,$6)`, deviceID, revision, digest, group.SnapshotID, transport, pgTime(issuedAt)); err != nil {
+		VALUES($1,$2,$3,$4,$5,$6)`, deviceID, revision, digest, group.SnapshotID, transport, pgconv.Timestamptz(issuedAt.UTC())); err != nil {
 		return ErrPolicyUnavailable
 	}
 	return nil

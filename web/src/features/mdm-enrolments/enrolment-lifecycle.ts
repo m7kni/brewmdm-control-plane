@@ -57,7 +57,7 @@ export function enrolmentLifecycleRefusal(
   if (status === 401)
     return `The ${name} was not completed because this browser session is no longer active. Sign in again with your organisation account, then retry.`
   if (status === 403)
-    return `Not authorised. The ${name} needs the Owner role on a current session.`
+    return `Not authorised. The ${name} needs the Owner or Admin role on a current session.`
   if (status === 409)
     return action === 'release'
       ? 'This channel cannot be released. It may already be retired, it may already be checked out, it may be an Automated Device Enrolment (ADE) channel, which is not released here (an ADE device re-enrols through ADE), or it may have changed since this page loaded. The enrolment state has been refreshed.'

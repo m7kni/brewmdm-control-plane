@@ -70,7 +70,7 @@ func NewDigestDispatcher(database storepkg.Acquirer, identities *brewcrypto.Inst
 }
 
 func (dispatcher *DigestDispatcher) Dispatch(ctx context.Context, delivery outbox.Delivery) error {
-	if dispatcher == nil || !dispatcher.enabled || dispatcher.database == nil || dispatcher.identities == nil || dispatcher.sender == nil || delivery.Topic != outbox.TopicReportDigestReady || !canonicalRecordID(delivery.ReportDigestID) {
+	if dispatcher == nil || !dispatcher.enabled || dispatcher.database == nil || dispatcher.identities == nil || dispatcher.sender == nil || delivery.Topic != outbox.TopicReportDigestReady || !canonicalid.Valid(delivery.ReportDigestID) {
 		return ErrUnavailable
 	}
 	storedDocuments, attachCSV, err := dispatcher.digestPayload(ctx, delivery.ReportDigestID)
@@ -415,9 +415,6 @@ func acceptedDigestReceipt(receipt email.Receipt, recipient string) bool {
 		}
 	}
 	return false
-}
-func canonicalRecordID(value string) bool {
-	return canonicalid.Valid(value)
 }
 func clearDigestBytes(value []byte) {
 	for index := range value {

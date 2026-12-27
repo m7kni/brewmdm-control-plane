@@ -92,7 +92,7 @@ func addPolicyTermOpenAPI(document map[string]any, config *PolicyTermRoutesConfi
 	activation := waveSixBrowserOperation("Author, sign, and activate additive policy terms or upgrade safety", map[string]any{"oneOf": []map[string]any{
 		{"$ref": "#/components/schemas/PolicyTermsActivationV1"}, {"$ref": "#/components/schemas/PolicyUpgradeSafetyActivationV1"},
 	}}, nil, "200")
-	activation["description"] = "The upgrade-safety form requires recent proof on the same Owner browser session. It keeps all other policy terms unchanged. A refused tap remote answers 400: parameter gives its position in the list that was sent, such as tapTrustTerms.2.remote, and cause gives the reason."
+	activation["description"] = "The upgrade-safety form requires recent proof on the same Owner or Admin browser session. It keeps all other policy terms unchanged. A refused tap remote answers 400: parameter gives its position in the list that was sent, such as tapTrustTerms.2.remote, and cause gives the reason."
 	paths["/api/v1/policy/terms/activate"] = map[string]any{"post": activation}
 	ceiling := closedOpenAPIObject([]string{"package", "maximumVersion"}, map[string]any{"package": packageRef, "maximumVersion": stringSchema})
 	count := map[string]any{"type": "integer", "minimum": 0}

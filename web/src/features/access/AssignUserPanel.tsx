@@ -1,5 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button, Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
+import { humanRoles, type AssignmentScope } from '../../auth-client'
+import {
+  ScopeFields,
+  fleetScope,
+  deviceGroupScopeLabel,
+} from './DeviceGroupScopeDialog'
 import { CreateDrawer } from '../../components/create-drawer'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import type {
@@ -27,7 +33,7 @@ type DirectoryRead = {
 
 export function assignmentErrorMessage(
   error: unknown,
-  canAssignPresets: boolean,
+  ownerAuthority: boolean,
 ): string {
   if (error instanceof ConsoleAPIError && error.cause.kind === 'http-status') {
     if (error.cause.status === 409)
@@ -35,9 +41,9 @@ export function assignmentErrorMessage(
     if (error.cause.status === 403) {
       if (error.cause.code === 'step-up-required')
         return 'Choose Assign person again and confirm with your identity provider when asked. Nothing was changed.'
-      return canAssignPresets
+      return ownerAuthority
         ? 'This assignment was refused. Check your access and the selected role. Nothing was changed.'
-        : 'This assignment was refused. An Admin can assign only Operator, Auditor, or a custom role whose capabilities they all hold. Nothing was changed.'
+        : 'This assignment was refused. An Admin can assign Admin, Operator, Auditor, or a custom role whose capabilities they all hold. Nothing was changed.'
     }
     if (error.cause.status === 400)
       return 'The address, subject or role is not valid. Nothing was changed.'
@@ -47,39 +53,36 @@ export function assignmentErrorMessage(
 
 /** Why the picker offers only presets to an Admin once custom roles have loaded. */
 export function noAssignableRoleNote(
-  canAssignPresets: boolean,
+  ownerAuthority: boolean,
   rolesLoaded: boolean,
   assignableCount: number,
 ): string | null {
-  if (canAssignPresets || !rolesLoaded || assignableCount > 0) return null
-  return 'No custom role is available to you to assign. You can still choose Operator or Auditor.'
+  if (ownerAuthority || !rolesLoaded || assignableCount > 0) return null
+  return 'No custom role is available to you to assign. You can still choose Admin, Operator or Auditor.'
 }
 
-/**
- * Preset roles an Admin may assign: Operator and Auditor are within an Admin's
- * grants; Admin and Owner stay with the structural Owner.
- */
+/** No preassignment may grant Owner. */
 export function AssignUserPanel({
   canAssign,
-  canAssignPresets,
+  ownerAuthority,
   api,
   onAssigned,
 }: {
   /** An Owner or Admin: may preassign a person. */
   readonly canAssign: boolean
-  /** Owner may assign Admin, Operator and Auditor; Admin may assign Operator, Auditor and held custom roles. */
-  readonly canAssignPresets: boolean
+  readonly ownerAuthority: boolean
   readonly api: Pick<
     AccessApiClient,
-    'assignUser' | 'listUsers' | 'mutateUser' | 'listCustomRoles'
+    'assignUser' | 'listUsers' | 'listCustomRoles'
   >
   readonly onAssigned: () => Promise<boolean>
 }) {
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<AssignMode>('email')
   const [identifier, setIdentifier] = useState('')
-  const defaultChoice = canAssignPresets ? 'auditor' : ''
+  const defaultChoice = ownerAuthority ? 'auditor' : ''
   const [choice, setChoice] = useState(defaultChoice)
+  const [draftScope, setDraftScope] = useState<AssignmentScope>(fleetScope)
   const [customRoles, setCustomRoles] = useState<readonly AccessCustomRole[]>(
     [],
   )
@@ -144,20 +147,19 @@ export function AssignUserPanel({
   const customChoice = choice.startsWith(customPrefix)
   const role = (customChoice ? '' : choice) as AssignableRole
   const customRoleId = customChoice ? choice.slice(customPrefix.length) : ''
+  const scope = role === humanRoles.Admin ? fleetScope : draftScope
   const validTarget =
-    mode === 'directory'
-      ? !customChoice &&
-        selected?.lifecycle.changeRoleOptions.includes(role) === true
-      : identifier.trim() !== '' && choice !== ''
+    mode !== 'directory' && identifier.trim() !== '' && choice !== ''
   const busy = state === 'submitting'
   const roleNote = noAssignableRoleNote(
-    canAssignPresets,
+    ownerAuthority,
     rolesLoaded,
     customRoles.length,
   )
 
   function showDirectoryPage(nextCursor?: string) {
     setSelectedID('')
+    setDraftScope(fleetScope)
     setCursor(nextCursor)
     setDirectoryRevision((previous) => previous + 1)
   }
@@ -180,32 +182,26 @@ export function AssignUserPanel({
     setState('submitting')
     setMessage(null)
     try {
-      if (mode === 'directory' && selected !== undefined) {
-        await api.mutateUser(selected.id, { action: 'change-role', role })
-        showDirectoryPage(cursor)
-        setMessage(
-          'Role changed on the existing directory account. Directory group mappings can replace this role on the next sync.',
-        )
-      } else if (mode !== 'directory') {
-        const value = identifier.trim()
-        const target = mode === 'email' ? { email: value } : { subject: value }
-        const result = await api.assignUser(
-          customChoice ? { ...target, customRoleId } : { ...target, role },
-        )
-        setIdentifier('')
-        setMessage(
-          !result.created
-            ? 'This person already holds this assignment. Nothing was changed.'
-            : mode === 'email'
-              ? 'Assignment pending. It takes effect only when the identity provider verifies this email at sign-in. No email was sent.'
-              : 'Person assigned. They receive the role when they sign in through the identity provider.',
-        )
-      }
+      const value = identifier.trim()
+      const target = mode === 'email' ? { email: value } : { subject: value }
+      const result = await api.assignUser(
+        customChoice
+          ? { ...target, customRoleId, scope }
+          : { ...target, role, scope },
+      )
+      setIdentifier('')
+      setMessage(
+        !result.created
+          ? 'This person already holds this assignment. Nothing was changed.'
+          : mode === 'email'
+            ? 'Assignment pending. It takes effect only when the identity provider verifies this email at sign-in. No email was sent.'
+            : 'Person assigned. They receive the role when they sign in through the identity provider.',
+      )
       setState('succeeded')
       await onAssigned().catch(() => false)
     } catch (error) {
       setState('failed')
-      setMessage(assignmentErrorMessage(error, canAssignPresets))
+      setMessage(assignmentErrorMessage(error, ownerAuthority))
     }
   }
 
@@ -232,6 +228,7 @@ export function AssignUserPanel({
           (mode !== 'email' ||
             identifier.trim() !== '' ||
             selectedID !== '' ||
+            draftScope.kind === 'groups' ||
             choice !== defaultChoice)
         }
       >
@@ -305,13 +302,15 @@ export function AssignUserPanel({
                 <AccessField
                   id="access-assign-directory-person"
                   label="Directory person"
-                  hint="This changes the role on the existing account. Directory group mappings can replace it on the next sync."
+                  hint="Review current access. Manage directory roles through group mappings in Settings > Authentication."
                 >
                   <NativeSelect
                     required
                     disabled={busy}
                     value={selectedID}
-                    onChange={(event) => setSelectedID(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedID(event.target.value)
+                    }}
                   >
                     <NativeSelectOption value="">
                       Choose a person
@@ -372,23 +371,40 @@ export function AssignUserPanel({
               />
             </AccessField>
           )}
-          <AccessField id="access-assign-role" label="Assigned role">
-            <NativeSelect
-              disabled={busy}
-              onChange={(event) => setChoice(event.target.value)}
-              value={choice}
-            >
-              {canAssignPresets ? null : (
-                <NativeSelectOption value="">Choose a role</NativeSelectOption>
-              )}
-              {canAssignPresets ? (
-                <NativeSelectOption value="admin">Admin</NativeSelectOption>
-              ) : null}
-              <NativeSelectOption value="operator">Operator</NativeSelectOption>
-              <NativeSelectOption value="auditor">Auditor</NativeSelectOption>
-              {mode === 'directory'
-                ? null
-                : customRoles.map((item) => (
+          {mode === 'directory' ? (
+            selected && (
+              <p className={accessCopyClassName}>
+                Current access:{' '}
+                {selected.assignments
+                  .map(
+                    (a) =>
+                      `${a.role ?? a.customRoleId} (${deviceGroupScopeLabel(a.scope, selected.deviceGroupScope)})`,
+                  )
+                  .join('; ') || 'No console role'}
+                .
+              </p>
+            )
+          ) : (
+            <>
+              <AccessField id="access-assign-role" label="Assigned role">
+                <NativeSelect
+                  disabled={busy}
+                  onChange={(event) => setChoice(event.target.value)}
+                  value={choice}
+                >
+                  {ownerAuthority ? null : (
+                    <NativeSelectOption value="">
+                      Choose a role
+                    </NativeSelectOption>
+                  )}
+                  <NativeSelectOption value="admin">Admin</NativeSelectOption>
+                  <NativeSelectOption value="operator">
+                    Operator
+                  </NativeSelectOption>
+                  <NativeSelectOption value="auditor">
+                    Auditor
+                  </NativeSelectOption>
+                  {customRoles.map((item) => (
                     <NativeSelectOption
                       value={customPrefix + item.id}
                       key={item.id}
@@ -396,16 +412,24 @@ export function AssignUserPanel({
                       {item.name}
                     </NativeSelectOption>
                   ))}
-            </NativeSelect>
-          </AccessField>
-          {roleNote === null ? null : (
-            <p className={accessCopyClassName}>{roleNote}</p>
+                </NativeSelect>
+              </AccessField>
+              {roleNote === null ? null : (
+                <p className={accessCopyClassName}>{roleNote}</p>
+              )}
+              {role === humanRoles.Admin ? (
+                <p className={accessCopyClassName}>
+                  Admin applies to all devices.
+                </p>
+              ) : (
+                <ScopeFields
+                  scope={scope}
+                  onChange={setDraftScope}
+                  disabled={busy}
+                />
+              )}
+            </>
           )}
-          {selected?.role === role ? (
-            <p className={accessCopyClassName}>
-              This person already holds that role.
-            </p>
-          ) : null}
           <div className={accessActionsClassName}>
             <Button busy={busy} disabled={!validTarget} type="submit">
               {busy ? 'Assigning…' : 'Assign person'}

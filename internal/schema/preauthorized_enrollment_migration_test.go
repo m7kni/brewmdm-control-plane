@@ -16,6 +16,7 @@ import (
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 const preauthorizedPost009Digest = "c0ee7f0ad6730efdcc2677a74cf1f3039bca745f8dc171a88998121c56185774"
@@ -46,7 +47,11 @@ func TestPreauthorizedEnrollmentMigrationPreservesPriorState(t *testing.T) {
 	freshFingerprint := fpCatalogFingerprint(ctx, t, harness)
 	harness.Reset(t)
 	fpApply(ctx, t, harness, prior)
-	fixture := seedPreauthorizedMigrationState(ctx, t, harness)
+	owner := uuid.New()
+	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, owner); err != nil {
+		t.Fatalf("seed owner in post-009 snapshot: %v", err)
+	}
+	fixture := seedPreauthorizedState(ctx, t, harness, owner)
 	fpApply(ctx, t, harness, current)
 	seedPreauthorizedAuthorization(ctx, t, harness, fixture)
 	if got := fpCatalogFingerprint(ctx, t, harness); !bytes.Equal(got, freshFingerprint) {
@@ -432,7 +437,12 @@ func TestPreauthorizedEnrollmentAuthorizationSchemaContract(t *testing.T) {
 		}
 	}
 
-	fixture := seedPreauthorizedMigrationState(ctx, t, harness)
+	owner, err := rolefixture.Create(ctx, harness.ApplicationPool(), rolefixture.RoleSpec{Role: "owner"})
+	if err != nil {
+		t.Fatalf("seed owner in authoritative schema: %v", err)
+	}
+	fixture := seedPreauthorizedState(ctx, t, harness, owner)
+	testdb.SignIn(ctx, t, harness.ApplicationPool(), fixture.sessionID)
 	base := preauthorizedInsertValues{
 		userID: fixture.userID, sessionID: fixture.sessionID, groupID: fixture.groupID, instanceID: fixture.instanceID,
 		expiresAt: time.Now().UTC().Add(time.Hour), createdAt: time.Now().UTC(), lookupKeyVersion: 7,
@@ -446,6 +456,14 @@ func TestPreauthorizedEnrollmentAuthorizationSchemaContract(t *testing.T) {
 	validArgs := valid.args(validID)
 	if _, err := harness.MigrationPool().Exec(ctx, preauthorizedInsertForSchemaTest, validArgs...); err != nil {
 		t.Fatalf("valid authorization insert failed: %v", err)
+	}
+	var mintedBy, session, group uuid.UUID
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT minted_by_user_id, minted_by_session_id, target_group_id
+		FROM preauthorized_enrollment_authorizations WHERE id=$1`, validID).Scan(&mintedBy, &session, &group); err != nil {
+		t.Fatalf("read valid authorization as application: %v", err)
+	}
+	if mintedBy != fixture.userID || session != fixture.sessionID || group != fixture.groupID {
+		t.Fatalf("valid authorization was not stored with the fixture owner, session and target group")
 	}
 	// A reusable enrolment token (#259) may admit up to the protocol's use
 	// limit for up to a year, with no key binding.
@@ -613,9 +631,9 @@ type preauthorizedMigrationFixture struct {
 	userID, groupID, authorizationID, sessionID, instanceID uuid.UUID
 }
 
-func seedPreauthorizedMigrationState(ctx context.Context, t *testing.T, harness *testdb.Harness) preauthorizedMigrationFixture {
+func seedPreauthorizedState(ctx context.Context, t *testing.T, harness *testdb.Harness, owner uuid.UUID) preauthorizedMigrationFixture {
 	t.Helper()
-	fixture := preauthorizedMigrationFixture{userID: uuid.New(), groupID: uuid.New(), authorizationID: uuid.New(), sessionID: uuid.New()}
+	fixture := preauthorizedMigrationFixture{userID: owner, groupID: uuid.New(), authorizationID: uuid.New(), sessionID: uuid.New()}
 	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT instance_id FROM brewmdm_instance_identity WHERE singleton`).Scan(&fixture.instanceID); err != nil {
 		t.Fatalf("read instance identity for fixture: %v", err)
 	}
@@ -623,9 +641,6 @@ func seedPreauthorizedMigrationState(ctx context.Context, t *testing.T, harness 
 	csrfDigest := sha256.Sum256([]byte("migration-preauthorized-csrf"))
 	declarationID := uuid.New()
 	if err := store.WithTx(ctx, harness.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, fixture.userID); err != nil {
-			return err
-		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '2 hours')`, fixture.sessionID, fixture.userID, tokenDigest[:], csrfDigest[:]); err != nil {
 			return err
 		}
@@ -643,7 +658,7 @@ func seedPreauthorizedMigrationState(ctx context.Context, t *testing.T, harness 
 		}
 		return nil
 	}); err != nil {
-		t.Fatalf("seed pre-009 state: %v", err)
+		t.Fatalf("seed preauthorisation fixture state: %v", err)
 	}
 	return fixture
 }

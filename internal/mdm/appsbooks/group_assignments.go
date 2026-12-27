@@ -128,10 +128,21 @@ func (s *CatalogueService) ReadAssignmentView(ctx context.Context, session auth.
 			}
 			return ErrAssignmentUnavailable
 		}
+		var qualifiedConfig []uuid.UUID
+		var configUser uuid.UUID
 		if includeConfiguration {
 			if err := auth.RequireActorSecondaryRead(ctx, tx, session, out.AsOf, authz.FleetRead, authz.OperationsCreate, false); err != nil {
 				return deviceAssignmentAuthorityError(err)
 			}
+			actor, err := auth.ResolveActorForSession(ctx, tx, session, out.AsOf, authz.FleetRead, auth.LockNone)
+			if err != nil {
+				return deviceAssignmentAuthorityError(err)
+			}
+			qualifiedConfig, err = auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.appsbooks.group-configuration.read", authz.FleetRead, authz.OperationsCreate))
+			if err != nil {
+				return deviceAssignmentAuthorityError(err)
+			}
+			configUser = actor.Principal.UserID
 		}
 		items := map[[3]string]*AssetAssignment{}
 		item := func(unit, adam, pricing string) *AssetAssignment {
@@ -145,7 +156,7 @@ func (s *CatalogueService) ReadAssignmentView(ctx context.Context, session auth.
 		}
 		groups, err := tx.Query(ctx, `SELECT a.unit_id::text,a.adam_id,a.pricing_param,a.group_id::text,a.install_mode,a.assigned_at,a.remove_on_unassign,a.remove_on_unenroll,a.automatic_updates,COALESCE(p.enabled,false), `+groupSelectionSQL()+`
 FROM mdm_apps_books_group_assignments a LEFT JOIN mdm_apps_books_licence_plans p USING(unit_id,adam_id,pricing_param)
-WHERE a.removed_at IS NULL ORDER BY a.unit_id,a.adam_id,a.pricing_param,a.group_id LIMIT $1`, s.assign.AssignmentRows+1, includeConfiguration, session.UserID)
+WHERE a.removed_at IS NULL ORDER BY a.unit_id,a.adam_id,a.pricing_param,a.group_id LIMIT $1`, s.assign.AssignmentRows+1, includeConfiguration, configUser, qualifiedConfig)
 		if err != nil {
 			return ErrAssignmentUnavailable
 		}

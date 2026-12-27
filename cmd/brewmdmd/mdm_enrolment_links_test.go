@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/config"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
@@ -31,6 +32,19 @@ import (
 	"github.com/micromdm/plist"
 	"github.com/smallstep/pkcs7"
 )
+
+func seedConsoleRole(t *testing.T, pool *pgxpool.Pool, role, subject string) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	if _, err := pool.Exec(t.Context(), insertFixtureAssignment, id, role); err != nil {
+		t.Fatal(err)
+	}
+	linked, err := pool.Exec(t.Context(), `INSERT INTO oidc_identities(connection_id,issuer,subject,user_id) SELECT id,issuer,$1,$2 FROM oidc_connections WHERE state='active'`, subject, id)
+	if err != nil || linked.RowsAffected() != 1 {
+		t.Fatalf("link synthetic account to active issuer: %v", err)
+	}
+	return id
+}
 
 func TestMDMEnrolmentLinksProduction(t *testing.T) {
 	ctx := t.Context()
@@ -85,22 +99,10 @@ func TestMDMEnrolmentLinksProduction(t *testing.T) {
 	must(err)
 	console.handler = server.Handler
 
-	seedRole := func(role, subject string) uuid.UUID {
-		t.Helper()
-		id := uuid.New()
-		_, err := pool.Exec(ctx, `INSERT INTO users(id,role,state,role_source) VALUES ($1,$2,'active','local')`, id, role)
-		must(err)
-		linked, err := pool.Exec(ctx, `INSERT INTO oidc_identities(connection_id,issuer,subject,user_id) SELECT id,issuer,$1,$2 FROM oidc_connections WHERE state='active'`, subject, id)
-		must(err)
-		if linked.RowsAffected() != 1 {
-			t.Fatal("the synthetic account has no identity")
-		}
-		return id
-	}
 	console.signIn(oidcOnlySubject)
 	const staff, reader = "fixture-link-admin", "fixture-link-auditor"
-	adminID := seedRole("admin", staff)
-	seedRole("auditor", reader)
+	adminID := seedConsoleRole(t, pool, "admin", staff)
+	seedConsoleRole(t, pool, "auditor", reader)
 	admin, auditor := console.signIn(staff), console.signIn(reader)
 	const managePath = "/api/v1/mdm/enrolment-links"
 	const downloadPath = "/api/v1/user-enrolment/link-profile"
@@ -191,7 +193,7 @@ func TestMDMEnrolmentLinksProduction(t *testing.T) {
 	}{
 		{auditor, managePath, ios, http.StatusForbidden},
 		{consoleAccount{session: admin.session}, managePath, ios, http.StatusUnauthorized},
-		{admin, "/api/v1/mdm/enrolment-profiles", `{"platform":"iOS"}`, http.StatusForbidden},
+		{auditor, "/api/v1/mdm/enrolment-profiles", `{"platform":"iOS"}`, http.StatusForbidden},
 		{admin, managePath, mac, http.StatusConflict},
 	} {
 		if r := post(request.actor, request.path, key, request.body); r.Code != request.want {
@@ -332,7 +334,7 @@ func TestMDMEnrolmentLinksProduction(t *testing.T) {
 		SELECT 1 FROM user_enrolment_sign_ins AS sign_in
 		JOIN oidc_identities AS identity ON identity.id = sign_in.oidc_identity_id AND identity.user_id = sign_in.user_id
 		JOIN users AS person ON person.id = sign_in.user_id
-		WHERE sign_in.profile_challenge_sha256 = $1 AND identity.subject = $2 AND person.role IS NULL
+		WHERE sign_in.profile_challenge_sha256 = $1 AND identity.subject = $2 AND NOT EXISTS (SELECT FROM access_assignments WHERE user_id=person.id)
 	)`, personal[:], portalFixtureSubject).Scan(&attributable))
 	if !attributable {
 		t.Fatal("the personal profile challenge is not bound to the roleless person")
@@ -360,6 +362,17 @@ func TestMDMEnrolmentLinksProduction(t *testing.T) {
 	closed(download(expiredToken, firstOwnerOrigin, "same-origin"), "closed")
 	if challenges() != initial+4 {
 		t.Fatal("a refused download created a challenge")
+	}
+
+	// The same Admin can issue a profile directly once push custody is ready.
+	issued := post(admin, "/api/v1/mdm/enrolment-profiles", "synthetic-profile-issue", `{"platform":"iOS"}`)
+	var profileIssue struct {
+		Receipt struct {
+			Actor uuid.UUID `json:"issuedByOwnerUserId"`
+		} `json:"receipt"`
+	}
+	if issued.Code != http.StatusCreated || json.Unmarshal(issued.Body.Bytes(), &profileIssue) != nil || profileIssue.Receipt.Actor != adminID || challenges() != initial+5 {
+		t.Fatalf("direct Admin profile issue did not record the issuer and challenge: HTTP %d", issued.Code)
 	}
 
 	var anonymous, signedIn, revoked, unsafe int

@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -121,7 +122,7 @@ func (service *Service) Bootstrap(ctx context.Context, sessionToken endpoint.Ses
 		digest := sha256.Sum256(transport)
 		rows, err := queries.StorePolicyBootstrapIssuance(ctx, policydb.StorePolicyBootstrapIssuanceParams{
 			PolicyEpoch: pgtype.Int8{Int64: policyEpoch, Valid: true}, BootstrapTransport: transport,
-			BootstrapDigest: digest[:], IssuedAt: pgTime(now), DeviceID: session.DeviceID,
+			BootstrapDigest: digest[:], IssuedAt: pgconv.Timestamptz(now.UTC()), DeviceID: session.DeviceID,
 		})
 		if err != nil || rows != 1 {
 			return ErrPolicyUnavailable

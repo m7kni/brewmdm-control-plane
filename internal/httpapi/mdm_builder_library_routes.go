@@ -13,6 +13,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 )
@@ -46,7 +47,7 @@ func (routes mdmBuilderRoutes) mountLibraryReads(router chi.Router) {
 // serveRead applies the shared transport and session checks, then runs read
 // inside the fleet.read transaction, on that transaction's bounded context,
 // and maps builderread errors to statuses.
-func (routes mdmBuilderRoutes) serveRead(w http.ResponseWriter, r *http.Request, read func(context.Context, pgx.Tx, time.Time, auth.Session) (any, error)) {
+func (routes mdmBuilderRoutes) serveRead(w http.ResponseWriter, r *http.Request, read func(context.Context, pgx.Tx, time.Time, auth.Session, builderread.Scope) (any, error)) {
 	if !routes.validRead(r) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
@@ -56,8 +57,8 @@ func (routes mdmBuilderRoutes) serveRead(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var result any
-	err := routes.withFleetRead(r.Context(), session, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
-		value, err := read(ctx, tx, now, session)
+	err := routes.withScopedFleetRead(r.Context(), session, func(ctx context.Context, tx pgx.Tx, now time.Time, scope builderread.Scope) error {
+		value, err := read(ctx, tx, now, session, scope)
 		result = value
 		return err
 	})
@@ -80,13 +81,13 @@ func (routes mdmBuilderRoutes) library(w http.ResponseWriter, r *http.Request) {
 	// No free text enters this GET route or its logs.
 	values, ok := closedQuery(r, nil, "configurationId")
 	id := values.Get("configurationId")
-	if !ok || (id != "" && !canonicalUUID(id)) {
+	if !ok || (id != "" && !canonicalid.Valid(id)) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
 	readRequest := r.Clone(r.Context())
 	readRequest.URL.RawQuery = ""
-	routes.serveRead(w, readRequest, func(ctx context.Context, tx pgx.Tx, now time.Time, session auth.Session) (any, error) {
+	routes.serveRead(w, readRequest, func(ctx context.Context, tx pgx.Tx, now time.Time, session auth.Session, scope builderread.Scope) (any, error) {
 		// Keep group names under their browser capability for browse and detail.
 		includeGroupNames := false
 		if session.AgentGrant == nil && session.ReadGrant == nil {
@@ -96,7 +97,7 @@ func (routes mdmBuilderRoutes) library(w http.ResponseWriter, r *http.Request) {
 			}
 			includeGroupNames = err == nil
 		}
-		return builderread.ReadLibraryWithStandingAudience(ctx, tx, now, includeGroupNames, id, declarative.ReadStandingAudienceTx)
+		return builderread.ReadLibraryScoped(ctx, tx, now, includeGroupNames, id, declarative.ReadStandingAudienceTx, scope)
 	})
 }
 
@@ -128,9 +129,9 @@ func (routes mdmBuilderRoutes) searchLibrary(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var result builderread.SearchPage
-	err = routes.withFleetRead(r.Context(), session, func(ctx context.Context, tx pgx.Tx, _ time.Time) error {
+	err = routes.withScopedFleetRead(r.Context(), session, func(ctx context.Context, tx pgx.Tx, _ time.Time, scope builderread.Scope) error {
 		var err error
-		result, err = builderread.SearchLibrary(ctx, tx, strings.TrimSpace(raw), limits.PageItems)
+		result, err = builderread.SearchLibraryScoped(ctx, tx, strings.TrimSpace(raw), limits.PageItems, scope, declarative.ReadStandingAudienceTx)
 		return err
 	})
 	switch {
@@ -145,44 +146,44 @@ func (routes mdmBuilderRoutes) searchLibrary(w http.ResponseWriter, r *http.Requ
 
 func (routes mdmBuilderRoutes) profileRevisions(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "profileId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session) (any, error) {
-		return builderread.ReadProfileRevisions(ctx, tx, id)
+	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session, scope builderread.Scope) (any, error) {
+		return builderread.ReadProfileRevisionsScoped(ctx, tx, id, scope)
 	})
 }
 
 func (routes mdmBuilderRoutes) revisions(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "declarationId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session) (any, error) {
+	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session, _ builderread.Scope) (any, error) {
 		return builderread.ReadRevisions(ctx, tx, id)
 	})
 }
 
 func (routes mdmBuilderRoutes) diff(w http.ResponseWriter, r *http.Request) {
 	id, from, to := chi.URLParam(r, "declarationId"), chi.URLParam(r, "fromRevisionId"), chi.URLParam(r, "toRevisionId")
-	if !canonicalUUID(id) || !canonicalUUID(from) || !canonicalUUID(to) {
+	if !canonicalid.Valid(id) || !canonicalid.Valid(from) || !canonicalid.Valid(to) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session) (any, error) {
+	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session, _ builderread.Scope) (any, error) {
 		return builderread.ReadDiff(ctx, tx, id, from, to)
 	})
 }
 
 func (routes mdmBuilderRoutes) dependencies(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "declarationId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session) (any, error) {
+	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session, _ builderread.Scope) (any, error) {
 		return builderread.ReadDependencies(ctx, tx, id)
 	})
 }

@@ -47,7 +47,8 @@ func newActivationLockFixture(t *testing.T, role string, escrow bool) activation
 	session := uuid.New()
 	tokenDigest := profileRemovalHTTPDigest("brewmdm.session-token/v1", f.token)
 	csrfDigest := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", f.csrf)
-	f.exec(t, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, f.user, role)
+	f.exec(t, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, f.user, role)
 	f.exec(t, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, f.user, tokenDigest[:], csrfDigest[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), session)
 	f.exec(t, `INSERT INTO mdm_devices(device_channel_id,platform,model_family,operating_system,os_version) VALUES($1,'ios','iPhone','iOS','26.1')`, f.device)
@@ -192,11 +193,10 @@ func TestMDMActivationLockRevealRouteRefusesRolesWithoutTheCapability(t *testing
 	}
 }
 
-// The user Activation Lock setting stays Owner-only.
-func TestMDMActivationLockPolicyRouteIsOwnerOnly(t *testing.T) {
+func TestMDMActivationLockPolicyRouteRequiresOwnerOrAdmin(t *testing.T) {
 	t.Parallel()
 	admin := newActivationLockFixture(t, "admin", true)
-	if response := admin.post(t, "/activation-lock/policy", `{"allowedWhileSupervised":false}`, "activation-lock-admin-0001"); response.Code != http.StatusForbidden {
+	if response := admin.post(t, "/activation-lock/policy", `{"allowedWhileSupervised":false}`, "activation-lock-admin-0001"); response.Code != http.StatusAccepted {
 		t.Fatalf("admin policy = %d %s", response.Code, response.Body)
 	}
 	f := newActivationLockFixture(t, "owner", false)

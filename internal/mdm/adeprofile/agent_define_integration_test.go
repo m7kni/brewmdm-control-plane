@@ -27,7 +27,7 @@ func TestOwnerAgentCredentialDefinesADEProfile(t *testing.T) {
 	}, "SERIAL-A")
 	const path = "/api/v1/mdm/ade-profiles"
 	const operation = "POST " + path
-	if w := c.request(adminSession, http.MethodPost, path, definition(uuid.New(), nil)); w.Code != http.StatusForbidden {
+	if w := c.request(operatorSession, http.MethodPost, path, definition(uuid.New(), nil)); w.Code != http.StatusForbidden {
 		t.Fatalf("browser without mdm.ade.manage = %d, want 403", w.Code)
 	}
 	browserID := uuid.New()

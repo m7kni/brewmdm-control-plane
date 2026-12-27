@@ -11,6 +11,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layering"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 )
 
 type departingMac struct {
@@ -71,6 +72,32 @@ ORDER BY p.profile_identifier,9`, group, members)
 	if err != nil {
 		return nil, err
 	}
+	var ids []uuid.UUID
+	var routes []profiles.StandingProfileRoute
+	seen := make(map[uuid.UUID]bool)
+	seenRoutes := make(map[profiles.StandingProfileRoute]bool)
+	for _, m := range deliveries {
+		if !m.standing {
+			continue
+		}
+		if !seen[m.enrolment] {
+			seen[m.enrolment] = true
+			ids = append(ids, m.enrolment)
+		}
+		key := m.standingRoute()
+		if !seenRoutes[key] {
+			seenRoutes[key] = true
+			routes = append(routes, key)
+		}
+	}
+	inputs, err := profiles.ReadLayerRouteInputsManyTx(ctx, tx, ids, profiles.RoutingConfig{})
+	if err != nil {
+		return nil, err
+	}
+	platforms, err := profiles.StandingProfilePlatformsManyTx(ctx, tx, inputs, routes)
+	if err != nil {
+		return nil, err
+	}
 	// Ordinary group assignments are identical across a roster in this
 	// repeatable-read transaction. Device claims, carried revisions and standing
 	// library pins need their own selection. FileVault also binds to the Mac.
@@ -80,8 +107,12 @@ ORDER BY p.profile_identifier,9`, group, members)
 		key := m.route + m.cohort
 		units, ok := cache[key]
 		if !ok {
+			input, found := inputs[m.enrolment]
+			if m.standing && !found {
+				continue
+			}
 			var reusable bool
-			units, reusable, err = m.remainingUnits(ctx, tx, group)
+			units, reusable, err = m.remainingUnits(ctx, tx, group, input.Target, platforms[m.standingRoute()])
 			if err != nil {
 				return nil, err
 			}
@@ -101,21 +132,11 @@ ORDER BY p.profile_identifier,9`, group, members)
 	return removed, nil
 }
 
-func (m departingMac) remainingUnits(ctx context.Context, tx pgx.Tx, group uuid.UUID) (map[string]bool, bool, error) {
-	var input profiles.RouteInputs
-	var platform string
-	if m.standing {
-		var found bool
-		var err error
-		input, found, err = profiles.ReadLayerRouteInputsTx(ctx, tx, m.enrolment, profiles.RoutingConfig{})
-		if err != nil || !found {
-			return nil, false, err
-		}
-		platform, err = profiles.StandingProfilePlatformTx(ctx, tx, m.enrolment, input, profiles.RouteDecision{Route: profiles.Route(m.route)})
-		if err != nil {
-			return nil, false, err
-		}
-	}
+func (m departingMac) standingRoute() profiles.StandingProfileRoute {
+	return profiles.StandingProfileRoute{EnrolmentID: m.enrolment, Route: profiles.Route(m.route)}
+}
+
+func (m departingMac) remainingUnits(ctx context.Context, tx pgx.Tx, group uuid.UUID, target schema.Target, platform string) (map[string]bool, bool, error) {
 	targeting := "none"
 	if m.agent != nil {
 		targeting = "live"
@@ -129,7 +150,7 @@ func (m departingMac) remainingUnits(ctx context.Context, tx pgx.Tx, group uuid.
 		if err := retainStandingLibraryRevision(ctx, tx, m.enrolment, claims); err != nil {
 			return nil, false, err
 		}
-		claims = filterStandingProfilePlatform(claims, input.Target)
+		claims = filterStandingProfilePlatform(claims, target)
 	}
 	if m.carry != nil {
 		live := map[uuid.UUID]bool{group: true}

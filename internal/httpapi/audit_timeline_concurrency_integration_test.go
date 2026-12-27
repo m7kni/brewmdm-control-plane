@@ -65,7 +65,8 @@ func TestAuditTimelineConcurrentReadersAndAbortsPostgres(t *testing.T) {
 	harness := startQ1SchemaHarness(t)
 	actor := uuid.NewString()
 	at := time.Date(2026, 10, 25, 3, 41, 0, 0, time.UTC)
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state,created_at) VALUES ($1,'owner','active',$2)`, actor, at); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, at); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO audit_events (event_type,actor_user_id,subject_id,occurred_at,data)

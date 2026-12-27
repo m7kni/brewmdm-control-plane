@@ -31,8 +31,8 @@ func TestAuditTimelineAndWindowExportServeCatalogueAndTaxonomyEventsPostgres(t *
 	pool := harness.ApplicationPool()
 	actor, session, item, revision, previous := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	at := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id,role,state,created_at,display_name,display_name_source,display_name_updated_at)
-		VALUES ($1,'owner','active',$2,'Fixture Auditor','scim',$2)`, actor, at); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at,display_name,display_name_source,display_name_updated_at) VALUES($1,'active',$2,'Fixture Auditor','scim',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, at); err != nil {
 		t.Fatal(err)
 	}
 	digest := make([]byte, 32)
@@ -267,7 +267,8 @@ func TestAuditTimelineProjectsOnlyRetainedRevisionPairsPostgres(t *testing.T) {
 	pool := startQ1SchemaHarness(t).ApplicationPool()
 	actor, session, credential := uuid.New(), uuid.New(), uuid.New()
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id,role,state,created_at) VALUES ($1,'owner','active',$2)`, actor, at); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, at); err != nil {
 		t.Fatal(err)
 	}
 	item, firstItem, brewfile := uuid.New(), uuid.New(), uuid.New()

@@ -8,13 +8,14 @@ import (
 	"github.com/go-chi/chi/v5"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/deviceread"
 )
 
 func (routes mdmDeviceRoutes) commandHistory(writer http.ResponseWriter, request *http.Request) {
 	id := chi.URLParam(request, "enrolmentId")
 	cursor, commandUUID, valid := routes.commandHistoryQuery(request)
-	if !valid || !canonicalUUID(id) {
+	if !valid || !canonicalid.Valid(id) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -51,7 +52,7 @@ func (routes mdmDeviceRoutes) commandHistoryQuery(request *http.Request) (cursor
 		return "", "", false
 	}
 	for key, values := range query {
-		if len(values) != 1 || !canonicalUUID(values[0]) {
+		if len(values) != 1 || !canonicalid.Valid(values[0]) {
 			return "", "", false
 		}
 		switch key {

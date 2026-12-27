@@ -349,7 +349,7 @@ export function MDMLocalAdminPolicies({
   readonly api: LocalAdminPolicyApi
   readonly nameApi?: EnrolmentNameApi
 }) {
-  const { ownerAuthority } = useCapabilities()
+  const { administrativeAuthority } = useCapabilities()
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
   const [names, setNames] = useState<EnrolmentNames>(new Map())
   const [selected, setSelected] = useState<string | null>(null)
@@ -417,7 +417,7 @@ export function MDMLocalAdminPolicies({
             chooses whether the Setup Assistant user is a standard or an
             administrator account and whether the managed administrator is
             hidden. BrewMDM generates every password, stores it encrypted and
-            shows it only to an Owner, from the Mac’s enrolment page.
+            shows it only to an Owner or Admin, from the Mac’s enrolment page.
           </p>
           <SecureTokenNotes />
         </>
@@ -450,8 +450,8 @@ export function MDMLocalAdminPolicies({
         <>
           <p>No macOS ADE profile is defined on this server yet.</p>
           <p>
-            An Owner must create a macOS profile before setting its managed
-            administrator.{' '}
+            An Owner or Admin must create a macOS profile before setting its
+            managed administrator.{' '}
             <Link to={consoleHref('ade-profiles')}>
               Open automated enrolment profiles
             </Link>
@@ -487,7 +487,7 @@ export function MDMLocalAdminPolicies({
         >
           <ProfilePolicy
             profile={selectedProfile}
-            owner={ownerAuthority}
+            owner={administrativeAuthority}
             api={api}
             names={names}
             edit={edits[profileKey(selectedProfile)] ?? null}
@@ -601,7 +601,7 @@ function policySessionRefusal(error: OwnerApiError): string {
     return 'This browser session is no longer active. Sign in again with your organisation account, then retry. Nothing was saved.'
   if (error.failure !== null && consoleAPIErrorIsStepUp(error.failure))
     return 'Nothing was saved. Choose Save policy again and confirm with your identity provider when asked. Your changes are still here.'
-  return 'Not authorised. This session is not permitted to save the policy. Only Owners can save a policy. Nothing was saved.'
+  return 'Not authorised. This session is not permitted to save the policy. Only Owners and Admins can save a policy. Nothing was saved.'
 }
 
 function ProfilePolicy({
@@ -888,7 +888,8 @@ function ProfilePolicy({
           </form>
         ) : (
           <p className={accessCopyClassName}>
-            Changing a managed administrator policy is for Owners only.
+            Changing a managed administrator policy is for Owners and Admins
+            only.
           </p>
         )}
         {message === null ? null : (

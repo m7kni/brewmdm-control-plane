@@ -429,7 +429,8 @@ func prepareDigestDeliveryWithAttachment(t *testing.T, identityState string, att
 		t.Fatalf("seal recipient identity: %v", err)
 	}
 	recipientUser := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, recipientUser); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, recipientUser); err != nil {
 		t.Fatalf("seed recipient user: %v", err)
 	}
 	seedOIDCContact(ctx, t, harness, recipientUser, identityID, identityState, sealed.Nonce, sealed.Ciphertext, sealed.Tag)

@@ -30,6 +30,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 	"github.com/m7kni/brewmdm-control-plane/internal/notification"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/quota"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -1120,13 +1121,13 @@ func (s *Service) fulfil(ctx context.Context, tx pgx.Tx, scope *mdmboundary.Targ
 		ExpectedVersion:  version,
 		HostedOrigin:     s.hostedOrigin(&desired),
 	}
-	asked := macRequest{id: uuid.New(), item: item.id, revision: revision, enrolment: enrolment, generation: current, selfService: hostedUUID(request), agentUse: agentUseOf(session)}
+	asked := macRequest{id: uuid.New(), item: item.id, revision: revision, enrolment: enrolment, generation: current, selfService: pgconv.ZeroToNullUUID(request), agentUse: agentUseOf(session)}
 	if !selfService {
 		person, err := browserActor(session)
 		if err != nil {
 			return uuid.Nil, err
 		}
-		asked.user = hostedUUID(person.user)
+		asked.user = pgconv.ZeroToNullUUID(person.user)
 	}
 	if scripts.pre != nil {
 		return asked.id, recordInstall(ctx, tx, asked, scripts, now)
@@ -1440,14 +1441,13 @@ func requestPage(ctx context.Context, tx pgx.Tx, where string, before pgtype.Tim
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (requestRow, error) { return scanRequestRow(row) })
 }
 
-// requestPlace is where a page of requests ended: its last request, and whether
-// that page ended among the requests awaiting approval or after them.
+// requestPlace records the last request on a page, whether it was awaiting
+// approval, and the filters the caller must repeat for the next page.
 type requestPlace struct {
-	Pending     bool   `json:"pending"`
-	RequestedAt string `json:"requestedAt"`
-	ID          string `json:"id"`
-	Search      string `json:"search,omitempty"`
-	State       string `json:"state,omitempty"`
+	Pending      bool   `json:"pending"`
+	RequestedAt  string `json:"requestedAt"`
+	ID           string `json:"id"`
+	FilterDigest string `json:"filterDigest,omitempty"`
 }
 
 func (p requestPlace) cursor() (string, error) {
@@ -1465,8 +1465,11 @@ func parseRequestCursor(value string) (place requestPlace, at time.Time, id uuid
 	if err != nil {
 		return requestPlace{}, time.Time{}, uuid.Nil, err
 	}
+	if uint64(len(value)) > limits.CursorUTF8Bytes {
+		return requestPlace{}, time.Time{}, uuid.Nil, ErrInvalid
+	}
 	raw, decodeErr := base64.RawURLEncoding.DecodeString(value)
-	if uint64(len(value)) > limits.CursorUTF8Bytes || decodeErr != nil || json.Unmarshal(raw, &place) != nil {
+	if decodeErr != nil || json.Unmarshal(raw, &place) != nil {
 		return requestPlace{}, time.Time{}, uuid.Nil, ErrInvalid
 	}
 	canonical, err := place.cursor()
@@ -1488,6 +1491,18 @@ type SelfServiceRequestScope struct {
 	DeviceID, EnrolmentID uuid.UUID
 	Search                string
 	State                 string
+}
+
+// filterDigest binds the repeated filters without putting the variable-length
+// search in the cursor. The search is trimmed and validated before this call;
+// no component can contain the NUL separator.
+func (s SelfServiceRequestScope) filterDigest(search string) string {
+	if s.DeviceID == uuid.Nil && s.EnrolmentID == uuid.Nil && s.State == "" && search == "" {
+		return ""
+	}
+	payload := s.DeviceID.String() + "\x00" + s.EnrolmentID.String() + "\x00" + s.State + "\x00" + search
+	digest := sha256.Sum256([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(digest[:])
 }
 
 // requestScope narrows a requests query to the scope in $4 and $5.
@@ -1593,12 +1608,13 @@ func (s *Service) ReadSelfServiceRequests(ctx context.Context, session auth.Sess
 	// Every request is before this place: requested_at is always finite.
 	first := pgtype.Timestamptz{InfinityModifier: pgtype.Infinity, Valid: true}
 	pendingRun, before, last := scope.State != RequestStateFilterOther, first, uuid.Max
+	filterDigest := scope.filterDigest(search)
 	if cursor != "" {
 		place, at, id, err := parseRequestCursor(cursor)
 		if err != nil {
 			return SelfServiceRequests{}, err
 		}
-		if place.Search != search || place.State != scope.State ||
+		if place.FilterDigest != filterDigest ||
 			(scope.State == RequestStateFilterAwaitingApproval && !place.Pending) ||
 			(scope.State == RequestStateFilterOther && place.Pending) {
 			return SelfServiceRequests{}, ErrInvalid
@@ -1642,7 +1658,7 @@ func (s *Service) ReadSelfServiceRequests(ctx context.Context, session auth.Sess
 		if len(page) > pageItems {
 			page = page[:pageItems]
 			end := page[pageItems-1]
-			next, err := requestPlace{Pending: end.pending(), RequestedAt: end.requestedAt.UTC().Format(time.RFC3339Nano), ID: end.id.String(), Search: search, State: scope.State}.cursor()
+			next, err := requestPlace{Pending: end.pending(), RequestedAt: end.requestedAt.UTC().Format(time.RFC3339Nano), ID: end.id.String(), FilterDigest: filterDigest}.cursor()
 			if err != nil {
 				return err
 			}

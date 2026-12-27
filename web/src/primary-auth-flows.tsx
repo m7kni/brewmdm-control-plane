@@ -381,9 +381,16 @@ function AuthenticatedSession({
   const expiresSoon = sessionExpiresSoon(session.idleExpiresAt, now)
   const displayName = session.displayName?.trim().replace(/^SSO:\s*/u, '')
   const role =
-    session.role === null
-      ? 'Authorised user'
-      : session.role[0].toUpperCase() + session.role.slice(1)
+    session.assignments && session.assignments.length > 1
+      ? session.assignments
+          .map(
+            (a) =>
+              `${a.role ?? 'Custom'} (${a.limited ? 'group-limited' : 'all devices'})`,
+          )
+          .join(', ')
+      : session.role === null
+        ? 'Authorised user'
+        : session.role[0].toUpperCase() + session.role.slice(1)
   const busy = refreshState === 'loading' || logoutState === 'loading'
   const { disclosure, onToggle, controls } = useAccountElevation(
     session,

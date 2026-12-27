@@ -57,7 +57,8 @@ func newCatalogueRouteFixture(t *testing.T) catalogueRouteFixture {
 			sql  string
 			args []any
 		}{
-			{`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, []any{user, role}},
+			{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, []any{user, role}},
 			{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, []any{sid, user, tokenDigest[:], csrfDigest[:]}},
 		} {
 			if _, err := h.MigrationPool().Exec(ctx, statement.sql, statement.args...); err != nil {
@@ -258,7 +259,7 @@ func TestMDMPackageCatalogueSearchMatchesBeyondBrowsePage(t *testing.T) {
 	if _, err := f.h.MigrationPool().Exec(f.ctx, `
 INSERT INTO mdm_package_catalogue_items (id, display_name, installer_identifier, publisher_team_id, target_bundle_identifier, target_version_field, created_by_user_id, created_at)
 SELECT gen_random_uuid(), 'Fixture A ' || n, 'org.example.pkg.a' || n, $2, 'org.example.app.a' || n, 'CFBundleShortVersionString', u.id, clock_timestamp()
-FROM generate_series(1, $1::int) AS n CROSS JOIN users u WHERE u.role = 'operator'`, limits.PageItems, flatpkgtest.DefaultTeam); err != nil {
+FROM generate_series(1, $1::int) AS n CROSS JOIN users u JOIN access_assignments a ON a.user_id=u.id WHERE a.role = 'operator'`, limits.PageItems, flatpkgtest.DefaultTeam); err != nil {
 		t.Fatal(err)
 	}
 	itemBody := []byte(`{"displayName":"Fixture Z 100%_ready","installerIdentifier":"org.example.pkg.late","publisherTeamId":"` + flatpkgtest.DefaultTeam + `","targetBundleIdentifier":"org.example.app.last","targetVersionField":"CFBundleShortVersionString"}`)
@@ -655,7 +656,7 @@ SELECT group_id FROM revisions ORDER BY group_id`, owner)
 	// Routine is not unauthenticated: once the operator's identity ends,
 	// every write is refused before delivery is consulted and
 	// nothing is written.
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE user_id = (SELECT id FROM users WHERE role = 'operator')`); err != nil {
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE user_id = (SELECT user_id FROM access_assignments WHERE role = 'operator')`); err != nil {
 		t.Fatal(err)
 	}
 	for _, write := range []struct {

@@ -15,11 +15,13 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/userenrollment"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -37,7 +39,8 @@ type directWithdrawal struct {
 	declaration                            uuid.UUID
 	generation                             int64
 	route                                  Route
-	visibleName, state                     string
+	visibleName                            string
+	step                                   profileStep
 	receipt, action, command, queue, named uuid.UUID
 	predecessor                            pgtype.UUID
 }
@@ -87,6 +90,24 @@ func (store *PostgresStore) WithdrawDirectAssignmentsTx(ctx context.Context, tx 
 	devices, err := readDirectWithdrawals(ctx, tx, enrolments, payloadIdentifier)
 	if err != nil {
 		return err
+	}
+	if session.AgentGrant != nil {
+		files := make([]uuid.UUID, len(devices))
+		for i, device := range devices {
+			files[i] = device.profile
+		}
+		var fileVault bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_profiles WHERE id=ANY($1::uuid[]) AND source='editor_filevault')`, files).Scan(&fileVault); err != nil {
+			return err
+		}
+		if fileVault {
+			if err := auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true); err != nil {
+				if errors.Is(err, auth.ErrSessionUnavailable) {
+					return ErrForbidden
+				}
+				return err
+			}
+		}
 	}
 	sets, err := withdrawalAuthoritySets(ctx, tx, devices, payloadIdentifier)
 	if err != nil {
@@ -241,18 +262,13 @@ func retireDirectAssignments(ctx context.Context, tx pgx.Tx, devices []*directWi
 	}
 	receipts, states, waits := make([]uuid.UUID, len(devices)), make([]string, len(devices)), make([]pgtype.UUID, len(devices))
 	for i, device := range devices {
-		switch {
-		case device.checkedOut:
-			device.state = "absent"
-		case device.declaration != uuid.Nil:
-			device.state = "declarative_withdrawal_observation_pending"
-		default:
-			device.state = "imperative_remove_pending"
-		}
-		if !device.checkedOut {
+		if device.checkedOut {
+			device.step = profileStep{state: "absent"}
+		} else {
+			device.step = firstProfileStep(false, device.route, device.declaration != uuid.Nil)
 			device.predecessor = predecessors[device.assignment]
 		}
-		receipts[i], states[i], waits[i] = device.receipt, device.state, device.predecessor
+		receipts[i], states[i], waits[i] = device.receipt, device.step.state, device.predecessor
 	}
 	updated, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments assignment SET desired_present=false,desired_profile_id=NULL,
  effective_profile_id=CASE WHEN next.state<>'absent' THEN assignment.effective_profile_id END,effective_route=CASE WHEN next.state<>'absent' THEN assignment.effective_route END,
@@ -277,11 +293,7 @@ func queueWithdrawalCommands(ctx context.Context, tx pgx.Tx, actor uuid.UUID, de
 		if !device.active() || device.predecessor.Valid {
 			continue
 		}
-		requestType := "RemoveProfile"
-		if device.declaration != uuid.Nil {
-			requestType = "ProfileList"
-		}
-		if err := profileCommandTarget(device.rights.Int64, device.target, requestType, device.declaration != uuid.Nil); err != nil {
+		if err := profileCommandTarget(device.rights.Int64, device.target, device.step.requestType, device.declaration != uuid.Nil); err != nil {
 			if errors.Is(err, ErrForbidden) && device.declaration != uuid.Nil {
 				continue
 			}
@@ -290,7 +302,7 @@ func queueWithdrawalCommands(ctx context.Context, tx pgx.Tx, actor uuid.UUID, de
 		if device.userEnrollment {
 			target := device.target
 			target.Enrollment = "user"
-			if err := userenrollment.CommandRefusal(requestType, target); err != nil {
+			if err := userenrollment.CommandRefusal(device.step.requestType, target); err != nil {
 				return err
 			}
 		}
@@ -314,11 +326,10 @@ func queueWithdrawalCommands(ctx context.Context, tx pgx.Tx, actor uuid.UUID, de
 	entries := []audit.Entry{}
 	for i, device := range queued {
 		commandUUID := device.command.String()
-		requestTypes[i], actionNames[i] = "RemoveProfile", "remove"
+		requestTypes[i], actionNames[i] = device.step.requestType, device.step.action
 		var payload []byte
 		if device.declaration != uuid.Nil {
-			requestTypes[i], actionNames[i] = "ProfileList", "withdrawal_observation"
-			owners[i], observers[i] = toPGUUID(device.declaration), toPGUUID(device.queue)
+			owners[i], observers[i] = pgconv.UUID(device.declaration), pgconv.UUID(device.queue)
 			var found bool
 			if device.named, found = declared[device.declaration]; !found {
 				return ErrInvalidDelivery
@@ -369,7 +380,7 @@ func insertWithdrawalReceipts(ctx context.Context, tx pgx.Tx, session auth.Sessi
 	for i, device := range devices {
 		key := profileDeliveryDigest("brewmdm.mdm-configuration-withdrawal-profile/v1", []byte(operationKey+"\x00"+device.enrolment.String()+"\x00"+identifier))
 		fingerprint, set := removalRequestFingerprint(device.enrolment, identifier, session.UserID), sets[device.enrolment]
-		result := Removal{EnrolmentID: device.enrolment.String(), PayloadIdentifier: identifier, RequestedAt: now, State: device.state}
+		result := Removal{EnrolmentID: device.enrolment.String(), PayloadIdentifier: identifier, RequestedAt: now, State: device.step.state}
 		if device.command != uuid.Nil {
 			result.CommandUUID = device.command.String()
 		}

@@ -1,8 +1,11 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import {
   capabilityKeys,
+  humanRoles,
+  isAdministrativeRole,
   type ConsoleCapability,
   type SessionRole,
+  type SessionAssignment,
 } from '../auth-client'
 
 export { capabilityKeys }
@@ -13,24 +16,42 @@ export interface CapabilityContextValue {
   // Server-issued Owner authority (session ownerAuthority). Gate Owner-only
   // actions on this, never on `role`.
   readonly ownerAuthority: boolean
+  // True for built-in Owner and Admin presets (never custom roles), used to
+  // align reserved profile, data-asset and code-declaration controls with the
+  // server's AdministrativePresets checks.
+  readonly administrativeAuthority: boolean
+  // Require the whole operation on a single fleet-wide Owner or Admin grant.
+  readonly hasAdministrativeCapability: CapabilityContextValue['hasFleetCapability']
   // Server-issued retired-device data erasure authority (session
   // deviceDataErasureAuthority): true for built-in Owner or Admin OIDC
   // sessions when the erasure route is served, never custom roles.
   readonly deviceDataErasureAuthority: boolean
-  // Server-issued device-group scope flag. Gate scoped console
-  // visibility on this, never on `role`.
+  // Shell fallback for sessions without any fleet-wide grant. For a specific
+  // operation use hasFleetCapability, not the session's mixed-scope warning.
   readonly deviceGroupScoped: boolean
   readonly appleMDMDisabled: boolean
   readonly linuxEnrolmentDisabled: boolean
   readonly sessionIdentity: object
   readonly capabilities: readonly ConsoleCapability[]
-  readonly hasCapability: (capability: ConsoleCapability) => boolean
+  readonly hasCapability: (
+    capability: ConsoleCapability,
+    scope?: 'fleet',
+  ) => boolean
+  readonly hasOperation: (
+    capability: ConsoleCapability,
+    ...prerequisites: ConsoleCapability[]
+  ) => boolean
+  readonly hasFleetCapability: (
+    capability: ConsoleCapability,
+    ...prerequisites: ConsoleCapability[]
+  ) => boolean
 }
 
 export interface CapabilityProviderProps {
   readonly role: SessionRole
   readonly ownerAuthority: boolean
   readonly deviceDataErasureAuthority?: boolean
+  readonly assignments?: readonly SessionAssignment[]
   readonly deviceGroupScoped?: boolean
   readonly appleMDMDisabled?: boolean
   readonly linuxEnrolmentDisabled?: boolean
@@ -47,6 +68,7 @@ export function CapabilityProvider({
   role,
   ownerAuthority,
   deviceDataErasureAuthority,
+  assignments,
   deviceGroupScoped = false,
   appleMDMDisabled = false,
   linuxEnrolmentDisabled = false,
@@ -72,22 +94,50 @@ export function CapabilityProvider({
       'deviceDataErasureAuthority' in sessionIdentity &&
       sessionIdentity.deviceDataErasureAuthority === true)
   const value = useMemo<CapabilityContextValue>(() => {
-    const granted = new Set(capabilities)
+    // Session display can combine grants. One assignment must supply a whole
+    // operation; the server separately checks membership for each target.
+    const grants = assignments ?? [
+      { role, limited: deviceGroupScoped && !ownerAuthority, capabilities },
+    ]
+    const permits =
+      (fleet: boolean, administrative = false) =>
+      (capability: ConsoleCapability, ...prerequisites: ConsoleCapability[]) =>
+        grants.some(
+          (a) =>
+            (!fleet || !a.limited) &&
+            (!administrative ||
+              a.role === humanRoles.Admin ||
+              (ownerAuthority && isAdministrativeRole(a.role ?? null))) &&
+            a.capabilities.includes(capability) &&
+            prerequisites.every((key) => a.capabilities.includes(key)),
+        )
+    const hasFleetCapability = permits(true)
+    const hasOperation = permits(false)
     return {
       role,
       ownerAuthority,
+      administrativeAuthority:
+        ownerAuthority ||
+        grants.some((a) => a.role === humanRoles.Admin && !a.limited),
+      hasAdministrativeCapability: permits(true, true),
       deviceDataErasureAuthority: resolvedDeviceDataErasureAuthority,
-      deviceGroupScoped: deviceGroupScoped && !ownerAuthority,
+      deviceGroupScoped: grants.every((a) => a.limited) && !ownerAuthority,
       appleMDMDisabled,
       linuxEnrolmentDisabled,
       sessionIdentity,
       capabilities,
-      hasCapability: (capability) => granted.has(capability),
+      hasCapability: (capability, scope) =>
+        scope === 'fleet'
+          ? hasFleetCapability(capability)
+          : hasOperation(capability),
+      hasFleetCapability,
+      hasOperation,
     }
   }, [
     role,
     ownerAuthority,
     resolvedDeviceDataErasureAuthority,
+    assignments,
     deviceGroupScoped,
     appleMDMDisabled,
     linuxEnrolmentDisabled,

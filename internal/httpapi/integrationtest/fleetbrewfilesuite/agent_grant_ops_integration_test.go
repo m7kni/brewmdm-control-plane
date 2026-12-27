@@ -483,7 +483,7 @@ func TestOpsAgentGrantDelegatesHomebrewOperationWrites(t *testing.T) {
 		_, err := scheduleService.Cancel(c, s, id, "recheck-"+uuid.NewString())
 		return err
 	})
-	add("tap operation", "POST /api/v1/tap-operations", authz.OperationsCreate, tap.ErrForbidden, func(c context.Context, s auth.Session, _ bool) error {
+	add("tap operation", "POST /api/v1/tap-operations", authz.SoftwareManage, tap.ErrForbidden, func(c context.Context, s auth.Session, _ bool) error {
 		_, err := tapService.Create(c, tap.AuthorInput{OwnerUserID: s.UserID, Agent: &s, IdempotencyDigest: digest(), RequestFingerprint: digest(),
 			TapName: "example/tools", GitRemoteURL: "https://github.com/example/homebrew-tools", TargetEndpointIDs: []string{newEndpoint(false)}})
 		return err
@@ -553,8 +553,9 @@ func TestOpsAgentGrantDelegatesHomebrewOperationWrites(t *testing.T) {
 	}
 	unchanged("revoked bearer", revoked)
 
-	// Disabling the issuing Owner or removing the Owner role ends the grant.
-	for _, loss := range []string{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE users SET role='admin' WHERE id=$1"} {
+	// Disabling the issuer or losing both Owner and Admin roles ends the grant
+	// (issue #89, 07-credential-lifecycle.md).
+	for _, loss := range []string{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE access_assignments SET role='operator' WHERE user_id=$1"} {
 		issuer := seedAPITokenBrowserSession(ctx, t, h, authz.Owner)
 		lost := mint(issuer)
 		if _, err := admin.Exec(ctx, loss, issuer.UserID); err != nil {

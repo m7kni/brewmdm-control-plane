@@ -90,11 +90,11 @@ func TestMirrorAssignmentEndpointWithoutAssignmentGetsNoContent(t *testing.T) {
 	}
 }
 
-func TestMirrorAssignmentPublicationRefusesAdmin(t *testing.T) {
+func TestMirrorAssignmentPublicationRequiresAdministrativeAccess(t *testing.T) {
 	t.Parallel()
 	proof := newMirrorAssignmentProof(t, nil)
-	if _, err := proof.harness.ApplicationPool().Exec(context.Background(), `UPDATE users SET role='admin' WHERE id=$1`, proof.ownerUserID); err != nil {
-		t.Fatalf("make publication actor Admin: %v", err)
+	if _, err := proof.harness.ApplicationPool().Exec(context.Background(), `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, proof.ownerUserID); err != nil {
+		t.Fatalf("make publication actor Operator: %v", err)
 	}
 	proof.publish(t, proof.assignment(7, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"), http.StatusUnauthorized)
 	var assignments, targets int
@@ -102,8 +102,12 @@ func TestMirrorAssignmentPublicationRefusesAdmin(t *testing.T) {
 		t.Fatalf("read refused publication effects: %v", err)
 	}
 	if assignments != 0 || targets != 0 {
-		t.Fatalf("refused Admin publication effects = assignments:%d targets:%d, want zero", assignments, targets)
+		t.Fatalf("refused Operator publication effects = assignments:%d targets:%d, want zero", assignments, targets)
 	}
+	if _, err := proof.harness.ApplicationPool().Exec(t.Context(), `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, proof.ownerUserID); err != nil {
+		t.Fatal(err)
+	}
+	proof.publish(t, proof.assignment(7, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"), http.StatusCreated)
 }
 
 func TestMirrorAssignmentPublicationIsIdempotentAndAudited(t *testing.T) {
@@ -342,7 +346,8 @@ func newMirrorAssignmentProof(t *testing.T, authorityFactory func(*pgxpool.Pool)
 	ownerCSRF := bytes.Repeat([]byte{0x22}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes))
 	tokenDigest := mirrorBrowserDigest("brewmdm.session-token/v1", ownerToken)
 	csrfDigest := mirrorBrowserDigest("brewmdm.session-csrf/v1", ownerCSRF)
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp()); INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($2,$1,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, pgx.QueryExecModeSimpleProtocol, ownerID, sessionID, tokenDigest[:], csrfDigest[:]); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person; INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($2,$1,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, pgx.QueryExecModeSimpleProtocol, ownerID, sessionID, tokenDigest[:], csrfDigest[:]); err != nil {
 		t.Fatalf("seed owner session: %v", err)
 	}
 	testdb.SignIn(ctx, t, pool, sessionID)

@@ -1,16 +1,10 @@
-.reports-page,
 .reports-page__form,
 .reports-page__controls,
-.reports-page__schedule-list,
 .reports-page__schedule-meta,
 .reports-page__schedule-actions,
 .reports-page__notice {
   display: grid;
   gap: var(--space-4);
-}
-
-.reports-page {
-  gap: var(--space-5);
 }
 
 .reports-page__actions,
@@ -62,21 +56,6 @@
 
 .reports-page__notice strong {
   color: var(--color-status-warn);
-}
-
-.reports-page__schedule-list {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.reports-page__schedule-item {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--color-bg-hover);
-  border: var(--console-hairline) solid var(--color-border-default);
-  border-radius: var(--radius-container);
 }
 
 .reports-page__schedule-meta {

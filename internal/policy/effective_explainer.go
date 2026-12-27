@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
+	"github.com/m7kni/brewmdm-control-plane/internal/policyread"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 )
@@ -97,11 +99,28 @@ func (service *Service) ExplainForOwner(ctx context.Context, session auth.Sessio
 		if err != nil {
 			return ErrPolicyUnavailable
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.PolicyRead); err != nil {
+		var actor auth.Actor
+		if session.SelectedGrant != nil {
+			actor, err = policyread.ResolveSelected(ctx, tx, session)
+		} else if err = auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.PolicyRead); err == nil {
+			actor, err = auth.ResolveActorForSession(ctx, tx, session, now, authz.PolicyRead, auth.LockNone)
+		}
+		if err != nil {
 			if errors.Is(err, auth.ErrSessionUnavailable) {
 				return ErrPolicyUnauthorized
 			}
 			return ErrPolicyUnavailable
+		}
+		decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("policy.effective.explain", authz.PolicyRead),
+			devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device})
+		if err != nil {
+			return ErrPolicyUnavailable
+		}
+		if decision.Result == auth.Invisible {
+			return ErrPolicyNotFound
+		}
+		if decision.Result != auth.Permit {
+			return ErrPolicyUnauthorized
 		}
 		return service.explainTx(ctx, tx, device, &result)
 	})

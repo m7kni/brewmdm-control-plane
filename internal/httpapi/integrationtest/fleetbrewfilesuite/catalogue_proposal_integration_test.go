@@ -102,7 +102,7 @@ FROM catalogue_request_policy_proposals WHERE id = $3`, uuid.New(), kit.owner.Us
 	roleID := uuid.New()
 	fleetMetaExec(kit, `INSERT INTO custom_roles (id, name, revision, created_by_user_id, created_at, updated_by_user_id, updated_at)
 VALUES ($1, 'Proposal read fixture', 1, $2, clock_timestamp(), $2, clock_timestamp())`, roleID, kit.owner.UserID)
-	fleetMetaExec(kit, `UPDATE users SET role = 'custom', custom_role_id = $2 WHERE id = $1`, kit.owner.UserID, roleID)
+	fleetMetaExec(kit, `UPDATE access_assignments SET role = 'custom', custom_role_id = $2 WHERE user_id= $1`, kit.owner.UserID, roleID)
 	for _, capability := range []authz.Capability{authz.CatalogueRequestsRead, authz.PolicyRead} {
 		fleetMetaExec(kit, `INSERT INTO custom_role_capabilities (role_id, capability) VALUES ($1, $2)`, roleID, capability)
 		if response := kit.console(http.MethodGet, path, "", ""); response.Code != http.StatusForbidden {
@@ -177,7 +177,7 @@ VALUES ($1, 2, $2, clock_timestamp(), 1, $3, $4)`, uuid.New(), kit.owner.UserID,
 		t.Fatalf("auditor rebase status=%d body=%s, want 403", resp.Code, resp.Body)
 	}
 
-	// Admin with catalogue.requests.manage (and no policy.activate) can rebase the stale draft.
+	// Admin with catalogue.requests.manage can rebase the stale draft.
 	adminKit := consoleKitForRole(kit, authz.Admin)
 	rebaseKey := uuid.NewString()
 	var secondProposalID string

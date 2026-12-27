@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/scim"
 )
 
 // Use the same exported fields and JSON tags as the handler. This is for
@@ -16,6 +18,10 @@ import (
 func dtoSchema[T any]() map[string]any { return wireSchema(reflect.TypeFor[T]()) }
 
 func wireSchema(t reflect.Type) map[string]any {
+	// The same encoded scope occurs in status and in each preview assignment.
+	if t == reflect.TypeFor[scim.MappingScope]() {
+		return accessScopeSchema()
+	}
 	if t == reflect.TypeFor[time.Time]() {
 		return map[string]any{"type": "string", "format": "date-time"}
 	}

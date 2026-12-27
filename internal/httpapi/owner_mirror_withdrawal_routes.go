@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mirrorassignment"
 )
 
@@ -24,7 +25,7 @@ func (routes ownerMirrorAssignmentRoutes) withdraw(writer http.ResponseWriter, r
 	revision, err := strconv.ParseInt(revisionText, 10, 64)
 	match, hasMatch := exactNonEmptyVisibleHeader(request, "If-Match")
 	key, hasKey := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !canonicalUUID(endpoint) || !canonicalUUID(assignment) || err != nil || revision <= 0 || strconv.FormatInt(revision, 10) != revisionText ||
+	if !canonicalid.Valid(endpoint) || !canonicalid.Valid(assignment) || err != nil || revision <= 0 || strconv.FormatInt(revision, 10) != revisionText ||
 		!hasMatch || len(match) < 2 || match[0] != '"' || match[len(match)-1] != '"' || !hasKey || !validAgentIdempotencyKey(key) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
@@ -51,7 +52,7 @@ func (routes ownerMirrorAssignmentRoutes) withdraw(writer http.ResponseWriter, r
 
 func (routes ownerMirrorAssignmentRoutes) readTarget(writer http.ResponseWriter, request *http.Request) {
 	endpoint := chi.URLParam(request, "deviceId")
-	if !canonicalUUID(endpoint) || !validOwnerOrAgentGET(request, routes.browser.expectedOrigin) {
+	if !canonicalid.Valid(endpoint) || !validOwnerOrAgentGET(request, routes.browser.expectedOrigin) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

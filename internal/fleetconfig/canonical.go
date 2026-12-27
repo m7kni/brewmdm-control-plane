@@ -50,7 +50,6 @@ func mdmExportKind(kind string) bool {
 func validKey(s string) bool {
 	return fleetBoundsErr == nil && uint64(len(s)) <= fleetBounds.ResourceKeyASCIIBytes && keyPattern.MatchString(s)
 }
-func canonicalUUID(s string) bool { return canonicalid.Valid(s) }
 func ValidateScope(s Scope) (Scope, error) {
 	if s.Mode == "complete" {
 		if s.Kinds != nil || s.Keys != nil {
@@ -233,7 +232,7 @@ func CanonicalizeResource(r Resource, limits Limits) (Resource, []byte, error) {
 		}
 		sort.Strings(s.Members)
 		for i, k := range s.Members {
-			if !canonicalUUID(k) || i > 0 && s.Members[i-1] == k {
+			if !canonicalid.Valid(k) || i > 0 && s.Members[i-1] == k {
 				return Resource{}, nil, invalid()
 			}
 		}

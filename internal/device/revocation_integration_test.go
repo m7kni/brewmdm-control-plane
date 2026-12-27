@@ -167,16 +167,16 @@ func TestOwnerRevocationRollsBackAuthorityAndOperationStateWhenTerminalizationFa
 	}
 }
 
-func TestOwnerRevocationRejectsNonOwnerAndRollsBackOnAuditFailure(t *testing.T) {
+func TestOwnerRevocationRejectsOperatorAndRollsBackOnAuditFailure(t *testing.T) {
 	t.Parallel()
 	harness := startRevocationSchema(t)
 	ctx := context.Background()
-	admin := seedRevocationOwner(ctx, t, harness, "admin")
+	operator := seedRevocationOwner(ctx, t, harness, "operator")
 	deviceID, keyID, sessionID, challengeID := seedRevocableDevice(ctx, t, harness)
-	request := OwnerRevocationRequest{OwnerUserID: admin.UserID, SessionID: admin.ID, DeviceID: deviceID, IdempotencyDigest: endpoint.IdempotencyDigest([]byte("not-owner")), RequestFingerprint: endpoint.RequestFingerprint([]byte("not-owner"))}
+	request := OwnerRevocationRequest{OwnerUserID: operator.UserID, SessionID: operator.ID, DeviceID: deviceID, IdempotencyDigest: endpoint.IdempotencyDigest([]byte("not-owner")), RequestFingerprint: endpoint.RequestFingerprint([]byte("not-owner"))}
 	service := NewOwnerRevocationService(harness.ApplicationPool(), audit.NewPostgresAppender(), command.NewStore(harness.ApplicationPool()))
 	if _, err := service.Revoke(ctx, request); !errors.Is(err, ErrDeviceRevocationForbidden) {
-		t.Fatalf("non-owner Revoke() = %v, want forbidden", err)
+		t.Fatalf("operator Revoke() = %v, want forbidden", err)
 	}
 	assertActiveAuthority(ctx, t, harness, deviceID, keyID, sessionID, challengeID)
 
@@ -189,7 +189,7 @@ func TestOwnerRevocationRejectsNonOwnerAndRollsBackOnAuditFailure(t *testing.T) 
 	assertActiveAuthority(ctx, t, harness, deviceID, keyID, sessionID, challengeID)
 }
 
-func TestAnyActiveOwnerCanRevokeAfterApprovingOwnerDeletion(t *testing.T) {
+func TestActiveAdminCanRevokeAfterApprovingOwnerDeletion(t *testing.T) {
 	t.Parallel()
 	harness := startRevocationSchema(t)
 	ctx := context.Background()
@@ -208,6 +208,7 @@ func TestAnyActiveOwnerCanRevokeAfterApprovingOwnerDeletion(t *testing.T) {
 	for _, statement := range []string{
 		`DELETE FROM sessions WHERE user_id = $1`,
 		`DELETE FROM oidc_identities WHERE user_id = $1`,
+		`DELETE FROM access_assignments WHERE user_id = $1`,
 		`DELETE FROM users WHERE id = $1`,
 	} {
 		if _, err := harness.MigrationPool().Exec(ctx, statement, approvingOwner.UserID); err != nil {
@@ -215,15 +216,15 @@ func TestAnyActiveOwnerCanRevokeAfterApprovingOwnerDeletion(t *testing.T) {
 		}
 	}
 
-	activeOwner := seedRevocationOwner(ctx, t, harness, "owner")
+	admin := seedRevocationOwner(ctx, t, harness, "admin")
 	service := NewOwnerRevocationService(harness.ApplicationPool(), audit.NewPostgresAppender(), command.NewStore(harness.ApplicationPool()))
 	request := OwnerRevocationRequest{
-		OwnerUserID: activeOwner.UserID, SessionID: activeOwner.ID, DeviceID: deviceID,
+		OwnerUserID: admin.UserID, SessionID: admin.ID, DeviceID: deviceID,
 		IdempotencyDigest:  endpoint.IdempotencyDigest([]byte("different-owner-revocation")),
 		RequestFingerprint: endpoint.RequestFingerprint([]byte("different-owner-revocation")),
 	}
 	if _, err := service.Revoke(ctx, request); err != nil {
-		t.Fatalf("different active Owner Revoke() error = %v", err)
+		t.Fatalf("active Admin Revoke() error = %v", err)
 	}
 	assertRevokedAuthority(ctx, t, harness, deviceID, keyID, sessionID, challengeID)
 	var recordedApprover string
@@ -233,7 +234,7 @@ func TestAnyActiveOwnerCanRevokeAfterApprovingOwnerDeletion(t *testing.T) {
 	if recordedApprover != approvingOwner.UserID {
 		t.Fatalf("approving Owner attribution = %q, want deleted Owner %q", recordedApprover, approvingOwner.UserID)
 	}
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE managed_endpoints SET enrollment_approving_owner_user_id = $2 WHERE id = $1`, deviceID, activeOwner.UserID); err == nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE managed_endpoints SET enrollment_approving_owner_user_id = $2 WHERE id = $1`, deviceID, admin.UserID); err == nil {
 		t.Fatal("application role rewrote immutable approving Owner attribution")
 	}
 }
@@ -364,7 +365,8 @@ func seedRevocationOwner(ctx context.Context, t *testing.T, harness *testdb.Harn
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
 	token, csrf := sha256.Sum256([]byte("revocation-token-"+sessionID)), sha256.Sum256([]byte("revocation-csrf-"+sessionID))
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '1 hour')`, sessionID, userID, token[:], csrf[:]); err != nil {

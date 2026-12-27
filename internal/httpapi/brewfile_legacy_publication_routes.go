@@ -11,6 +11,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/brewfile"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 )
 
@@ -28,7 +29,7 @@ func mountBrewfileLegacyPublicationRoutes(router chi.Router, x brewfileRoutes) {
 }
 func (x brewfileRoutes) reviewLegacyPublication(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "brewfileId")
-	if !x.validRead(r) || !canonicalUUID(id) {
+	if !x.validRead(r) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -50,7 +51,7 @@ var brewfileLegacyAdoptionSchema = strictObject{fields: map[string]strictRule{
 
 func (x brewfileRoutes) adoptLegacyPublication(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "brewfileId")
-	if !x.browser.validSchemaRequest(r) || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") || r.Body == nil || !canonicalUUID(id) {
+	if !x.browser.validSchemaRequest(r) || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") || r.Body == nil || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher"
 )
@@ -37,6 +38,16 @@ func (s *Service) SetHostedClockForTest(clock func() time.Time) { s.hostedClock 
 // not kept in this repository, with synthetic files.
 func (s *Service) SetDefinitionSourceForTest(source thirdpartypatcher.DefinitionPayload) {
 	s.definitionSource = func() thirdpartypatcher.DefinitionPayload { return source }
+}
+
+// SetDefinitionReaderForTest gives the legacy reader a synthetic allowlist.
+func (s *Service) SetDefinitionReaderForTest(source thirdpartypatcher.DefinitionPayload) {
+	s.legacyDefinitionReader = source
+}
+
+// SetSharedReaderForTest recognises the inert files in a shared publication.
+func (s *Service) SetSharedReaderForTest(source thirdpartypatcher.DefinitionPayload) {
+	s.sharedDefinitionReader = source
 }
 
 // SetPatcherReviewForTest replaces the check for an assignment that needs a new
@@ -89,4 +100,11 @@ func (worker *AssignmentSweep) RunWakeOnlyForTest(ctx context.Context) error {
 func (s *Service) CheckHostedDeliveryForTest(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	_, err := s.loadHosted(ctx, tx, id)
 	return err
+}
+
+// AuthorizeInstallForActorForTest exposes the service's actor-level install
+// scope check so multi-assignment combinations (such as fleet-wide Auditor +
+// limited Operator) can be tested against the SQL access functions directly.
+func AuthorizeInstallForActorForTest(ctx context.Context, tx pgx.Tx, actor auth.Actor, itemID, revisionID uuid.UUID, enrolments ...uuid.UUID) error {
+	return authorizeInstallForActor(ctx, tx, actor, false, itemID, revisionID, enrolments...)
 }

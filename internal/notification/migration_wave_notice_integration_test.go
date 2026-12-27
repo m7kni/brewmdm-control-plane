@@ -21,7 +21,8 @@ func TestMigrationWaveNoticeSaysWhichWaveAndHowMany(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp())`, []any{owner}},
+		{`WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner}},
 		{`INSERT INTO mdm_migration_waves(id,name,created_by_user_id,created_at,updated_at) VALUES($1,'Pilot',$2,now(),now())`, []any{wave, owner}},
 		{`INSERT INTO mdm_migration_wave_notices(id,wave_id,kind,newly_failed,waiting_devices,moved_devices,failed_devices,raised_at)
 VALUES($1,$3,'devices-failed',2,4,5,3,'2026-12-01T09:00:00Z'),($2,$3,'finished',0,0,9,3,'2026-12-01T09:00:00Z')`, []any{failed, finished, wave}},

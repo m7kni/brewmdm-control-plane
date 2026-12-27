@@ -12,11 +12,69 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 )
 
+type accessScope struct {
+	userID    uuid.UUID
+	qualified []uuid.UUID
+}
+
+func accessScopeCTE(personParam, idsParam string) string {
+	return `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows(` + personParam + `::uuid, ` + idsParam + `::uuid[], false, NULL::uuid[])
+) `
+}
+
+func enrolmentScopeFilter(enrolmentExpr, channelExpr string) string {
+	return ` AND (
+	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+	OR EXISTS (
+		SELECT 1 FROM access_scope AS sc
+		JOIN device_groups AS dg ON dg.id = sc.group_id
+		JOIN device_group_enrolment_memberships AS dm
+			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+		WHERE dm.enrolment_id = ` + enrolmentExpr + `
+	)
+	OR EXISTS (
+		SELECT 1 FROM mdm_agent_device_correlations AS corr
+		JOIN access_scope AS sc ON NOT sc.fleet
+		JOIN device_groups AS dg ON dg.id = sc.group_id
+		JOIN device_group_memberships AS dm
+			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+		WHERE corr.device_channel_id = ` + channelExpr + ` AND corr.status = 'verified' AND dm.endpoint_id = corr.agent_device_id
+	)
+)`
+}
+
+func endpointScopeFilter(endpointExpr string) string {
+	return ` AND (
+	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+	OR EXISTS (
+		SELECT 1 FROM access_scope AS sc
+		JOIN device_groups AS dg ON dg.id = sc.group_id
+		JOIN device_group_memberships AS dm
+			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+		WHERE dm.endpoint_id = ` + endpointExpr + `
+	)
+)`
+}
+
 // VisitComplianceDevices evaluates enrolments and remaining active endpoints
 // in the caller's authorised snapshot. The caller authorises and bounds output.
 // Trusted active correlations are represented by the enrolment, not a second
 // endpoint row. The two read paths also serve Device.
 func VisitComplianceDevices(ctx context.Context, tx pgx.Tx, asOf time.Time, visit func(Device) error) error {
+	return visitComplianceDevices(ctx, tx, asOf, nil, visit)
+}
+
+// VisitComplianceDevicesForScope evaluates only enrolments and agent-only
+// endpoints visible under the caller's qualifying assignments.
+func VisitComplianceDevicesForScope(ctx context.Context, tx pgx.Tx, asOf time.Time, userID uuid.UUID, qualified []uuid.UUID, visit func(Device) error) error {
+	if userID == uuid.Nil || len(qualified) == 0 {
+		return nil
+	}
+	return visitComplianceDevices(ctx, tx, asOf, &accessScope{userID: userID, qualified: qualified}, visit)
+}
+
+func visitComplianceDevices(ctx context.Context, tx pgx.Tx, asOf time.Time, scope *accessScope, visit func(Device) error) error {
 	shipped, err := adminapi.PostureLimitsV1()
 	if err != nil {
 		return err
@@ -34,12 +92,12 @@ func VisitComplianceDevices(ctx context.Context, tx pgx.Tx, asOf time.Time, visi
 	if err != nil {
 		return err
 	}
-	if err := service.visitEnrolments(ctx, tx, asOf, switches, limits, visit); err != nil {
+	if err := service.visitEnrolmentsForScope(ctx, tx, asOf, switches, limits, scope, visit); err != nil {
 		return err
 	}
 	var after *uuid.UUID
 	for {
-		page, err := readAgentOnlyDevices(ctx, tx, nil, after, pageSize)
+		page, err := readAgentOnlyDevicesForScope(ctx, tx, nil, after, pageSize, scope)
 		if err != nil || len(page) == 0 {
 			return err
 		}
@@ -68,7 +126,11 @@ type agentDeviceRow struct {
 // A Linux device is not among them: no rule exists for its platform, so it has
 // no verdict and is in no compliance total.
 func readAgentOnlyDevices(ctx context.Context, tx pgx.Tx, id, after *uuid.UUID, limit int64) ([]agentDeviceRow, error) {
-	rows, err := tx.Query(ctx, `SELECT endpoint.id, COALESCE(endpoint.platform, 'unknown')
+	return readAgentOnlyDevicesForScope(ctx, tx, id, after, limit, nil)
+}
+
+func readAgentOnlyDevicesForScope(ctx context.Context, tx pgx.Tx, id, after *uuid.UUID, limit int64, scope *accessScope) ([]agentDeviceRow, error) {
+	query := `SELECT endpoint.id, COALESCE(endpoint.platform, 'unknown')
 		FROM managed_endpoints endpoint
 		WHERE endpoint.status = 'active' AND endpoint.platform IS DISTINCT FROM 'linux' AND ($2::uuid IS NULL OR endpoint.id = $2)
 		AND ($3::uuid IS NULL OR endpoint.id > $3)
@@ -76,9 +138,14 @@ func readAgentOnlyDevices(ctx context.Context, tx pgx.Tx, id, after *uuid.UUID, 
 			SELECT 1 FROM mdm_agent_device_correlations correlation
 			JOIN mdm_enrolments enrolment ON enrolment.device_channel_id = correlation.device_channel_id
 			JOIN mdm_devices device ON device.device_channel_id = enrolment.device_channel_id
-			WHERE correlation.agent_device_id = endpoint.id AND `+eligibleEnrolment+` AND `+unambiguousCorrelation+`
-		)
-		ORDER BY endpoint.id LIMIT $4`, policyPlatforms(), id, after, limit)
+			WHERE correlation.agent_device_id = endpoint.id AND ` + eligibleEnrolment + ` AND ` + unambiguousCorrelation + `
+		)`
+	args := []any{policyPlatforms(), id, after, limit}
+	if scope != nil {
+		query = accessScopeCTE("$5", "$6") + query + endpointScopeFilter("endpoint.id")
+		args = append(args, scope.userID, scope.qualified)
+	}
+	rows, err := tx.Query(ctx, query+` ORDER BY endpoint.id LIMIT $4`, args...)
 	if err != nil {
 		return nil, err
 	}

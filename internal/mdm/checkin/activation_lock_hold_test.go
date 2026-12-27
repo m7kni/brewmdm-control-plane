@@ -16,7 +16,7 @@ import (
 func setEnrolmentLock(ctx context.Context, t *testing.T, graph *ownedCheckinGraph) {
 	t.Helper()
 	if _, err := graph.f.h.MigrationPool().Exec(ctx, `WITH owner AS (
-			INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp()) RETURNING id
+			INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id), assigned AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM owner
 		) INSERT INTO runtime_settings(key,value,revision,updated_by_user_id,updated_by_session_id,updated_at)
 		SELECT 'mdm.ade.activationLock','true'::jsonb,1,id,$2,clock_timestamp() FROM owner`, uuid.New(), uuid.New()); err != nil {
 		t.Fatal(err)

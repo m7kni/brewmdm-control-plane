@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/device"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 )
@@ -49,7 +50,7 @@ func (routes ownerRevocationRoutes) revoke(writer http.ResponseWriter, request *
 	}
 	deviceID := chi.URLParam(request, "deviceId")
 	idempotencyKey, idempotencyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !canonicalUUID(deviceID) || !idempotencyOK {
+	if !canonicalid.Valid(deviceID) || !idempotencyOK {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -70,7 +71,7 @@ func (routes ownerRevocationRoutes) revoke(writer http.ResponseWriter, request *
 		writeOwnerRevocationFailure(writer, err)
 		return
 	}
-	if receipt.DeviceID != deviceID || !canonicalUUID(receipt.InstanceID) || !canonicalUUID(receipt.KeyID) ||
+	if receipt.DeviceID != deviceID || !canonicalid.Valid(receipt.InstanceID) || !canonicalid.Valid(receipt.KeyID) ||
 		receipt.Generation <= 0 || receipt.AuthorityVersion <= 0 || receipt.State != "revoked" || receipt.RevokedAt.IsZero() {
 		writeFailure(writer, FailureSet{Dependency: errInvalidRequest})
 		return

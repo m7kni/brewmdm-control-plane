@@ -158,7 +158,8 @@ func resolveHTTPFixtureWithDevices(t *testing.T, fault *resolveCommitFault, devi
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role) VALUES($1,'owner')`, []any{user}},
+		{`WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{user}},
 		{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day')`, []any{sid, user, digest[:], csrf[:]}},
 	} {
 		if _, err = h.ApplicationPool().Exec(ctx, q.sql, q.args...); err != nil {

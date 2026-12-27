@@ -59,8 +59,9 @@ func requireAPIToken(tokens *apitoken.Service, scope apitoken.Scope, fleetRead b
 	})
 }
 
-// serveAuthorizedAPIToken hands a request off after token admission. A fleet
-// configuration agent handler receives the request stripped of proxy cookies.
+// serveAuthorizedAPIToken hands a request off after token admission. An
+// Owner or Admin agent credential on a fleet configuration read receives the
+// request stripped of proxy cookies.
 func serveAuthorizedAPIToken(writer http.ResponseWriter, request *http.Request, actor apitoken.Actor, scope apitoken.Scope, next http.Handler) {
 	if actor.Scope == apitoken.AgentOperations {
 		admitted, ok := bearerWithoutBrowserState(request)

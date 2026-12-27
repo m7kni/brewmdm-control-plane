@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -13,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/cryptodb"
 )
@@ -82,7 +82,7 @@ func (store *EnvelopeStore) Initialize(ctx context.Context, instanceID string, e
 			Nonce:              envelope.Nonce,
 			Ciphertext:         envelope.Ciphertext,
 			Tag:                envelope.Tag,
-			CreatedAt:          pgEnvelopeTimestamp(now),
+			CreatedAt:          pgconv.Timestamptz(now.UTC()),
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -189,7 +189,7 @@ func (store *EnvelopeStore) CommitRewrap(ctx context.Context, tx pgx.Tx, expecte
 		Nonce:                      replacement.Nonce,
 		Ciphertext:                 replacement.Ciphertext,
 		Tag:                        replacement.Tag,
-		ReplacedAt:                 pgEnvelopeTimestamp(now),
+		ReplacedAt:                 pgconv.Timestamptz(now.UTC()),
 		ExpectedEnvelopeRevision:   expected.Revision,
 		ExpectedWrappingKeyVersion: expectedKeyVersion,
 		ExpectedDekGeneration:      expectedGeneration,
@@ -201,10 +201,6 @@ func (store *EnvelopeStore) CommitRewrap(ctx context.Context, tx pgx.Tx, expecte
 		return fmt.Errorf("commit DEK rewrap: %w", err)
 	}
 	return nil
-}
-
-func pgEnvelopeTimestamp(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func validEnvelope(envelope Envelope) bool {

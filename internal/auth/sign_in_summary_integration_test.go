@@ -28,7 +28,7 @@ func TestSignInSummaryIgnoresActivityRecoveryRollbackAndCleanup(t *testing.T) {
 	ctx := context.Background()
 	user := uuid.New()
 	first, newer, recovery := uuid.New(), uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, seedPresetSQL, user, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	oldTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

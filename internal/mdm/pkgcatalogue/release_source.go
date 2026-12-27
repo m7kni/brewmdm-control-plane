@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/titles"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -241,7 +242,7 @@ func (c releaseAttempt) record(ctx context.Context, tx pgx.Tx, who *actor) error
 	_, err := tx.Exec(ctx, `INSERT INTO mdm_package_catalogue_release_checks
  (id,item_id,title_id,source_url,trigger_kind,checked_by_user_id,attempted_at,status,checked_at,reason,observed_version,staged_revision_id)
  VALUES ($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8,$9,NULLIF($10,''),NULLIF($11,''),NULLIF($12,'')::uuid)`,
-		uuid.New(), hostedUUID(c.item), c.title, c.source, trigger, user, c.attemptedAt, status, c.checkedAt, c.reason, c.version, c.revisionID)
+		uuid.New(), pgconv.ZeroToNullUUID(c.item), c.title, c.source, trigger, user, c.attemptedAt, status, c.checkedAt, c.reason, c.version, c.revisionID)
 	return err
 }
 

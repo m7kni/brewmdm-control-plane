@@ -1,5 +1,6 @@
 import appsBooksLimits from '../../../../internal/mdm/appsbooks/apps-books-limits.v1.json' with { type: 'json' }
 import { ConsoleAPIError } from '../../lib/console-api-error.ts'
+import { exactKeys } from '../../lib/wire-json.ts'
 
 // Strict client for Apps and Books location setup and renewal. The content
 // token is write-only and never put in a URL.
@@ -91,15 +92,8 @@ function fail(): never {
   throw ConsoleAPIError.invalidResponse()
 }
 function exact(value: unknown, keys: string[]): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
-    return fail()
-  const record = value as Record<string, unknown>
-  if (
-    Object.keys(record).length !== keys.length ||
-    keys.some((key) => !Object.hasOwn(record, key))
-  )
-    fail()
-  return record
+  if (!exactKeys(value, keys)) return fail()
+  return value
 }
 function text(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) return fail()
@@ -189,7 +183,7 @@ export function renewalFailure(failure: ConsoleAPIError | null): string {
       return 'Use the whole, unexpired content token downloaded from Apple for this location.'
     case 401:
     case 403:
-      return 'Only an Owner can renew a location token.'
+      return 'Only an Owner or Admin can renew a location token.'
     case 409:
       return (
         detail ??
@@ -224,7 +218,7 @@ export function registrationFailure(
       return 'The request was not accepted. Use the whole token as downloaded from Apple, and check that it has not expired.'
     case 401:
     case 403:
-      return 'Only an Owner can register a location. Nothing was changed.'
+      return 'Only an Owner or Admin can register a location. Nothing was changed.'
     case 404:
     case 405:
       return 'This server does not offer Apps and Books registration. It needs Apple device management, which is set up when the server starts.'

@@ -23,7 +23,9 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
 )
@@ -92,6 +94,8 @@ type View struct {
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	Replayed          bool
+	// Filtered means stage offsets and ordinals index only visible targets.
+	Filtered bool
 	// LeftOut names requested Macs that are not in the campaign. Only creation
 	// returns it, and a replay does not repeat it.
 	LeftOut []policyservice.LeftOutMac
@@ -129,14 +133,36 @@ func (store *Store) Read(ctx context.Context, ownerIDText, sessionIDText, campai
 		if err != nil {
 			return ErrUnavailable
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, auth.ReadActor(ctx, ownerIDText, sessionIDText), now, authz.OperationsRead); err != nil {
+		readSession := auth.ReadActor(ctx, ownerIDText, sessionIDText)
+		if err := auth.RequireActorCapabilityRead(ctx, tx, readSession, now, authz.OperationsRead); err != nil {
 			if errors.Is(err, auth.ErrSessionUnavailable) {
 				return ErrForbidden
 			}
 			return fmt.Errorf("read campaign authority: %w", ErrUnavailable)
 		}
-		result, err = loadViewTx(ctx, tx, campaignID)
-		return err
+		accessActor, err := auth.ResolveActorForSession(ctx, tx, readSession, now, authz.OperationsRead, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.OperationFor("operation-campaigns.read", authz.OperationsRead))
+		if err != nil {
+			return ErrForbidden
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, accessActor, qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
+		result, err = loadViewTx(ctx, tx, campaignID, targetplatform.VisibleGroup(accessActor.Principal.UserID, qualified))
+		if err != nil {
+			return err
+		}
+		if restricted {
+			return filterCampaignView(ctx, tx, campaignID, &result, accessActor.Principal.UserID, qualified)
+		}
+		return nil
 	})
 	if err != nil {
 		return View{}, err
@@ -177,9 +203,52 @@ func (store *Store) List(ctx context.Context, session auth.Session, cursor strin
 			}
 			return ErrUnavailable
 		}
-		rows, err := tx.Query(ctx, `SELECT id::text,state,command_kind,package_kind,package_identity,cask_upgrade_policy,current_stage,stage_count,created_at
-			FROM operation_campaigns WHERE $1::uuid IS NULL OR (created_at,id) < (SELECT created_at,id FROM operation_campaigns WHERE id=$1)
-			ORDER BY created_at DESC,id DESC LIMIT $2`, after, limit+1)
+		accessActor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsRead, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.OperationFor("operation-campaigns.list", authz.OperationsRead))
+		if err != nil {
+			return ErrForbidden
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, accessActor, qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
+		var rows pgx.Rows
+		if restricted {
+			rows, err = tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
+)
+SELECT c.id::text, c.state, c.command_kind, c.package_kind, c.package_identity, c.cask_upgrade_policy, c.current_stage, c.stage_count, c.created_at
+FROM operation_campaigns c
+WHERE ($1::uuid IS NULL OR (c.created_at, c.id) < (
+	SELECT cur.created_at, cur.id FROM operation_campaigns cur
+	WHERE cur.id = $1
+	  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
+		SELECT 1 FROM operation_campaign_targets t
+		JOIN device_group_memberships m ON m.endpoint_id = t.endpoint_id
+		JOIN device_groups g ON g.id = m.group_id AND g.current_revision = m.revision
+		JOIN access_scope sc ON sc.group_id = g.id
+		WHERE t.campaign_id = cur.id
+	  ))
+))
+  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
+	SELECT 1 FROM operation_campaign_targets t
+	JOIN device_group_memberships m ON m.endpoint_id = t.endpoint_id
+	JOIN device_groups g ON g.id = m.group_id AND g.current_revision = m.revision
+	JOIN access_scope sc ON sc.group_id = g.id
+	WHERE t.campaign_id = c.id
+  ))
+ORDER BY c.created_at DESC, c.id DESC LIMIT $2`, after, limit+1, accessActor.Principal.UserID, qualified)
+		} else {
+			rows, err = tx.Query(ctx, `SELECT id::text,state,command_kind,package_kind,package_identity,cask_upgrade_policy,current_stage,stage_count,created_at
+				FROM operation_campaigns WHERE $1::uuid IS NULL OR (created_at,id) < (SELECT created_at,id FROM operation_campaigns WHERE id=$1)
+				ORDER BY created_at DESC,id DESC LIMIT $2`, after, limit+1)
+		}
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -199,6 +268,9 @@ func (store *Store) Promote(ctx context.Context, input MutationInput) (View, err
 	}
 	var result View
 	err = storepkg.WithTx(ctx, store.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
 			return ErrUnavailable
@@ -216,8 +288,12 @@ func (store *Store) Promote(ctx context.Context, input MutationInput) (View, err
 		if err != nil {
 			return err
 		}
+		project, err := requireStoredCampaignScope(ctx, tx, input.Agent, ownerID, sessionID, now, campaignID, auth.OperationFor("operation-campaigns.promote", authz.OperationsCreate))
+		if err != nil {
+			return err
+		}
 		if found {
-			result, err = loadViewTx(ctx, tx, replayed)
+			result, err = loadViewTx(ctx, tx, replayed, project)
 			result.Replayed = err == nil
 			return err
 		}
@@ -251,7 +327,7 @@ func (store *Store) Promote(ctx context.Context, input MutationInput) (View, err
 		if state != "awaiting-promotion" || currentStage <= 0 || currentStage >= stageCount {
 			return ErrConflict
 		}
-		view, err := loadViewTx(ctx, tx, campaignID)
+		view, err := loadViewTx(ctx, tx, campaignID, project)
 		if err != nil {
 			return err
 		}
@@ -299,7 +375,7 @@ func (store *Store) Promote(ctx context.Context, input MutationInput) (View, err
 			campaignID, next, now); err != nil {
 			return ErrUnavailable
 		}
-		result, err = loadViewTx(ctx, tx, campaignID)
+		result, err = loadViewTx(ctx, tx, campaignID, project)
 		if err != nil {
 			return err
 		}
@@ -321,6 +397,9 @@ func (store *Store) Cancel(ctx context.Context, input MutationInput) (View, erro
 	}
 	var result View
 	err = storepkg.WithTx(ctx, store.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
 			return ErrUnavailable
@@ -338,8 +417,12 @@ func (store *Store) Cancel(ctx context.Context, input MutationInput) (View, erro
 		if err != nil {
 			return err
 		}
+		project, err := requireStoredCampaignScope(ctx, tx, input.Agent, ownerID, sessionID, now, campaignID, auth.OperationFor("operation-campaigns.cancel", authz.OperationsCancel))
+		if err != nil {
+			return err
+		}
 		if found {
-			result, err = loadViewTx(ctx, tx, replayed)
+			result, err = loadViewTx(ctx, tx, replayed, project)
 			result.Replayed = err == nil
 			return err
 		}
@@ -406,7 +489,7 @@ func (store *Store) Cancel(ctx context.Context, input MutationInput) (View, erro
 			campaignID, currentStage, now); err != nil {
 			return ErrUnavailable
 		}
-		result, err = loadViewTx(ctx, tx, campaignID)
+		result, err = loadViewTx(ctx, tx, campaignID, project)
 		if err != nil {
 			return err
 		}
@@ -493,6 +576,9 @@ func (store *Store) create(ctx context.Context, input CreateInput, resolver Targ
 
 	var result View
 	err = storepkg.WithTx(ctx, store.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil || now.Unix() < 0 {
 			return ErrUnavailable
@@ -514,7 +600,11 @@ func (store *Store) create(ctx context.Context, input CreateInput, resolver Targ
 			if storedAction != "create" || !bytes.Equal(storedFingerprint, input.RequestFingerprint) {
 				return ErrConflict
 			}
-			result, err = loadViewTx(ctx, tx, storedCampaign)
+			project, err := requireStoredCampaignScope(ctx, tx, input.Agent, ownerID, sessionID, now, storedCampaign, auth.OperationFor("operation-campaigns.create", authz.OperationsCreate))
+			if err != nil {
+				return err
+			}
+			result, err = loadViewTx(ctx, tx, storedCampaign, project)
 			result.Replayed = err == nil
 			return err
 		}
@@ -546,6 +636,9 @@ func (store *Store) create(ctx context.Context, input CreateInput, resolver Targ
 				return ErrConflict
 			}
 			provenance = cloneGroup(group)
+		}
+		if err := requireCampaignCreateTargetScope(ctx, tx, input.Agent, ownerID, sessionID, now, provenance, targets); err != nil {
+			return err
 		}
 		// Every stage, not only the one materialised now.
 		if err := targetplatform.RequireNoLinux(ctx, tx, targets); errors.Is(err, targetplatform.ErrLinux) {
@@ -587,7 +680,7 @@ func (store *Store) create(ctx context.Context, input CreateInput, resolver Targ
 		if err := insertCreateReceipt(ctx, tx, now, campaignID, input); err != nil {
 			return err
 		}
-		result, err = loadViewTx(ctx, tx, campaignID)
+		result, err = loadViewTx(ctx, tx, campaignID, targetplatform.FullGroup)
 		if err != nil {
 			return err
 		}
@@ -713,7 +806,7 @@ func (store *Store) materializeStage(ctx context.Context, tx pgx.Tx, now time.Ti
 	return nil
 }
 
-func loadViewTx(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID) (View, error) {
+func loadViewTx(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, project targetplatform.GroupProjection) (View, error) {
 	result := View{Targets: []Target{}}
 	var commandKind, packageKind string
 	var currentStage, stageCount int64
@@ -828,15 +921,197 @@ func loadViewTx(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID) (View, err
 		if revision <= 0 || len(digest) != sha256.Size {
 			return View{}, ErrUnavailable
 		}
-		result.Group = &GroupProvenance{GroupID: groupID.String(), Revision: uint64(revision), Name: name,
-			MembershipDigest: campaignEncodeDigest(digest)}
-		if result.Group.Skipped, err = targetplatform.SkippedInGroup(ctx, tx, result.Group.GroupID, result.Group.Revision); err != nil {
+		skipped, visible, err := project(ctx, tx, groupID.String(), uint64(revision))
+		if err != nil {
 			return View{}, ErrUnavailable
+		}
+		if visible {
+			result.Group = &GroupProvenance{GroupID: groupID.String(), Revision: uint64(revision), Name: name,
+				MembershipDigest: campaignEncodeDigest(digest), Skipped: skipped}
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return View{}, ErrUnavailable
 	}
 	return result, nil
+}
+
+func resolveCampaignActor(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time) (auth.Actor, error) {
+	if agent != nil {
+		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, owner, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return auth.Actor{}, ErrForbidden
+			}
+			return auth.Actor{}, ErrUnavailable
+		}
+		return auth.Actor{Principal: principal, TokenUse: agent.AgentUseID()}, nil
+	}
+	principal, err := auth.ResolveSessionPrincipal(ctx, tx, owner, session, now, auth.LockNone)
+	if err != nil {
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return auth.Actor{}, ErrForbidden
+		}
+		return auth.Actor{}, ErrUnavailable
+	}
+	return auth.Actor{Principal: principal}, nil
+}
+
+func requireCampaignCreateTargetScope(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, provenance *GroupProvenance, targets []uuid.UUID) error {
+	actor, err := resolveCampaignActor(ctx, tx, agent, owner, session, now)
+	if err != nil {
+		return err
+	}
+	var scopeTargets []devicescope.Target
+	if provenance != nil {
+		groupID, err := campaignUUID(provenance.GroupID)
+		if err != nil {
+			return ErrInvalid
+		}
+		scopeTargets = []devicescope.Target{{Kind: devicescope.TargetGroupRevision, ID: groupID, Revision: provenance.Revision}}
+	} else {
+		scopeTargets = make([]devicescope.Target, len(targets))
+		for i, id := range targets {
+			scopeTargets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}
+		}
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("operation-campaigns.create", authz.OperationsCreate), scopeTargets...)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
+	}
+	return nil
+}
+
+// requireStoredCampaignScope resolves campaignID to every stored target and
+// requires op to cover all affected devices before mutating the campaign.
+func requireStoredCampaignScope(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, campaignID uuid.UUID, op auth.Operation) (targetplatform.GroupProjection, error) {
+	actor, err := resolveCampaignActor(ctx, tx, agent, owner, session, now)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT endpoint_id FROM operation_campaign_targets WHERE campaign_id=$1 ORDER BY endpoint_id`, campaignID)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	endpoints, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	// After erasure only a complete fleet assignment can replay an empty
+	// terminal campaign. Decide enforces that when targets is empty.
+	targets := make([]devicescope.Target, len(endpoints))
+	for i, id := range endpoints {
+		targets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}
+	}
+	decision, err := auth.Decide(ctx, tx, actor, op, targets...)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if decision.Result == auth.Permit {
+		return targetplatform.VisibleGroup(owner, decision.Qualified), nil
+	}
+	anyVisible, err := auth.AnyReadableTargets(ctx, tx, actor, targets...)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if !anyVisible {
+		return nil, ErrNotFound
+	}
+	return nil, ErrForbidden
+}
+
+// filterCampaignView narrows a verified campaign projection to the caller's
+// permitted targets, recomputing target and child counts from only visible
+// rows. loadViewTx has already projected group provenance.
+func filterCampaignView(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, view *View, userID uuid.UUID, qualified []uuid.UUID) error {
+	rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+)
+SELECT t.endpoint_id
+FROM operation_campaign_targets t
+WHERE t.campaign_id = $1
+  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
+	SELECT 1 FROM access_scope sc
+	JOIN device_groups g ON g.id = sc.group_id
+	JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
+	WHERE m.endpoint_id = t.endpoint_id
+  ))
+ORDER BY t.target_ordinal`, campaignID, userID, qualified)
+	if err != nil {
+		return ErrUnavailable
+	}
+	permittedIDs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return ErrUnavailable
+	}
+	if len(permittedIDs) == 0 {
+		return ErrNotFound
+	}
+	permittedSet := make(map[string]bool, len(permittedIDs))
+	for _, id := range permittedIDs {
+		permittedSet[id.String()] = true
+	}
+	filteredTargets := make([]Target, 0, len(permittedIDs))
+	for _, target := range view.Targets {
+		if permittedSet[target.EndpointID] {
+			filteredTargets = append(filteredTargets, target)
+		}
+	}
+	view.Targets = filteredTargets
+	// Preserve stage numbers for campaign links, but do not disclose the
+	// sizes of hidden batches through gaps in ordinals or stage boundaries.
+	view.Filtered = true
+	var offset int
+	for i := range view.Stages {
+		stage := &view.Stages[i]
+		stage.StartTarget = uint64(offset)
+		for offset < len(view.Targets) && view.Targets[offset].StageNumber == stage.Number {
+			view.Targets[offset].Ordinal = uint64(offset)
+			offset++
+		}
+		stage.EndTarget = uint64(offset)
+	}
+	view.Counts = TargetCounts{Pending: uint64(len(filteredTargets))}
+	view.Children = nil
+	childRows, err := tx.Query(ctx, `SELECT child.stage_number, child.batch_number, child.operation_id::text, ot.state, count(*)
+FROM operation_campaign_children AS child
+JOIN operation_targets AS ot ON ot.operation_id = child.operation_id
+JOIN operation_campaign_targets AS target
+  ON target.campaign_id = child.campaign_id AND target.stage_number = child.stage_number
+ AND target.endpoint_id = ot.endpoint_id
+WHERE child.campaign_id = $1 AND ot.endpoint_id = ANY($2::uuid[])
+GROUP BY child.stage_number, child.batch_number, child.operation_id, ot.state
+ORDER BY child.stage_number, child.batch_number`, campaignID, permittedIDs)
+	if err != nil {
+		return ErrUnavailable
+	}
+	for childRows.Next() {
+		var stage, batch, count int64
+		var operationID, state string
+		if childRows.Scan(&stage, &batch, &operationID, &state, &count) != nil || stage <= 0 || batch <= 0 {
+			childRows.Close()
+			return ErrUnavailable
+		}
+		if len(view.Children) == 0 || view.Children[len(view.Children)-1].OperationID != operationID {
+			view.Children = append(view.Children, Child{StageNumber: uint64(stage), BatchNumber: uint64(batch), OperationID: operationID})
+		}
+		child := &view.Children[len(view.Children)-1]
+		if !addCount(&view.Counts, &child.Counts, state, count) {
+			childRows.Close()
+			return ErrUnavailable
+		}
+	}
+	childRows.Close()
+	if childRows.Err() != nil {
+		return ErrUnavailable
+	}
+	if view.State == "cancelled" {
+		view.Counts.Cancelled += view.Counts.Pending
+		view.Counts.Pending = 0
+	}
+	return nil
 }
 
 // lockCampaignTargetEndpoints establishes the campaign mutation lock order:
@@ -1021,11 +1296,7 @@ func cloneGroup(value *GroupProvenance) *GroupProvenance {
 }
 
 func campaignUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("invalid canonical UUID")
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, fmt.Errorf("invalid canonical UUID"))
 }
 
 func campaignCommandKind(value protocol.HomebrewPolicyOperationV1) string {

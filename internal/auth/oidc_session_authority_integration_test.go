@@ -45,7 +45,7 @@ func (h *oidcAuthorityHarness) actor(role authz.Role) oidcActor {
 	h.t.Helper()
 	ctx := context.Background()
 	result := oidcActor{user: uuid.New()}
-	h.admin(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, result.user, role)
+	h.admin(seedPresetSQL, result.user, role)
 	result.identity = seedOIDCSessionIdentity(ctx, h.t, h.Harness, h.connection, result.user)
 	if err := storepkg.WithTx(ctx, h.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) (err error) {
 		result.minted, err = MintOIDCGeneralSessionV1(ctx, tx, result.user, result.identity, rand.Reader)
@@ -78,7 +78,7 @@ func (h *oidcAuthorityHarness) check(ctx context.Context, run func(context.Conte
 }
 
 func authorityCapabilities() []authz.Capability {
-	return append(authz.Capabilities(authz.Owner), authz.AuditRead, authz.ManageAuthenticators, authz.ApproveDeviceEnrollment, authz.DeviceSecretsReveal)
+	return append(authz.Capabilities(authz.Owner), authz.AuditRead, "manage_authenticators", authz.ApproveDeviceEnrollment, authz.DeviceSecretsReveal)
 }
 
 // The same role and capability rules decide for an OIDC session as decided for
@@ -125,12 +125,22 @@ func TestOIDCSessionAuthorityDecidesEveryCapability(t *testing.T) {
 				})
 			}
 			owner := role == authz.Owner
+			administrative := owner || role == authz.Admin
 			for _, tc := range []struct {
 				name    string
 				allowed bool
 				prompt  bool
 				run     func(context.Context, pgx.Tx, time.Time) error
 			}{
+				{"administrative read", administrative, false, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
+					return RequireOIDCAdministrativeSessionRead(ctx, tx, actor.user, actor.session, now)
+				}},
+				{"administrative change", administrative, false, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
+					return RequireNativeAdministrativeSession(ctx, tx, actor.user, actor.session, now)
+				}},
+				{"administrative step-up", administrative && fresh, administrative && !fresh, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
+					return RequireFreshNativeAdministrativeSession(ctx, tx, actor.user, actor.session, now)
+				}},
 				{"structural Owner", owner, false, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
 					return RequireNativeOwnerSession(ctx, tx, actor.user, actor.session, now)
 				}},
@@ -220,7 +230,7 @@ func TestOIDCSessionAuthorityEndsWithItsProvenance(t *testing.T) {
 		"idle session":       `UPDATE sessions SET idle_expires_at = clock_timestamp() WHERE id = $1`,
 		"expired session":    `UPDATE sessions SET idle_expires_at = clock_timestamp(), absolute_expires_at = clock_timestamp() WHERE id = $1`,
 		"disabled user":      `UPDATE users SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = (SELECT user_id FROM sessions WHERE id = $1)`,
-		"role-less user":     `UPDATE users SET role = NULL WHERE id = (SELECT user_id FROM sessions WHERE id = $1)`,
+		"role-less user":     `DELETE FROM access_assignments WHERE user_id = (SELECT user_id FROM sessions WHERE id = $1)`,
 		"disabled identity":  `UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = (SELECT oidc_identity_id FROM sessions WHERE id = $1)`,
 		"retired connection": `UPDATE oidc_connections SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = (SELECT identity.connection_id FROM sessions AS session JOIN oidc_identities AS identity ON identity.id = session.oidc_identity_id WHERE session.id = $1)`,
 		"unbound connection": `UPDATE oidc_connections SET trust_digest = NULL WHERE id = (SELECT identity.connection_id FROM sessions AS session JOIN oidc_identities AS identity ON identity.id = session.oidc_identity_id WHERE session.id = $1)`,

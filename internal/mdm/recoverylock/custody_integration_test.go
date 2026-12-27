@@ -95,7 +95,8 @@ func (x *harness) exec(t *testing.T, sql string, args ...any) {
 func (x *harness) session(t *testing.T, role string) auth.Session {
 	t.Helper()
 	user, session := uuid.New(), uuid.New()
-	x.exec(t, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+	x.exec(t, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 	token := sha256.Sum256([]byte("token" + session.String()))
 	csrf := sha256.Sum256([]byte("csrf" + session.String()))
 	x.exec(t, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, user, token[:], csrf[:])
@@ -523,7 +524,7 @@ func TestRecoveryLockRefusesWithoutEffect(t *testing.T) {
 	x := newHarness(t)
 	ctx := context.Background()
 	mac, _ := x.enrol(t, appleSiliconMac)
-	for _, role := range []string{"admin", "operator", "auditor"} {
+	for _, role := range []string{"operator", "auditor"} {
 		before := x.counts(t)
 		if _, err := x.service.RequestChange(ctx, x.session(t, role), mac, change(recoverylock.OperationSet), key()); !errors.Is(err, recoverylock.ErrForbidden) {
 			t.Fatalf("%s change err=%v", role, err)
@@ -594,7 +595,7 @@ func TestRecoveryLockRefusesWithoutEffect(t *testing.T) {
 	if _, err = x.service.Reveal(ctx, owner, other, receipt.CredentialID, "device_recovery"); !errors.Is(err, recoverylock.ErrNotFound) {
 		t.Fatalf("wrong-device reveal err=%v", err)
 	}
-	for _, role := range []string{"admin", "auditor"} {
+	for _, role := range []string{"operator", "auditor"} {
 		if _, err = x.service.Reveal(ctx, x.session(t, role), mac, receipt.CredentialID, "device_recovery"); !errors.Is(err, recoverylock.ErrForbidden) {
 			t.Fatalf("%s reveal err=%v", role, err)
 		}
@@ -607,6 +608,9 @@ func TestRecoveryLockRefusesWithoutEffect(t *testing.T) {
 	}
 	if after := x.counts(t); after != before {
 		t.Fatalf("reveal refusals effects %v -> %v", before, after)
+	}
+	if got := x.reveal(t, x.session(t, "admin"), mac, receipt.CredentialID); got.Password == "" {
+		t.Fatal("Admin did not receive the pending password")
 	}
 	// A status read is fleet.read; a role without it is refused.
 	if _, err = x.service.Status(ctx, x.session(t, "auditor"), mac); err != nil {
@@ -702,6 +706,68 @@ func TestRecoveryLockFailedAndUncertainChangesNeverReplaceTheHeldPassword(t *tes
 	if got := x.readiness(t, owner, mac); !got.RecoveryLock.Ready {
 		t.Fatalf("readiness after re-verification %+v", got)
 	}
+}
+
+func TestRecoveryLockDisclosureAcrossExpiryAndVerification(t *testing.T) {
+	t.Parallel()
+	x := newHarness(t)
+	ctx := t.Context()
+	owner := x.session(t, "owner")
+	mac, _ := x.enrol(t, appleSiliconMac)
+	request := func(r recoverylock.ChangeRequest) recoverylock.Receipt {
+		t.Helper()
+		receipt, err := x.service.RequestChange(ctx, owner, mac, r, key())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return receipt
+	}
+	checkDisclosure := func(id uuid.UUID, want string) {
+		t.Helper()
+		var state string
+		for _, credential := range x.status(t, owner, mac).Credentials {
+			if credential.CredentialID == id {
+				state = credential.State
+			}
+		}
+		if state != want {
+			t.Errorf("status state = %q, want %q", state, want)
+		}
+		if got := x.reveal(t, owner, mac, id).State; got != want {
+			t.Errorf("reveal state = %q, want %q", got, want)
+		}
+		var audited string
+		if err := x.h.MigrationPool().QueryRow(ctx, `SELECT data->>'credentialState' FROM audit_events
+WHERE event_type='mdm.recovery-lock.password-revealed' AND data->>'credentialId'=$1
+ORDER BY occurred_at DESC LIMIT 1`, id.String()).Scan(&audited); err != nil || audited != want {
+			t.Errorf("audit state = %q, want %q: %v", audited, want, err)
+		}
+	}
+
+	initial := request(change(recoverylock.OperationSet))
+	x.complete(t, mac, true)
+	rotation := request(change(recoverylock.OperationRotate))
+	if got := x.deliver(t, mac).Command; got == nil || got.UUID != rotation.CommandUUID.String() {
+		t.Fatal("rotation not delivered")
+	}
+	checkDisclosure(initial.CredentialID, recoverylock.StateCurrent)
+	x.exec(t, `UPDATE mdm_commands SET created_at=statement_timestamp()-interval '2 hours', expires_at=statement_timestamp()-interval '1 hour' WHERE command_uuid=$1`, rotation.CommandUUID.String())
+	if _, err := x.queue.ParkExpired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkDisclosure(initial.CredentialID, recoverylock.StateUncertain)
+	checkDisclosure(rotation.CredentialID, recoverylock.StateUncertain)
+
+	// A later attempt remains uncertain, but the Mac then confirms the
+	// earlier rotation. Verification, not request order, establishes currency.
+	request(change(recoverylock.OperationRotate))
+	x.complete(t, mac, false)
+	verify := request(recoverylock.ChangeRequest{Operation: recoverylock.OperationVerify, CredentialID: rotation.CredentialID})
+	if got := x.deliver(t, mac).Command; got == nil || got.UUID != verify.CommandUUID.String() {
+		t.Fatal("verification not delivered")
+	}
+	x.answer(t, mac, verify.CommandUUID.String(), "Acknowledged", map[string]any{"PasswordVerified": true})
+	checkDisclosure(rotation.CredentialID, recoverylock.StateCurrent)
 }
 
 // TestRecoveryLockReenrolmentStalesEveryHeldCredential is AC3: a new

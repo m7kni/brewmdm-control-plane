@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/conformance"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/packagetaxonomy"
@@ -102,7 +103,7 @@ func (routes policyTermRoutes) reportEvidence(writer http.ResponseWriter, reques
 		agentAuthenticationFailure(writer)
 		return
 	}
-	if err != nil || !canonicalUUID(deviceID) {
+	if err != nil || !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Dependency: ErrAgentSessionUnavailable})
 		return
 	}
@@ -283,7 +284,7 @@ func (routes policyTermRoutes) writeActivation(writer http.ResponseWriter, reque
 		writeActivationFailure(writer, err)
 		return
 	}
-	if (receipt.Status != policy.ActivationStatusActivated && receipt.Status != policy.ActivationStatusReplayed) || !canonicalUUID(receipt.PolicyID) || receipt.Revision == 0 || receipt.ActivatedAt.IsZero() || !canonicalUUID(receipt.ActivatedByOwnerUserID) {
+	if (receipt.Status != policy.ActivationStatusActivated && receipt.Status != policy.ActivationStatusReplayed) || !canonicalid.Valid(receipt.PolicyID) || receipt.Revision == 0 || receipt.ActivatedAt.IsZero() || !canonicalid.Valid(receipt.ActivatedByOwnerUserID) {
 		writeFailure(writer, FailureSet{Dependency: policy.ErrPolicyUnavailable})
 		return
 	}

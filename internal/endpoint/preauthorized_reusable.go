@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/updatevariant"
 	"github.com/m7kni/brewmdm-protocol/go/deviceauthv2"
@@ -173,7 +174,7 @@ func (service *PreauthorizedEnrollmentPrepareService) initiateReusable(ctx conte
 	}
 	reservationExpiry := now.Add(time.Duration(deviceauthv2.DeviceAuthenticationV2PreauthorizationReservationLifetimeSeconds) * time.Second)
 	useID, claimID, deviceID, keyID, challengeID := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	use = preauthorizedClaimUse{id: pgUUID(useID), claimID: pgUUID(claimID), deviceID: pgUUID(deviceID), keyID: pgUUID(keyID), state: "reserved", reservedAt: pgTime(now)}
+	use = preauthorizedClaimUse{id: pgconv.UUID(useID), claimID: pgconv.UUID(claimID), deviceID: pgconv.UUID(deviceID), keyID: pgconv.UUID(keyID), state: "reserved", reservedAt: pgconv.Timestamptz(now.UTC())}
 	secret := service.derivePreauthorizedValue(preauthorizedClaimSecretDomain, lookupVersion, authorization.id, use.id, use.claimID, use.deviceID, use.keyID, fingerprint)
 	challenge := service.derivePreauthorizedValue(preauthorizedChallengeDomain, lookupVersion, authorization.id, use.id, use.claimID, use.deviceID, use.keyID, fingerprint)
 	locator := service.derivePreauthorizedValue(preauthorizedLocatorDomain, lookupVersion, authorization.id, use.id, use.claimID, use.deviceID, use.keyID, fingerprint)

@@ -39,6 +39,15 @@ func TestOperatorManagedAppRequiresOneSource(t *testing.T) {
 	requirePayloadRefusal(t, err, PayloadRefusal{Cause: schema.PayloadCondition, KeyPath: "ManifestURL"})
 	_, err = save("", phone, "blank", `{"AppStoreID":"  ","InstallBehavior":{"Install":"Optional","License":{"Assignment":"Device"}}}`, "managed-source-blank")
 	requirePayloadRefusal(t, err, PayloadRefusal{Cause: schema.PayloadCondition, KeyPath: "AppStoreID"})
+	// Apple needs the licence type to install or update any Store app, even
+	// when the user chooses when to install it and no version is pinned.
+	for _, app := range []struct{ name, payload string }{
+		{"optional-unlicensed", `{"AppStoreID":"123456","InstallBehavior":{"Install":"Optional"}}`},
+		{"required-unlicensed", `{"BundleID":"com.example.app","InstallBehavior":{"Install":"Required","License":{}}}`},
+	} {
+		_, err = save("", phone, app.name, app.payload, "managed-source-"+app.name)
+		requirePayloadRefusal(t, err, PayloadRefusal{Cause: schema.PayloadCondition, KeyPath: "InstallBehavior.License.Assignment"})
+	}
 	requireOperatorEffectsUnchanged(t, f, before)
 
 	var storeID string
@@ -66,6 +75,31 @@ WHERE declaration.id::text=$1 AND assignment.enrolment_id::text=$2`, id, app.tar
 	_, err = save(storeID, "", "optional-store", bothSources, "managed-source-invalid-revision")
 	requirePayloadRefusal(t, err, PayloadRefusal{Cause: schema.PayloadCondition, KeyPath: "ManifestURL"})
 	requireOperatorEffectsUnchanged(t, f, before)
+
+	// Report an existing unlicensed offer without withdrawing it. Assigning
+	// it to another device requires a corrected revision.
+	const legacy = "com.example.source-existing"
+	id := insertUnvalidatedDeclaration(ctx, t, f.harness, "configuration", managedAppType, legacy, []byte(`{"BundleID":"com.example.previous","InstallBehavior":{"Install":"Optional"}}`))
+	if _, err := f.harness.MigrationPool().Exec(ctx, `INSERT INTO mdm_declaration_assignments(id,declaration_id,enrolment_id) VALUES($1,$2,$3)`, uuid.New(), id, f.enrolmentB); err != nil {
+		t.Fatal(err)
+	}
+	before = operatorEffects(t, f)
+	engine := NewPostgresEngine(f.harness.ApplicationPool(), false)
+	findings, err := engine.ReportPayloadRefusals(ctx)
+	if err != nil || len(findings) != 1 || findings[0].DeclarationID != id || findings[0].KeyPath != "InstallBehavior.License.Assignment" {
+		t.Fatalf("existing app findings = %+v, error = %v", findings, err)
+	}
+	_, err = service.Assign(ctx, f.session, id.String(), mac, "managed-source-existing-assign")
+	requirePayloadRefusal(t, err, PayloadRefusal{Cause: schema.PayloadCondition, KeyPath: "InstallBehavior.License.Assignment", Identifier: legacy})
+	requireOperatorEffectsUnchanged(t, f, before)
+	const repaired = `{"BundleID":"com.example.previous","InstallBehavior":{"Install":"Optional","License":{"Assignment":"Device"}}}`
+	result, err := save(id.String(), "", "existing", repaired, "managed-source-existing-repair")
+	if savedID(t, result, err) != id.String() {
+		t.Fatal("licence repair replaced the existing declaration")
+	}
+	if _, err := service.Assign(ctx, f.session, id.String(), mac, "managed-source-repaired-assign"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestOperatorOptionalStoreVersionPublication(t *testing.T) {
@@ -252,7 +286,7 @@ func TestManagedIOSAppConfigReferencesCredentialAssets(t *testing.T) {
 		"inline-password":  `{"Passwords":[{"Identifier":"login","AssetReference":"com.example.app.credential","Password":"` + secret + `"}]}`,
 		"wrong-asset-type": `{"Passwords":[{"Identifier":"login","AssetReference":"com.example.app.data"}]}`,
 	} {
-		request.Payload = []byte(`{"AppStoreID":"123456","AppConfig":` + config + `}`)
+		request.Payload = []byte(`{"AppStoreID":"123456","InstallBehavior":{"License":{"Assignment":"Device"}},"AppConfig":` + config + `}`)
 		if _, err := f.save(t, request, "managed-app-invalid-"+name); !errors.Is(err, ErrOperatorInvalidRequest) {
 			t.Fatalf("managed app accepted %s or returned the wrong error class", name)
 		}

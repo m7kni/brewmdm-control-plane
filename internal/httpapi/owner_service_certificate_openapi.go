@@ -89,7 +89,7 @@ func addOwnerServiceCertificateOpenAPI(document map[string]any, limits adminapi.
 		"installedRevision": map[string]any{"type": "integer", "minimum": 1},
 		"installedAt":       map[string]any{"type": "string", "format": "date-time"}, "renewalDueAt": map[string]any{"type": "string", "format": "date-time"}, "expiresAt": map[string]any{"type": "string", "format": "date-time"},
 		"outstandingBuiltIn":      map[string]any{"type": "boolean", "description": "An unexpired, unrevoked built-in certificate was issued for this enrolment and configuration, regardless of install acknowledgement"},
-		"revokedAt":               map[string]any{"type": "string", "format": "date-time", "description": "When an Owner revoked built-in certificates or recorded external CA revocation; renewal stops until redelivery"},
+		"revokedAt":               map[string]any{"type": "string", "format": "date-time", "description": "When an Owner or Admin revoked built-in certificates or recorded external CA revocation; renewal stops until redelivery"},
 		"nextRetryAt":             map[string]any{"type": "string", "format": "date-time", "description": "Earliest retry time for a failed group install, withdrawal or renewal"},
 		"acknowledgementRequired": map[string]any{"type": "boolean", "description": "Delivering the latest revision leaves the recovery boundary this device's installed revision declared"},
 	})
@@ -127,11 +127,11 @@ func addOwnerServiceCertificateOpenAPI(document map[string]any, limits adminapi.
 		return responses
 	}
 	body := "At most " + strconv.FormatUint(limits.RequestBytes, 10) + " bytes (requestBytes)"
-	saveProof := "Needs a fresh native Owner session (a passkey step-up: a save seals the challenge or binds the sealed one to the new settings)."
-	routineProof := "Needs a native Owner session; no passkey step-up."
+	saveProof := "Needs a fresh native Owner or Admin session (a passkey step-up: a save seals the challenge or binds the sealed one to the new settings)."
+	routineProof := "Needs a native Owner or Admin session; no passkey step-up."
 	if oidcOnly {
-		saveProof = "The signed-in Owner must recently confirm with the identity provider: a save seals the challenge or binds the sealed one to the new settings."
-		routineProof = "Needs a current Owner session; no separate confirmation."
+		saveProof = "The signed-in Owner or Admin must recently confirm with the identity provider: a save seals the challenge or binds the sealed one to the new settings."
+		routineProof = "Needs a current Owner or Admin session; no separate confirmation."
 	}
 	paths["/api/v1/mdm/service-certificates"] = map[string]any{"get": map[string]any{
 		"description": "List service certificate configurations and their delivery states. The challenge is never returned.",

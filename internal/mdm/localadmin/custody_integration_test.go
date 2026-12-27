@@ -117,7 +117,8 @@ func (x *harness) seedReplica(t *testing.T, sql string, args ...any) {
 func (x *harness) session(t *testing.T, role string) auth.Session {
 	t.Helper()
 	user, session := uuid.New(), uuid.New()
-	x.exec(t, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+	x.exec(t, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 	token := sha256.Sum256([]byte("token" + session.String()))
 	csrf := sha256.Sum256([]byte("csrf" + session.String()))
 	x.exec(t, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, user, token[:], csrf[:])
@@ -350,7 +351,7 @@ func (x *harness) durableSecretFree(t *testing.T, password string, hash []byte) 
 	}
 }
 
-func TestPolicyOffersAllFourRoleCombinationsToOwnersOnly(t *testing.T) {
+func TestPolicyOffersAllFourRoleCombinationsToAdministrators(t *testing.T) {
 	t.Parallel()
 	x := newHarness(t)
 	owner := x.session(t, "owner")
@@ -855,7 +856,7 @@ func TestADEPrimaryAccountWithAndWithoutManagedAdministrator(t *testing.T) {
 	x := newHarness(t)
 	owner := x.session(t, "owner")
 	user, identity := uuid.New(), uuid.New()
-	x.exec(t, `INSERT INTO users(id,role,state,display_name,display_name_source,display_name_updated_at) VALUES($1,NULL,'active','Example User','scim',clock_timestamp())`, user)
+	x.exec(t, `INSERT INTO users(id,state,display_name,display_name_source,display_name_updated_at) VALUES($1,'active','Example User','scim',clock_timestamp())`, user)
 	x.exec(t, `INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) SELECT $1,id,issuer,'person',$2 FROM oidc_connections`, identity, user)
 	for _, managed := range []bool{false, true} {
 		profile := x.profile(t, "macos", true)

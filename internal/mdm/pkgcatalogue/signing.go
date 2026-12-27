@@ -167,7 +167,26 @@ func askStands(ctx context.Context, tx pgx.Tx, step pendingScript) (bool, error)
 	if err != nil || ask.device != step.device {
 		return false, err
 	}
-	return ask.stepAllowed(ctx, tx, item, step.work.Stage != StagePreInstall, true)
+	var sent *appinstall.DeliveryStatus
+	if step.work.Stage == StagePostInstall {
+		statuses, err := appinstall.ReadDeliveryStatusesTx(ctx, tx, []uuid.UUID{ask.id})
+		if err != nil {
+			return false, err
+		}
+		if status, ok := statuses[ask.id]; ok {
+			sent = &status
+		}
+	}
+	// Both fresh and stored documents use these candidates. Bound the signed
+	// entry by the stage window as well as its own script request expiry.
+	expires := ask.scriptDeadline(step.work.Stage, sent)
+	if expires.IsZero() || step.work.Expires == nil {
+		return false, nil
+	}
+	if expires.Before(*step.work.Expires) {
+		*step.work.Expires = expires
+	}
+	return ask.stepAllowed(ctx, tx, item, step.work.Stage != StagePreInstall, *step.work.Expires)
 }
 
 // ScriptAnswered closes the request that a recorded run answered and wakes the catalogue,

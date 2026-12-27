@@ -25,19 +25,6 @@ type Querier interface {
 	//  LEFT JOIN device_homebrew_compliance_state AS state ON state.device_id = endpoint.id
 	//  WHERE endpoint.id = $1
 	GetDeviceCompliance(ctx context.Context, deviceID pgtype.UUID) (GetDeviceComplianceRow, error)
-	//GetOwnerComplianceAuthority
-	//
-	//  SELECT user_record.role
-	//  FROM sessions AS session_record
-	//  JOIN users AS user_record ON user_record.id = session_record.user_id
-	//  WHERE session_record.id = $1
-	//    AND session_record.user_id = $2
-	//    AND session_record.scope = 'general'
-	//    AND session_record.revoked_at IS NULL
-	//    AND session_record.idle_expires_at > $3
-	//    AND session_record.absolute_expires_at > $3
-	//    AND user_record.state = 'active'
-	GetOwnerComplianceAuthority(ctx context.Context, arg GetOwnerComplianceAuthorityParams) (pgtype.Text, error)
 	//InsertContainmentReport
 	//
 	//  INSERT INTO homebrew_containment_reports (

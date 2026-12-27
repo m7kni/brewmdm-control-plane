@@ -14,7 +14,8 @@ func TestTransientRetentionDeletesExpiredMintingSessionWithoutLosingProvenance(t
 	harness := startMaintenanceSchema(t)
 	ctx := context.Background()
 	userID, sessionID, groupID, authorizationID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp() - interval '2 years')`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp() - interval '2 years') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp() - interval '2 years', clock_timestamp() - interval '2 years', clock_timestamp() - interval '2 years', clock_timestamp() - interval '2 years' + interval '1 hour', clock_timestamp() - interval '2 years' + interval '1 hour')`, sessionID, userID, bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)); err != nil {

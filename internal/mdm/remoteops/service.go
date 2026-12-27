@@ -126,7 +126,7 @@ func requireBrowserAuthority(ctx context.Context, tx pgx.Tx, actor, sessionID uu
 		return requireRemovalAuthority(ctx, tx, actor, sessionID, now)
 	}
 	if command == mdmboundary.DeviceConfiguredRequestType {
-		return auth.RequireNativeOwnerSession(ctx, tx, actor, sessionID, now)
+		return auth.RequireNativeAdministrativeSession(ctx, tx, actor, sessionID, now)
 	}
 	if err := auth.RequireRoutineSessionCapability(ctx, tx, actor, sessionID, now, authz.MDMRemoteOperations); err != nil {
 		return err

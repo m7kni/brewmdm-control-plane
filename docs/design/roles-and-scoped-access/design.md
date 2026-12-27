@@ -6,8 +6,8 @@ design_status: approved
 
 # Roles and scoped access
 
-**Design record, approved, mostly not built yet.** One part is in use: queued one-off MDM
-commands follow the requester's current access. For the current behaviour, see
+**Design record, approved.** It separates multiple role assignments (step 09)
+from the expansion of Admin rights (step 10). For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 [Custom roles and sensitive-value access auditing](earlier-design.md)
@@ -23,8 +23,8 @@ must reach the same decision. The storage change must preserve effective access.
 
 | Role | Approved behaviour |
 | --- | --- |
-| Owner | Will keep all capabilities and may issue agent credentials |
-| Admin | Will have fleet-wide feature access including policy activation, saved Homebrew checks and agent credentials |
+| Owner | Fleet-wide feature access plus the protected Owner actions |
+| Admin | Fleet-wide feature access including policy activation, saved Homebrew checks and agent credentials, without protected Owner actions |
 | Operator | Will use every settings form and see approved scripts for devices they can operate |
 | Auditor | Will remain read-only and get reports for permitted devices |
 | Custom | Will keep existing capabilities. Administrators can delegate six more capabilities |
@@ -63,7 +63,10 @@ A **complete role assignment** supplies all those capabilities and covers the ta
 
 Within the service transaction, `internal/auth` will resolve the active person and any automation token. Using `internal/authz`, it will select role assignments supplying every required capability once per action. Pass the person, qualifying role assignment IDs, a system job flag and any API token limits to SQL. Never take these decisions from the client. Return the decision and matching role assignment and membership revision for audit.
 
-Release A adds a common interface over the single-role storage. It keeps the existing functions available during the transition. Release B switches the data source and removes those functions.
+Release A uses a common interface over the predecessor storage. Release B reads the actual
+assignment ID in the resolver and the coverage view, not the user ID. Existing assignments
+migrate with the same value for both IDs, but the person key is not the assignment key.
+There is no compatibility view, dual write or live read of the predecessor tables.
 
 * `access_restricted` will return false for a qualifying fleet-wide role assignment and true for group-only access or an empty set.
 * `access_endpoint` will check the BrewMDM agent record. It will return true for fleet-wide access or current membership in an eligible assigned group, false for an empty set.
@@ -116,29 +119,31 @@ Limited readers can open form definitions. They see saved documents and profiles
 
 **Scripts.** Someone with fleet-wide `scripts.manage` will approve a script by saving an item assignment naming its exact latest revision, including interpreter, inputs and execution context. Any such live item assignment suffices. Someone with group-limited `scripts.run` and `fleet.read` will see approved revisions, required inputs and eligible counts. Hide other groups, drafts, bodies and unrelated output.
 
-An office Operator may use **Run now** on an office Mac even if the only approval is in the lab. Check and audit approval and the requester's role assignment separately at queue and handoff for each requester. Another approval of the same revision suffices if one ends. Withdrawal of the last approval, replacement or archive ends dependent requests. A person with `scripts.manage` can also approve one request directly. Scheduled runs and their retries follow the assigned group.
+An office Operator may use **Run now** on an office Mac even if the only approval is in the lab. Check and audit approval and the requester's role assignment separately at queue and handoff for each requester. Another approval of the same revision suffices if one ends. Withdrawal of the last approval, replacement or archive ends dependent requests. A person with `scripts.manage` can also approve one request directly. Recurring group assignments and their retries follow the assigned group.
 
 **Packages.** Owners, Admins and fleet-wide Operators may install any approved package on one Mac. People with limited access see only approved packages assigned or offered to reachable devices. For them, recheck that relationship per Mac on install, retry and result access. Catalogue edits and new offers remain fleet-wide. Approval for an installation script covers only that step.
 
 **Software sources.** Adding or changing a Homebrew package source (a tap) requires only fleet-wide `software.manage`. Check install rights separately for an install. Check every Mac at delivery. Using an existing tap needs ordinary operation rights. Only Owners and Admins may import profiles, create or replace reusable data files or save declarations that deliver code. A declaration describes configuration for a device.
 
-**Saved Homebrew checks.** Owners and Admins will edit, target and schedule these read-only commands. A custom role needs `vetted-commands.run`, `commands.run` and `commands.read` to run one. Refuse the whole check if any default or fixed group target falls outside the role assignment. Operators retain ordinary commands.
+**Saved Homebrew checks.** Owners and Admins save, target and schedule these read-only commands. A custom role needs `vetted-commands.run`, `commands.run` and `commands.read` together on a complete assignment for each target. Refuse the whole run if a default device or pinned group target is outside current coverage. Filter results, history and skipped targets. Operators retain ordinary commands.
 
 ### People and automation
 
-Admins will assign, change and remove Admin and lower roles directly and through mappings. Only Owners may act on Owners or grant Owner. No self-changes or removal of the last active Owner. Preserve fresh personal confirmation.
+Admins can assign, change and remove Admin and lower roles, directly and through mappings. Apply the same ceiling to a mapping's effects as to a direct change. Only Owners may act on Owners or grant Owner, and no mapping can grant Owner. Refuse self-changes and loss of the last active Owner. Preserve fresh personal confirmation.
 
-Admins will have all of the following capabilities, including server enrolment.
+Step 10 adds these capabilities to Admin, enforced with the current fleet-wide role:
 
-* Devices and policy will add `device.approve`, `device.revoke`, `policy.activate`, `endpoint-secrets.manage`, `mdm.ade.manage` and `approve_device_enrollment`.
-* Administration will add `vetted-commands.manage`, `notifications.manage`, `brewfiles.manage`, `identity.manage` and `remediation.manage`.
-* Exports will add `audit.export`, `sbom.export` and `sbom.verifier-metadata.export`.
+* Devices and policy: `device.approve`, `device.revoke`, `policy.activate`, `endpoint-secrets.manage` and `mdm.ade.manage`.
+* Administration: `vetted-commands.manage`, `notifications.manage`, `brewfiles.manage`, `identity.manage` and `remediation.manage`.
+* Exports: `audit.export`, `sbom.export` and `sbom.verifier-metadata.export`.
+
+The separate server enrolment approval check (`approve_device_enrollment`) also admits Admin.
 
 Only an Owner acting in person may bind the emergency Owner (the designated recovery identity) or the sign-in provider. Only people may change sign-in admission, rotate the directory provisioning secret, approve an agent credential's request for a disk recovery key or perform browser session actions (sign-in, inspection, refresh, sign-out and identity confirmation). Only people may add optional agent credential capabilities.
 
 Owners and Admins will assign custom roles. Add six separately selectable capabilities to `Grantable()`, the list allowed in custom roles. Device secret reveal, pending command cancellation and diagnostics changes follow device scope. FileVault recovery key reveal is the exception and requires fleet-wide access. Running scripts requires fleet read. Managing scripts includes approval and requires run and fleet read. Managing software requires fleet read. Both management capabilities require fleet-wide access. Attaching package scripts requires both. Reject missing prerequisites. To change a role in use, copy it, switch references and retire the original when unused. Even an empty directory mapping counts as a reference.
 
-A directory group selects people. Its mapping selects a role and device scope. Combine the scopes of mappings for the same role. One fleet-wide mapping makes that role fleet-wide. After the multiple-role release, each distinct matching role supplies a role assignment. Allow Admin, Operator, Auditor and active custom roles. Exclude Owner and the emergency Owner. Preview which manual role assignments directory control will replace. Reconcile changes atomically on the directory attached to the current sign-in provider. Losing the last mapping leaves no console role, even after sign-in.
+A directory group selects people. Its mapping selects a role and device scope. In step 09 each distinct matching preset or custom role supplies one role assignment. Combine the scopes of mappings for the same role only. One fleet-wide mapping makes that role fleet-wide. Allow Admin, Operator, Auditor and active custom roles. Admin must be fleet-wide. Exclude Owner and the emergency Owner. Preview the local assignments that directory control will replace, not supplement. Reconcile changes atomically on the directory attached to the current sign-in provider. Losing the last mapping leaves no console role, even after sign-in.
 
 Owners and Admins may issue agent credentials. Full access is the default and follows the issuer's current role and scope. Device secrets, enrolment profiles and single-use enrolment tokens remain off by default. An agent credential may administer tokens for its issuer. Child tokens cannot inherit optional capabilities. Preserve expiry limits, independent child revocation and rotation that retires the predecessor.
 
@@ -148,17 +153,45 @@ Recheck at use and delivery. When an Owner becomes an Admin, their agent credent
 
 ## Upgrade
 
-**Release A** adds **People and roles > Upgrade access**. An Owner reviews every person with limited access and directory mapping. The page lists lost capabilities by name. Explicitly grant fleet-wide Admin or keep the limit with the ready-made **Limited administrator** custom role or a narrower role. Check directory membership that could restore Admin. Set mapping scopes to preserve effective access, splitting conflicting groups first. Confirm once. The saved plan changes no access. Installations without limited people need no plan.
+Follow the [stopped upgrade procedure](../../guide/self-hosting/upgrade-backup-restore.md#convert-to-role-assignments)
+for preparation, verification and recovery.
 
-**Release B** requires all servers stopped and a backup of the stopped installation. Pause writes, synchronisation and delivery. Devices retry or check in again. The first start reads the saved plan under lock. It accepts no input. Keep Admin, Operator, Auditor precedence between different roles. Union matching scopes for the winning role. Compare each person's role, source and scope in both directions before commit. A person without a role has no assignment. An empty scope stays empty.
+**Release A.** The Owner reviews access and confirms any required plan in **People and roles >
+Upgrade access** before stopping. Saving the plan does not itself change access.
 
-A limited Admin, missing required plan, stale plan or unequal result stops conversion without changing access. Return to the page in A, correct the problem and confirm again. After conversion recheck tokens, pending work and scopes after synchronisation before resuming delivery.
+**Release B.** Migration 323 reads the plan under lock without interactive input. It refuses an
+unresolved limited Admin or a missing, stale or conflicting required plan. It compares each
+person's role, source, evidence and scope in both directions before committing, including
+fleet-wide people. Removed people appear only as comparison history. Close the temporary plan
+page and routes. Switch the resolver, sessions, writers, credential checks and delivery to
+assignments together. Invalidate stale sessions, recheck credential eligibility and recheck
+pending work before resuming delivery.
 
-**After B**, stop every server and back up again before upgrading to 09 for multiple roles. Never mix 08 and 09. Once 09 commits, 08 refuses to start. Full Admin access takes effect in 10. The previous release notes direct Owners to projected gains in People and roles. Before serving, recompute existing memberships without waiting for a sync. Record gains there and in audit once per release. A separate completion record survives audit retention. No activation step is required.
+B keeps zero or one role assignment per person and keeps a limited assignment with no groups
+distinct from a fleet-wide assignment. Owner and Admin are fleet-wide, without added Admin
+capabilities. Reader withdrawal remains Owner-only in Go. Keep Admin, Operator, Auditor
+precedence and union matching scopes for the winning role only. A fleet-wide winning mapping
+makes the result fleet-wide. The Owner's projected gains read in **People and roles** makes no
+changes and B writes no release gains marker. B refuses startup before serving or changing
+assignments if a committed multiple-role marker is present.
+
+**Step 09.** Follow the [stopped multiple-role upgrade](../../guide/self-hosting/upgrade-backup-restore.md#enable-multiple-role-assignments).
+Before serving, reconcile stored directory memberships and record the actual gains once with
+an audit event and a durable completion marker. A subsequent start keeps the assignments and
+marker even after audit retention. A B process waiting for the startup lock reads the committed
+marker and refuses to start, as does a fresh B process. The lock does not stop already running B
+nodes. Stop all of them before starting 09.
+
+**Step 10.** Follow the [stopped Admin access upgrade](../../guide/self-hosting/upgrade-backup-restore.md#expand-admin-access).
+In 09, **Release gains** only projects the expansion. Step 10 applies it before serving, for local
+and directory Admins and their existing full agent credentials. Record the gains with a separate
+audit event and completion record. Preserve the assignments created in 09. There is no activation
+setting or separate approval. Older processes must stay stopped and will refuse on a committed 10
+marker.
 
 ## Risks and accepted limits
 
-* Roll back an interrupted transaction. After commit the previous binary cannot serve the new schema. Before B's first operational write, restore the stopped backup with the matching image if needed. After that write, fix forward to preserve new work.
+* An interrupted access transaction rolls back if it has not committed. After B converts the schema, use its recovery cutoff above. Step 09 does not change the schema: the completion marker fences B instead. After 09 or 10 commits, repair forward.
 * Membership joins can slow lists and contention can delay delivery. Measure both against the checks below. Device-reported facts can change access. Show the warning when choosing groups.
 * An approval can support manual runs beyond its assigned group. Issued work cannot be recalled.
 * An agent credential can perform nearly every action its issuer can perform. Show its capabilities at issue and offer a narrower API token. Conflicting mapping scopes can delay the upgrade until directory groups are separated.
@@ -189,7 +222,7 @@ Prove on the same data with 10,000 devices, 200 groups and 20 role assignments f
 
 ## Implementation plan
 
-The [capabilities and routes](appendix-routes.md#roles-after-implementation) table shows the intended roles after every step. The step identifiers below stay the same throughout the appendices. Build in the order shown. Steps 11 to 13 may ship independently of release B once their prerequisites are in place. See the [storage design](appendix-schema.md) and [interfaces](appendix-interfaces.md). Pair each schema change with a migration and verify both fresh installations and upgrades.
+The [capabilities and routes](appendix-routes.md#roles-after-implementation) table shows the intended roles once all steps are complete. The step identifiers below stay the same throughout the appendices. Build in the order shown. Steps 11 to 13 may ship independently of release B once their prerequisites are in place. See the [storage design](appendix-schema.md) and [interfaces](appendix-interfaces.md). Pair each schema change with a migration and verify both fresh installations and upgrades.
 
 To reduce the chain of database migrations, migration 321 lands step 01's additive storage together with step 14's three additive token tables (`access_token_limits`, `access_token_actions` and `access_token_groups`), which remain unused until step 14 ships. Release B's migration (migration 323) also includes step 10's `guard_reader_confirmation` role predicate update, while Go continues to restrict reader withdrawal to Owners until step 10 enables full Admin access.
 

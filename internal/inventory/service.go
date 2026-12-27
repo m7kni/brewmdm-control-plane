@@ -27,6 +27,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/packagetaxonomy"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/inventorydb"
 	"github.com/m7kni/brewmdm-control-plane/internal/updatevariant"
@@ -200,7 +201,7 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 	if err != nil {
 		return acceptanceResult{}, ErrUnavailable
 	}
-	devicePG := pgUUID(deviceID)
+	devicePG := pgconv.UUID(deviceID)
 	var endpointUpdateVariant string
 	if err := tx.QueryRow(ctx, `SELECT endpoint_update_variant FROM managed_endpoints WHERE id=$1`, deviceID).Scan(&endpointUpdateVariant); err != nil {
 		return acceptanceResult{}, ErrUnavailable
@@ -224,7 +225,7 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 		return acceptanceResult{}, ErrInvalidState
 	}
 
-	existing, err := queries.GetInventoryObservation(ctx, inventorydb.GetInventoryObservationParams{DeviceID: devicePG, CollectedAt: pgTime(input.collectedAt)})
+	existing, err := queries.GetInventoryObservation(ctx, inventorydb.GetInventoryObservationParams{DeviceID: devicePG, CollectedAt: pgconv.Timestamptz(input.collectedAt.UTC())})
 	if err == nil {
 		if equivalentObservation(existing, input.snapshot) {
 			replay, err := replayResult(existing)
@@ -246,13 +247,13 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 		return acceptanceResult{}, ErrInvalidInput
 	}
 
-	packagesChanged, err := queries.InventoryPackagesChanged(ctx, inventorydb.InventoryPackagesChangedParams{DeviceID: devicePG, Packages: input.packages})
+	outcome, err := projection(ctx, queries, devicePG, head, headErr, &input)
 	if err != nil {
 		return acceptanceResult{}, ErrUnavailable
 	}
-	outcome, becameCurrent := projection(head, headErr, input.collectedAt, input.snapshot.ContentHash, packagesChanged)
+	becameCurrent := outcome != audit.InventoryProjectionOutOfOrder
 	if err := queries.InsertInventoryEvidenceDescriptor(ctx, inventorydb.InsertInventoryEvidenceDescriptorParams{
-		DeviceID: devicePG, EvidenceDigest: input.evidenceDigest, RawByteLength: input.rawByteLength, CreatedAt: pgTime(now),
+		DeviceID: devicePG, EvidenceDigest: input.evidenceDigest, RawByteLength: input.rawByteLength, CreatedAt: pgconv.Timestamptz(now.UTC()),
 	}); err != nil {
 		return acceptanceResult{}, fmt.Errorf("insert inventory evidence descriptor: %w", ErrUnavailable)
 	}
@@ -261,14 +262,14 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 		return acceptanceResult{}, fmt.Errorf("read inventory evidence descriptor: %w", ErrUnavailable)
 	}
 	if err := queries.InsertInventoryEvidencePayload(ctx, inventorydb.InsertInventoryEvidencePayloadParams{
-		DeviceID: devicePG, EvidenceDigest: input.evidenceDigest, CompressedPayload: input.compressed, CreatedAt: pgTime(now),
+		DeviceID: devicePG, EvidenceDigest: input.evidenceDigest, CompressedPayload: input.compressed, CreatedAt: pgconv.Timestamptz(now.UTC()),
 	}); err != nil {
 		return acceptanceResult{}, fmt.Errorf("insert inventory evidence payload: %w", ErrUnavailable)
 	}
 	if err := queries.InsertInventoryObservation(ctx, inventorydb.InsertInventoryObservationParams{
-		DeviceID: devicePG, ObservationID: pgUUID(input.observationID), CollectedAt: pgTime(input.collectedAt), AcceptedAt: pgTime(now),
+		DeviceID: devicePG, ObservationID: pgconv.UUID(input.observationID), CollectedAt: pgconv.Timestamptz(input.collectedAt.UTC()), AcceptedAt: pgconv.Timestamptz(now.UTC()),
 		AgentVersion: input.snapshot.AgentVersion, HomebrewVersion: input.snapshot.SourceVersions.HomebrewVersion,
-		WorkbrewVersion: pgText(input.snapshot.SourceVersions.WorkbrewVersion), ContentHash: input.snapshot.ContentHash,
+		WorkbrewVersion: pgconv.OptionalText(input.snapshot.SourceVersions.WorkbrewVersion), ContentHash: input.snapshot.ContentHash,
 		EvidenceDigest: input.evidenceDigest, BecameCurrent: becameCurrent, ProjectionOutcome: string(outcome),
 	}); err != nil {
 		return acceptanceResult{}, fmt.Errorf("insert inventory observation: %w", ErrUnavailable)
@@ -336,27 +337,35 @@ func replayResult(existing inventorydb.GetInventoryObservationRow) (acceptanceRe
 	}}}, nil
 }
 
-func projection(head inventorydb.LockInventoryHeadRow, headErr error, collectedAt time.Time, contentHash string, packagesChanged bool) (audit.InventoryProjectionOutcome, bool) {
+func projection(ctx context.Context, queries *inventorydb.Queries, deviceID pgtype.UUID, head inventorydb.LockInventoryHeadRow, headErr error, input *acceptanceInput) (audit.InventoryProjectionOutcome, error) {
 	if errors.Is(headErr, pgx.ErrNoRows) {
-		return audit.InventoryProjectionBaseline, true
+		return audit.InventoryProjectionBaseline, nil
 	}
-	if collectedAt.After(head.CollectedAt.Time) {
-		if contentHash == head.ContentHash || !packagesChanged {
-			return audit.InventoryProjectionAdvancedUnchanged, true
-		}
-		return audit.InventoryProjectionAdvancedChanged, true
+	if !input.collectedAt.After(head.CollectedAt.Time) {
+		return audit.InventoryProjectionOutOfOrder, nil
 	}
-	return audit.InventoryProjectionOutOfOrder, false
+	if input.snapshot.ContentHash == head.ContentHash {
+		return audit.InventoryProjectionAdvancedUnchanged, nil
+	}
+	// A different hash may reflect only catalogue metadata.
+	changed, err := queries.InventoryPackagesChanged(ctx, inventorydb.InventoryPackagesChangedParams{DeviceID: deviceID, Packages: input.packages})
+	if err != nil {
+		return "", err
+	}
+	if !changed {
+		return audit.InventoryProjectionAdvancedUnchanged, nil
+	}
+	return audit.InventoryProjectionAdvancedChanged, nil
 }
 
 func applyProjection(ctx context.Context, queries *inventorydb.Queries, deviceID pgtype.UUID, observationID uuid.UUID, collectedAt, now time.Time, contentHash string, packages, catalogueMetadata []byte, outcome audit.InventoryProjectionOutcome, head inventorydb.LockInventoryHeadRow, headErr error) error {
 	currentParams := inventorydb.UpsertInventoryCurrentPackagesParams{
-		DeviceID: deviceID, ObservationID: pgUUID(observationID), FirstObservedAt: pgTime(collectedAt), Packages: packages,
+		DeviceID: deviceID, ObservationID: pgconv.UUID(observationID), FirstObservedAt: pgconv.Timestamptz(collectedAt.UTC()), Packages: packages,
 	}
-	historyObservationID := pgUUID(observationID)
+	historyObservationID := pgconv.UUID(observationID)
 	switch outcome {
 	case audit.InventoryProjectionBaseline:
-		if err := queries.InsertInventoryHead(ctx, inventorydb.InsertInventoryHeadParams{DeviceID: deviceID, ObservationID: pgUUID(observationID), CollectedAt: pgTime(collectedAt), ContentHash: contentHash, CatalogueMetadata: catalogueMetadata, AcceptedAt: pgTime(now)}); err != nil {
+		if err := queries.InsertInventoryHead(ctx, inventorydb.InsertInventoryHeadParams{DeviceID: deviceID, ObservationID: pgconv.UUID(observationID), CollectedAt: pgconv.Timestamptz(collectedAt.UTC()), ContentHash: contentHash, CatalogueMetadata: catalogueMetadata, AcceptedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 			return ErrUnavailable
 		}
 		if err := queries.UpsertInventoryCurrentPackages(ctx, currentParams); err != nil {
@@ -366,14 +375,14 @@ func applyProjection(ctx context.Context, queries *inventorydb.Queries, deviceID
 		if !head.ObservationID.Valid || !head.HistoryObservationID.Valid || headErr != nil {
 			return ErrUnavailable
 		}
-		changes := inventorydb.InsertRemovedInventoryPackageChangesParams{DeviceID: deviceID, AfterObservationID: pgUUID(observationID), BeforeObservationID: head.HistoryObservationID, Packages: packages}
+		changes := inventorydb.InsertRemovedInventoryPackageChangesParams{DeviceID: deviceID, AfterObservationID: pgconv.UUID(observationID), BeforeObservationID: head.HistoryObservationID, Packages: packages}
 		if err := queries.InsertRemovedInventoryPackageChanges(ctx, changes); err != nil {
 			return ErrUnavailable
 		}
-		if err := queries.InsertAddedInventoryPackageChanges(ctx, inventorydb.InsertAddedInventoryPackageChangesParams{DeviceID: deviceID, AfterObservationID: pgUUID(observationID), Packages: packages}); err != nil {
+		if err := queries.InsertAddedInventoryPackageChanges(ctx, inventorydb.InsertAddedInventoryPackageChangesParams{DeviceID: deviceID, AfterObservationID: pgconv.UUID(observationID), Packages: packages}); err != nil {
 			return ErrUnavailable
 		}
-		if err := queries.InsertChangedInventoryPackageChanges(ctx, inventorydb.InsertChangedInventoryPackageChangesParams{DeviceID: deviceID, AfterObservationID: pgUUID(observationID), BeforeObservationID: head.HistoryObservationID, Packages: packages}); err != nil {
+		if err := queries.InsertChangedInventoryPackageChanges(ctx, inventorydb.InsertChangedInventoryPackageChangesParams{DeviceID: deviceID, AfterObservationID: pgconv.UUID(observationID), BeforeObservationID: head.HistoryObservationID, Packages: packages}); err != nil {
 			return ErrUnavailable
 		}
 		if err := queries.DeleteAbsentInventoryCurrentPackages(ctx, inventorydb.DeleteAbsentInventoryCurrentPackagesParams{DeviceID: deviceID, Packages: packages}); err != nil {
@@ -390,13 +399,13 @@ func applyProjection(ctx context.Context, queries *inventorydb.Queries, deviceID
 			}
 			historyObservationID = head.HistoryObservationID
 			advanced, err := queries.AdvanceInventoryHistoryLastSeen(ctx, inventorydb.AdvanceInventoryHistoryLastSeenParams{
-				LastSeenCollectedAt: pgTime(collectedAt), LastSeenAcceptedAt: pgTime(now), DeviceID: deviceID, HistoryObservationID: historyObservationID,
+				LastSeenCollectedAt: pgconv.Timestamptz(collectedAt.UTC()), LastSeenAcceptedAt: pgconv.Timestamptz(now.UTC()), DeviceID: deviceID, HistoryObservationID: historyObservationID,
 			})
 			if err != nil || advanced != 1 {
 				return ErrUnavailable
 			}
 		}
-		if err := queries.AdvanceInventoryHead(ctx, inventorydb.AdvanceInventoryHeadParams{ObservationID: pgUUID(observationID), HistoryObservationID: historyObservationID, CollectedAt: pgTime(collectedAt), ContentHash: contentHash, CatalogueMetadata: catalogueMetadata, AcceptedAt: pgTime(now), DeviceID: deviceID}); err != nil {
+		if err := queries.AdvanceInventoryHead(ctx, inventorydb.AdvanceInventoryHeadParams{ObservationID: pgconv.UUID(observationID), HistoryObservationID: historyObservationID, CollectedAt: pgconv.Timestamptz(collectedAt.UTC()), ContentHash: contentHash, CatalogueMetadata: catalogueMetadata, AcceptedAt: pgconv.Timestamptz(now.UTC()), DeviceID: deviceID}); err != nil {
 			return ErrUnavailable
 		}
 	case audit.InventoryProjectionOutOfOrder:
@@ -407,22 +416,22 @@ func applyProjection(ctx context.Context, queries *inventorydb.Queries, deviceID
 	// package rows, not the time of the latest unchanged inventory report.
 	// The rollups move by this device's delta only; the full rebuild statements
 	// stay in the query file as the oracle and the repair path.
-	acceptedAt := pgTime(now)
+	acceptedAt := pgconv.Timestamptz(now.UTC())
 	switch outcome {
 	case audit.InventoryProjectionBaseline:
 		if err := queries.ApplyAddedInventoryPackageRollups(ctx, inventorydb.ApplyAddedInventoryPackageRollupsParams{
-			Baseline: true, DeviceID: deviceID, ObservationID: pgUUID(observationID), AcceptedAt: acceptedAt,
+			Baseline: true, DeviceID: deviceID, ObservationID: pgconv.UUID(observationID), AcceptedAt: acceptedAt,
 		}); err != nil {
 			return ErrUnavailable
 		}
 	case audit.InventoryProjectionAdvancedChanged:
 		if err := queries.ApplyAddedInventoryPackageRollups(ctx, inventorydb.ApplyAddedInventoryPackageRollupsParams{
-			Baseline: false, DeviceID: deviceID, ObservationID: pgUUID(observationID), AcceptedAt: acceptedAt,
+			Baseline: false, DeviceID: deviceID, ObservationID: pgconv.UUID(observationID), AcceptedAt: acceptedAt,
 		}); err != nil {
 			return ErrUnavailable
 		}
 		if err := queries.RecomputeChangedInventoryPackageRollups(ctx, inventorydb.RecomputeChangedInventoryPackageRollupsParams{
-			DeviceID: deviceID, ObservationID: pgUUID(observationID),
+			DeviceID: deviceID, ObservationID: pgconv.UUID(observationID),
 		}); err != nil {
 			return ErrUnavailable
 		}
@@ -509,15 +518,4 @@ func gzipBytes(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	return compressed.Bytes(), nil
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
-}
-func pgText(value *string) pgtype.Text {
-	if value == nil {
-		return pgtype.Text{}
-	}
-	return pgtype.Text{String: *value, Valid: true}
 }

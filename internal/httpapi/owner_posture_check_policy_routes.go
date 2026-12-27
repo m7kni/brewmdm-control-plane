@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/posture"
 )
 
@@ -40,13 +41,38 @@ func decodeInventoryCheck(fields map[string]json.RawMessage) (*posture.Inventory
 	return &check, true
 }
 
+var postureRemediationScriptSchema = strictRule{kind: strictObjectKind, object: strictObject{
+	fields: map[string]strictRule{
+		"scriptId":             {kind: strictString},
+		"scriptRevision":       {kind: strictNumber},
+		"approvalAssignmentId": {kind: strictString},
+		"retryCap":             {kind: strictNumber},
+	},
+	required: required("scriptId", "scriptRevision", "approvalAssignmentId", "retryCap"),
+}}
+
+func decodeRemediationScript(fields map[string]json.RawMessage) (*posture.RemediationScript, bool) {
+	raw, ok := fields["remediationScript"]
+	if !ok {
+		return nil, true
+	}
+	var action posture.RemediationScript
+	if json.Unmarshal(raw, &action) != nil {
+		return nil, false
+	}
+	if !canonicalid.Valid(action.ScriptID) || !canonicalid.Valid(action.ApprovalAssignmentID) || action.ScriptRevision < 1 || action.RetryCap < 0 {
+		return nil, false
+	}
+	return &action, true
+}
+
 var postureCheckPolicyCreateSchema = strictObject{
-	fields:   map[string]strictRule{"name": {kind: strictString}, "platform": {kind: strictString}, "restrictedBundleIds": {kind: strictStringArray}, "ruleIds": {kind: strictStringArray}, "groupIds": {kind: strictStringArray}, "minimumOSVersion": {kind: strictString}, "maximumOSVersion": {kind: strictString}, "graceDays": {kind: strictNumber}, "notifyUserDuringGrace": {kind: strictBoolean}, "customCheck": postureInventoryCheckSchema},
+	fields:   map[string]strictRule{"name": {kind: strictString}, "platform": {kind: strictString}, "restrictedBundleIds": {kind: strictStringArray}, "ruleIds": {kind: strictStringArray}, "groupIds": {kind: strictStringArray}, "minimumOSVersion": {kind: strictString}, "maximumOSVersion": {kind: strictString}, "graceDays": {kind: strictNumber}, "notifyUserDuringGrace": {kind: strictBoolean}, "customCheck": postureInventoryCheckSchema, "remediationScript": postureRemediationScriptSchema},
 	required: required("name", "platform", "ruleIds", "groupIds"),
 }
 
 var postureCheckPolicyReviseSchema = strictObject{
-	fields:   map[string]strictRule{"expectedRevision": {kind: strictNumber}, "name": {kind: strictString}, "restrictedBundleIds": {kind: strictStringArray}, "ruleIds": {kind: strictStringArray}, "groupIds": {kind: strictStringArray}, "minimumOSVersion": {kind: strictString}, "maximumOSVersion": {kind: strictString}, "graceDays": {kind: strictNumber}, "notifyUserDuringGrace": {kind: strictBoolean}, "customCheck": postureInventoryCheckSchema},
+	fields:   map[string]strictRule{"expectedRevision": {kind: strictNumber}, "name": {kind: strictString}, "restrictedBundleIds": {kind: strictStringArray}, "ruleIds": {kind: strictStringArray}, "groupIds": {kind: strictStringArray}, "minimumOSVersion": {kind: strictString}, "maximumOSVersion": {kind: strictString}, "graceDays": {kind: strictNumber}, "notifyUserDuringGrace": {kind: strictBoolean}, "customCheck": postureInventoryCheckSchema, "remediationScript": postureRemediationScriptSchema},
 	required: required("expectedRevision", "name", "ruleIds", "groupIds"),
 }
 
@@ -131,7 +157,7 @@ func (r postureRoutes) listCheckPolicies(w http.ResponseWriter, request *http.Re
 
 func (r postureRoutes) readCheckPolicy(w http.ResponseWriter, request *http.Request) {
 	policy := chi.URLParam(request, "policyId")
-	if !r.validGET(request) || !canonicalUUID(policy) {
+	if !r.validGET(request) || !canonicalid.Valid(policy) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -174,7 +200,8 @@ func (r postureRoutes) createCheckPolicy(w http.ResponseWriter, request *http.Re
 	grace, graceOK := decodeGraceDays(fields)
 	custom, customOK := decodeInventoryCheck(fields)
 	bundleIDs, bundleIDsOK := decodeRestrictedBundleIDs(fields)
-	if !nameOK || !platformOK || !rulesOK || !groupsOK || !boundsOK || !graceOK || !customOK || !bundleIDsOK {
+	remediation, remediationOK := decodeRemediationScript(fields)
+	if !nameOK || !platformOK || !rulesOK || !groupsOK || !boundsOK || !graceOK || !customOK || !bundleIDsOK || !remediationOK {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -182,7 +209,7 @@ func (r postureRoutes) createCheckPolicy(w http.ResponseWriter, request *http.Re
 	if !ok {
 		return
 	}
-	policy, err := r.config.Service.CreateCheckPolicy(request.Context(), session, posture.CheckPolicyRequest{Name: name, Platform: platform, RuleIDs: rules, GroupIDs: groups, OSVersionBounds: bounds, GraceDays: grace, NotifyUserDuringGrace: string(fields["notifyUserDuringGrace"]) == "true", CustomCheck: custom, RestrictedBundleIDs: bundleIDs})
+	policy, err := r.config.Service.CreateCheckPolicy(request.Context(), session, posture.CheckPolicyRequest{Name: name, Platform: platform, RuleIDs: rules, GroupIDs: groups, OSVersionBounds: bounds, GraceDays: grace, NotifyUserDuringGrace: string(fields["notifyUserDuringGrace"]) == "true", CustomCheck: custom, RestrictedBundleIDs: bundleIDs, RemediationScript: remediation})
 	if err != nil {
 		r.failure(w, err)
 		return
@@ -192,7 +219,7 @@ func (r postureRoutes) createCheckPolicy(w http.ResponseWriter, request *http.Re
 
 func (r postureRoutes) reviseCheckPolicy(w http.ResponseWriter, request *http.Request) {
 	id := chi.URLParam(request, "policyId")
-	if !r.validMutation(request) || !canonicalUUID(id) {
+	if !r.validMutation(request) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -208,7 +235,8 @@ func (r postureRoutes) reviseCheckPolicy(w http.ResponseWriter, request *http.Re
 	grace, graceOK := decodeGraceDays(fields)
 	custom, customOK := decodeInventoryCheck(fields)
 	bundleIDs, bundleIDsOK := decodeRestrictedBundleIDs(fields)
-	if !expectedOK || !nameOK || !rulesOK || !groupsOK || !boundsOK || !graceOK || !customOK || !bundleIDsOK {
+	remediation, remediationOK := decodeRemediationScript(fields)
+	if !expectedOK || !nameOK || !rulesOK || !groupsOK || !boundsOK || !graceOK || !customOK || !bundleIDsOK || !remediationOK {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -216,7 +244,7 @@ func (r postureRoutes) reviseCheckPolicy(w http.ResponseWriter, request *http.Re
 	if !ok {
 		return
 	}
-	policy, err := r.config.Service.UpdateCheckPolicy(request.Context(), session, id, posture.CheckPolicyRequest{Name: name, RuleIDs: rules, GroupIDs: groups, ExpectedRevision: expected, OSVersionBounds: bounds, GraceDays: grace, NotifyUserDuringGrace: string(fields["notifyUserDuringGrace"]) == "true", CustomCheck: custom, RestrictedBundleIDs: bundleIDs})
+	policy, err := r.config.Service.UpdateCheckPolicy(request.Context(), session, id, posture.CheckPolicyRequest{Name: name, RuleIDs: rules, GroupIDs: groups, ExpectedRevision: expected, OSVersionBounds: bounds, GraceDays: grace, NotifyUserDuringGrace: string(fields["notifyUserDuringGrace"]) == "true", CustomCheck: custom, RestrictedBundleIDs: bundleIDs, RemediationScript: remediation})
 	if err != nil {
 		r.failure(w, err)
 		return
@@ -226,7 +254,7 @@ func (r postureRoutes) reviseCheckPolicy(w http.ResponseWriter, request *http.Re
 
 func (r postureRoutes) retireCheckPolicy(w http.ResponseWriter, request *http.Request) {
 	id := chi.URLParam(request, "policyId")
-	if !r.validMutation(request) || !canonicalUUID(id) {
+	if !r.validMutation(request) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

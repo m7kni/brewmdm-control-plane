@@ -57,7 +57,8 @@ func TestTransientRetentionKeepsBrowserSessionsWithMDMAuthorship(t *testing.T) {
 					t.Fatalf("seed %s: %v", label, err)
 				}
 			}
-			seed("author", `INSERT INTO users (id, role, created_at) VALUES ($1, 'owner', $2)`, userID, authoredAt)
+			seed("author", `WITH person AS (INSERT INTO users(id,created_at) VALUES ($1,$2) RETURNING id)
+				INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID, authoredAt)
 			seed("browser sessions", `INSERT INTO sessions
 				(id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at)
 				VALUES

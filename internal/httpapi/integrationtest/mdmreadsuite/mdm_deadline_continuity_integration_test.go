@@ -44,7 +44,7 @@ func TestMDMDeadlineAcknowledgementIsExactAuditedAndRoleBound(t *testing.T) {
 				t.Fatal("refused approval changed current payload")
 			}
 			body["deadlineAcknowledgements"] = []updateenforcement.Acknowledgement{ack}
-			if _, err := g.harness.ApplicationPool().Exec(t.Context(), `UPDATE users SET role=$2 WHERE id=$1`, g.identity.session.UserID, role); err != nil {
+			if _, err := g.harness.ApplicationPool().Exec(t.Context(), `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, g.identity.session.UserID, role); err != nil {
 				t.Fatal(err)
 			}
 			g.keyNumber--

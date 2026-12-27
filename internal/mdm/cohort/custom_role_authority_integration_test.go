@@ -212,7 +212,7 @@ VALUES($1,$2,1,$3,clock_timestamp(),$3,clock_timestamp())`, role, "cohort-"+role
 			t.Fatal(err)
 		}
 	}
-	if _, err = tx.Exec(ctx, `UPDATE users SET role='custom',custom_role_id=$1 WHERE id=$2`, role, actor.UserID); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE access_assignments SET role='custom',custom_role_id=$1 WHERE user_id=$2`, role, actor.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(ctx); err != nil {

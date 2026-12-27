@@ -101,7 +101,7 @@ func TestSCIMWritesQueuedBehindARotationOrReplacementAreRefused(t *testing.T) {
 				// The subject is assigned locally in whichever namespace is now
 				// active, so a stale principal would have something to take over.
 				assigned := uuid.New()
-				if _, err := holder.Exec(d.ctx, "INSERT INTO users (id,role,role_source) VALUES ($1,'admin','local')", assigned); err != nil {
+				if _, err := holder.Exec(d.ctx, "WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id) INSERT INTO access_assignments(user_id,role,role_source,limited) SELECT id,'admin','local',false FROM person", assigned); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := holder.Exec(d.ctx, "INSERT INTO oidc_identities (connection_id,issuer,subject,user_id) SELECT id,issuer,'assigned-subject',$1 FROM oidc_connections WHERE state='active'", assigned); err != nil {
@@ -136,6 +136,163 @@ func TestSCIMWritesQueuedBehindARotationOrReplacementAreRefused(t *testing.T) {
 					t.Fatal("a stale principal's queued write took effect")
 				}
 			})
+		}
+	}
+}
+
+// TestUpgradePlanProjectionAndUnequalConflict verifies the pure projection
+// extracted before ErrLastOwner: a protected Owner is surfaced rather than
+// omitted, Admin > Operator > Auditor precedence holds, equal-role winning
+// mappings union their scopes, and a mapping shared by a limited directory
+// Operator and an unrestricted member must be split and rejects any unequal
+// scope assignment.
+func TestUpgradePlanProjectionAndUnequalConflict(t *testing.T) {
+	t.Parallel()
+	conn := uuid.New()
+	groupLab := uuid.New()
+	groupOffice := uuid.New()
+
+	adminKey := MappingKey{ConnectionID: conn, ExternalGroupID: "dir-admins"}
+	sharedOpKey := MappingKey{ConnectionID: conn, ExternalGroupID: "dir-ops-shared"}
+	labOpKey := MappingKey{ConnectionID: conn, ExternalGroupID: "dir-ops-lab"}
+	officeOpKey := MappingKey{ConnectionID: conn, ExternalGroupID: "dir-ops-office"}
+	auditorKey := MappingKey{ConnectionID: conn, ExternalGroupID: "dir-auditors"}
+
+	mappings := []DirectoryGroupMatch{
+		{Key: adminKey, Role: RoleAdmin},
+		{Key: sharedOpKey, Role: RoleOperator},
+		{Key: labOpKey, Role: RoleOperator},
+		{Key: officeOpKey, Role: RoleOperator},
+		{Key: auditorKey, Role: RoleAuditor},
+	}
+
+	scimSource := "scim"
+	localSource := "local"
+	roleAdmin := "admin"
+	roleOperator := "operator"
+	roleOwner := "owner"
+
+	limitedAdminID := uuid.New()
+	limitedOpID := uuid.New()
+	unrestrictedOpID := uuid.New()
+	unionOpID := uuid.New()
+	labOnlyOpID := uuid.New()
+	officeOnlyOpID := uuid.New()
+	ownerMemberID := uuid.New()
+
+	// 1. The mapping preview refuses protected Owners with ErrLastOwner,
+	// while the pure projection keeps every member visible.
+	rawProjection := []directoryMember{
+		{User: ownerMemberID, Current: []directoryAssignment{{Role: RoleAdmin, Source: "local"}, {Role: ProvisionedRole(roleOwner), Source: "local"}}, Active: true, Enabled: true, Matches: []directoryMapping{{Group: "operators"}}},
+		{User: limitedOpID, Current: []directoryAssignment{{Role: RoleOperator, Source: "scim"}}, Active: true, Enabled: true, Matches: []directoryMapping{{Group: "operators"}, {Group: "admins", directoryAssignment: directoryAssignment{Role: RoleAdmin}}}},
+	}
+	if _, err := projectMappingChanges(rawProjection, "operators", GroupMappingChoice{Role: RoleOperator}); !errors.Is(err, ErrLastOwner) {
+		t.Fatalf("mapping preview with protected Owner = %v, want ErrLastOwner", err)
+	}
+
+	// 2. Evaluate a mapping with a limited Admin, a limited directory Operator,
+	// an unrestricted Operator in the same mapping, an equal-role union Operator
+	// across two separate Operator mappings (plus a lower-precedence Auditor
+	// mapping that must not affect their winning scope), and a protected Owner.
+	members := []DirectoryMemberScopeInput{
+		{
+			UserID:      limitedAdminID,
+			CurrentRole: &roleAdmin,
+			RoleSource:  &scimSource,
+			Limited:     true,
+			GroupIDs:    []uuid.UUID{groupLab},
+			Matches:     []DirectoryGroupMatch{{Key: adminKey, Role: RoleAdmin}, {Key: sharedOpKey, Role: RoleOperator}},
+		},
+		{
+			UserID:      limitedOpID,
+			CurrentRole: &roleOperator,
+			RoleSource:  &scimSource,
+			Limited:     true,
+			GroupIDs:    []uuid.UUID{groupLab},
+			Matches:     []DirectoryGroupMatch{{Key: sharedOpKey, Role: RoleOperator}, {Key: auditorKey, Role: RoleAuditor}},
+		},
+		{
+			UserID:      unrestrictedOpID,
+			CurrentRole: &roleOperator,
+			RoleSource:  &scimSource,
+			Limited:     false,
+			Matches:     []DirectoryGroupMatch{{Key: sharedOpKey, Role: RoleOperator}},
+		},
+		{
+			UserID:      unionOpID,
+			CurrentRole: &roleOperator,
+			RoleSource:  &scimSource,
+			Limited:     true,
+			GroupIDs:    []uuid.UUID{groupLab, groupOffice},
+			Matches:     []DirectoryGroupMatch{{Key: labOpKey, Role: RoleOperator}, {Key: officeOpKey, Role: RoleOperator}, {Key: auditorKey, Role: RoleAuditor}},
+		},
+		{
+			UserID:      labOnlyOpID,
+			CurrentRole: &roleOperator,
+			RoleSource:  &scimSource,
+			Limited:     true,
+			GroupIDs:    []uuid.UUID{groupLab},
+			Matches:     []DirectoryGroupMatch{{Key: labOpKey, Role: RoleOperator}},
+		},
+		{
+			UserID:      officeOnlyOpID,
+			CurrentRole: &roleOperator,
+			RoleSource:  &scimSource,
+			Limited:     true,
+			GroupIDs:    []uuid.UUID{groupOffice},
+			Matches:     []DirectoryGroupMatch{{Key: officeOpKey, Role: RoleOperator}},
+		},
+		{
+			UserID:      ownerMemberID,
+			CurrentRole: &roleOwner,
+			RoleSource:  &localSource,
+			Limited:     false,
+			Matches:     []DirectoryGroupMatch{{Key: auditorKey, Role: RoleAuditor}},
+		},
+	}
+
+	eval := EvaluateDirectoryScopes(mappings, members, nil)
+	if len(eval.ProtectedOwnerMemberIDs) != 1 || eval.ProtectedOwnerMemberIDs[0] != ownerMemberID {
+		t.Fatalf("protected owner blockers = %v, want [%s]", eval.ProtectedOwnerMemberIDs, ownerMemberID)
+	}
+	if eval.Members[limitedAdminID].WinningRole != RoleAdmin {
+		t.Fatalf("limited Admin winning role = %q, want admin (Admin > Operator precedence)", eval.Members[limitedAdminID].WinningRole)
+	}
+	if eval.Members[unionOpID].WinningRole != RoleOperator || len(eval.Members[unionOpID].WinningKeys) != 2 {
+		t.Fatalf("union Operator winning projection = %+v, want 2 winning Operator mappings", eval.Members[unionOpID])
+	}
+	if !eval.Members[unionOpID].Equal {
+		t.Fatalf("equal-role union Operator should be satisfiable: %+v", eval.Members[unionOpID])
+	}
+	sharedAssessment := eval.Mappings[sharedOpKey]
+	if !sharedAssessment.NeedsDecision || !sharedAssessment.MustSplit {
+		t.Fatalf("shared Operator mapping assessment = %+v, want NeedsDecision=true MustSplit=true", sharedAssessment)
+	}
+	if len(sharedAssessment.SplitReasons) != 1 || sharedAssessment.SplitReasons[0] != SplitReasonUnrestrictedMember {
+		t.Fatalf("shared Operator split reasons = %v, want [%s]", sharedAssessment.SplitReasons, SplitReasonUnrestrictedMember)
+	}
+	if eval.Mappings[auditorKey].NeedsDecision {
+		t.Fatalf("unaffected lower-precedence Auditor mapping should not require a decision in A")
+	}
+
+	// Both candidate scopes for the conflicting shared mapping produce an
+	// unequal result for at least one member (widening limitedOpID or narrowing
+	// unrestrictedOpID).
+	for name, sharedScope := range map[string]MappingScope{
+		"fleet widens limited member":    {Limited: false},
+		"limited narrows fleet member":   {Limited: true, GroupIDs: []uuid.UUID{groupLab}},
+		"empty narrows unrestricted too": {Limited: true, GroupIDs: []uuid.UUID{}},
+	} {
+		proposed := map[MappingKey]MappingScope{
+			adminKey:    {Limited: false},
+			sharedOpKey: sharedScope,
+			labOpKey:    {Limited: true, GroupIDs: []uuid.UUID{groupLab}},
+			officeOpKey: {Limited: true, GroupIDs: []uuid.UUID{groupOffice}},
+		}
+		check := EvaluateDirectoryScopes(mappings, members, proposed)
+		if len(check.UnequalMemberIDs) == 0 || check.Members[unrestrictedOpID].Equal == sharedScope.Limited ||
+			check.Members[limitedOpID].Equal != (sharedScope.Limited && len(sharedScope.GroupIDs) == 1) {
+			t.Fatalf("%s: wrong members changed: %v", name, check.UnequalMemberIDs)
 		}
 	}
 }

@@ -21,7 +21,9 @@ func TestGitPackagePrerequisiteMustBeAnApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `WITH actor AS (INSERT INTO users(id,role,state) VALUES(gen_random_uuid(),'owner','active') RETURNING id)
+	if _, err := tx.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES (gen_random_uuid(),'active') RETURNING id),
+		actor AS (
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id AS id)
  INSERT INTO mdm_package_catalogue_items(id,display_name,installer_identifier,publisher_team_id,target_bundle_identifier,target_version_field,created_by_user_id,created_at,delivery_route)
  SELECT gen_random_uuid(),name,installer,'EXAMPLE001',bundle,CASE WHEN bundle IS NOT NULL THEN 'CFBundleVersion' END,actor.id,now(),route
  FROM actor CROSS JOIN (VALUES ('Tool','com.example.tool.pkg','com.example.tool','command'),

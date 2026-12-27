@@ -15,6 +15,7 @@ import {
   type NavigateOptions,
 } from 'react-router'
 import { CapabilityContext } from '../../auth/CapabilityContext'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { DurationPicker } from '../../components/duration-picker'
 import {
   appBlockHref,
@@ -52,6 +53,7 @@ import {
   isSchedulableReport,
   reportScheduleFiltersFromSearchParams,
   reportScheduleFiltersToSearchParams,
+  reportTypes,
   type ReportDocument,
   type ReportMetadata,
   type ReportSchedule,
@@ -100,10 +102,13 @@ type ReportLoadState = LoadState | 'partial-failed'
 type ScheduleMutation = 'idle' | 'saving' | 'deleting'
 
 export function ReportsPage() {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, hasFleetCapability } = useCapabilities()
+  const deviceGroupScoped = !hasFleetCapability('reports.read')
   const api = useMemo(() => createReportsApiClient(), [])
   const mayRead = hasCapability('reports.read')
-  const mayManage = mayManageReportSchedules(hasCapability)
+  const mayManage =
+    mayManageReportSchedules((key) => hasFleetCapability(key)) &&
+    !deviceGroupScoped
   const [recipientOptions, setRecipientOptions] = useState<
     readonly SelectableReportRecipient[]
   >([])
@@ -215,7 +220,7 @@ export function ReportsPage() {
     try {
       const next = await api.getMetadata()
       if (!reportRequestIsCurrent(request, metadataRequest.current)) return
-      if (next.types.length === 0)
+      if (next.types.length === 0 && !deviceGroupScoped)
         throw new Error('reports metadata has no types')
       setMetadata(next)
       setWindowSeconds((current) => current ?? next.limits.defaultWindowSeconds)
@@ -227,7 +232,7 @@ export function ReportsPage() {
       setMetadataFailure(listFailure(error))
       setReportMessage(reportErrorMessage(error, 'read'))
     }
-  }, [api, mayRead])
+  }, [api, deviceGroupScoped, mayRead])
 
   const loadReport = useCallback(async () => {
     if (!mayRead || type === null || windowSeconds === null) return
@@ -388,8 +393,9 @@ export function ReportsPage() {
       void loadReport()
   }, [loadReport, titleId, type])
   useEffect(() => {
-    if (metadata !== null) void loadSchedules(undefined, false, scheduleFilters)
-  }, [loadSchedules, metadata, scheduleFilters])
+    if (metadata !== null && !deviceGroupScoped)
+      void loadSchedules(undefined, false, scheduleFilters)
+  }, [deviceGroupScoped, loadSchedules, metadata, scheduleFilters])
 
   if (!mayRead)
     return (
@@ -408,8 +414,8 @@ export function ReportsPage() {
   if (
     metadataState === 'failed' ||
     metadata === null ||
-    type === null ||
-    windowSeconds === null
+    windowSeconds === null ||
+    (type === null && !deviceGroupScoped)
   )
     return (
       <div className="console-page">
@@ -430,6 +436,30 @@ export function ReportsPage() {
           }
         />
       </div>
+    )
+  const unavailableTypes = reportTypes.filter(
+    (item) => !metadata.types.includes(item),
+  )
+  const requestedUnavailableType =
+    linkedType !== null &&
+    (reportTypes as readonly string[]).includes(linkedType) &&
+    !metadata.types.includes(linkedType as ReportType)
+      ? (linkedType as ReportType)
+      : null
+  if (type === null)
+    return (
+      <ListPage
+        eyebrow="Activity"
+        title="Fleet reports"
+        description="Reports cover only devices in your permitted groups."
+      >
+        <Panel>
+          <EmptyState
+            title="No report types are available for this session"
+            description={`Unavailable report types: ${unavailableTypes.map((item) => reportTypeLabels[item]).join(', ')}. Patch compliance requires fleet-wide access; other reports require their supporting read capability.`}
+          />
+        </Panel>
+      </ListPage>
     )
   const displayedDocument = reportDocumentForQuery(
     document,
@@ -579,11 +609,19 @@ export function ReportsPage() {
       title="Fleet reports"
       description="Generate a point-in-time account of fleet state, then export the same facts for further analysis."
       about={
-        <p>
-          View report generates an on-demand preview. A full export does not use
-          the preview's row filters. Scheduled digests are recurring email
-          deliveries, not exports of this preview.
-        </p>
+        <>
+          <p>
+            View report generates an on-demand preview. A full export does not
+            use the preview's row filters. Scheduled digests are recurring email
+            deliveries, not exports of this preview.
+          </p>
+          {deviceGroupScoped ? (
+            <p>
+              Reports reflect only devices in your permitted groups. Patch
+              compliance and scheduled digests require fleet-wide access.
+            </p>
+          ) : null}
+        </>
       }
       filters={
         <form
@@ -593,6 +631,28 @@ export function ReportsPage() {
             void loadReport()
           }}
         >
+          {requestedUnavailableType !== null ? (
+            <p className="reports-page__status" role="status">
+              {reportTypeLabels[requestedUnavailableType]} is unavailable for
+              this session.
+              {requestedUnavailableType === 'patch-compliance'
+                ? ' Patch compliance requires fleet-wide access.'
+                : ' It requires its supporting read capability.'}
+            </p>
+          ) : null}
+          {deviceGroupScoped && unavailableTypes.length > 0 ? (
+            <p className="reports-page__status">
+              Unavailable report types:{' '}
+              {unavailableTypes
+                .map((item) =>
+                  item === 'patch-compliance'
+                    ? `${reportTypeLabels[item]} (fleet-wide only)`
+                    : reportTypeLabels[item],
+                )
+                .join(', ')}
+              .
+            </p>
+          ) : null}
           <div className="reports-page__controls">
             <Field id="report-type" label="Report type">
               <NativeSelect
@@ -694,47 +754,62 @@ export function ReportsPage() {
       }
     >
       {showReport ? reportPanel : null}
-      <SchedulePanel
-        metadata={{
-          ...metadata,
-          types: metadata.types.filter(isSchedulableReport),
-        }}
-        schedules={scheduleItemsQueryKey === queryKey ? schedules : []}
-        available={schedulesAvailable}
-        reason={scheduleReason}
-        state={scheduleState}
-        selected={selectedSchedule}
-        mutation={scheduleMutation}
-        message={scheduleMessage}
-        filters={scheduleFilters}
-        searchDraft={scheduleSearchDraft}
-        nextCursor={
-          scheduleItemsQueryKey === queryKey ? scheduleNextCursor : null
-        }
-        mayManage={mayManage}
-        recipientOptions={recipientOptions}
-        recipientsState={recipientsState}
-        onRetryRecipients={() => {
-          setRecipientsState('loading')
-          setRecipientsRead((read) => read + 1)
-        }}
-        onFiltersChange={(filters, typedSearch) =>
-          setParameters(
-            reportScheduleFiltersToSearchParams(filters, parameters),
-            typedSearch === undefined
-              ? undefined
-              : writeScheduleSearch(typedSearch),
-          )
-        }
-        onSelect={setSelectedSchedule}
-        onPreview={api.previewNextRun}
-        onSave={saveSchedule}
-        onDelete={setPendingScheduleDeletion}
-        onRetry={() => void loadSchedules()}
-        onLoadMore={() =>
-          void loadSchedules(scheduleNextCursor ?? undefined, true)
-        }
-      />
+      {deviceGroupScoped ? (
+        <Panel>
+          <header className="ui-panel__header">
+            <div className="ui-panel__heading">
+              <p className="ui-panel__eyebrow">Fleet-wide only</p>
+              <h2 className="ui-panel__title">Scheduled digests</h2>
+            </div>
+          </header>
+          <p>
+            Report schedules, recipients and external delivery require
+            fleet-wide access and are unavailable in a group-scoped session.
+          </p>
+        </Panel>
+      ) : (
+        <SchedulePanel
+          metadata={{
+            ...metadata,
+            types: metadata.types.filter(isSchedulableReport),
+          }}
+          schedules={scheduleItemsQueryKey === queryKey ? schedules : []}
+          available={schedulesAvailable}
+          reason={scheduleReason}
+          state={scheduleState}
+          selected={selectedSchedule}
+          mutation={scheduleMutation}
+          message={scheduleMessage}
+          filters={scheduleFilters}
+          searchDraft={scheduleSearchDraft}
+          nextCursor={
+            scheduleItemsQueryKey === queryKey ? scheduleNextCursor : null
+          }
+          mayManage={mayManage}
+          recipientOptions={recipientOptions}
+          recipientsState={recipientsState}
+          onRetryRecipients={() => {
+            setRecipientsState('loading')
+            setRecipientsRead((read) => read + 1)
+          }}
+          onFiltersChange={(filters, typedSearch) =>
+            setParameters(
+              reportScheduleFiltersToSearchParams(filters, parameters),
+              typedSearch === undefined
+                ? undefined
+                : writeScheduleSearch(typedSearch),
+            )
+          }
+          onSelect={setSelectedSchedule}
+          onPreview={api.previewNextRun}
+          onSave={saveSchedule}
+          onDelete={setPendingScheduleDeletion}
+          onRetry={() => void loadSchedules()}
+          onLoadMore={() =>
+            void loadSchedules(scheduleNextCursor ?? undefined, true)
+          }
+        />
+      )}
       {pendingScheduleDeletion === null ? null : (
         <ConfirmWithBlastRadius
           open
@@ -868,8 +943,12 @@ export function ReportDocumentView({
     .map((key) => `${key}=${parameters.get(key) ?? ''}`)
     .join('&')
   const capabilities = useContext(CapabilityContext)
+  const canOpenPackage =
+    capabilities !== null && consoleLinkVisible('package-detail', capabilities)
   const canBlockApp =
-    capabilities !== null && canDraftAppBlock(capabilities.hasCapability)
+    capabilities !== null &&
+    consoleLinkVisible('mdm-configuration-new', capabilities) &&
+    canDraftAppBlock(capabilities.hasCapability)
   const isTitlePatch = document.type === 'title-patch'
   const isAttributeInventory = document.type === 'custom-attributes'
   const scopedTitle = isTitlePatch && parameters.has('titleId')
@@ -935,11 +1014,14 @@ export function ReportDocumentView({
           </>
         ) : isTitlePatch &&
           row.kind === 'brew-package' &&
+          canOpenPackage &&
           key === 'package' &&
           row.packageKind &&
           row.package ? (
           <Link
-            to={`/software/packages/${encodeURIComponent(row.packageKind)}~${encodeURIComponent(row.package)}`}
+            to={consoleHref('package-detail', {
+              packageId: `${row.packageKind}~${row.package}`,
+            })}
           >
             {row.package}
           </Link>

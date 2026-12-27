@@ -30,7 +30,8 @@ func TestExportPersistsArtifactAndBulkReadReceiptAtomically(t *testing.T) {
 	// The download receipt uses the database clock. Fix the two range-boundary
 	// events in the past so that receipt cannot fall between them.
 	eventStart := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state,created_at) VALUES ($1,'owner','active',$2)`, actor, eventStart); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, eventStart); err != nil {
 		t.Fatal(err)
 	}
 	for index := range 2 {
@@ -227,7 +228,8 @@ func TestExportPersistsArtifactAndBulkReadReceiptAtomically(t *testing.T) {
 		from := eventStart.Add(2 * time.Minute)
 		until := from.Add(time.Second)
 		credential, use, applied, foreign, other := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-		if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',$2)`, other, eventStart); err != nil {
+		if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, other, eventStart); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, `INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at)
@@ -526,7 +528,8 @@ func TestExportUsesTimelineRangeBoundaries(t *testing.T) {
 	pool := testdb.StartWithSchema(t, source).ApplicationPool()
 	actor := uuid.New()
 	at := time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',$2)`, actor, at); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, at); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 2 {

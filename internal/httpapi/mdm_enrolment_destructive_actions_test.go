@@ -37,7 +37,8 @@ func TestMDMEnrolmentDestructiveActionsFollowTheCapability(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'admin','active')`, user)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, user)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), sid)
 	iPhone, mac := "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
@@ -128,7 +129,7 @@ func TestMDMEnrolmentDestructiveActionsFollowTheCapability(t *testing.T) {
 	}
 	// For Operator and Auditor the destructive actions are absent, not merely disabled.
 	for _, role := range []string{"operator", "auditor"} {
-		exec(`UPDATE users SET role=$2 WHERE id=$1`, user, role)
+		exec(`UPDATE access_assignments SET role=$2 WHERE user_id=$1`, user, role)
 		assertRTSReadback(iPhone, "Device erase permission is required")
 		for _, id := range []string{iPhone, mac} {
 			got = actions(id)
@@ -167,7 +168,8 @@ func TestMDMEnrolmentDestructiveActionsFollowSessionAuthority(t *testing.T) {
 	session := func(role string, revoked bool) auth.Session {
 		t.Helper()
 		user, sid := uuid.New(), uuid.New()
-		exec(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+		exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 		token := profileRemovalHTTPDigest("authority-token", sid[:])
 		csrf := profileRemovalHTTPDigest("authority-csrf", sid[:])
 		exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])

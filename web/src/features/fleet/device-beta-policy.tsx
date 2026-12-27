@@ -24,9 +24,9 @@ type DeviceBetaPolicyProps = {
   readonly preEnrolment?: boolean
 }
 
-/** One device's beta policy, on its record. Owners only. */
+/** One device's beta policy, on its record. Owners and Admins only. */
 export function DeviceBetaPolicy(props: DeviceBetaPolicyProps) {
-  if (!useContext(CapabilityContext)?.ownerAuthority) return null
+  if (!useContext(CapabilityContext)?.administrativeAuthority) return null
   return (
     <section aria-label="Apple beta policy">
       <Panel>

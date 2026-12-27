@@ -133,9 +133,11 @@ export function DeviceDetailPage() {
   const [parameters] = useSearchParams()
   const {
     role,
-    ownerAuthority,
+    administrativeAuthority,
     deviceDataErasureAuthority,
     deviceGroupScoped,
+    hasFleetCapability,
+    hasOperation,
     appleMDMDisabled,
     hasCapability,
   } = useCapabilities()
@@ -425,13 +427,17 @@ export function DeviceDetailPage() {
       device={workspace.device}
       api={ownerApi}
       client={authClient}
-      hasCapability={hasCapability}
+      hasCapability={(key) =>
+        key === 'device.destructive'
+          ? hasOperation('mdm.remote-operations', key)
+          : hasCapability(key)
+      }
       deviceGroupScoped={deviceGroupScoped}
       appleMDMDisabled={appleMDMDisabled}
       refreshing={workspaceState === 'loading'}
       onRefresh={() => void loadWorkspace()}
       role={role}
-      ownerAuthority={ownerAuthority}
+      administrativeAuthority={administrativeAuthority}
       deviceDataErasureAuthority={deviceDataErasureAuthority}
       onRevoked={() => {
         void loadWorkspace()
@@ -456,10 +462,9 @@ export function DeviceDetailPage() {
           <>
             {workspace.device.platform === 'macos' &&
             mayReviewLinks(
-              role,
-              hasCapability('device-groups.manage'),
+              hasFleetCapability('device-groups.manage'),
               deviceGroupScoped,
-              ownerAuthority,
+              administrativeAuthority,
             ) ? (
               <SuggestedLinkReview
                 key={workspace.device.id}
@@ -513,7 +518,11 @@ export function DeviceDetailPage() {
               }
               selectedTab={tab}
               workspace={workspace}
-              hasCapability={hasCapability}
+              hasCapability={(key) =>
+                key === 'device-secrets.reveal'
+                  ? hasFleetCapability(key)
+                  : hasCapability(key)
+              }
               deviceGroupScoped={deviceGroupScoped}
               appleMDMDisabled={appleMDMDisabled}
               onRefresh={loadWorkspace}
@@ -548,7 +557,7 @@ export interface DeviceRecordActionsProps {
     'id' | 'name' | 'platform' | 'authorityStatus' | 'retiredAt'
   >
   readonly role: SessionRole
-  readonly ownerAuthority: boolean
+  readonly administrativeAuthority: boolean
   readonly deviceDataErasureAuthority: boolean
   readonly hasCapability: (capability: ConsoleCapability) => boolean
   readonly deviceGroupScoped?: boolean
@@ -564,7 +573,7 @@ export interface DeviceRecordActionsProps {
 export function DeviceRecordActions({
   device,
   role,
-  ownerAuthority,
+  administrativeAuthority,
   deviceDataErasureAuthority,
   hasCapability,
   deviceGroupScoped = false,
@@ -599,7 +608,7 @@ export function DeviceRecordActions({
         refreshing={refreshing}
         onRefresh={onRefresh}
         role={role}
-        ownerAuthority={ownerAuthority}
+        administrativeAuthority={administrativeAuthority}
         deviceId={device.id}
         deviceName={device.name}
         platform={device.platform}
@@ -686,10 +695,10 @@ function CorrelatedBetaPolicy({
 }: {
   readonly enrolmentId: string
 }) {
-  const { ownerAuthority } = useCapabilities()
+  const { administrativeAuthority } = useCapabilities()
   const [detail, setDetail] = useState<MDMFleetEnrolmentDetail | null>(null)
   useEffect(() => {
-    if (!ownerAuthority) return
+    if (!administrativeAuthority) return
     let current = true
     void ownerApi.getMDMEnrolment(enrolmentId).then(
       (result) => {
@@ -700,7 +709,7 @@ function CorrelatedBetaPolicy({
     return () => {
       current = false
     }
-  }, [enrolmentId, ownerAuthority])
+  }, [enrolmentId, administrativeAuthority])
   const enrolment = detail?.enrolment
   if (
     !enrolment ||
@@ -912,7 +921,8 @@ export function DeviceDetailTabContents({
               deviceId={workspace.device.id}
               mayRevealFileVault={
                 workspace.device.platform === 'macos' &&
-                hasCapability('device-secrets.reveal')
+                hasCapability('device-secrets.reveal') &&
+                !deviceGroupScoped
               }
             />
           </RecordTabGroup>
@@ -963,7 +973,7 @@ export function DeviceDetailTabContents({
                 key={`scripts-${workspace.device.id}`}
                 deviceId={workspace.device.id}
                 deviceName={workspace.device.name}
-                canRun={!deviceGroupScoped}
+                canRun={!deviceGroupScoped || hasCapability('fleet.read')}
               />
             ) : null}
           </RecordTabGroup>

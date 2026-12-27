@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/deliveryurl"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -117,7 +118,7 @@ func (s *Service) loadHosted(ctx context.Context, tx pgx.Tx, id uuid.UUID) (host
 
 func (s *Service) loadHostedApplication(ctx context.Context, tx pgx.Tx, id uuid.UUID) (hostedDelivery, error) {
 	row, err := mdmdb.New(tx).GetMDMHostedPackageDeliveryBinding(ctx, mdmdb.GetMDMHostedPackageDeliveryBindingParams{
-		DeliveryID: hostedUUID(id), HostedCommandBody: appinstall.HostedCommandBody(), OneOffLocatorPrefix: appinstall.OneOffPackageLocator,
+		DeliveryID: pgconv.ZeroToNullUUID(id), HostedCommandBody: appinstall.HostedCommandBody(), OneOffLocatorPrefix: appinstall.OneOffPackageLocator,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return hostedDelivery{}, ErrNotFound
@@ -231,14 +232,12 @@ func hostedAuthorised(ctx context.Context, tx pgx.Tx, d hostedDelivery) (bool, e
 	}
 	ids := make([]pgtype.UUID, len(assignments))
 	for i, id := range assignments {
-		ids[i] = hostedUUID(id)
+		ids[i] = pgconv.ZeroToNullUUID(id)
 	}
 	return queries.HasMDMHostedPackageAssignment(ctx, mdmdb.HasMDMHostedPackageAssignmentParams{
-		ItemID: hostedUUID(d.item), Assignments: ids, RevisionID: hostedUUID(d.revision),
+		ItemID: pgconv.ZeroToNullUUID(d.item), Assignments: ids, RevisionID: pgconv.ZeroToNullUUID(d.revision),
 	})
 }
-
-func hostedUUID(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: id != uuid.Nil} }
 
 func (s *Service) hostedURL(route string, d hostedDelivery, access deliveryurl.Access) string {
 	return s.packageOrigin + appinstall.HostedRoutePrefix + d.id.String() + "/" + access.Expires() + "/" + access.Signature() + route
@@ -254,8 +253,8 @@ func (s *Service) Materialise(ctx context.Context, tx pgx.Tx, delivery command.S
 		return nil, command.ErrSecretUnavailable
 	}
 	id, err := mdmdb.New(tx).FindMDMHostedPackageDeliveryForCommand(ctx, mdmdb.FindMDMHostedPackageDeliveryForCommandParams{
-		CommandID: hostedUUID(delivery.CommandID), QueueID: hostedUUID(delivery.QueueID),
-		CommandUuid: delivery.CommandUUID, EnrolmentID: hostedUUID(delivery.EnrolmentID),
+		CommandID: pgconv.ZeroToNullUUID(delivery.CommandID), QueueID: pgconv.ZeroToNullUUID(delivery.QueueID),
+		CommandUuid: delivery.CommandUUID, EnrolmentID: pgconv.ZeroToNullUUID(delivery.EnrolmentID),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, command.ErrSecretUnavailable
@@ -343,7 +342,7 @@ func (s *Service) OpenHostedPackage(ctx context.Context, id uuid.UUID, access de
 	}); err != nil {
 		return HostedPackage{}, err
 	}
-	file, err := s.store.open(ctx, hosted.sha256, hosted.size)
+	file, err := s.openRevisionObject(ctx, hosted.item, hosted.revision, hosted.sha256, hosted.size)
 	if err != nil {
 		return HostedPackage{}, err
 	}

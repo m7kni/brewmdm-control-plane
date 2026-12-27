@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 )
 
@@ -109,7 +110,7 @@ type onboardingRepository struct {
 
 func newOnboardingRepository(ctx context.Context, r onboardingReader, e OnboardingEnvelope) (onboardingRepository, error) {
 	out := onboardingRepository{reader: r, envelope: e}
-	if r == nil || e == nil || r.QueryRow(ctx, `SELECT instance_id::text FROM brewmdm_instance_identity WHERE singleton`).Scan(&out.instance) != nil || !localID(out.instance) {
+	if r == nil || e == nil || r.QueryRow(ctx, `SELECT instance_id::text FROM brewmdm_instance_identity WHERE singleton`).Scan(&out.instance) != nil || !canonicalid.Valid(out.instance) {
 		return out, ErrCustodyUnavailable
 	}
 	return out, nil
@@ -120,7 +121,7 @@ func (r onboardingRepository) key(ctx context.Context, id string) (onboardingKey
 	}
 	var sealed brewcrypto.SealedADEOnboarding
 	var created time.Time
-	if !localID(id) || r.reader.QueryRow(ctx, `SELECT dek_generation,aad_version,nonce,ciphertext,tag,created_at FROM mdm_ade_onboarding_key_custody WHERE key_id=$1`, id).Scan(&sealed.DEKGeneration, &sealed.AADVersion, &sealed.Nonce, &sealed.Ciphertext, &sealed.Tag, &created) != nil {
+	if !canonicalid.Valid(id) || r.reader.QueryRow(ctx, `SELECT dek_generation,aad_version,nonce,ciphertext,tag,created_at FROM mdm_ade_onboarding_key_custody WHERE key_id=$1`, id).Scan(&sealed.DEKGeneration, &sealed.AADVersion, &sealed.Nonce, &sealed.Ciphertext, &sealed.Tag, &created) != nil {
 		return onboardingKeyPayload{}, ErrCustodyUnavailable
 	}
 	raw, err := r.envelope.OpenADEOnboardingKey(ctx, id, sealed)
@@ -141,7 +142,7 @@ func decodeCredentialKey(raw []byte, instance, id string, created time.Time) (on
 func (r onboardingRepository) stateRaw(ctx context.Context, id string) ([]byte, string, string, string, error) {
 	var sealed brewcrypto.SealedADEOnboarding
 	var kind, intent, op string
-	if !localID(id) || r.reader.QueryRow(ctx, `SELECT dek_generation,aad_version,nonce,ciphertext,tag,record_kind,intent_id::text,operation_digest FROM mdm_ade_onboarding_records WHERE record_id=$1`, id).Scan(&sealed.DEKGeneration, &sealed.AADVersion, &sealed.Nonce, &sealed.Ciphertext, &sealed.Tag, &kind, &intent, &op) != nil {
+	if !canonicalid.Valid(id) || r.reader.QueryRow(ctx, `SELECT dek_generation,aad_version,nonce,ciphertext,tag,record_kind,intent_id::text,operation_digest FROM mdm_ade_onboarding_records WHERE record_id=$1`, id).Scan(&sealed.DEKGeneration, &sealed.AADVersion, &sealed.Nonce, &sealed.Ciphertext, &sealed.Tag, &kind, &intent, &op) != nil {
 		return nil, "", "", "", ErrCustodyUnavailable
 	}
 	raw, err := r.envelope.OpenADEOnboardingState(ctx, id, sealed)
@@ -163,7 +164,7 @@ func (r onboardingRepository) intent(ctx context.Context, id string) (onboarding
 }
 func decodeCredentialIntent(raw []byte, instance, id, kind, intent, op string) (onboardingIntent, error) {
 	var p onboardingIntent
-	if !requiredOnboardingFields(raw, "version", "record_id", "instance_id", "kind", "session_id", "mode", "key_id", "certificate_digest", "base", "predecessor_id", "created_at", "operation_digest", "rotation_reason", "prior_key_incident", "acknowledge_prior_key_incident") || strictOnboardingJSON(raw, &p) != nil || p.Version != 1 || p.RecordID != id || p.InstanceID != instance || p.Kind != "intent" || kind != p.Kind || intent != id || op != p.OperationDigest || !validDigest(op) || !localID(p.SessionID) || !localID(p.KeyID) || !validDigest(p.CertificateDigest) || !utcInstant(p.CreatedAt) {
+	if !requiredOnboardingFields(raw, "version", "record_id", "instance_id", "kind", "session_id", "mode", "key_id", "certificate_digest", "base", "predecessor_id", "created_at", "operation_digest", "rotation_reason", "prior_key_incident", "acknowledge_prior_key_incident") || strictOnboardingJSON(raw, &p) != nil || p.Version != 1 || p.RecordID != id || p.InstanceID != instance || p.Kind != "intent" || kind != p.Kind || intent != id || op != p.OperationDigest || !validDigest(op) || !canonicalid.Valid(p.SessionID) || !canonicalid.Valid(p.KeyID) || !validDigest(p.CertificateDigest) || !utcInstant(p.CreatedAt) {
 		return p, ErrCustodyUnavailable
 	}
 	req := OnboardingStartRequest{Mode: p.Mode, RotationReason: p.RotationReason}
@@ -178,7 +179,7 @@ func decodeCredentialIntent(raw []byte, instance, id, kind, intent, op string) (
 			}
 		}
 	}
-	if !req.valid() || (p.Mode == "rotate-key" && p.PriorKeyIncident == nil && *p.RotationReason != "planned-rotation") || (p.Mode != "rotate-key" && (p.PriorKeyIncident != nil || p.AcknowledgePriorKeyIncident)) || (p.Base == nil) != (p.Mode == "initial") || (p.PredecessorID != nil && !localID(*p.PredecessorID)) {
+	if !req.valid() || (p.Mode == "rotate-key" && p.PriorKeyIncident == nil && *p.RotationReason != "planned-rotation") || (p.Mode != "rotate-key" && (p.PriorKeyIncident != nil || p.AcknowledgePriorKeyIncident)) || (p.Base == nil) != (p.Mode == "initial") || (p.PredecessorID != nil && !canonicalid.Valid(*p.PredecessorID)) {
 		return p, ErrCustodyUnavailable
 	}
 	if p.Base != nil {
@@ -192,7 +193,7 @@ func decodeCredentialIntent(raw []byte, instance, id, kind, intent, op string) (
 			return p, ErrCustodyUnavailable
 		}
 		b := p.Base
-		if b.OrgID != "" && !ValidServerIdentifier(b.OrgID) || !localID(b.Version) || !onboardingServerIdentifier(b.ServerUUID) || !onboardingMetadataText(b.ServerName) || !onboardingMetadataText(b.AccountHint) || !utcInstant(b.ExpiresAt) || (b.PriorKeyID == nil) != (b.PriorCertificateDigest == nil) || (b.PriorKeyID != nil && (!localID(*b.PriorKeyID) || !validDigest(*b.PriorCertificateDigest))) {
+		if b.OrgID != "" && !ValidServerIdentifier(b.OrgID) || !canonicalid.Valid(b.Version) || !onboardingServerIdentifier(b.ServerUUID) || !onboardingMetadataText(b.ServerName) || !onboardingMetadataText(b.AccountHint) || !utcInstant(b.ExpiresAt) || (b.PriorKeyID == nil) != (b.PriorCertificateDigest == nil) || (b.PriorKeyID != nil && (!canonicalid.Valid(*b.PriorKeyID) || !validDigest(*b.PriorCertificateDigest))) {
 			return p, ErrCustodyUnavailable
 		}
 		if (p.Mode == "renew" || p.Mode == "rotate-key") && b.PriorKeyID == nil || p.Mode == "adopt-instance-key" && b.PriorKeyID != nil {
@@ -227,7 +228,7 @@ func decodeCredentialTerminal(raw []byte, instance, id, kind, intent, op string,
 	}
 	switch p.Outcome {
 	case "completed":
-		if p.CandidateID == nil || p.InstalledVersion == nil || p.ExpectedServerUUID == nil || !localID(*p.CandidateID) || !localID(*p.InstalledVersion) || !onboardingServerIdentifier(*p.ExpectedServerUUID) {
+		if p.CandidateID == nil || p.InstalledVersion == nil || p.ExpectedServerUUID == nil || !canonicalid.Valid(*p.CandidateID) || !canonicalid.Valid(*p.InstalledVersion) || !onboardingServerIdentifier(*p.ExpectedServerUUID) {
 			return p, ErrCustodyUnavailable
 		}
 	case "abandoned":
@@ -299,7 +300,7 @@ func (r onboardingRepository) candidate(ctx context.Context, id string, i onboar
 	var sealed brewcrypto.SealedADEOnboarding
 	var intent, op string
 	var created time.Time
-	if !localID(id) || r.reader.QueryRow(ctx, `SELECT dek_generation,aad_version,nonce,ciphertext,tag,intent_id::text,operation_digest,created_at FROM mdm_ade_onboarding_candidates WHERE candidate_id=$1`, id).Scan(&sealed.DEKGeneration, &sealed.AADVersion, &sealed.Nonce, &sealed.Ciphertext, &sealed.Tag, &intent, &op, &created) != nil {
+	if !canonicalid.Valid(id) || r.reader.QueryRow(ctx, `SELECT dek_generation,aad_version,nonce,ciphertext,tag,intent_id::text,operation_digest,created_at FROM mdm_ade_onboarding_candidates WHERE candidate_id=$1`, id).Scan(&sealed.DEKGeneration, &sealed.AADVersion, &sealed.Nonce, &sealed.Ciphertext, &sealed.Tag, &intent, &op, &created) != nil {
 		return onboardingCandidate{}, ErrCustodyUnavailable
 	}
 	raw, err := r.envelope.OpenADEOnboardingCandidate(ctx, id, sealed)

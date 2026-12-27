@@ -369,43 +369,6 @@ func (q *Queries) GetPolicyDeviceSigningEpoch(ctx context.Context, deviceID pgty
 	return signing_epoch, err
 }
 
-const getPolicyReadAuthority = `-- name: GetPolicyReadAuthority :one
-SELECT user_record.role
-FROM sessions AS session_record
-JOIN users AS user_record ON user_record.id = session_record.user_id
-WHERE session_record.id = $1
-  AND session_record.user_id = $2
-  AND session_record.scope = 'general'
-  AND session_record.revoked_at IS NULL
-  AND session_record.idle_expires_at > clock_timestamp()
-  AND session_record.absolute_expires_at > clock_timestamp()
-  AND user_record.state = 'active'
-`
-
-type GetPolicyReadAuthorityParams struct {
-	SessionID pgtype.UUID
-	UserID    pgtype.UUID
-}
-
-// GetPolicyReadAuthority
-//
-//	SELECT user_record.role
-//	FROM sessions AS session_record
-//	JOIN users AS user_record ON user_record.id = session_record.user_id
-//	WHERE session_record.id = $1
-//	  AND session_record.user_id = $2
-//	  AND session_record.scope = 'general'
-//	  AND session_record.revoked_at IS NULL
-//	  AND session_record.idle_expires_at > clock_timestamp()
-//	  AND session_record.absolute_expires_at > clock_timestamp()
-//	  AND user_record.state = 'active'
-func (q *Queries) GetPolicyReadAuthority(ctx context.Context, arg GetPolicyReadAuthorityParams) (pgtype.Text, error) {
-	row := q.db.QueryRow(ctx, getPolicyReadAuthority, arg.SessionID, arg.UserID)
-	var role pgtype.Text
-	err := row.Scan(&role)
-	return role, err
-}
-
 const getPolicyReadBaselineByRevision = `-- name: GetPolicyReadBaselineByRevision :one
 SELECT id, revision, activated_by_owner_user_id, activated_at, signing_epoch,
        canonical_payload, canonical_payload_digest
@@ -1396,14 +1359,14 @@ func (q *Queries) LockPolicyInstance(ctx context.Context) (LockPolicyInstanceRow
 }
 
 const lockPolicyOwnerAuthority = `-- name: LockPolicyOwnerAuthority :one
-SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at, user_record.role
+SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at
 FROM sessions AS session
 JOIN users AS user_record ON user_record.id = session.user_id
 WHERE session.id = $1
   AND session.user_id = $2
   AND session.scope = 'general'
   AND session.revoked_at IS NULL
-  AND user_record.state = 'active'
+  AND user_record.state = 'active' AND user_record.removed_at IS NULL
 FOR UPDATE OF session, user_record
 `
 
@@ -1416,29 +1379,23 @@ type LockPolicyOwnerAuthorityRow struct {
 	FreshAt           pgtype.Timestamptz
 	IdleExpiresAt     pgtype.Timestamptz
 	AbsoluteExpiresAt pgtype.Timestamptz
-	Role              pgtype.Text
 }
 
 // LockPolicyOwnerAuthority
 //
-//	SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at, user_record.role
+//	SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at
 //	FROM sessions AS session
 //	JOIN users AS user_record ON user_record.id = session.user_id
 //	WHERE session.id = $1
 //	  AND session.user_id = $2
 //	  AND session.scope = 'general'
 //	  AND session.revoked_at IS NULL
-//	  AND user_record.state = 'active'
+//	  AND user_record.state = 'active' AND user_record.removed_at IS NULL
 //	FOR UPDATE OF session, user_record
 func (q *Queries) LockPolicyOwnerAuthority(ctx context.Context, arg LockPolicyOwnerAuthorityParams) (LockPolicyOwnerAuthorityRow, error) {
 	row := q.db.QueryRow(ctx, lockPolicyOwnerAuthority, arg.SessionID, arg.UserID)
 	var i LockPolicyOwnerAuthorityRow
-	err := row.Scan(
-		&i.FreshAt,
-		&i.IdleExpiresAt,
-		&i.AbsoluteExpiresAt,
-		&i.Role,
-	)
+	err := row.Scan(&i.FreshAt, &i.IdleExpiresAt, &i.AbsoluteExpiresAt)
 	return i, err
 }
 

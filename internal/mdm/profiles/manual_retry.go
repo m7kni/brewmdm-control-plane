@@ -11,6 +11,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/micromdm/plist"
@@ -126,7 +127,7 @@ func requireProfileRetryAuthority(ctx context.Context, tx pgx.Tx, session auth.S
 }
 
 func (store *PostgresStore) RetryDelivery(ctx context.Context, session auth.Session, enrolmentID, actionID, failedCommandUUID string) error {
-	if store == nil || store.pool == nil || store.appender == nil || !canonicalUUID(enrolmentID) || !canonicalUUID(actionID) || !canonicalUUID(failedCommandUUID) {
+	if store == nil || store.pool == nil || store.appender == nil || !canonicalid.Valid(enrolmentID) || !canonicalid.Valid(actionID) || !canonicalid.Valid(failedCommandUUID) {
 		return ErrInvalidDelivery
 	}
 	enrolment, action := mustUUID(enrolmentID), mustUUID(actionID)

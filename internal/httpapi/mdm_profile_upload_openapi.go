@@ -95,10 +95,10 @@ func addMDMProfileUploadOpenAPI(document map[string]any) {
 	}}
 	paths["/api/v1/mdm/profiles"] = map[string]any{"post": map[string]any{
 		"summary": "Import a raw configuration profile or upload it to an enrolment",
-		"description": "Browser uploads require fresh operations.create authority. A fresh SSO Owner may use this raw upload route. " +
-			"A custom profile also requires software.manage (Owner or Admin). A profile is custom unless it holds exactly one payload of a type in Apple's schema, other than com.apple.ManagedClient.preferences, and no profile keys beyond PayloadContent, PayloadDisplayName, PayloadIdentifier, PayloadScope, PayloadType, PayloadUUID and PayloadVersion. An upload without enrolmentId, one with interactive presentation and one that replaces a custom profile require it whatever they hold. " +
-			"Without enrolmentId, an upload by a browser or an Owner-issued agent credential stores a new unassigned profile for later group assignment. Omitting the target does not queue delivery or replace an existing profile. Target-specific validation happens when evaluating an assignment. " +
-			"With enrolmentId, an agent credential uploads and replaces profiles under the same rules as its issuing Owner. " +
+		"description": "Browser uploads require fresh operations.create authority. An Owner or Admin with recent identity-provider confirmation may use this raw upload route. " +
+			"A custom profile also requires a fleet-wide Owner or Admin holding operations.create and software.manage (never a delegated custom role). A profile is custom unless it holds exactly one payload of a type in Apple's schema, other than com.apple.ManagedClient.preferences, and no profile keys beyond PayloadContent, PayloadDisplayName, PayloadIdentifier, PayloadScope, PayloadType, PayloadUUID and PayloadVersion. An upload without enrolmentId, one with interactive presentation and one that replaces a custom profile require it whatever they hold. " +
+			"Without enrolmentId, an upload by a browser or an Owner- or Admin-issued agent credential stores a new unassigned profile for later group assignment. Omitting the target does not queue delivery or replace an existing profile. Target-specific validation happens when evaluating an assignment. " +
+			"With enrolmentId, an agent credential uploads and replaces profiles under the same rules as its issuer. " +
 			"FileVault escrow and FileVault enablement payloads can't be uploaded as raw profiles. Refusal occurs before storage and before idempotency replay. A payload type or key the generated Apple schema marks supervised-only is refused with 400 and named in payloadType, and in parameter when the key path is short and made of safe characters, when the target is explicitly unsupervised (requires-supervision) or its supervision is unknown (requires-known-supervision). A key or payload type the target's platform does not offer (unavailable-on-platform), that its OS version removed (removed-at-os, with replacement when the generated metadata names one) or that Apple's schema does not define (unknown-key) is refused with 400 and named in payloadType, and in parameter when the key path is short and made of safe characters (otherwise parameter is omitted, never truncated). " +
 			"PayloadEnabled, which vendor profiles often carry, is accepted when it is true. Any other value is refused with 400 (payload-enabled-not-true), because Apple documents no effect for it. " +
 			"A profile that carries App Auto-Patch or other patcher preferences is refused with 400 (reserved-patcher-domain). Use the App Auto-Patch settings instead.",
@@ -151,7 +151,7 @@ func addMDMProfileUploadOpenAPI(document map[string]any) {
 	})
 	paths["/api/v1/mdm/profiles/library/{profileId}/revisions"] = map[string]any{"post": map[string]any{
 		"summary":     "Replace a library profile with a new file",
-		"description": "Requires software.manage authority from a browser session (Owner or Admin) or an Owner-issued agent credential. profileId is any stored revision of the library profile. The file must keep the profile's PayloadIdentifier and differ from the current revision, and its PayloadUUID must not reuse an earlier revision's with different bytes (cause profile-uuid-reused). No target is chosen and nothing is delivered by this call. The response lists the assignments that still serve an earlier revision; the reinstall choice is recorded on the revision, so a later publication of a listed workload follows it.",
+		"description": "Requires a fleet-wide Owner or Admin browser session holding operations.create and software.manage (never a delegated custom role) or an Owner- or Admin-issued agent credential. profileId is any stored revision of the library profile. The file must keep the profile's PayloadIdentifier and differ from the current revision, and its PayloadUUID must not reuse an earlier revision's with different bytes (cause profile-uuid-reused). No target is chosen and nothing is delivered by this call. The response lists the assignments that still serve an earlier revision; the reinstall choice is recorded on the revision, so a later publication of a listed workload follows it.",
 		"security":    []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}, {"AgentCredentialBearer": []string{}}},
 		"parameters": agentOmitsBrowserHeaders([]map[string]any{
 			{"name": "profileId", "in": "path", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}},
@@ -176,6 +176,49 @@ func addMDMProfileUploadOpenAPI(document map[string]any) {
 			"403": map[string]any{"description": "Forbidden"},
 			"404": map[string]any{"description": "profileId is not a library profile revision"},
 			"409": map[string]any{"description": "Conflict: a stale expectedRevision, an archived profile, a file identical to the current revision, a reused PayloadUUID (cause profile-uuid-reused), or the request key reused with a different file."},
+			"503": map[string]any{"description": "Dependency unavailable"},
+		},
+	}}
+	schemas["MDMProfileFormRevisionSettings"] = closedOpenAPIObject([]string{"displayName", "payloadType", "payload"}, map[string]any{
+		"displayName":  map[string]any{"type": "string", "minLength": 1, "maxLength": 1024},
+		"payloadType":  map[string]any{"type": "string", "description": "Generated Apple profile payload type outside ManagedClient.preferences, login scripts and FileVault."},
+		"payloadScope": map[string]any{"type": "string", "enum": []string{"System", "User"}},
+		"payload":      map[string]any{"type": "object", "description": "Structured settings validated and rendered on the server into an unsigned configuration profile."},
+	})
+	schemas["MDMProfileFormRevisionRequest"] = closedOpenAPIObject([]string{"expectedRevision", "settings", "reinstall", "groupIds", "copy"}, map[string]any{
+		"expectedRevision": map[string]any{"type": "integer", "minimum": 0, "description": "Current revision number for an in-place edit (minimum 1 when copy is false)."},
+		"settings":         map[string]any{"$ref": "#/components/schemas/MDMProfileFormRevisionSettings"},
+		"reinstall":        map[string]any{"type": "boolean"},
+		"groupIds":         idList("Named device groups to cover and assign. Required non-empty when copy is true."),
+		"copy":             map[string]any{"type": "boolean", "description": "When true, creates a distinct profile identifier assigned to groupIds while preserving the original item."},
+	})
+	schemas["MDMProfileFormRevisionResult"] = closedOpenAPIObject([]string{"profileId", "revision", "profileIdentifier", "reinstall", "assignmentIds"}, map[string]any{
+		"profileId":         map[string]any{"type": "string", "format": "uuid"},
+		"revision":          map[string]any{"type": "integer", "minimum": 1},
+		"profileIdentifier": map[string]any{"type": "string"},
+		"reinstall":         map[string]any{"type": "boolean"},
+		"assignmentIds":     idList("Group layer assignment identifiers created or advanced for groupIds."),
+	})
+	paths[mdmProfileLibraryFormRevisionsPath] = map[string]any{"post": map[string]any{
+		"summary":     "Save a server-rendered settings-form revision or local copy of a library profile",
+		"description": "Requires operations.create. Validates and renders settings on the server with no raw file input. When copy is false, a limited caller may edit only when at least one current assignment exists and every current and proposed assignment targets a named group covered by a complete role assignment; shared, unassigned and fleet-wide items require fleet-wide operations.create. When copy is true, creates a distinct identifier and authorised group assignments together while preserving the original and all import restrictions.",
+		"security":    []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}, {"AgentCredentialBearer": []string{}}},
+		"parameters": agentOmitsBrowserHeaders([]map[string]any{
+			{"name": "profileId", "in": "path", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}},
+			{"name": "Idempotency-Key", "in": "header", "required": true, "schema": mdmIdempotencyKeySchema()},
+			{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string", "format": "uri"}},
+			{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": map[string]any{"type": "string"}},
+			{"name": "Sec-Fetch-Site", "in": "header", "required": true, "schema": map[string]any{"const": "same-origin"}},
+			{"name": "Sec-Fetch-Mode", "in": "header", "required": true, "schema": map[string]any{"const": "cors"}},
+		}),
+		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/MDMProfileFormRevisionRequest"}}}},
+		"responses": map[string]any{
+			"201": pppcJSONResponse("Form revision or local copy stored.", "MDMProfileFormRevisionResult"),
+			"400": map[string]any{"description": "Invalid request or settings"},
+			"401": map[string]any{"description": "Unauthorized"},
+			"403": map[string]any{"description": "Forbidden"},
+			"404": map[string]any{"description": "Profile not found or not visible"},
+			"409": map[string]any{"description": "Conflict: stale expectedRevision, archived profile, identical content, missing group layer priority or a Git-owned assignment. A code-owned response identifies the resource key and source revision."},
 			"503": map[string]any{"description": "Dependency unavailable"},
 		},
 	}}
@@ -243,7 +286,7 @@ func addMDMProfileBackupOpenAPI(paths, schemas map[string]any) {
 	responses["409"] = map[string]any{"description": "Conflict. The destination already has this profile's assignment identity, current or retracted, so restore does not replace it; or the exported profile has masked values (cause " + mdmProfileBackupMaskedCause + "). Enter the masked values in the profile and upload it with the ordinary upload route."}
 	paths[mdmProfileBackupRestorePath] = map[string]any{"post": map[string]any{
 		"summary":     "Restore an uploaded profile from a fleet export to an enrolment",
-		"description": "Requires fresh software.manage authority (Owner or Admin) with browser session and CSRF cookies, or a full-access Owner agent credential. Send one exported MDMProfile resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolments and groups are references only and are never applied. The profile passes the same validation as an ordinary upload. Restore is create-only. A 202 reports evaluation_pending, not installation: read the enrolment's profile list for its evaluation.",
+		"description": "Requires operations.create covering the destination enrolment when both the restored profile and any latest stored revision under its identifier pass FromSettingsForm; otherwise requires a fleet-wide Owner or Admin session holding operations.create and software.manage (never a delegated custom role) or a full-access Owner or Admin agent credential. Send one exported MDMProfile resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolments and groups are references only and are never applied. The profile passes the same validation as an ordinary upload. Restore is create-only. A 202 reports evaluation_pending, not installation: read the enrolment's profile list for its evaluation.",
 		"security":    upload["security"], "parameters": parameters,
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/MDMProfileBackupRestoreRequest"}}}},
 		"responses":   responses,

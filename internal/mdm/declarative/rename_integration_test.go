@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 type declarationRenameState struct {
@@ -125,7 +126,7 @@ func TestOperatorRenameChangesTheNameWithoutARevision(t *testing.T) {
 	})
 
 	other := uuid.New()
-	if _, err := fixture.harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, other); err != nil {
+	if _, err := rolefixture.Create(ctx, fixture.harness.ApplicationPool(), rolefixture.RoleSpec{UserID: other, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 

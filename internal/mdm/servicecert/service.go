@@ -33,10 +33,10 @@ import (
 )
 
 // Capabilities. The configuration holds the CA challenge, so saving and
-// reading one needs the Owner-only endpoint-secret custody capability, and
-// saving also a fresh native Owner session. Queueing a delivery or recording a
-// revocation needs operations.create plus a native Owner session, with no
-// passkey-age window (owner decision P4, #1550).
+// reading one needs the administrative endpoint-secret custody capability, and
+// saving in a browser also needs a confirmed Owner or Admin session. Queueing a
+// delivery or recording a revocation needs operations.create and administrative
+// authority, with no proof-age window (owner decision P4, #1550).
 const (
 	configurationCapability = authz.EndpointSecretsManage
 	deliveryCapability      = authz.OperationsCreate
@@ -110,7 +110,7 @@ type authority int
 const (
 	// readAuthority is the capability read; an agent grant may hold it.
 	readAuthority authority = iota
-	// routineNativeAuthority is a write by a native Owner on the signed-in
+	// routineNativeAuthority is a write by an Owner or Admin on the signed-in
 	// session: deliveries and revocations (owner decision P4, #1550).
 	routineNativeAuthority
 	// stepUpNativeAuthority adds the passkey window: a configuration save
@@ -146,12 +146,12 @@ func authorize(ctx context.Context, tx pgx.Tx, session auth.Session, capability 
 	// capability check then reads under the same locks.
 	switch mode {
 	case stepUpNativeAuthority:
-		if auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sessionID, now) != nil {
+		if auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, sessionID, now) != nil {
 			return uuid.Nil, time.Time{}, ErrForbidden
 		}
 		err = auth.RequireFreshSessionCapability(ctx, tx, actor, sessionID, now, capability)
 	case routineNativeAuthority:
-		if auth.RequireNativeOwnerSession(ctx, tx, actor, sessionID, now) != nil {
+		if auth.RequireNativeAdministrativeSession(ctx, tx, actor, sessionID, now) != nil {
 			return uuid.Nil, time.Time{}, ErrForbidden
 		}
 		err = auth.RequireRoutineSessionCapability(ctx, tx, actor, sessionID, now, capability)

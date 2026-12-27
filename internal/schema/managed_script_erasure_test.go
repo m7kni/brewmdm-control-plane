@@ -28,7 +28,7 @@ func TestDeviceErasureRemovesManagedScriptRunNowRows(t *testing.T) {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
-	seed(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner)
+	seedSchemaRole(t, h.MigrationPool(), owner, "owner")
 	seed(`INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,revoked_at,platform,homebrew_prefix)
  VALUES($1,'Script fixture','test','revoked',$2,clock_timestamp(),clock_timestamp(),'macos','/opt/homebrew')`, device, owner)
 	seed(`INSERT INTO managed_scripts(id,name,created_by_user_id,created_at,latest_revision) VALUES($1,'Fixture script',$2,clock_timestamp(),1)`, script, owner)
@@ -75,6 +75,7 @@ func TestDeviceErasureRemovesPackageScriptSteps(t *testing.T) {
 	}
 	fpApply(ctx, t, h, current)
 	owner, device, script, request, asked := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	seedSchemaRole(t, h.MigrationPool(), owner, "owner")
 	conn, err := h.AdminPool().Acquire(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +87,6 @@ func TestDeviceErasureRemovesPackageScriptSteps(t *testing.T) {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
-	seed(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner)
 	seed(`INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,revoked_at,platform,homebrew_prefix)
  VALUES($1,'Script fixture','test','revoked',$2,clock_timestamp(),clock_timestamp(),'macos','/opt/homebrew')`, device, owner)
 	// The package, its version and the enrolment are not seeded: only the rows that

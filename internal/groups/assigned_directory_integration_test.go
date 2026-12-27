@@ -119,13 +119,14 @@ func TestAssignedDirectoryRulesPublishOnlyOrdinaryRosters(t *testing.T) {
 	set(source, rule)
 	set(dependent, predicateRule("device_group", "present", source))
 	scoped := seedGroupSession(f.ctx, t, f.h, "operator")
-	f.exec(`INSERT INTO user_device_group_scopes (user_id,set_by_user_id,set_at) VALUES ($1,$2,clock_timestamp())`, scoped.UserID, owner.UserID)
-	f.exec(`INSERT INTO user_device_group_scope_groups (user_id,group_id) VALUES ($1,$2)`, scoped.UserID, source)
+	f.exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, scoped.UserID, owner.UserID)
+	f.exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, scoped.UserID, source)
 	if _, _, err := service.Evaluate(f.ctx, EvaluateInput{UserID: owner.UserID, SessionID: owner.ID, GroupID: source, TriggerKind: "on-demand"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("publication into an existing device scope = %v, want conflict", err)
 	}
 	assertPublishedRosterEligibility(t, f, source, true)
-	f.exec(`DELETE FROM user_device_group_scopes WHERE user_id=$1`, scoped.UserID)
+	f.exec(`WITH cleared AS (UPDATE access_assignments SET limited=false,set_by_user_id=NULL,set_at=NULL WHERE user_id=$1 RETURNING id)
+		DELETE FROM access_assignment_groups USING cleared WHERE assignment_id=cleared.id`, scoped.UserID)
 	evaluate(source, true)
 	evaluate(dependent, true)
 	wantOps := map[string]string{groupFact: "present", departmentFact: "equals", titleFact: "contains"}

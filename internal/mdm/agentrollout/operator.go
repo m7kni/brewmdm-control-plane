@@ -112,13 +112,13 @@ func scanView(row pgx.CollectableRow) (DeliveryView, error) {
 // needs device-groups.read; device names also need fleet.read. cursor is the
 // last page's NextCursor, or empty.
 func (service *Service) ListDeliveries(ctx context.Context, session auth.Session, group, cursor string) (DeliveryPage, error) {
-	groupID, ok := canonicalID(group)
+	groupID, ok := canonicalid.Parse(group)
 	if !ok {
 		return DeliveryPage{}, groups.ErrNotFound
 	}
 	var after *uuid.UUID
 	if cursor != "" {
-		id, ok := canonicalID(cursor)
+		id, ok := canonicalid.Parse(cursor)
 		if !ok {
 			return DeliveryPage{}, groups.ErrInvalid
 		}
@@ -175,7 +175,7 @@ func (service *Service) ListDeliveries(ctx context.Context, session auth.Session
 // Mac must still qualify: it is in a group with the setting on, has the agent
 // installed and has no agent linked to it.
 func (service *Service) Retry(ctx context.Context, session auth.Session, enrolment string) (DeliveryView, error) {
-	id, ok := canonicalID(enrolment)
+	id, ok := canonicalid.Parse(enrolment)
 	if !ok {
 		return DeliveryView{}, groups.ErrNotFound
 	}
@@ -260,5 +260,3 @@ func (service *Service) Retry(ctx context.Context, session auth.Session, enrolme
 	}
 	return view, nil
 }
-
-func canonicalID(text string) (uuid.UUID, bool) { return canonicalid.Parse(text) }

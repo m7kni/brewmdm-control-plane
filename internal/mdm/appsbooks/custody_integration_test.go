@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 // The only encryption collaborator mocked is the root-owned purpose backend.
@@ -93,7 +94,7 @@ func newCustodyFixture(t *testing.T) custodyFixture {
 	f := newLedgerFixture(t)
 	e := newFixtureEnvelope()
 	user, sid := uuid.New(), uuid.New()
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err := rolefixture.Create(f.ctx, f.h.MigrationPool(), rolefixture.RoleSpec{UserID: user, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, bytes.Repeat([]byte{0x43}, 32), bytes.Repeat([]byte{0x44}, 32)); err != nil {

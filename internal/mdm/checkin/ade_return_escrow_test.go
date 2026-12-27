@@ -41,7 +41,8 @@ func TestSignedADEReturnFreshEscrow(t *testing.T) {
 				}
 			}
 			actor, profile, command, handoff := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-			exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+			exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor)
 			exec(`INSERT INTO mdm_profiles(id,profile_identifier,profile_uuid,raw_profile,raw_sha256,payload_types,source) VALUES($1,$2,$1,$3,sha256($3),ARRAY['com.apple.wifi.managed'],'raw_upload')`, profile, "test.example.wifi."+profile.String(), wifiCanary)
 			exec(`INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,'EraseDevice',$3,now()+interval '1 day')`, command, uuid.NewString(), []byte(`<?xml version="1.0"?><plist version="1.0"><dict/></plist>`))
 			exec(`INSERT INTO mdm_rts_successor_handoffs(id,command_id,mode,predecessor_enrolment_id,device_channel_id,

@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 	"github.com/m7kni/brewmdm-protocol/go/deviceauthv2"
@@ -164,7 +165,7 @@ func (routes ownerEnrollmentRoutes) decide(writer http.ResponseWriter, request *
 			valid = err == nil && len(b) == sha256.Size && hex.EncodeToString(b) == selection
 		} else {
 			withdraw, _ = decodeJSONString(fields["withdrawOccurrence"])
-			valid = canonicalUUID(withdraw)
+			valid = canonicalid.Valid(withdraw)
 		}
 		if !valid || decision != "approved" || len(fields) != 1 {
 			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
@@ -173,7 +174,7 @@ func (routes ownerEnrollmentRoutes) decide(writer http.ResponseWriter, request *
 	}
 	claimID := chi.URLParam(request, "claimId")
 	idempotencyKey, idempotencyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !canonicalUUID(claimID) || !idempotencyOK {
+	if !canonicalid.Valid(claimID) || !idempotencyOK {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -240,6 +241,9 @@ func (routes ownerEnrollmentRoutes) validSchemaRequest(request *http.Request) bo
 const sessionCheckReuse = 5 * time.Second
 
 func (routes ownerEnrollmentRoutes) authorizeRequest(writer http.ResponseWriter, request *http.Request) (auth.Session, bool) {
+	if session, ok := selectedSession(request.Context()); ok {
+		return session, true
+	}
 	if actor, ok := auth.AdmittedAgent(request.Context()); ok {
 		return actor, true
 	}
@@ -283,7 +287,7 @@ func writeSessionFailure(writer http.ResponseWriter, err error) {
 }
 
 func validBrowserSession(session auth.Session) bool {
-	return session.Scope == auth.GeneralSession && canonicalUUID(session.ID) && canonicalUUID(session.UserID)
+	return session.Scope == auth.GeneralSession && canonicalid.Valid(session.ID) && canonicalid.Valid(session.UserID)
 }
 
 func (routes ownerEnrollmentRoutes) authorizeOwner(ctx context.Context, writer http.ResponseWriter, session auth.Session) bool {
@@ -368,7 +372,7 @@ func validOwnerEnrollmentLocator(value string) bool {
 }
 
 func validOwnerEnrollmentProjection(projection endpoint.ClaimProjection) bool {
-	return canonicalUUID(projection.ClaimID) && projection.Status == "proof_verified" &&
+	return canonicalid.Valid(projection.ClaimID) && projection.Status == "proof_verified" &&
 		uint64(len(projection.KeyFingerprint)) == deviceauthv2.DeviceAuthenticationV2DigestBytes &&
 		validOwnerEnrollmentText(projection.ProposedName, deviceauthv2.DeviceAuthenticationV2DeviceNameUTF8Bytes, true) &&
 		validOwnerEnrollmentText(projection.ProposedPlacement, deviceauthv2.DeviceAuthenticationV2PlacementUTF8Bytes, false)

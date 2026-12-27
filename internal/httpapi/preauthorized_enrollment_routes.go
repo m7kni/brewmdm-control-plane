@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 )
@@ -152,7 +153,7 @@ func (routes preauthorizedEnrollmentRoutes) revoke(writer http.ResponseWriter, r
 		return
 	}
 	authorizationID := chi.URLParam(request, "authorizationId")
-	if !canonicalPreauthorizedRouteUUID(authorizationID) {
+	if !canonicalid.Valid(authorizationID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -335,7 +336,7 @@ func parsePreauthorizedEnrollmentMintRequest(fields map[string]json.RawMessage) 
 		placement = &value
 	}
 	targetGroupID, ok := decodeJSONString(fields["targetGroupId"])
-	if !ok || !canonicalPreauthorizedRouteUUID(targetGroupID) {
+	if !ok || !canonicalid.Valid(targetGroupID) {
 		return endpoint.PreauthorizedEnrollmentMintRequest{}, "targetGroupId", false
 	}
 	expiresAtValue, ok := decodeJSONString(fields["expiresAt"])
@@ -404,7 +405,7 @@ func parsePreauthorizedEnrollmentListQuery(rawQuery string) (endpoint.Preauthori
 	}
 	after := ""
 	if value, ok := values["afterAuthorizationId"]; ok {
-		if !canonicalPreauthorizedRouteUUID(value[0]) {
+		if !canonicalid.Valid(value[0]) {
 			return endpoint.PreauthorizedEnrollmentListRequest{}, "afterAuthorizationId", false
 		}
 		after = value[0]
@@ -418,7 +419,7 @@ func parsePreauthorizedEnrollmentListQuery(rawQuery string) (endpoint.Preauthori
 	}
 	targetGroupID := ""
 	if value, ok := values["targetGroupId"]; ok {
-		if !canonicalPreauthorizedRouteUUID(value[0]) {
+		if !canonicalid.Valid(value[0]) {
 			return endpoint.PreauthorizedEnrollmentListRequest{}, "targetGroupId", false
 		}
 		targetGroupID = value[0]
@@ -459,7 +460,7 @@ func validPreauthorizedMintResult(result endpoint.PreauthorizedEnrollmentMintRes
 		wantUses = 1
 	}
 	for _, value := range result.Authorizations {
-		if !canonicalUUID(value.ID) || !canonicalPreauthorizedRouteUUID(value.InstanceID) || !canonicalUUID(value.MintBatchID) || value.Platform != request.Platform || !validPreauthorizedCustody(value) || (value.EndpointUpdateVariant != "test" && value.EndpointUpdateVariant != "production") || !canonicalUUID(value.TargetGroupID) || value.State != "active" || int(value.MaximumUses) != wantUses || value.UseCount != 0 || len(value.Capability) != 43 {
+		if !canonicalid.Valid(value.ID) || !canonicalid.Valid(value.InstanceID) || !canonicalid.Valid(value.MintBatchID) || value.Platform != request.Platform || !validPreauthorizedCustody(value) || (value.EndpointUpdateVariant != "test" && value.EndpointUpdateVariant != "production") || !canonicalid.Valid(value.TargetGroupID) || value.State != "active" || int(value.MaximumUses) != wantUses || value.UseCount != 0 || len(value.Capability) != 43 {
 			return false
 		}
 		decoded, err := base64.RawURLEncoding.DecodeString(value.Capability)
@@ -480,11 +481,11 @@ func validPreauthorizedCustody(value endpoint.PreauthorizedEnrollmentAuthorizati
 }
 
 func validPreauthorizedListResult(result endpoint.PreauthorizedEnrollmentListResult) bool {
-	if result.Total < int64(len(result.Items)) || len(result.Items) > endpoint.PreauthorizedEnrollmentMaximumCount || result.NextAuthorizationID != "" && !canonicalPreauthorizedRouteUUID(result.NextAuthorizationID) {
+	if result.Total < int64(len(result.Items)) || len(result.Items) > endpoint.PreauthorizedEnrollmentMaximumCount || result.NextAuthorizationID != "" && !canonicalid.Valid(result.NextAuthorizationID) {
 		return false
 	}
 	for _, value := range result.Items {
-		if !canonicalUUID(value.ID) || !canonicalUUID(value.MintBatchID) || value.BatchSize < 1 || value.TargetGroupName == "" || !validPreauthorizedCustody(value) || (value.EndpointUpdateVariant != "test" && value.EndpointUpdateVariant != "production") || !canonicalUUID(value.TargetGroupID) || !validPreauthorizedEnrollmentState(value.State) || value.Generation < 1 || value.MaximumUses < 1 || int(value.MaximumUses) > endpoint.PreauthorizedEnrollmentMaximumReusableUses || value.UseCount < 0 || value.UseCount > value.MaximumUses || !value.ExpiresAt.After(value.CreatedAt) {
+		if !canonicalid.Valid(value.ID) || !canonicalid.Valid(value.MintBatchID) || value.BatchSize < 1 || value.TargetGroupName == "" || !validPreauthorizedCustody(value) || (value.EndpointUpdateVariant != "test" && value.EndpointUpdateVariant != "production") || !canonicalid.Valid(value.TargetGroupID) || !validPreauthorizedEnrollmentState(value.State) || value.Generation < 1 || value.MaximumUses < 1 || int(value.MaximumUses) > endpoint.PreauthorizedEnrollmentMaximumReusableUses || value.UseCount < 0 || value.UseCount > value.MaximumUses || !value.ExpiresAt.After(value.CreatedAt) {
 			return false
 		}
 		if value.CreatedAt.Location() != time.UTC || value.ExpiresAt.Location() != time.UTC || value.ExpiresAt.Sub(value.CreatedAt) > endpoint.PreauthorizedEnrollmentLifetimeLimit(int(value.MaximumUses)) || len(value.BoundDeviceKeyFingerprint) != 0 && len(value.BoundDeviceKeyFingerprint) != 32 {
@@ -505,10 +506,6 @@ func validPreauthorizedListResult(result endpoint.PreauthorizedEnrollmentListRes
 func validPreauthorizedRevokeResult(result endpoint.PreauthorizedEnrollmentRevokeResult, requestedID string) bool {
 	// A reusable token may be revoked after some of its uses were spent.
 	return result.ID == requestedID && result.State == "revoked" && result.Generation > 0 && result.UseCount >= 0 && !result.RevokedAt.IsZero() && result.RevokedAt.Location() == time.UTC
-}
-
-func canonicalPreauthorizedRouteUUID(value string) bool {
-	return canonicalUUID(value)
 }
 
 func preauthorizedMintResponse(value endpoint.PreauthorizedEnrollmentAuthorization) map[string]any {

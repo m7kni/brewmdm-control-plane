@@ -3,6 +3,7 @@ package pkgcatalogue_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -14,12 +15,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/scriptwork"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
@@ -189,6 +193,11 @@ func (f packageScripts) reportStatus(t *testing.T, trust string) {
 func (f packageScripts) collect(t *testing.T) protocol.ScriptWorkPayloadV1 {
 	t.Helper()
 	f.exec(t, `UPDATE script_work_documents SET signed_at=signed_at-interval '1 minute' WHERE superseded_at IS NULL`)
+	return f.collectCurrent(t)
+}
+
+func (f packageScripts) collectCurrent(t *testing.T) protocol.ScriptWorkPayloadV1 {
+	t.Helper()
 	document, err := f.work.Work(f.ctx, f.token, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -273,6 +282,48 @@ func TestPackageScriptsAreApprovedByExactRevision(t *testing.T) {
 	for _, role := range []string{"operator", "auditor"} {
 		f.catalogueCall(t, router, session(f.ctx, t, f.h, role).ID)(http.MethodPost, "/scripts", both, http.StatusForbidden, nil)
 	}
+	customRoleSession := func(name string, scoped bool, caps ...authz.Capability) auth.Session {
+		t.Helper()
+		roleID, userID, sid := uuid.New(), uuid.New(), uuid.New()
+		token := sha256.Sum256([]byte("token:" + sid.String()))
+		csrf := sha256.Sum256([]byte("csrf:" + sid.String()))
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,$2,1,$3,clock_timestamp(),$3,clock_timestamp())`, roleID, name+"-"+roleID.String()[:8], f.owner.UserID); err != nil {
+			t.Fatal(err)
+		}
+		for _, cap := range caps {
+			if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, roleID, string(cap)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited,custom_role_id) SELECT id,$2,false,$3 FROM person`, userID, string(authz.Custom), roleID); err != nil {
+			t.Fatal(err)
+		}
+		if scoped {
+			if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, userID, f.owner.UserID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),'infinity','infinity')`, sid, userID, token[:], csrf[:]); err != nil {
+			t.Fatal(err)
+		}
+		testdb.SignIn(f.ctx, t, f.h.MigrationPool(), sid)
+		return auth.Session{ID: sid.String(), UserID: userID.String(), Scope: authz.GeneralSession}
+	}
+	// Issue #84 AC2: attaching package scripts requires both software.manage and
+	// scripts.manage at fleet-wide scope. Holding either capability alone, or
+	// holding both under a device-group limit, is refused.
+	for _, tc := range []struct {
+		name   string
+		scoped bool
+		caps   []authz.Capability
+	}{
+		{"software manager alone", false, []authz.Capability{authz.FleetRead, authz.SoftwareManage}},
+		{"script manager alone", false, []authz.Capability{authz.FleetRead, authz.ScriptsRun, authz.ScriptsManage}},
+		{"scoped software and script manager", true, []authz.Capability{authz.FleetRead, authz.SoftwareManage, authz.ScriptsRun, authz.ScriptsManage}},
+	} {
+		f.catalogueCall(t, router, customRoleSession(tc.name, tc.scoped, tc.caps...).ID)(http.MethodPost, "/scripts", both, http.StatusForbidden, nil)
+	}
 	refused := func(method, path, body string, status int, want string) {
 		t.Helper()
 		var out struct{ Error string }
@@ -329,6 +380,11 @@ func TestPackageScriptsAreApprovedByExactRevision(t *testing.T) {
 		t.Fatalf("after detaching the other script = %+v", got)
 	}
 	f.attach(t, nil, nil)
+	// A fleet-wide custom holder with both software.manage and scripts.manage can
+	// attach and detach package scripts.
+	combined := customRoleSession("software and script manager", false, authz.FleetRead, authz.SoftwareManage, authz.ScriptsRun, authz.ScriptsManage)
+	f.catalogueCall(t, router, combined.ID)(http.MethodPost, "/scripts", scriptsBody(t, &scriptChoice{post, 1}, nil), http.StatusOK, nil)
+	f.catalogueCall(t, router, combined.ID)(http.MethodPost, "/scripts", scriptsBody(t, nil, nil), http.StatusOK, nil)
 	detail = pkgcatalogue.ItemDetail{}
 	f.call(http.MethodGet, "", "", http.StatusOK, &detail)
 	if detail.Scripts != nil {
@@ -497,6 +553,10 @@ func TestPackageIsNotSentWithoutTheScriptsResult(t *testing.T) {
 	second := step(t, f.expect(t, pkgcatalogue.StatePreinstallPending, 0), "pre-install")
 	if second.ID == first.ID || f.count(t, `SELECT count(*) FROM mdm_package_catalogue_script_steps WHERE id=$1 AND closed_reason='not-issued'`, first.ID) != 1 {
 		t.Fatalf("an uncollected script was not asked for again: %+v", second)
+	}
+	if f.count(t, `SELECT count(*) FROM mdm_package_catalogue_script_steps s JOIN managed_script_run_requests q ON q.id=s.request_id
+ WHERE s.id=$1 AND q.completed_at=s.closed_at AND q.closed_reason='expired'`, first.ID) != 1 {
+		t.Fatal("uncollected package script request lacks an expiry reason")
 	}
 	payload, entry := f.entry(t, "pre-install")
 	f.lapse(t)

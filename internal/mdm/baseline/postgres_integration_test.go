@@ -56,7 +56,8 @@ func seedBaselineSession(ctx context.Context, t *testing.T, harness *testdb.Harn
 	token := sha256.Sum256([]byte("baseline-browser-token-" + sessionID))
 	csrf := sha256.Sum256([]byte("baseline-browser-csrf-" + sessionID))
 	pool := harness.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,$2,'active',clock_timestamp())`, userID, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s user: %v", role, err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),'infinity'::timestamptz,'infinity'::timestamptz)`, sessionID, userID, token[:], csrf[:]); err != nil {
@@ -224,7 +225,7 @@ func TestPostgresDeniesOtherRolesAndWritesNothing(t *testing.T) {
 	wrongScope.Scope = authz.SessionScope("recovery")
 	malformed := auth.Session{ID: "not-a-uuid", UserID: owner.UserID, Scope: auth.GeneralSession}
 	sessions := map[string]auth.Session{
-		"admin":       seedBaselineSession(ctx, t, harness, authz.Admin),
+		"auditor":     seedBaselineSession(ctx, t, harness, authz.Auditor),
 		"operator":    seedBaselineSession(ctx, t, harness, authz.Operator),
 		"unknown":     unknown,
 		"wrong scope": wrongScope,
@@ -240,10 +241,6 @@ func TestPostgresDeniesOtherRolesAndWritesNothing(t *testing.T) {
 			"revisions": func() error { _, err := service.Revisions(ctx, session); return err },
 		}
 		for call, run := range calls {
-			// An Admin may export configuration, but never the private values.
-			if name == "admin" && (call == "export" || call == "diff" || call == "revisions") {
-				continue
-			}
 			if err := run(); !errors.Is(err, ErrForbidden) {
 				t.Errorf("%s %s = %v, want ErrForbidden", name, call, err)
 			}
@@ -252,12 +249,22 @@ func TestPostgresDeniesOtherRolesAndWritesNothing(t *testing.T) {
 	if after := tableText(ctx, t, harness, baselineAudit); after != before {
 		t.Fatal("a denied request wrote an audit row")
 	}
-	if _, err := service.Export(ctx, sessions["admin"], currentRevision, TemplateLaptop); err != nil {
+	admin := seedBaselineSession(ctx, t, harness, authz.Admin)
+	if _, err := service.Export(ctx, admin, currentRevision, TemplateLaptop); err != nil {
 		t.Fatalf("admin export = %v", err)
 	}
 	var count int
 	if err := harness.MigrationPool().QueryRow(ctx, `SELECT count(*) FROM mdm_baseline_binding_revisions`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("binding rows = %d, %v", count, err)
+	}
+	if _, err := service.SaveBinding(ctx, admin, canaryBinding(t)); err != nil {
+		t.Fatalf("admin save = %v", err)
+	}
+	if _, err := service.LoadBinding(ctx, admin, 1); err != nil {
+		t.Fatalf("admin load = %v", err)
+	}
+	if _, err := service.ListBindings(ctx, admin, 0, 5); err != nil {
+		t.Fatalf("admin list = %v", err)
 	}
 	if _, err := (*PostgresRepository)(nil).ReadBinding(ctx, owner, 1); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("nil repository error = %v", err)
