@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.13](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.12...v0.1.13) (2026-12-27)
+
+
+### Features
+
+* **patcher:** deliver shared definitions to supported Macs ([#315](https://github.com/m7kni/brewmdm-control-plane/issues/315)) ([bf3e338](https://github.com/m7kni/brewmdm-control-plane/commit/bf3e338657998c9b84449ff76f870a4fff899c41))
+
 ## [0.1.12](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.11...v0.1.12) (2026-12-27)
 
 
