@@ -24,8 +24,18 @@ The Passcode starting point is a declaration; the others are profiles.
 
 On an eligible profile's detail page, choose **Save as a new item for my
 groups** to create a profile with a new identifier for selected static groups.
-BrewMDM treats it as a new profile for delivery to eligible devices, so there is
-no reinstall choice. The original profile and its assignments stay unchanged.
+The action requires `operations.create`, `operations.read` and
+`device-groups.read`. It is offered for a non-retired library profile with one
+payload, except custom preferences.
+
+The dialog loads the saved revision's settings and scope. Review the JSON and
+select your groups before saving. A successful read of the saved profile is audited. If the
+saved settings are unavailable or cannot be copied safely, the dialog reports
+that nothing changed and prevents saving. This includes profiles with sensitive
+fields, masked values or credential references. Choose another eligible source
+or create a configuration separately. BrewMDM treats the copy as a new profile
+for delivery to eligible devices, so there is no reinstall choice. The original
+profile and its assignments stay unchanged.
 
 ### Manage a standing group assignment
 
