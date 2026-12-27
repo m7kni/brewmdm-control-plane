@@ -203,6 +203,30 @@ CREATE TRIGGER profile_withdrawal_order BEFORE DELETE ON mdm_declaration_assignm
 		file := manifest.Declarations.Assets[0]
 		assets = []map[string]any{{"identifier": file.Identifier, "server-token": file.ServerToken, "active": true, "valid": "valid"}}
 	}
+	for _, reported := range []string{"wrong-token", token} {
+		body, err := json.Marshal(map[string]any{"StatusItems": map[string]any{"management.declarations": map[string]any{"configurations": []any{map[string]any{
+			"identifier": identifier, "server-token": reported, "active": false, "valid": "invalid",
+			"reasons": []any{map[string]any{"code": "Error.ConfigurationIsInvalid", "description": "private detail"}},
+		}}}}, "Errors": []any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := engine.Serve(ctx, declarative.Request{EnrolmentID: enrolment, Channel: mdmboundary.EnrolmentChannel{NormalisedID: channel, DeviceChannelID: channel, Type: "device"}, Endpoint: "status", Data: body, SignerCertificateDER: profileStatusSignerDER}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := service.ListForEnrolment(ctx, session, enrolment.String())
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("read delivery: %v", err)
+		}
+		row := rows[0]
+		if reported != token {
+			if row.TransitionState != "declarative_apply_pending" {
+				t.Fatal("stale refusal changed current delivery")
+			}
+		} else if row.TransitionState != "failed" || row.State != "failed" || row.Status != "Error.ConfigurationIsInvalid" {
+			t.Fatalf("declaration refusal: transition=%s state=%s status=%s", row.TransitionState, row.State, row.Status)
+		}
+	}
 	reportedActivationToken := activationToken
 	status := func(token string) {
 		t.Helper()

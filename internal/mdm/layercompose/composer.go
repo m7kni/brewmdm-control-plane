@@ -348,15 +348,18 @@ func (w *Worker) evaluateTx(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID,
 						// inputs are unchanged. It needs a fresh selected
 						// evaluation/generation and receipt, never a receipt
 						// copied by legacy reconciliation.
-						if w.profiles != nil && routeDecision.Route == profiles.RouteDeclarative {
-							missing, err := w.profiles.LayerProfileRouteRecoveryNeededTx(ctx, tx, scope, enrolment, nil)
-							if err != nil {
-								return err
+						if w.profiles != nil && routeDecision.Persistable {
+							var missing bool
+							if routeDecision.Route == profiles.RouteDeclarative {
+								missing, err = w.profiles.LayerProfileRouteRecoveryNeededTx(ctx, tx, scope, enrolment, nil)
+								if err != nil {
+									return err
+								}
 							}
 							if missing {
 								status = "selected"
 							} else {
-								// Transport does not change the winner digest. Only the
+								// Per-unit ownership is not in the winner digest. Only the
 								// affected live units need another apply, and they must
 								// not inherit the missing-activation exception.
 								repairs, err := w.profiles.LayerTransportRepairsTx(ctx, tx, scope, enrolment, routeInput, liveTransportUnits(chosen, sourceProfiles))

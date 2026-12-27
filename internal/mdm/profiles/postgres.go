@@ -846,6 +846,12 @@ func (store *PostgresStore) ListForEnrolment(ctx context.Context, session auth.S
 					delivery.ResultReceivedAt = &receivedAt
 				}
 			}
+			// An ACK only confirms the sync command. Show the configuration's
+			// refusal on the matching delivery without rewriting command history.
+			if row.DeclarationRefusal.Valid {
+				delivery.State = "failed"
+				delivery.Status = row.DeclarationRefusal.String
+			}
 			if row.AssignmentID.Valid {
 				delivery.AssignmentID = fromPGUUID(row.AssignmentID).String()
 				delivery.DocumentID = documents[delivery.AssignmentID]
