@@ -1585,19 +1585,17 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   const reply = await search('mac', richCapabilities, undefined, true)
   assert.equal(fleetWideCalled, false)
   assert.deepEqual(reply.unavailable, [])
-  const scopedGrant = (key, scope) =>
-    scope !== 'fleet' && richCapabilities.includes(key)
   assert.deepEqual(
-    pageSearchResults('settings', consoleRoutes, scopedGrant, true),
+    pageSearchResults('settings', consoleRoutes, richCapabilities, true),
     [],
   )
   assert.deepEqual(
-    pageSearchResults('devices', consoleRoutes, scopedGrant, true).map(
+    pageSearchResults('devices', consoleRoutes, richCapabilities, true).map(
       ({ href }) => href,
     ),
     ['/devices'],
   )
-  assert.deepEqual(settingSearchResults('idle', scopedGrant, [], true), [])
+  assert.deepEqual(settingSearchResults('idle', richCapabilities, [], true), [])
   assert.deepEqual(
     visibleRecentResults(
       [
@@ -1630,7 +1628,7 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
           href: '/devices',
         },
       ],
-      scopedGrant,
+      richCapabilities,
       true,
     ).map(({ id }) => id),
     ['d1', 'fleet'],
