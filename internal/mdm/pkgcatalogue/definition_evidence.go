@@ -55,6 +55,7 @@ type DefinitionFileScope struct {
 // A file that is not there is left out. The type cannot carry an owner, group
 // or mode, so a reader that did not measure them cannot claim them.
 type DefinitionFileReport struct {
+	SharedReader       bool // explicit on this request, outside the v1 receipt
 	ScopeID, AttemptID uuid.UUID
 	ObservedAt         time.Time
 	Files              []thirdpartypatcher.DefinitionFile
@@ -164,15 +165,17 @@ WHERE d.id=$1 AND d.enrolment_id=$2 AND b.patcher_generation=$3
 }
 
 // readerDefinitionScope gates both issuing scopes and accepting reports.
-// Definition files v1 advertises no support for the expanded paths. Do not
-// apply this reader check to stored evidence: the command poll must still see
-// a mismatch for the current send even when it cannot issue another scope.
-func (s *Service) readerDefinitionScope(ctx context.Context, tx pgx.Tx, d observation.ReportingDevice, attempt uuid.UUID) (definitionScope, []byte, error) {
+// An older caller can still read the original publication. Never send it a
+// subset of the expanded tree, even if the pairing advertised support before.
+func (s *Service) readerDefinitionScope(ctx context.Context, tx pgx.Tx, d observation.ReportingDevice, attempt uuid.UUID, shared bool) (definitionScope, []byte, error) {
 	found, binding, err := s.resolveDefinitionScope(ctx, tx, d, attempt)
-	if err != nil || binding == nil || !found.reviewed.SameSource(s.legacyDefinitionReader) {
+	if err != nil || binding == nil {
 		return definitionScope{}, nil, err
 	}
-	return found, binding, nil
+	if found.reviewed.SameSource(s.legacyDefinitionReader) || (shared && found.reviewed.SameSource(s.sharedDefinitionReader)) {
+		return found, binding, nil
+	}
+	return definitionScope{}, nil, nil
 }
 
 // DefinitionFileScopePage lists a bounded page for the authenticated Mac alone.
@@ -190,11 +193,15 @@ type DefinitionFileScopePage struct {
 // These scopes share a table with the app reporting scopes, one row for each
 // item. They cannot replace each other's: a definitions item takes no standing
 // assignment, its route never changes, and ListAppReportingScopes skips it.
-func (s *Service) ListDefinitionFileScopes(ctx context.Context, token endpoint.SessionTokenDigest, after uuid.UUID) (DefinitionFileScopePage, error) {
+func (s *Service) ListDefinitionFileScopes(ctx context.Context, token endpoint.SessionTokenDigest, after uuid.UUID, shared bool) (DefinitionFileScopePage, error) {
 	out := DefinitionFileScopePage{Scopes: []DefinitionFileScope{}}
 	err := s.withReportingDevice(ctx, token, func(tx pgx.Tx, d observation.ReportingDevice) error {
 		if d.ID == uuid.Nil {
 			return nil
+		}
+		// Even a first, empty page tells the rollout whether it may start.
+		if err := observation.RecordDefinitionReader(ctx, tx, d, shared); err != nil {
+			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (r.item_id) d.id,r.item_id
  FROM mdm_enterprise_application_deliveries d
@@ -217,7 +224,7 @@ func (s *Service) ListDefinitionFileScopes(ctx context.Context, token endpoint.S
 			out.NextAfter = &sent[len(sent)-1].Item
 		}
 		for _, latest := range sent {
-			found, binding, err := s.readerDefinitionScope(ctx, tx, d, latest.Attempt)
+			found, binding, err := s.readerDefinitionScope(ctx, tx, d, latest.Attempt, shared)
 			if err != nil {
 				return err
 			}
@@ -263,7 +270,7 @@ func (s *Service) AcceptDefinitionFileReport(ctx context.Context, token endpoint
 		if err != nil {
 			return err
 		}
-		found, binding, err := s.readerDefinitionScope(ctx, tx, d, report.AttemptID)
+		found, binding, err := s.readerDefinitionScope(ctx, tx, d, report.AttemptID, report.SharedReader)
 		if err != nil {
 			return err
 		}

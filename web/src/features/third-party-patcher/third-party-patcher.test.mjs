@@ -738,8 +738,22 @@ test('App Auto-Patch only presents the catalogue bindings requested for update',
     ignoreExternalDrives: false,
     titles: [title],
   })
+  const chrome = { ...title, patcherLabel: 'googlechromepkg' }
+  const browser = {
+    ...checked,
+    ...chrome,
+    targetBundleIdentifier: 'com.google.Chrome',
+  }
+  const mixedCase = client(200, { ...response, titles: [browser] })
+  assert.deepEqual(
+    (await mixedCase.api.previewAppAutoPatch(false, undefined, [chrome]))
+      .titles,
+    [browser],
+  )
   for (const titles of [
     [],
+    [{ ...checked, targetBundleIdentifier: 'com..example' }],
+    [{ ...checked, targetBundleIdentifier: 'com.example/Tool' }],
     [{ ...checked, patcherLabel: 'different-label' }],
     [{ ...checked, install: 'require' }],
   ]) {

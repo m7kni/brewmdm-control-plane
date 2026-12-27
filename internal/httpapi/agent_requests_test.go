@@ -52,20 +52,21 @@ import (
 // agentRequest is one entry of testdata/agent-requests.v1.json, a copy of the
 // list the macOS agent repository keeps and tests its own transport against.
 type agentRequest struct {
-	Name            string   `json:"name"`
-	Agents          []string `json:"agents"`
-	Method          string   `json:"method"`
-	Path            string   `json:"path"`
-	Query           string   `json:"query"`
-	Auth            string   `json:"auth"`
-	Host            string   `json:"host"`
-	IdempotencyKey  bool     `json:"idempotencyKey"`
-	ContentType     string   `json:"contentType"`
-	ContentEncoding string   `json:"contentEncoding"`
-	Body            string   `json:"body"`
-	BodyNote        string   `json:"bodyNote"`
-	LastRelease     string   `json:"lastRelease"`
-	Success         []int    `json:"success"`
+	Name             string   `json:"name"`
+	Agents           []string `json:"agents"`
+	Method           string   `json:"method"`
+	Path             string   `json:"path"`
+	Query            string   `json:"query"`
+	Auth             string   `json:"auth"`
+	Host             string   `json:"host"`
+	IdempotencyKey   bool     `json:"idempotencyKey"`
+	ContentType      string   `json:"contentType"`
+	ContentEncoding  string   `json:"contentEncoding"`
+	DefinitionReader string   `json:"definitionReader"`
+	Body             string   `json:"body"`
+	BodyNote         string   `json:"bodyNote"`
+	LastRelease      string   `json:"lastRelease"`
+	Success          []int    `json:"success"`
 }
 
 func (entry agentRequest) route() string { return entry.Method + " " + entry.Path }
@@ -134,7 +135,7 @@ func (entry agentRequest) build(t *testing.T) *http.Request {
 	default:
 		t.Fatalf("unknown credential %q", entry.Auth)
 	}
-	for name, value := range map[string]string{"Content-Type": entry.ContentType, "Content-Encoding": entry.ContentEncoding} {
+	for name, value := range map[string]string{"Content-Type": entry.ContentType, "Content-Encoding": entry.ContentEncoding, "BrewMDM-Definition-Reader": entry.DefinitionReader} {
 		if value != "" {
 			request.Header.Set(name, value)
 		}
@@ -210,7 +211,7 @@ func (agentRequestApps) ListAppReportingScopes(context.Context, endpoint.Session
 func (agentRequestApps) AcceptAppReport(context.Context, endpoint.SessionTokenDigest, string, []byte) error {
 	return nil
 }
-func (agentRequestApps) ListDefinitionFileScopes(context.Context, endpoint.SessionTokenDigest, uuid.UUID) (pkgcatalogue.DefinitionFileScopePage, error) {
+func (agentRequestApps) ListDefinitionFileScopes(context.Context, endpoint.SessionTokenDigest, uuid.UUID, bool) (pkgcatalogue.DefinitionFileScopePage, error) {
 	return pkgcatalogue.DefinitionFileScopePage{}, nil
 }
 func (agentRequestApps) AcceptDefinitionFileReport(context.Context, endpoint.SessionTokenDigest, pkgcatalogue.DefinitionFileReport) error {

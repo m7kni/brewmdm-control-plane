@@ -89,7 +89,7 @@ func (f definitionEvidenceFixture) resend(t *testing.T) uuid.UUID {
 
 func (f definitionEvidenceFixture) scopes(t *testing.T, want int) []pkgcatalogue.DefinitionFileScope {
 	t.Helper()
-	page, err := f.service.ListDefinitionFileScopes(f.ctx, f.token, uuid.Nil)
+	page, err := f.service.ListDefinitionFileScopes(f.ctx, f.token, uuid.Nil, false)
 	if err != nil || len(page.Scopes) != want || page.NextAfter != nil {
 		t.Fatalf("definition file scopes = %+v, %v; want %d and no continuation", page, err, want)
 	}

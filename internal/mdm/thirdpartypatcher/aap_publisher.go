@@ -33,6 +33,15 @@ func (p DefinitionPayload) AppTeam() string {
 	return ""
 }
 
+// Each claim keeps the label the operator chose, including aliases. Look up
+// the fragment the publication selected before comparing the app signature.
+func (p DefinitionPayload) claimPublisher(label string) (string, string) {
+	if len(p.CanonicalLabels) != 0 {
+		p.CanonicalLabel = p.CanonicalLabels[label]
+	}
+	return p.CanonicalLabel, p.AppTeam()
+}
+
 // TitleClaim names one title that App Auto-Patch holds on one Mac.
 type TitleClaim struct{ Enrolment, Epoch uuid.UUID }
 
@@ -70,7 +79,7 @@ func PublisherChanges(ctx context.Context, tx pgx.Tx, claims []TitleClaim, now t
 		definitions []byte
 	}
 	rows, err := tx.Query(ctx, `SELECT c.enrolment_id,c.epoch,c.item_id,i.target_bundle_identifier,c.catalogue_release,c.expected_target_version,
- v.settings->'definitions',r.binding,r.installed_team,r.sampled_at
+ c.patcher_label,v.settings->'definitions',r.binding,r.installed_team,r.sampled_at
  FROM unnest($1::uuid[],$2::uuid[]) AS subject(id,epoch)
  JOIN third_party_patcher_enrolment_title_claims c ON c.enrolment_id=subject.id AND c.epoch=subject.epoch AND c.state='active'
  JOIN mdm_package_catalogue_items i ON i.id=c.item_id
@@ -85,7 +94,7 @@ func PublisherChanges(ctx context.Context, tx pgx.Tx, claims []TitleClaim, now t
 	readings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (reading, error) {
 		var r reading
 		err := row.Scan(&r.claim.Enrolment, &r.claim.Epoch, &r.grant.ItemID, &r.grant.BundleIdentifier, &r.grant.Release, &r.grant.TargetVersion,
-			&r.definitions, &r.binding, &r.change.InstalledTeam, &r.change.SampledAt)
+			&r.grant.Label, &r.definitions, &r.binding, &r.change.InstalledTeam, &r.change.SampledAt)
 		r.grant.Epoch = r.claim.Epoch
 		return r, err
 	})
@@ -98,7 +107,7 @@ func PublisherChanges(ctx context.Context, tx pgx.Tx, claims []TitleClaim, now t
 		if err := json.Unmarshal(r.definitions, &reviewed); err != nil {
 			return nil, err
 		}
-		r.change.ExpectedTeam, r.grant.Label = reviewed.AppTeam(), reviewed.CanonicalLabel
+		r.grant.Label, r.change.ExpectedTeam = reviewed.claimPublisher(r.grant.Label)
 		if r.change.ExpectedTeam == "" || r.change.ExpectedTeam == r.change.InstalledTeam {
 			continue
 		}

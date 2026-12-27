@@ -67,7 +67,7 @@ func TestSharedDefinitionPackageAdmissionRequiresItsOwnReview(t *testing.T) {
 	if _, _, err := admit(); !errors.As(err, &refused) || refused.Reason != "target" {
 		t.Fatalf("single-label review should refuse the shared package: %v", err)
 	}
-	// Only the inert fixture gets the expanded review, never the live service.
+	// Admit the inert files only against their own expanded review.
 	f.service.SetDefinitionSourceForTest(shared)
 	got, created, err := admit()
 	if err != nil || !created || !got.Current || got.Approval != nil {

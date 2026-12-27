@@ -3,6 +3,7 @@ package observation
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -20,8 +21,8 @@ const patcherConsentSQL = `WITH covered AS (
  SELECT a.* FROM third_party_patcher_rollout_assignments a
  WHERE a.withdrawn_at IS NULL AND ` + StandingCatalogueEnrolmentCoverage + `
 )
-SELECT EXISTS (
- SELECT 1 FROM covered a
+SELECT COALESCE((
+ SELECT jsonb_array_length(f.definition_files) FROM covered a
  JOIN third_party_patcher_profile_publications p ON p.publication=$3
  JOIN mdm_package_catalogue_revisions r ON r.id=p.installer_revision_id AND r.approved_at IS NOT NULL AND r.retired_at IS NULL
  JOIN mdm_package_catalogue_items i ON i.id=r.item_id AND i.retired_at IS NULL AND i.publisher_team_id=r.signer_team_id
@@ -47,16 +48,55 @@ SELECT EXISTS (
     AND item.retired_at IS NULL AND item.delivery_route='patcher' AND item.patcher_label=title->>'patcherLabel'
     AND item.target_bundle_identifier=title->>'targetBundleIdentifier' AND item.publisher_team_id=title->>'publisherTeamId'
     AND title->>'install'='update'))
-) AND EXISTS (SELECT 1 FROM runtime_settings WHERE key='mdm.appAutoPatch.rolloutOptIn' AND value='true'::jsonb)`
+  AND EXISTS (SELECT 1 FROM runtime_settings WHERE key='mdm.appAutoPatch.rolloutOptIn' AND value='true'::jsonb)
+ LIMIT 1),0)`
 
 // PatcherConsentTx reports whether a definition-bound publication still has
 // current, uncontested consent on an enrolment and rollout is turned on. Every
 // step of the rollout asks again: queueing, sending, fetching and reporting.
 // uuid.Nil accepts any assignment for the publication.
 func PatcherConsentTx(ctx context.Context, tx pgx.Tx, assignment, enrolment uuid.UUID, publication int64) (bool, error) {
-	var allowed bool
-	err := tx.QueryRow(ctx, patcherConsentSQL, uuid.NullUUID{UUID: assignment, Valid: assignment != uuid.Nil}, enrolment, publication).Scan(&allowed)
-	return allowed, err
+	var files int
+	err := tx.QueryRow(ctx, patcherConsentSQL, uuid.NullUUID{UUID: assignment, Valid: assignment != uuid.Nil}, enrolment, publication).Scan(&files)
+	// guard_patcher_files permits two package layouts. The original
+	// three-file publication keeps its consent, including on older Macs.
+	if err != nil || files != 7 {
+		return files == 3 && err == nil, err
+	}
+	d, err := ReadReportingDevice(ctx, tx, enrolment)
+	if err != nil || d.ID == uuid.Nil {
+		return false, err
+	}
+	var current bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mdm_patcher_shared_readers
+ WHERE enrolment_id=$1 AND authentication_generation=$2 AND endpoint_id=$3 AND correlation_id=$4 AND correlation_epoch=$5
+ AND resolution_id IS NOT DISTINCT FROM $6::uuid AND observed_at BETWEEN clock_timestamp()-make_interval(secs => $7) AND clock_timestamp())`,
+		d.Enrolment, d.Generation, d.ID, d.Correlation, d.PairingEpoch(), d.PairingResolution(), DefinitionEvidenceAge.Seconds()).Scan(&current)
+	return current, err
+}
+
+// DefinitionEvidenceAge is the maximum age for the paired Mac's reader
+// declaration and its file reading.
+const DefinitionEvidenceAge = time.Hour
+
+// RecordDefinitionReader remembers an authenticated scope poll for the
+// asynchronous MDM delivery checks. It never authorises a later HTTP request.
+func RecordDefinitionReader(ctx context.Context, tx pgx.Tx, d ReportingDevice, shared bool) error {
+	if !shared {
+		_, err := tx.Exec(ctx, `DELETE FROM mdm_patcher_shared_readers WHERE enrolment_id=$1`, d.Enrolment)
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO mdm_patcher_shared_readers AS r
+ (enrolment_id,authentication_generation,endpoint_id,correlation_id,correlation_epoch,resolution_id,observed_at)
+ VALUES($1,$2,$3,$4,$5,$6,clock_timestamp())
+ ON CONFLICT (enrolment_id) DO UPDATE SET authentication_generation=EXCLUDED.authentication_generation,
+ endpoint_id=EXCLUDED.endpoint_id,correlation_id=EXCLUDED.correlation_id,correlation_epoch=EXCLUDED.correlation_epoch,
+ resolution_id=EXCLUDED.resolution_id,observed_at=EXCLUDED.observed_at
+ WHERE (r.authentication_generation,r.endpoint_id,r.correlation_id,r.correlation_epoch,r.resolution_id) IS DISTINCT FROM
+ (EXCLUDED.authentication_generation,EXCLUDED.endpoint_id,EXCLUDED.correlation_id,EXCLUDED.correlation_epoch,EXCLUDED.resolution_id)
+ OR r.observed_at < EXCLUDED.observed_at-make_interval(secs => $7)`,
+		d.Enrolment, d.Generation, d.ID, d.Correlation, d.PairingEpoch(), d.PairingResolution(), (DefinitionEvidenceAge / 4).Seconds())
+	return err
 }
 
 // PatcherHeldTx reports whether queued patcher work must not be sent to an

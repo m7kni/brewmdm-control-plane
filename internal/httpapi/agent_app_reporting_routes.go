@@ -24,13 +24,15 @@ const (
 	agentAppReportingPatcherPath  = "/agent/v1/app-reporting/patcher-progress"
 	agentDefinitionFilesPath      = "/agent/v1/app-reporting/definition-files"
 	agentDefinitionFilesScopePath = agentDefinitionFilesPath + "/scope"
+	definitionReaderHeader        = "BrewMDM-Definition-Reader"
+	sharedDefinitionReader        = "shared-labels-v1"
 )
 
 // AgentAppReportingService resolves current collection scope and accepts only reporting facts.
 type AgentAppReportingService interface {
 	ListAppReportingScopes(context.Context, endpoint.SessionTokenDigest, uuid.UUID) (pkgcatalogue.ReportingScopePage, error)
 	AcceptAppReport(context.Context, endpoint.SessionTokenDigest, string, []byte) error
-	ListDefinitionFileScopes(context.Context, endpoint.SessionTokenDigest, uuid.UUID) (pkgcatalogue.DefinitionFileScopePage, error)
+	ListDefinitionFileScopes(context.Context, endpoint.SessionTokenDigest, uuid.UUID, bool) (pkgcatalogue.DefinitionFileScopePage, error)
 	AcceptDefinitionFileReport(context.Context, endpoint.SessionTokenDigest, pkgcatalogue.DefinitionFileReport) error
 }
 
@@ -145,13 +147,20 @@ func (r agentAppReportingRoutes) report(kind string) http.HandlerFunc {
 	}
 }
 
+// Older agents reject a whole page if even one path is unfamiliar. Never
+// infer support from a previous request, an agent version or a partial token.
+func readsSharedDefinitions(req *http.Request) bool {
+	values := req.Header.Values(definitionReaderHeader)
+	return len(values) == 1 && values[0] == sharedDefinitionReader
+}
+
 // definitionScope lists the fixed reviewed locations this Mac may read now.
 func (r agentAppReportingRoutes) definitionScope(w http.ResponseWriter, req *http.Request) {
 	token, after, ok := r.page(w, req)
 	if !ok {
 		return
 	}
-	page, err := r.Service.ListDefinitionFileScopes(req.Context(), token, after)
+	page, err := r.Service.ListDefinitionFileScopes(req.Context(), token, after, readsSharedDefinitions(req))
 	if err != nil {
 		writeAppReportingFailure(w, err)
 		return
@@ -183,7 +192,8 @@ func (r agentAppReportingRoutes) definitionReport(w http.ResponseWriter, req *ht
 	}
 	// The pinned decoder requires canonical identifiers and bounds the time and sizes.
 	report := pkgcatalogue.DefinitionFileReport{ScopeID: uuid.MustParse(receipt.ScopeID), AttemptID: uuid.MustParse(receipt.AttemptID),
-		ObservedAt: time.Unix(int64(receipt.ObservedAt), 0).UTC(), Files: make([]thirdpartypatcher.DefinitionFile, 0, len(receipt.Files))} // #nosec G115 -- decoder limit.
+		SharedReader: readsSharedDefinitions(req),
+		ObservedAt:   time.Unix(int64(receipt.ObservedAt), 0).UTC(), Files: make([]thirdpartypatcher.DefinitionFile, 0, len(receipt.Files))} // #nosec G115 -- decoder limit.
 	for _, file := range receipt.Files {
 		report.Files = append(report.Files, thirdpartypatcher.DefinitionFile{Path: file.Path, Size: int(file.Size), SHA256: file.SHA256}) // #nosec G115 -- decoder limit.
 	}

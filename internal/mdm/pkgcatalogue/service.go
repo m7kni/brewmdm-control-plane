@@ -117,6 +117,7 @@ type Service struct {
 	definitionSource func() thirdpartypatcher.DefinitionPayload
 	// Reader support is independent of which package is open for admission.
 	legacyDefinitionReader thirdpartypatcher.DefinitionPayload
+	sharedDefinitionReader thirdpartypatcher.DefinitionPayload
 	// patcherNeedsReview reports whether an App Auto-Patch assignment that covers
 	// the Mac needs a new review, which holds new patcher work for it.
 	patcherNeedsReview func(context.Context, pgx.Tx, uuid.UUID) (bool, error)
@@ -132,7 +133,7 @@ func NewService(pool *pgxpool.Pool) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{pool: pool, appender: audit.NewPostgresAppender(), definitionSource: thirdpartypatcher.CurrentDefinitionSource,
-		legacyDefinitionReader: thirdpartypatcher.LegacyDefinitionSource(), patcherNeedsReview: reviews.NeedsReviewTx}
+		legacyDefinitionReader: thirdpartypatcher.LegacyDefinitionSource(), sharedDefinitionReader: thirdpartypatcher.SharedDefinitionSourceV1(), patcherNeedsReview: reviews.NeedsReviewTx}
 	if _, err := rand.Read(s.managedCursorKey[:]); err != nil {
 		return nil, err
 	}

@@ -13,7 +13,7 @@ import (
 // publishLockedReview runs under the shared authoring lock. Only the assignment
 // writer can publish, never a GET or a later catalogue approval. No approved
 // match leaves the assignment as consent only. The first profile ignores all
-// labels, and the second lets the reviewed one be updated. The manifest digest
+// labels, and the second lets the reviewed titles be updated. The manifest digest
 // identifies the reviewed files, not an installed profile or evidence that the
 // files have been delivered. It reports whether a publication holds the review.
 // The assignment's own approved definitions revision
@@ -38,7 +38,7 @@ func (s *Service) publishLockedReview(ctx context.Context, tx pgx.Tx, assignment
 	if err != nil {
 		return false, err
 	}
-	starts, err := renderAppAutoPatchTitleProfile(p.IgnoreExternalDrives, p.Settings, p.definitions.CanonicalLabel, s.limits)
+	starts, err := renderAppAutoPatchTitleProfile(p.IgnoreExternalDrives, p.Settings, p.definitions.labels(), s.limits)
 	if err != nil {
 		return false, err
 	}

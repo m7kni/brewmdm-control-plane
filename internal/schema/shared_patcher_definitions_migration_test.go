@@ -19,6 +19,23 @@ func TestSharedPatcherDefinitionGuard(t *testing.T) {
 	checkDefinitionTrees(t, h, func() {})
 }
 
+func TestSharedDefinitionReaderMigration327(t *testing.T) {
+	ctx := t.Context()
+	current := currentSchemaCached(t)
+	prior, index := auditSchemaAt(t, current, "327")
+	target := auditSchemaAfter(t, current, index)
+	h := startEmptyParallel(t)
+	fingerprinttest.Apply(ctx, t, h, prior)
+	checkDefinitionTrees(t, h, func() {
+		fingerprinttest.Apply(ctx, t, h, target)
+		assertMigrationState(ctx, t, h, target, index+1)
+		requireAccessResult(t, h.ApplicationPool(), `SELECT NOT EXISTS (SELECT 1 FROM mdm_patcher_shared_readers)
+ AND has_table_privilege(current_user,'mdm_patcher_shared_readers','INSERT')
+ AND has_table_privilege(current_user,'mdm_patcher_shared_readers','UPDATE')
+ AND has_table_privilege(current_user,'mdm_patcher_shared_readers','DELETE')`)
+	})
+}
+
 func TestSharedPatcherDefinitionMigration326(t *testing.T) {
 	ctx := t.Context()
 	current := currentSchemaCached(t)

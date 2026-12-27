@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,6 +42,11 @@ func reviewBindings(titles []AppAutoPatchTitle) []reviewedTitle {
 	out := make([]reviewedTitle, len(titles))
 	for i, t := range titles {
 		out[i] = reviewedTitle{AppAutoPatchSelection{t.ItemID, t.PatcherLabel}, t.TargetBundleIdentifier, t.PublisherTeamID, t.Install}
+	}
+	// Overlapping assignments compare the stored array as well as its digest.
+	// Keep the order of old planning-only selections when replaying them.
+	if slices.ContainsFunc(titles, refersToReviewedTitle) {
+		slices.SortFunc(out, func(a, b reviewedTitle) int { return strings.Compare(a.ItemID, b.ItemID) })
 	}
 	return out
 }
