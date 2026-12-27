@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.9](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.8...v0.1.9) (2026-12-27)
+
+
+### Features
+
+* **apitoken:** offer API tokens restricted to selected actions and device groups ([#261](https://github.com/m7kni/brewmdm-control-plane/issues/261)) ([d841381](https://github.com/m7kni/brewmdm-control-plane/commit/d84138156294bfdbc2022484630d6f6636c8ded3))
+
 ## [0.1.8](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.7...v0.1.8) (2026-12-27)
 
 

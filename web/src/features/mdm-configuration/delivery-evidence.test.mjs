@@ -1012,6 +1012,71 @@ test(
 )
 
 test(
+  'a group-scoped profile copy reopens with saved settings and submits them unchanged',
+  { timeout: 60_000 },
+  () =>
+    withEvidence('profile-group-scoped', async ({ page }) => {
+      const action = 'Save as a new item for my groups'
+      const open = page.getByRole('button', { name: action, exact: true })
+      const dialog = page.getByRole('dialog', { name: action })
+      const settings = dialog.getByLabel('Settings payload (JSON)')
+      const original = {
+        VPNType: 'IKEv2',
+        IKEv2: { RemoteAddress: 'vpn.example.test' },
+        OnDemandRules: [{ Action: 'Connect' }],
+      }
+      await open.click()
+      await expect(settings).toBeEnabled()
+      assert.deepEqual(JSON.parse(await settings.inputValue()), original)
+      await settings.fill('{}')
+      await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: 'Discard', exact: true }).click()
+      await expect(dialog).toBeHidden()
+      await open.click()
+      await dialog.getByRole('checkbox', { name: 'Fixture exceptions' }).check()
+      await dialog.getByRole('button', { name: action, exact: true }).click()
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-profile-copy',
+        /.+/u,
+      )
+      const sent = JSON.parse(
+        await page.locator('html').getAttribute('data-profile-copy'),
+      )
+      assert.deepEqual(sent.settings.payload, original)
+      assert.equal(sent.settings.payloadScope, 'User')
+    }),
+)
+
+test(
+  'a group-scoped profile copy refuses withheld, sensitive or masked settings',
+  { timeout: 60_000 },
+  () =>
+    withEvidence('profile-group-scoped', async ({ page }) => {
+      const action = 'Save as a new item for my groups'
+      for (const source of ['withheld', 'sensitive', 'masked']) {
+        await page.evaluate((value) => {
+          document.documentElement.dataset.copySource = value
+        }, source)
+        await page.getByRole('button', { name: action, exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: action })
+        await expect(dialog.getByRole('alert')).toBeVisible()
+        await expect(dialog.getByLabel('Settings payload (JSON)')).toHaveValue(
+          '',
+        )
+        await dialog
+          .getByRole('checkbox', { name: 'Fixture exceptions' })
+          .check()
+        await expect(
+          dialog.getByRole('button', { name: action, exact: true }),
+        ).toBeDisabled()
+        await page.keyboard.press('Escape')
+        await page.getByRole('button', { name: 'Discard', exact: true }).click()
+        await expect(dialog).toBeHidden()
+      }
+    }),
+)
+
+test(
   'a group-scoped profile copy saves to the selected group without a reinstall choice',
   { timeout: 60_000 },
   () =>
@@ -1045,6 +1110,7 @@ test(
         settings: {
           displayName: name,
           payloadType: 'com.apple.vpn.managed',
+          payloadScope: 'User',
           payload,
         },
         reinstall: false,

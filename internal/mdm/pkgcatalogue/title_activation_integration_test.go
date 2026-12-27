@@ -66,9 +66,9 @@ func newLabelledTitleMac(t *testing.T, version, label, canonical string) *titleM
 func (m *titleMac) approveTitle(t *testing.T, version string) {
 	t.Helper()
 	revision := uuid.New()
-	m.exec(t, `INSERT INTO mdm_package_catalogue_revisions(id,item_id,revision_number,package_sha256,package_size,installer_version,target_version,signer_team_id,signer_common_name,
+	m.exec(t, `INSERT INTO mdm_package_catalogue_revisions(id,item_id,revision_number,package_sha256,package_size,installer_version,target_version,target_short_version,signer_team_id,signer_common_name,
  signer_leaf_sha256,toc_checksum,verification_policy_version,verifier_version,verified_at,admitted_by_user_id,admitted_at,approved_by_user_id,approved_at)
- SELECT $1,id,(SELECT count(*)+1 FROM mdm_package_catalogue_revisions r WHERE r.item_id=i.id),sha256(convert_to('title '||$2::text,'UTF8')),5,$2,$2,'EXAMPLE001','Fixture',sha256('leaf'::bytea),'sha256','fixture','fixture',now(),$3,now(),$3,now()
+ SELECT $1,id,(SELECT count(*)+1 FROM mdm_package_catalogue_revisions r WHERE r.item_id=i.id),sha256(convert_to('title '||$2::text,'UTF8')),5,$2,$2,$2,'EXAMPLE001','Fixture',sha256('leaf'::bytea),'sha256','fixture','fixture',now(),$3,now(),$3,now()
  FROM mdm_package_catalogue_items i WHERE delivery_route='patcher'`, revision, version, m.owner.UserID)
 	m.exec(t, `UPDATE mdm_package_catalogue_items SET active_revision_id=$1 WHERE delivery_route='patcher'`, revision)
 }

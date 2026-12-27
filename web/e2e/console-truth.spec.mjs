@@ -503,10 +503,26 @@ test('group delivery matches a reported phone name to its enrolment', async ({
 test('custom role editor shows the six delegated capabilities and the software.manage boundary note', async ({
   page,
 }) => {
-  await page.route('**/api/v1/access/custom-roles', (route) =>
-    route.fulfill({
+  const saves = []
+  await page.route('**/api/v1/access/custom-roles', (route) => {
+    if (route.request().method() === 'POST') {
+      saves.push(route.request().postDataJSON())
+      return route.fulfill({
+        status: 409,
+        json: { error: 'custom-role-name-in-use' },
+      })
+    }
+    return route.fulfill({
       json: {
         items: [],
+        prerequisites: {
+          'scripts.run': ['fleet.read'],
+          'scripts.manage': ['scripts.run', 'fleet.read'],
+          'software.manage': ['fleet.read'],
+          'device-secrets.reveal': ['fleet.read'],
+          'device.commands.cancel': ['fleet.read'],
+          'diagnostics.manage': ['fleet.read'],
+        },
         grantable: [
           'fleet.read',
           'scripts.run',
@@ -517,8 +533,8 @@ test('custom role editor shows the six delegated capabilities and the software.m
           'diagnostics.manage',
         ],
       },
-    }),
-  )
+    })
+  })
   await page.goto('/settings/people?tab=roles')
   await page.getByRole('button', { name: 'New role' }).click()
   const dialog = page.getByRole('dialog')
@@ -535,6 +551,35 @@ test('custom role editor shows the six delegated capabilities and the software.m
   ]) {
     await expect(dialog).toContainText(label)
   }
+  await dialog
+    .getByRole('textbox', { name: 'Role name' })
+    .fill('Script manager')
+  const scripts = dialog.getByRole('group', { name: 'Commands and scripts' })
+  const save = dialog.getByRole('button', { name: 'Save role' })
+  const fleet = dialog.getByRole('checkbox', { name: 'View fleet' })
+  await scripts.getByRole('checkbox', { name: 'Manage scripts' }).click()
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Run scripts, View fleet',
+  )
+  await expect(fleet).not.toBeChecked()
+  await expect(save).toBeDisabled()
+  await scripts.getByRole('checkbox', { name: 'Run scripts' }).click()
+  await expect(save).toBeDisabled()
+  await fleet.click()
+  await expect(save).toBeEnabled()
+  await fleet.click()
+  await expect(save).toBeDisabled()
+  await fleet.click()
+  await save.click()
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Another role has this name',
+  )
+  expect(saves).toEqual([
+    {
+      name: 'Script manager',
+      capabilities: ['scripts.manage', 'scripts.run', 'fleet.read'],
+    },
+  ])
 })
 
 test('custom software manager sees package catalogue controls but not reserved profile imports', async ({

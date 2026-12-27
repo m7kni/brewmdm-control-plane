@@ -106,11 +106,16 @@ export type CustomRoleDefinition = {
   readonly capabilities: readonly string[]
 }
 
-export type CustomRole = CustomRoleVersion & CustomRoleDefinition
+export type CustomRole = CustomRoleVersion &
+  CustomRoleDefinition & {
+    // Only the administrative catalogue discloses usage.
+    readonly inUse?: boolean
+  }
 
 export type CustomRoleCatalogue = {
   readonly items: readonly CustomRole[]
   readonly grantable: readonly string[]
+  readonly prerequisites: Readonly<Record<string, readonly string[]>>
 }
 
 export type AccessAssignmentResult = {
@@ -504,27 +509,51 @@ function customRoleCapabilities(value: unknown): readonly string[] {
 }
 
 function parseCustomRoleCatalogue(value: unknown): CustomRoleCatalogue {
-  const { items, grantable: rawGrantable } = exactRecord(value, [
-    'items',
-    'grantable',
-  ])
+  const {
+    items,
+    grantable: rawGrantable,
+    prerequisites: required,
+  } = exactRecord(value, ['items', 'grantable', 'prerequisites'])
   const grantable = customRoleCapabilities(rawGrantable)
   const bound = new Set(grantable)
+  const prerequisites = Object.fromEntries(
+    Object.entries(exactRecord(required, [], grantable)).map(([key, value]) => {
+      const entries = customRoleCapabilities(value)
+      if (
+        !entries.length ||
+        entries.some((entry) => entry === key || !bound.has(entry))
+      )
+        throw ConsoleAPIError.invalidResponse()
+      return [key, entries] as const
+    }),
+  )
   if (!Array.isArray(items)) throw ConsoleAPIError.invalidResponse()
   const definitions = items.map((item) => {
-    const row = exactRecord(item, ['id', 'revision', 'name', 'capabilities'])
+    const row = exactRecord(item, [
+      'id',
+      'revision',
+      'name',
+      'capabilities',
+      'inUse',
+    ])
     const capabilities = customRoleCapabilities(row.capabilities)
     if (
       typeof row.name !== 'string' ||
       row.name.trim() === '' ||
+      typeof row.inUse !== 'boolean' ||
       !capabilities.every((entry) => bound.has(entry))
     )
       throw ConsoleAPIError.invalidResponse()
-    return { ...parseCustomRoleVersion(row), name: row.name, capabilities }
+    return {
+      ...parseCustomRoleVersion(row),
+      name: row.name,
+      capabilities,
+      inUse: row.inUse,
+    }
   })
   if (new Set(definitions.map(({ id }) => id)).size !== definitions.length)
     throw ConsoleAPIError.invalidResponse()
-  return { items: definitions, grantable }
+  return { items: definitions, grantable, prerequisites }
 }
 
 function parseUserPage(value: unknown): AccessUserPage {

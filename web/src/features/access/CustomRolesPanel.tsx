@@ -17,7 +17,11 @@ import {
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import type { AccessApiClient, CustomRole } from './access-api'
+import type {
+  AccessApiClient,
+  CustomRole,
+  CustomRoleCatalogue,
+} from './access-api'
 import {
   AccessField,
   AccessMessage,
@@ -38,14 +42,72 @@ type RoleSort = 'name' | 'capabilities'
 type RoleAuthoring = {
   readonly api: Pick<AccessApiClient, 'saveCustomRole' | 'retireCustomRole'>
   readonly grantable: readonly string[]
+  readonly prerequisites: CustomRoleCatalogue['prerequisites']
 }
+
+function permissionGroup(key: string): string {
+  switch (key.split('.')[0]) {
+    case 'fleet':
+    case 'device-groups':
+    case 'custom-attributes':
+    case 'endpoint':
+      return 'Fleet and inventory'
+    case 'device':
+    case 'device-secrets':
+    case 'mdm':
+    case 'diagnostics':
+    case 'operations':
+      return 'Device operations'
+    case 'commands':
+    case 'vetted-commands':
+    case 'scripts':
+      return 'Commands and scripts'
+    case 'software':
+    case 'catalogue':
+    case 'brew-configuration':
+      return 'Software and Homebrew'
+    case 'access':
+    case 'governance':
+    case 'audit':
+    case 'reports':
+    case 'policy':
+    case 'conformance':
+    case 'vulnerabilities':
+      return 'Access, policy and reporting'
+    default:
+      return 'Other permissions'
+  }
+}
+
+const inUseMessage =
+  'This role is in use. You can rename it. Remove all assignments and directory group mappings before changing permissions or retiring it.'
 
 function failureMessage(error: unknown): string {
   if (error instanceof ConsoleAPIError && error.cause.kind === 'http-status') {
+    switch (error.cause.code) {
+      case 'custom-role-invalid-name':
+        return 'Choose a name unlike a built-in role. Use letters from one script, digits, single spaces, hyphens or full stops.'
+      case 'custom-role-invalid-permissions':
+        return 'The server refused these permissions. Reload roles and check the required permissions.'
+      case 'custom-role-name-in-use':
+        return 'Another role has this name. Choose a different name.'
+      case 'custom-role-limit':
+        return 'The custom role limit has been reached. Retire an unused role before creating another.'
+      case 'custom-role-in-use':
+        return inUseMessage
+      case 'custom-role-stale':
+        return 'This role has changed. Reload roles before editing it again.'
+      case 'custom-role-retired':
+        return 'This role has already been retired. Reload roles to see the current list.'
+      case 'custom-role-not-found':
+        return 'This role could not be found. Reload roles to see the current list.'
+      case 'step-up-required':
+        return error.message
+    }
     if (error.cause.status === 400)
-      return 'Check the name and permissions. Some permissions require a matching read permission.'
-    if (error.cause.status === 409 || error.cause.status === 404)
-      return 'This role is in use, changed, or could not be saved. Reload before trying again. Roles in use can be renamed but not retired or given different permissions.'
+      return 'The server could not read this request. Reload roles and try again.'
+    if (error.cause.status === 401)
+      return 'Your session could not be verified. Refresh the page and try again.'
     if (error.cause.status === 403)
       return 'Only an Owner or Admin with recent sign-in confirmation can change custom roles.'
   }
@@ -109,6 +171,25 @@ export function CustomRolesPanel({
   const close = () => {
     if (!busy) setDraft(null)
   }
+  const lockedRole =
+    editor?.action === 'revise' && editor.role.inUse ? editor.role : null
+  const locked = lockedRole !== null
+  const groups = new Map<string, string[]>()
+  for (const key of authoring?.grantable ?? []) {
+    const group = permissionGroup(key)
+    groups.set(group, [...(groups.get(group) ?? []), key])
+  }
+  const requiredBy = (key: string) =>
+    authoring && Object.hasOwn(authoring.prerequisites, key)
+      ? (authoring.prerequisites[key] ?? [])
+      : []
+  const missing = [...new Set(selected.flatMap(requiredBy))].filter(
+    (key) => !selected.includes(key),
+  )
+  const cannotSubmit =
+    editor?.action === 'retire'
+      ? editor.role.inUse !== false
+      : name.trim() === '' || selected.length === 0 || missing.length > 0
   const unsaved =
     editor?.action === 'create'
       ? name !== '' || selected.length > 0
@@ -136,11 +217,7 @@ export function CustomRolesPanel({
       authoring === undefined
     )
       return
-    if (
-      editor.action !== 'retire' &&
-      (name.trim() === '' || selected.length === 0)
-    )
-      return
+    if (cannotSubmit) return
     setBusy(true)
     setError(null)
     try {
@@ -148,7 +225,10 @@ export function CustomRolesPanel({
         await authoring.api.retireCustomRole(editor.role)
       } else {
         await authoring.api.saveCustomRole(
-          { name: name.trim(), capabilities: selected },
+          {
+            name: name.trim(),
+            capabilities: lockedRole?.capabilities ?? selected,
+          },
           editor.action === 'revise' ? editor.role : undefined,
         )
       }
@@ -265,6 +345,12 @@ export function CustomRolesPanel({
                   ? []
                   : [
                       {
+                        key: 'inUse' as const,
+                        header: 'Usage',
+                        render: (role: CustomRole) =>
+                          role.inUse ? 'In use' : 'Not in use',
+                      },
+                      {
                         key: 'id' as const,
                         header: 'Actions',
                         render: (role: CustomRole) => (
@@ -280,7 +366,7 @@ export function CustomRolesPanel({
                             <Button
                               type="button"
                               variant="outline"
-                              disabled={busy}
+                              disabled={busy || role.inUse !== false}
                               onClick={() => open({ action: 'retire', role })}
                             >
                               Retire
@@ -361,45 +447,58 @@ export function CustomRolesPanel({
                     onChange={(event) => setName(event.target.value)}
                   />
                 </AccessField>
-                <fieldset disabled={busy}>
-                  <legend>Permissions</legend>
-                  <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-2">
-                    {authoring.grantable.map((key) => (
-                      <div key={key} className="flex flex-col gap-1">
-                        <label className="flex items-center gap-2">
-                          <Checkbox
-                            checked={selected.includes(key)}
-                            disabled={busy}
-                            onCheckedChange={(checked) => {
-                              setSelected((current) =>
-                                checked
-                                  ? [...current, key]
-                                  : current.filter((entry) => entry !== key),
-                              )
-                            }}
-                          />
-                          {capabilityLabel(key)}
-                        </label>
-                        {key === 'software.manage' ? (
-                          <p className="pl-6 text-xs text-ink-muted">
-                            Includes adding or changing Homebrew taps. Only
-                            Owners and Admins can import profiles, manage
-                            reusable data files or save declarations that
-                            deliver code.
-                          </p>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                </fieldset>
+                {locked ? (
+                  <p className={accessCopyClassName}>{inUseMessage}</p>
+                ) : null}
+                {[...groups].map(([group, keys]) => (
+                  <fieldset key={group} disabled={busy || locked}>
+                    <legend className="mb-2 font-medium">{group}</legend>
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-2">
+                      {keys.map((key) => (
+                        <div key={key} className="flex flex-col gap-1">
+                          <label className="flex items-center gap-2">
+                            <Checkbox
+                              aria-label={capabilityLabel(key)}
+                              checked={selected.includes(key)}
+                              disabled={busy || locked}
+                              onCheckedChange={(checked) => {
+                                setSelected((current) =>
+                                  checked
+                                    ? [...current, key]
+                                    : current.filter((entry) => entry !== key),
+                                )
+                              }}
+                            />
+                            {capabilityLabel(key)}
+                          </label>
+                          {requiredBy(key).length > 0 ? (
+                            <p className="pl-6 text-xs text-ink-muted">
+                              Requires:{' '}
+                              {requiredBy(key).map(capabilityLabel).join(', ')}
+                            </p>
+                          ) : null}
+                          {key === 'software.manage' ? (
+                            <p className="pl-6 text-xs text-ink-muted">
+                              Includes adding or changing Homebrew taps. Only
+                              Owners and Admins can import profiles, manage
+                              reusable data files or save declarations that
+                              deliver code.
+                            </p>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </fieldset>
+                ))}
+                {missing.length > 0 ? (
+                  <AccessMessage failed>
+                    Also select: {missing.map(capabilityLabel).join(', ')}
+                  </AccessMessage>
+                ) : null}
               </>
             )}
             <div className={accessActionsClassName}>
-              <Button
-                type="submit"
-                busy={busy}
-                disabled={editor.action !== 'retire' && selected.length === 0}
-              >
+              <Button type="submit" busy={busy} disabled={cannotSubmit}>
                 {editor.action === 'retire'
                   ? 'Confirm retirement'
                   : 'Save role'}

@@ -374,6 +374,9 @@ func (worker *AssignmentSweep) reconcilePair(ctx context.Context, tx pgx.Tx, ite
 	if err != nil || len(assignments) == 0 {
 		return err
 	}
+	if err := worker.catalogue.prepareBuilds(ctx, tx, item); err != nil {
+		return err
+	}
 	if err := checkStandingHistoryBudget(ctx, tx, item, enrolment, worker.limits); err != nil {
 		return err
 	}

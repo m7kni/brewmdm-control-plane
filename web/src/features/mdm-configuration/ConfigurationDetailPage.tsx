@@ -755,12 +755,17 @@ export function ConfigurationDetail({
           ) : null}
           {!isDeclaration &&
           canChange &&
+          hasCapability('operations.read') &&
           hasCapability('device-groups.read') &&
           item.libraryRevision !== undefined &&
           item.worst !== 'RETIRED' &&
           item.payloadTypes.length === 1 &&
           item.payloadTypes[0] !== 'com.apple.ManagedClient.preferences' ? (
-            <SaveProfileForMyGroups item={item} onSaved={refreshAssignments} />
+            <SaveProfileForMyGroups
+              key={`${archiveScope.key}:${item.revisionId}`}
+              item={item}
+              onSaved={refreshAssignments}
+            />
           ) : null}
         </>
       }
