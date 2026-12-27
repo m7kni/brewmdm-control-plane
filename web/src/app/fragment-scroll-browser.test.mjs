@@ -194,9 +194,25 @@ test(
   { timeout: 30_000 },
   async (t) => {
     const page = await consolePage(t)
+    await page.goto(origin)
+    const measure = page.getByRole('combobox', { name: /^Measure\b/u })
+    await expect(
+      measure,
+      'Daily trends should offer a Measure selector',
+    ).toBeVisible()
+    await measure.selectOption({ label: 'Open vulnerabilities' })
+    const link = page.getByRole('link', {
+      name: 'See counts reported by each refresh',
+      exact: true,
+    })
+    await expect(link).toBeVisible()
+
     const assessment = Promise.withResolvers()
+    const isOverview = (url) =>
+      url.origin === origin && url.pathname === overviewPath
     try {
-      await page.route(`**${overviewPath}`, async (route) => {
+      // Hold the assessment only after the Dashboard has offered its link.
+      await page.route(isOverview, async (route) => {
         await assessment.promise
         const url = new URL(route.request().url())
         await route.fulfill({
@@ -212,16 +228,11 @@ test(
           },
         })
       })
-      await page.goto(origin)
-      await page
-        .getByLabel('Measure', { exact: true })
-        .selectOption('vulnerabilities')
       const id = 'reported-findings-trend'
-      await follow(
-        page,
-        page.getByRole('link', { name: 'See counts reported by each refresh' }),
-        `/software/vulnerabilities#${id}`,
-      )
+      await Promise.all([
+        page.waitForRequest((request) => isOverview(new URL(request.url()))),
+        follow(page, link, `/software/vulnerabilities#${id}`),
+      ])
       const anchor = mainAnchor(page, id)
       await expect(
         page.getByRole('heading', { name: 'Vulnerabilities', exact: true }),
