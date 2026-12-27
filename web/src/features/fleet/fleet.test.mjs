@@ -3222,7 +3222,12 @@ test('All devices keeps scoped agent and MDM rows without fleet-wide evidence', 
     '',
     undefined,
     'operator',
-    ['fleet.read'],
+    [
+      'fleet.read',
+      'fleet.metadata.read',
+      'diagnostics.manage',
+      'mdm.enrolment-links.manage',
+    ],
     false,
     true,
   )
@@ -3236,6 +3241,15 @@ test('All devices keeps scoped agent and MDM rows without fleet-wide evidence', 
   assert.ok(before.includes(agentHref) && before.includes(phoneHref))
   assert.ok(after.includes(agentHref), 'scoped agent row remains visible')
   assert.ok(after.includes(phoneHref), 'scoped MDM-only row remains visible')
+  for (const href of [
+    '/devices/enrolment/mdm?view=links',
+    '/devices/details',
+    '/settings/diagnostics',
+  ])
+    assert.ok(
+      !after.includes(`href="${href}"`),
+      `unexpected fleet-only link: ${href}`,
+    )
   assert.deepEqual(fleetWideReads, [])
 })
 
