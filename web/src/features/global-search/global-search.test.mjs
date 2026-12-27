@@ -156,6 +156,10 @@ test('recent results are stored per operator and not read by another', () => {
   assert.equal(readRecentGlobalSearchResults(storage, 'a', 100)[0].id, deviceId)
 })
 
+function grants(...capabilities) {
+  return (capability) => capabilities.includes(capability)
+}
+
 test('recent results are filtered by capability', () => {
   const recent = [
     {
@@ -168,16 +172,16 @@ test('recent results are filtered by capability', () => {
       selectedAt: 1,
     },
   ]
-  assert.deepEqual(visibleRecentResults(recent, []), [])
-  assert.deepEqual(visibleRecentResults(recent, ['fleet.read']), recent)
+  assert.deepEqual(visibleRecentResults(recent, grants()), [])
+  assert.deepEqual(visibleRecentResults(recent, grants('fleet.read')), recent)
   const other = [
     { ...recent[0], kind: 'group' },
     { ...recent[0], kind: 'operation' },
     { ...recent[0], kind: 'page', id: 'operations', href: '/activity' },
     { ...recent[0], kind: 'page', id: 'unknown', href: '/activity' },
   ]
-  assert.deepEqual(visibleRecentResults(other, []), [])
-  assert.deepEqual(visibleRecentResults(other, ['operations.read']), [
+  assert.deepEqual(visibleRecentResults(other, grants()), [])
+  assert.deepEqual(visibleRecentResults(other, grants('operations.read')), [
     other[1],
     other[2],
   ])
@@ -383,7 +387,7 @@ test('palette finds bounded library objects and people only from readable source
   for (const { href } of all.results)
     assert.ok(matchRoutes(consoleRoutes, href), href)
   assert.ok(!JSON.stringify(all).includes('assigned@example.test'))
-  assert.deepEqual(visibleRecentResults(all.results, []), [])
+  assert.deepEqual(visibleRecentResults(all.results, grants()), [])
 
   const reader = ['fleet.read', 'fleet.metadata.read']
   const byUsername = await search('assigned@example.test', reader)
@@ -492,8 +496,11 @@ test('the palette finds a managed Apple app by its title', async () => {
   )
 
   // A live read's names are shown to readers only, and never stored.
-  assert.deepEqual(visibleRecentResults(found.results, []), [])
-  assert.equal(visibleRecentResults(found.results, ['fleet.read']).length, 1)
+  assert.deepEqual(visibleRecentResults(found.results, grants()), [])
+  assert.equal(
+    visibleRecentResults(found.results, grants('fleet.read')).length,
+    1,
+  )
   storeRecentGlobalSearchResult(
     {
       getItem: () => null,
@@ -553,18 +560,25 @@ test('page search is capability-aware and excludes entity-only route templates',
   ]
 
   assert.deepEqual(
-    pageSearchResults('fleet', routes, ['fleet.read']).map(({ href }) => href),
+    pageSearchResults('fleet', routes, grants('fleet.read')).map(
+      ({ href }) => href,
+    ),
     ['/fleet'],
   )
-  assert.deepEqual(pageSearchResults('fleet', routes, []), [])
+  assert.deepEqual(pageSearchResults('fleet', routes, grants()), [])
   assert.deepEqual(
-    pageSearchResults('system', routes, []).map(({ href }) => href),
+    pageSearchResults('system', routes, grants()).map(({ href }) => href),
     ['/settings/system'],
   )
-  assert.deepEqual(pageSearchResults('dash', routes, []), [])
-  assert.deepEqual(pageSearchResults('dash', routes, ['fleet.read'], true), [])
+  assert.deepEqual(pageSearchResults('dash', routes, grants()), [])
   assert.deepEqual(
-    pageSearchResults('dash', routes, ['fleet.read']).map(({ href }) => href),
+    pageSearchResults('dash', routes, grants('fleet.read'), true),
+    [],
+  )
+  assert.deepEqual(
+    pageSearchResults('dash', routes, grants('fleet.read')).map(
+      ({ href }) => href,
+    ),
     ['/'],
   )
 })
@@ -856,28 +870,53 @@ test('an unreadable settings source is named, never an empty answer', async () =
   assert.deepEqual(unavailable, ['setting'])
 })
 
+test('a scoped editor grant does not inherit the scope of fleet.read', () => {
+  const mixed = (key, scope) =>
+    key === 'fleet.read' ||
+    (scope !== 'fleet' &&
+      ['remediation.manage', 'governance.read'].includes(key))
+  assert.deepEqual(settingSearchResults('quiet hours', mixed), [])
+  assert.deepEqual(
+    visibleRecentResults([{ kind: 'setting', id: 'runtime:a.b' }], mixed),
+    [],
+  )
+  assert.deepEqual(
+    pageSearchResults('All settings', consoleRoutes, mixed).map(
+      ({ href }) => href,
+    ),
+    ['/settings/all'],
+  )
+})
+
 test('editors that are pages are found by task, and recents follow the grants', () => {
-  const quiet = settingSearchResults('quiet hours', ['remediation.manage'])
+  const quiet = settingSearchResults(
+    'quiet hours',
+    grants('remediation.manage'),
+  )
   assert.deepEqual(
     quiet.map(({ href }) => href),
     ['/compliance/maintenance-windows'],
   )
-  assert.deepEqual(settingSearchResults('quiet hours', []), [])
+  assert.deepEqual(settingSearchResults('quiet hours', grants()), [])
   // The page itself already answers: it is listed once.
   assert.deepEqual(
-    settingSearchResults(
-      'quiet hours',
-      ['remediation.manage'],
-      [{ ...quiet[0], kind: 'page' }],
-    ),
+    settingSearchResults('quiet hours', grants('remediation.manage'), [
+      { ...quiet[0], kind: 'page' },
+    ]),
     [],
   )
   const recent = quiet.map((item) => ({ ...item, recent: true, selectedAt: 1 }))
-  assert.deepEqual(visibleRecentResults(recent, ['remediation.manage']), recent)
-  assert.deepEqual(visibleRecentResults(recent, []), [])
+  assert.deepEqual(
+    visibleRecentResults(recent, grants('remediation.manage')),
+    recent,
+  )
+  assert.deepEqual(visibleRecentResults(recent, grants()), [])
   const runtime = [{ ...recent[0], id: 'runtime:a.b' }]
-  assert.deepEqual(visibleRecentResults(runtime, ['governance.read']), runtime)
-  assert.deepEqual(visibleRecentResults(runtime, []), [])
+  assert.deepEqual(
+    visibleRecentResults(runtime, grants('governance.read')),
+    runtime,
+  )
+  assert.deepEqual(visibleRecentResults(runtime, grants()), [])
 })
 
 test('device search finds an MDM-only device past the first page and an awaiting-enrolment record, once per physical Mac', async () => {
