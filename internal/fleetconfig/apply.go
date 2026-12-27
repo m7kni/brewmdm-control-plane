@@ -1056,7 +1056,7 @@ func (service *ApplyService) mutate(ctx context.Context, tx pgx.Tx, write applyW
 	default:
 		return executedMutation{}, failure("unavailable")
 	}
-	if !canonicalUUID(mutation.resourceID) {
+	if !canonicalid.Valid(mutation.resourceID) {
 		return executedMutation{}, failure("unavailable")
 	}
 	return mutation, nil

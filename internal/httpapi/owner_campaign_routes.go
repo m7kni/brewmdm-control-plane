@@ -19,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	operationcampaign "github.com/m7kni/brewmdm-control-plane/internal/campaign"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
@@ -221,7 +222,7 @@ func (routes ownerCampaignRoutes) create(writer http.ResponseWriter, request *ht
 func (routes ownerCampaignRoutes) list(writer http.ResponseWriter, request *http.Request) {
 	query, err := url.ParseQuery(request.URL.RawQuery)
 	cursor := query.Get("cursor")
-	if err != nil || !routes.validGET(request) || len(query) > 0 && (len(query) != 1 || len(query["cursor"]) != 1 || !canonicalUUID(cursor)) {
+	if err != nil || !routes.validGET(request) || len(query) > 0 && (len(query) != 1 || len(query["cursor"]) != 1 || !canonicalid.Valid(cursor)) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -239,7 +240,7 @@ func (routes ownerCampaignRoutes) list(writer http.ResponseWriter, request *http
 
 func (routes ownerCampaignRoutes) read(writer http.ResponseWriter, request *http.Request) {
 	campaignID := chi.URLParam(request, "campaignId")
-	if !canonicalUUID(campaignID) || request.URL.RawQuery != "" || !routes.validGET(request) {
+	if !canonicalid.Valid(campaignID) || request.URL.RawQuery != "" || !routes.validGET(request) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -277,7 +278,7 @@ func (routes ownerCampaignRoutes) mutate(writer http.ResponseWriter, request *ht
 	}
 	campaignID := chi.URLParam(request, "campaignId")
 	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !canonicalUUID(campaignID) || !keyOK || !validAgentIdempotencyKey(key) {
+	if !canonicalid.Valid(campaignID) || !keyOK || !validAgentIdempotencyKey(key) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -362,7 +363,7 @@ func (routes ownerCampaignRoutes) decodeCreate(fields map[string]json.RawMessage
 		}
 		seen := make(map[string]struct{}, len(result.TargetEndpointIDs))
 		for _, endpointID := range result.TargetEndpointIDs {
-			if !canonicalUUID(endpointID) {
+			if !canonicalid.Valid(endpointID) {
 				return OwnerCampaignCreate{}, false
 			}
 			if _, duplicate := seen[endpointID]; duplicate {
@@ -378,7 +379,7 @@ func (routes ownerCampaignRoutes) decodeCreate(fields map[string]json.RawMessage
 		}
 		groupID, groupOK := decodeJSONString(groupFields["groupId"])
 		revision, revisionOK := decodeOwnerOperationInteger(groupFields["revision"])
-		if !groupOK || !canonicalUUID(groupID) || !revisionOK || revision <= 0 {
+		if !groupOK || !canonicalid.Valid(groupID) || !revisionOK || revision <= 0 {
 			return OwnerCampaignCreate{}, false
 		}
 		result.TargetGroup = &OwnerOperationGroupTarget{GroupID: groupID, Revision: uint64(revision)}
@@ -430,7 +431,7 @@ func ownerCampaignDigests(action, key string, input OwnerCampaignCreate, campaig
 }
 
 func (routes ownerCampaignRoutes) validDetail(value OwnerCampaignDetail) bool {
-	if value.SchemaVersion < 0 || uint64(value.SchemaVersion) != protocol.OperationCampaignV1FormatVersion || !canonicalUUID(value.CampaignID) ||
+	if value.SchemaVersion < 0 || uint64(value.SchemaVersion) != protocol.OperationCampaignV1FormatVersion || !canonicalid.Valid(value.CampaignID) ||
 		!validOwnerCampaignState(value.State) || !validOwnerOperationCommandWithCaskUpgradePolicy(value.Operation.Kind, value.Operation.Target, value.Operation.CaskUpgradePolicy, routes.config.PackageIdentityUTF8Bytes) ||
 		value.CurrentStage == 0 || value.CurrentStage > uint64(len(value.Stages)) || len(value.Stages) == 0 || uint64(len(value.Stages)) > routes.config.MaximumStages ||
 		value.Targets == nil || uint64(len(value.Targets)) > routes.config.MaximumTargets || value.CreatedAt < 0 || value.UpdatedAt < value.CreatedAt {
@@ -448,7 +449,7 @@ func (routes ownerCampaignRoutes) validDetail(value OwnerCampaignDetail) bool {
 		return false
 	}
 	for ordinal, target := range value.Targets {
-		if !canonicalUUID(target.EndpointID) || target.StageNumber == 0 || target.StageNumber > uint64(len(value.Stages)) {
+		if !canonicalid.Valid(target.EndpointID) || target.StageNumber == 0 || target.StageNumber > uint64(len(value.Stages)) {
 			return false
 		}
 		stage := value.Stages[target.StageNumber-1]
@@ -457,7 +458,7 @@ func (routes ownerCampaignRoutes) validDetail(value OwnerCampaignDetail) bool {
 		}
 	}
 	for _, child := range value.Children {
-		if child.StageNumber == 0 || child.StageNumber > uint64(len(value.Stages)) || child.BatchNumber == 0 || !canonicalUUID(child.OperationID) ||
+		if child.StageNumber == 0 || child.StageNumber > uint64(len(value.Stages)) || child.BatchNumber == 0 || !canonicalid.Valid(child.OperationID) ||
 			(child.State != "active" && child.State != "terminal" && child.State != "cancelled") || !validOwnerOperationCounts(child.TargetCounts) {
 			return false
 		}
@@ -467,7 +468,7 @@ func (routes ownerCampaignRoutes) validDetail(value OwnerCampaignDetail) bool {
 	if total != uint64(len(value.Targets)) {
 		return false
 	}
-	return value.TargetGroup == nil || canonicalUUID(value.TargetGroup.GroupID) && value.TargetGroup.Revision > 0 && value.TargetGroup.Name != "" && utf8.ValidString(value.TargetGroup.Name) && canonicalOwnerOperationDigest(value.TargetGroup.MembershipDigest)
+	return value.TargetGroup == nil || canonicalid.Valid(value.TargetGroup.GroupID) && value.TargetGroup.Revision > 0 && value.TargetGroup.Name != "" && utf8.ValidString(value.TargetGroup.Name) && canonicalOwnerOperationDigest(value.TargetGroup.MembershipDigest)
 }
 
 func validOwnerCampaignState(value string) bool {

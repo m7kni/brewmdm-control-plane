@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicemessage"
 )
 
@@ -83,7 +84,7 @@ func (routes noticeSenderRoutes) send(w http.ResponseWriter, r *http.Request) {
 	key, keyOK := exactNonEmptyVisibleHeader(r, "Idempotency-Key")
 	target := devicemessage.Target{Kind: chi.URLParam(r, "targetKind"), ID: chi.URLParam(r, "targetId")}
 	if !routes.browser.validSchemaRequest(r) || r.URL.RawQuery != "" || r.URL.ForceQuery || headerPresent(r, "Content-Encoding") ||
-		!keyOK || !validAgentIdempotencyKey(key) || !canonicalUUID(target.ID) || target.Kind != "device" && target.Kind != "group" {
+		!keyOK || !validAgentIdempotencyKey(key) || !canonicalid.Valid(target.ID) || target.Kind != "device" && target.Kind != "group" {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -129,7 +130,7 @@ func (routes noticeSenderRoutes) send(w http.ResponseWriter, r *http.Request) {
 
 func (routes noticeSenderRoutes) listDevice(w http.ResponseWriter, r *http.Request) {
 	deviceID := chi.URLParam(r, "deviceId")
-	if !validOwnerOrAgentGET(r, routes.browser.expectedOrigin) || !canonicalUUID(deviceID) {
+	if !validOwnerOrAgentGET(r, routes.browser.expectedOrigin) || !canonicalid.Valid(deviceID) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

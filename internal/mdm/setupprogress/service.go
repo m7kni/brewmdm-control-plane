@@ -80,11 +80,7 @@ func (s *Service) ForDevice(ctx context.Context, session auth.Session, deviceID 
 }
 
 func canonical(value string) (uuid.UUID, error) {
-	id, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrInvalid
-	}
-	return id, nil
+	return canonicalid.ParseOr(value, ErrInvalid)
 }
 
 // read authorises fleet.read and reads every task in one repeatable-read

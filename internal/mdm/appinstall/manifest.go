@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/url"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/micromdm/plist"
 )
 
@@ -80,7 +81,7 @@ func (packageFile Package) ManifestWithTitle(bundleIdentifier, bundleVersion, ti
 // VerificationCommand is a fresh InstalledApplicationList command. The queue
 // binds it to one delivery before a response can affect its install state.
 func VerificationCommand(commandUUID string) ([]byte, error) {
-	if !canonicalUUID(commandUUID) {
+	if !canonicalid.Valid(commandUUID) {
 		return nil, ErrInvalidManifest
 	}
 	return plist.Marshal(map[string]any{"CommandUUID": commandUUID, "Command": map[string]any{"RequestType": "InstalledApplicationList"}})

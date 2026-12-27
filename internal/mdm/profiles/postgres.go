@@ -136,7 +136,7 @@ func (store *PostgresStore) storeProfile(ctx context.Context, session auth.Sessi
 }
 
 func (store *PostgresStore) storeProfileWithMode(ctx context.Context, session auth.Session, validator *Validator, raw []byte, enrolmentID, commandUUID string, payload []byte, idempotencyKey, source, operation, visibleName string, typedCustomPreference bool, finish ...func(pgx.Tx, Delivery, bool) error) (Delivery, error) {
-	if store == nil || store.pool == nil || validator == nil || !canonicalUUID(enrolmentID) || !canonicalUUID(commandUUID) || len(raw) == 0 || len(payload) == 0 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) || (source != "raw_upload" && source != "editor_pppc" && source != "editor_filevault" && source != "editor_sysext") {
+	if store == nil || store.pool == nil || validator == nil || !canonicalid.Valid(enrolmentID) || !canonicalid.Valid(commandUUID) || len(raw) == 0 || len(payload) == 0 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) || (source != "raw_upload" && source != "editor_pppc" && source != "editor_filevault" && source != "editor_sysext") {
 		return Delivery{}, ErrInvalidDelivery
 	}
 	enrolment, _ := parseUUID(enrolmentID)
@@ -575,7 +575,7 @@ SELECT held.enrolment_id,held.layer,profile.id,profile.raw_sha256 FROM held JOIN
 // RemoveAndEnqueue separates assigned-profile removal from arbitrary
 // RemoveProfile, which can remove the enrolment profile itself.
 func (store *PostgresStore) RemoveAndEnqueue(ctx context.Context, session auth.Session, enrolmentID, payloadIdentifier, commandUUID string, payload []byte, idempotencyKey string) (Removal, error) {
-	if store == nil || store.pool == nil || store.appender == nil || !canonicalUUID(enrolmentID) || !canonicalUUID(commandUUID) || !validPayloadIdentifier(payloadIdentifier) || len(payload) == 0 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
+	if store == nil || store.pool == nil || store.appender == nil || !canonicalid.Valid(enrolmentID) || !canonicalid.Valid(commandUUID) || !validPayloadIdentifier(payloadIdentifier) || len(payload) == 0 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
 		return Removal{}, ErrInvalidDelivery
 	}
 	enrolment, _ := parseUUID(enrolmentID)
@@ -916,11 +916,7 @@ func requireBrowserCapability(ctx context.Context, tx pgx.Tx, session auth.Sessi
 }
 
 func parseUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrInvalidDelivery
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, ErrInvalidDelivery)
 }
 
 func mustUUID(value string) uuid.UUID { parsed, _ := parseUUID(value); return parsed }

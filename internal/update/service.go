@@ -175,11 +175,6 @@ func authorizeFresh(ctx context.Context, tx pgx.Tx, session auth.Session, now ti
 	return userID, nil
 }
 
-func parseUUID(value string) (uuid.UUID, bool) {
-	parsed, err := canonicalid.Read(value)
-	return parsed, err == nil
-}
-
 func pgRollout(ctx context.Context, tx pgx.Tx, releaseID uuid.UUID, lock bool) (Release, error) {
 	query := `SELECT release.release_version, release.endpoint_update_variant, ring.ring, ring.state
 		FROM endpoint_update_releases AS release

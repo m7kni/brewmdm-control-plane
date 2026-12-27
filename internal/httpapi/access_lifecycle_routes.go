@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 )
 
@@ -111,7 +112,7 @@ func validAccessVersion(value string) bool {
 
 func validRoleChoice(choice access.RoleChoice) bool {
 	if choice.CustomRoleID != "" {
-		if choice.Role != "" || !canonicalUUID(choice.CustomRoleID) {
+		if choice.Role != "" || !canonicalid.Valid(choice.CustomRoleID) {
 			return false
 		}
 	} else if !authz.ValidRole(choice.Role) {
@@ -126,7 +127,7 @@ func validRoleChoice(choice access.RoleChoice) bool {
 	}
 	seen := make(map[string]bool, len(scope.DeviceGroupIDs))
 	for _, id := range scope.DeviceGroupIDs {
-		if !canonicalUUID(id) || seen[id] {
+		if !canonicalid.Valid(id) || seen[id] {
 			return false
 		}
 		seen[id] = true
@@ -156,7 +157,7 @@ func validAssignmentSet(body access.AssignmentSet) bool {
 func (routes accessLifecycleRoutes) setAssignments(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "userId")
 	var body access.AssignmentSet
-	if !canonicalUUID(id) || !routes.browser.validSchemaRequest(r) || !decodeAccessRequest(r, &body, int64(browserauth.BrowserAuthOuterIngressBytes)) || !validAssignmentSet(body) {
+	if !canonicalid.Valid(id) || !routes.browser.validSchemaRequest(r) || !decodeAccessRequest(r, &body, int64(browserauth.BrowserAuthOuterIngressBytes)) || !validAssignmentSet(body) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -177,7 +178,7 @@ func (routes accessLifecycleRoutes) changeLifecycle(w http.ResponseWriter, r *ht
 	var body struct {
 		Action string `json:"action"`
 	}
-	if !canonicalUUID(id) || !routes.browser.validSchemaRequest(r) || !decodeAccessRequest(r, &body, int64(browserauth.BrowserAuthOuterIngressBytes)) || (body.Action != "disable" && body.Action != "reinstate" && body.Action != "remove") {
+	if !canonicalid.Valid(id) || !routes.browser.validSchemaRequest(r) || !decodeAccessRequest(r, &body, int64(browserauth.BrowserAuthOuterIngressBytes)) || (body.Action != "disable" && body.Action != "reinstate" && body.Action != "remove") {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -230,7 +231,7 @@ func (routes accessLifecycleRoutes) preassign(writer http.ResponseWriter, reques
 }
 
 func (routes accessLifecycleRoutes) setDisplayName(writer http.ResponseWriter, request *http.Request) {
-	if !routes.browser.validSchemaRequest(request) || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") || request.Body == nil || !canonicalUUID(chi.URLParam(request, "userId")) {
+	if !routes.browser.validSchemaRequest(request) || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") || request.Body == nil || !canonicalid.Valid(chi.URLParam(request, "userId")) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

@@ -3,6 +3,8 @@ package sbom
 import (
 	"errors"
 	"time"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 const (
@@ -24,7 +26,7 @@ type Scope struct {
 
 func FleetScope() Scope { return Scope{Type: "fleet"} }
 func (scope Scope) valid() bool {
-	return scope.Type == "fleet" && scope.DeviceID == "" || scope.Type == "device" && validUUID(scope.DeviceID)
+	return scope.Type == "fleet" && scope.DeviceID == "" || scope.Type == "device" && canonicalid.Valid(scope.DeviceID)
 }
 func (format Format) valid() bool { return format == CycloneDX17JSON || format == SPDX301JSONLD }
 func (format Format) contentType() string {

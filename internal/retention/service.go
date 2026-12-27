@@ -235,7 +235,7 @@ func (service *Service) BindMaintenanceRun(ctx context.Context, tx pgx.Tx, runID
 	if service == nil || service.pool == nil || tx == nil {
 		return ErrUnavailable
 	}
-	runID, err := parseRunID(runIDValue)
+	runID, err := parseID(runIDValue)
 	if err != nil {
 		return ErrInvalidInput
 	}
@@ -305,7 +305,7 @@ func (service *Service) MaintenanceRunPolicy(ctx context.Context, runIDValue str
 	if service == nil || service.pool == nil {
 		return RuntimePolicy{}, PolicyAuthority{}, ErrUnavailable
 	}
-	runID, err := parseRunID(runIDValue)
+	runID, err := parseID(runIDValue)
 	if err != nil {
 		return RuntimePolicy{}, PolicyAuthority{}, ErrInvalidInput
 	}
@@ -334,7 +334,7 @@ func (service *Service) Lookup(ctx context.Context, runIDValue string) (Result, 
 	if service == nil || service.pool == nil {
 		return Result{}, false, ErrUnavailable
 	}
-	runID, err := parseRunID(runIDValue)
+	runID, err := parseID(runIDValue)
 	if err != nil {
 		return Result{}, false, ErrInvalidInput
 	}
@@ -357,7 +357,7 @@ func (service *Service) Run(ctx context.Context, input RunInput) (Result, error)
 	if service == nil || service.pool == nil || service.appender == nil || input.Policy == nil {
 		return Result{}, ErrUnavailable
 	}
-	runID, err := parseRunID(input.RunID)
+	runID, err := parseID(input.RunID)
 	if err != nil {
 		return Result{}, ErrInvalidInput
 	}
@@ -890,12 +890,8 @@ func deleteEndpointLogBatches(ctx context.Context, tx pgx.Tx, retentionClass str
 	return affected, nil
 }
 
-func parseRunID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrInvalidInput
-	}
-	return parsed, nil
+func parseID(value string) (uuid.UUID, error) {
+	return canonicalid.ParseOr(value, ErrInvalidInput)
 }
 
 func retentionBatchSize(value int) (int32, bool) {

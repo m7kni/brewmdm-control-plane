@@ -335,7 +335,7 @@ func (service *Service) SetGroupMapping(ctx context.Context, session auth.Sessio
 }
 
 func validMutationSession(session auth.Session) bool {
-	return session.Scope == auth.GeneralSession && validUUID(session.UserID) && validUUID(session.ID)
+	return session.Scope == auth.GeneralSession && canonicalid.Valid(session.UserID) && canonicalid.Valid(session.ID)
 }
 
 func authorizeIdentityManage(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) error {
@@ -661,7 +661,7 @@ func sameText(a, b *string) bool {
 }
 
 func (service *Service) DeactivateUser(ctx context.Context, actor Actor, scimID string) error {
-	if service == nil || service.pool == nil || !actor.valid() || !validUUID(scimID) {
+	if service == nil || service.pool == nil || !actor.valid() || !canonicalid.Valid(scimID) {
 		return ErrInvalidRequest
 	}
 	tx, err := service.pool.Begin(ctx)
@@ -778,7 +778,7 @@ func (service *Service) ListUsers(ctx context.Context, filter string, externalID
 }
 
 func (service *Service) GetUser(ctx context.Context, id string) (User, error) {
-	if service == nil || service.pool == nil || !validUUID(id) {
+	if service == nil || service.pool == nil || !canonicalid.Valid(id) {
 		return User{}, ErrInvalidRequest
 	}
 	var user User
@@ -1118,13 +1118,12 @@ func tokenDigest(raw []byte) [32]byte {
 func (role ProvisionedRole) valid() bool {
 	return role == RoleAdmin || role == RoleOperator || role == RoleAuditor
 }
-func (actor Actor) valid() bool   { return validUUID(actor.CredentialID) }
-func validUUID(value string) bool { return canonicalid.Valid(value) }
+func (actor Actor) valid() bool { return canonicalid.Valid(actor.CredentialID) }
 func canonical(values []string) []string {
 	seen := map[string]struct{}{}
 	result := []string{}
 	for _, value := range values {
-		if !validUUID(value) {
+		if !canonicalid.Valid(value) {
 			continue
 		}
 		if _, ok := seen[value]; !ok {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/brewconfiguration"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
@@ -66,7 +67,7 @@ func (x agentBrewConfigurationRoutes) device(w http.ResponseWriter, r *http.Requ
 		}
 		return "", false
 	}
-	if !canonicalUUID(device) {
+	if !canonicalid.Valid(device) {
 		agentSchemaFailure(w)
 		return "", false
 	}
@@ -162,7 +163,7 @@ func (x agentBrewConfigurationRoutes) effective(w http.ResponseWriter, r *http.R
 		}
 		return
 	}
-	if !canonicalUUID(device) || !emptyBody(r) {
+	if !canonicalid.Valid(device) || !emptyBody(r) {
 		agentSchemaFailure(w)
 		return
 	}

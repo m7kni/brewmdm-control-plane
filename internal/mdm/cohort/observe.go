@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -279,7 +280,7 @@ func (s *Service) refreshChunk(ctx context.Context, ids []string) error {
 				}
 			}
 			var report *uuid.UUID
-			if canonicalUUID(observation.ReportID) {
+			if canonicalid.Valid(observation.ReportID) {
 				id := uuid.MustParse(observation.ReportID)
 				report = &id
 			}

@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/compliance"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/ownerread"
@@ -190,7 +191,7 @@ func (routes ownerWaveTwoRoutes) deviceListQuery(query url.Values, csv bool) (ow
 	if value := result.Filters["enrolmentType"]; value != "" && value != "device" && value != "user-enrollment-device" {
 		return ownerread.ListQuery{}, "enrolmentType", false
 	}
-	if value := result.Filters["group"]; value != "" && !canonicalUUID(value) {
+	if value := result.Filters["group"]; value != "" && !canonicalid.Valid(value) {
 		return ownerread.ListQuery{}, "group", false
 	}
 	for _, key := range []string{"warrantyEndsWithinDays", "leaseEndsWithinDays"} {
@@ -226,7 +227,7 @@ func (routes ownerWaveTwoRoutes) device(writer http.ResponseWriter, request *htt
 		return
 	}
 	deviceID := chi.URLParam(request, "deviceId")
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -249,7 +250,7 @@ func (routes ownerWaveTwoRoutes) inventory(writer http.ResponseWriter, request *
 		return
 	}
 	deviceID := chi.URLParam(request, "deviceId")
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -302,7 +303,7 @@ func (routes ownerWaveTwoRoutes) compliance(writer http.ResponseWriter, request 
 		return
 	}
 	deviceID := chi.URLParam(request, "deviceId")
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -400,7 +401,7 @@ func (routes ownerWaveTwoRoutes) activatePolicy(writer http.ResponseWriter, requ
 		writeActivationFailure(writer, err)
 		return
 	}
-	if (receipt.Status != policy.ActivationStatusActivated && receipt.Status != policy.ActivationStatusReplayed) || !canonicalUUID(receipt.PolicyID) || receipt.Revision == 0 || receipt.ActivatedAt.IsZero() || !canonicalUUID(receipt.ActivatedByOwnerUserID) {
+	if (receipt.Status != policy.ActivationStatusActivated && receipt.Status != policy.ActivationStatusReplayed) || !canonicalid.Valid(receipt.PolicyID) || receipt.Revision == 0 || receipt.ActivatedAt.IsZero() || !canonicalid.Valid(receipt.ActivatedByOwnerUserID) {
 		writeFailure(writer, FailureSet{Dependency: policy.ErrPolicyUnavailable})
 		return
 	}

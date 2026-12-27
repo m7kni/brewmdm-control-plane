@@ -513,8 +513,8 @@ func (s *Service) Runs(ctx context.Context, session auth.Session, filter RunFilt
 		before = filter.Before.UTC()
 	}
 	if filter.BeforeRunID != "" || filter.BeforeDeviceID != "" {
-		runID, runOK := canonicalID(filter.BeforeRunID)
-		deviceID, deviceOK := canonicalID(filter.BeforeDeviceID)
+		runID, runOK := canonicalid.Parse(filter.BeforeRunID)
+		deviceID, deviceOK := canonicalid.Parse(filter.BeforeDeviceID)
 		if before == nil || !runOK || !deviceOK || (filter.DeviceID != "" && filter.BeforeDeviceID != filter.DeviceID) {
 			return nil, ErrInvalid
 		}
@@ -618,7 +618,7 @@ func (s *Service) ScheduledRuns(ctx context.Context, session auth.Session, filte
 	}
 	var after, afterID any
 	if filter.After != nil || filter.AfterID != "" {
-		parsedID, ok := canonicalID(filter.AfterID)
+		parsedID, ok := canonicalid.Parse(filter.AfterID)
 		if filter.After == nil || !ok {
 			return nil, ErrInvalid
 		}

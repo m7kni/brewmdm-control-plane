@@ -143,7 +143,7 @@ func (service *Service) parseWindow(token string, query TimelineQuery) (windowCl
 		return windowClaims{}, ErrInvalidRequest
 	}
 	var claims windowClaims
-	if json.Unmarshal(payload, &claims) != nil || !validUUID(claims.Upper.ID) || !validUUID(claims.Lower.ID) || claims.Upper.At.Before(claims.Lower.At) ||
+	if json.Unmarshal(payload, &claims) != nil || !canonicalid.Valid(claims.Upper.ID) || !canonicalid.Valid(claims.Lower.ID) || claims.Upper.At.Before(claims.Lower.At) ||
 		claims.FilterDigest != windowFilterDigest(query) {
 		return windowClaims{}, ErrInvalidRequest
 	}
@@ -151,11 +151,11 @@ func (service *Service) parseWindow(token string, query TimelineQuery) (windowCl
 }
 
 func (query TimelineQuery) Valid() bool {
-	if !validAuditRange(query.From, query.Until) || (query.DeviceID != "" && !validUUID(query.DeviceID)) {
+	if !validAuditRange(query.From, query.Until) || (query.DeviceID != "" && !canonicalid.Valid(query.DeviceID)) {
 		return false
 	}
 	if query.EventID != "" {
-		return validUUID(query.EventID) && query.Category == "" && query.ActorUserID == "" && query.DeviceID == "" && query.Search == "" && len(query.EventNames) == 0 && query.Cursor == ""
+		return canonicalid.Valid(query.EventID) && query.Category == "" && query.ActorUserID == "" && query.DeviceID == "" && query.Search == "" && len(query.EventNames) == 0 && query.Cursor == ""
 	}
 	if len(query.Search) > 100 || len(query.Category) > 64 || len(query.Cursor) > 4096 {
 		return false
@@ -574,7 +574,7 @@ func (service *Service) List(ctx context.Context) ([]HistoryItem, error) {
 }
 
 func (service *Service) Open(ctx context.Context, actorUserID, artifactID string) (Artifact, error) {
-	if service == nil || service.pool == nil || service.audit == nil || ctx == nil || !validUUID(actorUserID) || !validUUID(artifactID) {
+	if service == nil || service.pool == nil || service.audit == nil || ctx == nil || !canonicalid.Valid(actorUserID) || !canonicalid.Valid(artifactID) {
 		return Artifact{}, ErrInvalidRequest
 	}
 	tx, err := service.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
@@ -618,7 +618,7 @@ func (service *Service) Open(ctx context.Context, actorUserID, artifactID string
 }
 
 func (service *Service) Export(ctx context.Context, actorUserID string, scope Scope, format Format) (Artifact, error) {
-	if service == nil || service.pool == nil || ctx == nil || !validUUID(actorUserID) || !scope.valid() || (format != JSON && format != CSV) {
+	if service == nil || service.pool == nil || ctx == nil || !canonicalid.Valid(actorUserID) || !scope.valid() || (format != JSON && format != CSV) {
 		return Artifact{}, ErrInvalidRequest
 	}
 	scope = scope.canonical()
@@ -1123,7 +1123,7 @@ func redactValue(value any, depth int) {
 }
 
 func (scope Scope) valid() bool {
-	if !validAuditRange(scope.From, scope.Until) || (scope.DeviceID != "" && !validUUID(scope.DeviceID)) {
+	if !validAuditRange(scope.From, scope.Until) || (scope.DeviceID != "" && !canonicalid.Valid(scope.DeviceID)) {
 		return false
 	}
 	if len(scope.EventTypes) > len(audit.KnownFoundationEventNames()) {
@@ -1174,8 +1174,6 @@ func nullable(value *string) string {
 	}
 	return *value
 }
-
-func validUUID(value string) bool { return canonicalid.Valid(value) }
 
 func Filename(artifact Artifact) string {
 	return fmt.Sprintf("brewmdm-audit-%s.%s", artifact.CreatedAt.Format("20060102T150405Z"), artifact.Format)

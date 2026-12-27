@@ -109,7 +109,7 @@ func validDeviceTarget(v *string) bool {
 	if v == nil {
 		return true
 	}
-	return canonicalID(*v)
+	return canonicalid.Valid(*v)
 }
 func (s *Service) Create(ctx context.Context, session auth.Session, input CreateInput) (Set, error) {
 	if s == nil || s.pool == nil || ctx == nil || input.Name == "" || !validTarget(input.TargetGroup) || !validDeviceTarget(input.TargetDeviceID) || (input.TargetGroup != nil && input.TargetDeviceID != nil) {
@@ -184,7 +184,7 @@ func (s *Service) List(ctx context.Context, session auth.Session) ([]Set, error)
 	return out, nil
 }
 func (s *Service) History(ctx context.Context, session auth.Session, id string) ([]History, error) {
-	if s == nil || s.pool == nil || ctx == nil || !canonicalID(id) {
+	if s == nil || s.pool == nil || ctx == nil || !canonicalid.Valid(id) {
 		return nil, ErrInvalidInput
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -247,7 +247,7 @@ func optionalTime(value pgtype.Timestamptz) *time.Time {
 	return &result
 }
 func (s *Service) Activate(ctx context.Context, session auth.Session, input ActivateInput) (ActivationReceipt, error) {
-	if s == nil || s.pool == nil || s.activation == nil || ctx == nil || !canonicalID(input.ID) || len(input.IdempotencyDigest) != sha256.Size || len(input.RequestFingerprint) != sha256.Size {
+	if s == nil || s.pool == nil || s.activation == nil || ctx == nil || !canonicalid.Valid(input.ID) || len(input.IdempotencyDigest) != sha256.Size || len(input.RequestFingerprint) != sha256.Size {
 		return ActivationReceipt{}, ErrInvalidInput
 	}
 	var set Set
@@ -384,7 +384,6 @@ func sameActivationTarget(first, second Set) bool {
 func emptyPayload() protocol.EffectivePolicyPayloadV2 {
 	return protocol.EffectivePolicyPayloadV2{SchemaRevision: "brewmdm.effective-policy/v2", Formulae: protocol.EffectivePolicySectionV2{Admission: protocol.EffectivePolicyAdmissionV2Open, Allowed: []string{}, Required: []string{}, Prohibited: []string{}}, Casks: protocol.EffectivePolicySectionV2{Admission: protocol.EffectivePolicyAdmissionV2Open, Allowed: []string{}, Required: []string{}, Prohibited: []string{}}}
 }
-func canonicalID(v string) bool { return canonicalid.Valid(v) }
 
 // authorizeDraft authorizes unpublished source edits, and is activation's first
 // check: an agent grant may activate a Brewfile, and the policy service then

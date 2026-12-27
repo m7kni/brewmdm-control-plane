@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/txentry"
 )
@@ -26,7 +27,7 @@ type CredentialPreparation struct {
 }
 
 func (p *CredentialPreparation) configured() bool {
-	return p != nil && p.owner == p && p.pool != nil && p.factory != nil && localID(p.instance) && p.factory.InstanceID() == p.instance
+	return p != nil && p.owner == p && p.pool != nil && p.factory != nil && canonicalid.Valid(p.instance) && p.factory.InstanceID() == p.instance
 }
 
 // InstanceID reports constructor configuration only, never custody or authority.
@@ -49,7 +50,7 @@ func (p *CredentialPreparation) OwnsPrepared(value *PreparedCredential) bool {
 }
 
 func NewCredentialPreparation(pool *pgxpool.Pool, f *brewcrypto.TxCipherFactory, instanceID string) (*CredentialPreparation, error) {
-	if pool == nil || !localID(instanceID) || f.InstanceID() == "" || f.InstanceID() != instanceID {
+	if pool == nil || !canonicalid.Valid(instanceID) || f.InstanceID() == "" || f.InstanceID() != instanceID {
 		return nil, ErrCustodyUnavailable
 	}
 	p := &CredentialPreparation{pool: pool, factory: f, instance: instanceID}
@@ -453,7 +454,7 @@ func (p *PreparedCredential) normal(ctx context.Context, usable bool, now time.T
 	if p.state.view.headError != nil {
 		return ErrCustodyUnavailable
 	}
-	if b.coordinates.Reference != TokenCustodyReference || !localID(b.coordinates.Version) || b.expiry == nil {
+	if b.coordinates.Reference != TokenCustodyReference || !canonicalid.Valid(b.coordinates.Version) || b.expiry == nil {
 		return ErrCustodyUnavailable
 	}
 	x, ok := p.state.view.tokens[b.coordinates.Version]

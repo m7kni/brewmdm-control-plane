@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/sbom"
 )
 
@@ -81,7 +82,7 @@ func (routes sbomRoutes) create(writer http.ResponseWriter, request *http.Reques
 
 func (routes sbomRoutes) open(writer http.ResponseWriter, request *http.Request) {
 	artifactID := chi.URLParam(request, "artifactId")
-	if !routes.validRead(request) || !canonicalUUID(artifactID) {
+	if !routes.validRead(request) || !canonicalid.Valid(artifactID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -156,6 +157,6 @@ func (routes sbomRoutes) failure(writer http.ResponseWriter, err error) {
 
 func validSBOMRequest(scope sbom.Scope, format sbom.Format) bool {
 	validFormat := format == sbom.CycloneDX17JSON || format == sbom.SPDX301JSONLD
-	validScope := scope.Type == "fleet" && scope.DeviceID == "" || scope.Type == "device" && canonicalUUID(scope.DeviceID)
+	validScope := scope.Type == "fleet" && scope.DeviceID == "" || scope.Type == "device" && canonicalid.Valid(scope.DeviceID)
 	return validFormat && validScope
 }

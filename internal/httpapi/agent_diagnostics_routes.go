@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/diagnostics"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-protocol/go/agentdiagnostics"
@@ -52,7 +53,7 @@ func (x agentDiagnosticsRoutes) configuration(w http.ResponseWriter, r *http.Req
 		}
 		return
 	}
-	if !canonicalUUID(device) || !emptyBody(r) {
+	if !canonicalid.Valid(device) || !emptyBody(r) {
 		agentSchemaFailure(w)
 		return
 	}

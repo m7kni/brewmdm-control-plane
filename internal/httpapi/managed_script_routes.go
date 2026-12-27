@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -301,7 +302,7 @@ func scheduledRunFilter(values url.Values) (managedscript.ScheduledRunFilter, bo
 			}
 			filter.After = &after
 		case "afterId":
-			if !canonicalUUID(value) {
+			if !canonicalid.Valid(value) {
 				return filter, false
 			}
 			filter.AfterID = value
@@ -379,12 +380,12 @@ func runFilter(values url.Values) (managedscript.RunFilter, bool) {
 			}
 			filter.Before = &before
 		case "beforeRunId":
-			if !canonicalUUID(value) {
+			if !canonicalid.Valid(value) {
 				return filter, false
 			}
 			filter.BeforeRunID = value
 		case "beforeDeviceId":
-			if !canonicalUUID(value) {
+			if !canonicalid.Valid(value) {
 				return filter, false
 			}
 			filter.BeforeDeviceID = value
@@ -531,7 +532,7 @@ func (routes managedScriptAgentRoutes) accept(writer http.ResponseWriter, reques
 		writeFailure(writer, FailureSet{Dependency: managedscript.ErrUnavailable})
 		return
 	}
-	if (result.Status != "committed" && result.Status != "replayed") || !canonicalUUID(result.RunID) || result.ReceivedAt.IsZero() {
+	if (result.Status != "committed" && result.Status != "replayed") || !canonicalid.Valid(result.RunID) || result.ReceivedAt.IsZero() {
 		writeFailure(writer, FailureSet{Dependency: managedscript.ErrUnavailable})
 		return
 	}

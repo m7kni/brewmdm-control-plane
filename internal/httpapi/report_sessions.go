@@ -43,7 +43,7 @@ func (sessions *ReportBrowserSessions) AuthorizeReportRequest(request *http.Requ
 	if err != nil {
 		return auth.Session{}, err
 	}
-	if session.Scope != auth.GeneralSession || !canonicalUUID(session.ID) || !canonicalUUID(session.UserID) {
+	if session.Scope != auth.GeneralSession || !canonicalid.Valid(session.ID) || !canonicalid.Valid(session.UserID) {
 		return auth.Session{}, auth.ErrSessionUnavailable
 	}
 	if err := sessions.authorizeCapability(request.Context(), session, capability); err != nil {
@@ -64,7 +64,7 @@ func (sessions *ReportBrowserSessions) PairedGeneralSession(request *http.Reques
 	if err != nil {
 		return auth.Session{}, err
 	}
-	if session.Scope != auth.GeneralSession || !canonicalUUID(session.ID) || !canonicalUUID(session.UserID) {
+	if session.Scope != auth.GeneralSession || !canonicalid.Valid(session.ID) || !canonicalid.Valid(session.UserID) {
 		return auth.Session{}, auth.ErrSessionUnavailable
 	}
 	return session, nil

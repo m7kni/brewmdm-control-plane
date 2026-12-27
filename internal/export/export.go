@@ -134,7 +134,7 @@ func NewService(pool *pgxpool.Pool, options ...Option) (*Service, error) {
 // Create snapshots current active-device package facts into JSON and CSV in
 // one repeatable-read transaction. It commits before any HTTP download begins.
 func (service *Service) Create(ctx context.Context, actorID, idempotencyKey string, model Model) (Job, error) {
-	if service == nil || service.pool == nil || service.audit == nil || ctx == nil || !validUUID(actorID) || idempotencyKey == "" || len(idempotencyKey) > 512 || !validModel(model) {
+	if service == nil || service.pool == nil || service.audit == nil || ctx == nil || !canonicalid.Valid(actorID) || idempotencyKey == "" || len(idempotencyKey) > 512 || !validModel(model) {
 		return Job{}, ErrInvalidInput
 	}
 	domain := "brewmdm.materialized-export.idempotency/v1\x00"
@@ -218,7 +218,7 @@ func (service *Service) Create(ctx context.Context, actorID, idempotencyKey stri
 }
 
 func (service *Service) Describe(ctx context.Context, id string) (Job, error) {
-	if service == nil || service.pool == nil || ctx == nil || !validUUID(id) {
+	if service == nil || service.pool == nil || ctx == nil || !canonicalid.Valid(id) {
 		return Job{}, ErrInvalidInput
 	}
 	actor, delegated := auth.AdmittedAgent(ctx)
@@ -366,7 +366,7 @@ func listJobs(ctx context.Context, reader jobReader, scopes []historyScope) ([]H
 }
 
 func (service *Service) Open(ctx context.Context, actorID, id, format string) (Artifact, error) {
-	if service == nil || service.pool == nil || service.audit == nil || ctx == nil || !validUUID(actorID) || !validUUID(id) || (format != "json" && format != "csv") {
+	if service == nil || service.pool == nil || service.audit == nil || ctx == nil || !canonicalid.Valid(actorID) || !canonicalid.Valid(id) || (format != "json" && format != "csv") {
 		return Artifact{}, ErrInvalidInput
 	}
 	var artifact Artifact
@@ -1043,5 +1043,3 @@ func withTx(ctx context.Context, pool *pgxpool.Pool, operation func(pgx.Tx) erro
 	}
 	return tx.Commit(ctx)
 }
-
-func validUUID(value string) bool { return canonicalid.Valid(value) }

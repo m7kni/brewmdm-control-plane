@@ -11,7 +11,7 @@ import (
 )
 
 func Materialize(input MaterializeInput) (MaterializedDocument, error) {
-	if !validUUID(input.InstanceID) || !validUUID(input.ArtifactID) || !input.Format.valid() || !input.Scope.valid() || input.MaximumComponents <= 0 || input.MaximumComponents > MaximumComponents || input.SourceAt.IsZero() || input.GeneratedAt.Before(input.SourceAt) || len(input.Components) > input.MaximumComponents || (input.Truncated && len(input.Components) != input.MaximumComponents) {
+	if !canonicalid.Valid(input.InstanceID) || !canonicalid.Valid(input.ArtifactID) || !input.Format.valid() || !input.Scope.valid() || input.MaximumComponents <= 0 || input.MaximumComponents > MaximumComponents || input.SourceAt.IsZero() || input.GeneratedAt.Before(input.SourceAt) || len(input.Components) > input.MaximumComponents || (input.Truncated && len(input.Components) != input.MaximumComponents) {
 		return MaterializedDocument{}, ErrInvalidInput
 	}
 	normalizeInput(&input)
@@ -69,7 +69,7 @@ func normalizeInput(input *MaterializeInput) {
 func validMaterializeEvidence(input MaterializeInput) bool {
 	selections := make(map[string]InventorySelection, len(input.Selections))
 	for _, selection := range input.Selections {
-		if !validUUID(selection.DeviceID) || !validUUID(selection.InventoryHeadObservationID) || !validUUID(selection.InventoryContentObservationID) ||
+		if !canonicalid.Valid(selection.DeviceID) || !canonicalid.Valid(selection.InventoryHeadObservationID) || !canonicalid.Valid(selection.InventoryContentObservationID) ||
 			selection.SourceCollectionTime.IsZero() || selection.ContentCollectionTime.IsZero() || !lowerHexDigest(selection.EvidenceDigest) ||
 			selection.EvidenceContentHash == "" || selection.EvidenceContentHashAlgorithm == "" {
 			return false
@@ -132,8 +132,6 @@ func canonicalMarshal(value any) ([]byte, error) {
 }
 
 func canonicalTime(value time.Time) string { return value.UTC().Format(time.RFC3339Nano) }
-
-func validUUID(value string) bool { return canonicalid.Valid(value) }
 
 func componentReference(component Component) string {
 	return "urn:uuid:" + uuid.NewSHA1(uuid.NameSpaceURL, []byte(strings.Join([]string{component.DeviceID, component.Kind, component.Tap, component.Token, component.InstalledVersion, fmt.Sprint(component.InstalledVersionSubindex)}, "\x00"))).String()

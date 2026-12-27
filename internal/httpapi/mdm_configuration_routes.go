@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layerread"
 )
 
@@ -56,7 +57,7 @@ func (r mdmConfigurationRoutes) configuration(w http.ResponseWriter, req *http.R
 	// Share the existing browser read transport predicate, not its service or
 	// authorization decision: this service rechecks persisted fleet.read itself.
 	readTransport := mdmDeviceRoutes{config: MDMDeviceRoutesConfig{ExpectedOrigin: r.config.ExpectedOrigin}}
-	if !readTransport.validGET(req) || !canonicalUUID(chi.URLParam(req, "enrolmentId")) {
+	if !readTransport.validGET(req) || !canonicalid.Valid(chi.URLParam(req, "enrolmentId")) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

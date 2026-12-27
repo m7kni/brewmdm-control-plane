@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 type APITokenBrowserService interface {
@@ -207,7 +208,7 @@ func parseAPITokenPreauthorizationGrant(raw json.RawMessage) (*apitoken.Preautho
 }
 
 func (routes apiTokenRoutes) rotate(writer http.ResponseWriter, request *http.Request) {
-	if request.URL.RawQuery != "" || request.URL.ForceQuery || headerPresent(request, "Authorization") || headerPresent(request, "Content-Type") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") || !ownerTransportHeader(request, "Origin", routes.browser.expectedOrigin) || !ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") || !ownerTransportHeader(request, "Sec-Fetch-Mode", "cors") || !canonicalUUID(chi.URLParam(request, "tokenId")) || !emptyBody(request) {
+	if request.URL.RawQuery != "" || request.URL.ForceQuery || headerPresent(request, "Authorization") || headerPresent(request, "Content-Type") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") || !ownerTransportHeader(request, "Origin", routes.browser.expectedOrigin) || !ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") || !ownerTransportHeader(request, "Sec-Fetch-Mode", "cors") || !canonicalid.Valid(chi.URLParam(request, "tokenId")) || !emptyBody(request) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -226,7 +227,7 @@ func (routes apiTokenRoutes) rotate(writer http.ResponseWriter, request *http.Re
 }
 
 func (routes apiTokenRoutes) revoke(writer http.ResponseWriter, request *http.Request) {
-	if request.URL.Query().Encode() != "" || headerPresent(request, "Authorization") || headerPresent(request, "Content-Type") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") || !ownerTransportHeader(request, "Origin", routes.browser.expectedOrigin) || !ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") || !ownerTransportHeader(request, "Sec-Fetch-Mode", "cors") || !canonicalUUID(chi.URLParam(request, "tokenId")) || !emptyBody(request) {
+	if request.URL.Query().Encode() != "" || headerPresent(request, "Authorization") || headerPresent(request, "Content-Type") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") || !ownerTransportHeader(request, "Origin", routes.browser.expectedOrigin) || !ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") || !ownerTransportHeader(request, "Sec-Fetch-Mode", "cors") || !canonicalid.Valid(chi.URLParam(request, "tokenId")) || !emptyBody(request) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

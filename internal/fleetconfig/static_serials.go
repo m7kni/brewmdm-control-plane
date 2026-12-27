@@ -62,7 +62,7 @@ func canonicalSerialGroup(v any, limits Limits) (serialStaticSpec, error) {
 		return s, invalid()
 	}
 	for i, m := range s.OmittedMembers {
-		if (m.Kind != "endpoint" && m.Kind != "enrolment") || !canonicalUUID(m.ID) {
+		if (m.Kind != "endpoint" && m.Kind != "enrolment") || !canonicalid.Valid(m.ID) {
 			return s, invalid()
 		}
 		if i > 0 && m.ID+m.Kind <= s.OmittedMembers[i-1].ID+s.OmittedMembers[i-1].Kind {

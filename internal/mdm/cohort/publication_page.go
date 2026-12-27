@@ -11,11 +11,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
 func (s *Service) PublicationPage(ctx context.Context, session auth.Session, id, cursor string) (Page, error) {
-	if !canonicalUUID(id) || uint64(len(cursor)) > s.limits.CursorUTF8Bytes {
+	if !canonicalid.Valid(id) || uint64(len(cursor)) > s.limits.CursorUTF8Bytes {
 		return Page{}, ErrInvalid
 	}
 	start := 0
@@ -98,7 +99,7 @@ func (s *Service) PublicationPage(ctx context.Context, session auth.Session, id,
 			if item.native != nil {
 				d.NativeID = item.native.String()
 			}
-			if item.state != nil && *item.state == "materialised" && item.after != nil && item.present != nil && canonicalUUID(d.EnrolmentID) && item.generation != nil && canonicalUUID(*item.generation) {
+			if item.state != nil && *item.state == "materialised" && item.after != nil && item.present != nil && canonicalid.Valid(d.EnrolmentID) && item.generation != nil && canonicalid.Valid(*item.generation) {
 				observation, err := s.observeTx(ctx, tx, uuid.MustParse(d.EnrolmentID), uuid.MustParse(*item.generation), item.body, *item.present, *item.after)
 				if err != nil {
 					return err

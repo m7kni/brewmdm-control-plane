@@ -801,7 +801,7 @@ func validMutation(mutation BrowserRequestMutation, reason bool) bool {
 	return validReceipt(mutation) && mutation.Kind != "" && mutation.Identity != "" && mutation.Justification != "" && (!reason && mutation.RejectionReason == "" || reason && mutation.RejectionReason != "")
 }
 func validDecisionMutation(mutation BrowserRequestMutation, reason bool) bool {
-	if !validReceipt(mutation) || !canonicalID(mutation.RequestID) || mutation.Kind != "" || mutation.Identity != "" || mutation.Justification != "" {
+	if !validReceipt(mutation) || !canonicalid.Valid(mutation.RequestID) || mutation.Kind != "" || mutation.Identity != "" || mutation.Justification != "" {
 		return false
 	}
 	return reason && mutation.RejectionReason != "" || !reason && mutation.RejectionReason == ""

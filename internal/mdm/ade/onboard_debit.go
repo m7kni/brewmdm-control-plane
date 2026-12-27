@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 // checkValidationDebitKey refuses any use of an unauthenticated or
 // unaccounted retained key, including retained preview replay.
 func checkValidationDebitKey(ctx context.Context, tx pgx.Tx, intent onboardingIntent, key onboardingKeyPayload) error {
-	if !localID(key.KeyID) || key.KeyID != intent.KeyID || key.InstanceID != intent.InstanceID || key.CertificateDigest != intent.CertificateDigest || !validDigest(key.PublicKeyDigest) {
+	if !canonicalid.Valid(key.KeyID) || key.KeyID != intent.KeyID || key.InstanceID != intent.InstanceID || key.CertificateDigest != intent.CertificateDigest || !validDigest(key.PublicKeyDigest) {
 		return ErrCustodyUnavailable
 	}
 	var legacyUnknown bool

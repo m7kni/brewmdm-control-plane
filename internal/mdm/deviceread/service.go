@@ -138,7 +138,7 @@ func (service *Service) attachRetries(channel *MDMDeclarativeChannel) {
 }
 
 func NewService(pool *pgxpool.Pool, enrolmentIdentity ProfileIdentity, maximumItems uint64) (*Service, error) {
-	if pool == nil || enrolmentIdentity.Identifier == "" || !canonicalUUID(enrolmentIdentity.UUID) || maximumItems == 0 || maximumItems >= uint64(math.MaxInt32) {
+	if pool == nil || enrolmentIdentity.Identifier == "" || !canonicalid.Valid(enrolmentIdentity.UUID) || maximumItems == 0 || maximumItems >= uint64(math.MaxInt32) {
 		return nil, ErrInvalidInput
 	}
 	return &Service{pool: pool, enrolmentIdentity: enrolmentIdentity, maximumItems: maximumItems}, nil
@@ -1071,8 +1071,6 @@ func validCorrelation(status, confidence string) bool {
 }
 
 func parseUUID(value string) (uuid.UUID, error) { return canonicalid.ParseOr(value, ErrInvalidInput) }
-
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }
 
 func dereference(value *string) string {
 	if value == nil {

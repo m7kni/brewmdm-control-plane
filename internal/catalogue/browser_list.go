@@ -155,7 +155,7 @@ func encodeBrowserRequestCursor(cursor browserRequestCursor) string {
 }
 
 func validBrowserRequestCursor(cursor browserRequestCursor) bool {
-	if !validBrowserRequestQueryFingerprint(cursor.QueryFingerprint) || !canonicalID(cursor.ID) {
+	if !validBrowserRequestQueryFingerprint(cursor.QueryFingerprint) || !canonicalid.Valid(cursor.ID) {
 		return false
 	}
 	return cursor.CreatedAt != "" || cursor.Value != ""

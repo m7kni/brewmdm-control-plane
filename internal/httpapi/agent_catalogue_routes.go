@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/catalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	catalogueprotocol "github.com/m7kni/brewmdm-protocol/go/catalogue"
@@ -121,7 +122,7 @@ func (routes agentCatalogueRoutes) selfInstall(writer http.ResponseWriter, reque
 		writeAgentCatalogueFailure(writer, err)
 		return
 	}
-	if !canonicalUUID(result.OperationID) {
+	if !canonicalid.Valid(result.OperationID) {
 		writeFailure(writer, FailureSet{Dependency: catalogue.ErrUnavailable})
 		return
 	}
@@ -175,7 +176,7 @@ func (routes agentCatalogueRoutes) authorizedBody(writer http.ResponseWriter, re
 		return nil, nil, false
 	}
 	deviceID, err := routes.config.Authority.Authorize(request.Context(), endpoint.SessionTokenDigest(digest))
-	if err != nil || !canonicalUUID(deviceID) {
+	if err != nil || !canonicalid.Valid(deviceID) {
 		if errors.Is(err, ErrAgentSessionUnauthorized) {
 			agentAuthenticationFailure(writer)
 		} else if err == nil {

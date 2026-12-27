@@ -15,6 +15,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/catalogue"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 )
@@ -194,7 +195,7 @@ func (routes catalogueBrowserRoutes) listRequests(w http.ResponseWriter, r *http
 
 func (routes catalogueBrowserRoutes) readPolicyProposal(w http.ResponseWriter, r *http.Request) {
 	proposalID := chi.URLParam(r, "proposalId")
-	if !canonicalUUID(proposalID) || !validOwnerOrAgentGET(r, routes.config.ExpectedOrigin) {
+	if !canonicalid.Valid(proposalID) || !validOwnerOrAgentGET(r, routes.config.ExpectedOrigin) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -255,7 +256,7 @@ func (routes catalogueBrowserRoutes) decide(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	requestID := chi.URLParam(r, "requestId")
-	if !canonicalUUID(requestID) {
+	if !canonicalid.Valid(requestID) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

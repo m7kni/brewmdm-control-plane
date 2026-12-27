@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 // gitLibraryProfileKey describes a numbered library row, not its contents.
@@ -43,7 +44,7 @@ func resolveGitProfileReferences(refs map[string]gitProfileReference, rows []git
 		byKey[key] = append(byKey[key], row)
 	}
 	for _, assignment := range slices.Sorted(maps.Keys(refs)) {
-		if !validKey(assignment) || canonicalUUID(assignment) || strings.HasPrefix(assignment, "imported-") {
+		if !validKey(assignment) || canonicalid.Valid(assignment) || strings.HasPrefix(assignment, "imported-") {
 			return nil, invalid()
 		}
 		ref := refs[assignment]

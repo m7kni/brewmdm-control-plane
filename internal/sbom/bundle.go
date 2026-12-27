@@ -183,7 +183,7 @@ func VerifyBundle(content []byte, trusted VerifierMetadata) error {
 
 func (attestation Attestation) Validate() error {
 	if attestation.SchemaVersion != 1 || attestation.Type != "brewmdm.sbom-attestation" ||
-		!validUUID(attestation.InstanceID) || !validUUID(attestation.AuthorityID) || !validUUID(attestation.ArtifactID) ||
+		!canonicalid.Valid(attestation.InstanceID) || !canonicalid.Valid(attestation.AuthorityID) || !canonicalid.Valid(attestation.ArtifactID) ||
 		!attestation.Format.valid() || attestation.SigningEpoch == 0 || attestation.SourceAt.Location() != time.UTC ||
 		attestation.GeneratedAt.Location() != time.UTC || attestation.SourceAt.IsZero() || attestation.GeneratedAt.Before(attestation.SourceAt) ||
 		attestation.MaximumComponents <= 0 || attestation.MaximumComponents > MaximumComponents || attestation.ComponentCount < 0 ||
@@ -199,8 +199,8 @@ func (attestation Attestation) Validate() error {
 	}
 	previous := ""
 	for _, selection := range attestation.InventorySelections {
-		if !validUUID(selection.DeviceID) || selection.DeviceID <= previous || !validUUID(selection.InventoryHeadObservationID) ||
-			!validUUID(selection.InventoryContentObservationID) || selection.SourceCollectionTime.Location() != time.UTC ||
+		if !canonicalid.Valid(selection.DeviceID) || selection.DeviceID <= previous || !canonicalid.Valid(selection.InventoryHeadObservationID) ||
+			!canonicalid.Valid(selection.InventoryContentObservationID) || selection.SourceCollectionTime.Location() != time.UTC ||
 			selection.ContentCollectionTime.Location() != time.UTC || !lowerHexDigest(selection.EvidenceDigest) ||
 			selection.EvidenceContentHash == "" || selection.EvidenceContentHashAlgorithm == "" {
 			return ErrUnavailable
@@ -257,11 +257,7 @@ func (attestation Attestation) signedFields(documentDigest, metadataDigest []byt
 func encodeSignature(value []byte) string { return base64.RawURLEncoding.EncodeToString(value) }
 
 func parseUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrInvalidInput
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, ErrInvalidInput)
 }
 
 func strictCanonicalJSON(content []byte, destination any) error {

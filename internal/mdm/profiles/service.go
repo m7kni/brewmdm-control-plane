@@ -177,7 +177,7 @@ func NewService(store Store, validator *Validator) (*Service, error) {
 }
 
 func (service *Service) Upload(ctx context.Context, session auth.Session, enrolmentID string, raw []byte, idempotencyKey string) (Delivery, error) {
-	if service == nil || service.store == nil || service.validator == nil || !canonicalUUID(enrolmentID) || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
+	if service == nil || service.store == nil || service.validator == nil || !canonicalid.Valid(enrolmentID) || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
 		return Delivery{}, ErrInvalidDelivery
 	}
 	if err := validateRawUpload(service.validator, raw); err != nil {
@@ -200,7 +200,7 @@ func (service *Service) Upload(ctx context.Context, session auth.Session, enrolm
 // exists on the destination, current or retracted, is a conflict, never a
 // replacement. The receipt reports evaluation, not installation.
 func (service *Service) RestoreUploadBackup(ctx context.Context, session auth.Session, enrolmentID string, raw []byte, idempotencyKey string) (Delivery, error) {
-	if service == nil || service.validator == nil || service.layer == nil || !canonicalUUID(enrolmentID) || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
+	if service == nil || service.validator == nil || service.layer == nil || !canonicalid.Valid(enrolmentID) || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
 		return Delivery{}, ErrInvalidDelivery
 	}
 	if err := validateRawUpload(service.validator, raw); err != nil {
@@ -251,7 +251,7 @@ func validateRawUpload(validator *Validator, raw []byte) error {
 }
 
 func (service *Service) Remove(ctx context.Context, session auth.Session, enrolmentID, payloadIdentifier, idempotencyKey string) (Removal, error) {
-	if service == nil || service.store == nil || !canonicalUUID(enrolmentID) || !validPayloadIdentifier(payloadIdentifier) || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
+	if service == nil || service.store == nil || !canonicalid.Valid(enrolmentID) || !validPayloadIdentifier(payloadIdentifier) || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
 		return Removal{}, ErrInvalidDelivery
 	}
 	if service.layer != nil {
@@ -269,7 +269,7 @@ func (service *Service) Remove(ctx context.Context, session auth.Session, enrolm
 }
 
 func (service *Service) ListForEnrolment(ctx context.Context, session auth.Session, enrolmentID string) ([]Delivery, error) {
-	if service == nil || service.store == nil || !canonicalUUID(enrolmentID) {
+	if service == nil || service.store == nil || !canonicalid.Valid(enrolmentID) {
 		return nil, ErrInvalidDelivery
 	}
 	direct, err := service.store.ListForEnrolment(ctx, session, enrolmentID)
@@ -284,7 +284,7 @@ func (service *Service) ListForEnrolment(ctx context.Context, session auth.Sessi
 }
 
 func installProfileCommand(commandUUID string, raw []byte) ([]byte, error) {
-	if !canonicalUUID(commandUUID) || len(raw) == 0 {
+	if !canonicalid.Valid(commandUUID) || len(raw) == 0 {
 		return nil, ErrInvalidDelivery
 	}
 	encoded := base64.StdEncoding.EncodeToString(raw)
@@ -292,7 +292,7 @@ func installProfileCommand(commandUUID string, raw []byte) ([]byte, error) {
 }
 
 func removeProfileCommand(commandUUID, payloadIdentifier string) ([]byte, error) {
-	if !canonicalUUID(commandUUID) || !validPayloadIdentifier(payloadIdentifier) {
+	if !canonicalid.Valid(commandUUID) || !validPayloadIdentifier(payloadIdentifier) {
 		return nil, ErrInvalidDelivery
 	}
 	return plist.Marshal(map[string]any{
@@ -305,7 +305,7 @@ func removeProfileCommand(commandUUID, payloadIdentifier string) ([]byte, error)
 }
 
 func profileListCommand(commandUUID string) ([]byte, error) {
-	if !canonicalUUID(commandUUID) {
+	if !canonicalid.Valid(commandUUID) {
 		return nil, ErrInvalidDelivery
 	}
 	return plist.Marshal(map[string]any{
@@ -320,5 +320,3 @@ func profileListCommand(commandUUID string) ([]byte, error) {
 func validPayloadIdentifier(value string) bool {
 	return value != "" && len(value) <= maxPayloadIdentifierBytes && utf8.ValidString(value) && !strings.ContainsRune(value, '\x00')
 }
-
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }

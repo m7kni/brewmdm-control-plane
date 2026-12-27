@@ -177,7 +177,7 @@ func fileVaultTarget(target schema.Target, mode string) error {
 
 func (service *Service) SaveFileVaultEditor(ctx context.Context, session auth.Session, request FileVaultEditorSaveRequest, key string) (FileVaultEditorSaveResponse, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(request.EnrolmentID) || !validPayloadIdentifier(request.ProfileIdentifier) || request.DisplayName == "" || len(request.DisplayName) > EditorDisplayNameMaxBytes || !adminapi.MDMIdempotencyKeyLongEnough(len(key)) {
+	if !ok || !canonicalid.Valid(request.EnrolmentID) || !validPayloadIdentifier(request.ProfileIdentifier) || request.DisplayName == "" || len(request.DisplayName) > EditorDisplayNameMaxBytes || !adminapi.MDMIdempotencyKeyLongEnough(len(key)) {
 		return FileVaultEditorSaveResponse{}, ErrInvalidDelivery
 	}
 	input, err := parseFileVaultInput(request.Payload)
@@ -582,7 +582,7 @@ func (service *Service) FileVaultEditorSchema(ctx context.Context, session auth.
 		}
 		return fileVaultStaticEditorSchema()
 	}
-	if !canonicalUUID(enrolmentID) {
+	if !canonicalid.Valid(enrolmentID) {
 		return nil, ErrInvalidDelivery
 	}
 	target, err := store.editorTarget(ctx, session, enrolmentID)

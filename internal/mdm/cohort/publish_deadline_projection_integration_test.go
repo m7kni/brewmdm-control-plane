@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/softwareupdate"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
 )
@@ -48,7 +49,7 @@ func TestPublishDeadlineProjectionMatchesThePostWriteRead(t *testing.T) {
 		}
 		var ids []uuid.UUID
 		for _, d := range original.Devices {
-			if canonicalUUID(d.EnrolmentID) {
+			if canonicalid.Valid(d.EnrolmentID) {
 				ids = append(ids, uuid.MustParse(d.EnrolmentID))
 			}
 		}

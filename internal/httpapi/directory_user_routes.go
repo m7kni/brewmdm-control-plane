@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceassignment"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicemeta"
 )
@@ -59,7 +60,7 @@ func (routes deviceMetadataRoutes) searchDirectoryUsers(writer http.ResponseWrit
 func (routes deviceMetadataRoutes) directoryUser(writer http.ResponseWriter, request *http.Request) {
 	input, ok := routes.pageInput(request, false)
 	directoryUserID := chi.URLParam(request, "directoryUserId")
-	if !ok || !routes.validGET(request) || !canonicalUUID(directoryUserID) {
+	if !ok || !routes.validGET(request) || !canonicalid.Valid(directoryUserID) {
 		routes.failure(writer, http.StatusBadRequest)
 		return
 	}

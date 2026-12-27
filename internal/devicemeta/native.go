@@ -47,7 +47,7 @@ type NativeDetails struct {
 
 // ReadNativeMetadata authorises and reads the typing and the history together.
 func (service *Service) ReadNativeMetadata(ctx context.Context, session auth.Session, id string) (NativeMetadata, error) {
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		return NativeMetadata{}, ErrInvalidInput
 	}
 	var result NativeMetadata
@@ -231,7 +231,7 @@ func requireNativeMetadataScope(ctx context.Context, tx pgx.Tx, session auth.Ses
 }
 
 func (service *Service) mutateNative(ctx context.Context, session auth.Session, id, key, action string, input any, apply func(context.Context, pgx.Tx, uuid.UUID, uuid.UUID, time.Time) (uuid.UUID, time.Time, error)) (MutationReceipt, error) {
-	if !canonicalUUID(id) || !validIdempotencyKey(key) {
+	if !canonicalid.Valid(id) || !validIdempotencyKey(key) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
 	actor, err := canonicalid.Read(session.UserID)

@@ -11,6 +11,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrolmentlife"
 )
 
@@ -164,7 +165,7 @@ func (r mdmInactiveRetirementRoutes) putSettings(w http.ResponseWriter, request 
 	}
 	groups := make([]uuid.UUID, 0, len(groupText))
 	for _, text := range groupText {
-		if !canonicalUUID(text) {
+		if !canonicalid.Valid(text) {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}
@@ -224,7 +225,7 @@ func (r mdmInactiveRetirementRoutes) apply(w http.ResponseWriter, request *http.
 	}
 	ids := make([]uuid.UUID, 0, len(texts))
 	for _, text := range texts {
-		if !canonicalUUID(text) {
+		if !canonicalid.Valid(text) {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}

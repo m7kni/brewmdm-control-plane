@@ -406,7 +406,7 @@ func resolveAgentSession(ctx context.Context, tx pgx.Tx, token endpoint.SessionT
 	if errors.Is(err, device.ErrSessionRetriable) {
 		return device.Session{}, ErrDeviceRetriable
 	}
-	if err != nil || !canonicalID(session.DeviceID) {
+	if err != nil || !canonicalid.Valid(session.DeviceID) {
 		return device.Session{}, ErrDeviceUnauthorized
 	}
 	return session, nil

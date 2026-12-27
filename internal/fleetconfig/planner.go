@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 func (Planner) PlanSnapshot(ctx context.Context, s *Snapshot, b ValidatedBundle) (Plan, error) {
@@ -124,7 +126,7 @@ func validateDependency(r Observation) error {
 	}
 	switch r.Kind {
 	case "Endpoint":
-		if !canonicalUUID(r.Key) || string(r.CanonicalObservation) != `{"state":"active"}` {
+		if !canonicalid.Valid(r.Key) || string(r.CanonicalObservation) != `{"state":"active"}` {
 			return failure("unrepresentable-resource")
 		}
 	case "GroupRevision":

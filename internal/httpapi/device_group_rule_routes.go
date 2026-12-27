@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/posture"
 )
@@ -84,7 +85,7 @@ type deviceGroupRuleRoutes struct {
 }
 
 func (routes deviceGroupRuleRoutes) inspect(writer http.ResponseWriter, request *http.Request) {
-	if !canonicalUUID(chi.URLParam(request, "groupId")) || !routes.validRead(request) {
+	if !canonicalid.Valid(chi.URLParam(request, "groupId")) || !routes.validRead(request) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -108,7 +109,7 @@ func (routes deviceGroupRuleRoutes) inspect(writer http.ResponseWriter, request 
 }
 
 func (routes deviceGroupRuleRoutes) set(writer http.ResponseWriter, request *http.Request) {
-	if !canonicalUUID(chi.URLParam(request, "groupId")) || !routes.validPost(request) {
+	if !canonicalid.Valid(chi.URLParam(request, "groupId")) || !routes.validPost(request) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -136,7 +137,7 @@ func (routes deviceGroupRuleRoutes) set(writer http.ResponseWriter, request *htt
 }
 
 func (routes deviceGroupRuleRoutes) evaluate(writer http.ResponseWriter, request *http.Request) {
-	if !canonicalUUID(chi.URLParam(request, "groupId")) || !routes.validPost(request) {
+	if !canonicalid.Valid(chi.URLParam(request, "groupId")) || !routes.validPost(request) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

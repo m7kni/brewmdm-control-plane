@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -55,7 +56,7 @@ func (x agentCustomAttributeRoutes) device(w http.ResponseWriter, r *http.Reques
 		writeFailure(w, FailureSet{Dependency: err})
 		return "", false
 	}
-	if !canonicalUUID(device) {
+	if !canonicalid.Valid(device) {
 		agentSchemaFailure(w)
 		return "", false
 	}

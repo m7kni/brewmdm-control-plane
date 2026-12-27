@@ -569,11 +569,7 @@ func validPreauthorizedEnrollmentText(value *string) bool {
 }
 
 func parsePreauthorizedUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrPreauthorizedEnrollmentInvalid
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, ErrPreauthorizedEnrollmentInvalid)
 }
 
 func canonicalPreauthorizedUUID(value string) bool {

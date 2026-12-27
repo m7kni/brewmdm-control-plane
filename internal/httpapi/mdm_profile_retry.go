@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 )
 
@@ -22,7 +23,7 @@ type mdmProfileDeliveryService interface {
 
 func (routes mdmProfileRoutes) deliveryIssues(w http.ResponseWriter, r *http.Request) {
 	enrolment := chi.URLParam(r, "enrolmentId")
-	if !routes.validRead(r) || r.URL.RawQuery != "" || !canonicalUUID(enrolment) {
+	if !routes.validRead(r) || r.URL.RawQuery != "" || !canonicalid.Valid(enrolment) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -49,7 +50,7 @@ var profileDeliveryRetrySchema = strictObject{fields: map[string]strictRule{
 
 func (routes mdmProfileRoutes) retryDelivery(w http.ResponseWriter, r *http.Request) {
 	enrolment, action := chi.URLParam(r, "enrolmentId"), chi.URLParam(r, "actionId")
-	if !routes.validMutation(r) || !canonicalUUID(enrolment) || !canonicalUUID(action) {
+	if !routes.validMutation(r) || !canonicalid.Valid(enrolment) || !canonicalid.Valid(action) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -62,7 +63,7 @@ func (routes mdmProfileRoutes) retryDelivery(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	command, ok := decodeJSONString(fields["failedCommandUuid"])
-	if !ok || !canonicalUUID(command) {
+	if !ok || !canonicalid.Valid(command) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

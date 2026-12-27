@@ -71,7 +71,7 @@ type Proposal struct {
 type RequestService struct{}
 
 func (RequestService) NewPending(id, kind, identity string, creator Creator, justification string, now time.Time) (Request, error) {
-	if !canonicalID(id) || !validRequestKind(kind) || identity == "" || !validCreator(creator) || justification == "" || now.IsZero() {
+	if !canonicalid.Valid(id) || !validRequestKind(kind) || identity == "" || !validCreator(creator) || justification == "" || now.IsZero() {
 		return Request{}, ErrInvalidRequest
 	}
 	now = now.UTC()
@@ -79,7 +79,7 @@ func (RequestService) NewPending(id, kind, identity string, creator Creator, jus
 }
 
 func (RequestService) Approve(request Request, approverID, proposalID, activeBaselineID string, activeRevision uint64, active protocol.EffectivePolicyPayloadV2, now time.Time) (Request, Proposal, error) {
-	if !validRequest(request) || request.State != RequestPending || !canonicalID(approverID) || !canonicalID(proposalID) || !canonicalID(activeBaselineID) || activeRevision == 0 || now.IsZero() {
+	if !validRequest(request) || request.State != RequestPending || !canonicalid.Valid(approverID) || !canonicalid.Valid(proposalID) || !canonicalid.Valid(activeBaselineID) || activeRevision == 0 || now.IsZero() {
 		if validRequest(request) && request.State != RequestPending {
 			return Request{}, Proposal{}, ErrTerminalRequest
 		}
@@ -99,7 +99,7 @@ func (RequestService) Approve(request Request, approverID, proposalID, activeBas
 // Rebase builds a fresh unactivated draft against activeRevision for an
 // approved request whose current draft is based on an older revision.
 func (RequestService) Rebase(request Request, currentProposalBaseRevision uint64, activated bool, rebaserID, proposalID, activeBaselineID string, activeRevision uint64, active protocol.EffectivePolicyPayloadV2, now time.Time) (Request, Proposal, error) {
-	if !validRequest(request) || !canonicalID(rebaserID) || !canonicalID(proposalID) || !canonicalID(activeBaselineID) || activeRevision == 0 || currentProposalBaseRevision == 0 || now.IsZero() {
+	if !validRequest(request) || !canonicalid.Valid(rebaserID) || !canonicalid.Valid(proposalID) || !canonicalid.Valid(activeBaselineID) || activeRevision == 0 || currentProposalBaseRevision == 0 || now.IsZero() {
 		return Request{}, Proposal{}, ErrInvalidRequest
 	}
 	if request.State != RequestApproved {
@@ -135,7 +135,7 @@ func buildProposal(request Request, proposerID, proposalID, activeBaselineID str
 }
 
 func (RequestService) Reject(request Request, approverID, reason string, now time.Time) (Request, error) {
-	if !validRequest(request) || request.State != RequestPending || !canonicalID(approverID) || reason == "" || now.IsZero() {
+	if !validRequest(request) || request.State != RequestPending || !canonicalid.Valid(approverID) || reason == "" || now.IsZero() {
 		if validRequest(request) && request.State != RequestPending {
 			return Request{}, ErrTerminalRequest
 		}
@@ -201,7 +201,7 @@ func appendSortedUnique(values []string, wanted string) []string {
 }
 
 func validRequest(value Request) bool {
-	if !canonicalID(value.ID) || !validRequestKind(value.Kind) || value.Identity == "" || !validCreator(value.Creator) || value.Justification == "" || value.CreatedAt.IsZero() || value.StateChangedAt.Before(value.CreatedAt) {
+	if !canonicalid.Valid(value.ID) || !validRequestKind(value.Kind) || value.Identity == "" || !validCreator(value.Creator) || value.Justification == "" || value.CreatedAt.IsZero() || value.StateChangedAt.Before(value.CreatedAt) {
 		return false
 	}
 	switch value.State {
@@ -255,9 +255,8 @@ func copyInt(value *int64) *int64 {
 	return &result
 }
 func stringPointer(value string) *string { result := value; return &result }
-func textID(value *string) bool          { return value != nil && canonicalID(*value) }
+func textID(value *string) bool          { return value != nil && canonicalid.Valid(*value) }
 func textEqual(left, right *string) bool { return left != nil && right != nil && *left == *right }
 func uintEqual(left, right *uint64) bool { return left != nil && right != nil && *left == *right }
 func intEqual(left, right *int64) bool   { return left != nil && right != nil && *left == *right }
 func validRequestKind(value string) bool { return value == "formula" || value == "cask" }
-func canonicalID(value string) bool      { return canonicalid.Valid(value) }

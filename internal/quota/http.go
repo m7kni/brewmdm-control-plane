@@ -221,11 +221,7 @@ func decodeQuotaCookie(value string, wantBytes uint64) ([]byte, bool) {
 }
 
 func validQuotaGeneralSession(session auth.Session) bool {
-	return session.Scope == auth.GeneralSession && canonicalQuotaUUID(session.ID) && canonicalQuotaUUID(session.UserID)
-}
-
-func canonicalQuotaUUID(value string) bool {
-	return canonicalid.Valid(value)
+	return session.Scope == auth.GeneralSession && canonicalid.Valid(session.ID) && canonicalid.Valid(session.UserID)
 }
 
 func validQuotaHTTPSOrigin(value string) bool {

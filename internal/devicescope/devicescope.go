@@ -255,7 +255,7 @@ func PlanRoute(route Route) Plan {
 	// or malformed parameters fail closed.
 	if route.Key == "GET /api/v1/custom-attributes" {
 		if raw, filtered := strings.CutPrefix(route.RawQuery, "deviceId="); filtered {
-			id, ok := parseCanonicalUUID(raw)
+			id, ok := canonicalid.Parse(raw)
 			if !ok {
 				return Plan{Outcome: Hide}
 			}
@@ -268,7 +268,7 @@ func PlanRoute(route Route) Plan {
 		if route.Param != nil {
 			raw = route.Param("groupId")
 		}
-		id, ok := parseCanonicalUUID(raw)
+		id, ok := canonicalid.Parse(raw)
 		if !ok {
 			return Plan{Outcome: Hide}
 		}
@@ -280,7 +280,7 @@ func PlanRoute(route Route) Plan {
 			rawID = route.Param("groupId")
 			rawRev = route.Param("revision")
 		}
-		id, idOK := parseCanonicalUUID(rawID)
+		id, idOK := canonicalid.Parse(rawID)
 		rev, revOK := parsePositiveRevision(rawRev)
 		if !idOK || !revOK {
 			return Plan{Outcome: Hide}
@@ -292,7 +292,7 @@ func PlanRoute(route Route) Plan {
 		if route.Param != nil {
 			raw = route.Param("groupId")
 		}
-		id, ok := parseCanonicalUUID(raw)
+		id, ok := canonicalid.Parse(raw)
 		if !ok {
 			return Plan{Outcome: Refuse}
 		}
@@ -305,7 +305,7 @@ func PlanRoute(route Route) Plan {
 		if route.Param == nil || parameter == "targetId" && route.Param("targetKind") != "device" {
 			return Plan{Outcome: Refuse}
 		}
-		id, ok := parseCanonicalUUID(route.Param(parameter))
+		id, ok := canonicalid.Parse(route.Param(parameter))
 		if !ok {
 			return Plan{Outcome: Hide}
 		}
@@ -320,7 +320,7 @@ func PlanRoute(route Route) Plan {
 		if route.Param != nil {
 			raw = route.Param(parameter.name)
 		}
-		id, ok := parseCanonicalUUID(raw)
+		id, ok := canonicalid.Parse(raw)
 		if !ok {
 			return Plan{Outcome: Hide}
 		}
@@ -446,8 +446,6 @@ func ExtractBodyTargets(routeKey string, body []byte) ([]Target, bool) {
 	}
 }
 
-func parseCanonicalUUID(raw string) (uuid.UUID, bool) { return canonicalid.Parse(raw) }
-
 func parsePositiveRevision(raw string) (uint64, bool) {
 	if len(raw) == 0 || raw[0] < '1' || raw[0] > '9' {
 		return 0, false
@@ -476,7 +474,7 @@ func parseOptionalUUIDTargets(raw json.RawMessage, kind TargetKind) ([]Target, b
 	targets := make([]Target, 0, len(values))
 	seen := make(map[uuid.UUID]struct{}, len(values))
 	for _, value := range values {
-		id, ok := parseCanonicalUUID(value)
+		id, ok := canonicalid.Parse(value)
 		if !ok {
 			return nil, false
 		}
@@ -521,7 +519,7 @@ func parseUUIDField(fields map[string]json.RawMessage, name string) (uuid.UUID, 
 	if !ok {
 		return uuid.Nil, false
 	}
-	return parseCanonicalUUID(value)
+	return canonicalid.Parse(value)
 }
 
 func parseUUIDTargets(raw json.RawMessage, kind TargetKind) ([]Target, bool) {
@@ -536,7 +534,7 @@ func parseUUIDTargets(raw json.RawMessage, kind TargetKind) ([]Target, bool) {
 	targets := make([]Target, 0, len(values))
 	seen := make(map[uuid.UUID]struct{}, len(values))
 	for _, value := range values {
-		id, ok := parseCanonicalUUID(value)
+		id, ok := canonicalid.Parse(value)
 		if !ok {
 			return nil, false
 		}
