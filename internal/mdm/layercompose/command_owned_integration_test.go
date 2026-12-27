@@ -12,11 +12,9 @@ import (
 )
 
 func TestCommandOwnedPPPCUpdate(t *testing.T) {
-	for _, stuck := range []bool{true, false} {
-		name := "new change"
-		if stuck {
-			name = "already stuck"
-		}
+	for _, name := range []string{"already stuck", "new change", "in flight", "in flight absent"} {
+		stuck := name != "new change"
+		inFlight := name == "in flight" || name == "in flight absent"
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -70,10 +68,19 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 				t.Fatal(err)
 			}
 			add(secondPPPCProfile(string(q4Profile()), "Calendar"), "command-owned-second")
+			queue := mdmcommand.NewPostgresQueue(pool, store.ObserveCommandResult).WithProfilePollGuard(store.GuardQueuedCommands)
+			poll := mdmcommand.Result{Status: "Idle"}
 			if stuck {
 				var pending bool
 				if err := pool.QueryRow(ctx, `SELECT transition_state='declarative_apply_pending' AND profile_declaration_id IS NOT NULL FROM mdm_profile_assignments WHERE enrolment_id=$1`, e).Scan(&pending); err != nil || !pending {
 					t.Fatalf("expected legacy stuck assignment: %v", err)
+				}
+				if inFlight {
+					served, err := queue.ReportAndNext(ctx, e, poll)
+					if err != nil || served.Command == nil || served.Command.RequestType != "DeclarativeManagement" {
+						t.Fatalf("serve pending declaration: %v", err)
+					}
+					poll = mdmcommand.Result{Status: "Acknowledged", CommandUUID: served.Command.UUID, Raw: []byte(`<plist version="1.0"><dict/></plist>`)}
 				}
 				restore()
 				if err := store.Reconcile(ctx); err != nil {
@@ -104,8 +111,47 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 			if err := pool.QueryRow(ctx, `SELECT count(*) FROM mdm_layer_triggers WHERE enrolment_id=$1 AND kind='route'`, e).Scan(&triggers); err != nil || triggers != 0 {
 				t.Fatalf("route churn: %d %v", triggers, err)
 			}
-			queue := mdmcommand.NewPostgresQueue(pool, store.ObserveCommandResult).WithProfilePollGuard(store.GuardQueuedCommands)
-			next, err := queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Idle"})
+			next, err := queue.ReportAndNext(ctx, e, poll)
+			if inFlight {
+				if err == nil && next.Command != nil && next.Command.RequestType == "DeclarativeManagement" {
+					next, err = queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Acknowledged", CommandUUID: next.Command.UUID, Raw: []byte(`<plist version="1.0"><dict/></plist>`)})
+				}
+				if err != nil || next.Command == nil || next.Command.RequestType != "ProfileList" {
+					t.Fatalf("expected predecessor observation: %v", err)
+				}
+				var previousUUID string
+				if err := pool.QueryRow(ctx, `SELECT profile_uuid::text FROM mdm_profiles WHERE id=$1`, old).Scan(&previousUUID); err != nil {
+					t.Fatal(err)
+				}
+				items := []any{}
+				if name != "in flight absent" {
+					items = append(items, map[string]any{"PayloadIdentifier": profiles.LayerPPPCProfileIdentifier, "PayloadUUID": previousUUID})
+				}
+				observation, err := plist.Marshal(map[string]any{"ProfileList": items})
+				if err != nil {
+					t.Fatal(err)
+				}
+				next, err = queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Acknowledged", CommandUUID: next.Command.UUID, Raw: observation})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var held, absent, released bool
+				if err := pool.QueryRow(ctx, `SELECT effective_profile_id IS NOT DISTINCT FROM $2 AND effective_route='imperative', effective_profile_id IS NULL AND effective_route IS NULL, blocking_predecessor_queue_id IS NULL FROM mdm_profile_assignments WHERE enrolment_id=$1`, e, old).Scan(&held, &absent, &released); err != nil {
+					t.Fatal(err)
+				}
+				if !released {
+					t.Fatal("predecessor observation did not release barrier")
+				}
+				if name == "in flight absent" {
+					if !absent || (next.Command != nil && next.Command.RequestType == "InstallProfile") {
+						t.Fatal("absent profile retained command ownership")
+					}
+					return
+				}
+				if !held {
+					t.Fatal("predecessor observation lost the witnessed command-owned profile")
+				}
+			}
 			if err == nil && next.Command != nil && next.Command.RequestType == "DeclarativeManagement" {
 				next, err = queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Acknowledged", CommandUUID: next.Command.UUID, Raw: []byte(`<plist version="1.0"><dict/></plist>`)})
 			}
