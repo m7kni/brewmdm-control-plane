@@ -287,3 +287,270 @@ test(
     })
   },
 )
+
+test(
+  'discarding stale remediation script approval responses preserves latest script assignments, loading state, and error state',
+  { timeout: 120_000 },
+  async (t) => {
+    const scriptA = scriptId
+    const scriptB = '55555555-5555-4555-8555-555555555555'
+    const approvalA = approvalId
+    const approvalB = '66666666-6666-4666-8666-666666666666'
+    const groupB = '77777777-7777-4777-8777-777777777777'
+
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0, ws: false },
+    })
+    t.after(() => server.close())
+    await server.listen()
+    const browser = await chromium.launch({
+      headless: true,
+      ...browserLaunchOptions(),
+    })
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    await page.addInitScript(() => {
+      document.cookie =
+        '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict'
+    })
+
+    const pendingRequests = []
+    const createBodies = []
+
+    await page.route(`${origin}/api/v1/**`, async (route) => {
+      const request = route.request()
+      const { pathname } = new URL(request.url())
+      if (
+        request.method() === 'GET' &&
+        pathname === '/api/v1/posture/check-policies'
+      ) {
+        return route.fulfill({
+          json: { schemaVersion: 1, platforms, policies: [], limits },
+        })
+      }
+      if (
+        request.method() === 'POST' &&
+        pathname === '/api/v1/posture/check-policies'
+      ) {
+        const body = request.postDataJSON()
+        createBodies.push(body)
+        return route.fulfill({
+          json: {
+            schemaVersion: 1,
+            policy: {
+              id: policyId,
+              name: body.name,
+              platform: body.platform,
+              revision: 1,
+              ruleIds: body.ruleIds,
+              graceDays: body.graceDays,
+              notifyUserDuringGrace: body.notifyUserDuringGrace,
+              groups: [],
+              retired: false,
+              createdAt,
+              updatedAt: createdAt,
+              remediationScript: body.remediationScript,
+            },
+          },
+        })
+      }
+      if (request.method() === 'GET' && pathname === '/api/v1/scripts') {
+        return route.fulfill({
+          json: {
+            items: [
+              {
+                id: scriptA,
+                name: 'Enable macOS firewall',
+                description: 'Turns on the firewall',
+                latestRevision: 2,
+                interpreter: 'zsh',
+                executionContext: 'root',
+                createdAt,
+                archivedAt: null,
+                assignments: 1,
+                runs: 0,
+                failedRuns: 0,
+                latestRevisionApproved: true,
+              },
+              {
+                id: scriptB,
+                name: 'Repair FileVault escrow',
+                description: 'Refreshes recovery key escrow',
+                latestRevision: 3,
+                interpreter: 'zsh',
+                executionContext: 'root',
+                createdAt,
+                archivedAt: null,
+                assignments: 1,
+                runs: 0,
+                failedRuns: 0,
+                latestRevisionApproved: true,
+              },
+            ],
+          },
+        })
+      }
+      if (
+        request.method() === 'GET' &&
+        (pathname === `/api/v1/scripts/${scriptA}` ||
+          pathname === `/api/v1/scripts/${scriptB}`)
+      ) {
+        const id = pathname.endsWith(scriptA) ? scriptA : scriptB
+        await new Promise((resolve) => {
+          pendingRequests.push({ id, route, resolve })
+        })
+        return
+      }
+      if (request.method() === 'GET' && pathname === '/api/v1/device-groups') {
+        return route.fulfill({ json: { items: [], nextCursor: null } })
+      }
+      return route.fulfill({ status: 404, json: {} })
+    })
+
+    const waitForPending = async (count) => {
+      await expect
+        .poll(() => pendingRequests.length, { timeout: 5_000 })
+        .toBeGreaterThanOrEqual(count)
+    }
+    const fulfillDetail = async (entry, assignmentList) => {
+      const isA = entry.id === scriptA
+      await entry.route.fulfill({
+        json: {
+          id: entry.id,
+          name: isA ? 'Enable macOS firewall' : 'Repair FileVault escrow',
+          description: '',
+          latestRevision: isA ? 2 : 3,
+          interpreter: 'zsh',
+          executionContext: 'root',
+          createdAt,
+          archivedAt: null,
+          assignments: assignmentList.length,
+          runs: 0,
+          failedRuns: 0,
+          latestRevisionApproved: true,
+          agentUpdateNeeded: 0,
+          waitingForRoom: 0,
+          revisions: [],
+          assignmentList,
+          previousAssignments: [],
+        },
+      })
+      entry.resolve()
+    }
+
+    await page.goto(
+      `${origin}/test/fixtures/check-policy-remediation.fixture.html?role=admin`,
+    )
+    await page.getByRole('button', { name: 'New check policy' }).click()
+    const dialog = page.getByRole('dialog')
+    const scriptSelect = dialog.getByLabel('Approved remediation script')
+    const approvalSelect = dialog.getByLabel('Pinned approval assignment')
+
+    // Case 1: Select A, switch to B before A resolves, resolve B first then A late.
+    await scriptSelect.selectOption(scriptA)
+    await waitForPending(1)
+    await scriptSelect.selectOption(scriptB)
+    await waitForPending(2)
+
+    const [reqA1, reqB1] = pendingRequests.splice(0, 2)
+    assert.equal(reqA1.id, scriptA)
+    assert.equal(reqB1.id, scriptB)
+
+    await fulfillDetail(reqB1, [
+      {
+        id: approvalB,
+        groupId: groupB,
+        groupName: 'Lab Macs',
+        frequency: 'on-demand',
+        intervalSeconds: null,
+        retryCount: 0,
+        assignedAt: createdAt,
+      },
+    ])
+    await expect(approvalSelect).toBeEnabled()
+    await expect(approvalSelect).toHaveValue(approvalB)
+
+    // Late A response with A's assignment must NOT overwrite B's options or selection.
+    await fulfillDetail(reqA1, [
+      {
+        id: approvalA,
+        groupId,
+        groupName: 'Office Macs',
+        frequency: 'on-demand',
+        intervalSeconds: null,
+        retryCount: 0,
+        assignedAt: createdAt,
+      },
+    ])
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    )
+    await expect(scriptSelect).toHaveValue(scriptB)
+    await expect(approvalSelect).toHaveValue(approvalB)
+    await expect(approvalSelect.locator('option')).toHaveText([
+      'Lab Macs (on-demand)',
+    ])
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+
+    // Case 2: Select A, switch to B while both are in flight; A fails late while B is still loading.
+    await scriptSelect.selectOption(scriptA)
+    await waitForPending(1)
+    await scriptSelect.selectOption(scriptB)
+    await waitForPending(2)
+
+    const [reqA2, reqB2] = pendingRequests.splice(0, 2)
+    assert.equal(reqA2.id, scriptA)
+    assert.equal(reqB2.id, scriptB)
+
+    await reqA2.route.fulfill({
+      status: 500,
+      json: {
+        error: 'unavailable',
+        cause: 'Stale script A lookup failed.',
+      },
+    })
+    reqA2.resolve()
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    )
+    // Stale A failure must not clear B's loading state or show A's error alert.
+    await expect(approvalSelect).toBeDisabled()
+    await expect(approvalSelect.locator('option')).toHaveText([
+      'Loading approvals...',
+    ])
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+
+    // Now resolve B and verify submission carries B's revision and approval.
+    await fulfillDetail(reqB2, [
+      {
+        id: approvalB,
+        groupId: groupB,
+        groupName: 'Lab Macs',
+        frequency: 'on-demand',
+        intervalSeconds: null,
+        retryCount: 0,
+        assignedAt: createdAt,
+      },
+    ])
+    await expect(approvalSelect).toBeEnabled()
+    await expect(approvalSelect).toHaveValue(approvalB)
+    await dialog.getByLabel('Name').fill('Latest script selection wins')
+    await dialog.getByRole('checkbox', { name: /Firewall/u }).check()
+    await dialog.getByRole('button', { name: 'Create policy' }).click()
+    await expect(dialog).toBeHidden()
+    assert.equal(createBodies.length, 1)
+    assert.deepEqual(createBodies[0].remediationScript, {
+      scriptId: scriptB,
+      scriptRevision: 3,
+      approvalAssignmentId: approvalB,
+      retryCap: 0,
+    })
+  },
+)

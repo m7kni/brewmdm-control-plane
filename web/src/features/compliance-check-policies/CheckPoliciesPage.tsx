@@ -1,5 +1,5 @@
 import { NativeSelect } from '@m7kni/ui'
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigationType, useSearchParams } from 'react-router'
 import { useCapability } from '../../auth/CapabilityContext'
 import {
@@ -106,6 +106,13 @@ export function CheckPoliciesPage() {
   >([])
   const [loadingAssignments, setLoadingAssignments] = useState(false)
   const [assignmentError, setAssignmentError] = useState<string | null>(null)
+  const approvalLoadGenRef = useRef(0)
+  const resetRemediationAssignments = () => {
+    approvalLoadGenRef.current += 1
+    setScriptAssignments([])
+    setAssignmentError(null)
+    setLoadingAssignments(false)
+  }
   const [loadError, setLoadError] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<CheckPolicy | null>(null)
@@ -213,13 +220,16 @@ export function CheckPoliciesPage() {
     )
     return () => {
       active = false
+      approvalLoadGenRef.current += 1
     }
   }, [mayRunScripts, scriptsApi])
 
   const selectRemediationScript = (scriptId: string) => {
+    const gen = ++approvalLoadGenRef.current
     setAssignmentError(null)
     setScriptAssignments([])
     if (scriptId === '') {
+      setLoadingAssignments(false)
       setForm((current) => ({
         ...current,
         remediationScriptId: '',
@@ -239,6 +249,7 @@ export function CheckPoliciesPage() {
     scriptsApi
       .get(scriptId)
       .then((detail) => {
+        if (approvalLoadGenRef.current !== gen) return
         setScriptAssignments(detail.assignmentList)
         setForm((current) =>
           current.remediationScriptId === scriptId
@@ -257,9 +268,11 @@ export function CheckPoliciesPage() {
         }
       })
       .catch((error: unknown) => {
+        if (approvalLoadGenRef.current !== gen) return
         setAssignmentError(failureMessage(error))
       })
       .finally(() => {
+        if (approvalLoadGenRef.current !== gen) return
         setLoadingAssignments(false)
       })
   }
@@ -270,20 +283,19 @@ export function CheckPoliciesPage() {
   const openCreate = () => {
     setEditing(null)
     setForm(emptyForm)
-    setScriptAssignments([])
-    setAssignmentError(null)
+    resetRemediationAssignments()
     setFormError(null)
     setDialogOpen(true)
   }
   const openEdit = (policy: CheckPolicy) => {
     setEditing(policy)
     setForm(checkPolicyEditForm(policy, offered(policy.platform)))
-    setScriptAssignments([])
-    setAssignmentError(null)
+    resetRemediationAssignments()
     setFormError(null)
     setDialogOpen(true)
   }
   const closeDialog = () => {
+    resetRemediationAssignments()
     setDialogOpen(false)
     setFormError(null)
   }
@@ -315,6 +327,7 @@ export function CheckPoliciesPage() {
         await reviseCheckPolicy(editing.id, editing.revision, input)
         setNotice(`Saved ${input.name} as a new revision.`)
       }
+      resetRemediationAssignments()
       setDialogOpen(false)
       await load()
     } catch (error) {
@@ -636,8 +649,7 @@ export function CheckPoliciesPage() {
             value={form.platform}
             disabled={editing !== null}
             onChange={(event) => {
-              setScriptAssignments([])
-              setAssignmentError(null)
+              resetRemediationAssignments()
               setForm({
                 ...form,
                 platform: event.currentTarget.value as CheckPlatform,
