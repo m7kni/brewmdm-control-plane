@@ -55,8 +55,6 @@ type parsedResult struct {
 	digest         [sha256.Size]byte
 }
 
-func canonicalID(value string) (uuid.UUID, bool) { return canonicalid.Parse(value) }
-
 // parseResult applies every check that needs no stored state through the
 // strict protocol decoder: ingress budget, UTF-8 without BOM, closed exact-case
 // members without duplicates, and the manifest's numeric bounds.
@@ -86,10 +84,10 @@ func parseRun(raw []byte, decoded protocol.ManagedScriptResultV1) (parsedResult,
 		return parsed, ErrInvalid
 	}
 	var ok [4]bool
-	parsed.instance, ok[0] = canonicalID(decoded.InstanceID)
-	parsed.device, ok[1] = canonicalID(decoded.DeviceID)
-	parsed.script, ok[2] = canonicalID(decoded.ScriptID)
-	parsed.run, ok[3] = canonicalID(decoded.RunID)
+	parsed.instance, ok[0] = canonicalid.Parse(decoded.InstanceID)
+	parsed.device, ok[1] = canonicalid.Parse(decoded.DeviceID)
+	parsed.script, ok[2] = canonicalid.Parse(decoded.ScriptID)
+	parsed.run, ok[3] = canonicalid.Parse(decoded.RunID)
 	if !ok[0] || !ok[1] || !ok[2] || !ok[3] ||
 		!atMost(decoded.DurationMilliseconds, p.DurationMillisecondsMaximum) ||
 		decoded.StartedAt > uint64(math.MaxInt32)*1000 {

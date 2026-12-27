@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 func candidatePreview(p onboardingCandidate, i onboardingIntent) OnboardingPreview {
@@ -92,7 +93,7 @@ func (s *OnboardingService) validate(ctx context.Context, owner auth.Session, se
 	if err := s.enabled(); err != nil {
 		return OnboardingPreview{}, err
 	}
-	if !localID(sessionID) || !idempotencyIdentity(idem) {
+	if !canonicalid.Valid(sessionID) || !idempotencyIdentity(idem) {
 		return OnboardingPreview{}, ErrOnboardingInvalid
 	}
 	ctx, cancel := s.operation(ctx)

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/device"
 )
 
@@ -62,7 +63,7 @@ func (routes deviceErasureRoutes) erase(writer http.ResponseWriter, request *htt
 		return
 	}
 	deviceID := chi.URLParam(request, "deviceId")
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest, Parameter: "deviceId"})
 		return
 	}

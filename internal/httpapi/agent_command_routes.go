@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -45,7 +46,7 @@ func (x agentCommandRoutes) device(w http.ResponseWriter, r *http.Request) (stri
 		agentAuthenticationFailure(w)
 		return "", false
 	}
-	if e != nil || !canonicalUUID(device) {
+	if e != nil || !canonicalid.Valid(device) {
 		writeFailure(w, FailureSet{Dependency: ErrAgentSessionUnavailable})
 		return "", false
 	}

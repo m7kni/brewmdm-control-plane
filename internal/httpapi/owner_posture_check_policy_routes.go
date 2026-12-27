@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/posture"
 )
 
@@ -59,7 +60,7 @@ func decodeRemediationScript(fields map[string]json.RawMessage) (*posture.Remedi
 	if json.Unmarshal(raw, &action) != nil {
 		return nil, false
 	}
-	if !canonicalUUID(action.ScriptID) || !canonicalUUID(action.ApprovalAssignmentID) || action.ScriptRevision < 1 || action.RetryCap < 0 {
+	if !canonicalid.Valid(action.ScriptID) || !canonicalid.Valid(action.ApprovalAssignmentID) || action.ScriptRevision < 1 || action.RetryCap < 0 {
 		return nil, false
 	}
 	return &action, true
@@ -156,7 +157,7 @@ func (r postureRoutes) listCheckPolicies(w http.ResponseWriter, request *http.Re
 
 func (r postureRoutes) readCheckPolicy(w http.ResponseWriter, request *http.Request) {
 	policy := chi.URLParam(request, "policyId")
-	if !r.validGET(request) || !canonicalUUID(policy) {
+	if !r.validGET(request) || !canonicalid.Valid(policy) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -218,7 +219,7 @@ func (r postureRoutes) createCheckPolicy(w http.ResponseWriter, request *http.Re
 
 func (r postureRoutes) reviseCheckPolicy(w http.ResponseWriter, request *http.Request) {
 	id := chi.URLParam(request, "policyId")
-	if !r.validMutation(request) || !canonicalUUID(id) {
+	if !r.validMutation(request) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -253,7 +254,7 @@ func (r postureRoutes) reviseCheckPolicy(w http.ResponseWriter, request *http.Re
 
 func (r postureRoutes) retireCheckPolicy(w http.ResponseWriter, request *http.Request) {
 	id := chi.URLParam(request, "policyId")
-	if !r.validMutation(request) || !canonicalUUID(id) {
+	if !r.validMutation(request) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

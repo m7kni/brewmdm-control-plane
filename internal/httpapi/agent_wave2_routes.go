@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/compliance"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/inventory"
@@ -174,7 +175,7 @@ func (routes agentWaveTwoRoutes) acceptInventory(writer http.ResponseWriter, req
 		writeInventoryFailure(writer, err)
 		return
 	}
-	if (result.Status != "committed" && result.Status != "replayed") || !canonicalUUID(result.Receipt.ID) || result.Receipt.CollectedAt.IsZero() || result.Receipt.AcceptedAt.IsZero() {
+	if (result.Status != "committed" && result.Status != "replayed") || !canonicalid.Valid(result.Receipt.ID) || result.Receipt.CollectedAt.IsZero() || result.Receipt.AcceptedAt.IsZero() {
 		writeFailure(writer, FailureSet{Dependency: inventory.ErrUnavailable})
 		return
 	}
@@ -279,7 +280,7 @@ func (routes agentWaveTwoRoutes) acceptContainment(writer http.ResponseWriter, r
 		return
 	}
 	receipt := result.Receipt
-	if (result.Status != "committed" && result.Status != "replayed") || !canonicalUUID(receipt.ExecutionID) || receipt.AcceptedAt.IsZero() || (receipt.ComplianceStatus != "compliant" && receipt.ComplianceStatus != "non-compliant") || !validContainmentReceiptOutcome(receipt.Outcome) {
+	if (result.Status != "committed" && result.Status != "replayed") || !canonicalid.Valid(receipt.ExecutionID) || receipt.AcceptedAt.IsZero() || (receipt.ComplianceStatus != "compliant" && receipt.ComplianceStatus != "non-compliant") || !validContainmentReceiptOutcome(receipt.Outcome) {
 		writeFailure(writer, FailureSet{Dependency: compliance.ErrUnavailable})
 		return
 	}
@@ -311,7 +312,7 @@ func writeComplianceFailure(writer http.ResponseWriter, err error) {
 func (routes agentWaveTwoRoutes) authorize(writer http.ResponseWriter, request *http.Request, digest endpoint.SessionTokenDigest) bool {
 	deviceID, err := routes.authority.Authorize(request.Context(), digest)
 	switch {
-	case err == nil && canonicalUUID(deviceID):
+	case err == nil && canonicalid.Valid(deviceID):
 		SetTrustedRequestDevice(request.Context(), deviceID)
 		return true
 	case err == nil:

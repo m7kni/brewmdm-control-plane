@@ -532,12 +532,10 @@ func RotationTerminalReplayDigest(sessionToken []byte) []byte {
 func validRotationReceipt(receipt RotationReceipt) bool {
 	committedUnix := receipt.CommittedAt.Unix()
 	return receipt.SchemaVersion == devicelifecycle.DeviceLifecycleV1ProtocolVersion &&
-		canonicalRotationUUID(receipt.DeviceID) && canonicalRotationUUID(receipt.OldKeyID) && canonicalRotationUUID(receipt.NewKeyID) && receipt.OldKeyID != receipt.NewKeyID &&
+		canonicalid.Valid(receipt.DeviceID) && canonicalid.Valid(receipt.OldKeyID) && canonicalid.Valid(receipt.NewKeyID) && receipt.OldKeyID != receipt.NewKeyID &&
 		receipt.Generation > 0 && receipt.AuthorityVersion > 0 && uint64(receipt.AuthorityVersion) <= devicelifecycle.DeviceLifecycleV1MaximumSafeInteger &&
 		!receipt.CommittedAt.IsZero() && committedUnix >= 0 && uint64(committedUnix) <= devicelifecycle.DeviceLifecycleV1MaximumUnixSeconds && receipt.PublicState == "active"
 }
-
-func canonicalRotationUUID(value string) bool { return canonicalid.Valid(value) }
 
 func lifecycleEnvelope(op devicedb.DeviceKeyRotationOperation, challenge devicedb.LockRotationChallengesRow) (devicelifecycle.SignedEnvelope, bool) {
 	authorityVersion, generation, issuedAt, expiresAt, valid := rotationEnvelopeNumbers(op.ExpectedAuthorityVersion, op.ExpectedGeneration, challenge.IssuedAt.Time, challenge.ExpiresAt.Time)

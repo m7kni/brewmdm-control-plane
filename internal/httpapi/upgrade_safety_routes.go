@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/upgradesafety"
 	protocol "github.com/m7kni/brewmdm-protocol/go/upgradesafety"
@@ -58,7 +59,7 @@ func (routes upgradeSafetyRoutes) report(writer http.ResponseWriter, request *ht
 		agentAuthenticationFailure(writer)
 		return
 	}
-	if err != nil || !canonicalUUID(deviceID) {
+	if err != nil || !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Dependency: ErrAgentSessionUnavailable})
 		return
 	}

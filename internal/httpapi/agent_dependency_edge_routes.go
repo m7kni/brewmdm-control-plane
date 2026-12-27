@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/dependencyedge"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -46,7 +47,7 @@ func (r dependencyEdgeRoutes) report(w http.ResponseWriter, request *http.Reques
 		agentAuthenticationFailure(w)
 		return
 	}
-	if err != nil || !canonicalUUID(device) {
+	if err != nil || !canonicalid.Valid(device) {
 		writeFailure(w, FailureSet{Dependency: ErrAgentSessionUnavailable})
 		return
 	}

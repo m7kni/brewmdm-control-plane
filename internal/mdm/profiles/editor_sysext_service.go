@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/micromdm/plist"
 )
@@ -24,7 +25,7 @@ type SystemExtensionsEditorSaveResponse struct {
 
 func (service *Service) SaveSystemExtensionsEditor(ctx context.Context, session auth.Session, request SystemExtensionsEditorSaveRequest, idempotencyKey string) (SystemExtensionsEditorSaveResponse, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(request.EnrolmentID) || !validPayloadIdentifier(request.ProfileIdentifier) || request.DisplayName == "" || len(request.DisplayName) > 1024 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
+	if !ok || !canonicalid.Valid(request.EnrolmentID) || !validPayloadIdentifier(request.ProfileIdentifier) || request.DisplayName == "" || len(request.DisplayName) > 1024 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
 		return SystemExtensionsEditorSaveResponse{}, ErrInvalidDelivery
 	}
 	payload, err := validateSystemExtensionsPayload(request.Payload)
@@ -39,7 +40,7 @@ func (service *Service) SaveSystemExtensionsEditor(ctx context.Context, session 
 	documentID := uuid.NewSHA1(uuid.NameSpaceOID, identityDigest[:])
 	profileUUID, payloadUUID := uuid.NewSHA1(documentID, []byte("profile")), uuid.NewSHA1(documentID, []byte("sysext"))
 	if request.DocumentID != "" {
-		if !canonicalUUID(request.DocumentID) {
+		if !canonicalid.Valid(request.DocumentID) {
 			return SystemExtensionsEditorSaveResponse{}, ErrInvalidDelivery
 		}
 		reader, err := editorDocumentReader(session)
@@ -93,7 +94,7 @@ func (service *Service) SaveSystemExtensionsEditor(ctx context.Context, session 
 
 func (service *Service) GetSystemExtensionsEditor(ctx context.Context, session auth.Session, documentID string) (SystemExtensionsEditorDocument, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(documentID) {
+	if !ok || !canonicalid.Valid(documentID) {
 		return SystemExtensionsEditorDocument{}, ErrInvalidDelivery
 	}
 	document, err := store.loadEditorDocumentByKind(ctx, session, mustUUID(documentID), "sysext", false)

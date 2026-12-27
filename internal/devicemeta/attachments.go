@@ -62,7 +62,7 @@ type AttachmentUpload struct {
 
 // ListAttachments returns every attachment metadata record on a device, newest first.
 func (service *Service) ListAttachments(ctx context.Context, session auth.Session, deviceID string) (AttachmentList, error) {
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		return AttachmentList{}, ErrInvalidInput
 	}
 	result := AttachmentList{
@@ -110,7 +110,7 @@ ORDER BY uploaded_at DESC, id DESC`, deviceID)
 
 // ReadAttachment returns one stored attachment's metadata and bytes.
 func (service *Service) ReadAttachment(ctx context.Context, session auth.Session, deviceID, attachmentID string) (AttachmentContent, error) {
-	if !canonicalUUID(deviceID) || !canonicalUUID(attachmentID) {
+	if !canonicalid.Valid(deviceID) || !canonicalid.Valid(attachmentID) {
 		return AttachmentContent{}, ErrInvalidInput
 	}
 	result := AttachmentContent{Attachment: Attachment{ID: attachmentID, DeviceID: deviceID}}
@@ -146,7 +146,7 @@ WHERE device_id = $1::uuid AND id = $2::uuid`, deviceID, attachmentID).Scan(
 // AddAttachment validates and stores one attachment within the protocol limits
 // and appends a device.attachment.added audit event in the same transaction.
 func (service *Service) AddAttachment(ctx context.Context, session auth.Session, deviceID string, input AttachmentUpload) (Attachment, error) {
-	if !canonicalUUID(deviceID) || len(input.Content) == 0 {
+	if !canonicalid.Valid(deviceID) || len(input.Content) == 0 {
 		return Attachment{}, ErrInvalidInput
 	}
 	fileName, ok := normalizeAttachmentFileName(input.FileName)
@@ -231,7 +231,7 @@ VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8::uuid, $9)`,
 // RemoveAttachment deletes one attachment from a device record and appends a
 // device.attachment.removed audit event in the same transaction.
 func (service *Service) RemoveAttachment(ctx context.Context, session auth.Session, deviceID, attachmentID string) error {
-	if !canonicalUUID(deviceID) || !canonicalUUID(attachmentID) {
+	if !canonicalid.Valid(deviceID) || !canonicalid.Valid(attachmentID) {
 		return ErrInvalidInput
 	}
 	parsedAttachmentID, err := canonicalid.Read(attachmentID)

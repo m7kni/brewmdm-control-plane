@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/custompref"
 )
 
@@ -45,7 +46,7 @@ type typedPreferenceAdapter interface {
 // imperative or declarative legacy-profile route and stores the profile as
 // source raw_upload without broadening FromSettingsForm for raw file uploads.
 func (service *Service) SaveCustomPreference(ctx context.Context, session auth.Session, request CustomPreferenceSaveRequest, idempotencyKey string) (CustomPreferenceSaveResponse, error) {
-	if service == nil || service.store == nil || service.validator == nil || !canonicalUUID(request.EnrolmentID) || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
+	if service == nil || service.store == nil || service.validator == nil || !canonicalid.Valid(request.EnrolmentID) || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
 		return CustomPreferenceSaveResponse{}, ErrInvalidDelivery
 	}
 	validator, err := customPreferenceValidator()

@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 // #232 AC4: post-lock database time decides validity for every expiry check.
@@ -256,7 +257,7 @@ func TestMirrorMaterializationClaimRefusesExpiryDuringLockWait(t *testing.T) {
 				var job struct {
 					ID string `json:"materialisationJobId"`
 				}
-				if err := json.Unmarshal(createdBody, &job); err != nil || !canonicalUUID(job.ID) {
+				if err := json.Unmarshal(createdBody, &job); err != nil || !canonicalid.Valid(job.ID) {
 					t.Fatalf("decode job %q: %v", createdBody, err)
 				}
 				proof.jobID = job.ID

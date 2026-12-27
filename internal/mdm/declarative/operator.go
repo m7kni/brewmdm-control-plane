@@ -1186,11 +1186,7 @@ func validOperatorIdentifier(value string) bool {
 }
 
 func parseOperatorUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrOperatorInvalidRequest
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, ErrOperatorInvalidRequest)
 }
 
 func operatorSessionIDs(session auth.Session) (uuid.UUID, uuid.UUID, error) {

@@ -13,6 +13,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
@@ -32,7 +33,7 @@ type Download struct {
 // dispatch or an authenticated declarative profile fetch.
 func (service *Service) DownloadDelivery(ctx context.Context, session auth.Session, enrolmentID, deliveryID string) (Download, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(enrolmentID) || !canonicalUUID(deliveryID) {
+	if !ok || !canonicalid.Valid(enrolmentID) || !canonicalid.Valid(deliveryID) {
 		return Download{}, ErrInvalidDelivery
 	}
 	var download Download

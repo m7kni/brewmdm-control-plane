@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/fleetconfig"
 )
 
@@ -14,7 +15,7 @@ var adeProfileBackupBody = strictObject{fields: map[string]strictRule{
 
 func (r adeProfileRoutes) restoreBackup(w http.ResponseWriter, req *http.Request) {
 	id := chi.URLParam(req, "changeId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

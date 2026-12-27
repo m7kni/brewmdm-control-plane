@@ -18,7 +18,6 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
-	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
@@ -519,14 +518,6 @@ func validRuntimePolicySelection(selection RuntimePolicySelection) bool {
 	})
 }
 
-func canonicalRuntimePolicyUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrInvalidInput
-	}
-	return parsed, nil
-}
-
 func validVisibleRuntimePolicyKey(value string) bool {
 	if value == "" || strings.Contains(value, ",") {
 		return false
@@ -617,8 +608,8 @@ func requireRuntimePolicyRead(ctx context.Context, tx pgx.Tx, userID, sessionID 
 	if actor.AgentGrant != nil {
 		return auth.RequireAgentGrant(ctx, tx, actor, authz.GovernanceRead, true)
 	}
-	user, userErr := canonicalRuntimePolicyUUID(userID)
-	session, sessionErr := canonicalRuntimePolicyUUID(sessionID)
+	user, userErr := parseID(userID)
+	session, sessionErr := parseID(sessionID)
 	if userErr != nil || sessionErr != nil {
 		return ErrRuntimePolicyForbidden
 	}

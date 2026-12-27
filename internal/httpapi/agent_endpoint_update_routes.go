@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/update"
 	"github.com/m7kni/brewmdm-protocol/go/endpointupdate"
@@ -220,7 +221,7 @@ func (routes agentEndpointUpdateRoutes) reportStage(writer http.ResponseWriter, 
 func authorizeEndpointUpdateAgent(writer http.ResponseWriter, request *http.Request, authority AgentSessionAuthorizer, digest endpoint.SessionTokenDigest) bool {
 	deviceID, err := authority.Authorize(request.Context(), digest)
 	switch {
-	case err == nil && canonicalUUID(deviceID):
+	case err == nil && canonicalid.Valid(deviceID):
 		SetTrustedRequestDevice(request.Context(), deviceID)
 		return true
 	case errors.Is(err, ErrAgentSessionUnauthorized):

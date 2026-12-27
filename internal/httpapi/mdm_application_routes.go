@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
@@ -199,7 +200,7 @@ func decodeApplication(fields map[string]json.RawMessage) (appinstall.Input, boo
 	chunks, six := decodeJSONStringArray(fields["chunkSHA256s"])
 	size, seven := strictPositiveInt64(fields["size"])
 	chunkSize, eight := strictNonnegativeInt(fields["chunkSize"])
-	if !one || !two || !three || !four || !five || !six || !seven || !eight || !canonicalUUID(enrolment) || len(shaText) != 64 {
+	if !one || !two || !three || !four || !five || !six || !seven || !eight || !canonicalid.Valid(enrolment) || len(shaText) != 64 {
 		return appinstall.Input{}, false
 	}
 	decoded, err := hex.DecodeString(shaText)

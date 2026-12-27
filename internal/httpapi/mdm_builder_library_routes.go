@@ -13,6 +13,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 )
@@ -80,7 +81,7 @@ func (routes mdmBuilderRoutes) library(w http.ResponseWriter, r *http.Request) {
 	// No free text enters this GET route or its logs.
 	values, ok := closedQuery(r, nil, "configurationId")
 	id := values.Get("configurationId")
-	if !ok || (id != "" && !canonicalUUID(id)) {
+	if !ok || (id != "" && !canonicalid.Valid(id)) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -145,7 +146,7 @@ func (routes mdmBuilderRoutes) searchLibrary(w http.ResponseWriter, r *http.Requ
 
 func (routes mdmBuilderRoutes) profileRevisions(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "profileId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -156,7 +157,7 @@ func (routes mdmBuilderRoutes) profileRevisions(w http.ResponseWriter, r *http.R
 
 func (routes mdmBuilderRoutes) revisions(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "declarationId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -167,7 +168,7 @@ func (routes mdmBuilderRoutes) revisions(w http.ResponseWriter, r *http.Request)
 
 func (routes mdmBuilderRoutes) diff(w http.ResponseWriter, r *http.Request) {
 	id, from, to := chi.URLParam(r, "declarationId"), chi.URLParam(r, "fromRevisionId"), chi.URLParam(r, "toRevisionId")
-	if !canonicalUUID(id) || !canonicalUUID(from) || !canonicalUUID(to) {
+	if !canonicalid.Valid(id) || !canonicalid.Valid(from) || !canonicalid.Valid(to) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -178,7 +179,7 @@ func (routes mdmBuilderRoutes) diff(w http.ResponseWriter, r *http.Request) {
 
 func (routes mdmBuilderRoutes) dependencies(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "declarationId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

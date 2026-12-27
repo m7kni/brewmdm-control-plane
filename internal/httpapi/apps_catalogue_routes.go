@@ -214,9 +214,9 @@ func (r appsCatalogueRoutes) readAssignmentDevices(w http.ResponseWriter, req *h
 	_, hasAfter := query["after"]
 	_, hasEnrolment := query["enrolmentId"]
 	if err != nil || len(query["unitId"]) != 1 || len(query["adamId"]) != 1 || len(query["pricingParam"]) != 1 ||
-		(!hasAfter && !hasEnrolment && len(query) != 3) || (hasAfter && (len(query) != 4 || len(query["after"]) != 1 || !canonicalUUID(after))) ||
-		(hasEnrolment && (len(query) != 4 || len(query["enrolmentId"]) != 1 || !canonicalUUID(enrolment))) ||
-		!canonicalUUID(unit) || adam == "" || price == "" ||
+		(!hasAfter && !hasEnrolment && len(query) != 3) || (hasAfter && (len(query) != 4 || len(query["after"]) != 1 || !canonicalid.Valid(after))) ||
+		(hasEnrolment && (len(query) != 4 || len(query["enrolmentId"]) != 1 || !canonicalid.Valid(enrolment))) ||
+		!canonicalid.Valid(unit) || adam == "" || price == "" ||
 		!validRouteText(adam, uint64(r.assignmentLimits.AdamIDBytes)) || !validRouteText(price, uint64(r.assignmentLimits.PricingParamBytes)) { // #nosec G115 -- the limits loader requires positive byte bounds.
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
@@ -253,7 +253,7 @@ func (r appsCatalogueRoutes) readDeviceInstalls(w http.ResponseWriter, req *http
 	}
 	query, err := url.ParseQuery(req.URL.RawQuery)
 	enrolment := query.Get("enrolmentId")
-	if err != nil || len(query) != 1 || len(query["enrolmentId"]) != 1 || !canonicalUUID(enrolment) {
+	if err != nil || len(query) != 1 || len(query["enrolmentId"]) != 1 || !canonicalid.Valid(enrolment) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -295,7 +295,7 @@ func decodeGroupAutomaticUpdates(raw json.RawMessage) (map[string]string, bool) 
 	}
 	out := make(map[string]string, len(entries))
 	for _, entry := range entries {
-		if _, repeated := out[entry.GroupID]; repeated || !canonicalUUID(entry.GroupID) || !slices.Contains(appsbooks.AutomaticUpdateChoices(), entry.AutomaticUpdates) {
+		if _, repeated := out[entry.GroupID]; repeated || !canonicalid.Valid(entry.GroupID) || !slices.Contains(appsbooks.AutomaticUpdateChoices(), entry.AutomaticUpdates) {
 			return nil, false
 		}
 		out[entry.GroupID] = entry.AutomaticUpdates
@@ -342,7 +342,7 @@ func (r appsCatalogueRoutes) replaceAssignment(w http.ResponseWriter, req *http.
 	unit, unitOK := decodeJSONString(fields["unitId"])
 	adam, adamOK := decodeJSONString(fields["adamId"])
 	pricing, pricingOK := decodeJSONString(fields["pricingParam"])
-	if !unitOK || !adamOK || !pricingOK || !canonicalUUID(unit) {
+	if !unitOK || !adamOK || !pricingOK || !canonicalid.Valid(unit) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -355,7 +355,7 @@ func (r appsCatalogueRoutes) replaceAssignment(w http.ResponseWriter, req *http.
 	_, hasConfirmation := fields["confirmation"]
 	if hasTarget || hasAssigned || hasUnassign || hasUnenrol || hasUpdates || hasPreview || hasConfirmation {
 		enrolment, decoded := decodeJSONString(fields["enrolmentId"])
-		if !decoded || !hasAssigned || !canonicalUUID(enrolment) {
+		if !decoded || !hasAssigned || !canonicalid.Valid(enrolment) {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}
@@ -368,7 +368,7 @@ func (r appsCatalogueRoutes) replaceAssignment(w http.ResponseWriter, req *http.
 		return
 	}
 	for _, group := range groups {
-		if !canonicalUUID(group) {
+		if !canonicalid.Valid(group) {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}

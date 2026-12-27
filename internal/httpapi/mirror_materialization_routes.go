@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mirrormaterialization"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -185,7 +186,7 @@ func (routes mirrorMaterializationRoutes) issueCredential(writer http.ResponseWr
 		writeMirrorMaterializationOwnerFailure(writer, err)
 		return
 	}
-	if !canonicalUUID(credential.ID) || len(credential.Token) != mirrormaterialization.MaterialiserTokenBytes || credential.ExpiresAt.IsZero() {
+	if !canonicalid.Valid(credential.ID) || len(credential.Token) != mirrormaterialization.MaterialiserTokenBytes || credential.ExpiresAt.IsZero() {
 		writeFailure(writer, FailureSet{Dependency: errInvalidRequest})
 		return
 	}
@@ -204,7 +205,7 @@ func (routes mirrorMaterializationRoutes) revokeCredential(writer http.ResponseW
 	}
 	if request == nil || request.Body == nil || !routes.browser.validSchemaRequest(request) ||
 		headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") || request.URL.ForceQuery || request.URL.RawQuery != "" ||
-		!canonicalUUID(credentialID) {
+		!canonicalid.Valid(credentialID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

@@ -284,7 +284,7 @@ func (service *Service) IssueMaterialiserCredential(ctx context.Context, session
 }
 
 func (service *Service) RevokeMaterialiserCredential(ctx context.Context, session auth.Session, credentialID string) error {
-	if service == nil || service.repository == nil || ctx == nil || !canonicalUUID(credentialID) {
+	if service == nil || service.repository == nil || ctx == nil || !canonicalid.Valid(credentialID) {
 		return ErrInvalidInput
 	}
 	return service.repository.WithinTransaction(ctx, func(tx Transaction) error {
@@ -335,7 +335,7 @@ func (service *Service) ClaimMaterialisationJob(ctx context.Context, token []byt
 		if err != nil {
 			return err
 		}
-		if authority.InstanceID == "" || !canonicalUUID(authority.CredentialID) {
+		if authority.InstanceID == "" || !canonicalid.Valid(authority.CredentialID) {
 			return ErrUnauthorized
 		}
 		now, err := tx.DatabaseNow(ctx)
@@ -357,7 +357,7 @@ func (service *Service) RecordMaterialisation(ctx context.Context, token []byte,
 		if err != nil {
 			return err
 		}
-		if authority.InstanceID == "" || !canonicalUUID(authority.CredentialID) {
+		if authority.InstanceID == "" || !canonicalid.Valid(authority.CredentialID) {
 			return ErrUnauthorized
 		}
 		now, err := tx.DatabaseNow(ctx)
@@ -411,7 +411,7 @@ func (service *Service) admitArtifactOperation(ctx context.Context, token []byte
 		if err != nil {
 			return err
 		}
-		if authority.InstanceID == "" || authority.EndpointID == "" || !canonicalUUID(authority.KeyID) || authority.AuthorityVersion == 0 {
+		if authority.InstanceID == "" || authority.EndpointID == "" || !canonicalid.Valid(authority.KeyID) || authority.AuthorityVersion == 0 {
 			return ErrUnauthorized
 		}
 		operation, err := tx.AdmissibleOperation(ctx, authority.EndpointID, request)
@@ -475,7 +475,7 @@ func (service *Service) admitArtifactOperation(ctx context.Context, token []byte
 // record.
 func (service *Service) OfferArtifactOperation(ctx context.Context, token []byte, request OfferRequest) (AdmissionRequest, string, error) {
 	if service == nil || service.repository == nil || ctx == nil || len(token) != 32 ||
-		!canonicalUUID(request.OperationID) || !canonicalUUID(request.DeliveryAttemptID) || !validDigest43(request.OfferDigest) || !validCoordinate(request.BottleTag) {
+		!canonicalid.Valid(request.OperationID) || !canonicalid.Valid(request.DeliveryAttemptID) || !validDigest43(request.OfferDigest) || !validCoordinate(request.BottleTag) {
 		return AdmissionRequest{}, "", ErrInvalidInput
 	}
 	var offer AdmissionRequest
@@ -485,7 +485,7 @@ func (service *Service) OfferArtifactOperation(ctx context.Context, token []byte
 		if err != nil {
 			return err
 		}
-		if authority.InstanceID == "" || authority.EndpointID == "" || !canonicalUUID(authority.KeyID) || authority.AuthorityVersion == 0 {
+		if authority.InstanceID == "" || authority.EndpointID == "" || !canonicalid.Valid(authority.KeyID) || authority.AuthorityVersion == 0 {
 			return ErrUnauthorized
 		}
 		probe := AdmissionRequest{OperationID: request.OperationID, DeliveryAttemptID: request.DeliveryAttemptID, OfferDigest: request.OfferDigest, BottleTag: request.BottleTag}
@@ -584,26 +584,26 @@ func admissionRefusalReason(request AdmissionRequest, authority AgentAuthority, 
 }
 
 func validReceipt(receipt MaterialisationReceipt) bool {
-	return canonicalUUID(receipt.ID) && canonicalUUID(receipt.ReceiptID) && canonicalUUID(receipt.MaterialisationJobID) && validDigest43(receipt.MaterialisationJobDigest) &&
-		canonicalUUID(receipt.ClaimLeaseID) && receipt.ClaimLeaseGeneration > 0 && receipt.ClaimLeaseGeneration <= math.MaxInt64 && canonicalUUID(receipt.MaterialisationPlanID) && validDigest43(receipt.MaterialisationDigest) &&
+	return canonicalid.Valid(receipt.ID) && canonicalid.Valid(receipt.ReceiptID) && canonicalid.Valid(receipt.MaterialisationJobID) && validDigest43(receipt.MaterialisationJobDigest) &&
+		canonicalid.Valid(receipt.ClaimLeaseID) && receipt.ClaimLeaseGeneration > 0 && receipt.ClaimLeaseGeneration <= math.MaxInt64 && canonicalid.Valid(receipt.MaterialisationPlanID) && validDigest43(receipt.MaterialisationDigest) &&
 		validCoordinate(receipt.FormulaName) && validCoordinate(receipt.BottleTag) && validSHA256(receipt.ArtefactSHA256) && validMirrorURL(receipt.MirrorURL) &&
 		validMirrorURL(receipt.UpstreamURL) && validSHA256(receipt.UpstreamArtefactSHA256) && validMirrorURL(receipt.ServedURL) && validSHA256(receipt.ServedArtefactSHA256) &&
 		receipt.ServedURL == receipt.MirrorURL && receipt.UpstreamURL != receipt.ServedURL && receipt.UpstreamArtefactSHA256 == receipt.ArtefactSHA256 && receipt.ServedArtefactSHA256 == receipt.ArtefactSHA256
 }
 
 func validRecord(record MaterialisationRecord) bool {
-	return canonicalUUID(record.ID) && canonicalUUID(record.ReceiptID) && canonicalUUID(record.MaterialisationJobID) && validDigest43(record.MaterialisationJobDigest) &&
-		canonicalUUID(record.ClaimLeaseID) && record.ClaimLeaseGeneration > 0 && record.ClaimLeaseGeneration <= math.MaxInt64 && canonicalUUID(record.MaterialisationPlanID) && validDigest43(record.MaterialisationDigest) &&
+	return canonicalid.Valid(record.ID) && canonicalid.Valid(record.ReceiptID) && canonicalid.Valid(record.MaterialisationJobID) && validDigest43(record.MaterialisationJobDigest) &&
+		canonicalid.Valid(record.ClaimLeaseID) && record.ClaimLeaseGeneration > 0 && record.ClaimLeaseGeneration <= math.MaxInt64 && canonicalid.Valid(record.MaterialisationPlanID) && validDigest43(record.MaterialisationDigest) &&
 		validCoordinate(record.FormulaName) && validCoordinate(record.BottleTag) && validSHA256(record.ArtefactSHA256) && validMirrorURL(record.MirrorURL) &&
 		validMirrorURL(record.UpstreamURL) && validSHA256(record.UpstreamArtefactSHA256) && validMirrorURL(record.ServedURL) && validSHA256(record.ServedArtefactSHA256) &&
-		record.VerificationState == "verified" && canonicalUUID(record.MaterialiserCredentialID) && !record.RecordedAt.IsZero() && !record.VerifiedAt.IsZero() &&
+		record.VerificationState == "verified" && canonicalid.Valid(record.MaterialiserCredentialID) && !record.RecordedAt.IsZero() && !record.VerifiedAt.IsZero() &&
 		record.VerifiedAt.Equal(record.RecordedAt) && record.ServedURL == record.MirrorURL && record.UpstreamURL != record.ServedURL &&
 		record.UpstreamArtefactSHA256 == record.ArtefactSHA256 && record.ServedArtefactSHA256 == record.ArtefactSHA256
 }
 
 func validAdmission(request AdmissionRequest) bool {
-	return canonicalUUID(request.OperationID) && canonicalUUID(request.DeliveryAttemptID) && validDigest43(request.OfferDigest) && canonicalUUID(request.MaterialisationJobID) && validDigest43(request.MaterialisationJobDigest) && canonicalUUID(request.AssignmentID) && request.AssignmentRevision > 0 && validDigest43(request.AssignmentDigest) &&
-		canonicalUUID(request.MaterialisationPlanID) && validDigest43(request.MaterialisationDigest) && validCoordinate(request.FormulaName) && validCoordinate(request.BottleTag) &&
+	return canonicalid.Valid(request.OperationID) && canonicalid.Valid(request.DeliveryAttemptID) && validDigest43(request.OfferDigest) && canonicalid.Valid(request.MaterialisationJobID) && validDigest43(request.MaterialisationJobDigest) && canonicalid.Valid(request.AssignmentID) && request.AssignmentRevision > 0 && validDigest43(request.AssignmentDigest) &&
+		canonicalid.Valid(request.MaterialisationPlanID) && validDigest43(request.MaterialisationDigest) && validCoordinate(request.FormulaName) && validCoordinate(request.BottleTag) &&
 		validSHA256(request.ArtefactSHA256) && validMirrorURL(request.MirrorURL)
 }
 
@@ -611,8 +611,8 @@ func validJobInput(input MaterialisationJobInput) bool {
 	// The formula, bottle tag and mirror URL use the protocol admission grammar
 	// (protocol batch 2026-11-29) so that every job can later be offered to an
 	// endpoint: the formula is the fully qualified identity an operation targets.
-	return canonicalUUID(input.AssignmentID) && input.AssignmentRevision > 0 && input.AssignmentRevision <= math.MaxInt64 && validDigest43(input.AssignmentDigest) &&
-		canonicalUUID(input.MaterialisationPlanID) && validDigest43(input.MaterialisationDigest) && protocol.ValidHomebrewMirrorArtefactFormulaNameV1(input.FormulaName) &&
+	return canonicalid.Valid(input.AssignmentID) && input.AssignmentRevision > 0 && input.AssignmentRevision <= math.MaxInt64 && validDigest43(input.AssignmentDigest) &&
+		canonicalid.Valid(input.MaterialisationPlanID) && validDigest43(input.MaterialisationDigest) && protocol.ValidHomebrewMirrorArtefactFormulaNameV1(input.FormulaName) &&
 		protocol.ValidHomebrewMirrorArtefactBottleTagV1(input.BottleTag) && validMirrorURL(input.UpstreamURL) && validSHA256(input.ArtefactSHA256) &&
 		validMirrorURL(input.MirrorURL) && protocol.ValidHomebrewMirrorArtefactURLV1(input.MirrorURL) && input.UpstreamURL != input.MirrorURL
 }
@@ -628,8 +628,6 @@ func materialisationJobDigest(job MaterialisationJob) string {
 	}
 	return base64.RawURLEncoding.EncodeToString(hash.Sum(nil))
 }
-
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }
 
 func validDigest43(value string) bool {
 	if len(value) != 43 {

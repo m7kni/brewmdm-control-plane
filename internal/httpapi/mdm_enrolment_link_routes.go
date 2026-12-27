@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrolmentlife"
 	"github.com/m7kni/brewmdm-control-plane/internal/oidc"
 	"github.com/m7kni/brewmdm-control-plane/internal/userenrol"
@@ -65,7 +66,7 @@ func (routes mdmEnrolmentLinkRoutes) list(w http.ResponseWriter, request *http.R
 	w.Header().Set("Cache-Control", "no-store")
 	query, err := url.ParseQuery(request.URL.RawQuery)
 	after := uuid.Nil
-	if values := query["after"]; len(values) == 1 && canonicalUUID(values[0]) {
+	if values := query["after"]; len(values) == 1 && canonicalid.Valid(values[0]) {
 		after = uuid.MustParse(values[0])
 		delete(query, "after")
 	}
@@ -145,7 +146,7 @@ func (routes mdmEnrolmentLinkRoutes) create(w http.ResponseWriter, request *http
 
 func (routes mdmEnrolmentLinkRoutes) revoke(w http.ResponseWriter, request *http.Request) {
 	id := chi.URLParam(request, "linkId")
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

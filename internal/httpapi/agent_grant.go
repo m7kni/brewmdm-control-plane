@@ -148,7 +148,7 @@ func writeAgentAdmissionFailure(w http.ResponseWriter, err error) {
 
 func serveAgentUse(w http.ResponseWriter, r *http.Request, actor apitoken.Actor, capability authz.Capability, next http.Handler) {
 	token, err := canonicalid.Read(actor.TokenID)
-	if err != nil || actor.UseID == uuid.Nil || !canonicalUUID(actor.MintedByUserID) || actor.Scope != apitoken.AgentOperations {
+	if err != nil || actor.UseID == uuid.Nil || !canonicalid.Valid(actor.MintedByUserID) || actor.Scope != apitoken.AgentOperations {
 		writeFailure(w, FailureSet{Dependency: apitoken.ErrUnavailable})
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/ade"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/adeprofile"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/aderead"
@@ -200,7 +201,7 @@ func canonicalMDMExportSpec(kind, key string, v any) (any, error) {
 		if _, err := editorProfileName(s.Name); err != nil {
 			return nil, invalid()
 		}
-		if (s.Group == nil) == (s.EnrolmentID == "") || s.Group != nil && !s.Group.valid() || s.EnrolmentID != "" && !canonicalUUID(s.EnrolmentID) {
+		if (s.Group == nil) == (s.EnrolmentID == "") || s.Group != nil && !s.Group.valid() || s.EnrolmentID != "" && !canonicalid.Valid(s.EnrolmentID) {
 			return nil, invalid()
 		}
 		if (len(s.PPPC) == 0) == (s.FileVault == nil) {

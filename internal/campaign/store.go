@@ -1296,11 +1296,7 @@ func cloneGroup(value *GroupProvenance) *GroupProvenance {
 }
 
 func campaignUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("invalid canonical UUID")
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, fmt.Errorf("invalid canonical UUID"))
 }
 
 func campaignCommandKind(value protocol.HomebrewPolicyOperationV1) string {

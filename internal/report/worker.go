@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -42,7 +43,7 @@ func (worker DueWorker) RunNextDue(ctx context.Context, now time.Time) (bool, er
 	for _, kind := range item.Schedule.Types {
 		input := Inputs{Type: kind, Window: item.Schedule.Window, GeneratedAt: now.UTC()}
 		if kind == TitlePatch {
-			if !validTitleID(item.Schedule.TitleID) {
+			if !canonicalid.Valid(item.Schedule.TitleID) {
 				return false, ErrInvalidInput
 			}
 			input.TitleID = item.Schedule.TitleID

@@ -509,7 +509,7 @@ func validSoftwareObservation(raw []byte) bool {
 		return false
 	}
 	for _, id := range fields {
-		if text, ok := id.(string); !ok || !canonicalUUID(text) {
+		if text, ok := id.(string); !ok || !canonicalid.Valid(text) {
 			return false
 		}
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/ade"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/adesync"
 )
@@ -52,7 +53,7 @@ func (p gitAssignmentSpec) ref() gitProfileReference {
 }
 
 func portableGitKey(key string) bool {
-	return validKey(key) && !strings.HasPrefix(key, "imported-") && !canonicalUUID(key)
+	return validKey(key) && !strings.HasPrefix(key, "imported-") && !canonicalid.Valid(key)
 }
 
 func (p gitADESpec) target() adesync.Target {

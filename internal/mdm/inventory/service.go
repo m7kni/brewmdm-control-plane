@@ -62,7 +62,7 @@ func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
 // For RefreshInventory, the receipt identifies the DeviceInformation query;
 // other supported reads are queued or coalesced in that same transaction.
 func (service *Service) Enqueue(ctx context.Context, session auth.Session, enrolmentID, requestType string) (Delivery, error) {
-	if service == nil || service.pool == nil || !canonicalUUID(enrolmentID) {
+	if service == nil || service.pool == nil || !canonicalid.Valid(enrolmentID) {
 		return Delivery{}, ErrInvalidRequest
 	}
 	refresh := requestType == RefreshInventory
@@ -350,7 +350,7 @@ func ProjectForEnrolment(ctx context.Context, tx pgx.Tx, enrolmentID uuid.UUID, 
 }
 
 func queryCommand(commandUUID, requestType string, target mdmschema.Target, rights int64) ([]byte, error) {
-	if !canonicalUUID(commandUUID) {
+	if !canonicalid.Valid(commandUUID) {
 		return nil, ErrInvalidRequest
 	}
 	command := map[string]any{"RequestType": requestType}
@@ -367,7 +367,6 @@ func queryCommand(commandUUID, requestType string, target mdmschema.Target, righ
 	return plist.Marshal(map[string]any{"CommandUUID": commandUUID, "Command": command})
 }
 
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }
 func requireCreate(ctx context.Context, tx pgx.Tx, session auth.Session) error {
 	if session.AgentGrant != nil {
 		err := auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true)

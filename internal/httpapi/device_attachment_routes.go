@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicemeta"
 )
 
@@ -38,7 +39,7 @@ func (routes deviceDetailsRoutes) downloadAttachment(writer http.ResponseWriter,
 		return
 	}
 	attachmentID := chi.URLParam(request, "attachmentId")
-	if !canonicalUUID(attachmentID) {
+	if !canonicalid.Valid(attachmentID) {
 		routes.failure(writer, http.StatusBadRequest)
 		return
 	}
@@ -72,7 +73,7 @@ func (routes deviceDetailsRoutes) uploadAttachment(writer http.ResponseWriter, r
 		return
 	}
 	deviceID := chi.URLParam(request, "deviceId")
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		routes.failure(writer, http.StatusBadRequest)
 		return
 	}
@@ -101,7 +102,7 @@ func (routes deviceDetailsRoutes) removeAttachment(writer http.ResponseWriter, r
 	}
 	deviceID := chi.URLParam(request, "deviceId")
 	attachmentID := chi.URLParam(request, "attachmentId")
-	if !canonicalUUID(deviceID) || !canonicalUUID(attachmentID) {
+	if !canonicalid.Valid(deviceID) || !canonicalid.Valid(attachmentID) {
 		routes.failure(writer, http.StatusBadRequest)
 		return
 	}

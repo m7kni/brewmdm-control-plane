@@ -17,6 +17,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 const (
@@ -260,7 +261,7 @@ func (endpoint mcpEndpoint) call(ctx context.Context, w http.ResponseWriter, id,
 	capture := &mcpReadResponse{header: make(http.Header)}
 	if access.selected {
 		grant := session.SelectedGrant
-		if actor.Scope != "" || grant == nil || grant.Action != string(tool.scope) || grant.TokenID == uuid.Nil || grant.UseID == uuid.Nil || !canonicalUUID(session.UserID) {
+		if actor.Scope != "" || grant == nil || grant.Action != string(tool.scope) || grant.TokenID == uuid.Nil || grant.UseID == uuid.Nil || !canonicalid.Valid(session.UserID) {
 			writeMCPAdmissionFailure(w, apitoken.ErrUnavailable)
 			return
 		}

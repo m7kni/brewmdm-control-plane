@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -60,7 +61,7 @@ func (routes mdmDeclarationsReadRoutes) profileTargets(w http.ResponseWriter, r 
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	profileID, idOK := canonicalDeclarationAssignmentsUUID(chi.URLParam(r, "profileId"))
+	profileID, idOK := canonicalid.Parse(chi.URLParam(r, "profileId"))
 	cursor, cursorOK := routes.assignmentsCursor(r)
 	if !idOK || !cursorOK {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})

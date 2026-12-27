@@ -12,6 +12,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/destructive"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/deviceread"
 	mdminventory "github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
@@ -81,7 +82,7 @@ func (routes mdmDeviceRoutes) device(writer http.ResponseWriter, request *http.R
 	identityOnly := request.URL.RawQuery == identityQuery
 	deviceID := chi.URLParam(request, "deviceId")
 	validRequest := routes.validGET(request) || (identityOnly && routes.validGETQuery(request, identityQuery))
-	if !validRequest || !canonicalUUID(deviceID) {
+	if !validRequest || !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -222,7 +223,7 @@ func (routes mdmDeviceRoutes) enrolments(writer http.ResponseWriter, request *ht
 func (routes mdmDeviceRoutes) enrolment(writer http.ResponseWriter, request *http.Request) {
 	id := chi.URLParam(request, "enrolmentId")
 	eligibilityOnly, valid := routes.enrolmentDetailQuery(request)
-	if !valid || !canonicalUUID(id) {
+	if !valid || !canonicalid.Valid(id) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -352,7 +353,7 @@ func (routes mdmDeviceRoutes) enrolmentListQuery(request *http.Request) (string,
 		}
 		state = parsed
 	}
-	if cursor := values.Get("cursor"); values.Has("cursor") && (uint64(len(cursor)) > routes.config.Limits.CursorUTF8Bytes || !canonicalUUID(cursor)) {
+	if cursor := values.Get("cursor"); values.Has("cursor") && (uint64(len(cursor)) > routes.config.Limits.CursorUTF8Bytes || !canonicalid.Valid(cursor)) {
 		return "", "", "", false
 	}
 	return values.Get("cursor"), state, values.Get("search"), true

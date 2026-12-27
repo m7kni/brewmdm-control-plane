@@ -3,6 +3,7 @@ package fleetconfig
 import (
 	"encoding/json"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 )
 
@@ -29,7 +30,7 @@ func DecodeLayerPriorityBackup(raw []byte) (int32, error) {
 // PPPC authoring request. The operator must choose the new enrolment; the
 // source UUID and fleet key are never used as destination authority.
 func DecodePPPCBackup(raw []byte, enrolmentID string) (profiles.PPPCEditorSaveRequest, error) {
-	if !boundsAvailable() || uint64(len(raw)) > fleetBounds.ResourceBytes || !canonicalUUID(enrolmentID) {
+	if !boundsAvailable() || uint64(len(raw)) > fleetBounds.ResourceBytes || !canonicalid.Valid(enrolmentID) {
 		return profiles.PPPCEditorSaveRequest{}, invalid()
 	}
 	resource, err := resourceFromBytes(raw)

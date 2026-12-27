@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -25,7 +26,7 @@ type ReviseInput struct {
 // Revise saves authored configuration only. Publication and delivery remain
 // untouched. Authority precedes ordered group locks, then the Brewfile lock.
 func (s *Service) Revise(ctx context.Context, session auth.Session, input ReviseInput) (Set, error) {
-	if s == nil || s.pool == nil || ctx == nil || !canonicalID(input.ID) || input.ExpectedConfigurationRevision == 0 || input.ExpectedConfigurationRevision >= 1<<53-1 {
+	if s == nil || s.pool == nil || ctx == nil || !canonicalid.Valid(input.ID) || input.ExpectedConfigurationRevision == 0 || input.ExpectedConfigurationRevision >= 1<<53-1 {
 		return Set{}, ErrInvalidInput
 	}
 	if s.appender == nil {

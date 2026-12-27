@@ -32,7 +32,7 @@ type FileVaultRotationSchedule struct {
 // mdm.filevault.rotation-schedule-set fact.
 func (service *Service) SetFileVaultRotationSchedule(ctx context.Context, session auth.Session, documentID string, months *int) (FileVaultRotationSchedule, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(documentID) {
+	if !ok || !canonicalid.Valid(documentID) {
 		return FileVaultRotationSchedule{}, ErrInvalidDelivery
 	}
 	limits, err := adminapi.FileVaultRotationLimitsV1()

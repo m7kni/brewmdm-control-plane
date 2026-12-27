@@ -147,7 +147,7 @@ func (service *Service) PPPCEditorSchema(ctx context.Context, session auth.Sessi
 		}
 		return response, nil
 	}
-	if !canonicalUUID(enrolmentID) {
+	if !canonicalid.Valid(enrolmentID) {
 		return PPPCEditorSchemaResponse{}, ErrInvalidDelivery
 	}
 	target, err := store.editorTarget(ctx, session, enrolmentID)
@@ -186,7 +186,7 @@ func editorDocumentReader(session auth.Session) (auth.Session, error) {
 
 func (service *Service) SavePPPCEditor(ctx context.Context, session auth.Session, request PPPCEditorSaveRequest, idempotencyKey string) (PPPCEditorSaveResponse, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(request.EnrolmentID) || !validPayloadIdentifier(request.ProfileIdentifier) || request.DisplayName == "" || len(request.DisplayName) > EditorDisplayNameMaxBytes || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
+	if !ok || !canonicalid.Valid(request.EnrolmentID) || !validPayloadIdentifier(request.ProfileIdentifier) || request.DisplayName == "" || len(request.DisplayName) > EditorDisplayNameMaxBytes || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
 		return PPPCEditorSaveResponse{}, ErrInvalidDelivery
 	}
 	if request.RestoreBackup && (request.DocumentID != "" || service.layer == nil) {

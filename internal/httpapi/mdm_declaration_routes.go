@@ -235,7 +235,7 @@ func declarationSaveFields(fields map[string]json.RawMessage) (declarative.Opera
 	input := declarative.OperatorSaveRequest{DeclarationClass: class, DeclarationType: typeName, Identifier: identifier, Payload: payload, EnrolmentIDs: ids}
 	if raw, present := fields["declarationId"]; present {
 		value, ok := decodeJSONString(raw)
-		if !ok || !canonicalNonzeroMDMDeclarationUUID(value) {
+		if !ok || !canonicalid.Valid(value) {
 			return declarative.OperatorSaveRequest{}, false
 		}
 		input.DeclarationID = value
@@ -262,7 +262,7 @@ func (routes mdmDeclarationRoutes) rename(writer http.ResponseWriter, request *h
 		return
 	}
 	declarationID := chi.URLParam(request, "declarationId")
-	if !canonicalNonzeroMDMDeclarationUUID(declarationID) {
+	if !canonicalid.Valid(declarationID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -309,7 +309,7 @@ func (routes mdmDeclarationRoutes) assignment(writer http.ResponseWriter, reques
 	declarationID, declarationOK := decodeJSONString(fields["declarationId"])
 	enrolmentID, enrolmentOK := decodeJSONString(fields["enrolmentId"])
 	key, keyOK := routes.idempotencyKey(request)
-	if !declarationOK || !canonicalNonzeroMDMDeclarationUUID(declarationID) || !enrolmentOK || !canonicalNonzeroMDMDeclarationUUID(enrolmentID) || !keyOK {
+	if !declarationOK || !canonicalid.Valid(declarationID) || !enrolmentOK || !canonicalid.Valid(enrolmentID) || !keyOK {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -344,7 +344,7 @@ func (routes mdmDeclarationRoutes) enable(writer http.ResponseWriter, request *h
 		return
 	}
 	enrolmentID := chi.URLParam(request, "enrolmentId")
-	if !canonicalNonzeroMDMDeclarationUUID(enrolmentID) {
+	if !canonicalid.Valid(enrolmentID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -375,7 +375,7 @@ func (routes mdmDeclarationRoutes) sync(writer http.ResponseWriter, request *htt
 		return
 	}
 	enrolmentID := chi.URLParam(request, "enrolmentId")
-	if !canonicalNonzeroMDMDeclarationUUID(enrolmentID) {
+	if !canonicalid.Valid(enrolmentID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -519,8 +519,4 @@ func decodeMDMDeclarationIDs(raw json.RawMessage) ([]string, bool) {
 		result[index] = id.String()
 	}
 	return result, true
-}
-
-func canonicalNonzeroMDMDeclarationUUID(value string) bool {
-	return canonicalid.Valid(value)
 }

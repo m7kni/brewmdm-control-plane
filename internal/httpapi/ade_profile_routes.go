@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 	"github.com/m7kni/brewmdm-control-plane/internal/fleetconfig"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/adeprofile"
@@ -125,7 +126,7 @@ func (r adeProfileRoutes) releases(w http.ResponseWriter, req *http.Request) {
 
 func (r adeProfileRoutes) change(w http.ResponseWriter, req *http.Request) {
 	id := chi.URLParam(req, "changeId")
-	if !r.get.validGET(req) || !canonicalUUID(id) {
+	if !r.get.validGET(req) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

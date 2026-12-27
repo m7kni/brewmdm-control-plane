@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/cataloguedb"
 )
 
@@ -30,7 +31,7 @@ type BrowserPolicyProposal struct {
 // ReadPolicyProposal reads a linked approved draft for callers who may read
 // both catalogue requests and policy. It does not activate or rebase the draft.
 func (service *PostgresBrowserService) ReadPolicyProposal(ctx context.Context, session auth.Session, proposalID string) (BrowserPolicyProposal, error) {
-	if !canonicalID(proposalID) {
+	if !canonicalid.Valid(proposalID) {
 		return BrowserPolicyProposal{}, ErrInvalidRequest
 	}
 	var proposal BrowserPolicyProposal

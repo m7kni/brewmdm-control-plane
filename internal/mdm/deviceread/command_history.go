@@ -66,8 +66,8 @@ func (service *Service) CommandHistory(ctx context.Context, session auth.Session
 	page := CommandHistoryPage{Commands: []CommandHistoryItem{}}
 	id, err := parseUUID(enrolmentID)
 	if err != nil || limits.PageItems == 0 || limits.PageItems >= math.MaxInt32 || limits.ResponseBytes == 0 ||
-		(cursor != "" && (!canonicalUUID(cursor) || uint64(len(cursor)) > limits.CursorUTF8Bytes || commandUUID != "")) ||
-		(commandUUID != "" && !canonicalUUID(commandUUID)) {
+		(cursor != "" && (!canonicalid.Valid(cursor) || uint64(len(cursor)) > limits.CursorUTF8Bytes || commandUUID != "")) ||
+		(commandUUID != "" && !canonicalid.Valid(commandUUID)) {
 		return page, ErrInvalidInput
 	}
 	var anchor *uuid.UUID

@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher"
@@ -81,7 +82,7 @@ func (r agentAppReportingRoutes) page(w http.ResponseWriter, req *http.Request) 
 	}
 	var after uuid.UUID
 	if len(query) != 0 {
-		if len(query) != 1 || len(query["after"]) != 1 || !canonicalUUID(query.Get("after")) {
+		if len(query) != 1 || len(query["after"]) != 1 || !canonicalid.Valid(query.Get("after")) {
 			agentSchemaFailure(w)
 			return nil, uuid.Nil, false
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 )
@@ -74,7 +75,7 @@ func rangeBound(at *time.Time) *time.Time {
 }
 
 func validAuditActor(actor string) bool {
-	return actor == "" || actor == "system" || validUUID(actor)
+	return actor == "" || actor == "system" || canonicalid.Valid(actor)
 }
 
 // Keep UUID actor selection compatible with bookmarked device actors. System

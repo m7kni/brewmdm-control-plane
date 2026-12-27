@@ -18,6 +18,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrolissuer"
 )
 
@@ -346,7 +347,7 @@ func (x ownerEnrolmentIssuerRoutes) deactivate(w http.ResponseWriter, r *http.Re
 
 func (x ownerEnrolmentIssuerRoutes) discardDraft(w http.ResponseWriter, r *http.Request) {
 	rawDraftID := chi.URLParam(r, "draftId")
-	if !x.validMutation(r) || !emptyBody(r) || !canonicalUUID(rawDraftID) {
+	if !x.validMutation(r) || !emptyBody(r) || !canonicalid.Valid(rawDraftID) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

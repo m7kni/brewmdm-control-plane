@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/diagnostics"
 	"github.com/m7kni/brewmdm-protocol/go/agentdiagnostics"
 )
@@ -91,7 +92,7 @@ func validDiagnosticsOverrideQuery(r *http.Request) bool {
 		return false
 	}
 	for key, values := range r.URL.Query() {
-		if (key != "groupAfter" && key != "deviceAfter") || len(values) != 1 || !canonicalUUID(values[0]) {
+		if (key != "groupAfter" && key != "deviceAfter") || len(values) != 1 || !canonicalid.Valid(values[0]) {
 			return false
 		}
 	}
@@ -114,7 +115,7 @@ func (x ownerDiagnosticsRoutes) get(w http.ResponseWriter, r *http.Request, targ
 	case "group":
 		id = chi.URLParam(r, "groupId")
 	}
-	if !x.validRead(r) || (target != "fleet" && !canonicalUUID(id)) {
+	if !x.validRead(r) || (target != "fleet" && !canonicalid.Valid(id)) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -155,7 +156,7 @@ func (x ownerDiagnosticsRoutes) put(w http.ResponseWriter, r *http.Request, targ
 	case "group":
 		id = chi.URLParam(r, "groupId")
 	}
-	if !x.validMutation(r) || (target != "fleet" && !canonicalUUID(id)) {
+	if !x.validMutation(r) || (target != "fleet" && !canonicalid.Valid(id)) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -207,7 +208,7 @@ func (x ownerDiagnosticsRoutes) del(w http.ResponseWriter, r *http.Request, targ
 	case "group":
 		id = chi.URLParam(r, "groupId")
 	}
-	if !x.validMutation(r) || (target != "fleet" && !canonicalUUID(id)) || !emptyBody(r) {
+	if !x.validMutation(r) || (target != "fleet" && !canonicalid.Valid(id)) || !emptyBody(r) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

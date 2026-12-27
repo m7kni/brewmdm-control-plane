@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicemeta"
 )
 
@@ -114,7 +115,7 @@ func (routes deviceMetadataRoutes) searchNotes(writer http.ResponseWriter, reque
 		return
 	}
 	deviceID := chi.URLParam(request, "deviceId")
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		routes.failure(writer, http.StatusBadRequest)
 		return
 	}
@@ -187,7 +188,7 @@ func (routes deviceMetadataRoutes) mutate(writer http.ResponseWriter, request *h
 	}
 	deviceID := chi.URLParam(request, "deviceId")
 	noteID := chi.URLParam(request, "noteId")
-	if !canonicalUUID(deviceID) || (noteID != "" && !canonicalUUID(noteID)) {
+	if !canonicalid.Valid(deviceID) || (noteID != "" && !canonicalid.Valid(noteID)) {
 		routes.failure(writer, http.StatusBadRequest)
 		return
 	}
@@ -206,7 +207,7 @@ func (routes deviceMetadataRoutes) mutate(writer http.ResponseWriter, request *h
 		routes.serviceFailure(writer, err)
 		return
 	}
-	if receipt.DeviceID != deviceID || receipt.Action == "" || !canonicalUUID(receipt.SubjectID) || receipt.RecordedAt.IsZero() {
+	if receipt.DeviceID != deviceID || receipt.Action == "" || !canonicalid.Valid(receipt.SubjectID) || receipt.RecordedAt.IsZero() {
 		routes.failure(writer, http.StatusServiceUnavailable)
 		return
 	}
@@ -219,7 +220,7 @@ func (routes deviceMetadataRoutes) getSessionAndDevice(writer http.ResponseWrite
 		return auth.Session{}, "", false
 	}
 	deviceID := chi.URLParam(request, "deviceId")
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		routes.failure(writer, http.StatusBadRequest)
 		return auth.Session{}, "", false
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -20,7 +21,7 @@ import (
 // Scoped readers must reach the requested revision, not just its document.
 func (service *Service) DownloadEditorRevision(ctx context.Context, session auth.Session, kind, documentID, revisionID string) (Download, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(documentID) || !canonicalUUID(revisionID) {
+	if !ok || !canonicalid.Valid(documentID) || !canonicalid.Valid(revisionID) {
 		return Download{}, ErrInvalidDelivery
 	}
 	var download Download
