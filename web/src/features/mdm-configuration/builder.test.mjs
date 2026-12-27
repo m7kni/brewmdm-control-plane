@@ -665,6 +665,13 @@ test('the managed app builder offers exact version pins only for Store sources',
     )
   }
   assert.equal(parseStoreVersionInput(''), undefined)
+  for (const payload of [
+    { AppStoreID: '123456', InstallBehavior: { Install: 'Optional' } },
+    { BundleID: 'com.example.app' },
+  ]) {
+    await assert.rejects(write(payload))
+    assert.match(render(payload), /licence assignment/iu)
+  }
   await write(store)
   await write(manifest)
   assert.deepEqual(writes.slice(1), [store, manifest])

@@ -67,30 +67,29 @@ func validateRawNumbers(declarationType string, payload []byte) error {
 	return nil
 }
 
-// validateManagedAppStorePin is a write check, not a manifest filter. Apple
-// ignores Version for non-Store sources. Refuse to publish an ignored pin, but
-// do not withdraw a previously published configuration or alter its payload.
-func validateManagedAppStorePin(declarationType string, payload map[string]any) error {
+// validateManagedAppSource checks new writes and assignments. Keep it out of
+// manifest filtering so a stored configuration stays in place until repaired.
+func validateManagedAppSource(declarationType string, payload map[string]any) error {
 	if declarationType != managedAppDeclarationType {
 		return nil
 	}
 	install, _ := payload["InstallBehavior"].(map[string]any)
-	if _, pinned := install["Version"]; !pinned {
-		return nil
-	}
 	// The ordinary payload validator has already checked that exactly one
 	// non-blank source is present and that an assignment, if present, is typed.
-	path := "InstallBehavior.Version"
+	var path string
 	if payload["AppStoreID"] != nil || payload["BundleID"] != nil {
 		license, _ := install["License"].(map[string]any)
 		if _, assigned := license["Assignment"]; assigned {
 			return nil
 		}
-		// The Apple Store licence type is required for a pin. This check does
-		// not allocate a licence or change the validation of unpinned payloads.
 		path = "InstallBehavior.License.Assignment"
+	} else if _, pinned := install["Version"]; pinned {
+		// Apple ignores Version for other sources.
+		path = "InstallBehavior.Version"
+	} else {
+		return nil
 	}
-	return fmt.Errorf("%w: validate managed app version: %w", errDeclarationValidation, &schema.PayloadError{
+	return fmt.Errorf("%w: validate managed app source: %w", errDeclarationValidation, &schema.PayloadError{
 		Path: path, KeyPath: path, Reason: schema.PayloadCondition,
 	})
 }
@@ -157,6 +156,9 @@ ORDER BY declaration.identifier, assignment.enrolment_id`)
 			}
 			if err == nil {
 				err = schema.ValidateProductivityRawNumbers(row.kind, row.payload)
+			}
+			if err == nil {
+				err = validateManagedAppSource(row.kind, payload)
 			}
 			var refused *schema.PayloadError
 			if errors.As(err, &refused) {

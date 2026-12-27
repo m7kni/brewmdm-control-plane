@@ -48,7 +48,7 @@ func TestServedManifestIsReevaluatedWhenTheTargetMoves(t *testing.T) {
 	if _, err := engine.Save(ctx, SaveRequest{
 		DeclarationClass: "configuration", DeclarationType: managedAppType, Identifier: identifier,
 		// AppConfig starts at macOS 27.0 inside a type that starts at 26.0.
-		Payload: []byte(`{"BundleID":"com.example.app","AppConfig":{"DataAssetReference":"com.example.data"}}`), EnrolmentIDs: []uuid.UUID{enrolmentID},
+		Payload: []byte(`{"BundleID":"com.example.app","InstallBehavior":{"License":{"Assignment":"Device"}},"AppConfig":{"DataAssetReference":"com.example.data"}}`), EnrolmentIDs: []uuid.UUID{enrolmentID},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func newMovedTarget(ctx context.Context, t *testing.T) movedTarget {
 	if _, err := moved.engine.Save(ctx, SaveRequest{
 		DeclarationClass: "configuration", DeclarationType: managedAppType, Identifier: withheldIdentifier,
 		// AppConfig starts at macOS 27.0 inside a type that starts at 26.0.
-		Payload: []byte(`{"BundleID":"com.example.app","AppConfig":{"DataAssetReference":"com.example.data"}}`), EnrolmentIDs: []uuid.UUID{moved.id},
+		Payload: []byte(`{"BundleID":"com.example.app","InstallBehavior":{"License":{"Assignment":"Device"}},"AppConfig":{"DataAssetReference":"com.example.data"}}`), EnrolmentIDs: []uuid.UUID{moved.id},
 	}); err != nil {
 		t.Fatal(err)
 	}

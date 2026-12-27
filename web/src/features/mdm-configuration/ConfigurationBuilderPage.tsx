@@ -113,7 +113,7 @@ import {
   organisationInfoType,
   parameterDomId,
 } from './GeneratedForm'
-import { managedAppType, storeVersionProblem } from './managed-app-version'
+import { managedAppType, managedAppSourceProblem } from './managed-app-version'
 import { loadMDMOnlyEnrolments } from '../fleet/all-devices-sources'
 import {
   currentValues,
@@ -2128,7 +2128,7 @@ function BuilderWorkspace({
               invalidProperties ||
               incompletePublicAsset ||
               (type.payloadType === managedAppType &&
-                storeVersionProblem(payload) !== null) ||
+                managedAppSourceProblem(payload) !== null) ||
               relayProblem !== null
             }
             onClick={() => {

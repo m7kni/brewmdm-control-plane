@@ -7,7 +7,7 @@ import {
   managementPropertiesWire,
 } from './management-property-json'
 import { limitMebibytes } from './builder-errors'
-import { managedAppType, storeVersionProblem } from './managed-app-version'
+import { managedAppType, managedAppSourceProblem } from './managed-app-version'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
 
 // Saving goes through the existing routes only: POST /api/v1/mdm/declarations
@@ -112,7 +112,7 @@ export async function saveDeclaration(
 ): Promise<string> {
   if (
     input.type === managedAppType &&
-    storeVersionProblem(input.payload) !== null
+    managedAppSourceProblem(input.payload) !== null
   )
     throw ConsoleAPIError.fromHTTPStatus(400)
   const exact =
