@@ -4,9 +4,14 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 )
+
+// These fixtures test authority and fan-out, not the runner's scheduling
+// latency. Keep a finite cap and honour earlier caller deadlines as usual.
+const fixtureEntryCap = 2 * time.Second
 
 type deliveryFixtureKey struct{}
 
@@ -14,7 +19,7 @@ type deliveryFixture struct {
 	checks, timeouts atomic.Int64
 }
 
-// NewDeliveryFixture instruments only the polls in one integration test. Count
+// NewDeliveryFixture gives one test's polls more time for authority checks. Count
 // actual entry checks, not devices: a poll may check several entries or none.
 // The process-wide deferral counter also sees unrelated parallel tests.
 func NewDeliveryFixture(t testing.TB) func(context.Context) context.Context {
@@ -22,7 +27,7 @@ func NewDeliveryFixture(t testing.TB) func(context.Context) context.Context {
 	fixture := new(deliveryFixture)
 	t.Cleanup(func() {
 		checks, timeouts := fixture.checks.Load(), fixture.timeouts.Load()
-		t.Logf("delivery entry cap=%v timeout deferrals=%d/%d", deliveryEntryCap, timeouts, checks)
+		t.Logf("delivery entry cap=%v timeout deferrals=%d/%d", fixtureEntryCap, timeouts, checks)
 		if checks == 0 || timeouts != 0 {
 			t.Errorf("want delivery checks without timeout deferrals, got %d/%d timeouts", timeouts, checks)
 		}

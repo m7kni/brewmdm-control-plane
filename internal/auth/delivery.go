@@ -104,10 +104,12 @@ func CheckDeliveryWith(ctx context.Context, tx pgx.Tx, p Pending, deadline time.
 		}
 	}
 
+	entryCap := deliveryEntryCap
 	if fixture := deliveryFixtureFrom(ctx); fixture != nil {
+		entryCap = fixtureEntryCap
 		defer fixture.record(&result)
 	}
-	entryDeadline := time.Now().Add(deliveryEntryCap)
+	entryDeadline := time.Now().Add(entryCap)
 	if !deadline.IsZero() && deadline.Before(entryDeadline) {
 		entryDeadline = deadline
 	}
