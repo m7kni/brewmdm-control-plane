@@ -28,12 +28,7 @@ func (store *PostgresStore) ObserveDeclarationStatus(ctx context.Context, tx pgx
 			continue
 		}
 		var report struct {
-			Configurations []struct {
-				Identifier string `json:"identifier"`
-				Token      string `json:"server-token"`
-				Active     bool   `json:"active"`
-				Valid      string `json:"valid"`
-			} `json:"configurations"`
+			Configurations []profileDeclarationStatus `json:"configurations"`
 		}
 		if err := json.Unmarshal(fact.Value, &report); err != nil {
 			return nil
@@ -46,7 +41,8 @@ func (store *PostgresStore) ObserveDeclarationStatus(ctx context.Context, tx pgx
 			seen[item.Identifier] = true
 		}
 		for _, item := range report.Configurations {
-			if !item.Active || item.Valid != "valid" || item.Token == "" {
+			refusal := item.refusal()
+			if item.Token == "" || (refusal == "" && (!item.Active || item.Valid != "valid")) {
 				continue
 			}
 			var owned ownedProfileResult
@@ -58,13 +54,25 @@ WHERE assignment.enrolment_id=$1 AND assignment.desired_present AND assignment.d
 AND assignment.desired_profile_id=action.profile_id AND assignment.blocking_predecessor_queue_id IS NULL
 AND declaration.origin='profile_route' AND declaration.identifier=$2 AND revision.server_token=$3 AND action.declaration_server_token=$3
 AND (assignment.owner<>'layer' OR EXISTS(SELECT 1 FROM mdm_profile_command_ownership owned WHERE owned.action_id=action.id))
-AND NOT EXISTS(SELECT 1 FROM mdm_profile_route_actions observation WHERE observation.assignment_id=assignment.id AND observation.generation=assignment.generation AND observation.action='declarative_observation')
-FOR UPDATE OF assignment,action`, enrolment, item.Identifier, item.Token).Scan(&owned.assignmentID, &owned.generation, &owned.actionID, &owned.profileID, &owned.declarationID)
+AND ($4 OR NOT EXISTS(SELECT 1 FROM mdm_profile_route_actions observation WHERE observation.assignment_id=assignment.id AND observation.generation=assignment.generation AND observation.action='declarative_observation'))
+FOR UPDATE OF assignment,action`, enrolment, item.Identifier, item.Token, refusal != "").Scan(&owned.assignmentID, &owned.generation, &owned.actionID, &owned.profileID, &owned.declarationID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			}
 			if err != nil {
 				return err
+			}
+			if refusal != "" {
+				// Refusal is evidence about this revision, not a removal or a
+				// command failure. A later valid report can still prove effect.
+				if _, err := tx.Exec(ctx, `WITH failed AS (
+UPDATE mdm_profile_assignments SET transition_state='failed',updated_at=clock_timestamp()
+WHERE id=$1 AND transition_state IN ('declarative_apply_pending','failed') RETURNING id)
+UPDATE mdm_profile_route_actions SET declaration_refusal=$3,updated_at=clock_timestamp()
+WHERE id=$2 AND assignment_id IN (SELECT id FROM failed)`, owned.assignmentID, owned.actionID, refusal); err != nil {
+					return err
+				}
+				continue
 			}
 			valid, err := profileDeclarationChainCurrentTx(ctx, tx, owned.assignmentID, owned.actionID)
 			if err != nil {
@@ -133,6 +141,25 @@ type profileDeclarationStatus struct {
 	} `json:"reasons"`
 }
 
+// Only known codes reach delivery readers. Device descriptions, details and
+// arbitrary strings can contain profile values. Inactivity alone is not refusal.
+func (item profileDeclarationStatus) refusal() string {
+	var reason string
+	if item.Valid == "invalid" {
+		reason = "Invalid declaration"
+	}
+	for _, r := range item.Reasons {
+		switch r.Code {
+		case "Error.ConfigurationCannotBeApplied", "Error.ConfigurationIsInvalid", "Error.NotSupported", "Error.InstallFailed", "Error.DownloadFailed":
+			return r.Code
+		}
+		if strings.HasPrefix(r.Code, "Error.") {
+			reason = "Declaration could not be applied"
+		}
+	}
+	return reason
+}
+
 func exactProfileDeclarationStatus(items []profileDeclarationStatus, identifier, token string) bool {
 	count := 0
 	valid := false
@@ -141,7 +168,7 @@ func exactProfileDeclarationStatus(items []profileDeclarationStatus, identifier,
 			continue
 		}
 		count++
-		valid = item.Token == token && item.Active && item.Valid == "valid"
+		valid = item.Token == token && item.Active && item.Valid == "valid" && item.refusal() == ""
 		for _, reason := range item.Reasons {
 			if strings.HasPrefix(reason.Code, "Info.NotReferencedBy") {
 				valid = false

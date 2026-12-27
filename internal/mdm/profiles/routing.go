@@ -15,6 +15,7 @@ import (
 type RouteReason string
 
 const (
+	RouteImperativeCommandOwned               RouteReason = "imperative_command_owned"
 	RouteImperativeBelowProductFloor          RouteReason = "imperative_below_product_floor"
 	RouteImperativeCapabilityUnavailable      RouteReason = "imperative_capability_unavailable"
 	RouteImperativeGeneratedTargetUnavailable RouteReason = "imperative_generated_target_unavailable"
@@ -46,6 +47,9 @@ type RouteInputs struct {
 	// ImperativeOnly keeps a rollout-owned profile on InstallProfile: the
 	// delivery gates accept only an acknowledged command as proof it applied.
 	ImperativeOnly bool
+	// A Mac cannot adopt a changed command-installed profile as a declaration.
+	// Replace it in place with InstallProfile, without a gap in permissions.
+	commandOwnedLayer bool
 }
 
 type RouteDecision struct {
@@ -76,6 +80,9 @@ func (input RouteInputs) profileAsset() bool {
 }
 
 func selectProfileRoute(input RouteInputs) (RouteDecision, error) {
+	if input.commandOwnedLayer {
+		return RouteDecision{Route: RouteImperative, Reason: RouteImperativeCommandOwned, Persistable: true}, nil
+	}
 	if !input.DeclarativeRouteEnabled || input.Templated || input.ImperativeOnly {
 		return RouteDecision{Route: RouteImperative, Reason: RouteImperativeCapabilityUnavailable, Persistable: true}, nil
 	}

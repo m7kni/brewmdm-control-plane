@@ -1319,12 +1319,17 @@ type Querier interface {
 	//         delivery.requested_at, queue_entry.state, queue_entry.sent_at, result.status, result.received_at,
 	//         assignment.id AS assignment_id, assignment.generation, assignment.desired_route,
 	//         assignment.transition_state, assignment.effective_profile_id, assignment.effective_route,
-	//         assignment.profile_declaration_id, profile.source AS stored_source, command.request_type
+	//         assignment.profile_declaration_id, profile.source AS stored_source, command.request_type,
+	//         apply_action.declaration_refusal
 	//  FROM mdm_profile_deliveries AS delivery
 	//  JOIN mdm_profiles AS profile ON profile.id = delivery.profile_id
 	//  LEFT JOIN mdm_profile_assignments AS assignment
 	//    ON assignment.enrolment_id = delivery.enrolment_id
 	//   AND assignment.profile_identifier = profile.profile_identifier
+	//  LEFT JOIN mdm_profile_route_actions AS apply_action
+	//    ON apply_action.assignment_id = assignment.id AND apply_action.generation = assignment.generation
+	//   AND apply_action.generation = delivery.assignment_generation AND apply_action.profile_id = delivery.profile_id
+	//   AND apply_action.action = 'declarative_apply' AND assignment.transition_state = 'failed'
 	//  LEFT JOIN mdm_commands AS command ON command.command_uuid = delivery.command_uuid
 	//  LEFT JOIN mdm_enrolment_queue AS queue_entry
 	//    ON queue_entry.command_id = command.id AND queue_entry.enrolment_id = delivery.enrolment_id

@@ -65,8 +65,8 @@ func LayerContributorDigest(refs []LayerSourceRef) ([sha256.Size]byte, error) {
 	return sha256.Sum256([]byte(text.String())), nil
 }
 
-// LayerProfileRouteRecoveryNeededTx detects only missing C1 paired activation
-// assignments for present, declarative layer units. A nil assignment selects all
+// LayerProfileRouteRecoveryNeededTx detects attempted command takeovers and
+// missing paired activations on declarative layers. A nil assignment selects all
 // units in the enrolment; callers hold the generation-owning locks. It does not
 // authorize delivery or cover C2/native activation recovery.
 func (store *PostgresStore) LayerProfileRouteRecoveryNeededTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, enrolment uuid.UUID, assignment *uuid.UUID) (bool, error) {
@@ -80,11 +80,11 @@ func (store *PostgresStore) LayerProfileRouteRecoveryNeededTx(ctx context.Contex
 	err := tx.QueryRow(ctx, `SELECT EXISTS(
 SELECT 1 FROM mdm_layer_units unit
 JOIN mdm_profile_assignments a ON a.id=unit.profile_assignment_id AND a.enrolment_id=unit.enrolment_id
-JOIN mdm_declarations configuration ON configuration.id=a.profile_declaration_id
+LEFT JOIN mdm_declarations configuration ON configuration.id=a.profile_declaration_id
 WHERE a.enrolment_id=$1 AND ($2::uuid IS NULL OR a.id=$2) AND a.owner='layer' AND a.desired_present AND a.desired_route='declarative'
-AND configuration.origin='profile_route' AND configuration.declaration_type='com.apple.configuration.legacy'
+AND (`+commandOwnedLayer+` OR (configuration.origin='profile_route' AND configuration.declaration_type='com.apple.configuration.legacy'
 AND NOT EXISTS(SELECT 1 FROM mdm_declarations activation JOIN mdm_declaration_assignments assigned ON assigned.declaration_id=activation.id AND assigned.enrolment_id=a.enrolment_id
-WHERE activation.identifier=configuration.identifier||'.activation' AND activation.origin='profile_route' AND activation.declaration_type='com.apple.activation.simple'))`, enrolment, assignment).Scan(&missing)
+WHERE activation.identifier=configuration.identifier||'.activation' AND activation.origin='profile_route' AND activation.declaration_type='com.apple.activation.simple'))))`, enrolment, assignment).Scan(&missing)
 	return missing, err
 }
 
@@ -248,7 +248,7 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 	var declaration *uuid.UUID
 	var priorDigest []byte
 	var priorPresent bool
-	err = tx.QueryRow(ctx, `SELECT id,desired_profile_id,desired_route,owner,transition_state,generation,profile_declaration_id,desired_present,presentation FROM mdm_profile_assignments WHERE enrolment_id=$1 AND profile_identifier=$2 FOR UPDATE`, enrolment, unit.Identifier).Scan(&assignment, &priorProfile, &priorRoute, &owner, &state, &generation, &declaration, &priorPresent, &presentation)
+	err = tx.QueryRow(ctx, `SELECT id,desired_profile_id,desired_route,owner,transition_state,generation,profile_declaration_id,desired_present,presentation,`+commandOwnedLayer+` FROM mdm_profile_assignments a WHERE enrolment_id=$1 AND profile_identifier=$2 FOR UPDATE`, enrolment, unit.Identifier).Scan(&assignment, &priorProfile, &priorRoute, &owner, &state, &generation, &declaration, &priorPresent, &presentation, &input.commandOwnedLayer)
 	exists := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return result, err
@@ -331,6 +331,12 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 			unit.ProfileID = *priorProfile
 		}
 	}
+	if input.commandOwnedLayer {
+		decision, err = SelectRoute(input)
+		if err != nil || !decision.Persistable {
+			return result, ErrInvalidDelivery
+		}
+	}
 	projectionRecovery := false
 	if exists && owner == "layer" && priorPresent && !contentChanged && priorRoute == string(RouteDeclarative) && decision.Route == RouteDeclarative && bytes.Equal(priorDigest, digest[:]) {
 		projectionRecovery, err = store.LayerProfileRouteRecoveryNeededTx(ctx, tx, scope, enrolment, &assignment)
@@ -368,6 +374,24 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 		if err != nil {
 			return result, err
 		}
+	}
+	// An older server may have published the edit as a declaration. The
+	// observed profile is command-owned, so the ordinary withdrawal probe
+	// (which demands DDM ownership) cannot succeed. Retract only the offer;
+	// keep the effective profile and the predecessor fence until replacement.
+	if input.commandOwnedLayer && priorRoute == string(RouteDeclarative) && declaration != nil {
+		engine := declarative.NewPostgresEngine(store.pool, false).WithStatusSubscriptionsEnabled(store.routing.DDMStatusSubscriptionsEnabled)
+		if err := engine.UnassignProfileRouteLegacyTx(ctx, tx, scope, *declaration, enrolment); err != nil {
+			return result, err
+		}
+		if err := recordProfileRouteAuditTx(ctx, tx, "mdm.profile.declarative-removal", uuid.Nil, assignment, generation, RouteDeclarative); err != nil {
+			return result, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET profile_declaration_id=NULL WHERE id=$1`, assignment); err != nil {
+			return result, err
+		}
+		declaration = nil
+		*manifestStored = true
 	}
 	state = "imperative_install_pending"
 	if decision.Route == RouteDeclarative {

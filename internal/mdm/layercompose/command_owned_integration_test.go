@@ -86,11 +86,12 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 			var route, state string
 			var clean bool
 			var raw []byte
-			if err := pool.QueryRow(ctx, `SELECT a.desired_route,a.transition_state,p.raw_profile,
+			var profileUUID string
+			if err := pool.QueryRow(ctx, `SELECT a.desired_route,a.transition_state,p.raw_profile,p.profile_uuid::text,
     a.effective_profile_id=$2 AND a.desired_profile_id<>$2 AND a.profile_declaration_id IS NULL
     AND NOT EXISTS(SELECT 1 FROM mdm_declaration_assignments da JOIN mdm_declarations d ON d.id=da.declaration_id WHERE da.enrolment_id=$1 AND d.origin='profile_route')
     AND NOT EXISTS(SELECT 1 FROM mdm_profile_route_actions WHERE assignment_id=a.id AND action='remove')
-    FROM mdm_profile_assignments a JOIN mdm_profiles p ON p.id=a.desired_profile_id WHERE a.enrolment_id=$1`, e, old).Scan(&route, &state, &raw, &clean); err != nil {
+    FROM mdm_profile_assignments a JOIN mdm_profiles p ON p.id=a.desired_profile_id WHERE a.enrolment_id=$1`, e, old).Scan(&route, &state, &raw, &profileUUID, &clean); err != nil {
 				t.Fatal(err)
 			}
 			if route != "imperative" || state != "imperative_install_pending" || !clean {
@@ -118,6 +119,24 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 			var install struct{ Command struct{ Payload []byte } }
 			if err := plist.Unmarshal(payload, &install); err != nil || !bytes.Equal(install.Command.Payload, raw) || !bytes.Contains(raw, []byte("Calendar")) {
 				t.Fatalf("missing changed PPPC payload: %v", err)
+			}
+			next, err = queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Acknowledged", CommandUUID: next.Command.UUID, Raw: []byte(`<plist version="1.0"><dict/></plist>`)})
+			if err == nil && next.Command != nil && next.Command.RequestType == "DeclarativeManagement" {
+				next, err = queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Acknowledged", CommandUUID: next.Command.UUID, Raw: []byte(`<plist version="1.0"><dict/></plist>`)})
+			}
+			if err != nil || next.Command == nil || next.Command.RequestType != "ProfileList" {
+				t.Fatalf("expected ProfileList after install: %v", err)
+			}
+			list, err := plist.Marshal(map[string]any{"ProfileList": []any{map[string]any{"PayloadIdentifier": profiles.LayerPPPCProfileIdentifier, "PayloadUUID": profileUUID}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Acknowledged", CommandUUID: next.Command.UUID, Raw: list}); err != nil {
+				t.Fatal(err)
+			}
+			var effective bool
+			if err := pool.QueryRow(ctx, `SELECT effective_profile_id=desired_profile_id AND effective_route='imperative' AND transition_state='effective' FROM mdm_profile_assignments WHERE enrolment_id=$1`, e).Scan(&effective); err != nil || !effective {
+				t.Fatalf("changed layer not effective: %v", err)
 			}
 		})
 	}

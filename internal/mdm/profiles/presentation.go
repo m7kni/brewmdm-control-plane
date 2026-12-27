@@ -31,10 +31,14 @@ func (service *Service) UploadInteractive(ctx context.Context, session auth.Sess
 	return store.storeProfile(ctx, session, service.validator, raw, enrolmentID, command, payload, key, "raw_upload", "upload", name)
 }
 
+// An unserved install is not ownership. Pin only the observed effect of this
+// assignment, never the default route for the whole enrolment.
+const commandOwnedLayer = `(a.owner='layer' AND a.effective_profile_id IS NOT NULL AND a.effective_route IS NOT DISTINCT FROM 'imperative')`
+
 func loadPresentation(ctx context.Context, tx pgx.Tx, id uuid.UUID, input *RouteInputs) error {
-	return tx.QueryRow(ctx, `SELECT COALESCE(a.visible_name,''),a.owner='patcher' FROM mdm_profile_assignments a
+	return tx.QueryRow(ctx, `SELECT COALESCE(a.visible_name,''),a.owner='patcher',`+commandOwnedLayer+` FROM mdm_profile_assignments a
  JOIN mdm_profile_intent_receipts r ON r.id=a.authority_receipt_id AND r.assignment_id=a.id AND r.generation=a.generation
- AND r.presentation=a.presentation AND r.visible_name IS NOT DISTINCT FROM a.visible_name WHERE a.id=$1`, id).Scan(&input.VisibleName, &input.ImperativeOnly)
+ AND r.presentation=a.presentation AND r.visible_name IS NOT DISTINCT FROM a.visible_name WHERE a.id=$1`, id).Scan(&input.VisibleName, &input.ImperativeOnly, &input.commandOwnedLayer)
 }
 
 func (store *PostgresStore) publishProfile(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, enrolment, assignment, profile, current uuid.UUID, input RouteInputs, raw []byte, layer bool) (uuid.UUID, error) {
