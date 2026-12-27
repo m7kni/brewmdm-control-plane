@@ -2,10 +2,14 @@ package inventory
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -47,15 +51,21 @@ func startRequiredAdoption(t *testing.T) *requiredAdoptionFixture {
 // optional upgrade-safety target versions keyed by identity.
 func (f *requiredAdoptionFixture) deliver(required []string, targets map[string]string) {
 	f.t.Helper()
+	f.deliverPackages(required, []string{}, targets)
+}
+
+func (f *requiredAdoptionFixture) deliverPackages(required, casks []string, targets map[string]string) {
+	f.t.Helper()
 	payload := protocol.EffectivePolicyPayloadV2{
 		SchemaRevision: "brewmdm.effective-policy/v2",
 		Formulae:       protocol.EffectivePolicySectionV2{Admission: protocol.EffectivePolicyAdmissionV2Open, Allowed: []string{}, Required: required, Prohibited: []string{}},
-		Casks:          protocol.EffectivePolicySectionV2{Admission: protocol.EffectivePolicyAdmissionV2Open, Allowed: []string{}, Required: []string{}, Prohibited: []string{}},
+		Casks:          protocol.EffectivePolicySectionV2{Admission: protocol.EffectivePolicyAdmissionV2Open, Allowed: []string{}, Required: casks, Prohibited: []string{}},
 	}
 	if targets != nil {
 		deadline := uint64(time.Now().Add(24 * time.Hour).Unix()) // #nosec G115 -- a current Unix time is positive.
 		safety := &protocol.EffectivePolicyBundleV2UpgradeSafety{QuietHours: protocol.EffectivePolicyBundleV2UpgradeSafetyQuietHours{StartMinute: 0, EndMinute: 60, TimeZone: "Europe/London"}, Packages: []protocol.EffectivePolicyBundleV2UpgradeSafetyPackage{}}
-		for identity, version := range targets {
+		for _, identity := range slices.Sorted(maps.Keys(targets)) {
+			version := targets[identity]
 			safety.Packages = append(safety.Packages, protocol.EffectivePolicyBundleV2UpgradeSafetyPackage{
 				Package: protocol.EffectivePolicyBundleV2PackageReference{Kind: "formula", Identity: identity}, TargetVersion: version,
 				UpgradeRequirementID: uuid.NewString(), DeadlineAt: &deadline, BlockingBehavior: "proceed", BlockingProcesses: []protocol.EffectivePolicyBundleV2UpgradeSafetyBlockingProcess{},
@@ -67,6 +77,11 @@ func (f *requiredAdoptionFixture) deliver(required []string, targets map[string]
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	f.deliverBytes(canonical)
+}
+
+func (f *requiredAdoptionFixture) deliverBytes(canonical []byte) {
+	f.t.Helper()
 	f.revision++
 	if _, err := f.harness.MigrationPool().Exec(f.ctx, `INSERT INTO policy_baselines (id,revision,activated_by_owner_user_id,activated_at,signing_epoch,canonical_payload,canonical_payload_digest)
  VALUES (gen_random_uuid(),$1,gen_random_uuid(),clock_timestamp(),1,$2,sha256($2))`, f.revision, canonical); err != nil {
@@ -115,6 +130,117 @@ func (f *requiredAdoptionFixture) count(sql string) int {
 		f.t.Fatal(err)
 	}
 	return n
+}
+
+func TestRequiredPackageStatementCount(t *testing.T) {
+	t.Parallel()
+	counts := map[string]int{}
+	for _, size := range []int{1, 32} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			f := startRequiredAdoption(t)
+			cfg := f.harness.ApplicationPool().Config()
+			log := &statementLog{}
+			cfg.ConnConfig.Tracer = log
+			pool, err := pgxpool.NewWithConfig(f.ctx, cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			f.service = NewService(pool, audit.NewPostgresAppender())
+			// Hold inventory constant across both runs. Only policy size varies.
+			var required []string
+			var installed []inventoryFormula
+			for i := range 32 {
+				token := fmt.Sprintf("tool-%02d", i)
+				required = append(required, coreTap+"/"+token)
+				installed = append(installed, inventoryFormula{token: token, version: "1"})
+			}
+			for step, phase := range []string{"absent", "confirmed", "installed", "unchanged"} {
+				if step < 3 {
+					f.deliver(required[:size], nil)
+				}
+				var packages []inventoryFormula
+				state := "absent"
+				if step >= 2 {
+					packages, state = installed, "platform-installed"
+				}
+				log.take()
+				result := f.accept(step, packages...)
+				n := len(log.take())
+				t.Logf("%s: %d requirements, %d statements", phase, size, n)
+				if size == 1 {
+					counts[phase] = n
+				} else if n != counts[phase] {
+					t.Errorf("%s: statement count differs for 1 and 32 requirements: %d and %d", phase, counts[phase], n)
+				}
+				var correct int
+				err := pool.QueryRow(f.ctx, `SELECT count(*) FROM homebrew_package_adoption_current c
+ JOIN homebrew_package_adoption_decisions d ON d.id=c.decision_id
+ WHERE c.device_id=$1 AND c.confirmed_observation_id=$2 AND c.confirmed_collected_at=$3
+ AND d.state=$4 AND d.kind='formula' AND d.tap_key||'/'||d.token=ANY($5::text[])`, f.device, result.Receipt().ID(), result.Receipt().CollectedAt(), state, required[:size]).Scan(&correct)
+				if err != nil || correct != size || !result.Receipt().BecameCurrent() || n == 0 {
+					t.Fatalf("%s: %d correct confirmations, %d statements: %v", phase, correct, n, err)
+				}
+			}
+			if n := f.count(`SELECT count(*) FROM homebrew_package_adoption_decisions`); n != 2*size {
+				t.Fatalf("got %d decisions, want %d", n, 2*size)
+			}
+		})
+	}
+}
+
+func TestRequiredPackageMixedDecisions(t *testing.T) {
+	t.Parallel()
+	f := startRequiredAdoption(t)
+	f.deliver([]string{"homebrew/core/kept", "homebrew/core/restored"}, nil)
+	f.accept(0)
+	f.deliver([]string{"homebrew/core/kept"}, nil)
+	f.deliverPackages([]string{"homebrew/core/absent", "homebrew/core/kept", "homebrew/core/low", "homebrew/core/mixed", "homebrew/core/restored", "homebrew/core/unknown", "homebrew/core/wrong"}, []string{"homebrew/cask/editor"}, map[string]string{"homebrew/core/low": "2", "homebrew/core/unknown": "2"})
+	snapshot := rollupSnapshot(t, f.at.Add(time.Minute),
+		rollupPackage{kind: rollupCask, token: "editor", version: "1"},
+		rollupPackage{kind: rollupFormula, tap: coreTap, token: "kept", version: "1"},
+		rollupPackage{kind: rollupFormula, tap: coreTap, token: "low", version: "1"},
+		rollupPackage{kind: rollupFormula, tap: coreTap, token: "mixed", version: "1"},
+		rollupPackage{kind: rollupFormula, tap: acmeTap, token: "mixed", version: "1"},
+		rollupPackage{kind: rollupFormula, tap: coreTap, token: "restored", version: "1"},
+		rollupPackage{kind: rollupFormula, tap: coreTap, token: "unknown", version: "HEAD-1a2b3c4"},
+		rollupPackage{kind: rollupFormula, tap: acmeTap, token: "wrong", version: "1"})
+	if _, err := f.service.Accept(f.ctx, endpoint.SessionTokenDigest(f.token), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	for token, want := range map[string][2]string{
+		"absent":   {"absent", ""},
+		"kept":     {"platform-installed", ""},
+		"restored": {"adopted", ""},
+		"mixed":    {"conflict", "mixed-tap"},
+		"low":      {"conflict", "out-of-window"},
+		"unknown":  {"conflict", "version-unverifiable"},
+		"wrong":    {"conflict", "wrong-tap"},
+	} {
+		if got, ok := f.current(token); !ok || got.state != want[0] || got.conflict != want[1] {
+			t.Errorf("%s: got %#v, want %v", token, got, want)
+		}
+	}
+	if f.count(`SELECT count(*) FROM homebrew_package_adoption_decisions WHERE kind='cask' AND token='editor' AND state='conflict' AND conflict='tap-unverifiable'`) != 1 {
+		t.Fatal("cask without a tap should be unverifiable")
+	}
+}
+
+func TestRequiredPackageUnreadableRevisionBreaksContinuity(t *testing.T) {
+	t.Parallel()
+	f := startRequiredAdoption(t)
+	required := []string{"homebrew/core/jq", "homebrew/core/wget"}
+	f.deliver(required, nil)
+	f.accept(0)
+	f.deliverBytes([]byte(`{}`))
+	f.deliver(required, nil)
+	f.accept(1, inventoryFormula{token: "jq", version: "1"})
+	if row, ok := f.current("jq"); !ok || row.state != "adopted" {
+		t.Fatalf("after unreadable policy: %#v", row)
+	}
+	if f.count(`SELECT count(*) FROM homebrew_package_adoption_decisions WHERE token='wget' AND state='absent' AND effective_revision=3`) != 1 {
+		t.Fatal("absence must restart after unreadable policy")
+	}
 }
 
 func TestRequiredPackageAlreadyInstalledIsAdoptedWithoutInstall(t *testing.T) {
