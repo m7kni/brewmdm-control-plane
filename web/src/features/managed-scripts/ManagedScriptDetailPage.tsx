@@ -24,6 +24,7 @@ import {
   agentDeviceSource,
   validateUUIDIdentifier,
 } from '../../components'
+import { durationUnits, exactSeconds } from '../../components/duration-picker'
 import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
@@ -70,11 +71,25 @@ type AssignmentDraft = Omit<
   ManagedScriptAssignmentInput,
   'intervalSeconds' | 'approvedRevision'
 > & {
-  readonly intervalSeconds: string
+  readonly amount: string
+  readonly unit: keyof typeof durationUnits
 }
 
-const defaultIntervalDraft = String(
-  Math.max(3600, managedScriptLimits.protocol.intervalSecondsMinimum),
+function intervalDraft(
+  seconds: number,
+): Pick<AssignmentDraft, 'amount' | 'unit'> {
+  const unit =
+    (['days', 'hours', 'minutes'] as const).find(
+      (name) => seconds % durationUnits[name] === 0,
+    ) ?? 'seconds'
+  return { amount: String(seconds / durationUnits[unit]), unit }
+}
+
+const defaultIntervalDraft = intervalDraft(
+  Math.max(
+    durationUnits.hours,
+    managedScriptLimits.protocol.intervalSecondsMinimum,
+  ),
 )
 
 function toAssignmentDrafts(
@@ -83,10 +98,9 @@ function toAssignmentDrafts(
   return list.map((item) => ({
     groupId: item.groupId,
     frequency: item.frequency,
-    intervalSeconds:
-      item.intervalSeconds === null
-        ? defaultIntervalDraft
-        : String(item.intervalSeconds),
+    ...(item.intervalSeconds === null
+      ? defaultIntervalDraft
+      : intervalDraft(item.intervalSeconds)),
     retryCount: item.retryCount,
   }))
 }
@@ -167,7 +181,7 @@ export function ScriptAssignmentsEditor({
       {
         groupId: nextGroup?.id ?? '',
         frequency: 'once',
-        intervalSeconds: '',
+        ...defaultIntervalDraft,
         retryCount: 0,
       },
     ])
@@ -179,28 +193,23 @@ export function ScriptAssignmentsEditor({
         if (position !== index) return item
         const next = { ...item, ...patch }
         if (next.frequency === 'on-demand') {
-          return { ...next, intervalSeconds: '', retryCount: 0 }
+          return { ...next, ...defaultIntervalDraft, retryCount: 0 }
         }
-        if (next.frequency === 'once') {
-          return { ...next, intervalSeconds: '' }
-        }
-        return item.frequency === 'recurring'
-          ? next
-          : { ...next, intervalSeconds: defaultIntervalDraft }
+        return next.frequency === 'once'
+          ? { ...next, ...defaultIntervalDraft }
+          : next
       }),
     )
   }
 
   async function save() {
-    const inputs = rows.map((row) => ({
+    const inputs = rows.map(({ amount, unit, ...row }) => ({
       ...row,
       approvedRevision,
       intervalSeconds:
-        row.frequency !== 'recurring'
-          ? 0
-          : row.intervalSeconds === ''
-            ? Number.NaN
-            : Number(row.intervalSeconds),
+        row.frequency === 'recurring'
+          ? Number(exactSeconds(amount, durationUnits[unit]) ?? Number.NaN)
+          : 0,
     }))
     const validation = validateAssignmentInputs(inputs)
     if (validation !== null) {
@@ -385,7 +394,7 @@ export function ScriptAssignmentsEditor({
                 style={{
                   display: 'grid',
                   gridTemplateColumns:
-                    'minmax(10rem, 1.5fr) minmax(8rem, 1fr) minmax(8rem, 1fr) minmax(6rem, 0.7fr) auto',
+                    'repeat(auto-fit, minmax(min(100%, 8rem), 1fr))',
                   gap: 'var(--space-2)',
                   alignItems: 'end',
                 }}
@@ -429,23 +438,41 @@ export function ScriptAssignmentsEditor({
                   </NativeSelect>
                 </Field>
 
-                <Field
-                  id={`assign-interval-${index}`}
-                  label="Interval (seconds)"
-                >
+                <Field id={`assign-interval-${index}`} label="Interval">
                   <Input
                     type="number"
-                    min={managedScriptLimits.protocol.intervalSecondsMinimum}
-                    max={managedScriptLimits.protocol.intervalSecondsMaximum}
-                    disabled={saving || row.frequency !== 'recurring'}
-                    value={
-                      row.frequency === 'recurring' ? row.intervalSeconds : ''
+                    step="any"
+                    min={
+                      managedScriptLimits.protocol.intervalSecondsMinimum /
+                      durationUnits[row.unit]
                     }
-                    placeholder="—"
+                    max={
+                      managedScriptLimits.protocol.intervalSecondsMaximum /
+                      durationUnits[row.unit]
+                    }
+                    disabled={saving || row.frequency !== 'recurring'}
+                    value={row.frequency === 'recurring' ? row.amount : ''}
                     onChange={(event) =>
-                      updateRow(index, { intervalSeconds: event.target.value })
+                      updateRow(index, { amount: event.target.value })
                     }
                   />
+                </Field>
+                <Field id={`assign-unit-${index}`} label="Interval unit">
+                  <NativeSelect
+                    disabled={saving || row.frequency !== 'recurring'}
+                    value={row.unit}
+                    onChange={(event) =>
+                      updateRow(index, {
+                        unit: event.target.value as AssignmentDraft['unit'],
+                      })
+                    }
+                  >
+                    {Object.keys(durationUnits).map((unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    ))}
+                  </NativeSelect>
                 </Field>
 
                 <Field id={`assign-retry-${index}`} label="Retries">
