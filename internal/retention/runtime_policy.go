@@ -18,7 +18,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
-	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
 )
@@ -326,6 +326,17 @@ func previewRetentionClass(ctx context.Context, tx pgx.Tx, class Class, cutoffAt
 		if err != nil {
 			return 0, err
 		}
+		if available, err := availabilityRetentionPresent(ctx, tx); err != nil {
+			return 0, err
+		} else if available {
+			var obsolete int64
+			if err := tx.QueryRow(ctx, `SELECT count(*) + COALESCE(sum((SELECT count(*)
+				FROM catalogue_availability_baseline_rows b WHERE b.snapshot_id=s.id)),0)::bigint
+				FROM public.expired_availability_baselines($1) s`, cutoffAt).Scan(&obsolete); err != nil {
+				return 0, err
+			}
+			count += obsolete
+		}
 		present, err := statusReportRetentionPresent(ctx, tx)
 		if err != nil || !present {
 			return count, err
@@ -443,7 +454,7 @@ func (service *RuntimePolicyService) Update(ctx context.Context, request Runtime
 			HistoryRetentionDays:      int64(selection.HistoryRetentionDays),      // #nosec G115 -- Update revalidates the bounded selection before this transaction.
 			MaintenanceCadenceSeconds: int64(selection.MaintenanceCadenceSeconds), // #nosec G115 -- Update revalidates the bounded selection before this transaction.
 			MaintenanceBatchSize:      int64(selection.MaintenanceBatchSize),      // #nosec G115 -- Update revalidates the bounded selection before this transaction.
-			ActorOwnerUserID:          runtimePolicyPGUUID(request.ownerUserID), UpdatedAt: runtimePolicyPGTime(now),
+			ActorOwnerUserID:          pgconv.UUID(request.ownerUserID), UpdatedAt: pgconv.Timestamptz(now.UTC()),
 			ExpectedRevision: int64(request.expectedRevision), // #nosec G115 -- request construction and Update bound the revision to MaxInt64.
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -462,10 +473,10 @@ func (service *RuntimePolicyService) Update(ctx context.Context, request Runtime
 			return ErrUnavailable
 		}
 		if err := queries.InsertRetentionRuntimePolicyReceipt(ctx, retentiondb.InsertRetentionRuntimePolicyReceiptParams{
-			IdempotencyDigest: idempotencyDigest, RequestFingerprint: fingerprint, ActorOwnerUserID: runtimePolicyPGUUID(request.ownerUserID),
+			IdempotencyDigest: idempotencyDigest, RequestFingerprint: fingerprint, ActorOwnerUserID: pgconv.UUID(request.ownerUserID),
 			RawEvidenceRetentionDays: advanced.RawEvidenceRetentionDays, HistoryRetentionDays: advanced.HistoryRetentionDays,
 			MaintenanceCadenceSeconds: advanced.MaintenanceCadenceSeconds, MaintenanceBatchSize: advanced.MaintenanceBatchSize,
-			Revision: advanced.Revision, UpdatedAt: runtimePolicyPGTime(now),
+			Revision: advanced.Revision, UpdatedAt: pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return ErrUnavailable
 		}
@@ -518,14 +529,6 @@ func validRuntimePolicySelection(selection RuntimePolicySelection) bool {
 	})
 }
 
-func canonicalRuntimePolicyUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrInvalidInput
-	}
-	return parsed, nil
-}
-
 func validVisibleRuntimePolicyKey(value string) bool {
 	if value == "" || strings.Contains(value, ",") {
 		return false
@@ -552,14 +555,6 @@ func runtimePolicyRequestFingerprint(expectedRevision uint64, selection RuntimeP
 	}
 	digest := sha256.Sum256(preimage)
 	return digest[:]
-}
-
-func runtimePolicyPGUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
-}
-
-func runtimePolicyPGTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func requireRuntimePolicySessionCapability(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, capability authz.Capability) error {
@@ -624,8 +619,8 @@ func requireRuntimePolicyRead(ctx context.Context, tx pgx.Tx, userID, sessionID 
 	if actor.AgentGrant != nil {
 		return auth.RequireAgentGrant(ctx, tx, actor, authz.GovernanceRead, true)
 	}
-	user, userErr := canonicalRuntimePolicyUUID(userID)
-	session, sessionErr := canonicalRuntimePolicyUUID(sessionID)
+	user, userErr := parseID(userID)
+	session, sessionErr := parseID(sessionID)
 	if userErr != nil || sessionErr != nil {
 		return ErrRuntimePolicyForbidden
 	}

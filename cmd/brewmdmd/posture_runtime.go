@@ -17,12 +17,15 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/posture"
 )
 
-// Posture reads and check policies also serve agent-only Macs. Benchmark
-// authoring and the enrolment notification sweep still require MDM. Nothing
-// here acts on a verdict or sends a command to a device.
+// Posture reads, check policies and the posture sweep (which also handles
+// agent-only check-policy grace and approved remediation scripts) serve
+// deployments with or without MDM. Benchmark authoring still requires MDM.
 func newPostureRuntime(process config.Config, pool *pgxpool.Pool, sessions *auth.Store, limits adminapi.Limits, logger *slog.Logger) (*httpapi.PostureRoutesConfig, serviceRunner, error) {
 	if pool == nil || sessions == nil {
 		return nil, nil, errors.New("device posture storage unavailable")
+	}
+	if logger == nil {
+		logger = obs.Logger(context.Background())
 	}
 	postureLimits, err := adminapi.PostureLimitsV1()
 	if err != nil {
@@ -33,11 +36,9 @@ func newPostureRuntime(process config.Config, pool *pgxpool.Pool, sessions *auth
 		return nil, nil, err
 	}
 	routes := &httpapi.PostureRoutesConfig{Sessions: sessions, Service: service, ExpectedOrigin: process.PublicOrigin, Limits: postureLimits, ResponseBytes: limits.ResponseBytes}
+	runner := postureSweepRunner{sweeper: service, cadence: service.SweepInterval(), logger: logger}
 	if process.MDM == nil {
-		return routes, idleServiceRunner{}, nil
-	}
-	if logger == nil {
-		logger = obs.Logger(context.Background())
+		return routes, runner, nil
 	}
 	benchmarkLimits, err := adminapi.BenchmarkSourceLimitsV1()
 	if err != nil {
@@ -54,7 +55,7 @@ func newPostureRuntime(process config.Config, pool *pgxpool.Pool, sessions *auth
 		logger.Warn("shipped security benchmark refused; it is not offered", "release", release.Name, "code", release.Code)
 	}
 	routes.Benchmarks = benchmarks
-	return routes, postureSweepRunner{sweeper: service, cadence: service.SweepInterval(), logger: logger}, nil
+	return routes, runner, nil
 }
 
 type postureSweeper interface {

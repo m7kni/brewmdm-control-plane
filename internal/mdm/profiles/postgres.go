@@ -29,11 +29,10 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -99,7 +98,7 @@ func (store *PostgresStore) Target(ctx context.Context, session auth.Session, en
 		if err := requireCapability(ctx, tx, session, authz.OperationsCreate, false); err != nil {
 			return err
 		}
-		row, err := mdmdb.New(store.pool).WithTx(tx).GetMDMProfileDeliveryTarget(ctx, toPGUUID(enrolment))
+		row, err := mdmdb.New(store.pool).WithTx(tx).GetMDMProfileDeliveryTarget(ctx, pgconv.UUID(enrolment))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -135,7 +134,7 @@ func (store *PostgresStore) storeProfile(ctx context.Context, session auth.Sessi
 }
 
 func (store *PostgresStore) storeProfileWithMode(ctx context.Context, session auth.Session, validator *Validator, raw []byte, enrolmentID, commandUUID string, payload []byte, idempotencyKey, source, operation, visibleName string, typedCustomPreference bool, finish ...func(pgx.Tx, Delivery, bool) error) (Delivery, error) {
-	if store == nil || store.pool == nil || validator == nil || !canonicalUUID(enrolmentID) || !canonicalUUID(commandUUID) || len(raw) == 0 || len(payload) == 0 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) || (source != "raw_upload" && source != "editor_pppc" && source != "editor_filevault" && source != "editor_sysext") {
+	if store == nil || store.pool == nil || validator == nil || !canonicalid.Valid(enrolmentID) || !canonicalid.Valid(commandUUID) || len(raw) == 0 || len(payload) == 0 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) || (source != "raw_upload" && source != "editor_pppc" && source != "editor_filevault" && source != "editor_sysext") {
 		return Delivery{}, ErrInvalidDelivery
 	}
 	enrolment, _ := parseUUID(enrolmentID)
@@ -224,14 +223,13 @@ func (store *PostgresStore) storeProfileWithMode(ctx context.Context, session au
 		var capabilities []byte
 		var ddmEnabled bool
 		var rights int64
-		err = tx.QueryRow(ctx, `SELECT (`+statusfacts.CurrentCapabilitiesExpression("enrolment")+`)::text::bytea,
-EXISTS (SELECT 1 FROM mdm_enrolment_declarative_state state WHERE state.enrolment_id=enrolment.id),
+		err = tx.QueryRow(ctx, `SELECT `+routeFactsSQL+`::text::bytea,
 rights.rights_mask
 FROM mdm_enrolments enrolment
 JOIN mdm_devices device ON device.device_channel_id=enrolment.device_channel_id
 JOIN mdm_issued_access_rights rights ON rights.enrolment_id=enrolment.id
 WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out
-`, enrolment).Scan(&capabilities, &ddmEnabled, &rights)
+`, enrolment).Scan(&ddmEnabled, &capabilities, &rights)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -348,7 +346,7 @@ WHERE assignment.enrolment_id=$1 AND assignment.profile_identifier=$2
 		existing, err := queries.GetMDMProfileByRawSHA256(ctx, profile.RawSHA256[:])
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			if err := queries.CreateMDMProfile(ctx, mdmdb.CreateMDMProfileParams{ID: toPGUUID(profileID), ProfileIdentifier: profile.ProfileIdentifier, ProfileUuid: toPGUUID(mustUUID(profile.ProfileUUID)), DisplayName: profile.DisplayName, RawProfile: append([]byte(nil), profile.Raw...), RawSha256: profile.RawSHA256[:], PayloadTypes: append([]string(nil), profile.PayloadTypes...), Source: source}); err != nil {
+			if err := queries.CreateMDMProfile(ctx, mdmdb.CreateMDMProfileParams{ID: pgconv.UUID(profileID), ProfileIdentifier: profile.ProfileIdentifier, ProfileUuid: pgconv.UUID(mustUUID(profile.ProfileUUID)), DisplayName: profile.DisplayName, RawProfile: append([]byte(nil), profile.Raw...), RawSha256: profile.RawSHA256[:], PayloadTypes: append([]string(nil), profile.PayloadTypes...), Source: source}); err != nil {
 				return classifyProfileError(err)
 			}
 			if source == "raw_upload" {
@@ -370,8 +368,8 @@ WHERE assignment.enrolment_id=$1 AND assignment.profile_identifier=$2
 		if err != nil {
 			return ErrInvalidDelivery
 		}
-		input := RouteInputs{VisibleName: visibleName, Target: currentTarget, DDMEnabled: ddmEnabled, DeclarativeRouteEnabled: store.routing.DeclarativeEnabled, Capabilities: declarative.ParseClientCapabilities(capabilities), ProfileHostReady: store.routing.ProfileHostReady, Templated: configvariable.HasXMLMarker(profile.Raw)}
-		decision, err := SelectRoute(input)
+		input := RouteInputs{VisibleName: visibleName, Target: currentTarget, DDMEnabled: ddmEnabled, DeclarativeRouteEnabled: store.routing.DeclarativeEnabled, Capabilities: declarative.ParseClientCapabilities(capabilities), ProfileHostReady: store.routing.ProfileHostReady}
+		decision, err := input.selectForProfile(profile.Raw)
 		if err != nil {
 			return ErrInvalidDelivery
 		}
@@ -574,7 +572,7 @@ SELECT held.enrolment_id,held.layer,profile.id,profile.raw_sha256 FROM held JOIN
 // RemoveAndEnqueue separates assigned-profile removal from arbitrary
 // RemoveProfile, which can remove the enrolment profile itself.
 func (store *PostgresStore) RemoveAndEnqueue(ctx context.Context, session auth.Session, enrolmentID, payloadIdentifier, commandUUID string, payload []byte, idempotencyKey string) (Removal, error) {
-	if store == nil || store.pool == nil || store.appender == nil || !canonicalUUID(enrolmentID) || !canonicalUUID(commandUUID) || !validPayloadIdentifier(payloadIdentifier) || len(payload) == 0 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
+	if store == nil || store.pool == nil || store.appender == nil || !canonicalid.Valid(enrolmentID) || !canonicalid.Valid(commandUUID) || !validPayloadIdentifier(payloadIdentifier) || len(payload) == 0 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) {
 		return Removal{}, ErrInvalidDelivery
 	}
 	enrolment, _ := parseUUID(enrolmentID)
@@ -695,10 +693,10 @@ WHERE receipt.idempotency_digest = $1`, idempotencyDigest[:])
 			return ErrInvalidDelivery
 		}
 		queries := mdmdb.New(store.pool).WithTx(tx)
-		if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, toPGUUID(enrolment)); err != nil {
+		if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, pgconv.UUID(enrolment)); err != nil {
 			return classifyProfileError(err)
 		}
-		position, err := queries.NextMDMQueuePosition(ctx, toPGUUID(enrolment))
+		position, err := queries.NextMDMQueuePosition(ctx, pgconv.UUID(enrolment))
 		if err != nil {
 			return classifyProfileError(err)
 		}
@@ -706,7 +704,7 @@ WHERE receipt.idempotency_digest = $1`, idempotencyDigest[:])
  VALUES($1,$2,'RemoveProfile',$3,$4,$5,'native_owner',$6)`, commandID, commandUUID, payload, now.Add(mdmcommand.DefaultCommandTTL), userID, session.AgentUseID()); err != nil {
 			return classifyProfileError(err)
 		}
-		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(commandID), QueuePosition: int64(position)}); err != nil {
+		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgconv.UUID(queueID), EnrolmentID: pgconv.UUID(enrolment), CommandID: pgconv.UUID(commandID), QueuePosition: int64(position)}); err != nil {
 			return classifyProfileError(err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_removal_receipts (
@@ -796,7 +794,7 @@ func (store *PostgresStore) ListForEnrolment(ctx context.Context, session auth.S
 		if err != nil {
 			return err
 		}
-		rows, err := mdmdb.New(store.pool).WithTx(tx).ListMDMProfileDeliveriesForEnrolment(ctx, toPGUUID(enrolment))
+		rows, err := mdmdb.New(store.pool).WithTx(tx).ListMDMProfileDeliveriesForEnrolment(ctx, pgconv.UUID(enrolment))
 		if err != nil {
 			return classifyProfileError(err)
 		}
@@ -845,6 +843,12 @@ func (store *PostgresStore) ListForEnrolment(ctx context.Context, session auth.S
 					receivedAt := row.ReceivedAt.Time.UTC()
 					delivery.ResultReceivedAt = &receivedAt
 				}
+			}
+			// An ACK only confirms the sync command. Show the configuration's
+			// refusal on the matching delivery without rewriting command history.
+			if row.DeclarationRefusal.Valid {
+				delivery.State = "failed"
+				delivery.Status = row.DeclarationRefusal.String
 			}
 			if row.AssignmentID.Valid {
 				delivery.AssignmentID = fromPGUUID(row.AssignmentID).String()
@@ -909,15 +913,10 @@ func requireBrowserCapability(ctx context.Context, tx pgx.Tx, session auth.Sessi
 }
 
 func parseUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrInvalidDelivery
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, ErrInvalidDelivery)
 }
 
-func mustUUID(value string) uuid.UUID      { parsed, _ := parseUUID(value); return parsed }
-func toPGUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
+func mustUUID(value string) uuid.UUID { parsed, _ := parseUUID(value); return parsed }
 func fromPGUUID(value pgtype.UUID) uuid.UUID {
 	if !value.Valid {
 		return uuid.Nil

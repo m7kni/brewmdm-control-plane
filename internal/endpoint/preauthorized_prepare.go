@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
 )
 
@@ -85,5 +86,5 @@ func insertPrepareAudit(ctx context.Context, queries *endpointdb.Queries, author
 	if err != nil {
 		return err
 	}
-	return queries.InsertPreauthorizedEnrollmentPrepareAuditEvent(ctx, endpointdb.InsertPreauthorizedEnrollmentPrepareAuditEventParams{ID: pgUUID(id), AuthorizationID: pgUUID(authorizationID), AuthorizationUseID: useID, EventType: eventType, OccurredAt: pgTime(now)})
+	return queries.InsertPreauthorizedEnrollmentPrepareAuditEvent(ctx, endpointdb.InsertPreauthorizedEnrollmentPrepareAuditEventParams{ID: pgconv.UUID(id), AuthorizationID: pgconv.UUID(authorizationID), AuthorizationUseID: useID, EventType: eventType, OccurredAt: pgconv.Timestamptz(now.UTC())})
 }

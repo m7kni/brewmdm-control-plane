@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -51,7 +52,7 @@ func (store *PostgresStore) assignmentDownloadCandidate(rows pgx.Rows) (Assignme
 // AssignmentDownloads lists only bytes the delivery history does not already offer.
 func (service *Service) AssignmentDownloads(ctx context.Context, session auth.Session, enrolmentID string, deliveries []Delivery) ([]AssignmentDownload, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(enrolmentID) {
+	if !ok || !canonicalid.Valid(enrolmentID) {
 		return nil, ErrInvalidDelivery
 	}
 	enrolment := mustUUID(enrolmentID)
@@ -116,7 +117,7 @@ func (service *Service) AssignmentDownloads(ctx context.Context, session auth.Se
 // the stored dispatch or fetch evidence. Only a committed audit permits returning bytes.
 func (service *Service) DownloadAssignment(ctx context.Context, session auth.Session, enrolmentID, assignmentID string, revision int64, profileID string) (Download, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(enrolmentID) || !canonicalUUID(assignmentID) || !canonicalUUID(profileID) || revision < 1 {
+	if !ok || !canonicalid.Valid(enrolmentID) || !canonicalid.Valid(assignmentID) || !canonicalid.Valid(profileID) || revision < 1 {
 		return Download{}, ErrInvalidDelivery
 	}
 	enrolment := mustUUID(enrolmentID)

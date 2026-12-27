@@ -44,6 +44,40 @@ func TestDispatcherBuildsSafeSlackAndWebhookPayloads(t *testing.T) {
 	}
 }
 
+func TestSyntheticDeliveryLinksUseTestID(t *testing.T) {
+	t.Parallel()
+	ctx, f := newAutomationFixture(t)
+	for _, input := range []SinkInput{
+		{Kind: "webhook", URL: "https://hooks.example.test/x", SigningKey: "synthetic-signing-key"},
+		{Kind: "slack", URL: "https://hooks.example.test/slack"},
+		{Kind: "teams", URL: syntheticTeamsURL},
+	} {
+		t.Run(input.Kind, func(t *testing.T) {
+			sink, err := f.service.CreateSink(ctx, f.session, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sends := 0
+			f.sender.afterSend = func() { sends++ }
+			if err := f.dispatcher.TestSink(ctx, uuid.MustParse(sink.ID)); err != nil {
+				t.Fatal(err)
+			}
+			if sends != 1 {
+				t.Fatalf("test delivery sent %d times, want once", sends)
+			}
+			body := string(f.sender.body)
+			_, tail, ok := strings.Cut(body, "https://console.example.test/settings/notifications?testId=")
+			if !ok || strings.Contains(body, "?recordId=") {
+				t.Fatal("synthetic delivery must link to testId, not recordId")
+			}
+			id, _, _ := strings.Cut(tail, `"`)
+			if uuid.Validate(id) != nil || strings.Count(body, id) != 2 || !strings.Contains(body, "notification.test") {
+				t.Fatal("test link does not match the synthetic payload identity")
+			}
+		})
+	}
+}
+
 func TestTeamsPayloadIsAnAdaptiveCardEnvelopeWithConsoleLink(t *testing.T) {
 	body, err := notificationPayload("teams", "operation.failed", "123e4567-e89b-42d3-a456-426614174000", "https://console.example.test")
 	if err != nil {

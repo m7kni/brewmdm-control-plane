@@ -1,3 +1,4 @@
+import managedScriptLimits from '../../../../api/managed-script-limits.v1.json' with { type: 'json' }
 import {
   exact,
   fail,
@@ -13,7 +14,21 @@ import {
   whole,
 } from '../mdm-posture/posture-api'
 
+export const maxRemediationRetries = managedScriptLimits.retryCountMaximum
+
 export type CheckPlatform = 'macos' | 'ios'
+
+export interface RemediationScript {
+  scriptId: string
+  scriptRevision: number
+  approvalAssignmentId: string
+  retryCap: number
+}
+
+export interface RemediationSummary {
+  openEpisodes: number
+  exhaustedEpisodes: number
+}
 
 export interface InventoryCheckInput {
   name: string
@@ -64,6 +79,8 @@ export interface CheckPolicy extends OSVersionBounds {
   notifyUserDuringGrace: boolean
   customCheck?: InventoryCheck | undefined
   restrictedBundleIds?: string[]
+  remediationScript?: RemediationScript | undefined
+  remediationSummary?: RemediationSummary | undefined
   groups: CheckPolicyGroup[]
   retired: boolean
   createdAt: string
@@ -76,6 +93,7 @@ export interface CheckPolicyRevision extends OSVersionBounds {
   graceDays: number
   notifyUserDuringGrace: boolean
   customCheck?: InventoryCheck | undefined
+  remediationScript?: RemediationScript | undefined
   groupIds: string[]
   restrictedBundleIds?: string[]
   platformPolicyVersion: number
@@ -109,6 +127,7 @@ export interface CheckPolicyInput extends OSVersionBounds {
   groupIds: readonly string[]
   customCheck?: InventoryCheckInput | undefined
   restrictedBundleIds?: readonly string[]
+  remediationScript?: RemediationScript | undefined
   graceDays: number
   notifyUserDuringGrace: boolean
 }
@@ -175,7 +194,62 @@ const policyOptionalKeys = [
   ...osVersionBoundKeys,
   'customCheck',
   'restrictedBundleIds',
+  'remediationScript',
+  'remediationSummary',
 ]
+const revisionOptionalKeys = [
+  ...osVersionBoundKeys,
+  'customCheck',
+  'restrictedBundleIds',
+  'remediationScript',
+]
+
+function parseRemediationScript(
+  value: unknown,
+  platformName?: CheckPlatform,
+): RemediationScript | undefined {
+  if (value === undefined) return undefined
+  if (platformName !== undefined && platformName !== 'macos') return fail()
+  const v = exact(value, [
+    'scriptId',
+    'scriptRevision',
+    'approvalAssignmentId',
+    'retryCap',
+  ])
+  if (
+    !uuid(v.scriptId) ||
+    !uuid(v.approvalAssignmentId) ||
+    !whole(v.retryCap) ||
+    v.retryCap > maxRemediationRetries
+  )
+    return fail()
+  return {
+    scriptId: v.scriptId,
+    scriptRevision: revision(v.scriptRevision),
+    approvalAssignmentId: v.approvalAssignmentId,
+    retryCap: v.retryCap,
+  }
+}
+
+function parseRemediationSummary(
+  value: unknown,
+  hasAction: boolean,
+  retired: boolean,
+): RemediationSummary | undefined {
+  if (value === undefined) return undefined
+  if (!hasAction || retired) return fail()
+  const v = exact(value, ['openEpisodes', 'exhaustedEpisodes'])
+  if (
+    !whole(v.openEpisodes) ||
+    !whole(v.exhaustedEpisodes) ||
+    v.exhaustedEpisodes > v.openEpisodes
+  )
+    return fail()
+  return {
+    openEpisodes: v.openEpisodes,
+    exhaustedEpisodes: v.exhaustedEpisodes,
+  }
+}
 
 function parseRestrictedBundleIDs(
   value: unknown,
@@ -195,12 +269,24 @@ function policyFrom(v: Record<string, unknown>): CheckPolicy {
   const platformName = platform(v.platform)
   const hasRestrictedApps = ruleIds.includes(restrictedAppsCheck)
   if (hasRestrictedApps && platformName !== 'ios') return fail()
+  const retired = flag(v.retired)
+  const remediationScript = parseRemediationScript(
+    v.remediationScript,
+    platformName,
+  )
+  const remediationSummary = parseRemediationSummary(
+    v.remediationSummary,
+    remediationScript !== undefined,
+    retired,
+  )
   return {
     ...parseOSVersionBounds(v, ruleIds.includes('os-current')),
     restrictedBundleIds: parseRestrictedBundleIDs(
       v.restrictedBundleIds,
       hasRestrictedApps,
     ),
+    ...(remediationScript === undefined ? {} : { remediationScript }),
+    ...(remediationSummary === undefined ? {} : { remediationSummary }),
     id: v.id,
     name: text(v.name),
     platform: platformName,
@@ -212,7 +298,7 @@ function policyFrom(v: Record<string, unknown>): CheckPolicy {
     groups: list(v.groups, parseCheckPolicyGroup),
     graceDays: v.graceDays,
     notifyUserDuringGrace: flag(v.notifyUserDuringGrace),
-    retired: flag(v.retired),
+    retired,
     createdAt: time(v.createdAt),
     updatedAt: time(v.updatedAt),
   }
@@ -235,10 +321,11 @@ export function parseCheckPolicyRevision(value: unknown): CheckPolicyRevision {
       'changedBy',
       'changedAt',
     ],
-    policyOptionalKeys,
+    revisionOptionalKeys,
   )
   if (!uuid(v.changedBy) || !whole(v.graceDays)) return fail()
   const ruleIds = ids(v.ruleIds)
+  const remediationScript = parseRemediationScript(v.remediationScript)
   return {
     ...parseOSVersionBounds(v, ruleIds.includes('os-current')),
     revision: revision(v.revision),
@@ -247,6 +334,7 @@ export function parseCheckPolicyRevision(value: unknown): CheckPolicyRevision {
     ...(v.customCheck === undefined
       ? {}
       : { customCheck: readInventoryCheck(v.customCheck, ruleIds) }),
+    ...(remediationScript === undefined ? {} : { remediationScript }),
     groupIds: uuids(v.groupIds),
     restrictedBundleIds: parseRestrictedBundleIDs(
       v.restrictedBundleIds,
@@ -318,6 +406,7 @@ export const createCheckPolicy = (input: CheckPolicyInput) =>
     platform: input.platform,
     customCheck: input.customCheck,
     restrictedBundleIds: input.restrictedBundleIds,
+    remediationScript: input.remediationScript,
     graceDays: input.graceDays,
     notifyUserDuringGrace: input.notifyUserDuringGrace,
     minimumOSVersion: input.minimumOSVersion,
@@ -335,6 +424,7 @@ export const reviseCheckPolicy = (
     name: input.name,
     customCheck: input.customCheck,
     restrictedBundleIds: input.restrictedBundleIds,
+    remediationScript: input.remediationScript,
     graceDays: input.graceDays,
     notifyUserDuringGrace: input.notifyUserDuringGrace,
     minimumOSVersion: input.minimumOSVersion,

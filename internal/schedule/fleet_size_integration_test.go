@@ -148,7 +148,9 @@ func TestScheduleDispatchChecksEveryStoredEndpointTogether(t *testing.T) {
 	if err := writer.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+	// This dispatch checks endpoint coverage, not how fast the runner gets to it.
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("dispatch = (%t, %v), want terminal refusal", worked, err)
 	}
 	assertTerminalSchedule(ctx, t, h, created.ID, "failed", "creator-authority-unavailable")

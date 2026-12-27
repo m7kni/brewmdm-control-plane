@@ -632,14 +632,14 @@ func (routes mdmPackageCatalogueRoutes) install(writer http.ResponseWriter, requ
 		return
 	}
 	enrolmentText, valid := decodeJSONString(fields["enrolmentId"])
-	if !valid || !canonicalUUID(enrolmentText) {
+	if !valid || !canonicalid.Valid(enrolmentText) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest, Parameter: "enrolmentId"})
 		return
 	}
 	revision := uuid.Nil
 	if raw, present := fields["revisionId"]; present {
 		text, valid := decodeJSONString(raw)
-		if !valid || !canonicalUUID(text) {
+		if !valid || !canonicalid.Valid(text) {
 			writeFailure(writer, FailureSet{Schema: errInvalidRequest, Parameter: "revisionId"})
 			return
 		}
@@ -672,7 +672,7 @@ func (routes mdmPackageCatalogueRoutes) uninstall(writer http.ResponseWriter, re
 		return
 	}
 	enrolment, valid := decodeJSONString(fields["enrolmentId"])
-	if !valid || !canonicalUUID(enrolment) {
+	if !valid || !canonicalid.Valid(enrolment) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest, Parameter: "enrolmentId"})
 		return
 	}
@@ -744,7 +744,7 @@ func (routes mdmPackageCatalogueRoutes) setCuratedPolicy(writer http.ResponseWri
 	policy, validPolicy := decodeJSONString(fields["policy"])
 	title, validTitle := decodeJSONString(fields["curatedTitleId"])
 	var expected *string
-	if !validPolicy || !validTitle || json.Unmarshal(fields["expectedPolicyChangeId"], &expected) != nil || (expected != nil && (!canonicalUUID(*expected) || *expected == uuid.Nil.String())) {
+	if !validPolicy || !validTitle || json.Unmarshal(fields["expectedPolicyChangeId"], &expected) != nil || (expected != nil && (!canonicalid.Valid(*expected) || *expected == uuid.Nil.String())) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -1339,11 +1339,7 @@ func (routes mdmPackageCatalogueRoutes) macRequests(writer http.ResponseWriter, 
 }
 
 func parseCatalogueRetryID(text string) (uuid.UUID, error) {
-	id, err := canonicalid.Read(text)
-	if err != nil {
-		return uuid.Nil, pkgcatalogue.ErrInvalid
-	}
-	return id, nil
+	return canonicalid.ParseOr(text, pkgcatalogue.ErrInvalid)
 }
 
 func (routes mdmPackageCatalogueRoutes) reconcile(writer http.ResponseWriter, request *http.Request) {

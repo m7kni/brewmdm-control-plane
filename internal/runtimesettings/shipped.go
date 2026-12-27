@@ -976,8 +976,8 @@ var managementAppBundle = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
 // Distribution framework, so a service that offers optional items has to
 // provide one. Read by the System View readiness check
 // (pkgcatalogue.ReadSelfServiceOffers), which looks for the app in the
-// selected device's current managed app report. It ships empty because
-// BrewMDM does not yet ship a management app of its own.
+// selected device's current managed app report. The owner chooses which
+// distribution of the management app to deploy.
 var ManagementAppBundleID = OptionalText(Shipped, Metadata{
 	Key:         "mdm.managementApp.bundleId",
 	Group:       groupManagementApp,

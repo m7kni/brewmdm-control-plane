@@ -1,5 +1,5 @@
+import { apiJSONRequest } from '../../lib/api-request'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import { readCSRFCookie } from '../../lib/csrf-cookie'
 
 const bindingsPath = '/api/v1/mdm/baseline/bindings'
 const bindingsFormat = 'brewmdm.macos-baseline.bindings.v1'
@@ -52,30 +52,6 @@ export interface BaselinePPPCGrant {
 export interface BaselineBindingInput {
   readonly values: readonly BaselineBoundValue[]
   readonly pppc: readonly BaselinePPPCGrant[]
-}
-
-function csrf(): string {
-  const value = readCSRFCookie(document.cookie)
-  if (!value) throw ConsoleAPIError.fromHTTPStatus(401)
-  return value
-}
-
-async function request(
-  path: string,
-  init: RequestInit = {},
-): Promise<Response> {
-  const headers = new Headers(init.headers)
-  headers.set('Accept', 'application/json')
-  headers.set('X-CSRF-Token', csrf())
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    redirect: 'error',
-    cache: 'no-store',
-    ...init,
-    headers,
-  })
-  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
-  return response
 }
 
 function exactRecord(
@@ -158,7 +134,9 @@ export async function latestBindingRevision(): Promise<BaselineBindingSummary | 
   for (;;) {
     const path: string =
       cursor === null ? bindingsPath : `${bindingsPath}?cursor=${cursor}`
-    const page = parseBindingPage(await (await request(path)).json())
+    const page = parseBindingPage(
+      await (await apiJSONRequest(path, { cache: 'no-store' })).json(),
+    )
     if (page.revisions.length > 0)
       latest = page.revisions[page.revisions.length - 1]
     if (page.nextCursor === null) return latest
@@ -174,8 +152,9 @@ export async function latestBindingRevision(): Promise<BaselineBindingSummary | 
 export async function saveBinding(
   input: BaselineBindingInput,
 ): Promise<BaselineBindingSummary> {
-  const response = await request(bindingsPath, {
+  const response = await apiJSONRequest(bindingsPath, {
     method: 'PUT',
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ values: input.values, pppc: input.pppc }),
   })
@@ -226,7 +205,9 @@ export function parsePublishedRevisions(
 export async function listPublishedRevisions(): Promise<
   readonly BaselinePublishedRevision[]
 > {
-  return parsePublishedRevisions(await (await request(revisionsPath)).json())
+  return parsePublishedRevisions(
+    await (await apiJSONRequest(revisionsPath, { cache: 'no-store' })).json(),
+  )
 }
 
 export function exportPath(revision: string, template: BaselineTemplate) {
@@ -251,7 +232,7 @@ export function attachmentFilename(header: string | null): string {
 }
 
 async function baselineFile(path: string): Promise<BaselineFile> {
-  const response = await request(path)
+  const response = await apiJSONRequest(path, { cache: 'no-store' })
   const filename = attachmentFilename(
     response.headers.get('Content-Disposition'),
   )

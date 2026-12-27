@@ -11,6 +11,8 @@ Generated from the served OpenAPI document. See the [API reference](index.md) fo
 
 Submit one reading of the exact locations in a scope: the path, size and SHA-256 digest of each regular file that is there, in path order. Leave out a file that is not there. The reading carries no owner, group or mode and never proves that a title is installed. An exact retry changes nothing.
 
+- Parameters:
+    - `BrewMDM-Definition-Reader` (header). Fixed value: `shared-labels-v1`. Send once on each page and receipt if this agent can read the shared App Auto-Patch definitions. A scope request without this declaration withdraws previous support. Only the original Audacity locations are available without it.
 - Request body: `application/json` with `attemptId` (required), `files` (required), `observedAt` (required), `protocolVersion` (required), `schemaId` (required), `scopeId` (required).
 - Responses: 204 Reading accepted or unchanged; 400 Invalid receipt; 401 Unauthorized; 409 Not a current scope, or a file outside it; 503 Unavailable.
 
@@ -18,7 +20,9 @@ Submit one reading of the exact locations in a scope: the path, size and SHA-256
 
 Read the reviewed definition file locations this Mac may read now. Send no body. Follow nextAfter until null, even if a page has no scopes. A scope names one sent package and ends with a later send, a new pairing or withdrawn consent. It is not execution authority.
 
-- Parameters: `after` (query).
+- Parameters:
+    - `BrewMDM-Definition-Reader` (header). Fixed value: `shared-labels-v1`. Send once on each page and receipt if this agent can read the shared App Auto-Patch definitions. A scope request without this declaration withdraws previous support. Only the original Audacity locations are available without it.
+    - `after` (query)
 - Responses: 200 Current definition file scopes; 400 Invalid request; 401 Unauthorized; 409 Conflict; 503 Unavailable.
 
 ## `POST /agent/v1/app-reporting/patcher-progress`
@@ -138,7 +142,9 @@ Report user-origin collector availability
 
 Accept authenticated device facts
 
-- Parameters: `Authorization` (header, required), `Content-Type` (header, required).
+- Parameters:
+    - `Authorization` (header, required)
+    - `Content-Type` (header, required). Fixed value: `application/json`
 - Request body: `application/json`.
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 409 Conflict; 413 Request Entity Too Large; 503 Service Unavailable.
 
@@ -162,7 +168,9 @@ Complete an authorized device key rotation
 
 Accept one authenticated endpoint log batch
 
-- Parameters: `Content-Encoding` (header, required), `Content-Type` (header, required).
+- Parameters:
+    - `Content-Encoding` (header, required). Fixed value: `gzip`
+    - `Content-Type` (header, required). Fixed value: `application/json`
 - Request body: `application/json` with `batchId` (required), `firstSequence` (required), `lastSequence` (required), `lossIntervals` (required), `lossLedgerSha256` (required), `protocolVersion` (required), `recordCount` (required), `resourceLogs` (required), `schemaId` (required), `signature` (required), `uncompressedPayloadSha256` (required).
 - Responses: 200 Batch receipt; 400 Invalid request; 401 Unauthorized; 405 Method not allowed; 503 Unavailable.
 
@@ -203,7 +211,10 @@ Record durable staging for the authenticated device's current assigned update
 
 Create the approved claim-consumption challenge
 
-- Parameters: `Authorization` (header, required), `BrewMDM-Claim-Id` (header, required), `Content-Type` (header, required).
+- Parameters:
+    - `Authorization` (header, required). Exact singleton BrewMDM-Claim credential
+    - `BrewMDM-Claim-Id` (header, required)
+    - `Content-Type` (header, required). Fixed value: `application/json`
 - Request body: `application/json`.
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 405 Method Not Allowed; 503 Service Unavailable.
 
@@ -211,7 +222,8 @@ Create the approved claim-consumption challenge
 
 Create an interactive or pre-authorised enrollment claim
 
-- Parameters: `Content-Type` (header, required).
+- Parameters:
+    - `Content-Type` (header, required). Fixed value: `application/json`
 - Request body: `application/json`.
 - Responses: 200 OK; 201 Created; 400 Bad Request; 403 Forbidden; 404 Not Found; 405 Method Not Allowed; 429 Too Many Requests; 503 Service Unavailable.
 
@@ -219,7 +231,11 @@ Create an interactive or pre-authorised enrollment claim
 
 Verify a device-authentication-v2 preapproval proof when Idempotency-Key is absent, or complete enrollment with enrollment-commitment-v1 when it is present. A version 3 claim uses enrollment-commitment-v2 and gets a receipt that repeats its platform and custody.
 
-- Parameters: `Authorization` (header, required), `BrewMDM-Claim-Id` (header, required), `Content-Type` (header, required), `Idempotency-Key` (header).
+- Parameters:
+    - `Authorization` (header, required). Exact singleton BrewMDM-Claim credential
+    - `BrewMDM-Claim-Id` (header, required)
+    - `Content-Type` (header, required). Fixed value: `application/json`
+    - `Idempotency-Key` (header)
 - Request body: `application/json`.
 - Responses: 200 OK; 204 No Content; 400 Bad Request; 401 Unauthorized; 405 Method Not Allowed; 409 Conflict; 503 Service Unavailable.
 
@@ -227,7 +243,10 @@ Verify a device-authentication-v2 preapproval proof when Idempotency-Key is abse
 
 Only 204 permits starting ordinary enrolment. A stale or withdrawn selection is refused. Absent on device-only origins.
 
-- Parameters: `Authorization` (header, required), `BrewMDM-Claim-Id` (header, required), `Content-Type` (header, required).
+- Parameters:
+    - `Authorization` (header, required). Exact singleton BrewMDM-Claim credential
+    - `BrewMDM-Claim-Id` (header, required)
+    - `Content-Type` (header, required). Fixed value: `application/json`
 - Request body: `application/json`.
 - Responses: 200 OK; 204 No Content; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 405 Method Not Allowed.
 
@@ -276,7 +295,9 @@ Record durable mirror assignment retention
 
 Accept an authenticated Homebrew inventory observation. Authorization is resolved before the body is read; Content-Encoding and Idempotency-Key must be absent.
 
-- Parameters: `Authorization` (header, required), `Content-Type` (header, required).
+- Parameters:
+    - `Authorization` (header, required). Exact singleton Bearer device-session credential
+    - `Content-Type` (header, required). Fixed value: `application/json`. Exact singleton media type; Content-Encoding and Idempotency-Key must be absent
 - Request body: `application/json` with `agentVersion` (required), `collectedAt` (required), `contentHash` (required), `content` (required), `endpointUpdateVariant` (required), `sourceVersions` (required).
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 405 Method Not Allowed; 409 Conflict; 413 Request Entity Too Large; 503 Service Unavailable.
 
@@ -316,7 +337,9 @@ Stream exact persisted offers for an authenticated endpoint
 
 Acknowledge durable receipt and preflight evidence for an exact offer
 
-- Parameters: `Content-Type` (header, required), `operationId` (path, required).
+- Parameters:
+    - `Content-Type` (header, required). Fixed value: `application/json`
+    - `operationId` (path, required)
 - Request body: `application/json` with `acknowledgedAt` (required), `deliveryAttemptId` (required), `journalDigest` (required), `offerDigest` (required), `operationId` (required), `protocolVersion` (required), `schemaId` (required).
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 405 Method Not Allowed; 409 Conflict; 413 Request Entity Too Large; 503 Service Unavailable.
 
@@ -324,7 +347,9 @@ Acknowledge durable receipt and preflight evidence for an exact offer
 
 Persist one bounded redacted output chunk
 
-- Parameters: `Content-Type` (header, required), `operationId` (path, required).
+- Parameters:
+    - `Content-Type` (header, required). Fixed value: `application/json`
+    - `operationId` (path, required)
 - Request body: `application/json` with `deliveryAttemptId` (required), `offerDigest` (required), `operationId` (required), `ordinal` (required), `payloadDigest` (required), `payload` (required), `protocolVersion` (required), `schemaId` (required).
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 405 Method Not Allowed; 409 Conflict; 413 Request Entity Too Large; 503 Service Unavailable.
 
@@ -332,7 +357,9 @@ Persist one bounded redacted output chunk
 
 Commit the exact report-bound operation result
 
-- Parameters: `Content-Type` (header, required), `operationId` (path, required).
+- Parameters:
+    - `Content-Type` (header, required). Fixed value: `application/json`
+    - `operationId` (path, required)
 - Request body: `application/json` with `completedAt` (required), `containmentReportDigest` (required), `deliveryAttemptId` (required), `journalDigest` (required), `offerDigest` (required), `operationId` (required), `outputManifest` (required), `postStateDigest` (required), `protocolVersion` (required), `schemaId` (required).
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 405 Method Not Allowed; 409 Conflict; 413 Request Entity Too Large; 503 Service Unavailable.
 
@@ -340,7 +367,9 @@ Commit the exact report-bound operation result
 
 Commit the final authority and policy interlock before process launch
 
-- Parameters: `Content-Type` (header, required), `operationId` (path, required).
+- Parameters:
+    - `Content-Type` (header, required). Fixed value: `application/json`
+    - `operationId` (path, required)
 - Request body: `application/json` with `deliveryAttemptId` (required), `journalDigest` (required), `offerDigest` (required), `operationId` (required), `policyIdentity` (required), `preStateDigest` (required), `protocolVersion` (required), `requestedAt` (required), `schemaId` (required).
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 405 Method Not Allowed; 409 Conflict; 413 Request Entity Too Large; 503 Service Unavailable.
 
@@ -348,7 +377,8 @@ Commit the final authority and policy interlock before process launch
 
 Report the authenticated endpoint's policy application outcome
 
-- Parameters: `BrewMDM-Policy-Delivery-ID` (header).
+- Parameters:
+    - `BrewMDM-Policy-Delivery-ID` (header). Echo the single initial field from the verified successful effective-policy fetch for this report. Not a credential or part of the V1 body. Absence uses legacy receipt admission; lists, repeats and trailers are invalid.
 - Request body: `application/json` with `acknowledgementId` (required), `effectiveRevision` (required), `occurredAt` (required), `outcome` (required), `protocolVersion` (required), `schemaId` (required), `reason`.
 - Responses: 200 Committed, or exact historical replay (including delivery header presence and value) at the original server receipt time; 400 Invalid V1 body or framing, or a malformed, repeated or trailered delivery field; 401 Unauthorized; 409 A conflicting acknowledgement ID, an undelivered revision on the legacy path, or a delivery ID that is not current for the authenticated endpoint and supplied revision. None is retryable with the same inputs; 503 A dependency is unavailable, including a contended MDM channel for a new ID-bearing report. Retry the original V1 body and delivery field unchanged.
 
@@ -356,14 +386,17 @@ Report the authenticated endpoint's policy application outcome
 
 Fetch the exact current device-bound effective-policy document. The request has no body; Content-Type, Content-Encoding and Idempotency-Key must be absent.
 
-- Parameters: `Authorization` (header, required).
+- Parameters:
+    - `Authorization` (header, required). Exact singleton Bearer device-session credential
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 404 Not Found; 405 Method Not Allowed; 503 Service Unavailable.
 
 ## `POST /agent/v1/policy/homebrew/containment-reports`
 
 Accept authenticated Homebrew containment evidence. Authorization is resolved before the body is read; Content-Encoding and Idempotency-Key must be absent.
 
-- Parameters: `Authorization` (header, required), `Content-Type` (header, required).
+- Parameters:
+    - `Authorization` (header, required). Exact singleton Bearer device-session credential
+    - `Content-Type` (header, required). Fixed value: `application/json`. Exact singleton media type; Content-Encoding and Idempotency-Key must be absent
 - Request body: `application/json` with `authenticatedEnvelopeDigest` (required), `effectiveRevision` (required), `executionId` (required), `operation` (required), `outcome` (required), `planDigest` (required), `postStateDigest` (required), `preStateDigest` (required), `protocolVersion` (required), `schemaId` (required), `target` (required), `unexpectedChanges` (required).
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 405 Method Not Allowed; 409 Conflict; 413 Request Entity Too Large; 503 Service Unavailable.
 
@@ -371,7 +404,8 @@ Accept authenticated Homebrew containment evidence. Authorization is resolved be
 
 Issue the exact enrollment-bound policy trust-bootstrap document. The request has no body; Content-Type, Content-Encoding and Idempotency-Key must be absent.
 
-- Parameters: `Authorization` (header, required).
+- Parameters:
+    - `Authorization` (header, required). Exact singleton Bearer device-session credential
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 405 Method Not Allowed; 503 Service Unavailable.
 
 ## `POST /agent/v1/runtime-surface-status`

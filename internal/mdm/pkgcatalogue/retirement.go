@@ -13,6 +13,7 @@ import (
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -48,7 +49,7 @@ func discoverRetirement(ctx context.Context, tx pgx.Tx, item, revision uuid.UUID
  JOIN mdm_enterprise_application_deliveries d ON d.id=own.delivery_id
  JOIN mdm_commands c ON c.command_uuid=d.command_uuid AND c.request_type='InstallEnterpriseApplication'
  JOIN mdm_enrolment_queue q ON q.command_id=c.id AND q.enrolment_id=d.enrolment_id
- WHERE own.item_id=$1 AND ($2::uuid IS NULL OR own.revision_id=$2) AND q.state IN ('queued','in_flight')`, item, hostedUUID(revision))
+ WHERE own.item_id=$1 AND ($2::uuid IS NULL OR own.revision_id=$2) AND q.state IN ('queued','in_flight')`, item, pgconv.ZeroToNullUUID(revision))
 	if err != nil {
 		return out, err
 	}
@@ -65,7 +66,7 @@ func discoverRetirement(ctx context.Context, tx pgx.Tx, item, revision uuid.UUID
  JOIN mdm_declaration_assignments a ON a.declaration_id=d.id AND a.cohort_workload_id IS NULL
  LEFT JOIN mdm_declaration_revisions r ON r.id=d.current_revision_id
  WHERE o.item_id=$1 AND ($2::uuid IS NULL OR o.revision_id=$2)
- GROUP BY a.enrolment_id, o.id ORDER BY a.enrolment_id,o.id`, item, hostedUUID(revision), declarative.OptionalPackagePrefix)
+ GROUP BY a.enrolment_id, o.id ORDER BY a.enrolment_id,o.id`, item, pgconv.ZeroToNullUUID(revision), declarative.OptionalPackagePrefix)
 	if err != nil {
 		return out, err
 	}
@@ -212,7 +213,7 @@ func (s *Service) cancelRetiredInstalls(ctx context.Context, tx pgx.Tx, item, re
  JOIN mdm_package_catalogue_delivery_owners own ON own.delivery_id=d.id
  WHERE own.item_id=$1 AND ($2::uuid IS NULL OR own.revision_id=$2)
  AND q.command_id=c.id AND q.enrolment_id=d.enrolment_id AND c.request_type='InstallEnterpriseApplication'
- AND c.expires_at>$3 AND `+command.PendingCancellationSQL+` RETURNING q.id,q.enrolment_id`, item, hostedUUID(revision), now)
+ AND c.expires_at>$3 AND `+command.PendingCancellationSQL+` RETURNING q.id,q.enrolment_id`, item, pgconv.ZeroToNullUUID(revision), now)
 	if err != nil {
 		return err
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -56,7 +57,7 @@ func (s *Service) fillShortVersions(ctx context.Context, db mdmdb.DBTX, item, re
  FROM mdm_package_catalogue_revisions r JOIN mdm_package_catalogue_items i ON i.id=r.item_id
  WHERE i.id=$1 AND i.retired_at IS NULL AND i.delivery_route<>'definitions'
  AND r.retired_at IS NULL AND r.definition_files IS NULL AND r.target_short_version IS NULL
- AND (r.id=$2 OR ($2::uuid IS NULL AND r.approved_at IS NOT NULL)) ORDER BY r.id`, item, hostedUUID(revision))
+ AND (r.id=$2 OR ($2::uuid IS NULL AND r.approved_at IS NOT NULL)) ORDER BY r.id`, item, pgconv.ZeroToNullUUID(revision))
 	if err != nil {
 		return err
 	}

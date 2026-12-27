@@ -22,6 +22,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/agentrollout"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicedb"
@@ -317,7 +318,7 @@ func (service *ClaimCompletionService) Complete(ctx context.Context, request Cla
 		}
 		idle := now.Add(time.Duration(deviceauthv2.DeviceAuthenticationV2DeviceSessionIdleLifetimeSeconds) * time.Second)
 		absolute := now.Add(time.Duration(deviceauthv2.DeviceAuthenticationV2DeviceSessionAbsoluteLifetimeSeconds) * time.Second)
-		stamp := pgTime(now)
+		stamp := pgconv.Timestamptz(now.UTC())
 		if ambiguousName {
 			if rows, err := recordActiveNameCompletionRefusal(ctx, tx, claimID, stamp); err != nil || rows != 1 {
 				return claimFailure(err)
@@ -344,7 +345,7 @@ func (service *ClaimCompletionService) Complete(ctx context.Context, request Cla
 			}
 		}
 		sessionPG := pgtype.UUID{Bytes: sessionID, Valid: true}
-		if err := deviceQueries.CreateDeviceSession(ctx, devicedb.CreateDeviceSessionParams{ID: sessionPG, DeviceID: locked.ReservedDeviceID, KeyID: locked.ReservedKeyID, AuthenticationChallengeID: locked.ChallengeID, TokenDigest: tokenDigest[:], CreatedAt: stamp, IdleExpiresAt: pgTime(idle), AbsoluteExpiresAt: pgTime(absolute)}); err != nil {
+		if err := deviceQueries.CreateDeviceSession(ctx, devicedb.CreateDeviceSessionParams{ID: sessionPG, DeviceID: locked.ReservedDeviceID, KeyID: locked.ReservedKeyID, AuthenticationChallengeID: locked.ChallengeID, TokenDigest: tokenDigest[:], CreatedAt: stamp, IdleExpiresAt: pgconv.Timestamptz(idle.UTC()), AbsoluteExpiresAt: pgconv.Timestamptz(absolute.UTC())}); err != nil {
 			return claimFailure(err)
 		}
 		storedCommitment, err := service.policy.RecordEnrollmentPolicyBootstrap(ctx, tx, uuid.UUID(locked.ReservedDeviceID.Bytes).String(), uuid.UUID(locked.ReservedKeyID.Bytes).String(), sessionID.String(), commitment)

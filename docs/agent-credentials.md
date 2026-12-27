@@ -162,6 +162,9 @@ includes a replacement it made for itself, which keeps the extra permissions. In
 **Settings > API tokens**, find the events naming that credential and revoke each
 token separately.
 
+Self-service offers made by this credential stay live after revocation, so
+[find and withdraw any you want to end](device-administration.md#endpoint-secrets-and-device-groups).
+
 Select **Device secrets** at issuance only if the client needs to use the inventory's secret routes. A confirmed Owner or Admin with `device-secrets.reveal` can grant it. The setting is off by default and cannot be added to an existing credential. It covers escrowed device secrets and their management routes; a reveal takes its normal reason code and records the existing sensitive-read audit event with the credential use. Do not give this permission to a client that only needs to send commands.
 
 ## Check access and audit a change
@@ -205,6 +208,9 @@ revision and can target only Macs within their reach. Read the same path with
 `GET` for reported runs. `GET /api/v1/devices/{deviceId}/script-runs` returns
 404 when the device is outside the issuer's reach. A receipt records a request.
 The Mac can still be waiting for an agent update or for someone to sign in.
+To schedule a one-off run, include a future `startsAt` timestamp. Use the
+[script API reference](api/reference/scripts.md) to list pending scheduled requests and cancel one
+before handoff.
 
 ## Enrolment profiles from an agent credential
 

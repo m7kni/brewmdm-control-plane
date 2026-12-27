@@ -30,7 +30,7 @@ export interface ConsoleRouteDefinition {
 // Legacy paths remain aliases for one release; hidden transition bodies keep their
 // own identifiers and controls until the corresponding consolidation ships.
 export const consoleRoutes = [
-  { id: 'dashboard', path: '/', testPath: '/', label: 'Dashboard', navigation: true, section: 'Dashboard', rail: true, tab: null, capability: null, legacyPath: '/' },
+  { id: 'dashboard', path: '/', testPath: '/', label: 'Dashboard', navigation: true, section: 'Dashboard', rail: true, tab: null, capability: 'fleet.read', legacyPath: '/' },
   { id: 'fleet', path: '/devices', testPath: '/devices', label: 'All devices', navigation: true, section: 'Devices', rail: true, tab: 'fleet', capability: 'fleet.read', workspace: 'table', shellTitleWhenDenied: true, deviceGroupScoped: true, legacyPath: '/fleet' },
   { id: 'device-details', path: '/devices/details', testPath: '/devices/details', label: 'Device details', navigation: false, section: 'Devices', rail: false, tab: 'fleet', capability: 'fleet.metadata.read', legacyPath: '/devices/details' },
   { id: 'fleet-device', path: '/devices/:deviceId', testPath: '/devices/11111111-1111-4111-8111-111111111111', label: 'Device detail', navigation: false, section: 'Devices', rail: false, tab: 'fleet', capability: 'fleet.read', deviceGroupScoped: true, legacyPath: '/fleet/devices/:deviceId' },
@@ -140,6 +140,29 @@ export function consoleRouteVisible(
   const scope = route.deviceGroupScoped ? undefined : 'fleet'
   return route.capability === null || hasCapability(route.capability, scope) ||
     (route.alternateCapability !== undefined && hasCapability(route.alternateCapability, scope))
+}
+
+/** Sidebar destinations in display order, preferring each section's main page. */
+export function consoleDestinations(
+  hasCapability: (capability: ConsoleCapability, scope?: 'fleet') => boolean,
+  deviceGroupScoped = false,
+) {
+  return consoleSections.flatMap((section) => {
+    const visible = consoleRoutes.filter((route) =>
+      route.section === section && route.navigation && consoleRouteVisible(route, hasCapability, deviceGroupScoped),
+    )
+    const destination = visible.find((route) => route.rail) ?? visible[0]
+    if (destination === undefined) return []
+    return [{ section, path: destination.path, assigned: visible.some((route) => route.capability !== null) }]
+  })
+}
+
+/** General Settings links remain available but do not count as an assigned section. */
+export function firstAccessibleRoute(
+  hasCapability: (capability: ConsoleCapability, scope?: 'fleet') => boolean,
+  deviceGroupScoped = false,
+): string | undefined {
+  return consoleDestinations(hasCapability, deviceGroupScoped).find(({ assigned }) => assigned)?.path
 }
 
 export function consoleTitleForPath(pathname: string): string {

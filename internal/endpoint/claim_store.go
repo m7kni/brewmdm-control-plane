@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/updatevariant"
 )
@@ -66,13 +67,13 @@ func createPendingClaim(ctx context.Context, tx pgx.Tx, request claimRecord, now
 		return ErrClaimUnavailable
 	}
 	queries := endpointdb.New(tx)
-	if err := queries.CreatePendingEnrollmentClaim(ctx, endpointdb.CreatePendingEnrollmentClaimParams{ID: claimID, ReservedDeviceID: deviceID, ReservedKeyID: keyID, SecretDigest: request.SecretDigest, LocatorDigest: request.LocatorDigest, PublicKey: request.PublicKey, KeyFingerprint: request.Fingerprint, ProposedName: request.ProposedName, ProposedPlacement: pgtype.Text{String: request.ProposedPlacement, Valid: request.ProposedPlacement != ""}, EndpointUpdateVariant: string(request.EndpointUpdateVariant), DeviceIdentityCustody: request.Custody.custody, Platform: request.Custody.platform, InitiationVersion: request.Custody.version, CreatedAt: pgTime(now), ExpiresAt: pgTime(request.ExpiresAt)}); err != nil {
+	if err := queries.CreatePendingEnrollmentClaim(ctx, endpointdb.CreatePendingEnrollmentClaimParams{ID: claimID, ReservedDeviceID: deviceID, ReservedKeyID: keyID, SecretDigest: request.SecretDigest, LocatorDigest: request.LocatorDigest, PublicKey: request.PublicKey, KeyFingerprint: request.Fingerprint, ProposedName: request.ProposedName, ProposedPlacement: pgtype.Text{String: request.ProposedPlacement, Valid: request.ProposedPlacement != ""}, EndpointUpdateVariant: string(request.EndpointUpdateVariant), DeviceIdentityCustody: request.Custody.custody, Platform: request.Custody.platform, InitiationVersion: request.Custody.version, CreatedAt: pgconv.Timestamptz(now.UTC()), ExpiresAt: pgconv.Timestamptz(request.ExpiresAt.UTC())}); err != nil {
 		return err
 	}
-	if _, err := queries.SupersedePendingDeviceAuthenticationChallenges(ctx, endpointdb.SupersedePendingDeviceAuthenticationChallengesParams{DeviceID: deviceID, KeyID: keyID, Now: pgTime(now)}); err != nil {
+	if _, err := queries.SupersedePendingDeviceAuthenticationChallenges(ctx, endpointdb.SupersedePendingDeviceAuthenticationChallengesParams{DeviceID: deviceID, KeyID: keyID, Now: pgconv.Timestamptz(now.UTC())}); err != nil {
 		return err
 	}
-	_, err = queries.CreateDeviceAuthenticationChallenge(ctx, endpointdb.CreateDeviceAuthenticationChallengeParams{ID: challengeID, DeviceID: deviceID, KeyID: keyID, ChallengeDigest: request.ChallengeDigest, BodyDigest: request.BodyDigest, Purpose: request.ChallengePurpose, IssuedAt: pgTime(now), ExpiresAt: pgTime(request.ChallengeExpiresAt)})
+	_, err = queries.CreateDeviceAuthenticationChallenge(ctx, endpointdb.CreateDeviceAuthenticationChallengeParams{ID: challengeID, DeviceID: deviceID, KeyID: keyID, ChallengeDigest: request.ChallengeDigest, BodyDigest: request.BodyDigest, Purpose: request.ChallengePurpose, IssuedAt: pgconv.Timestamptz(now.UTC()), ExpiresAt: pgconv.Timestamptz(request.ChallengeExpiresAt.UTC())})
 	return err
 }
 

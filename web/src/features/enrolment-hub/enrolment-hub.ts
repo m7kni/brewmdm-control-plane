@@ -1,4 +1,6 @@
 import type { ConsoleCapability } from '../../auth-client'
+import type { CapabilityContextValue } from '../../auth/CapabilityContext'
+import { consoleRouteVisible } from '../../app/route-manifest'
 
 export type EnrolmentHubTab =
   'claims' | 'profiles' | 'automated' | 'migration' | 'preauthorisations'
@@ -47,15 +49,17 @@ export const enrolmentHubTabs: readonly EnrolmentHubTabDefinition[] = [
 ]
 
 export function visibleEnrolmentHubTabs(
-  hasCapability: (capability: ConsoleCapability) => boolean,
+  hasCapability: CapabilityContextValue['hasCapability'],
 ): readonly EnrolmentHubTabDefinition[] {
-  return enrolmentHubTabs.filter((tab) => hasCapability(tab.capability))
+  return enrolmentHubTabs.filter((tab) =>
+    consoleRouteVisible(tab, hasCapability),
+  )
 }
 
 /** Where to send a session that cannot open the requested sub-tab, if anywhere. */
 export function enrolmentHubFallback(
   requested: EnrolmentHubTab,
-  hasCapability: (capability: ConsoleCapability) => boolean,
+  hasCapability: CapabilityContextValue['hasCapability'],
 ): string | undefined {
   const visible = visibleEnrolmentHubTabs(hasCapability)
   if (visible.some((tab) => tab.id === requested)) return undefined

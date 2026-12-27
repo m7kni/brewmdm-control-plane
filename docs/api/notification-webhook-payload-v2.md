@@ -26,16 +26,23 @@ The JSON object has these fields:
 ```
 
 - `schemaVersion` is the integer `2`.
-- `eventType` is a closed notification catalogue identifier. The list a
-  console user can subscribe to is `GET /api/v1/notifications/events`.
-- `eventRecordId` is the UUID of the event record. Each change yields one
-  record, and a retried delivery of the same change carries the same identity,
-  so a receiver can use it to drop duplicates.
-- `occurredAt` is when the change happened, in RFC 3339 UTC.
+- `eventType` is a closed notification catalogue identifier, or
+  `notification.test` for a test delivery. The list a console user can
+  subscribe to is `GET /api/v1/notifications/events`.
+- `eventRecordId` is the UUID of the event record for an event. A retried
+  delivery of the same change carries the same identity, so a receiver can
+  use it to drop duplicates.
+- `occurredAt` is when the change happened, or when a test message was
+  generated, in RFC 3339 UTC.
 - `subject` is what the event is about and `related` is the other identity
   it involves. Each is `null` or an object with a `kind` of `device`,
   `enrolment`, `operation` or `group` and a UUID `id`.
-- `consoleUrl` opens the event record in the console.
+- `consoleUrl` opens the event record in the console for an event.
+
+A test delivery uses `notification.test`, a synthetic UUID in `eventRecordId`,
+and a `consoleUrl` with `testId` instead of `recordId`. Its `subject` and
+`related` are `null`. The test is not saved as an event record, so its UUID
+cannot be read through the event record route.
 
 Software catalogue events and migration wave events add `facts`, an object of
 short text labels and values, such as a wave's name and its device counts. Treat

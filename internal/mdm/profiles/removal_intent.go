@@ -99,53 +99,38 @@ JOIN mdm_profiles profile ON profile.id=COALESCE(assignment.desired_profile_id,a
 	if err != nil {
 		return Removal{}, err
 	}
-	state, action, requestType := "imperative_remove_pending", "remove", "RemoveProfile"
-	if current.declarationID != uuid.Nil {
-		state, action, requestType = "declarative_withdrawal_observation_pending", "withdrawal_observation", "ProfileList"
-	}
-	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET desired_present=false,desired_profile_id=NULL,generation=$2,transition_state=$3,authority_receipt_id=$4,blocking_predecessor_queue_id=$5,retry_after=NULL,updated_at=$6 WHERE id=$1`, current.id, generation, state, receiptID, predecessor, now); err != nil {
+	step := firstProfileStep(false, current.route, current.declarationID != uuid.Nil)
+	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET desired_present=false,desired_profile_id=NULL,generation=$2,transition_state=$3,authority_receipt_id=$4,blocking_predecessor_queue_id=$5,retry_after=NULL,updated_at=$6 WHERE id=$1`, current.id, generation, step.state, receiptID, predecessor, now); err != nil {
 		return Removal{}, err
 	}
 	if err := recordProfileRouteAuditTx(ctx, tx, "mdm.profile.intent-saved", mustUUID(session.UserID), current.id, generation, current.route); err != nil {
 		return Removal{}, err
 	}
+	result.State = step.state
 	if predecessor.Valid {
-		result.State = state
 		return finish()
 	}
-	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolment, requestType, action == "withdrawal_observation"); err != nil {
-		if errors.Is(err, ErrForbidden) && action == "withdrawal_observation" {
-			result.State = state
+	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolment, step.requestType, step.action == "withdrawal_observation"); err != nil {
+		if errors.Is(err, ErrForbidden) && step.action == "withdrawal_observation" {
 			return finish()
 		}
 		return Removal{}, err
 	}
-	if action == "withdrawal_observation" {
-		profileID, err = profileForDeclarationTx(ctx, tx, current.declarationID, identifier)
-		if err != nil {
-			return Removal{}, err
-		}
-		payload, err = profileListCommand(commandUUID)
+	if step.action == "withdrawal_observation" {
+		profileID, payload, err = withdrawalObservationTx(ctx, tx, current.declarationID, identifier, commandUUID)
 		if err != nil {
 			return Removal{}, err
 		}
 	}
 	actionID := uuid.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,declaration_id,state) VALUES($1,$2,$3,$4,$5,$6,'pending')`, actionID, current.id, generation, action, profileID, nullableUUID(current.declarationID)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,declaration_id,state) VALUES($1,$2,$3,$4,$5,$6,'pending')`, actionID, current.id, generation, step.action, profileID, nullableUUID(current.declarationID)); err != nil {
 		return Removal{}, err
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, current.id, generation, actionID, profileID, current.declarationID, commandUUID, requestType, payload, now)
-	if err != nil {
+	if err := step.enqueueTx(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, current.id, generation, actionID, profileID, current.declarationID, commandUUID, payload, now); err != nil {
 		return Removal{}, err
-	}
-	if action == "withdrawal_observation" {
-		if _, err := tx.Exec(ctx, `UPDATE mdm_profile_route_actions SET pre_observation_queue_id=$2 WHERE id=$1`, actionID, queueID); err != nil {
-			return Removal{}, err
-		}
 	}
 	result.CommandUUID = commandUUID
-	result.State = state
-	if action == "remove" {
+	if step.action == "remove" {
 		entry, err := audit.NewMDMProfileRemovalRequested(session.UserID, enrolment.String(), identifier, commandUUID, now)
 		if err != nil {
 			return Removal{}, err

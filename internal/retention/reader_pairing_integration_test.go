@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -232,7 +233,7 @@ func readerSweep(t *testing.T, h *testdb.Harness, updates, deletes int) pgx.Tx {
 	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()+interval '3 hours'`).Scan(&now); err != nil {
 		t.Fatal(err)
 	}
-	cutoff := toPGTimestamp(now.Add(-time.Hour))
+	cutoff := pgconv.Timestamptz(now.Add(-time.Hour).UTC())
 	n, err := deleteTransientState(ctx, tx, retentiondb.New(tx), cutoff, cutoff, now, 1, nil, &transientBacklog{})
 	if err != nil || n != int64(updates+deletes) {
 		t.Fatalf("one-slot sweep: %d, %v", n, err)

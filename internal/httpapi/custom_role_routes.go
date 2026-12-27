@@ -103,7 +103,7 @@ func (r customRoleRoutes) write(w http.ResponseWriter, request *http.Request, sc
 	var expected int64
 	if revision, present := fields["expectedRevision"]; present {
 		rawID := chi.URLParam(request, "roleId")
-		if !canonicalUUID(rawID) || json.Unmarshal(revision, &expected) != nil || expected < 1 {
+		if !canonicalid.Valid(rawID) || json.Unmarshal(revision, &expected) != nil || expected < 1 {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}

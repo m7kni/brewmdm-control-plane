@@ -16,6 +16,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/custompref"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/filevault"
@@ -240,14 +241,14 @@ func optionalEditorSchemaEnrolmentID(request *http.Request) (string, bool) {
 	if len(values) == 0 {
 		return "", true
 	}
-	if len(values) != 1 || len(values["enrolmentId"]) != 1 || !canonicalUUID(values.Get("enrolmentId")) {
+	if len(values) != 1 || len(values["enrolmentId"]) != 1 || !canonicalid.Valid(values.Get("enrolmentId")) {
 		return "", false
 	}
 	return values.Get("enrolmentId"), true
 }
 
 func (routes mdmProfileRoutes) editorDocument(writer http.ResponseWriter, request *http.Request) {
-	if request.URL.RawQuery != "" || !routes.validRead(request) || !canonicalUUID(chi.URLParam(request, "documentId")) {
+	if request.URL.RawQuery != "" || !routes.validRead(request) || !canonicalid.Valid(chi.URLParam(request, "documentId")) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -300,7 +301,7 @@ func (routes mdmProfileRoutes) saveEditor(writer http.ResponseWriter, request *h
 		return
 	}
 	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) || !canonicalUUID(input.EnrolmentID) || !validMDMPayloadIdentifier(input.ProfileIdentifier) {
+	if !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) || !canonicalid.Valid(input.EnrolmentID) || !validMDMPayloadIdentifier(input.ProfileIdentifier) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -313,7 +314,7 @@ func (routes mdmProfileRoutes) saveEditor(writer http.ResponseWriter, request *h
 }
 
 func (routes mdmProfileRoutes) fileVaultAnomalies(w http.ResponseWriter, r *http.Request) {
-	if r.URL.RawQuery != "" || !routes.validRead(r) || !canonicalUUID(chi.URLParam(r, "enrolmentId")) {
+	if r.URL.RawQuery != "" || !routes.validRead(r) || !canonicalid.Valid(chi.URLParam(r, "enrolmentId")) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -350,7 +351,7 @@ func (routes mdmProfileRoutes) fileVaultSchema(w http.ResponseWriter, r *http.Re
 	writeNoStoreJSON(w, http.StatusOK, result)
 }
 func (routes mdmProfileRoutes) fileVaultDocument(w http.ResponseWriter, r *http.Request) {
-	if r.URL.RawQuery != "" || !routes.validRead(r) || !canonicalUUID(chi.URLParam(r, "documentId")) {
+	if r.URL.RawQuery != "" || !routes.validRead(r) || !canonicalid.Valid(chi.URLParam(r, "documentId")) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -391,7 +392,7 @@ func (routes mdmProfileRoutes) saveFileVaultEditor(w http.ResponseWriter, r *htt
 	input.DisplayName, _ = decodeJSONString(fields["displayName"])
 	input.Payload = append([]byte(nil), fields["payload"]...)
 	key, keyOK := exactNonEmptyVisibleHeader(r, "Idempotency-Key")
-	if !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) || !canonicalUUID(input.EnrolmentID) || !validMDMPayloadIdentifier(input.ProfileIdentifier) || !validMDMDeclarationPayloadJSON(input.Payload) {
+	if !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) || !canonicalid.Valid(input.EnrolmentID) || !validMDMPayloadIdentifier(input.ProfileIdentifier) || !validMDMDeclarationPayloadJSON(input.Payload) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -404,7 +405,7 @@ func (routes mdmProfileRoutes) saveFileVaultEditor(w http.ResponseWriter, r *htt
 }
 
 func (routes mdmProfileRoutes) resolveFileVaultAnomaly(writer http.ResponseWriter, request *http.Request) {
-	if !routes.validMutation(request) || len(chi.URLParam(request, "deviceChannelId")) == 0 || len(chi.URLParam(request, "deviceChannelId")) > 255 || !canonicalUUID(chi.URLParam(request, "anomalyAuditId")) {
+	if !routes.validMutation(request) || len(chi.URLParam(request, "deviceChannelId")) == 0 || len(chi.URLParam(request, "deviceChannelId")) > 255 || !canonicalid.Valid(chi.URLParam(request, "anomalyAuditId")) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -491,7 +492,7 @@ const mdmFileVaultRotationSchedulePath = "/api/v1/mdm/profile-editors/filevault/
 // Idempotency-Key: setting the same interval again changes nothing.
 func (routes mdmProfileRoutes) setFileVaultRotationSchedule(writer http.ResponseWriter, request *http.Request) {
 	document := chi.URLParam(request, "documentId")
-	if !routes.validMutation(request) || !canonicalUUID(document) || headerPresent(request, "Idempotency-Key") {
+	if !routes.validMutation(request) || !canonicalid.Valid(document) || headerPresent(request, "Idempotency-Key") {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -543,7 +544,7 @@ func (routes mdmProfileRoutes) systemExtensionsEditorSchema(writer http.Response
 }
 
 func (routes mdmProfileRoutes) systemExtensionsEditorDocument(writer http.ResponseWriter, request *http.Request) {
-	if request.URL.RawQuery != "" || !routes.validRead(request) || !canonicalUUID(chi.URLParam(request, "documentId")) {
+	if request.URL.RawQuery != "" || !routes.validRead(request) || !canonicalid.Valid(chi.URLParam(request, "documentId")) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -596,7 +597,7 @@ func (routes mdmProfileRoutes) saveSystemExtensionsEditor(writer http.ResponseWr
 		return
 	}
 	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) || !canonicalUUID(input.EnrolmentID) || !validMDMPayloadIdentifier(input.ProfileIdentifier) {
+	if !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) || !canonicalid.Valid(input.EnrolmentID) || !validMDMPayloadIdentifier(input.ProfileIdentifier) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -635,7 +636,7 @@ func (routes mdmProfileRoutes) saveCustomPreference(writer http.ResponseWriter, 
 		return
 	}
 	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) || !canonicalUUID(input.EnrolmentID) || !validMDMPayloadIdentifier(input.ProfileIdentifier) {
+	if !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) || !canonicalid.Valid(input.EnrolmentID) || !validMDMPayloadIdentifier(input.ProfileIdentifier) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -676,7 +677,7 @@ func (routes mdmProfileRoutes) upload(writer http.ResponseWriter, request *http.
 	}
 	enrolmentID, enrolmentOK := decodeJSONString(enrolmentRaw)
 	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !encodedOK || (targeted && (!enrolmentOK || !canonicalUUID(enrolmentID))) || !keyOK || !adminapi.MDMIdempotencyKeyLongEnough(len(key)) || (!targeted && !adminapi.MDMIdempotencyKeyLengthOK(len(key))) || strings.ContainsAny(encoded, "\r\n") || len(encoded) > encodedLimit {
+	if !encodedOK || (targeted && (!enrolmentOK || !canonicalid.Valid(enrolmentID))) || !keyOK || !adminapi.MDMIdempotencyKeyLongEnough(len(key)) || (!targeted && !adminapi.MDMIdempotencyKeyLengthOK(len(key))) || strings.ContainsAny(encoded, "\r\n") || len(encoded) > encodedLimit {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -731,7 +732,7 @@ func (routes mdmProfileRoutes) upload(writer http.ResponseWriter, request *http.
 func (routes mdmProfileRoutes) replaceLibraryProfile(writer http.ResponseWriter, request *http.Request) {
 	profileID := chi.URLParam(request, "profileId")
 	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !routes.validMutation(request) || !canonicalUUID(profileID) || !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) {
+	if !routes.validMutation(request) || !canonicalid.Valid(profileID) || !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -780,7 +781,7 @@ func (routes mdmProfileRoutes) replaceLibraryProfile(writer http.ResponseWriter,
 func (routes mdmProfileRoutes) saveLibraryFormRevision(writer http.ResponseWriter, request *http.Request) {
 	profileID := chi.URLParam(request, "profileId")
 	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !routes.validMutation(request) || !canonicalUUID(profileID) || !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) {
+	if !routes.validMutation(request) || !canonicalid.Valid(profileID) || !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -828,7 +829,7 @@ func (routes mdmProfileRoutes) saveLibraryFormRevision(writer http.ResponseWrite
 		return
 	}
 	for _, id := range groupIDs {
-		if !canonicalUUID(id) {
+		if !canonicalid.Valid(id) {
 			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 			return
 		}
@@ -877,7 +878,7 @@ func (routes mdmProfileRoutes) remove(writer http.ResponseWriter, request *http.
 	enrolmentID, enrolmentOK := decodeJSONString(fields["enrolmentId"])
 	payloadIdentifier, identifierOK := decodeJSONString(fields["payloadIdentifier"])
 	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
-	if !enrolmentOK || !identifierOK || !canonicalUUID(enrolmentID) || !validMDMPayloadIdentifier(payloadIdentifier) || !keyOK || !adminapi.MDMIdempotencyKeyLongEnough(len(key)) {
+	if !enrolmentOK || !identifierOK || !canonicalid.Valid(enrolmentID) || !validMDMPayloadIdentifier(payloadIdentifier) || !keyOK || !adminapi.MDMIdempotencyKeyLongEnough(len(key)) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -895,7 +896,7 @@ func (routes mdmProfileRoutes) list(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	enrolmentID := chi.URLParam(request, "enrolmentId")
-	if !canonicalUUID(enrolmentID) {
+	if !canonicalid.Valid(enrolmentID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 func (c Codec) DecodeAndCanonicalize(in Input) (ValidatedBundle, error) {
@@ -68,7 +70,7 @@ func (c Codec) DecodeAndCanonicalize(in Input) (ValidatedBundle, error) {
 		}
 	}
 	var fleet Fleet
-	if decodeValue(v, &fleet) != nil || fleet.APIVersion != APIVersion || fleet.Kind != "Fleet" || !canonicalUUID(fleet.Instance) || !validSourceRevision(fleet.SourceRevision) {
+	if decodeValue(v, &fleet) != nil || fleet.APIVersion != APIVersion || fleet.Kind != "Fleet" || !canonicalid.Valid(fleet.Instance) || !validSourceRevision(fleet.SourceRevision) {
 		return ValidatedBundle{}, invalid()
 	}
 	fleet.Scope, e = ValidateScope(fleet.Scope)

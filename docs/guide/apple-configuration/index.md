@@ -98,6 +98,15 @@ for the target and the keys used. Assignment alone does not put an unsupported
 revision in a device's manifest. Use the [DDM support matrix](../../mdm-declarative-support.md)
 for release and seed eligibility, key restrictions and the evidence behind them.
 
+For a managed app declaration using `AppStoreID` or `BundleID`, set
+`InstallBehavior.License.Assignment` to `Device` or `User` to match the App
+Store licence, even when no version is pinned. Set up the licence in Apps and
+Books. A version pin is accepted only for a Store source. The server refuses a
+save or a new assignment without the required licence type. Existing assigned
+declarations remain in place; edit the saved declaration to add the licence
+type before assigning it to another device. Use the [declaration report](../troubleshooting/declarations.md#an-older-assigned-declaration-still-delivers)
+to find assigned declarations that need repair.
+
 Use the device's declaration view to distinguish current device reports from
 configured intent. For configurations governed by an activation, the device
 judges the activation and reports its status. Management declarations are the
@@ -194,7 +203,9 @@ not justify guessing a new target. Enter a device-local deadline time for each
 intent; the form applies no default time.
 
 Macs retain their laptop and server cohorts and the **Group assignments** publication
-step. For iPhone and iPad, review and publish the stored hardware group from
+step. In a Mac cohort, **Devices without a target** links each addressable device
+to its enrolment record. A device remains listed if its name cannot be loaded.
+For iPhone and iPad, review and publish the stored hardware group from
 **OS updates**. These devices need supervised device enrolment, iOS or iPadOS
 17 or later, and declarative management with reported support. User Enrolment
 and unsupervised devices are not eligible for this workflow.
@@ -210,7 +221,7 @@ programme on an enrolled device leaves the choice of OS build separate.
 BrewMDM stores the programme token for you. Keep it out of ordinary declarations.
 See [Apple beta support](../../apple-beta-support.md) for the supported schemas.
 
-1. As an Owner, open **Devices > Enrolment > Automated** and choose
+1. As an Owner, open **Devices > Automated** and choose
    **Sync ADE devices**. After a successful sync BrewMDM checks which
    programmes Apple offers your organisation. A failed lookup keeps the
    last list. An empty list or disabled access retires the programmes.

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -185,7 +186,7 @@ func (s *Service) Choices(ctx context.Context, session auth.Session) (Choices, e
 	return result, err
 }
 func (s *Service) AnnotateRole(ctx context.Context, session auth.Session, id, role string) error {
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		return ErrInvalid
 	}
 	ctx, cancel := s.operationContext(ctx)
@@ -193,7 +194,7 @@ func (s *Service) AnnotateRole(ctx context.Context, session auth.Session, id, ro
 	return AnnotateProfileRole(ctx, s.pool, session, uuid.MustParse(id), role)
 }
 func (s *Service) ReconcilePublication(ctx context.Context, session auth.Session, id string) (Publication, error) {
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		return Publication{}, ErrInvalid
 	}
 	var actor, sid uuid.UUID

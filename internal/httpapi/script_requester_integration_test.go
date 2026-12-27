@@ -8,6 +8,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 	"github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -126,6 +127,7 @@ func (f *scriptRequesterFixture) wantOpen(t *testing.T, why string, mac workMac,
 func TestRunNowEndsWithItsRequestersRight(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
+	f.pollContext = auth.NewDeliveryFixture(t)
 	elsewhere := f.people.group(f.admin, "Other Macs")
 	unapproved := f.people.want(http.StatusCreated, f.admin, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Nobody assigned this")).ID
 	for _, test := range []struct {
@@ -311,6 +313,7 @@ func TestRunNowLookupFailureIsolated(t *testing.T) {
 func TestRunNowClosureUsesTheOriginalCredential(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
+	f.pollContext = auth.NewDeliveryFixture(t)
 	agent := f.people.agentOf(f.people.person(authz.Owner))
 	mac, shared, approved := f.newMac(t), f.newMac(t), f.newMac(t)
 	request := f.request(t, agent, f.script, mac, shared)

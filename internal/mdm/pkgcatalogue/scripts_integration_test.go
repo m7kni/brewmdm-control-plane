@@ -554,6 +554,10 @@ func TestPackageIsNotSentWithoutTheScriptsResult(t *testing.T) {
 	if second.ID == first.ID || f.count(t, `SELECT count(*) FROM mdm_package_catalogue_script_steps WHERE id=$1 AND closed_reason='not-issued'`, first.ID) != 1 {
 		t.Fatalf("an uncollected script was not asked for again: %+v", second)
 	}
+	if f.count(t, `SELECT count(*) FROM mdm_package_catalogue_script_steps s JOIN managed_script_run_requests q ON q.id=s.request_id
+ WHERE s.id=$1 AND q.completed_at=s.closed_at AND q.closed_reason='expired'`, first.ID) != 1 {
+		t.Fatal("uncollected package script request lacks an expiry reason")
+	}
 	payload, entry := f.entry(t, "pre-install")
 	f.lapse(t)
 	if got := step(t, f.expect(t, pkgcatalogue.StatePreinstallFailed, 0), "pre-install"); got.ID != second.ID || got.State != pkgcatalogue.StepNoResult || got.ExitCode != nil {

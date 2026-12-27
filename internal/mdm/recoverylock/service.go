@@ -970,10 +970,21 @@ func (v version) disclosureState(versions []version) string {
 		return StateUncertain
 	}
 	if state == StateCurrent {
+		// Re-verification can confirm an older request after a later change.
+		// Only changes since that confirmation cast doubt on the password.
+		confirmed := v.requestedAt
+		if v.resolvedAt != nil {
+			confirmed = *v.resolvedAt
+		}
 		for _, other := range versions {
-			if other.fresh() && other.requesterClosed && !other.requestedAt.Before(v.requestedAt) {
-				switch other.effective() {
-				case StatePending, StateUncertain, StateVerifying:
+			if !other.fresh() || other.requestedAt.Before(confirmed) {
+				continue
+			}
+			switch other.effective() {
+			case StateUncertain:
+				return StateUncertain
+			case StatePending, StateVerifying:
+				if other.requesterClosed {
 					return StateUncertain
 				}
 			}

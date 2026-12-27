@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 type selectedAuthority interface {
@@ -25,7 +26,7 @@ func selectedSession(ctx context.Context) (auth.Session, bool) {
 func serveSelectedUse(w http.ResponseWriter, r *http.Request, session auth.Session, action string, next http.Handler, read *readScopedOperation) {
 	grant := session.SelectedGrant
 	if action == "" || grant == nil || grant.Action != action || grant.UseID == uuid.Nil || grant.TokenID == uuid.Nil ||
-		!canonicalUUID(session.UserID) || session.ID != "" || session.Scope != "" || session.AgentGrant != nil || session.ReadGrant != nil {
+		!canonicalid.Valid(session.UserID) || session.ID != "" || session.Scope != "" || session.AgentGrant != nil || session.ReadGrant != nil {
 		writeFailure(w, FailureSet{Dependency: apitoken.ErrUnavailable})
 		return
 	}

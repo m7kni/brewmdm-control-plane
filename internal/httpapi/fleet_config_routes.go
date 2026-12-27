@@ -199,7 +199,7 @@ func (routes fleetConfigRoutes) handler(plan bool) http.HandlerFunc {
 			writeFailure(writer, FailureSet{Authorization: auth.ErrSessionUnavailable})
 			return
 		}
-		if !canonicalUUID(session.ID) || !canonicalUUID(session.UserID) {
+		if !canonicalid.Valid(session.ID) || !canonicalid.Valid(session.UserID) {
 			writeFailure(writer, FailureSet{Authentication: auth.ErrSessionUnavailable})
 			return
 		}

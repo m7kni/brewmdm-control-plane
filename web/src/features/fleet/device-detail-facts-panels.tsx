@@ -7,7 +7,8 @@ import {
   type MacDeviceFactsRecord,
   type MDMDeviceRead,
 } from '../../admin-api'
-import { useCapability } from '../../auth/CapabilityContext'
+import { useCapabilities } from '../../auth/CapabilityContext'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { humanDuration } from '../../lib/timestamps'
 import {
   Button,
@@ -356,7 +357,8 @@ export function MDMDevicePanel({
   readonly deviceId: string
   readonly mayRevealFileVault: boolean
 }) {
-  const mayReadCommands = useCapability('fleet.read')
+  const session = useCapabilities()
+  const mayReadCommands = session.hasCapability('fleet.read')
   const [value, setValue] = useState<MDMDeviceRead | null>(null)
   const [state, setState] = useState<LoadState>('loading')
   const generation = useRef(0)
@@ -430,9 +432,11 @@ export function MDMDevicePanel({
               Open MDM device record
             </Button>
           )}
-          <Button variant="secondary" href="/devices/enrolment/mdm">
-            Review uncorrelated enrolments
-          </Button>
+          {consoleLinkVisible('mdm-enrolments', session) ? (
+            <Button variant="secondary" href={consoleHref('mdm-enrolments')}>
+              Review uncorrelated enrolments
+            </Button>
+          ) : null}
         </header>
         {mdm.conflictingReport ? (
           <p>

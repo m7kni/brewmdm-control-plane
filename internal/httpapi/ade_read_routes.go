@@ -13,6 +13,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/aderead"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/adesync"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/betaprogramme"
@@ -183,7 +184,7 @@ func (r adeReadRoutes) reverse(w http.ResponseWriter, req *http.Request, enrolme
 		key = "enrolmentId"
 	}
 	id := chi.URLParam(req, key)
-	if !r.get.validGET(req) || !canonicalUUID(id) {
+	if !r.get.validGET(req) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

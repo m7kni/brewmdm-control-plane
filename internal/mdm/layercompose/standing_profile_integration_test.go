@@ -258,3 +258,28 @@ func TestStandingProfileChecksScopeAtWithdrawal(t *testing.T) {
 		t.Fatalf("assignment after refusal: revision %d, %v", revision, err)
 	}
 }
+
+func TestFileVaultExclusionRecordsOneClaim(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newStandingProfile(t)
+	f.author = layerSession(t, f.h, "operator")
+	request := profiles.FileVaultEditorSaveRequest{
+		EnrolmentID: f.enrolment.String(), ProfileIdentifier: "com.example.exclusion",
+		DisplayName: "FileVault", Payload: []byte(`{"mode":"exclude","location":"IT"}`),
+	}
+	for range 2 {
+		saved, err := f.service.SaveFileVaultEditor(ctx, f.author, request, "filevault-exclusion")
+		if err != nil || saved.Assignment.LayerRevision != 1 || saved.Document.ProfileID != "" {
+			t.Fatalf("exclusion revision %d, profile %q, error %v", saved.Assignment.LayerRevision, saved.Document.ProfileID, err)
+		}
+	}
+	f.checkSave(t, 1, "claim")
+	owner := layerSession(t, f.h, "owner")
+	if _, err := f.h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, f.author.UserID, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.SaveFileVaultEditor(ctx, f.author, request, "filevault-exclusion"); !errors.Is(err, profiles.ErrNotFound) {
+		t.Fatalf("editor replay after scope change: %v", err)
+	}
+}

@@ -122,10 +122,12 @@ export function ServerUnavailableNotice({
   readonly reason: MDMActivationLockServerUnavailable
   readonly alert?: boolean
 }) {
+  const { hasFleetCapability } = useCapabilities()
   return (
     <p role={alert ? 'alert' : undefined}>
       {serverUnavailableText[reason]}
-      {reason === 'apple-business-not-connected' ? (
+      {reason === 'apple-business-not-connected' &&
+      hasFleetCapability('governance.read') ? (
         <>
           {' '}
           <Link to={appleBusinessSetupHref}>

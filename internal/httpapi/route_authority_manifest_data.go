@@ -719,6 +719,8 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"PUT /api/v1/scripts/{scriptId}/assignments":                                              needs(authz.ScriptsManage),
 	"GET /api/v1/scripts/{scriptId}/runs":                                                     needs(authz.ScriptsRun).withAnyOf(reqAll(authz.FleetRead, authz.ScriptsRun)),
 	"POST /api/v1/scripts/{scriptId}/runs":                                                    needs(authz.ScriptsRun).withAnyOf(reqAll(authz.FleetRead, authz.ScriptsRun), reqAll(authz.FleetRead, authz.ScriptsRun, authz.ScriptsManage)),
+	"GET /api/v1/scripts/{scriptId}/scheduled-runs":                                           needs(authz.ScriptsRun).withAnyOf(reqAll(authz.FleetRead, authz.ScriptsRun)),
+	"POST /api/v1/scripts/{scriptId}/scheduled-runs/{requestId}/cancel":                       needs(authz.ScriptsRun).withAnyOf(reqAll(authz.FleetRead, authz.ScriptsRun)),
 	"GET /api/v1/devices/{deviceId}/script-runs":                                              needs(authz.ScriptsRun).withAnyOf(reqAll(authz.FleetRead, authz.ScriptsRun)),
 	"GET /api/v1/vetted-commands":                                                             needs(authz.CommandsRead),
 	"POST /api/v1/vetted-commands":                                                            needs(authz.VettedCommandsManage).withAnyOf(reqPresets(authz.AdministrativePresets(), authz.VettedCommandsManage)),

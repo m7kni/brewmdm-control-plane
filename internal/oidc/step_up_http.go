@@ -183,7 +183,7 @@ func (routes httpRoutes) stepUpCancel(writer http.ResponseWriter, request *http.
 		AttemptRef string `json:"attemptRef"`
 	}
 	raw, err := io.ReadAll(io.LimitReader(request.Body, stepUpMutationBodyBytes+1))
-	if err != nil || len(raw) > stepUpMutationBodyBytes || !decodeStrictJSON(raw, &body) || !validUUID(body.AttemptRef) {
+	if err != nil || len(raw) > stepUpMutationBodyBytes || !decodeStrictJSON(raw, &body) || !canonicalid.Valid(body.AttemptRef) {
 		writeHTTPError(writer, http.StatusBadRequest, "invalid-request")
 		return
 	}

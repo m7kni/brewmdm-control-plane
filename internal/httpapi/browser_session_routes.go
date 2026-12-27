@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 )
 
@@ -472,7 +473,7 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 	if view.EndReason != "" {
 		return browserSessionResponse{}, false
 	}
-	if !canonicalUUID(view.UserID) || view.Scope != auth.GeneralSession || view.IdleExpiresAt.IsZero() || view.AbsoluteExpiresAt.IsZero() || view.IdleExpiresAt.After(view.AbsoluteExpiresAt) {
+	if !canonicalid.Valid(view.UserID) || view.Scope != auth.GeneralSession || view.IdleExpiresAt.IsZero() || view.AbsoluteExpiresAt.IsZero() || view.IdleExpiresAt.After(view.AbsoluteExpiresAt) {
 		return browserSessionResponse{}, false
 	}
 	if len(view.Assignments) == 0 {
@@ -529,7 +530,7 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 }
 
 func validRefreshSession(session auth.Session, view auth.BrowserSessionView) bool {
-	return view.Authenticated && canonicalUUID(session.ID) && session.UserID == view.UserID && session.Scope == auth.GeneralSession &&
+	return view.Authenticated && canonicalid.Valid(session.ID) && session.UserID == view.UserID && session.Scope == auth.GeneralSession &&
 		session.IdleExpiresAt.Equal(view.IdleExpiresAt) && session.ExpiresAt.Equal(view.AbsoluteExpiresAt) && session.IdleRemaining > 0
 }
 

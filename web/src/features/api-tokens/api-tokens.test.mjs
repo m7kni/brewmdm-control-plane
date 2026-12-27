@@ -330,6 +330,7 @@ test('revoking asks for confirmation naming the token', async () => {
   assert.match(markup, /Revoke API token/u)
   assert.match(markup, /release-bot/u)
   assert.doesNotMatch(markup, /mirror materialiser/u)
+  assert.doesNotMatch(markup, /self-service offers/iu)
   const agent = renderToStaticMarkup(
     createElement(RevokeAPITokenConfirmation, {
       token: tokenRow({ name: 'Mirror issuer', scopes: ['agent:operations'] }),
@@ -345,6 +346,11 @@ test('revoking asks for confirmation naming the token', async () => {
   assert.match(
     agent,
     /Revoke separate API tokens and agent credentials individually/u,
+  )
+  assert.match(
+    agent,
+    /self-service offers[^.<]*stay live[^.<]*withdraw/iu,
+    'Agent credential revocation must explain that self-service offers stay live and need separate withdrawal',
   )
   assert.match(markup, />Revoke</u)
   assert.equal(

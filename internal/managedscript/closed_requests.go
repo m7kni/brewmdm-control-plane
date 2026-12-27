@@ -10,7 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
-// ClosedRequest is a withdrawn Run now. The Mac may still report a run
+// ClosedRequest is a withdrawn or expired Run now. The Mac may still report a run
 // that began before the withdrawal.
 type ClosedRequest struct {
 	ID             string    `json:"id"`
@@ -52,16 +52,18 @@ func (s *Service) ClosedRequests(ctx context.Context, session auth.Session, filt
 		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
 			SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
 		), requests AS (
-			SELECT q.*,row_number() OVER (PARTITION BY device_id,script_id,script_revision,expires_at
+			SELECT q.*,row_number() OVER (PARTITION BY CASE WHEN q.starts_at IS NULL AND q.episode_id IS NULL THEN NULL::uuid ELSE q.id END,
+				device_id,script_id,script_revision,expires_at
 				ORDER BY completed_at DESC NULLS FIRST,id DESC) AS latest,
 				bool_and(closed_reason IS NOT NULL AND closed_reason <> 'answered') OVER
-					(PARTITION BY device_id,script_id,script_revision,expires_at) AS withdrawn
+					(PARTITION BY CASE WHEN q.starts_at IS NULL AND q.episode_id IS NULL THEN NULL::uuid ELSE q.id END,
+						device_id,script_id,script_revision,expires_at) AS withdrawn
 			FROM managed_script_run_requests q
 			WHERE q.origin='run-now' AND ($1::uuid IS NULL OR script_id=$1) AND ($2::uuid IS NULL OR device_id=$2)
 		)
 		SELECT q.id::text,q.device_id::text,e.name,q.script_id::text,s.name,q.script_revision,q.completed_at,q.closed_reason
 		FROM requests q JOIN managed_endpoints e ON e.id=q.device_id JOIN managed_scripts s ON s.id=q.script_id
-		WHERE latest=1 AND withdrawn AND q.completed_at<q.expires_at
+		WHERE latest=1 AND withdrawn
 		  AND `+visibleHistoryScript+`
 		  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
 			SELECT 1 FROM access_scope sc

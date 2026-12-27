@@ -20,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/csvtext"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
@@ -390,7 +391,7 @@ func (routes httpRoutes) generate(writer http.ResponseWriter, request *http.Requ
 	}
 	var titleID string
 	if values, present := query["titleId"]; present {
-		if kind != TitlePatch || len(values) != 1 || !validTitleID(values[0]) {
+		if kind != TitlePatch || len(values) != 1 || !canonicalid.Valid(values[0]) {
 			writeReportHTTPError(writer, http.StatusBadRequest)
 			return
 		}

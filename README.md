@@ -5,7 +5,7 @@
 [![Go](https://img.shields.io/badge/Go-1.27-003f40)](go.mod)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-003f40)](LICENSE)
 
-BrewMDM is an open-source mobile device management (MDM) server for Apple devices that you run on your own infrastructure. This repository holds its control plane: the server and web console, written in Go, PostgreSQL and React.
+BrewMDM is an open-source, self-hosted mobile device management (MDM) server for Mac, iPhone and iPad. This repository holds the control plane, which includes a Go server, PostgreSQL database and React console. The control plane also receives Homebrew formula inventory from Linux machines.
 
 - **Enrol** Macs, iPhones and iPads through Automated Device Enrolment with Apple Business Manager, a work account or a profile.
 - **Configure** them with configuration profiles and Declarative Device Management (DDM), and see what each device reports back.
@@ -14,9 +14,23 @@ BrewMDM is an open-source mobile device management (MDM) server for Apple device
 - **Secure** devices with FileVault key escrow, compliance checks, Lost Mode and remote erase.
 - **Manage Homebrew** on Macs with inventory, signed policy, Brewfiles and version locks.
 
-See [brewmdm.app](https://brewmdm.app/) for the overview and [what is built and what is planned](https://brewmdm.app/features/). The [BrewMDM organisation page](https://github.com/brewmdm) lists the other repositories.
+See [brewmdm.app](https://brewmdm.app/) for the overview and [what is built and what is planned](https://brewmdm.app/features/). Use the [macOS agent](https://github.com/m7kni/brewmdm-macos-agent) for Homebrew management on Macs and the [Linux agent](https://github.com/m7kni/brewmdm-linux-agent) to collect and report Homebrew formula inventory on Linux. The [BrewMDM organisation page](https://github.com/brewmdm) lists the other repositories.
 
-**Pre-v1 status:** BrewMDM is pre-release software under active development. The control plane mounts bounded Owner authentication, device enrolment, inventory, policy and remote-operation contracts, but these surfaces are not a released endpoint product or a claim of independently verified device execution. See the [operator guide](docs/operator-guide.md) for current gates and limits.
+**Pre-v1 status:** BrewMDM is under active development. Use the control plane for evaluation. Read the [operator guide](docs/operator-guide.md) for the checks to run before enrolling a device and for current deployment limits.
+
+## Local reference stack
+
+[Try the published image with Docker Compose](docs/guide/self-hosting/compose.md).
+Bring an HTTPS reverse proxy and an OpenID Connect provider with a test account.
+Compose starts PostgreSQL and the control plane. It does not create a test provider or a local login.
+You can sign in as the first Owner and explore the empty console without Apple MDM credentials or a device. To enrol a Linux machine in the lab, [enable Linux enrolment](docs/guide/self-hosting/compose.md#enable-linux-enrolment) before starting the server.
+
+The lab uses PostgreSQL 19 in a private development network and listens on
+`127.0.0.1:8080` behind your proxy. [Rehearse a restore](docs/guide/self-hosting/compose-recovery.md)
+before upgrading. Removing the containers leaves `.data/postgres` and your private `.env` on disk.
+
+You can also [build an image locally](docs/local-control-plane.md#prepare-the-source-build)
+and use it with the same Compose files.
 
 ## Architecture
 
@@ -37,26 +51,12 @@ See [System overview](docs/guide/architecture/system-overview.md) and [Data flow
 | Observability and assurance | OpenTelemetry export, fleet compliance verdicts, advisory coverage, signed SBOM exports and signed webhook payloads | [Monitoring](docs/monitoring.md), [Fleet compliance](docs/guide/fleet-assurance/index.md), [SBOM attestation](docs/sbom-attestation.md), [Webhook payload v2](docs/api/notification-webhook-payload-v2.md) |
 | Self-hosting and operations | Lab self-hosting requirements, Apple-issued material, TLS, certificates, backups and container image verification | [Self-hosting guide](docs/guide/self-hosting/index.md), [What Apple provides](docs/guide/self-hosting/what-apple-provides.md), [Operator guide](docs/operator-guide.md), [Release images](docs/release-images.md) |
 
-## Compare BrewMDM and plan a self-hosted install
+## Plan a self-hosted evaluation
 
-- [BrewMDM capabilities compared](docs/guide/capabilities/index.md) sets out what BrewMDM does by capability, with the question to ask of any device management product. It names no other product.
+- [BrewMDM capabilities compared](docs/guide/capabilities/index.md) describes the scope of BrewMDM by capability.
 - [What you run and what Apple provides](docs/guide/self-hosting/what-apple-provides.md) sorts the pieces of a self-hosted install into what you run alone, what Apple issues to you and what needs Apple's MDM vendor certificate, and says how BrewMDM provides the signature.
 - [Self-host a BrewMDM server](docs/guide/self-hosting/index.md) is the path from requirements to first start, renewals and recovery.
-- [From install to a managed fleet](docs/guide/getting-started/index.md) puts the whole administrator path in order, from planning to enrolled, configured and monitored devices, with the check that shows each stage worked.
-
-## Local reference stack
-
-[Try the published image with Docker Compose](docs/guide/self-hosting/compose.md).
-Bring an HTTPS reverse proxy and an OpenID Connect provider with a test account.
-Compose starts PostgreSQL and the control plane. It does not create a test provider or a local login.
-You can sign in as the first Owner and explore the empty console without Apple MDM credentials or a device.
-
-The lab uses PostgreSQL 19 in a private development network and listens on
-`127.0.0.1:8080` behind your proxy. [Rehearse a restore](docs/guide/self-hosting/compose-recovery.md)
-before upgrading. Removing the containers leaves `.data/postgres` and your private `.env` on disk.
-
-You can also [build an image locally](docs/local-control-plane.md#prepare-the-source-build)
-and use it with the same Compose files.
+- [From install to a managed fleet](docs/guide/getting-started/index.md) puts the whole administrator path in order, from planning to enrolled, configured and monitored devices, with the check that shows each stage worked. It includes a Linux-only route that needs no Apple account or push certificate.
 
 ## Development posture
 

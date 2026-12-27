@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceassignment"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 )
 
 // UserSignInMint is one pre-authorisation for the Mac of the person who signed
@@ -64,8 +65,8 @@ func (service *PreauthorizedEnrollmentService) MintForUserSignInTx(ctx context.C
 	) SELECT $1,$2,$3,$4,$5,$6,$7,$8,sign_in.id,$9,$10
 	FROM user_enrolment_sign_ins AS sign_in WHERE sign_in.id = $7 AND sign_in.user_id = $6
 	ON CONFLICT (user_sign_in_id) DO NOTHING`,
-		pgUUID(id), pgUUID(batchID), instanceID, int16(service.lookupVersion), lookupMAC, pgUUID(mint.UserID), pgUUID(mint.SignInID), //nolint:gosec // constructor bounds the version to PostgreSQL smallint.
-		mint.EndpointUpdateVariant, pgTime(mint.ExpiresAt), pgTime(mint.Now))
+		pgconv.UUID(id), pgconv.UUID(batchID), instanceID, int16(service.lookupVersion), lookupMAC, pgconv.UUID(mint.UserID), pgconv.UUID(mint.SignInID), //nolint:gosec // constructor bounds the version to PostgreSQL smallint.
+		mint.EndpointUpdateVariant, pgconv.Timestamptz(mint.ExpiresAt.UTC()), pgconv.Timestamptz(mint.Now.UTC()))
 	if err != nil {
 		return UserSignInAuthorization{}, fmt.Errorf("%w: insert sign-in authorization: %w", ErrPreauthorizedEnrollmentUnavailable, err)
 	}

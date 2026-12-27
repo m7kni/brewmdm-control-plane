@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 const mdmBuilderProfileDuplicatePath = "/api/v1/mdm/builder/profile-drafts/{profileId}"
@@ -26,7 +27,7 @@ type profileDuplicate struct {
 
 func (routes mdmBuilderRoutes) profileDuplicate(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "profileId")
-	if !routes.validRead(r) || !canonicalNonzeroMDMDeclarationUUID(id) {
+	if !routes.validRead(r) || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

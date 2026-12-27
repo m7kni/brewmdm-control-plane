@@ -708,6 +708,68 @@ func TestRecoveryLockFailedAndUncertainChangesNeverReplaceTheHeldPassword(t *tes
 	}
 }
 
+func TestRecoveryLockDisclosureAcrossExpiryAndVerification(t *testing.T) {
+	t.Parallel()
+	x := newHarness(t)
+	ctx := t.Context()
+	owner := x.session(t, "owner")
+	mac, _ := x.enrol(t, appleSiliconMac)
+	request := func(r recoverylock.ChangeRequest) recoverylock.Receipt {
+		t.Helper()
+		receipt, err := x.service.RequestChange(ctx, owner, mac, r, key())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return receipt
+	}
+	checkDisclosure := func(id uuid.UUID, want string) {
+		t.Helper()
+		var state string
+		for _, credential := range x.status(t, owner, mac).Credentials {
+			if credential.CredentialID == id {
+				state = credential.State
+			}
+		}
+		if state != want {
+			t.Errorf("status state = %q, want %q", state, want)
+		}
+		if got := x.reveal(t, owner, mac, id).State; got != want {
+			t.Errorf("reveal state = %q, want %q", got, want)
+		}
+		var audited string
+		if err := x.h.MigrationPool().QueryRow(ctx, `SELECT data->>'credentialState' FROM audit_events
+WHERE event_type='mdm.recovery-lock.password-revealed' AND data->>'credentialId'=$1
+ORDER BY occurred_at DESC LIMIT 1`, id.String()).Scan(&audited); err != nil || audited != want {
+			t.Errorf("audit state = %q, want %q: %v", audited, want, err)
+		}
+	}
+
+	initial := request(change(recoverylock.OperationSet))
+	x.complete(t, mac, true)
+	rotation := request(change(recoverylock.OperationRotate))
+	if got := x.deliver(t, mac).Command; got == nil || got.UUID != rotation.CommandUUID.String() {
+		t.Fatal("rotation not delivered")
+	}
+	checkDisclosure(initial.CredentialID, recoverylock.StateCurrent)
+	x.exec(t, `UPDATE mdm_commands SET created_at=statement_timestamp()-interval '2 hours', expires_at=statement_timestamp()-interval '1 hour' WHERE command_uuid=$1`, rotation.CommandUUID.String())
+	if _, err := x.queue.ParkExpired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkDisclosure(initial.CredentialID, recoverylock.StateUncertain)
+	checkDisclosure(rotation.CredentialID, recoverylock.StateUncertain)
+
+	// A later attempt remains uncertain, but the Mac then confirms the
+	// earlier rotation. Verification, not request order, establishes currency.
+	request(change(recoverylock.OperationRotate))
+	x.complete(t, mac, false)
+	verify := request(recoverylock.ChangeRequest{Operation: recoverylock.OperationVerify, CredentialID: rotation.CredentialID})
+	if got := x.deliver(t, mac).Command; got == nil || got.UUID != verify.CommandUUID.String() {
+		t.Fatal("verification not delivered")
+	}
+	x.answer(t, mac, verify.CommandUUID.String(), "Acknowledged", map[string]any{"PasswordVerified": true})
+	checkDisclosure(rotation.CredentialID, recoverylock.StateCurrent)
+}
+
 // TestRecoveryLockReenrolmentStalesEveryHeldCredential is AC3: a new
 // Authenticate generation makes the held Recovery Lock version and the
 // escrowed Activation Lock bypass code stale. Readiness refuses both, an open

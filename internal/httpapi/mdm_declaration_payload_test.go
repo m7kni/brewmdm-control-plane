@@ -61,9 +61,6 @@ func TestMDMDeclarationPayloadAndHeadersAreClosed(t *testing.T) {
 			}
 		})
 	}
-	if canonicalNonzeroMDMDeclarationUUID("00000000-0000-0000-0000-000000000000") {
-		t.Fatal("nil UUID accepted")
-	}
 	duplicate := declarationRouteRequest("/api/v1/mdm/declarations", `{}`)
 	duplicate.Header.Add("Idempotency-Key", "second-visible-key")
 	if _, ok := routes.idempotencyKey(duplicate); ok {

@@ -13,6 +13,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/adoption"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/inventorydb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -83,16 +84,16 @@ func seedHistoricalAdoptionDecision(ctx context.Context, t *testing.T, harness *
 	accepted := collected.Add(time.Minute)
 	err = storepkg.WithTx(ctx, harness.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
 		queries := inventorydb.New(tx)
-		if err := queries.InsertInventoryEvidenceDescriptor(ctx, inventorydb.InsertInventoryEvidenceDescriptorParams{DeviceID: pgUUID(device), EvidenceDigest: digest[:], RawByteLength: int64(len(raw)), CreatedAt: pgTime(accepted)}); err != nil {
+		if err := queries.InsertInventoryEvidenceDescriptor(ctx, inventorydb.InsertInventoryEvidenceDescriptorParams{DeviceID: pgconv.UUID(device), EvidenceDigest: digest[:], RawByteLength: int64(len(raw)), CreatedAt: pgconv.Timestamptz(accepted.UTC())}); err != nil {
 			return err
 		}
-		if err := queries.InsertInventoryObservation(ctx, inventorydb.InsertInventoryObservationParams{DeviceID: pgUUID(device), ObservationID: pgUUID(observation), CollectedAt: pgTime(collected), AcceptedAt: pgTime(accepted), AgentVersion: snapshot.AgentVersion, HomebrewVersion: snapshot.SourceVersions.HomebrewVersion, ContentHash: snapshot.ContentHash, EvidenceDigest: digest[:], BecameCurrent: true, ProjectionOutcome: "baseline"}); err != nil {
+		if err := queries.InsertInventoryObservation(ctx, inventorydb.InsertInventoryObservationParams{DeviceID: pgconv.UUID(device), ObservationID: pgconv.UUID(observation), CollectedAt: pgconv.Timestamptz(collected.UTC()), AcceptedAt: pgconv.Timestamptz(accepted.UTC()), AgentVersion: snapshot.AgentVersion, HomebrewVersion: snapshot.SourceVersions.HomebrewVersion, ContentHash: snapshot.ContentHash, EvidenceDigest: digest[:], BecameCurrent: true, ProjectionOutcome: "baseline"}); err != nil {
 			return err
 		}
-		if err := queries.InsertInventoryHead(ctx, inventorydb.InsertInventoryHeadParams{DeviceID: pgUUID(device), ObservationID: pgUUID(observation), CollectedAt: pgTime(collected), ContentHash: snapshot.ContentHash, CatalogueMetadata: metadata, AcceptedAt: pgTime(accepted)}); err != nil {
+		if err := queries.InsertInventoryHead(ctx, inventorydb.InsertInventoryHeadParams{DeviceID: pgconv.UUID(device), ObservationID: pgconv.UUID(observation), CollectedAt: pgconv.Timestamptz(collected.UTC()), ContentHash: snapshot.ContentHash, CatalogueMetadata: metadata, AcceptedAt: pgconv.Timestamptz(accepted.UTC())}); err != nil {
 			return err
 		}
-		if err := queries.UpsertInventoryCurrentPackages(ctx, inventorydb.UpsertInventoryCurrentPackagesParams{DeviceID: pgUUID(device), ObservationID: pgUUID(observation), FirstObservedAt: pgTime(collected), Packages: packages}); err != nil {
+		if err := queries.UpsertInventoryCurrentPackages(ctx, inventorydb.UpsertInventoryCurrentPackagesParams{DeviceID: pgconv.UUID(device), ObservationID: pgconv.UUID(observation), FirstObservedAt: pgconv.Timestamptz(collected.UTC()), Packages: packages}); err != nil {
 			return err
 		}
 		if err := adoption.CaptureInventory(ctx, tx, device, observation); err != nil {

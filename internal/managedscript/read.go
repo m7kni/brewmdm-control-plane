@@ -153,18 +153,27 @@ const runHistory = `SELECT run_id, device_id, script_id, script_revision, trigge
 	NULL::text AS run_as, false AS may_still_be_running, NULL::uuid AS entry_id
 	FROM managed_script_runs UNION ALL ` + libraryAttempts + ` UNION ALL ` + workRuns
 
-// A shared run's entry ID names one requester, not necessarily the one
-// reading it. Match the same cohort as SettleWork and the exact token, not
-// merely its issuer. Legacy attempts and package steps have no library entry.
+// A shared immediate run's entry ID names one requester, not necessarily the
+// one reading it. Match the same cohort as SettleWork and the exact token, not
+// merely its issuer. Scheduled and remediation entries match strictly by own.id=entry.id.
+// Legacy attempts and package steps have no library entry.
 const permittedResult = `((SELECT token_id FROM reader) IS NULL OR (
 	s.archived_at IS NULL AND x.script_revision=s.latest_revision AND EXISTS (
 		SELECT FROM managed_script_assignments a WHERE a.script_id=s.id AND a.removed_at IS NULL AND a.approved_revision=x.script_revision
 	) AND EXISTS (
 		SELECT FROM managed_script_run_requests entry
-		JOIN managed_script_run_requests own USING (device_id,script_id,script_revision,origin,expires_at)
+		JOIN managed_script_run_requests own ON (
+			own.id=entry.id
+			OR (entry.starts_at IS NULL AND entry.episode_id IS NULL
+				AND own.starts_at IS NULL AND own.episode_id IS NULL
+				AND own.device_id=entry.device_id AND own.script_id=entry.script_id
+				AND own.script_revision=entry.script_revision AND own.origin=entry.origin
+				AND own.expires_at=entry.expires_at)
+		)
 		JOIN api_token_audit_events u ON u.id=own.agent_use_id
 		WHERE entry.id=x.entry_id AND entry.device_id=x.device_id AND entry.script_id=x.script_id
-		  AND entry.script_revision=x.script_revision AND entry.origin='run-now' AND own.closed_reason='answered'
+		  AND entry.script_revision=x.script_revision AND entry.origin='run-now'
+		  AND (own.closed_reason='answered' OR (own.closed_reason='expired' AND x.outcome='not-started'))
 		  AND u.actor_token_id=(SELECT token_id FROM reader)
 	)))`
 
@@ -504,8 +513,8 @@ func (s *Service) Runs(ctx context.Context, session auth.Session, filter RunFilt
 		before = filter.Before.UTC()
 	}
 	if filter.BeforeRunID != "" || filter.BeforeDeviceID != "" {
-		runID, runOK := canonicalID(filter.BeforeRunID)
-		deviceID, deviceOK := canonicalID(filter.BeforeDeviceID)
+		runID, runOK := canonicalid.Parse(filter.BeforeRunID)
+		deviceID, deviceOK := canonicalid.Parse(filter.BeforeDeviceID)
 		if before == nil || !runOK || !deviceOK || (filter.DeviceID != "" && filter.BeforeDeviceID != filter.DeviceID) {
 			return nil, ErrInvalid
 		}
@@ -587,4 +596,101 @@ func (s *Service) Runs(ctx context.Context, session auth.Session, filter RunFilt
 		return nil, err
 	}
 	return runs, nil
+}
+
+// ScheduledRuns returns pending scheduled one-off runs for one script, ordered
+// by starts_at ascending, id ascending and bounded by existing page limits.
+// Already handed-out, completed or expired requests are excluded.
+func (s *Service) ScheduledRuns(ctx context.Context, session auth.Session, filter ScheduledRunFilter) ([]ScheduledRun, error) {
+	if !s.ready(ctx) {
+		return nil, ErrInvalid
+	}
+	scriptID, err := canonicalid.Read(filter.ScriptID)
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	limit := filter.Limit
+	if limit == 0 {
+		limit = limits.PageSize
+	}
+	if limit < 0 || limit > limits.PageSize {
+		return nil, ErrInvalid
+	}
+	var after, afterID any
+	if filter.After != nil || filter.AfterID != "" {
+		parsedID, ok := canonicalid.Parse(filter.AfterID)
+		if filter.After == nil || !ok {
+			return nil, ErrInvalid
+		}
+		after, afterID = filter.After.UTC(), parsedID
+	}
+	if session.SelectedGrant != nil {
+		return nil, ErrForbidden
+	}
+	items := []ScheduledRun{}
+	err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return ErrUnavailable
+		}
+		scope, err := authorizeRead(ctx, tx, session, now, authz.ScriptsRun, "managedscript.scheduled-runs.list")
+		if err != nil {
+			return err
+		}
+		if err := checkReadFilters(ctx, tx, scope, scriptID, nil, true); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+			SELECT fleet, group_id FROM public.access_rows($6::uuid, $7::uuid[], false, NULL::uuid[])
+		)
+		SELECT q.id, q.device_id, e.name, q.script_id, s.name, q.script_revision, q.requested_at, q.starts_at, q.expires_at
+		FROM managed_script_run_requests q
+		JOIN managed_scripts s ON s.id=q.script_id
+		JOIN managed_endpoints e ON e.id=q.device_id
+		WHERE q.script_id=$1
+		  AND q.origin='run-now'
+		  AND q.starts_at IS NOT NULL
+		  AND q.completed_at IS NULL
+		  AND q.expires_at > $2
+		  AND NOT EXISTS (
+			SELECT 1 FROM script_work_documents d
+			JOIN script_work_entries w ON w.document_id=d.id
+			WHERE d.device_id=q.device_id AND w.entry_id=q.id
+		  )
+		  AND `+visibleHistoryScript+`
+		  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
+			SELECT 1 FROM access_scope sc
+			JOIN device_groups g ON g.id = sc.group_id
+			JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
+			WHERE m.endpoint_id = q.device_id
+		  ))
+		  AND ($3::timestamptz IS NULL OR q.starts_at > $3 OR (q.starts_at = $3 AND q.id > $4::uuid))
+		ORDER BY q.starts_at, q.id
+		LIMIT $5`, scriptID, now, after, afterID, limit, scope.actor.Principal.UserID, scope.qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var item ScheduledRun
+			var id, deviceID, script uuid.UUID
+			if err := rows.Scan(&id, &deviceID, &item.DeviceName, &script, &item.ScriptName, &item.ScriptRevision,
+				&item.RequestedAt, &item.StartsAt, &item.ExpiresAt); err != nil {
+				return ErrUnavailable
+			}
+			item.ID, item.DeviceID, item.ScriptID = id.String(), deviceID.String(), script.String()
+			item.RequestedAt = item.RequestedAt.UTC()
+			item.StartsAt = item.StartsAt.UTC()
+			item.ExpiresAt = item.ExpiresAt.UTC()
+			items = append(items, item)
+		}
+		if rows.Err() != nil {
+			return ErrUnavailable
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
 }

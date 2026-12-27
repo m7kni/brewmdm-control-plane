@@ -4,8 +4,9 @@ import type {
   CheckPolicy,
   CheckPolicyLimits,
   InventoryCheckInput,
+  RemediationScript,
 } from './check-policy-api'
-import { restrictedAppsCheck } from './check-policy-api'
+import { maxRemediationRetries, restrictedAppsCheck } from './check-policy-api'
 import {
   isBundleID,
   isOSVersion,
@@ -22,9 +23,17 @@ export interface CheckPolicyForm extends OSVersionBounds {
   notifyUserDuringGrace: boolean
   customCheck?: InventoryCheckInput | undefined
   restrictedBundles: string
+  remediationScriptId?: string
+  remediationScriptRevision?: number | null
+  remediationApprovalAssignmentId?: string
+  remediationRetryCap?: string
 }
 
-/** Prepare a new revision without retired checks. The saved policy is not changed. */
+/**
+ * Prepare a new revision without retired checks. Any existing remediation
+ * script is cleared so saving a revision never auto-carries an old action
+ * unless the administrator explicitly opts in again.
+ */
 export function checkPolicyEditForm(
   policy: CheckPolicy,
   offered: readonly CheckEntry[],
@@ -51,6 +60,28 @@ export function checkPolicyEditForm(
     restrictedBundles: ruleIds.includes(restrictedAppsCheck)
       ? (policy.restrictedBundleIds ?? []).join('\n')
       : '',
+    remediationScriptId: '',
+    remediationScriptRevision: null,
+    remediationApprovalAssignmentId: '',
+    remediationRetryCap: '0',
+  }
+}
+
+export function remediationScriptInput(
+  form: CheckPolicyForm,
+): RemediationScript | undefined {
+  if (!form.remediationScriptId) return undefined
+  if (
+    form.platform !== 'macos' ||
+    !form.remediationScriptRevision ||
+    !form.remediationApprovalAssignmentId
+  )
+    return undefined
+  return {
+    scriptId: form.remediationScriptId,
+    scriptRevision: form.remediationScriptRevision,
+    approvalAssignmentId: form.remediationApprovalAssignmentId,
+    retryCap: Number(form.remediationRetryCap ?? '0'),
   }
 }
 
@@ -118,6 +149,25 @@ export function checkPolicyFormError(
     return `Use a whole number from 0 to ${limits.maxGraceDays} for grace days.`
   if (form.notifyUserDuringGrace && (form.platform !== 'macos' || grace === 0))
     return 'A companion notice needs a positive macOS grace period.'
+  if (form.remediationScriptId) {
+    if (form.platform !== 'macos')
+      return 'Remediation scripts are only supported on macOS check policies.'
+    if (
+      !Number.isInteger(form.remediationScriptRevision) ||
+      (form.remediationScriptRevision ?? 0) < 1
+    )
+      return 'Choose an approved script revision.'
+    if (!form.remediationApprovalAssignmentId)
+      return 'Choose a live approval assignment for the remediation script.'
+    const retries = Number(form.remediationRetryCap ?? '0')
+    if (
+      form.remediationRetryCap?.trim() === '' ||
+      !Number.isInteger(retries) ||
+      retries < 0 ||
+      retries > maxRemediationRetries
+    )
+      return `Use a whole number from 0 to ${maxRemediationRetries} for the retry cap.`
+  }
   const { minimumOSVersion: min, maximumOSVersion: max } = form
   if (!min && !max) return null
   if (!form.ruleIds.includes('os-current'))

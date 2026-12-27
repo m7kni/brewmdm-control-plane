@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -81,14 +82,14 @@ ORDER BY waiting.queue_position FOR UPDATE OF waiting`, enrolmentID, result.Comm
 	queries := mdmdb.New(tx)
 	var answered []string
 	for _, list := range waiting {
-		queue, received := toPGUUID(list.Queue), pgtype.Timestamptz{Time: list.Now, Valid: true}
+		queue, received := pgconv.UUID(list.Queue), pgtype.Timestamptz{Time: list.Now, Valid: true}
 		if _, err := tx.Exec(ctx, `UPDATE mdm_enrolment_queue SET sent_at=$2 WHERE id=$1`, list.Queue, list.SentAt); err != nil {
 			return nil, err
 		}
-		if _, err := queries.InsertMDMCommandResultHistory(ctx, mdmdb.InsertMDMCommandResultHistoryParams{ID: toPGUUID(uuid.New()), QueueID: queue, Status: result.Status, RawPayload: result.Raw, ReceivedAt: received}); err != nil {
+		if _, err := queries.InsertMDMCommandResultHistory(ctx, mdmdb.InsertMDMCommandResultHistoryParams{ID: pgconv.UUID(uuid.New()), QueueID: queue, Status: result.Status, RawPayload: result.Raw, ReceivedAt: received}); err != nil {
 			return nil, err
 		}
-		if err := queries.UpsertMDMCommandResult(ctx, mdmdb.UpsertMDMCommandResultParams{QueueID: queue, EnrolmentID: toPGUUID(enrolmentID), CommandID: toPGUUID(list.Command), Status: result.Status, RawPayload: result.Raw, ReceivedAt: received}); err != nil {
+		if err := queries.UpsertMDMCommandResult(ctx, mdmdb.UpsertMDMCommandResultParams{QueueID: queue, EnrolmentID: pgconv.UUID(enrolmentID), CommandID: pgconv.UUID(list.Command), Status: result.Status, RawPayload: result.Raw, ReceivedAt: received}); err != nil {
 			return nil, err
 		}
 		if _, err := queries.MarkMDMCommandTerminal(ctx, mdmdb.MarkMDMCommandTerminalParams{QueueID: queue, State: string(mdmcommand.StateAcknowledged), UpdatedAt: received}); err != nil {
@@ -143,7 +144,7 @@ func (store *PostgresStore) observeOwnedResult(ctx context.Context, tx pgx.Tx, s
 		if err != nil {
 			return nil
 		}
-		return store.releasePredecessorTx(ctx, tx, scope, enrolmentID, owned, ownership)
+		return store.releasePredecessorTx(ctx, tx, scope, enrolmentID, owned, ownership, result.Raw)
 	case "withdrawal_observation", "withdrawal_probe":
 		if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolmentID, "ProfileList", true); err != nil {
 			if errors.Is(err, ErrForbidden) {
@@ -377,25 +378,24 @@ WHERE withdrawn.presentation='interactive' AND head.status='rejected-compile-inv
 		}
 	}
 	actionID, commandUUID := uuid.New(), uuid.NewString()
-	action, requestType, state := "install", "InstallProfile", "imperative_install_pending"
+	step := firstProfileStep(desiredPresent, RouteImperative, false)
 	payload, err := installProfileCommand(commandUUID, raw)
 	if !desiredPresent {
-		action, requestType, state = "remove", "RemoveProfile", "imperative_remove_pending"
 		payload, err = removeProfileCommand(commandUUID, owned.identifier)
 	}
 	if err != nil {
 		return err
 	}
-	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolmentID, requestType, false); err != nil {
+	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolmentID, step.requestType, false); err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return nil
 		}
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,state) VALUES($1,$2,$3,$5,$4,'pending')`, actionID, owned.assignmentID, owned.generation, desiredProfile, action); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,state) VALUES($1,$2,$3,$5,$4,'pending')`, actionID, owned.assignmentID, owned.generation, desiredProfile, step.action); err != nil {
 		return err
 	}
-	if _, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolmentID, owned.assignmentID, owned.generation, actionID, desiredProfile, uuid.Nil, commandUUID, requestType, payload, nowUTC()); err != nil {
+	if err := step.enqueueTx(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolmentID, owned.assignmentID, owned.generation, actionID, desiredProfile, uuid.Nil, commandUUID, payload, nowUTC()); err != nil {
 		return err
 	}
 	if !desiredPresent {
@@ -403,7 +403,7 @@ WHERE withdrawn.presentation='interactive' AND head.status='rejected-compile-inv
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE mdm_profile_assignments SET transition_state=$3,profile_declaration_id=NULL,updated_at=clock_timestamp() WHERE id=$1 AND generation=$2`, owned.assignmentID, owned.generation, state)
+	_, err = tx.Exec(ctx, `UPDATE mdm_profile_assignments SET transition_state=$3,profile_declaration_id=NULL,updated_at=clock_timestamp() WHERE id=$1 AND generation=$2`, owned.assignmentID, owned.generation, step.state)
 	return err
 }
 

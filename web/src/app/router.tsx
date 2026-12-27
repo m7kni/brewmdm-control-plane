@@ -1,7 +1,7 @@
 import { createBrowserRouter, isRouteErrorResponse, Navigate, useLocation, useParams, useRouteError } from 'react-router'
 import { useCapabilities } from '../auth/CapabilityContext'
-import { complianceDeviceRedirect, consoleRedirectForPath, consoleRoutes, settingsAccessRedirect } from './route-manifest'
-import { Button, DataLoadingState, ErrorState } from '../components'
+import { complianceDeviceRedirect, consoleRedirectForPath, consoleRoutes, firstAccessibleRoute, settingsAccessRedirect } from './route-manifest'
+import { Button, DataLoadingState, EmptyState, ErrorState } from '../components'
 import { createOwnerApiClient } from '../admin-api'
 import { DashboardPage } from '../features/dashboard/DashboardPage'
 import { preauthorisationsRedirect } from '../features/enrolment-hub/enrolment-hub'
@@ -84,11 +84,12 @@ function ComplianceDeviceRedirect() {
   return destination === undefined ? <NotFoundPage subject="page" /> : <Navigate replace to={destination} />
 }
 
-/** A device-group scoped session lands directly on All devices rather than the fleet-wide Dashboard. */
 function DashboardRoute() {
-  const { deviceGroupScoped } = useCapabilities()
-  if (deviceGroupScoped) return <Navigate replace to="/devices" />
-  return <DashboardPage />
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const destination = firstAccessibleRoute(hasCapability, deviceGroupScoped)
+  if (destination === undefined)
+    return <EmptyState title="No console sections assigned" description="Ask an administrator to check your roles and device groups." />
+  return destination === '/' ? <DashboardPage /> : <Navigate replace to={destination} />
 }
 
 export const consoleRouter = createBrowserRouter([

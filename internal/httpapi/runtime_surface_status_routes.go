@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesurfacestatus"
 	contract "github.com/m7kni/brewmdm-protocol/go/runtimesurfacestatus"
@@ -49,7 +50,7 @@ func (r runtimeSurfaceStatusRoutes) report(w http.ResponseWriter, request *http.
 		agentAuthenticationFailure(w)
 		return
 	}
-	if err != nil || !canonicalUUID(deviceID) {
+	if err != nil || !canonicalid.Valid(deviceID) {
 		writeFailure(w, FailureSet{Dependency: ErrAgentSessionUnavailable})
 		return
 	}

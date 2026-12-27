@@ -78,14 +78,10 @@ func latestMacUpdateSource(identifier string) bool {
 		return false
 	}
 	scope, source, ok := strings.Cut(value, ".")
-	if !ok || !latestSourceUUID(source) {
+	if !ok || !canonicalid.Valid(source) {
 		return false
 	}
-	return scope == "server" || scope == "laptop" || latestSourceUUID(scope)
-}
-
-func latestSourceUUID(value string) bool {
-	return canonicalid.Valid(value)
+	return scope == "server" || scope == "laptop" || canonicalid.Valid(scope)
 }
 
 func latestUpdateSource(identifier string) bool {

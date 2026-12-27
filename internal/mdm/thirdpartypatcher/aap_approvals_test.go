@@ -43,7 +43,7 @@ func TestAppAutoPatchProfilesCarryTheSameApprovals(t *testing.T) {
 	}
 	ignoring, err := renderAppAutoPatchProfile(true, AppAutoPatchSettings{}, true, limits)
 	preferences, approvals := appAutoPatchPayloads(t, ignoring, err)
-	updating, err := renderAppAutoPatchTitleProfile(true, AppAutoPatchSettings{}, "example", limits)
+	updating, err := renderAppAutoPatchTitleProfile(true, AppAutoPatchSettings{}, []string{"example"}, limits)
 	if _, after := appAutoPatchPayloads(t, updating, err); !reflect.DeepEqual(approvals, after) {
 		t.Fatalf("the approvals change when the title starts: %+v, %+v", approvals, after)
 	}

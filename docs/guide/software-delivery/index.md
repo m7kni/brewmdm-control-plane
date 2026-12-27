@@ -156,8 +156,8 @@ creating the offer. Entering an enrolment selects Apple's system view.
 ### Offer a signed package in Apple's system install view
 
 You need a supervised Mac running macOS 26.4 or later with declarative management
-enabled. BrewMDM does not supply the management app. Deploy one as a required
-managed app before offering packages. Its developer needs Apple's **Managed App
+enabled. Deploy a management app as a required managed app before offering
+packages. Its developer needs Apple's **Managed App
 Installation UI** entitlement for [ManagedAppDistribution](https://developer.apple.com/documentation/managedappdistribution).
 The app must display [ManagedPackageView](https://developer.apple.com/documentation/managedappdistribution/managedpackageview).
 
@@ -306,14 +306,15 @@ configuration you write yourself, a pinned version turns automatic updates off.
 
 ### Optional apps and the management app
 
-An Optional app is invisible on an iPhone or iPad until the management app is
-installed there. When a device has an Optional offer, its **Apps and Books
-installs** panel says whether the management app named in **Settings** under
-**Management app** is missing from the device's current managed app report.
-The asset's device evidence counts the targeted iPhones and iPads in the same
-state and links to them. The message is advice: an Optional assignment is never
-refused for it, and the offer appears once the app arrives. Name the app in
-Settings, or assign it to the device as **Required**.
+Optional apps on an iPhone or iPad need an entitled management app. When a
+device has an Optional assignment, its **Apps and Books installs** panel shows
+whether the management app named in **Settings** under **Management app** is
+reported as installed and managed. The asset's device evidence counts and links
+to targeted iPhones and iPads without that confirmation. An Optional assignment
+is not refused for a missing report. Check the bundle ID in Settings and assign
+the management app as **Required**. Check each Optional app's licence and
+delivery status separately. The report cannot confirm the app's entitlement or
+that a person saw the offer.
 
 Under **Managed app configuration and credentials**, select a group and choose
 whether to keep, assign or clear coverage for the app's Library configuration.
@@ -345,7 +346,9 @@ Requests** or on the device's page. Taking the app away from the group ends a
 request that is still open.
 
 The assignment's device list distinguishes a command acknowledgement from
-`app.managed.list` evidence. An optional offer is not an install. Once the
+`app.managed.list` evidence. An optional report does not confirm installation;
+the device can also report that it is waiting for the person to allow management
+of an existing app. Once the
 app is reported as managed, the list shows it as installed and shows any
 update state the device reports separately. An update failure is not an
 install failure. A device that already has another declaration for the same
@@ -356,8 +359,9 @@ An optional offer needs iOS or iPadOS 17.2 or later, because Apple shows
 optional apps only from that release. BrewMDM does not publish the offer to an
 iPhone or iPad on an earlier release. The device's row says "Optional apps need
 iOS 17.2 or later", and the assignment's device list counts the devices held
-back. When the device reports 17.2 or later, the offer is published at the next
-evaluation with no action from you. A required assignment is not held back.
+back. When the device reports 17.2 or later, BrewMDM evaluates the assignment
+again. The other delivery conditions must also be met before it publishes the
+offer. A required assignment is not held back by this version requirement.
 
 ### Withdraw a group assignment
 

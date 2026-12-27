@@ -4,6 +4,8 @@ import (
 	"errors"
 	"sort"
 	"strings"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 // identity returns the resource an adoption names, or "" when from is not the
@@ -13,7 +15,7 @@ func (ref AdoptRef) identity(kind string) string {
 		return ""
 	}
 	id, ok := strings.CutPrefix(ref.From, importedKey(kind, ""))
-	if !ok || !canonicalUUID(id) {
+	if !ok || !canonicalid.Valid(id) {
 		return ""
 	}
 	return id

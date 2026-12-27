@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/csvtext"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -667,7 +668,7 @@ func (service *Service) ExportDetails(ctx context.Context, session auth.Session)
 func (service *Service) ExportDetailsPart(ctx context.Context, session auth.Session, after string) (ExportPart, error) {
 	if after == "" {
 		after = uuid.Nil.String()
-	} else if !canonicalUUID(after) {
+	} else if !canonicalid.Valid(after) {
 		return ExportPart{}, ErrInvalidInput
 	}
 	var part ExportPart

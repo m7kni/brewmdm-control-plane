@@ -98,10 +98,8 @@ func writeFailure(writer http.ResponseWriter, failures FailureSet) {
 
 func decodeCanonicalUUID(raw json.RawMessage) (string, bool) {
 	value, ok := decodeJSONString(raw)
-	return value, ok && canonicalUUID(value)
+	return value, ok && canonicalid.Valid(value)
 }
-
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }
 
 type strictKind uint8
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 )
 
@@ -30,7 +31,7 @@ func MountCodeOwnershipRoutes(router chi.Router, config CodeOwnershipRoutesConfi
 	suspend := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		class, id := chi.URLParam(r, "resourceClass"), chi.URLParam(r, "resourceId")
-		if !browser.validSchemaRequest(r) || r.URL.RawQuery != "" || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") || headerPresent(r, "Authorization") || !canonicalUUID(id) || !codeownership.ValidClass(class) || r.Body == nil {
+		if !browser.validSchemaRequest(r) || r.URL.RawQuery != "" || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") || headerPresent(r, "Authorization") || !canonicalid.Valid(id) || !codeownership.ValidClass(class) || r.Body == nil {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}

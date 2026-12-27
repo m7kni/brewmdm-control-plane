@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 )
 
@@ -45,7 +46,7 @@ func (routes effectivePolicyExplainerRoutes) explain(writer http.ResponseWriter,
 		return
 	}
 	deviceID := chi.URLParam(request, "deviceId")
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

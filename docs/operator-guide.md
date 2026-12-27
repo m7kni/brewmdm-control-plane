@@ -35,7 +35,7 @@ these pages:
 
 In **Library > Scripts**, a group-limited Operator can run a revision approved
 for another group. Approval covers the exact revision. The Operator's role
-covers the target Macs. Scheduled runs and retries stay in the assigned group.
+covers the target Macs. Recurring group assignments and their retries stay in the assigned group.
 
 Find `managed-script.run-requested` for the script and revision. Match its
 actor and timestamp to the `access.delivery.decision` for each target. Follow
@@ -654,7 +654,7 @@ at the origin bound to the agent API for this instance.
 If the Mac agent is bound to the separate device origin, the **Agent** method
 under **Devices > Add a device > Mac** explains the restriction. Configure
 [pre-authorised enrolment custody](#pre-authorised-enrolment-custody) first.
-As an Owner, go to **Devices > Enrolment > Pre-authorisations**, select **New authorisations**
+As an Owner, go to **Devices > Add a device > Pre-authorisations**, select **New authorisations**
 and issue a token. Supply it through the Mac's protected provisioning file before
 running the agent. A token for one Mac and a token for many are supplied the same
 way, without the instance or authorisation ID. Use a release built for the split and provision its agent API

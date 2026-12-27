@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -19,7 +20,7 @@ type FileVaultAnomalies struct {
 
 func (service *Service) FileVaultAnomalies(ctx context.Context, session auth.Session, enrolmentID string) (FileVaultAnomalies, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(enrolmentID) {
+	if !ok || !canonicalid.Valid(enrolmentID) {
 		return FileVaultAnomalies{}, ErrInvalidDelivery
 	}
 	result := FileVaultAnomalies{AnomalyAuditIDs: []string{}}

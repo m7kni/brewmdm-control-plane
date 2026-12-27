@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 45
     env:
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      PROTOCOL_REF: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
+      PROTOCOL_REF: e859b8c0dbb0f004729634142920c3667a4463ed
       # Match the unpublished OCI rehearsal. Minimum provenance omits build argument values.
       IMAGE_PROVENANCE: mode=min
       IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
@@ -22,6 +22,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # Compare the release manifest with the first parent.
 
       - name: Set up Go for the availability list
         if: ${{ env.PUBLISH == 'true' }}
@@ -220,5 +221,46 @@ jobs:
             echo "| revision label | \`${FULL_SHA}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Check release metadata without a registry login, a package write token or a release tag.
-  # Keep this on internal PRs only. It neither replaces nor feeds the edge publisher above.
+      - name: Tag the verified release index
+        if: ${{ env.PUBLISH == 'true' }}
+        timeout-minutes: 7
+        env:
+          IMAGE: ${{ steps.coords.outputs.image }}
+          DIGEST: ${{ steps.rebuild.outputs.digest || steps.build.outputs.digest }}
+          FULL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Release-please creates the Git tag independently. Use the committed
+          # version bump and matching changelog entry, never a tag or PR title.
+          version_at() {
+            git show "$1:.release-please-manifest.json" | jq -er '."." | select(type == "string")'
+          }
+          previous=$(version_at "$FULL_SHA^1")
+          version=$(version_at "$FULL_SHA")
+          if [[ "$version" == "$previous" ]]; then exit 0; fi
+          stable='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          [[ "$previous" =~ $stable && "$version" =~ $stable ]]
+          printf '%s\n' "$previous" "$version" | sort -V -C
+          heading=$(git show "$FULL_SHA:CHANGELOG.md" | awk '/^## / && !seen++ {print $2}')
+          [[ "$heading" == "[$version]("* ]]
+          git diff --name-only "$FULL_SHA^1" "$FULL_SHA" -- CHANGELOG.md | grep -Fx CHANGELOG.md
+
+          just image-verify "$IMAGE@$DIGEST" "$FULL_SHA" </dev/null
+          tag="$IMAGE:v$version"
+          # Main pushes share one concurrency group. Only a definite miss allows
+          # a write. A rerun must never replace an existing release with a rebuild.
+          index=$(mktemp)
+          trap 'rm -f "$index"' EXIT
+          if ! error=$(docker buildx imagetools inspect --raw "$tag" 2>&1 >"$index"); then
+            if [[ "$error" != *": $tag: not found" ]]; then
+              printf '%s\n' "$error" >&2
+              exit 1
+            fi
+            docker buildx imagetools create --tag "$tag" "$IMAGE@$DIGEST"
+            docker buildx imagetools inspect --raw "$tag" >"$index"
+          fi
+          if [[ "sha256:$(sha256sum <"$index" | cut -d' ' -f1)" != "$DIGEST" ]]; then
+            echo "::error::$tag names a different index; refusing to move it"
+            exit 1
+          fi
+          echo "Release tag: $tag at $DIGEST" >> "$GITHUB_STEP_SUMMARY"

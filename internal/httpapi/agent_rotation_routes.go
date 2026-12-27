@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/device"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-protocol/go/deviceauthv2"
@@ -82,7 +83,7 @@ func (routes agentRotationRoutes) complete(writer http.ResponseWriter, request *
 	}
 	idempotencyKey, idempotencyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
 	operationID, operationOK := exactNonEmptyVisibleHeader(request, "BrewMDM-Lifecycle-Operation-Id")
-	if !idempotencyOK || !validAgentIdempotencyKey(idempotencyKey) || !operationOK || !canonicalUUID(operationID) {
+	if !idempotencyOK || !validAgentIdempotencyKey(idempotencyKey) || !operationOK || !canonicalid.Valid(operationID) {
 		agentSchemaFailure(writer)
 		return
 	}
@@ -160,7 +161,7 @@ func validAgentRotationResult(value device.RotationResult) bool {
 	if value.CredentialState != endpoint.CredentialIssued && value.CredentialState != endpoint.CredentialNotReissued {
 		return false
 	}
-	if receipt.SchemaVersion != devicelifecycle.DeviceLifecycleV1ProtocolVersion || !canonicalUUID(receipt.DeviceID) || !canonicalUUID(receipt.OldKeyID) || !canonicalUUID(receipt.NewKeyID) || receipt.OldKeyID == receipt.NewKeyID || receipt.Generation <= 0 || receipt.AuthorityVersion <= 0 || receipt.CommittedAt.IsZero() || receipt.PublicState != "active" {
+	if receipt.SchemaVersion != devicelifecycle.DeviceLifecycleV1ProtocolVersion || !canonicalid.Valid(receipt.DeviceID) || !canonicalid.Valid(receipt.OldKeyID) || !canonicalid.Valid(receipt.NewKeyID) || receipt.OldKeyID == receipt.NewKeyID || receipt.Generation <= 0 || receipt.AuthorityVersion <= 0 || receipt.CommittedAt.IsZero() || receipt.PublicState != "active" {
 		return false
 	}
 	if value.CredentialState == endpoint.CredentialNotReissued {

@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyassignmentstate"
 )
 
@@ -49,7 +50,7 @@ func (routes policyAssignmentStateRoutes) read(writer http.ResponseWriter, reque
 		return
 	}
 	for _, endpointID := range endpointIDs {
-		if !canonicalUUID(endpointID) {
+		if !canonicalid.Valid(endpointID) {
 			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 			return
 		}

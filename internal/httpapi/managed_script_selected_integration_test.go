@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 )
@@ -105,11 +106,47 @@ func TestSelectedScriptReadsAndRunOverHTTP(t *testing.T) {
 	f.people.want(http.StatusNotFound, runner, http.MethodGet, "/api/v1/devices/"+mac.id+"/script-runs", nil)
 }
 
+func TestNotStartedLibraryRequestExpiresForSelectedToken(t *testing.T) {
+	t.Parallel()
+	f := newScriptRequesterFixture(t)
+	mac := f.newMac(t)
+	runner := f.selectedScriptCaller(t, f.admin, true)
+	sibling := f.selectedScriptCaller(t, f.admin, true)
+	id := f.request(t, f.admin, f.script, mac)
+	if f.request(t, runner, f.script, mac) != id {
+		t.Fatal("expected a shared request")
+	}
+	payload := f.fresh(t, mac)
+	run := unstartedRun(payload, workEntry(t, payload, id))
+	f.expireScriptRequests(t, mac)
+	f.report(t, mac, run, http.StatusOK)
+	if got := f.count(t, `SELECT count(*) FROM managed_script_run_requests WHERE device_id=$1 AND completed_at IS NOT NULL AND closed_reason='expired'`, mac.id); got != 2 {
+		t.Fatalf("expired request rows = %d, want 2", got)
+	}
+	for _, path := range []string{f.path("/runs"), "/api/v1/devices/" + mac.id + "/script-runs"} {
+		for _, caller := range []scriptCaller{runner, sibling} {
+			resp := f.people.call(caller, http.MethodGet, path, nil)
+			var history struct{ Items []managedscript.RunView }
+			if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &history) != nil {
+				t.Fatalf("run history = %d %s", resp.Code, resp.Body)
+			}
+			if caller.agent == runner.agent {
+				if len(history.Items) != 1 || history.Items[0].RunID != run.RunID || history.Items[0].Outcome != "not-started" {
+					t.Fatalf("missing expired request result: %+v", history.Items)
+				}
+			} else if len(history.Items) != 0 {
+				t.Fatal("another token of the same issuer saw the result")
+			}
+		}
+	}
+}
+
 func TestSelectedScriptRechecksPendingAndCachedWork(t *testing.T) {
 	t.Parallel()
 	for _, loss := range []string{"membership", "last group", "issuer", "approval", "approval at handoff"} {
 		t.Run(loss, func(t *testing.T) {
 			f := newScriptRequesterFixture(t)
+			f.pollContext = auth.NewDeliveryFixture(t)
 			mac, late := f.newMac(t), f.newMac(t)
 			issuer := f.people.person(authz.Admin)
 			office := f.people.group(f.admin, "Office", mac.id, late.id)

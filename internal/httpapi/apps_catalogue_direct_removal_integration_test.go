@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"net/http"
 	"net/http/httptest"
@@ -465,7 +466,7 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 			Command     struct{ RequestType string }
 		}
 		if err := plist.Unmarshal(probe.Body, &wire); err != nil || wire.Command.RequestType != "ManagedApplicationList" ||
-			!canonicalUUID(wire.CommandUUID) || wire.CommandUUID != probe.Command.UUID {
+			!canonicalid.Valid(wire.CommandUUID) || wire.CommandUUID != probe.Command.UUID {
 			t.Fatalf("incorrect management check on the wire: %+v (%v)", wire, err)
 		}
 		raw, err := plist.Marshal(map[string]any{"Status": "Acknowledged", "CommandUUID": wire.CommandUUID, "UDID": channel,

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"log/slog"
 	"time"
 
@@ -82,7 +83,7 @@ func (service *Service) Bootstrap(ctx context.Context) error {
 		return ErrUnavailable
 	}
 	sourceID, err := service.keys.SourceID(ctx)
-	if err != nil || !canonicalUUID(sourceID) {
+	if err != nil || !canonicalid.Valid(sourceID) {
 		return ErrUnavailable
 	}
 	authority, err := queries.LockSBOMAuthority(ctx)
@@ -160,7 +161,7 @@ func (service *Service) Bootstrap(ctx context.Context) error {
 }
 
 func (service *Service) Create(ctx context.Context, requester string, scope Scope, format Format) (Artifact, error) {
-	if service == nil || service.pool == nil || ctx == nil || !validUUID(requester) || !scope.valid() || !format.valid() {
+	if service == nil || service.pool == nil || ctx == nil || !canonicalid.Valid(requester) || !scope.valid() || !format.valid() {
 		return Artifact{}, ErrInvalidInput
 	}
 	requesterID := uuid.MustParse(requester)
@@ -384,7 +385,7 @@ func (service *Service) writeExportArtifact(ctx context.Context, requesterID uui
 }
 
 func (service *Service) Open(ctx context.Context, requester, artifactID string) (Artifact, error) {
-	if service == nil || service.pool == nil || ctx == nil || !validUUID(requester) || !validUUID(artifactID) {
+	if service == nil || service.pool == nil || ctx == nil || !canonicalid.Valid(requester) || !canonicalid.Valid(artifactID) {
 		return Artifact{}, ErrInvalidInput
 	}
 	requesterID, requestedArtifactID := uuid.MustParse(requester), uuid.MustParse(artifactID)
@@ -440,7 +441,7 @@ func (service *Service) Open(ctx context.Context, requester, artifactID string) 
 }
 
 func (service *Service) ExportVerifierMetadata(ctx context.Context, requester string) ([]byte, error) {
-	if service == nil || service.pool == nil || ctx == nil || !validUUID(requester) {
+	if service == nil || service.pool == nil || ctx == nil || !canonicalid.Valid(requester) {
 		return nil, ErrInvalidInput
 	}
 	requesterID := uuid.MustParse(requester)

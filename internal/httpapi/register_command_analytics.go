@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/commandanalytics"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-protocol/go/brewcommandtelemetry"
@@ -64,7 +65,7 @@ func (x commandAnalyticsUserOriginRoutes) authorize(writer http.ResponseWriter, 
 		writeFailure(writer, FailureSet{Dependency: err})
 		return "", false
 	}
-	if !canonicalUUID(device) {
+	if !canonicalid.Valid(device) {
 		agentSchemaFailure(writer)
 		return "", false
 	}
@@ -164,7 +165,7 @@ func (x commandAnalyticsRoutes) report(writer http.ResponseWriter, request *http
 		writeFailure(writer, FailureSet{Dependency: err})
 		return
 	}
-	if !canonicalUUID(device) {
+	if !canonicalid.Valid(device) {
 		agentSchemaFailure(writer)
 		return
 	}

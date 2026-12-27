@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyname"
 	"github.com/m7kni/brewmdm-control-plane/internal/posture"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -36,7 +37,7 @@ func NewPostgreSQLGenerator(pool *pgxpool.Pool, maxRows int) (*PostgreSQLGenerat
 }
 
 func validInputs(input Inputs) bool {
-	if !Known(input.Type) || input.TitleID != "" && (input.Type != TitlePatch || !validTitleID(input.TitleID)) {
+	if !Known(input.Type) || input.TitleID != "" && (input.Type != TitlePatch || !canonicalid.Valid(input.TitleID)) {
 		return false
 	}
 	if input.Window.Start.IsZero() || input.Window.End.IsZero() || !input.Window.Start.Before(input.Window.End) || input.GeneratedAt.IsZero() {

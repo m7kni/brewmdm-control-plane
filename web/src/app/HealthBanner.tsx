@@ -11,13 +11,16 @@ import {
   type ReactNode,
 } from 'react'
 import { StatusWord } from '@m7kni/ui'
-import { Link, useLocation } from 'react-router'
+import { Link, parsePath, useLocation } from 'react-router'
 import {
   createOwnerApiClient,
   OwnerApiError,
   type MaintenanceHealthDomain,
 } from '../admin-api'
-import { useCapabilities } from '../auth/CapabilityContext'
+import {
+  useCapabilities,
+  type CapabilityContextValue,
+} from '../auth/CapabilityContext'
 import { Icon, Timestamp } from '../components'
 import {
   listNotificationSinks,
@@ -51,6 +54,7 @@ import {
   type CredentialAlarmRead,
   type EmergencyAccessRead,
 } from './platform-health-api'
+import { consoleRouteForPath, consoleRouteVisible } from './route-manifest'
 import {
   useShellHealthSource,
   type RefreshSharedReads,
@@ -279,7 +283,6 @@ const pendingHealthReads: Readonly<Record<HealthSource, HealthReadState>> = {
  */
 interface PlatformHealthValue {
   readonly conditions: readonly PlatformHealthCondition[]
-  readonly canReviewPush: boolean
   readonly settled: boolean
   readonly unavailable: boolean
 }
@@ -295,8 +298,7 @@ export function PlatformHealthProvider({
 }: {
   readonly children: ReactNode
 }) {
-  const { conditions, canReviewPush, settled, unavailable } =
-    usePlatformHealthConditions()
+  const { conditions, settled, unavailable } = usePlatformHealthConditions()
   const [dismissedEvents, setDismissedEvents] = useState(
     readDismissedEmergencyEvents,
   )
@@ -318,31 +320,55 @@ export function PlatformHealthProvider({
   const value = useMemo(
     () => ({
       conditions: conditions.filter(({ id }) => !dismissedEvents.has(id)),
-      canReviewPush,
       settled,
       unavailable,
       dismissEvents,
     }),
-    [
-      conditions,
-      dismissedEvents,
-      canReviewPush,
-      settled,
-      unavailable,
-      dismissEvents,
-    ],
+    [conditions, dismissedEvents, settled, unavailable, dismissEvents],
   )
   return <PlatformHealthContext value={value}>{children}</PlatformHealthContext>
+}
+
+type HealthStripCondition = Omit<PlatformHealthCondition, 'href'> & {
+  readonly href: string | null
+}
+
+function canReviewHealthCondition(
+  { id, href }: PlatformHealthCondition,
+  {
+    hasCapability,
+    deviceGroupScoped,
+  }: Pick<CapabilityContextValue, 'hasCapability' | 'deviceGroupScoped'>,
+): boolean {
+  if (isRunbookHref(href)) return true
+  const { pathname } = parsePath(href)
+  const route =
+    pathname === undefined ? undefined : consoleRouteForPath(pathname)
+  if (
+    route === undefined ||
+    !consoleRouteVisible(route, hasCapability, deviceGroupScoped)
+  )
+    return false
+  // Setup is open, but these links are useful only when its action or panel is available.
+  if (id === 'credential:push-certificate')
+    return hasCapability('device.approve')
+  if (href === appleBusinessSetupHref) return hasCapability('governance.read')
+  return true
 }
 
 /** The session-dismissible strip for the conditions the shell shares. */
 export function HealthBanner() {
   const health = useContext(PlatformHealthContext)
+  const access = useCapabilities()
   if (health === null) return null
   return (
     <DismissibleHealthStrip
-      conditions={health.conditions}
-      canReviewPush={health.canReviewPush}
+      conditions={health.conditions.map((condition) => ({
+        ...condition,
+        href: canReviewHealthCondition(condition, access)
+          ? condition.href
+          : null,
+      }))}
       settled={health.settled && !health.unavailable}
       onDismissEvents={health.dismissEvents}
     />
@@ -634,7 +660,6 @@ function usePlatformHealthConditions(): PlatformHealthValue {
       conditions: [],
       settled: true,
       unavailable: false,
-      canReviewPush: false,
     }
   }
 
@@ -667,9 +692,6 @@ function usePlatformHealthConditions(): PlatformHealthValue {
           health.reads[source] === 'failed' ||
           health.reads[source] === 'denied',
       ),
-    // device.approve is reserved to Owners and Admins, matching the
-    // authority the server's push custody routes require.
-    canReviewPush: hasCapability('device.approve'),
   }
 }
 
@@ -705,7 +727,7 @@ type HealthDismissalStorage = Pick<
 
 /** One identity for a set of failing conditions: their ids, sorted and joined. */
 export function healthStripKey(
-  conditions: readonly PlatformHealthCondition[],
+  conditions: readonly Pick<PlatformHealthCondition, 'id'>[],
 ): string {
   return conditions
     .map(({ id }) => id)
@@ -770,13 +792,11 @@ export function readDismissedHealthStrip(
  */
 export function DismissibleHealthStrip({
   conditions,
-  canReviewPush = false,
   settled = true,
   storage = sessionDismissalStorage(),
   onDismissEvents,
 }: {
-  readonly conditions: readonly PlatformHealthCondition[]
-  readonly canReviewPush?: boolean
+  readonly conditions: readonly HealthStripCondition[]
   /** Every source has answered, so the conditions are the whole set. */
   readonly settled?: boolean
   readonly storage?: HealthDismissalStorage | null
@@ -829,7 +849,6 @@ export function DismissibleHealthStrip({
           ? conditions.filter(({ occurredAt }) => occurredAt !== undefined)
           : conditions
       }
-      canReviewPush={canReviewPush}
       onDismiss={hideHealth || key === '' ? undefined : dismissHealth}
       onDismissEvents={onDismissEvents}
     />
@@ -875,18 +894,15 @@ export function HealthPill({
 }
 
 /**
- * The platform health strip: present only while a connector or health check
- * is failing, and always offering the System settings page that explains it.
- * It carries a dismiss control when the caller handles dismissal.
+ * The platform health strip shows warnings even when a caller supplies no
+ * link for them. It carries a dismiss control when the caller handles dismissal.
  */
 export function HealthStrip({
   conditions,
-  canReviewPush = false,
   onDismiss,
   onDismissEvents,
 }: {
-  readonly conditions: readonly PlatformHealthCondition[]
-  readonly canReviewPush?: boolean
+  readonly conditions: readonly HealthStripCondition[]
   readonly onDismiss?: () => void
   readonly onDismissEvents?: (ids: readonly string[]) => void
 }) {
@@ -911,8 +927,7 @@ export function HealthStrip({
           {health.map((condition) => (
             <li key={condition.id}>
               {condition.message}{' '}
-              {condition.id !== 'credential:push-certificate' ||
-              canReviewPush ? (
+              {condition.href !== null ? (
                 isRunbookHref(condition.href) ? (
                   <a
                     href={condition.href}
@@ -935,7 +950,9 @@ export function HealthStrip({
               <Timestamp
                 value={{ kind: 'rfc3339', value: latest.occurredAt }}
               />{' '}
-              <Link to={latest.href}>Open Audit log</Link>
+              {latest.href === null ? null : (
+                <Link to={latest.href}>Open Audit log</Link>
+              )}
               {onDismissEvents === undefined ? null : (
                 <>
                   {' '}

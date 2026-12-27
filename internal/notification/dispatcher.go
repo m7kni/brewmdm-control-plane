@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"time"
 
 	"github.com/google/uuid"
@@ -308,7 +307,7 @@ func notificationPayloadWithFacts(kind, eventType, recordID, publicOrigin string
 	if kind == "webhook" {
 		return webhookPayload(eventType, recordID, publicOrigin, nil, time.Now())
 	}
-	link := consoleLink(publicOrigin, routeNotifications) + "?recordId=" + url.QueryEscape(recordID)
+	link := deliveryConsoleLink(publicOrigin, eventType, recordID)
 	switch kind {
 	case "teams":
 		payload = teamsPayload(eventType, recordID, link, extra)

@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -15,7 +16,7 @@ import (
 // configuration library. It does not claim the file was dispatched.
 func (service *Service) DownloadSavedProfile(ctx context.Context, session auth.Session, profileID string, fileVaultEnabled bool) (Download, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(profileID) {
+	if !ok || !canonicalid.Valid(profileID) {
 		return Download{}, ErrInvalidDelivery
 	}
 	profile := mustUUID(profileID)

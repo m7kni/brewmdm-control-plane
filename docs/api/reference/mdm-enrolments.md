@@ -14,7 +14,13 @@ List MDM-only device enrolments by state
 FleetRead is reauthorized in the page transaction. Device-channel enrolments without a verified agent link, filtered by the optional state parameter; an absent state lists active enrolments only. State is a closed set and equals the state each listed enrolment reports: active, disabled (not enabled and not checked out), checked-out, retired, or all of them. A retired enrolment is listed only under retired and all, even when it is also checked out. Ascending UUID keyset; single nonempty cursor is the last returned canonical enrolment UUID, and state and search are repeated on each page request. Search is literal, case-insensitive and applies before pagination to the displayed name, ID, OS version and visible serial number, and for browser sessions to the existing inventory search terms. Reject unknown/duplicate parameters, a state outside the closed set and strict GET violations. SQL reads pageItems+1; the full serialized wrapper is responseBytes bounded with adaptive cutting. Refuse a row that cannot fit. No cross-page snapshot under concurrent updates. Internal channels and credentials are excluded, and User Enrollment serials are not searched.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `cursor` (query), `search` (query), `state` (query).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `cursor` (query)
+    - `search` (query)
+    - `state` (query)
 - Responses: 200 Authorized enrolment read; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Enrolment not found; 409 Conflict; 429 Too Many Requests; 503 Unavailable or response budget exceeded.
 
 ## `GET /api/v1/mdm/enrolments/{enrolmentId}`
@@ -24,7 +30,13 @@ Read an exact MDM device enrolment
 Exact enrolment UUID, never serial matching or agent ownership. FleetRead and strict browser GET rules match the list. Disabled/retired enrolments remain readable with actions disabled. Inventory requires exact current acknowledged queue/result ownership. UUID survives Authenticate, and retained typed DDM facts lack a provable generation witness, so declarativeStatus is unavailable with the unreported typed shape. Availability includes canonical generated schema, issued rights, fresh session and composed runtime. Mutations reauthorize their own guards. Generic iOS remote actions are unavailable; supervised Lost Mode actions are listed under lostMode and use their own routes. Pass view=eligibility to read only enrolment, actions and lostMode without inventory, certificates, command history or declarative evidence.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Prefer` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required), `view` (query).
+- Parameters:
+    - `Prefer` (header). Fixed value: `return-to-service-choices`. Request the Return to Service readback on the existing action. ADE and profile re-enrolment are qualified independently. The action gives eligible stored Wi-Fi choices for each available mode, or a bounded refusal if neither is available. This GET does not queue a command, issue a profile or refresh evidence.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `enrolmentId` (path, required)
+    - `view` (query). Select the lighter eligibility and identity projection without inventory, certificates, command history or declarative evidence.
 - Responses: 200 Authorized enrolment read; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Enrolment not found; 409 Conflict; 429 Too Many Requests; 503 Unavailable or response budget exceeded.
 
 ## `GET /api/v1/mdm/enrolments/{enrolmentId}/activation-lock`
@@ -34,7 +46,11 @@ Read Activation Lock state and bypass-code custody for an enrolment's device
 Requires a live browser session holding fleet.read and double-submit CSRF. Never returns the bypass code. Custody follows the device's MDM Authenticate generation: custody is not-watched before the device is seen supervised, pending while the server is fetching the device-generated code, escrowed once a code from the current generation is sealed, missed when the retrieval window (15 days from that Authenticate, Apple's iPhone and iPad bound) ended without one, missed-baseline when the device was first seen already past its window (no alarm), and exhausted when a Mac (no documented window, asked with exponential backoff) left its last allowed fetch unanswered. escrowCurrent is false when the kept code came from an earlier Authenticate generation; a new Authenticate restarts custody. For iPhone and iPad, activationLockEnabled is the DeviceInformation report, null when not reported. For a Mac, the DeviceInformation fields are null and macObservation gives the persisted Apple Business result. This GET does not contact Apple.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Responses: 200 Custody and state; 400 Invalid request; 401 Invalid browser session or CSRF; 403 fleet.read required; 409 Unknown enrolment; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/mdm/enrolments/{enrolmentId}/activation-lock/bypass-code/reveal`
@@ -88,7 +104,11 @@ Read ADE record alongside independently attributed enrollment
 FleetRead reauthorized with projection in one read-only repeatable-read snapshot. DB-clock local observation recency only; no provider call, lifecycle authority or retained-lock guarantee. Assignment and enrollment are independent. No bridge means unknown, not no MDM enrollment; qualified pending means no completed ADE lineage only and may coexist with active. Current signer/issued lineage/authentication generation/enabled actual UUID/channel are required for active. Competing origins fail closed as conflict; no timestamp winner. Positive deletion retained across reset does not retire active enrollment. MDM-to-agent attribution independently requires complete current tuples. No body, Content-Type, Content-Encoding or Idempotency-Key; matching browser CSRF cookie/header even for GET; same-origin Fetch Metadata. No secret material or private handles.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `enrolmentId` (path, required)
 - Responses: 200 Authorized non-authorizing local snapshot; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Record not found; 409 Conflict; 429 Too Many Requests; 503 Storage unavailable or bounded snapshot/response exceeded.
 
 ## `POST /api/v1/mdm/enrolments/{enrolmentId}/agent-rollout/retry`
@@ -96,7 +116,12 @@ FleetRead reauthorized with projection in one read-only repeatable-read snapshot
 Start another automatic agent enrolment on one Mac now. It needs the same authority as changing the rollout setting: a person must be an Owner or Admin and confirms their sign-in in place when the server asks for it. The Mac must still qualify.
 
 - Agent credential: `approve_device_enrollment`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Responses: 202 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; confirm in place if step-up is required; 404 MDM enrolment not found; 409 agent-rollout-in-progress: one is already running on this Mac. agent-rollout-not-eligible: the Mac does not qualify now; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/mdm/enrolments/{enrolmentId}/app-auto-patch`
@@ -106,7 +131,11 @@ Read App Auto-Patch on one Mac
 Requires fleet.read. The Mac's own row of the App Auto-Patch assignments, with the titles App Auto-Patch holds there now. A title is reserved before it starts, active while App Auto-Patch may update it, and stopping until the Mac has gone back to ignoring it. lastReportAt is when the Mac's agent last read App Auto-Patch's state for one of those titles, however long ago, and null when it has not. An empty rolloutState, observedInstallation or installedBuild means nothing is known yet. No assignment or group is named, and nothing is asked of the Mac.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must exactly match the paired CSRF cookie
+    - `enrolmentId` (path, required)
 - Responses: 200 App Auto-Patch on the Mac; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 No such current Mac enrolment; 409 Conflict; 429 Too Many Requests; 503 Service unavailable.
 
 ## `GET /api/v1/mdm/enrolments/{enrolmentId}/applications`
@@ -116,7 +145,11 @@ Read an enrolment's enterprise package deliveries
 Requires a live browser session holding fleet.read and the paired CSRF cookie and X-CSRF-Token, GET included. No body, query, Content-Type or Idempotency-Key. Newest first, at most 50, truncated when older ones exist. Each delivery reports three separate facts: queued (the server's queue entry), acknowledgement (what the Mac answered to InstallEnterpriseApplication) and verification (a fresh inventory answer after acknowledgement). An acknowledgement is never installation. The package download URL is not returned. observedVersion is what the latest verification answer reported for the bundle; observedAt with a null version means that answer reported none. A package with no inventoried app bundle cannot be verified and ends not-verified. Deliveries made through the agent declaration route are not listed here.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Responses: 200 Deliveries; 400 Invalid request; 401 Invalid browser session or CSRF; 403 fleet.read required; 404 Unknown enrolment; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/mdm/enrolments/{enrolmentId}/commands`
@@ -126,7 +159,13 @@ Read MDM command history for an exact device enrolment
 FleetRead is reauthorized in a read-only transaction. Newest queue time first. A single cursor continues the list; alternatively commandUuid finds the exact row identified by an action receipt. Sent means the server offered the command, not that the device ran it. Acknowledged is the device response, not proof of the effect. A Settings command is failed when the device acknowledged it but refused a setting inside it, and the reason names that setting. Failure carries the device's error domain and numeric code when it reported them. Failure reasons are safe server wording, never raw device text or command bodies.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `commandUuid` (query), `cursor` (query), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `commandUuid` (query)
+    - `cursor` (query)
+    - `enrolmentId` (path, required)
 - Responses: 200 Authorized enrolment read; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Enrolment not found; 409 Conflict; 429 Too Many Requests; 503 Unavailable or response budget exceeded.
 
 ## `POST /api/v1/mdm/enrolments/{enrolmentId}/commands/cancel-pending`
@@ -158,7 +197,11 @@ Read every configuration source for an enrolment: layer entries, direct profile 
 Requires fleet.read reauthorized in the read snapshot. Accepted provenance is historical; latest evaluation and delivery workflow never prove current device application. Entries are the accepted layer generation. Intents are direct profile intents and operator-authored declarations assigned directly or by a cohort. When the materialised cohort assignment was targeted through All devices (macOS), its sourceKind is all-devices. An accepted standing profile selector appears as standing-all-devices when it wins, including for iPhone and iPad. An excluded enrolment does not get that claim, and a winning device exception retains its device provenance. A declaration state is the builder library word (OK, WARN, FAIL) taken only from a status report of the device's current authentication generation, and is null for a profile intent because profile workflow evidence is not generation-bound. Each intent also names its display name (null when none was set), its content revision by stored id (revisionId: a declaration's current revision, or a profile's desired body, or its applied body while a removal is in flight; null when no body is recorded) and its Apple type (type for a declaration; payloadTypes for a profile). No body digest or server token is returned. Device and user-channel enrolments are readable; a user-channel enrolment has no layer state. settingOverlaps warns about each setting that two or more payloads assigned to the enrolment both set (a declaration and a profile carrying the same Apple setting, two profiles of one payload type, or two settings declarations of one type): it names each payload (kind, the assignment id its intent is listed under, identifier, display name) and the Apple key it writes. Only keys Apple's schema defines are compared or named. An overlap never refuses an assignment; Apple's merge or precedence for the setting decides the device's value. It lists at most the read's item budget, and settingOverlapsTruncated is true when more exist. singleCopyClashes lists, on an iPhone or iPad, each payload type Apple allows only once that two or more assigned profiles carry, naming the profiles: only one of them can install, so put the payload in one profile. Such a type is left out of settingOverlaps between those profiles. It refuses no assignment. No payloads, server tokens or raw values are returned. Query, body, Content-Type, Content-Encoding and Idempotency-Key are refused. Every other list fails closed on overflow without truncation.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `enrolmentId` (path, required)
 - Responses: 200 Layer entries (accepted source history, observations explicitly unavailable), direct and cohort intents, and the separate latest evaluation; 400 Invalid request; 401 Unauthenticated; 403 Forbidden; 404 Missing enrolment; 409 Conflict; 429 Too Many Requests; 503 Unavailable or over budget; no partial view substituted.
 
 ## `POST /api/v1/mdm/enrolments/{enrolmentId}/declarative-management`
@@ -168,7 +211,13 @@ Request declarative-management enablement
 Requires OperationsCreate authority on the signed-in session (no passkey step-up) and the literal acknowledgement. Declarative device management cannot be turned off on this channel; it can only be emptied. A 202 confirms queue acceptance only, not device reconciliation. Same-key replay returns the original command UUID, token and timestamp; a new key requests another current-token sync. Browser authentication, including every replay, requires a credential-backed OperationsCreate session (Owner, Admin or Operator under the current capability matrix), the paired session/CSRF cookies and X-CSRF-Token. Requests have no query string or Content-Encoding header. A key belongs to the actor across all four routes and survives session refresh; reuse with a different operation, target or request is a 409. Success receipts do not expire, replay returns the original status/body without new effects or audit, and failed transactions leave the key retryable.
 
 - Agent credential: `operations.create`.
-- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Idempotency-Key` (header, required). Exactly one visible ASCII key with no commas or spaces; replays the exact durable response for this actor and request.
+    - `Origin` (header). Must equal the configured canonical HTTPS console origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required). Canonical non-zero UUID text.
 - Request body: `application/json` with `acknowledgeIrreversible` (required).
 - Responses: 202 Accepted; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Dependency unavailable.
 
@@ -179,7 +228,13 @@ Request declarative-management synchronization
 Requires mdm.remote-operations on the normal signed-in browser session, without step-up. Authority is checked again inside the effect transaction before and after the idempotency receipt lock, after the manifest and delivery-target locks, and before commit. This operation only requests synchronization for an already-enabled channel; it never enables DDM or creates a manifest. A 202 confirms queue acceptance only, not device reconciliation. The response and durable replay preserve the manifest token captured by the committed request. Equal-key replay returns the original committed response without a new command, queue row, wake, audit event or receipt. Missing or inactive DDM state is rejected.
 
 - Agent credential: `mdm.remote-operations`.
-- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Idempotency-Key` (header, required). Exactly one visible ASCII key with no commas or spaces; replays the exact durable response for this actor and request.
+    - `Origin` (header). Must equal the configured canonical HTTPS console origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required). Canonical non-zero UUID text.
 - Request body: `application/json`.
 - Responses: 202 Accepted; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Dependency unavailable.
 
@@ -200,7 +255,12 @@ Review or confirm one agent FileVault reveal
 
 Browser only. The credential's issuer, an Owner or Admin with recent confirmation, reviews one device and key generation, then confirms the draft in the same session. No custody is opened. The approval expires and may be used only once by the reviewed credential.
 
-- Parameters: `Origin` (header, required), `Sec-Fetch-Mode` (header, required), `Sec-Fetch-Site` (header, required), `X-CSRF-Token` (header, required), `enrolmentId` (path, required).
+- Parameters:
+    - `Origin` (header, required). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header, required). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header, required). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header, required). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Request body: `application/json`.
 - Responses: 200 Uncached review, without key material; 201 Uncached one-use reference; 400 Invalid request; 401 Invalid browser session or CSRF; 403 Refused; step-up-required when only the Owner or Admin confirmation has aged; 503 Unavailable or unknown commit outcome; not retryable.
 
@@ -211,7 +271,11 @@ Read the managed local administrator and its password custody for an enrolment's
 Requires a live browser session holding fleet.read and double-submit CSRF. Never returns a password or hash. Every version described is this enrolment's own. account is the managed administrator and primary account role this enrolment's AccountConfiguration created in the device's current MDM Authenticate generation (a wiped Mac that runs Setup Assistant again gets a new one), else its latest one. currentCredentialId names only a confirmed password in the current generation. credentials lists every version the device holds or may hold (every state but failed), then at most the 20 newest failed versions, newest first; no history hides the current version. Each custody version is pending until its AccountConfiguration or SetAutoAdminPassword is answered, then current (acknowledged), failed (refused or never sent; the previous version stays current) or uncertain (sent but unanswered; the device may hold it). An acknowledged rotation supersedes every other version; superseded passwords stay revealable because Apple changes only the login password of an administrator that holds a secure token. The server queues rotation at the earlier of the confirmed password's age limit and the first-reveal deadline of any version that may still be the current login password (rotationDueAt). rotationBlockedReason: no-managed-account (MDM never created this administrator; Apple's SetAutoAdminPassword cannot change it), change-open, account-guid-unknown (the device's own DeviceInformation AutoSetupAdminAccounts answer from its current MDM Authenticate generation does not name exactly one account with the managed short name), generation-unknown, rotation-not-confirmed (the Mac refused or did not answer an automatic rotation; manual retry is still available).
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Responses: 200 Status; 400 Invalid request or ineligible target; 401 Invalid browser session or CSRF; 403 fleet.read required; 409 Unknown target or conflicting custody state; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/mdm/enrolments/{enrolmentId}/local-admin/reveal`
@@ -243,7 +307,11 @@ Read the retained Lost Mode location fix
 Requires a fresh credential-backed session holding mdm.location.read (Owner with a native credential, or Admin) and double-submit CSRF. Only the last fix is retained, for the mdm.lostMode.locationRetentionSeconds runtime setting (default 7 days, 1 hour to 7 days); an expired fix is deleted and never returned. Every read, with or without a fix, appends one audit event that records only whether a fix was present.
 
 - Agent credential: `mdm.location.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Responses: 200 Retained fix or null; 400 Invalid request or ineligible target; 401 Invalid browser session or CSRF; 403 Fresh mdm.location.read authority required; 409 Unknown enrolment, or an inactive or retired holder (enrolment disabled or checked out, or its device channel retired); refused before any read or audit; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/mdm/enrolments/{enrolmentId}/lock-readiness`
@@ -253,7 +321,11 @@ Read whether recovery may rely on the held Recovery Lock and Activation Lock cre
 Requires a live browser session holding fleet.read and double-submit CSRF. Value-free. A credential from an earlier MDM Authenticate generation (re-enrolment or managed migration) is stale and never ready; only a verified Recovery Lock version and a bypass code escrowed from the device's current generation and active enrolment are ready. For a direct read, use a live Owner- or Admin-issued agent credential admitted for this operation as a bearer instead of a browser session. Do not send cookies, CSRF, Origin or Fetch Metadata headers. The server rechecks the agent grant in the read transaction.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Responses: 200 Readiness; 400 Invalid request or ineligible target; 401 Invalid browser session, CSRF or agent credential; 403 fleet.read required for browser sessions; a live grant for this operation required for agent credentials; 409 Unknown enrolment or conflicting custody state; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/mdm/enrolments/{enrolmentId}/lost-mode`
@@ -272,7 +344,11 @@ Requires a fresh credential-backed session holding mdm.lost-mode.manage (Owner w
 Read an organisation-owned enrolment's current holder, its history and operator details
 
 - Agent credential: `fleet.metadata.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/mdm/enrolments/{enrolmentId}/operator-metadata/details`
@@ -280,7 +356,13 @@ Read an organisation-owned enrolment's current holder, its history and operator 
 Edit the explicitly named operator fields, clearing any sent as null
 
 - Agent credential: `fleet.metadata.manage`.
-- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Request body: `application/json`.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
@@ -289,7 +371,13 @@ Edit the explicitly named operator fields, clearing any sent as null
 Assign, share or clear the exact enrolment's current directory holder
 
 - Agent credential: `fleet.metadata.manage`.
-- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Request body: `application/json` with `action` (required), `userName`.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 422 Unprocessable Entity; 429 Too Many Requests; 503 Unavailable.
 
@@ -300,7 +388,11 @@ Read Recovery Lock support, custody versions and readiness for an enrolment's de
 Requires a live browser session holding fleet.read and double-submit CSRF. Never returns a password. support and reason are the lock read model's Recovery Lock verdict; enabled is the device's own SecurityInfo IsRecoveryLockEnabled report. Each custody version is pending until SetRecoveryLock is answered, verifying until VerifyRecoveryLock confirms the new password, then current, cleared, failed (refused; the previous version stays current) or uncertain (the device may hold either password). A password an acknowledged clear removed is retiring, and stays revealable until a SecurityInfo answer from the device's current MDM Authenticate generation, received after the clear, reports the lock off; it is superseded from then on. An adopt version is a stale password re-bound to the current generation: verifying until VerifyRecoveryLock answers, then current, or failed for any answer other than PasswordVerified=true. generationCurrent is false for a version from an earlier MDM Authenticate generation or enrolment. readiness is ready only for a verified current-generation version the device's later report does not contradict. credentials lists every version the device may still hold, then the newest 20 of the rest. The device's active enrolment sees the whole device channel; any other enrolment sees only its own versions. revealable is false for a version this enrolment may not reveal.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `enrolmentId` (path, required)
 - Responses: 200 Status; 400 Invalid request or ineligible target; 401 Invalid browser session or CSRF; 403 fleet.read required; 409 Unknown enrolment or conflicting custody state; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/mdm/enrolments/{enrolmentId}/recovery-lock/changes`
@@ -343,7 +435,14 @@ Queue a one-time Settings item or device command
 Composed whenever Apple MDM is. On a signed-in OIDC session, Apple Settings items for iPhone and iPad require mdm.remote-operations. Mac, Apple TV and Apple Vision DeviceName and the stand-alone commands retain routine Owner or Admin authority. Authority is checked before target locks and rechecked after waits, on replay and before commit. Requires a persisted device-channel target outside User Enrollment and the generated Apple support of every key sent. Only DeviceName is available on Mac, Apple TV and Apple Vision. A Mac receives HostName too when the name forms a supported DNS label. Settings items need the issued AllowSettings right; DataRoaming and PersonalHotspot also need AllowQueryNetworkInformation. On iPhone and iPad, DeviceName, TimeZone (iOS 14 or later), Wallpaper and Bluetooth need supervision. AppAnalytics shares app analytics with developers, and DiagnosticSubmission sends diagnostics to Apple; both items are available only on a supervised Shared iPad's device channel. DataRoaming affects the primary SIM; enabling it also enables voice roaming; users may change these settings later. RefreshCellularPlans sends the carrier eSIM server URL as given and needs no access right. ClearRestrictionsPassword needs a supervised device that is not a Shared iPad and the typed confirmation; in iOS 12.2 and later it disables Screen Time when its settings are shared through iCloud and otherwise clears only the passcode. On a Shared iPad (an iPad whose current DeviceInformation answer reported IsMultiUser), the SharedDeviceConfiguration Settings item sets the storage quota, expected users, session timeouts, temporary sessions, sign-in domains, online authentication grace period, language setup and passcode policy; each key is optional, sends only when set and needs the iPadOS version Apple names for it. LogOutUser signs out the current user; MDM commands then pause for up to 2 minutes. DeleteUser removes one user named as the device lists it, or every user; without forceDeletion the device keeps a user with data still to sync and reports an error. LogOutUser and DeleteUser are stand-alone commands with routine Owner or Admin authority. 202 means durable queued intent, not execution, hardware support or sustained enforcement. Receipt and audit name the command and, for Settings, the item, and never a value, image or URL. Same actor/key replay requires current eligible target and authority; a changed request conflicts. No automatic retry, readback, cancellation or push-delivery claim.
 
 - Agent credential: any Owner or Admin credential.
-- Parameters: `Content-Type` (header, required), `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Content-Type` (header, required). Fixed value: `application/json`
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header). Must exactly equal the configured canonical origin
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must exactly match the paired CSRF cookie
+    - `enrolmentId` (path, required)
 - Request body: `application/json`.
 - Responses: 202 Queued receipt: enrolmentId, commandUuid, command, item (null unless command is Settings), state, requestedAt; 400 Malformed request, confirmation mismatch (parameter confirmation), unsupported target or missing issued right; 401 Invalid browser session or CSRF; 403 Settings action authority required; 409 Absent/inactive target, missing issued-rights provenance or replay conflict; 429 Too Many Requests; 503 Unavailable.
 
@@ -354,5 +453,9 @@ Read the setup tasks of a Mac's device enrolment
 Requires fleet.read reauthorized in the read snapshot. Always lists four tasks in order: enrolment, agent, policy and software. Nothing is stored for this read: each state comes from evidence of the device channel's current authentication generation, so a wiped Mac starts again and evidence from before the wipe completes nothing. There is no overall verdict, and enrolment alone completes no other task. The agent task is not-required unless the Mac is matched with an agent or an agent package was requested for it. The policy task on an MDM-only Mac uses the first profile install the Mac acknowledged or declaration it reported valid. A match, endpoint liveness and package delivery do not establish authenticated agent contact for this enrolment and generation. Unproven contact is unknown without a time or source. Agent policy acknowledgement requires its own generation-bound evidence; otherwise it is unknown. The software task reports the least advanced required item: a catalogue item assigned to the Mac, or, where none is assigned, a one-off signed package delivered to it (source delivery). Self-service packages are never required. A queued, sent or acknowledged install is waiting; only an observed version is done, and that is the expected version or, for a catalogue item, a newer one. failed means the Mac or the server refused it, expired means its time ran out, and no-contact means the task has waited 3600 seconds on a device that has not been in contact in that time. evidencedAt is when the reported evidence was made, null when there is none. required and observed count the evaluated items, at most 25, and truncated says more are required. Query, body, Content-Type, Content-Encoding and Idempotency-Key are refused.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `enrolmentId` (path, required)
 - Responses: 200 The four setup tasks; 400 Invalid request; 401 Unauthenticated; 403 Forbidden; 404 No such Mac enrolment or no unique agent-to-Mac match; 409 Conflict; 429 Too Many Requests; 503 Unavailable or over budget.

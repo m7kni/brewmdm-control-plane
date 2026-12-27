@@ -302,9 +302,5 @@ func refused(err error) error {
 }
 
 func parseID(value string) (uuid.UUID, error) {
-	id, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrNotFound
-	}
-	return id, nil
+	return canonicalid.ParseOr(value, ErrNotFound)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/setupbinding"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicedb"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
@@ -111,7 +112,7 @@ func (service *AuthenticationSessionService) Complete(ctx context.Context, reque
 		if !allowed {
 			return ErrDeviceAdmissionExceeded
 		}
-		lockedKey, err := deviceQueries.LockActiveDeviceKeyForAuthentication(ctx, devicedb.LockActiveDeviceKeyForAuthenticationParams{DeviceID: pgUUID(presentedDeviceID), KeyID: pgUUID(presentedKeyID)})
+		lockedKey, err := deviceQueries.LockActiveDeviceKeyForAuthentication(ctx, devicedb.LockActiveDeviceKeyForAuthenticationParams{DeviceID: pgconv.UUID(presentedDeviceID), KeyID: pgconv.UUID(presentedKeyID)})
 		if err != nil || !lockedKey.DeviceID.Valid || !lockedKey.KeyID.Valid {
 			if err := recordAdmissionFailure(ctx, deviceQueries, pre[:], "pre-resolution", now); err != nil {
 				return ErrDeviceAuthenticationUnavailable
@@ -139,7 +140,7 @@ func (service *AuthenticationSessionService) Complete(ctx context.Context, reque
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return ErrDeviceAuthenticationUnavailable
 		}
-		challenge, err := deviceQueries.LockDeviceAuthenticationChallengeForSession(ctx, devicedb.LockDeviceAuthenticationChallengeForSessionParams{ID: pgUUID(presentedChallengeID), DeviceID: lockedKey.DeviceID, KeyID: lockedKey.KeyID})
+		challenge, err := deviceQueries.LockDeviceAuthenticationChallengeForSession(ctx, devicedb.LockDeviceAuthenticationChallengeForSessionParams{ID: pgconv.UUID(presentedChallengeID), DeviceID: lockedKey.DeviceID, KeyID: lockedKey.KeyID})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return ErrDeviceAuthenticationUnavailable
 		}
@@ -155,7 +156,7 @@ func (service *AuthenticationSessionService) Complete(ctx context.Context, reque
 				anomalyClass = audit.DeviceAuthenticationSessionChallengeExpired
 				challengePending = true
 			}
-			return service.rejectKnownProof(ctx, tx, deviceQueries, pre[:], post[:], now, lockedKey.DeviceID, lockedKey.KeyID, pgUUID(presentedChallengeID), challengePending, anomalyClass, &rejected)
+			return service.rejectKnownProof(ctx, tx, deviceQueries, pre[:], post[:], now, lockedKey.DeviceID, lockedKey.KeyID, pgconv.UUID(presentedChallengeID), challengePending, anomalyClass, &rejected)
 		}
 		expected := endpoint.ProofExpectation{
 			InstanceID: instanceID.String(), Purpose: "device-session",
@@ -179,9 +180,9 @@ func (service *AuthenticationSessionService) Complete(ctx context.Context, reque
 		idleExpiresAt := now.Add(time.Duration(deviceauthv2.DeviceAuthenticationV2DeviceSessionIdleLifetimeSeconds) * time.Second)
 		absoluteExpiresAt := now.Add(time.Duration(deviceauthv2.DeviceAuthenticationV2DeviceSessionAbsoluteLifetimeSeconds) * time.Second)
 		if rows, err := deviceQueries.CreateDeviceSessionFromAuthenticationChallenge(ctx, devicedb.CreateDeviceSessionFromAuthenticationChallengeParams{
-			ID: pgUUID(sessionID), DeviceID: lockedKey.DeviceID, KeyID: lockedKey.KeyID,
-			AuthenticationChallengeID: challenge.ID, TokenDigest: tokenDigest[:], CreatedAt: pgTime(now),
-			IdleExpiresAt: pgTime(idleExpiresAt), AbsoluteExpiresAt: pgTime(absoluteExpiresAt),
+			ID: pgconv.UUID(sessionID), DeviceID: lockedKey.DeviceID, KeyID: lockedKey.KeyID,
+			AuthenticationChallengeID: challenge.ID, TokenDigest: tokenDigest[:], CreatedAt: pgconv.Timestamptz(now.UTC()),
+			IdleExpiresAt: pgconv.Timestamptz(idleExpiresAt.UTC()), AbsoluteExpiresAt: pgconv.Timestamptz(absoluteExpiresAt.UTC()),
 		}); err != nil || rows != 1 {
 			return ErrDeviceAuthenticationUnavailable
 		}
@@ -195,12 +196,12 @@ func (service *AuthenticationSessionService) Complete(ctx context.Context, reque
 		}
 		if err := deviceQueries.StoreAuthorityReceipt(ctx, devicedb.StoreAuthorityReceiptParams{
 			IdempotencyDigest: request.IdempotencyDigest, Operation: "device-session",
-			DeviceID: lockedKey.DeviceID, KeyID: lockedKey.KeyID, SessionID: pgUUID(sessionID),
-			RequestFingerprint: fingerprint[:], Receipt: receiptJSON, CreatedAt: pgTime(now),
+			DeviceID: lockedKey.DeviceID, KeyID: lockedKey.KeyID, SessionID: pgconv.UUID(sessionID),
+			RequestFingerprint: fingerprint[:], Receipt: receiptJSON, CreatedAt: pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return ErrDeviceAuthenticationUnavailable
 		}
-		if rows, err := endpointdb.New(tx).ConsumeDeviceAuthenticationChallenge(ctx, endpointdb.ConsumeDeviceAuthenticationChallengeParams{ID: challenge.ID, ConsumedAt: pgTime(now)}); err != nil || rows != 1 {
+		if rows, err := endpointdb.New(tx).ConsumeDeviceAuthenticationChallenge(ctx, endpointdb.ConsumeDeviceAuthenticationChallengeParams{ID: challenge.ID, ConsumedAt: pgconv.Timestamptz(now.UTC())}); err != nil || rows != 1 {
 			return ErrDeviceAuthenticationUnavailable
 		}
 		if err := recordSetupContact(ctx, tx, lockedKey.DeviceID, challenge.ID, now); err != nil {
@@ -245,7 +246,7 @@ func (service *AuthenticationSessionService) rejectKnownProof(ctx context.Contex
 		return ErrDeviceAuthenticationUnavailable
 	}
 	if challengePending {
-		if rows, err := queries.MarkDeviceAuthenticationChallengeFailed(ctx, devicedb.MarkDeviceAuthenticationChallengeFailedParams{ID: challengeID, FailedAt: pgTime(now)}); err != nil || rows != 1 {
+		if rows, err := queries.MarkDeviceAuthenticationChallengeFailed(ctx, devicedb.MarkDeviceAuthenticationChallengeFailedParams{ID: challengeID, FailedAt: pgconv.Timestamptz(now.UTC())}); err != nil || rows != 1 {
 			return ErrDeviceAuthenticationUnavailable
 		}
 	}
@@ -266,7 +267,7 @@ func (service *AuthenticationSessionService) rejectKnownProof(ctx context.Contex
 func recordAdmissionFailure(ctx context.Context, queries *devicedb.Queries, digest []byte, kind string, now time.Time) error {
 	windowEnd := now.Add(time.Duration(deviceadmission.DeviceAdmissionFailedProofWindowSeconds) * time.Second)
 	_, err := queries.RecordDeviceAdmissionFailure(ctx, devicedb.RecordDeviceAdmissionFailureParams{
-		KeyDigest: digest, KeyKind: kind, Now: pgTime(now), ExpiresAt: pgTime(windowEnd),
+		KeyDigest: digest, KeyKind: kind, Now: pgconv.Timestamptz(now.UTC()), ExpiresAt: pgconv.Timestamptz(windowEnd.UTC()),
 		MaxFailures: int32(deviceadmission.DeviceAdmissionFailedProofAttempts),
 	})
 	return err

@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/commandanalytics"
 )
 
@@ -44,7 +45,7 @@ type commandAnalyticsReadRoutes struct {
 
 func (routes commandAnalyticsReadRoutes) device(writer http.ResponseWriter, request *http.Request) {
 	deviceID := chi.URLParam(request, "deviceID")
-	if !routes.validRead(request, false) || !canonicalUUID(deviceID) {
+	if !routes.validRead(request, false) || !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -79,7 +80,7 @@ func (routes commandAnalyticsReadRoutes) fleet(writer http.ResponseWriter, reque
 		return
 	}
 	deviceID := request.URL.Query().Get("deviceId")
-	if deviceID != "" && !canonicalUUID(deviceID) {
+	if deviceID != "" && !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

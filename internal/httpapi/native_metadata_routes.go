@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicemeta"
 )
 
@@ -26,7 +27,7 @@ func (routes deviceMetadataRoutes) mountNativeMetadata(router chi.Router) {
 
 func (routes deviceMetadataRoutes) nativeMetadataRead(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "enrolmentId")
-	if !routes.validGET(r) || r.URL.RawQuery != "" || !canonicalUUID(id) {
+	if !routes.validGET(r) || r.URL.RawQuery != "" || !canonicalid.Valid(id) {
 		routes.failure(w, http.StatusBadRequest)
 		return
 	}
@@ -65,7 +66,7 @@ func (routes deviceMetadataRoutes) nativeMetadataDetails(w http.ResponseWriter, 
 func (routes deviceMetadataRoutes) nativeMetadataMutation(w http.ResponseWriter, r *http.Request, input any, apply func(nativeMetadataService, auth.Session, string, string) (devicemeta.MutationReceipt, error)) {
 	id := chi.URLParam(r, "enrolmentId")
 	key, ok := exactNonEmptyVisibleHeader(r, "Idempotency-Key")
-	if !ok || !routes.validMutation(r) || r.URL.RawQuery != "" || !canonicalUUID(id) {
+	if !ok || !routes.validMutation(r) || r.URL.RawQuery != "" || !canonicalid.Valid(id) {
 		routes.failure(w, http.StatusBadRequest)
 		return
 	}
@@ -88,7 +89,7 @@ func (routes deviceMetadataRoutes) nativeMetadataMutation(w http.ResponseWriter,
 		routes.serviceFailure(w, err)
 		return
 	}
-	if result.DeviceID != id || result.Action == "" || !canonicalUUID(result.SubjectID) || result.RecordedAt.IsZero() {
+	if result.DeviceID != id || result.Action == "" || !canonicalid.Valid(result.SubjectID) || result.RecordedAt.IsZero() {
 		routes.failure(w, http.StatusServiceUnavailable)
 		return
 	}

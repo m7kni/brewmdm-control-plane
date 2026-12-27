@@ -630,7 +630,7 @@ func endHold(ctx context.Context, tx pgx.Tx, id uuid.UUID, outcome string) error
 // FreshMacPackageInput converts an approved preparation or agent package pin
 // from Settings into a whole-file SHA-256 verified agent-route Input.
 func FreshMacPackageInput(enrolmentID string, pin runtimesettings.FreshMacPackagePin) (Input, bool) {
-	if !canonicalUUID(enrolmentID) || pin.BundleIdentifier == "" || pin.Version == "" || pin.URL == "" || pin.SHA256 == ([32]byte{}) || pin.Size <= 0 || pin.Size > math.MaxInt32 {
+	if !canonicalid.Valid(enrolmentID) || pin.BundleIdentifier == "" || pin.Version == "" || pin.URL == "" || pin.SHA256 == ([32]byte{}) || pin.Size <= 0 || pin.Size > math.MaxInt32 {
 		return Input{}, false
 	}
 	input := Input{
@@ -654,7 +654,7 @@ func FreshMacPackageInput(enrolmentID string, pin runtimesettings.FreshMacPackag
 // HomebrewPinInput converts the approved Homebrew installer pin from Settings
 // into the exact official-URL, whole-file-verified Input accepted by CreateAgent.
 func HomebrewPinInput(enrolmentID string, pin runtimesettings.HomebrewPin) (Input, bool) {
-	if !canonicalUUID(enrolmentID) || pin.Version == "" || pin.SHA256 == ([32]byte{}) || pin.Size <= 0 || pin.Size > math.MaxInt32 {
+	if !canonicalid.Valid(enrolmentID) || pin.Version == "" || pin.SHA256 == ([32]byte{}) || pin.Size <= 0 || pin.Size > math.MaxInt32 {
 		return Input{}, false
 	}
 	input := Input{

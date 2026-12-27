@@ -498,7 +498,7 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 	if err := validateRawNumbers(request.DeclarationType, request.Payload); err != nil {
 		return uuid.Nil, err
 	}
-	if err := validateManagedAppStorePin(request.DeclarationType, payload); err != nil {
+	if err := validateManagedAppSource(request.DeclarationType, payload); err != nil {
 		return uuid.Nil, err
 	}
 	// After target validation, so an enrolment-specific refusal keeps priority.
@@ -852,7 +852,7 @@ func (engine *PostgresEngine) assignTxWithReceiptClass(ctx context.Context, tx p
 	if err := validateRawNumbers(declaration.DeclarationType, declaration.Payload); err != nil {
 		return assignmentReceiptUnknown, storedPayloadRefusal(declaration.Identifier, err)
 	}
-	if err := validateManagedAppStorePin(declaration.DeclarationType, payload); err != nil {
+	if err := validateManagedAppSource(declaration.DeclarationType, payload); err != nil {
 		return assignmentReceiptUnknown, storedPayloadRefusal(declaration.Identifier, err)
 	}
 	if err := guardSecondUpdateEnforcement(ctx, tx, declarationID, declaration.DeclarationType, declaration.Payload, []uuid.UUID{enrolmentID}); err != nil {

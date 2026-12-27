@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	controlsecret "github.com/m7kni/brewmdm-control-plane/internal/endpointsecret"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -230,7 +231,7 @@ func (routes endpointSecretRoutes) agentDevice(writer http.ResponseWriter, reque
 		agentAuthenticationFailure(writer)
 		return "", false
 	}
-	if err != nil || !canonicalUUID(deviceID) {
+	if err != nil || !canonicalid.Valid(deviceID) {
 		writeFailure(writer, FailureSet{Dependency: ErrAgentSessionUnavailable})
 		return "", false
 	}

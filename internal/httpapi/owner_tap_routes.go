@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/ownerread"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/tap"
@@ -148,7 +149,7 @@ func (routes tapRoutes) create(writer http.ResponseWriter, request *http.Request
 }
 
 func (routes tapRoutes) validAuthoredOperation(operation tap.Operation, input tap.AuthorInput) bool {
-	if !canonicalUUID(operation.ID) || operation.TapName != input.TapName || operation.GitRemoteURL != input.GitRemoteURL || operation.ConnectionTrust != tap.ConnectionTrust || operation.CredentialHandoff != tap.CredentialHandoff || operation.CreatedAt.IsZero() || len(operation.Targets) == 0 || uint64(len(operation.Targets)) > routes.config.MaximumTargets {
+	if !canonicalid.Valid(operation.ID) || operation.TapName != input.TapName || operation.GitRemoteURL != input.GitRemoteURL || operation.ConnectionTrust != tap.ConnectionTrust || operation.CredentialHandoff != tap.CredentialHandoff || operation.CreatedAt.IsZero() || len(operation.Targets) == 0 || uint64(len(operation.Targets)) > routes.config.MaximumTargets {
 		return false
 	}
 	seen := make(map[string]struct{}, len(operation.Targets))
@@ -162,7 +163,7 @@ func (routes tapRoutes) validAuthoredOperation(operation tap.Operation, input ta
 		seen[target.TargetBinding.EndpointID] = struct{}{}
 	}
 	for _, mac := range operation.LeftOut {
-		if _, duplicate := seen[mac.EndpointID]; duplicate || !canonicalUUID(mac.EndpointID) {
+		if _, duplicate := seen[mac.EndpointID]; duplicate || !canonicalid.Valid(mac.EndpointID) {
 			return false
 		}
 		seen[mac.EndpointID] = struct{}{}
@@ -181,7 +182,7 @@ func (routes tapRoutes) validAuthoredOperation(operation tap.Operation, input ta
 }
 
 func validTapOperationTarget(target protocol.OperationTargetSnapshotEntryV1) bool {
-	return canonicalUUID(target.TargetBinding.EndpointID) && canonicalUUID(target.TargetBinding.DeviceKeyID) &&
+	return canonicalid.Valid(target.TargetBinding.EndpointID) && canonicalid.Valid(target.TargetBinding.DeviceKeyID) &&
 		canonicalOwnerOperationDigest(target.TargetBinding.DeviceKeyFingerprint) && target.TargetBinding.AuthorityVersion > 0 &&
 		target.PolicyIdentity.EffectiveRevision > 0 && canonicalOwnerOperationDigest(target.PolicyIdentity.AuthenticatedEnvelopeDigest)
 }
@@ -216,7 +217,7 @@ func (routes tapRoutes) decodeCreate(fields map[string]json.RawMessage) (tap.Aut
 		}
 		seen := make(map[string]struct{}, len(input.TargetEndpointIDs))
 		for _, endpointID := range input.TargetEndpointIDs {
-			if !canonicalUUID(endpointID) {
+			if !canonicalid.Valid(endpointID) {
 				return tap.AuthorInput{}, nil, false
 			}
 			if _, duplicate := seen[endpointID]; duplicate {
@@ -232,7 +233,7 @@ func (routes tapRoutes) decodeCreate(fields map[string]json.RawMessage) (tap.Aut
 		}
 		groupID, groupOK := decodeJSONString(groupFields["groupId"])
 		revision, revisionOK := decodeOwnerOperationInteger(groupFields["revision"])
-		if !groupOK || !canonicalUUID(groupID) || !revisionOK || revision <= 0 {
+		if !groupOK || !canonicalid.Valid(groupID) || !revisionOK || revision <= 0 {
 			return tap.AuthorInput{}, nil, false
 		}
 		input.TargetGroup = &tap.GroupTarget{GroupID: groupID, Revision: uint64(revision)}

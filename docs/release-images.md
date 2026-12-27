@@ -11,7 +11,9 @@ Some commits have no image. A documentation change can skip publication and a la
 push can replace a waiting build. If a tag is missing, use a published revision and
 [pin its digest](guide/self-hosting/compose.md#choose-an-image).
 
-No image carries a release tag yet. Self-hosting is for evaluation only.
+For a release commit, the publisher verifies the index and tags that same digest with the
+exact version, such as `v1.2.3`. It refuses to move an existing version tag to a different
+digest. Self-hosting is for evaluation only.
 
 ## Package availability
 

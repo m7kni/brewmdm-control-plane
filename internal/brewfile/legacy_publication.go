@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -45,7 +46,7 @@ type LegacyPublicationAdoption struct {
 // ReviewLegacyPublication exposes exact current source, not historical source.
 // Unsupported/unknown old selectors remain unqualified, even after human review.
 func (s *Service) ReviewLegacyPublication(ctx context.Context, session auth.Session, id string) (LegacyPublicationReview, error) {
-	if s == nil || s.pool == nil || ctx == nil || !canonicalID(id) {
+	if s == nil || s.pool == nil || ctx == nil || !canonicalid.Valid(id) {
 		return LegacyPublicationReview{}, ErrInvalidInput
 	}
 	var result LegacyPublicationReview
@@ -66,7 +67,7 @@ func (s *Service) ReviewLegacyPublication(ctx context.Context, session auth.Sess
 // AdoptLegacyPublication records prospective authority only. It never changes a
 // draft, signs policy, fills historical contribution custody or replaces NULLs.
 func (s *Service) AdoptLegacyPublication(ctx context.Context, session auth.Session, input AdoptLegacyPublicationInput) (LegacyPublicationAdoption, error) {
-	if s == nil || s.pool == nil || ctx == nil || !canonicalID(input.ID) || !input.Reviewed || input.ExpectedConfigurationRevision == 0 || input.ExpectedConfigurationRevision > 1<<53-1 || input.ObservedLegacyPolicyRevision == 0 || input.ObservedLegacyPolicyRevision > 1<<53-1 {
+	if s == nil || s.pool == nil || ctx == nil || !canonicalid.Valid(input.ID) || !input.Reviewed || input.ExpectedConfigurationRevision == 0 || input.ExpectedConfigurationRevision > 1<<53-1 || input.ObservedLegacyPolicyRevision == 0 || input.ObservedLegacyPolicyRevision > 1<<53-1 {
 		return LegacyPublicationAdoption{}, ErrInvalidInput
 	}
 	digest, err := hex.DecodeString(input.SourceDigest)

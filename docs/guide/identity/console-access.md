@@ -91,8 +91,18 @@ when it moves between groups, and pagination cursors recheck current membership
 on every page. Group selectors and group summaries show only permitted groups
 and their current members, while creating, changing or deleting group rules and
 rosters stays fleet-wide. Navigation reflects the person's effective access for
-each feature, not the scope of any one role. For token limits, see
+each feature, not the scope of any one role. Links to fleet-wide pages and
+settings require the corresponding fleet-wide access. A group-limited reader
+with `endpoint.update.read` or `diagnostics.manage` can still open Diagnostics
+from Devices. The former permits scoped lookups; the latter permits scoped
+overrides. For token limits, see
 [automation credentials](#give-automation-a-separate-credential).
+
+The search palette uses each page or setting's own access when showing results
+and recent destinations. If your `fleet.read` grant is limited to groups, record
+searches cover only devices and enrolments in your scope. Previously opened
+records are hidden from recent results because their group membership has not
+been rechecked.
 
 If all selected groups are deleted, the assignment remains limited and covers no
 devices until you add another group or make it fleet-wide. Unverified links between
@@ -299,6 +309,10 @@ operations. Choosing the fleet changes the devices in reach, not this list of ac
 | `packages:read` | Read approved catalogue summaries, item details and visible status. With a group limit, items must be assigned or offered to a reachable device. | `fleet:read` |
 | `packages:install` | Install an approved package on one eligible Mac. With a group limit, the package must be assigned or offered to that Mac. | `fleet:read` and `packages:read` |
 
+A token with `scripts:run` can schedule a one-off run, but selected-action tokens cannot list or
+cancel scheduled requests. Use an eligible browser session or full-access agent credential for those
+actions. See [scheduled script runs](../../device-administration.md#schedule-a-one-off-script-run).
+
 Actions must be present on the token even when they're prerequisites for another
 action. Each operation still needs all its required permissions on one qualifying
 role assignment for the target. The [API reference](../../api/reference/access.md)
@@ -308,6 +322,10 @@ describes `actions` and `scope`, which replace `scopes` for this token type. The
 A script approval covers the exact revision, independently of which Macs the token
 can reach. An approval for one group can support a run in another. The token still
 needs access to the target and cannot give one-off approval to an unapproved revision.
+A retained **Not started** result for an expired request is visible to the token
+that requested the run, provided the script revision remains approved and the
+device is in scope. Another token from the same issuer cannot read that result
+unless it also requested the run.
 
 ### Review, rotate or revoke a selected token
 

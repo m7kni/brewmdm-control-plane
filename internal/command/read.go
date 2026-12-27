@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/operationsdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -103,7 +104,7 @@ func loadTargetTransitionTimes(ctx context.Context, tx pgx.Tx, operationID uuid.
 		if err != nil {
 			return ErrUnavailable
 		}
-		id := operationPGUUID(endpointID)
+		id := pgconv.UUID(endpointID)
 		endpointIDs = append(endpointIDs, id)
 		byEndpoint[id] = &targets[i]
 	}
@@ -113,7 +114,7 @@ func loadTargetTransitionTimes(ctx context.Context, tx pgx.Tx, operationID uuid.
 		LEFT JOIN operation_acknowledgements AS acknowledgement
 		  ON (acknowledgement.delivery_attempt_id, acknowledgement.operation_id, acknowledgement.endpoint_id) =
 		     (target.current_delivery_attempt_id, target.operation_id, target.endpoint_id)
-		WHERE target.operation_id=$1 AND target.endpoint_id=ANY($2::uuid[])`, operationPGUUID(operationID), endpointIDs)
+		WHERE target.operation_id=$1 AND target.endpoint_id=ANY($2::uuid[])`, pgconv.UUID(operationID), endpointIDs)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -424,7 +425,7 @@ func operationListFilter(input ListFilter) (operationListQueryFilter, error) {
 		if err != nil {
 			return operationListQueryFilter{}, ErrInvalid
 		}
-		result.endpointID = operationPGUUID(endpointID)
+		result.endpointID = pgconv.UUID(endpointID)
 	}
 	if input.From != nil {
 		if input.From.IsZero() {
@@ -556,7 +557,7 @@ func operationCursorID(value string) pgtype.UUID {
 		return pgtype.UUID{}
 	}
 	id, _ := canonicalUUID(value)
-	return operationPGUUID(id)
+	return pgconv.UUID(id)
 }
 func operationListCursorValue(view OperationView, sort OperationListSort) string {
 	if sort == OperationListSortPackageIdentity {
@@ -608,7 +609,7 @@ func listOperationRows(ctx context.Context, queries *operationsdb.Queries, filte
 			start = pgtype.NegativeInfinity
 		}
 		params.CursorCreatedAt = pgtype.Timestamptz{InfinityModifier: start, Valid: true}
-		params.CursorOperationID = operationPGUUID(uuid.Nil)
+		params.CursorOperationID = pgconv.UUID(uuid.Nil)
 	}
 	if ascending {
 		rows, err := queries.ListOperationsByCreatedAsc(ctx, operationsdb.ListOperationsByCreatedAscParams(params))
@@ -727,7 +728,7 @@ func listScopedOperationRows(ctx context.Context, tx pgx.Tx, filter operationLis
 				start = pgtype.NegativeInfinity
 			}
 			cursorAt = pgtype.Timestamptz{InfinityModifier: start, Valid: true}
-			cursorID = operationPGUUID(uuid.Nil)
+			cursorID = pgconv.UUID(uuid.Nil)
 		}
 		cursorClause = `(operation.created_at, operation.id) ` + op + ` ($3::timestamptz, $4::uuid)`
 		args = []any{
@@ -934,26 +935,26 @@ func loadOperationView(ctx context.Context, queries *operationsdb.Queries, opera
 	if queries == nil {
 		return OperationView{}, ErrUnavailable
 	}
-	operation, err := queries.GetOperation(ctx, operationPGUUID(operationID))
+	operation, err := queries.GetOperation(ctx, pgconv.UUID(operationID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OperationView{}, ErrNotFound
 	}
 	if err != nil {
 		return OperationView{}, ErrUnavailable
 	}
-	counts, err := queries.GetOperationTargetCounts(ctx, operationPGUUID(operationID))
+	counts, err := queries.GetOperationTargetCounts(ctx, pgconv.UUID(operationID))
 	if err != nil {
 		return OperationView{}, ErrUnavailable
 	}
 	var group *operationsdb.GetOperationGroupProvenanceRow
-	groupRow, err := queries.GetOperationGroupProvenance(ctx, operationPGUUID(operationID))
+	groupRow, err := queries.GetOperationGroupProvenance(ctx, pgconv.UUID(operationID))
 	if err == nil {
 		group = &groupRow
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return OperationView{}, ErrUnavailable
 	}
 	var child *operationsdb.GetOperationCampaignChildRow
-	childRow, err := queries.GetOperationCampaignChild(ctx, operationPGUUID(operationID))
+	childRow, err := queries.GetOperationCampaignChild(ctx, pgconv.UUID(operationID))
 	if err == nil {
 		child = &childRow
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -965,9 +966,9 @@ func loadOperationView(ctx context.Context, queries *operationsdb.Queries, opera
 	}
 	// A whole UUID can only match itself. Keep substring searches and cursor
 	// checks in PageOperationTargets, and the aggregate counts operation-wide.
-	params := operationsdb.ListOperationTargetsParams{OperationID: operationPGUUID(operationID)}
+	params := operationsdb.ListOperationTargetsParams{OperationID: pgconv.UUID(operationID)}
 	if id, err := canonicalUUID(strings.ToLower(search)); err == nil {
-		params.EndpointID = operationPGUUID(id)
+		params.EndpointID = pgconv.UUID(id)
 	}
 	rows, err := queries.ListOperationTargets(ctx, params)
 	if err != nil {
@@ -987,7 +988,7 @@ func loadScopedOperationView(ctx context.Context, tx pgx.Tx, queries *operations
 	if queries == nil || tx == nil {
 		return OperationView{}, ErrUnavailable
 	}
-	operation, err := queries.GetOperation(ctx, operationPGUUID(operationID))
+	operation, err := queries.GetOperation(ctx, pgconv.UUID(operationID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OperationView{}, ErrNotFound
 	}
@@ -1026,14 +1027,14 @@ WHERE target.operation_id = $1
 		return OperationView{}, ErrNotFound
 	}
 	var group *operationsdb.GetOperationGroupProvenanceRow
-	groupRow, err := queries.GetOperationGroupProvenance(ctx, operationPGUUID(operationID))
+	groupRow, err := queries.GetOperationGroupProvenance(ctx, pgconv.UUID(operationID))
 	if err == nil {
 		group = &groupRow
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return OperationView{}, ErrUnavailable
 	}
 	var child *operationsdb.GetOperationCampaignChildRow
-	childRow, err := queries.GetOperationCampaignChild(ctx, operationPGUUID(operationID))
+	childRow, err := queries.GetOperationCampaignChild(ctx, pgconv.UUID(operationID))
 	if err == nil {
 		child = &childRow
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -1045,7 +1046,7 @@ WHERE target.operation_id = $1
 	}
 	var endpointFilter pgtype.UUID
 	if id, err := canonicalUUID(strings.ToLower(search)); err == nil {
-		endpointFilter = operationPGUUID(id)
+		endpointFilter = pgconv.UUID(id)
 	}
 	rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
 	SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
@@ -1144,8 +1145,4 @@ func projectOperationTargetRow(operationID uuid.UUID, row operationsdb.ListOpera
 		}
 	}
 	return target, nil
-}
-
-func operationPGUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
 }

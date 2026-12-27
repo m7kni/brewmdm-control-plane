@@ -304,7 +304,7 @@ func TestSignedProtectedRelayFetchReturnsSelectedRevision(t *testing.T) {
 		headerValue  = "SYNTHETIC-SIGNED-FIXTURE"
 		ordinaryID   = "com.example.app"
 		ordinaryType = "com.apple.configuration.app.managed"
-		ordinaryBody = `{"BundleID":"com.example.app"}`
+		ordinaryBody = `{"BundleID":"com.example.app","InstallBehavior":{"License":{"Assignment":"Device"}}}`
 		capabilities = `{"StatusItems":{"management.client-capabilities":{"supported-payloads":{"declarations":{"configurations":["` + relayType + `","` + ordinaryType + `"]}}}},"Errors":[]}`
 	)
 	graph := newOwnedCheckinGraph(t)
@@ -692,7 +692,7 @@ func TestSignedDeclarationReadsSurviveReenrolment(t *testing.T) {
 	if reply := request("status", body); reply.status != 200 {
 		t.Fatalf("status report = %d", reply.status)
 	}
-	if _, err := engine.Save(f.ctx, declarative.SaveRequest{DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: identifier, Payload: []byte(`{"BundleID":"com.example.app"}`), EnrolmentIDs: []uuid.UUID{enrolment}}); err != nil {
+	if _, err := engine.Save(f.ctx, declarative.SaveRequest{DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: identifier, Payload: []byte(`{"BundleID":"com.example.app","InstallBehavior":{"License":{"Assignment":"Device"}}}`), EnrolmentIDs: []uuid.UUID{enrolment}}); err != nil {
 		t.Fatal(err)
 	}
 	subscription := "com.brewmdm.status-subscriptions." + enrolment.String()
@@ -770,7 +770,7 @@ func TestSignedDeclarationReadsSurviveReenrolment(t *testing.T) {
 	if err != nil || declarative.ParseClientCapabilities(capabilities).Known {
 		t.Fatalf("fixture unexpectedly has current capabilities before the write: %v", err)
 	}
-	if _, err := engine.Save(f.ctx, declarative.SaveRequest{DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: newIdentifier, Payload: []byte(`{"BundleID":"com.example.other"}`), EnrolmentIDs: []uuid.UUID{enrolment}}); err != nil {
+	if _, err := engine.Save(f.ctx, declarative.SaveRequest{DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: newIdentifier, Payload: []byte(`{"BundleID":"com.example.other","InstallBehavior":{"License":{"Assignment":"Device"}}}`), EnrolmentIDs: []uuid.UUID{enrolment}}); err != nil {
 		t.Fatal(err)
 	}
 	for position, endpoint := range endpoints {

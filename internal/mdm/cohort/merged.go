@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layering"
 )
 
@@ -53,7 +54,7 @@ func (s *Service) mergeConflicts(ctx context.Context, tx pgx.Tx, reads *captureR
 	nativeUpdatePayloads := map[string][]byte{}
 	// Include operator native declarations; exact current cohort assignment rows
 	// are represented by the reservation instead, never merely by declaration ID.
-	if canonicalUUID(d.EnrolmentID) {
+	if canonicalid.Valid(d.EnrolmentID) {
 		operator, err := reads.nativeDeclarations.get(ctx, tx, uuid.MustParse(d.EnrolmentID))
 		if err != nil {
 			return err

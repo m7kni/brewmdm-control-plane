@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/update"
 	"github.com/m7kni/brewmdm-protocol/go/endpointupdate"
 )
@@ -65,7 +66,7 @@ func MountOwnerEndpointUpdateRoutes(router chi.Router, config OwnerEndpointUpdat
 }
 
 func (routes ownerEndpointUpdateRoutes) readDeviceUpdateAssignment(writer http.ResponseWriter, request *http.Request) {
-	if len(request.URL.Query()) != 0 || !canonicalUUID(chi.URLParam(request, "deviceId")) {
+	if len(request.URL.Query()) != 0 || !canonicalid.Valid(chi.URLParam(request, "deviceId")) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -117,7 +118,7 @@ func (routes ownerEndpointUpdateRoutes) readRelease(writer http.ResponseWriter, 
 		return
 	}
 	releaseID := chi.URLParam(request, "releaseId")
-	if !canonicalUUID(releaseID) {
+	if !canonicalid.Valid(releaseID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -256,7 +257,7 @@ func (routes ownerEndpointUpdateRoutes) assignRing(writer http.ResponseWriter, r
 	}
 	deviceID := chi.URLParam(request, "deviceId")
 	ring, ringOK := decodeJSONString(fields["ring"])
-	if !canonicalUUID(deviceID) || !ringOK || !ownerEndpointUpdateRing(update.Ring(ring)) {
+	if !canonicalid.Valid(deviceID) || !ringOK || !ownerEndpointUpdateRing(update.Ring(ring)) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -342,7 +343,7 @@ func (routes ownerEndpointUpdateRoutes) transition(writer http.ResponseWriter, r
 		return
 	}
 	releaseID := chi.URLParam(request, "releaseId")
-	if !canonicalUUID(releaseID) {
+	if !canonicalid.Valid(releaseID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -436,7 +437,7 @@ type ownerEndpointUpdateRingsResponse struct {
 }
 
 func validOwnerEndpointUpdateRelease(release update.Release) bool {
-	return canonicalUUID(release.ID) && release.Version != "" && release.Variant.Valid() &&
+	return canonicalid.Valid(release.ID) && release.Version != "" && release.Variant.Valid() &&
 		ownerEndpointUpdateState(release.Rollout.Rings.Canary) && ownerEndpointUpdateState(release.Rollout.Rings.Early) && ownerEndpointUpdateState(release.Rollout.Rings.Broad)
 }
 
@@ -467,7 +468,7 @@ func validOwnerEndpointUpdateReleaseDetail(detail update.ReleaseDetail) bool {
 	}
 	for _, entry := range detail.TransitionHistory {
 		if !ownerEndpointUpdateRing(entry.Ring) || !ownerEndpointUpdateState(entry.FromState) || !ownerEndpointUpdateState(entry.ToState) || entry.FromState == entry.ToState || entry.OccurredAt.IsZero() || entry.OccurredAt.Location() != time.UTC ||
-			entry.ActorUserID != nil && !canonicalUUID(*entry.ActorUserID) {
+			entry.ActorUserID != nil && !canonicalid.Valid(*entry.ActorUserID) {
 			return false
 		}
 		switch entry.Reason {
@@ -487,7 +488,7 @@ func validOwnerEndpointUpdateReleaseDetail(detail update.ReleaseDetail) bool {
 }
 
 func validOwnerEndpointUpdateReleaseSummary(item update.ReleaseSummary) bool {
-	if !canonicalUUID(item.ID) || item.Version == "" || !item.Variant.Valid() || !utf8.ValidString(item.Version) || uint64(len([]byte(item.Version))) > endpointupdate.EndpointUpdateV1ReleaseVersionUTF8Bytes || item.CreatedAt.IsZero() || item.CreatedAt.Location() != time.UTC ||
+	if !canonicalid.Valid(item.ID) || item.Version == "" || !item.Variant.Valid() || !utf8.ValidString(item.Version) || uint64(len([]byte(item.Version))) > endpointupdate.EndpointUpdateV1ReleaseVersionUTF8Bytes || item.CreatedAt.IsZero() || item.CreatedAt.Location() != time.UTC ||
 		(item.State != update.ReleaseStateActive && item.State != update.ReleaseStateHalted && item.State != update.ReleaseStateComplete) {
 		return false
 	}
@@ -520,7 +521,7 @@ func validOwnerEndpointUpdateCauseCounts(values []update.FailureCauseCount, maxi
 }
 
 func validOwnerEndpointUpdateDeviceAssignment(value update.DeviceUpdateAssignment) bool {
-	if !canonicalUUID(value.ReleaseID) || value.Version == "" || !ownerEndpointUpdateRing(value.Ring) ||
+	if !canonicalid.Valid(value.ReleaseID) || value.Version == "" || !ownerEndpointUpdateRing(value.Ring) ||
 		(value.State != "assigned" && value.State != "staged" && value.State != "applied" && value.State != "failed") || value.RefusalCount > endpointupdate.EndpointUpdateV1MaximumSafeInteger {
 		return false
 	}

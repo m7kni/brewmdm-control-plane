@@ -253,17 +253,19 @@ func TestMDMDeclarationSyncUsesEmptySchemaAndSyncAuthority(t *testing.T) {
 	t.Parallel()
 	validSession := auth.Session{ID: "44444444-4444-4444-8444-444444444444", UserID: "55555555-5555-4555-8555-555555555555", Scope: authz.GeneralSession}
 	for _, test := range []struct {
-		name       string
-		body       string
-		forceQuery bool
-		want       int
-		wantCalls  int
+		name        string
+		body        string
+		enrolmentID string
+		forceQuery  bool
+		want        int
+		wantCalls   int
 	}{
 		{name: "empty object", body: `{}`, want: http.StatusAccepted, wantCalls: 1},
 		{name: "whitespace around object", body: " \n{}\t", want: http.StatusAccepted, wantCalls: 1},
 		{name: "extra key", body: `{"unexpected":true}`, want: http.StatusBadRequest},
 		{name: "trailing JSON", body: `{} {}`, want: http.StatusBadRequest},
 		{name: "forced empty query", body: `{}`, forceQuery: true, want: http.StatusBadRequest},
+		{name: "nil enrolment ID", body: `{}`, enrolmentID: "00000000-0000-0000-0000-000000000000", want: http.StatusBadRequest},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			spy := &declarationRouteMutationSpy{}
@@ -274,7 +276,11 @@ func TestMDMDeclarationSyncUsesEmptySchemaAndSyncAuthority(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			request := declarationRouteRequest("/api/v1/mdm/enrolments/22222222-2222-4222-8222-222222222222/declarative-management/sync", test.body)
+			enrolmentID := test.enrolmentID
+			if enrolmentID == "" {
+				enrolmentID = "22222222-2222-4222-8222-222222222222"
+			}
+			request := declarationRouteRequest("/api/v1/mdm/enrolments/"+enrolmentID+"/declarative-management/sync", test.body)
 			if test.forceQuery {
 				request.URL.ForceQuery = true
 			}

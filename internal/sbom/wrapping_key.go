@@ -3,6 +3,8 @@ package sbom
 import (
 	"context"
 	"sync"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 // StaticAttestationWrappingKeyProvider is an in-memory adapter for separately
@@ -16,7 +18,7 @@ type StaticAttestationWrappingKeyProvider struct {
 }
 
 func NewStaticAttestationWrappingKeyProvider(sourceID, activeReference string, keys map[string][]byte) (*StaticAttestationWrappingKeyProvider, error) {
-	if !canonicalUUID(sourceID) || !validReference(activeReference) || len(keys) == 0 {
+	if !canonicalid.Valid(sourceID) || !validReference(activeReference) || len(keys) == 0 {
 		return nil, ErrAttestationUnavailable
 	}
 	owned := make(map[string][]byte, len(keys))

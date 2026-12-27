@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layercompose"
 )
@@ -61,7 +62,7 @@ func (routes deviceGroupRoutes) readAppRemovals(writer http.ResponseWriter, requ
 
 func (routes deviceGroupRoutes) appRemovalsInput(request *http.Request) (groups.AppRemovalsInput, bool) {
 	input := groups.AppRemovalsInput{GroupID: chi.URLParam(request, "groupId")}
-	if !canonicalUUID(input.GroupID) || request.Body == nil {
+	if !canonicalid.Valid(input.GroupID) || request.Body == nil {
 		return input, false
 	}
 	raw, err := io.ReadAll(io.LimitReader(request.Body, int64(routes.config.IngressBytes)+1)) // #nosec G115 -- route construction bounds IngressBytes below MaxInt64.

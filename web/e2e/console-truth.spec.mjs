@@ -2256,6 +2256,10 @@ test('scoped office operator opens Library > Scripts, sees approved revision wit
       json: { items: [], waitingForUser: [], closedRequests: [] },
     })
   })
+  await page.route(
+    `**/api/v1/scripts/${approvedScriptId}/scheduled-runs*`,
+    (route) => route.fulfill({ json: { items: [] } }),
+  )
   await page.route('**/api/v1/devices?*', (route) => {
     const base = structuredClone(consoleAnswer('/api/v1/devices'))
     const sample = base.items[0]

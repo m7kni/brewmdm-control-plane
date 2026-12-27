@@ -157,7 +157,7 @@ func (service *Service) CreateTx(ctx context.Context, tx pgx.Tx, scope *mdmbound
 }
 
 func (service *Service) createTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, session auth.Session, input Input, agent *AgentDelivery, catalogue catalogueAuthority, accepted ...*mdmboundary.AcceptedCohortAuthority) (Delivery, error) {
-	if service == nil || service.pool == nil || !canonicalUUID(input.EnrolmentID) || input.BundleIdentifier == "" || len(input.BundleIdentifier) > 255 || input.ExpectedVersion == "" || len(input.ExpectedVersion) > 255 || input.Package.Validate() != nil {
+	if service == nil || service.pool == nil || !canonicalid.Valid(input.EnrolmentID) || input.BundleIdentifier == "" || len(input.BundleIdentifier) > 255 || input.ExpectedVersion == "" || len(input.ExpectedVersion) > 255 || input.Package.Validate() != nil {
 		return Delivery{}, ErrInvalidDelivery
 	}
 	if session.SelectedGrant != nil && (!catalogue.checked || catalogue.assigned || catalogue.scheduled || catalogue.selfService || agent != nil || len(accepted) != 0) {
@@ -468,13 +468,12 @@ func validManifestID(id string) bool {
 }
 
 func installCommand(commandUUID, manifestURL string) ([]byte, error) {
-	if !canonicalUUID(commandUUID) || !validOrigin(strings.TrimSuffix(manifestURL, "/manifest")) {
+	if !canonicalid.Valid(commandUUID) || !validOrigin(strings.TrimSuffix(manifestURL, "/manifest")) {
 		return nil, ErrInvalidDelivery
 	}
 	return plist.Marshal(map[string]any{"CommandUUID": commandUUID, "Command": map[string]any{"RequestType": "InstallEnterpriseApplication", "ManifestURL": manifestURL}})
 }
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }
-func validOrigin(value string) bool   { parsed, err := urlParse(value); return err == nil && parsed }
+func validOrigin(value string) bool { parsed, err := urlParse(value); return err == nil && parsed }
 func urlParse(value string) (bool, error) {
 	// Keep the same strict URL contract as Package without accepting paths,
 	// credentials, queries or fragments for a server-origin setting.

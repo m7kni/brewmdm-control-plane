@@ -46,14 +46,12 @@ func (store *PostgresStore) withdrawLayerUnitTx(ctx context.Context, tx pgx.Tx, 
 	if err != nil {
 		return result, err
 	}
-	state, action, requestType := "imperative_remove_pending", "remove", "RemoveProfile"
-	if declaration != nil {
-		state, action, requestType = "declarative_withdrawal_observation_pending", "withdrawal_observation", "ProfileList"
-	} else if priorState == "absent" && !predecessor.Valid {
-		state = "absent"
+	step := firstProfileStep(false, Route(route), declaration != nil)
+	if declaration == nil && priorState == "absent" && !predecessor.Valid {
+		step = profileStep{state: "absent"}
 	}
 	receipt := uuid.New()
-	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET desired_present=false,desired_profile_id=NULL,generation=$2,transition_state=$3,authority_receipt_id=$4,blocking_predecessor_queue_id=$5,retry_after=NULL,layer_generation=$6,updated_at=$7 WHERE id=$1`, assignment, generation, state, receipt, predecessor, authority.Generation, now); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET desired_present=false,desired_profile_id=NULL,generation=$2,transition_state=$3,authority_receipt_id=$4,blocking_predecessor_queue_id=$5,retry_after=NULL,layer_generation=$6,updated_at=$7 WHERE id=$1`, assignment, generation, step.state, receipt, predecessor, authority.Generation, now); err != nil {
 		return result, err
 	}
 	setDigest, err := LayerContributorDigest(nil)
@@ -74,7 +72,7 @@ func (store *PostgresStore) withdrawLayerUnitTx(ctx context.Context, tx pgx.Tx, 
 	result.AssignmentID = assignment
 	result.ProfileGeneration = generation
 	result.Changed = true
-	if state == "absent" || predecessor.Valid {
+	if step.state == "absent" || predecessor.Valid {
 		return result, nil
 	}
 	commandUUID := uuid.NewString()
@@ -85,30 +83,20 @@ func (store *PostgresStore) withdrawLayerUnitTx(ctx context.Context, tx pgx.Tx, 
 	declarationID := uuid.Nil
 	if declaration != nil {
 		declarationID = *declaration
-		profileID, err = profileForDeclarationTx(ctx, tx, declarationID, identifier)
-		if err != nil {
-			return result, err
-		}
-		payload, err = profileListCommand(commandUUID)
+		profileID, payload, err = withdrawalObservationTx(ctx, tx, declarationID, identifier, commandUUID)
 		if err != nil {
 			return result, err
 		}
 	}
-	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolment, requestType, action == "withdrawal_observation"); err != nil {
+	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolment, step.requestType, step.action == "withdrawal_observation"); err != nil {
 		return result, err
 	}
 	actionID := uuid.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,declaration_id,state) VALUES($1,$2,$3,$4,$5,$6,'pending')`, actionID, assignment, generation, action, profileID, nullableUUID(declarationID)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,declaration_id,state) VALUES($1,$2,$3,$4,$5,$6,'pending')`, actionID, assignment, generation, step.action, profileID, nullableUUID(declarationID)); err != nil {
 		return result, err
 	}
-	queue, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, requestType, payload, now)
-	if err != nil {
+	if err := step.enqueueTx(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, payload, now); err != nil {
 		return result, err
-	}
-	if action == "withdrawal_observation" {
-		if _, err := tx.Exec(ctx, `UPDATE mdm_profile_route_actions SET pre_observation_queue_id=$2 WHERE id=$1`, actionID, queue); err != nil {
-			return result, err
-		}
 	}
 	return result, nil
 }

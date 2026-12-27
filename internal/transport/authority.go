@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 )
@@ -25,7 +26,7 @@ func NewPostgresAuthorityResolver(pool *pgxpool.Pool) *PostgresAuthorityResolver
 // more often than an offer exists but never less. It is a hint only: every state
 // change still repeats the authority under its transaction locks.
 func (resolver *PostgresAuthorityResolver) HasPendingOffer(ctx context.Context, binding command.DeviceBinding) (bool, error) {
-	if resolver == nil || resolver.pool == nil || ctx == nil || !canonicalUUID(binding.EndpointID) {
+	if resolver == nil || resolver.pool == nil || ctx == nil || !canonicalid.Valid(binding.EndpointID) {
 		return false, ErrUnavailable
 	}
 	var pending bool
@@ -51,7 +52,7 @@ func (resolver *PostgresAuthorityResolver) Resolve(ctx context.Context, digest e
 	if errors.Is(err, pgx.ErrNoRows) {
 		return command.DeviceBinding{}, ErrUnauthorized
 	}
-	if err != nil || !canonicalUUID(binding.EndpointID) || !canonicalUUID(binding.KeyID) || !canonicalUUID(binding.SessionID) {
+	if err != nil || !canonicalid.Valid(binding.EndpointID) || !canonicalid.Valid(binding.KeyID) || !canonicalid.Valid(binding.SessionID) {
 		return command.DeviceBinding{}, ErrUnavailable
 	}
 	return binding, nil
