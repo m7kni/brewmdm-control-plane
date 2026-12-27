@@ -98,6 +98,12 @@ from Devices. The former permits scoped lookups; the latter permits scoped
 overrides. For token limits, see
 [automation credentials](#give-automation-a-separate-credential).
 
+The search palette uses each page or setting's own access when showing results
+and recent destinations. If your `fleet.read` grant is limited to groups, record
+searches cover only devices and enrolments in your scope. Previously opened
+records are hidden from recent results because their group membership has not
+been rechecked.
+
 If all selected groups are deleted, the assignment remains limited and covers no
 devices until you add another group or make it fleet-wide. Unverified links between
 an MDM enrolment and the BrewMDM agent never widen access.
