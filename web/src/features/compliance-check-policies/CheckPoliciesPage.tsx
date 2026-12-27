@@ -101,6 +101,9 @@ export function CheckPoliciesPage() {
   const [scriptNames, setScriptNames] = useState<ReadonlyMap<string, string>>(
     new Map(),
   )
+  const [scriptListError, setScriptListError] = useState<string | null>(null)
+  const [loadingScripts, setLoadingScripts] = useState(false)
+  const scriptListRequest = useRef<AbortController | null>(null)
   const [scriptAssignments, setScriptAssignments] = useState<
     readonly ManagedScriptAssignment[]
   >([])
@@ -140,8 +143,13 @@ export function CheckPoliciesPage() {
 
   const readApprovedScripts = useCallback(async () => {
     if (!mayRunScripts) return
+    scriptListRequest.current?.abort()
+    const request = new AbortController()
+    scriptListRequest.current = request
+    setLoadingScripts(true)
     try {
-      const response = await scriptsApi.list()
+      const response = await scriptsApi.list(request.signal)
+      if (request.signal.aborted) return
       const approved = response.items.filter(
         (script) => script.archivedAt === null && script.latestRevisionApproved,
       )
@@ -149,8 +157,14 @@ export function CheckPoliciesPage() {
       setScriptNames(
         new Map(response.items.map((script) => [script.id, script.name])),
       )
-    } catch {
-      setApprovedScripts([])
+      setScriptListError(null)
+    } catch (error) {
+      if (!request.signal.aborted) setScriptListError(failureMessage(error))
+    } finally {
+      if (!request.signal.aborted) {
+        scriptListRequest.current = null
+        setLoadingScripts(false)
+      }
     }
   }, [mayRunScripts, scriptsApi])
 
@@ -189,25 +203,7 @@ export function CheckPoliciesPage() {
     readGroupNames().then((names) => {
       if (active) setGroupNames(names)
     })
-    if (mayRunScripts) {
-      scriptsApi
-        .list()
-        .then((response) => {
-          if (!active) return
-          setApprovedScripts(
-            response.items.filter(
-              (script) =>
-                script.archivedAt === null && script.latestRevisionApproved,
-            ),
-          )
-          setScriptNames(
-            new Map(response.items.map((script) => [script.id, script.name])),
-          )
-        })
-        .catch(() => {
-          if (active) setApprovedScripts([])
-        })
-    }
+    void readApprovedScripts()
     loadCheckPolicies().then(
       (loaded) => {
         if (!active) return
@@ -220,9 +216,10 @@ export function CheckPoliciesPage() {
     )
     return () => {
       active = false
+      scriptListRequest.current?.abort()
       approvalLoadGenRef.current += 1
     }
-  }, [mayRunScripts, scriptsApi])
+  }, [readApprovedScripts])
 
   const selectRemediationScript = (scriptId: string) => {
     const gen = ++approvalLoadGenRef.current
@@ -855,6 +852,26 @@ export function CheckPoliciesPage() {
                     ))}
                   </NativeSelect>
                 </Field>
+                {scriptListError !== null ? (
+                  <ErrorState
+                    title="Approved scripts could not be loaded"
+                    message={
+                      scriptNames.size === 0
+                        ? scriptListError
+                        : `${scriptListError} Script information already shown may be out of date.`
+                    }
+                    action={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy || loadingScripts}
+                        onClick={() => void readApprovedScripts()}
+                      >
+                        Try again
+                      </Button>
+                    }
+                  />
+                ) : null}
                 {assignmentError !== null ? (
                   <p role="alert">{assignmentError}</p>
                 ) : null}
