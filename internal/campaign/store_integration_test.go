@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
@@ -757,6 +758,7 @@ func TestConcurrentPollsAreAllOffered(t *testing.T) {
 	}
 	start := make(chan struct{})
 	results := make(chan offerResult, len(bindings))
+	pollCtx := auth.NewDeliveryFixture(t)(ctx)
 	var wait sync.WaitGroup
 	for _, binding := range bindings {
 		binding := binding
@@ -764,7 +766,7 @@ func TestConcurrentPollsAreAllOffered(t *testing.T) {
 		go func() {
 			defer wait.Done()
 			<-start
-			offer, err := commandStore.NextOffer(ctx, binding)
+			offer, err := commandStore.NextOffer(pollCtx, binding)
 			results <- offerResult{binding: binding, offer: offer, err: err}
 		}()
 	}

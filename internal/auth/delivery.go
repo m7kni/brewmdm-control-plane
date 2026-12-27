@@ -82,7 +82,7 @@ func CheckDelivery(ctx context.Context, tx pgx.Tx, p Pending, deadline time.Time
 
 // CheckDeliveryWith behaves like CheckDelivery and runs extra inside the same
 // savepoint when the base authority and scope check permits delivery.
-func CheckDeliveryWith(ctx context.Context, tx pgx.Tx, p Pending, deadline time.Time, extra DeliveryProductCheck) (Delivery, error) {
+func CheckDeliveryWith(ctx context.Context, tx pgx.Tx, p Pending, deadline time.Time, extra DeliveryProductCheck) (result Delivery, err error) {
 	if ctx == nil || tx == nil {
 		obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredUnavailable)
 		return Delivery{Result: Defer, Reason: string(obs.DeliveryDeferredUnavailable)}, ErrSessionUnavailable
@@ -104,6 +104,9 @@ func CheckDeliveryWith(ctx context.Context, tx pgx.Tx, p Pending, deadline time.
 		}
 	}
 
+	if fixture := deliveryFixtureFrom(ctx); fixture != nil {
+		defer fixture.record(&result)
+	}
 	entryDeadline := time.Now().Add(deliveryEntryCap)
 	if !deadline.IsZero() && deadline.Before(entryDeadline) {
 		entryDeadline = deadline
