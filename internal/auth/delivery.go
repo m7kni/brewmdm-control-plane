@@ -213,6 +213,7 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 
 	// Decide reads membership in a later statement under the lease.
 	var principal Principal
+	var tokenRecord deliveryTokenRecord
 	var state string
 	var removed, activeIdentity bool
 	batch.Queue(`SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE NOWAIT`).QueryRow(func(row pgx.Row) error {
@@ -248,6 +249,9 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 			}
 			return err
 		})
+		if p.TokenUse.Valid {
+			queueDeliveryToken(&batch, p, &tokenRecord)
+		}
 	}
 	batchErr := sp.SendBatch(ctx, &batch).Close()
 	// The first result can prove expiry even when a later NOWAIT lock
@@ -291,7 +295,7 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 
 		actor = Actor{Principal: principal, TokenUse: p.TokenUse}
 		if p.TokenUse.Valid {
-			actor, credentialExpiry, err = deliveryTokenActor(ctx, sp, p, principal)
+			actor, credentialExpiry, err = tokenRecord.actor(p, principal)
 			if errors.Is(err, ErrSessionUnavailable) || (err == nil && !credentialExpiry.After(dbNow)) {
 				return commitDecision(Delivery{
 					Result:   Close,
@@ -391,50 +395,74 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 // handoff. Never use it for generic operations or package management.
 const OpKeyPackageInstallDelivery = "packages.install.deliver"
 
-func deliveryTokenActor(ctx context.Context, tx pgx.Tx, p Pending, principal Principal) (Actor, time.Time, error) {
-	var tokenID uuid.UUID
-	var user uuid.NullUUID
-	err := tx.QueryRow(ctx, `SELECT actor_token_id, actor_user_id FROM api_token_audit_events
- WHERE id=$1 AND operation='use' AND actor_kind='api-token' AND actor_token_id=subject_token_id`, p.TokenUse.UUID).Scan(&tokenID, &user)
-	if errors.Is(err, pgx.ErrNoRows) {
+type deliveryTokenRecord struct {
+	found         bool
+	tokenID       uuid.UUID
+	user          uuid.NullUUID
+	expiry        time.Time
+	limited       *bool
+	hasAgentScope bool
+	actions       []string
+	groups        []uuid.UUID
+	action        string
+}
+
+func selectedDeliveryAction(p Pending) string {
+	switch {
+	case p.Operation.Key == "managedscript.run-now.deliver" && p.Target.Kind == devicescope.TargetEndpoint:
+		return "scripts:run"
+	case p.Operation.Key == OpKeyPackageInstallDelivery && (p.Target.Kind == devicescope.TargetEnrolment || p.Target.Kind == devicescope.TargetEndpoint) && len(p.AdditionalEndpoints) == 0:
+		return "packages:install"
+	default:
+		return ""
+	}
+}
+
+// queueDeliveryToken loads and share-locks the presenting API token in the
+// savepoint's initial batch (after group lease, user and custom roles) so
+// token-backed handoffs do not spend extra round trips inside deliveryEntryCap.
+func queueDeliveryToken(batch *pgx.Batch, p Pending, out *deliveryTokenRecord) {
+	out.action = selectedDeliveryAction(p)
+	batch.Queue(`SELECT e.actor_token_id, e.actor_user_id, t.expires_at, l.limited,
+ EXISTS(SELECT FROM api_token_scopes WHERE token_id=t.id AND scope='agent:operations'),
+ CASE WHEN e.actor_user_id IS NULL THEN ARRAY(SELECT action FROM access_token_actions WHERE token_id=t.id ORDER BY action) END,
+ CASE WHEN e.actor_user_id IS NULL THEN ARRAY(SELECT group_id FROM access_token_groups WHERE token_id=t.id ORDER BY group_id) END
+FROM api_token_audit_events e
+JOIN api_tokens t ON t.id=e.actor_token_id
+LEFT JOIN access_token_limits l ON l.token_id=t.id
+WHERE e.id=$1 AND e.operation='use' AND e.actor_kind='api-token' AND e.actor_token_id=e.subject_token_id
+ AND t.created_by_user_id=$2 AND t.revoked_at IS NULL
+ AND ((e.actor_user_id IS NULL AND l.token_id IS NOT NULL AND $3<>'' AND e.scopes=ARRAY[$3]::text[] AND NOT EXISTS (SELECT FROM api_token_scopes WHERE token_id=t.id))
+  OR (e.actor_user_id=$2 AND l.token_id IS NULL))
+FOR SHARE OF t NOWAIT`, p.TokenUse.UUID, p.UserID, out.action).QueryRow(func(row pgx.Row) error {
+		err := row.Scan(&out.tokenID, &out.user, &out.expiry, &out.limited, &out.hasAgentScope, &out.actions, &out.groups)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err == nil {
+			out.found = true
+		}
+		return err
+	})
+}
+
+func (r deliveryTokenRecord) actor(p Pending, principal Principal) (Actor, time.Time, error) {
+	if !r.found {
 		return Actor{}, time.Time{}, ErrSessionUnavailable
 	}
-	if err != nil {
-		return Actor{}, time.Time{}, err
-	}
-	if !user.Valid {
-		grant := SelectedGrant{TokenID: tokenID, UseID: p.TokenUse.UUID}
-		switch {
-		case p.Operation.Key == "managedscript.run-now.deliver" && p.Target.Kind == devicescope.TargetEndpoint:
-			grant.Action = "scripts:run"
-		case p.Operation.Key == OpKeyPackageInstallDelivery && (p.Target.Kind == devicescope.TargetEnrolment || p.Target.Kind == devicescope.TargetEndpoint) && len(p.AdditionalEndpoints) == 0:
-			grant.Action = "packages:install"
-		default:
+	if !r.user.Valid {
+		if r.limited == nil {
 			return Actor{}, time.Time{}, ErrSessionUnavailable
 		}
-		var terms selectedTerms
-		if err := terms.load(ctx, tx, p.UserID, grant, " FOR SHARE OF t NOWAIT"); err != nil {
-			return Actor{}, time.Time{}, err
-		}
-		actor, err := terms.actor(principal, grant)
-		return actor, terms.expiry, err
+		grant := SelectedGrant{TokenID: r.tokenID, UseID: p.TokenUse.UUID, Action: r.action}
+		actor, err := (selectedTerms{expiry: r.expiry, limited: *r.limited, actions: r.actions, groups: r.groups}).actor(principal, grant)
+		return actor, r.expiry, err
 	}
 	principal.restrictToAgentGrants()
-	if user.UUID != p.UserID || len(principal.Assignments) == 0 {
+	if !r.hasAgentScope || len(principal.Assignments) == 0 {
 		return Actor{}, time.Time{}, ErrSessionUnavailable
 	}
-	var expiry time.Time
-	err = tx.QueryRow(ctx, `SELECT t.expires_at FROM api_tokens t
- WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL
- AND EXISTS(SELECT FROM api_token_scopes WHERE token_id=t.id AND scope='agent:operations')
- AND NOT EXISTS(SELECT FROM access_token_limits WHERE token_id=t.id) FOR SHARE OF t NOWAIT`, tokenID, p.UserID).Scan(&expiry)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Actor{}, time.Time{}, ErrSessionUnavailable
-	}
-	if err != nil {
-		return Actor{}, time.Time{}, err
-	}
-	return Actor{Principal: principal, TokenUse: p.TokenUse}, expiry, nil
+	return Actor{Principal: principal, TokenUse: p.TokenUse}, r.expiry, nil
 }
 
 func classifyDeliveryError(ctx context.Context, err error) (obs.DeliveryDeferralReason, bool) {
