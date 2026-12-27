@@ -346,6 +346,11 @@ It updates selected apps already on a Mac. To install an app for the first time,
 see [software delivery](guide/software-delivery/index.md). **Previous provider**
 only keeps profile revisions. Publishing there sends nothing to Macs.
 
+The reviewed delivery supports updates to Audacity 3 only. Select it on its own
+with the matching catalogue label, bundle and publisher. You can preview other
+titles for planning, but their assignments do not deliver the patcher or start
+updates.
+
 ### Roll out App Auto-Patch
 
 1. Check **App Auto-Patch assignments**. Rollout starts off. If it is already on,
