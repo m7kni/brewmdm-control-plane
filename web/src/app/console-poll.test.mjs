@@ -389,7 +389,9 @@ test(
           }
         })
         await page.clock.install()
-        await page.goto(url)
+        // The audit reader lands on Audit log at /, which also reads the
+        // unfiltered timeline. Isolate the shell poll on a shared page.
+        await page.goto(`${url}/settings/all`)
         return { page, timelineReads, auditWrites }
       }
       const { page, timelineReads, auditWrites } = await open(['audit.read'])

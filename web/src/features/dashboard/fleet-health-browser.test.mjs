@@ -63,7 +63,7 @@ const operationId = '55555555-5555-4555-8555-555555555555'
 const softwareFinding = 'Software requests awaiting approval'
 const remediationFinding = 'Automatic remediation halted'
 
-async function attentionDashboard(t, capabilities) {
+async function openAttentionSession(t, capabilities, flags = {}) {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
     serviceWorkers: 'block',
@@ -71,7 +71,7 @@ async function attentionDashboard(t, capabilities) {
   t.after(() => page.close())
   await page.clock.setFixedTime(new Date(now))
   const calls = []
-  const state = { pending: true, halted: true }
+  const state = { pending: true, halted: true, dashboardReads: 0 }
   await page.route('**/api/v1/**', (route) => {
     const url = new URL(route.request().url())
     const path = url.pathname
@@ -95,9 +95,11 @@ async function attentionDashboard(t, capabilities) {
             idleExpiresAt: '2026-11-02T14:00:00Z',
             absoluteExpiresAt: '2026-11-02T15:00:00Z',
             capabilities,
+            ...flags,
           },
         })
       case '/api/v1/dashboard':
+        state.dashboardReads++
         return route.fulfill({
           json: {
             ...empty,
@@ -175,10 +177,15 @@ async function attentionDashboard(t, capabilities) {
   await page.goto(origin, { waitUntil: 'domcontentloaded' })
   const content = page.locator('#console-content')
   const attention = content.getByRole('table', { name: 'Attention findings' })
-  await expect(
-    content.getByRole('heading', { name: 'Fleet health', exact: true }),
-  ).toBeVisible({ timeout: 15_000 })
   return { page, content, attention, calls, state }
+}
+
+async function attentionDashboard(t, capabilities, flags) {
+  const session = await openAttentionSession(t, capabilities, flags)
+  await expect(
+    session.content.getByRole('heading', { name: 'Fleet health', exact: true }),
+  ).toBeVisible({ timeout: 15_000 })
+  return session
 }
 
 test(
@@ -299,7 +306,13 @@ test(
       [`${managedRequests}?state=awaiting-approval`],
     )
 
-    const operationsReader = await attentionDashboard(t, ['operations.read'])
+    // Dashboard requires fleet-wide read. With Apple MDM off, that grant
+    // does not also supply a managed app approval finding.
+    const operationsReader = await attentionDashboard(
+      t,
+      ['fleet.read', 'operations.read'],
+      { appleMDMDisabled: true },
+    )
     await check(
       operationsReader.attention.getByRole('link', {
         name: 'Recently failed operation targets',
@@ -319,6 +332,37 @@ test(
       }),
     ).toHaveCount(0)
     assert.deepEqual(operationsReader.calls, [])
+  },
+)
+
+test(
+  'Dashboard approval and remediation attention requires fleet-wide fleet read',
+  { timeout: 60_000 },
+  async (t) => {
+    for (const [capabilities, flags, path] of [
+      [['operations.read'], {}, '/compliance/os-updates'],
+      [['operations.read'], { deviceGroupScoped: true }, '/activity'],
+      [
+        [
+          'fleet.read',
+          'operations.read',
+          'catalogue.requests.read',
+          'remediation.manage',
+        ],
+        { deviceGroupScoped: true },
+        '/devices',
+      ],
+    ]) {
+      const { page, content, attention, calls, state } =
+        await openAttentionSession(t, capabilities, flags)
+      await expect(page).toHaveURL(`${origin}${path}`, { timeout: 15_000 })
+      await expect(
+        content.getByRole('heading', { name: 'Fleet health', exact: true }),
+      ).toHaveCount(0)
+      await expect(attention).toHaveCount(0)
+      assert.equal(state.dashboardReads, 0)
+      assert.deepEqual(calls, [])
+    }
   },
 )
 

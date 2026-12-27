@@ -535,13 +535,7 @@ test('the production group source rejects an open response shape', async () => {
 
 test('page search is capability-aware and excludes entity-only route templates', () => {
   const routes = [
-    {
-      id: 'dashboard',
-      path: '/',
-      label: 'Dashboard',
-      section: 'Dashboard',
-      capability: null,
-    },
+    ...consoleRoutes.filter(({ id }) => id === 'dashboard' || id === 'system'),
     {
       id: 'fleet',
       path: '/fleet',
@@ -564,7 +558,13 @@ test('page search is capability-aware and excludes entity-only route templates',
   )
   assert.deepEqual(pageSearchResults('fleet', routes, []), [])
   assert.deepEqual(
-    pageSearchResults('dash', routes, []).map(({ href }) => href),
+    pageSearchResults('system', routes, []).map(({ href }) => href),
+    ['/settings/system'],
+  )
+  assert.deepEqual(pageSearchResults('dash', routes, []), [])
+  assert.deepEqual(pageSearchResults('dash', routes, ['fleet.read'], true), [])
+  assert.deepEqual(
+    pageSearchResults('dash', routes, ['fleet.read']).map(({ href }) => href),
     ['/'],
   )
 })

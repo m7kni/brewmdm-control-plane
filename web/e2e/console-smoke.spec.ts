@@ -682,7 +682,7 @@ async function installConsole(
   })
 }
 
-async function signIn(page: Page) {
+async function signIn(page: Page, landing = { path: '/', title: 'Dashboard' }) {
   await gotoWithoutShell(page, '/')
   const signIn = page.getByRole('button', {
     name: 'Sign in with organisation account',
@@ -691,7 +691,8 @@ async function signIn(page: Page) {
   await expect(page.getByRole('button')).toHaveCount(1)
   await expect(page.locator('input, textarea')).toHaveCount(0)
   await signIn.click()
-  await expect(page).toHaveTitle('Dashboard - BrewMDM')
+  await expect(page).toHaveURL(`${localOrigin}${landing.path}`)
+  await expect(page).toHaveTitle(`${landing.title} - BrewMDM`)
 }
 
 async function expectInitialTableContent(
@@ -1158,7 +1159,12 @@ for (const fleetReadDenied of [true, false]) {
         }),
       )
     }
-    await signIn(page)
+    await signIn(
+      page,
+      fleetReadDenied
+        ? { path: '/software/admission', title: 'Admission' }
+        : undefined,
+    )
     const content = page.locator('#console-content')
     for (const { path, title, denial } of [
       {
@@ -12038,7 +12044,12 @@ test.describe('Group member search', () => {
         },
       }),
     )
-    await signIn(page)
+    await signIn(
+      page,
+      fleetReadDenied
+        ? { path: '/devices/groups', title: 'Groups' }
+        : undefined,
+    )
     await page.goto(detailPath)
     return page.getByRole('table', { name: 'Group members' })
   }
