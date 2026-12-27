@@ -189,7 +189,8 @@ func TestFleetSurvivesConcurrentTerminalReportsWithoutLosingTargets(t *testing.T
 
 	// Every endpoint races to a terminal report at once. This is the
 	// contention case a real fleet produces and a serialised loop never does.
-	outcomes := fleet.Drive(ctx, store, func(int) fleetsim.Behaviour { return fleetsim.BehaviourFail })
+	pollCtx := auth.NewDeliveryFixture(t)(ctx)
+	outcomes := fleet.Drive(pollCtx, store, func(int) fleetsim.Behaviour { return fleetsim.BehaviourFail })
 	if err := fleetsim.FirstError(outcomes); err != nil {
 		t.Fatalf("concurrent terminal reports: %v", err)
 	}
