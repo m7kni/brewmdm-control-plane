@@ -565,6 +565,11 @@ async function installConsole(
       /^\/api\/v1\/devices\/[^/]+\/script-runs$/u.test(path)
     )
       return route.fulfill({ json: { items: [], waitingForUser: [] } })
+    if (
+      route.request().method() === 'GET' &&
+      /^\/api\/v1\/scripts\/[^/]+\/scheduled-runs$/u.test(path)
+    )
+      return route.fulfill({ json: { items: [] } })
     const scriptId = '11111111-1111-4111-8111-111111111111'
     if (
       route.request().method() === 'GET' &&

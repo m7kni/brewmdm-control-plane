@@ -20,6 +20,7 @@ import {
   PermissionState,
   RefreshButton,
   Table,
+  type TableColumn,
   Timestamp,
   agentDeviceSource,
   validateUUIDIdentifier,
@@ -42,6 +43,7 @@ import {
   formatDurationMilliseconds,
   frequencyLabel,
   managedScriptLimits,
+  parseFutureStartTime,
   runNowNotice,
   runRequestSummary,
   runsOnMacs,
@@ -61,6 +63,8 @@ import {
   AgentFactGroupsWarning,
   HomebrewPathWarning,
 } from './RootScriptWarnings'
+import { RunTimingFields, type RunTimingMode } from './RunScriptNowDialog'
+import { ScheduledRunsPanel } from './ScheduledRunsPanel'
 import { ScriptDraftFields } from './ScriptDraftFields'
 import { SignedInUserNote } from './ScriptRunAsField'
 import { ScriptRunsPanel } from './ScriptRunsPanel'
@@ -575,58 +579,74 @@ export function RunRequestReceipts({
 }: {
   readonly requests: readonly ManagedScriptRunRequest[]
 }) {
+  const hasScheduled = requests.some(
+    (request) => request.startsAt !== undefined && request.startsAt !== null,
+  )
+  const columns: TableColumn<ManagedScriptRunRequest>[] = [
+    {
+      key: 'deviceId',
+      header: 'Mac',
+      primary: true,
+      render: (request) => (
+        <Link to={`/devices/${encodeURIComponent(request.deviceId)}`}>
+          {request.deviceId}
+        </Link>
+      ),
+    },
+    {
+      key: 'scriptRevision',
+      header: 'Revision',
+      render: (request) => `r${request.scriptRevision}`,
+    },
+    {
+      key: 'id',
+      header: 'Request ID',
+      render: (request) => <code>{request.id}</code>,
+    },
+  ]
+  if (hasScheduled) {
+    columns.push({
+      key: 'startsAt',
+      header: 'Starts',
+      render: (request) =>
+        request.startsAt !== undefined && request.startsAt !== null ? (
+          <Timestamp value={{ kind: 'rfc3339', value: request.startsAt }} />
+        ) : (
+          'Now'
+        ),
+    })
+  }
+  columns.push(
+    {
+      key: 'expiresAt',
+      header: 'Expires',
+      render: (request) => (
+        <Timestamp value={{ kind: 'rfc3339', value: request.expiresAt }} />
+      ),
+    },
+    {
+      key: 'agentUpdateNeeded',
+      header: 'Agent',
+      render: (request) =>
+        request.agentUpdateNeeded ? (
+          <Badge tone="warn">Update the agent to run scripts</Badge>
+        ) : (
+          'Has a script runner'
+        ),
+    },
+  )
   return (
     <Panel>
       <h2>Run now receipts</h2>
       <p className="ui-text-secondary">
-        A repeat request can keep its original expiry. These receipts show what
-        the server accepted, not the current status.
+        A repeat immediate request can keep its original expiry. These receipts
+        show what the server accepted, not the current status.
       </p>
       <Table<ManagedScriptRunRequest>
         caption="Run now receipts"
         rows={requests}
         rowKey={(request) => request.id}
-        columns={[
-          {
-            key: 'deviceId',
-            header: 'Mac',
-            primary: true,
-            render: (request) => (
-              <Link to={`/devices/${encodeURIComponent(request.deviceId)}`}>
-                {request.deviceId}
-              </Link>
-            ),
-          },
-          {
-            key: 'scriptRevision',
-            header: 'Revision',
-            render: (request) => `r${request.scriptRevision}`,
-          },
-          {
-            key: 'id',
-            header: 'Request ID',
-            render: (request) => <code>{request.id}</code>,
-          },
-          {
-            key: 'expiresAt',
-            header: 'Expires',
-            render: (request) => (
-              <Timestamp
-                value={{ kind: 'rfc3339', value: request.expiresAt }}
-              />
-            ),
-          },
-          {
-            key: 'agentUpdateNeeded',
-            header: 'Agent',
-            render: (request) =>
-              request.agentUpdateNeeded ? (
-                <Badge tone="warn">Update the agent to run scripts</Badge>
-              ) : (
-                'Has a script runner'
-              ),
-          },
-        ]}
+        columns={columns}
       />
     </Panel>
   )
@@ -696,6 +716,8 @@ function ScriptDetail({
     [],
   )
   const [pasteDraft, setPasteDraft] = useState('')
+  const [runTimingMode, setRunTimingMode] = useState<RunTimingMode>('now')
+  const [runStartAtLocal, setRunStartAtLocal] = useState('')
   const [runNowBusy, setRunNowBusy] = useState(false)
   const [runNowError, setRunNowError] = useState('')
 
@@ -827,6 +849,15 @@ function ScriptDetail({
 
   async function submitRunNow() {
     if (!runnable || selectedDeviceIds.length === 0 || runNowBusy) return
+    let startsAt: string | undefined
+    if (runTimingMode === 'scheduled') {
+      const parsed = parseFutureStartTime(runStartAtLocal)
+      if ('error' in parsed) {
+        setRunNowError(parsed.error)
+        return
+      }
+      startsAt = parsed.iso
+    }
     setRunNowBusy(true)
     setRunNowError('')
     try {
@@ -834,10 +865,13 @@ function ScriptDetail({
         script.id,
         selectedDeviceIds,
         script.latestRevision,
+        startsAt,
       )
       setRunNowOpen(false)
       setSelectedDeviceIds([])
       setPasteDraft('')
+      setRunTimingMode('now')
+      setRunStartAtLocal('')
       setReceipts(response.requests)
       setNotice(runRequestSummary(script, response.requests))
       if (response.requests[0]?.scriptRevision !== script.latestRevision)
@@ -1109,6 +1143,18 @@ function ScriptDetail({
           </section>
         </Panel>
 
+        {!archived ? (
+          <ScheduledRunsPanel
+            scriptId={script.id}
+            client={client}
+            refreshToken={runsRefresh}
+            onCancelled={(message) => {
+              setNotice(message)
+              setRunsRefresh((value) => value + 1)
+            }}
+          />
+        ) : null}
+
         <ScriptRunsPanel
           scope={{ kind: 'script', scriptId: script.id }}
           client={client}
@@ -1208,12 +1254,22 @@ function ScriptDetail({
 
         <Dialog
           open={runNowOpen && runnable}
-          title={`Run "${script.name}" (r${script.latestRevision}) now`}
+          title={
+            runTimingMode === 'scheduled'
+              ? `Schedule "${script.name}" (r${script.latestRevision})`
+              : `Run "${script.name}" (r${script.latestRevision}) now`
+          }
           busy={runNowBusy}
-          dirty={selectedDeviceIds.length > 0 || pasteDraft !== ''}
+          dirty={
+            selectedDeviceIds.length > 0 ||
+            pasteDraft !== '' ||
+            runTimingMode === 'scheduled'
+          }
           onClose={() => {
             setSelectedDeviceIds([])
             setPasteDraft('')
+            setRunTimingMode('now')
+            setRunStartAtLocal('')
             setRunNowError('')
             setRunNowOpen(false)
           }}
@@ -1232,7 +1288,9 @@ function ScriptDetail({
                 disabled={selectedDeviceIds.length === 0}
                 onClick={() => void submitRunNow()}
               >
-                Run now ({selectedDeviceIds.length})
+                {runTimingMode === 'scheduled'
+                  ? `Schedule run (${selectedDeviceIds.length})`
+                  : `Run now (${selectedDeviceIds.length})`}
               </Button>
             </>
           )}
@@ -1243,6 +1301,19 @@ function ScriptDetail({
               {managedScriptLimits.runNowDevices}).{' '}
               {runNowNotice(canManage, script.executionContext)}
             </p>
+            <RunTimingFields
+              mode={runTimingMode}
+              startAt={runStartAtLocal}
+              disabled={runNowBusy}
+              onModeChange={(nextMode) => {
+                setRunTimingMode(nextMode)
+                setRunNowError('')
+              }}
+              onStartAtChange={(nextValue) => {
+                setRunStartAtLocal(nextValue)
+                setRunNowError('')
+              }}
+            />
             <DevicePicker
               label="Target Macs"
               source={macSource}

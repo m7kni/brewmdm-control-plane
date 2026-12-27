@@ -26,12 +26,21 @@ const requestAgentUse = `COALESCE(q.agent_use_id,
   AND e.actor_user_id=q.requested_by_user_id AND e.subject_id=q.script_id AND e.data ? 'agentUseId' LIMIT 1))`
 
 // openRequest is one open request and what decides whether it may still run. A retry
-// has no requester.
+// has no requester. Scheduled (starts_at) and remediation (episode_id) requests
+// are isolated under their own request ID and never coalesce by expiry.
 type openRequest struct {
-	work        Work
-	requester   uuid.NullUUID
-	agentUse    uuid.NullUUID // the credential use that asked, if an agent did
-	requestedAt time.Time
+	work                Work
+	requester           uuid.NullUUID
+	agentUse            uuid.NullUUID // the credential use that asked, if an agent did
+	requestedAt         time.Time
+	startsAt            *time.Time
+	episodeID           uuid.NullUUID
+	remediationPolicy   uuid.NullUUID
+	remediationRevision *int32
+}
+
+func (r openRequest) isolated() bool {
+	return r.startsAt != nil || r.episodeID.Valid
 }
 
 type requesterOutcome struct {
@@ -68,12 +77,9 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 		var approvalID uuid.UUID
 		var hasLiveApproval bool
 		var archived, superseded, scriptMissing bool
-		var completed, requestMissing bool
+		var completed, notDue, requestMissing bool
 		var batch pgx.Batch
-		batch.Queue(`SELECT a.id FROM managed_script_assignments a
-			WHERE a.script_id=$1 AND a.removed_at IS NULL AND a.approved_revision=$2
-			ORDER BY a.id LIMIT 1 FOR SHARE NOWAIT`,
-			request.work.ScriptID, int64(request.work.Revision)).QueryRow(func(row pgx.Row) error { // #nosec G115 -- read from positive bigint.
+		scanApproval := func(row pgx.Row) error {
 			err := row.Scan(&approvalID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
@@ -83,7 +89,27 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 				decision.Evidence.Approval = uuid.NullUUID{UUID: approvalID, Valid: true}
 			}
 			return err
-		})
+		}
+		if request.episodeID.Valid {
+			if !request.remediationPolicy.Valid || request.remediationRevision == nil {
+				return auth.Delivery{
+					Result:   auth.Close,
+					Reason:   string(audit.AccessDeliveryApprovalEnded),
+					Evidence: auth.Evidence{Target: target, Assignment: decision.Evidence.Assignment, TokenUse: request.agentUse},
+				}, nil
+			}
+			batch.Queue(`SELECT a.id FROM posture_script_actions p
+				JOIN managed_script_assignments a ON a.id=p.approval_assignment_id
+				WHERE p.policy_id=$1 AND p.revision=$2 AND a.script_id=$3 AND a.removed_at IS NULL AND a.approved_revision=$4
+				FOR SHARE OF a NOWAIT`,
+				request.remediationPolicy.UUID, *request.remediationRevision,
+				request.work.ScriptID, int64(request.work.Revision)).QueryRow(scanApproval) // #nosec G115 -- read from positive bigint.
+		} else {
+			batch.Queue(`SELECT a.id FROM managed_script_assignments a
+				WHERE a.script_id=$1 AND a.removed_at IS NULL AND a.approved_revision=$2
+				ORDER BY a.id LIMIT 1 FOR SHARE NOWAIT`,
+				request.work.ScriptID, int64(request.work.Revision)).QueryRow(scanApproval) // #nosec G115 -- read from positive bigint.
+		}
 		batch.Queue(`SELECT archived_at IS NOT NULL, latest_revision <> $2 FROM managed_scripts WHERE id=$1 FOR SHARE NOWAIT`,
 			request.work.ScriptID, int64(request.work.Revision)).QueryRow(func(row pgx.Row) error { // #nosec G115 -- read from positive bigint.
 			err := row.Scan(&archived, &superseded)
@@ -93,9 +119,10 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 			}
 			return err
 		})
-		batch.Queue(`SELECT completed_at IS NOT NULL FROM managed_script_run_requests WHERE id=$1 FOR SHARE NOWAIT`,
+		batch.Queue(`SELECT completed_at IS NOT NULL, starts_at IS NOT NULL AND starts_at > clock_timestamp()
+			FROM managed_script_run_requests WHERE id=$1 FOR SHARE NOWAIT`,
 			request.work.EntryID).QueryRow(func(row pgx.Row) error {
-			err := row.Scan(&completed)
+			err := row.Scan(&completed, &notDue)
 			if errors.Is(err, pgx.ErrNoRows) {
 				requestMissing = true
 				return nil
@@ -104,6 +131,10 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 		})
 		if err := sp.SendBatch(ctx, &batch).Close(); err != nil {
 			return auth.Delivery{}, err
+		}
+		if notDue {
+			alreadyCompleted = true
+			return decision, nil
 		}
 		if scriptMissing || archived {
 			return auth.Delivery{
@@ -121,6 +152,15 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 		}
 
 		if !hasLiveApproval {
+			// Compliance remediation pins an exact live approval assignment and
+			// never falls back to personal scripts.manage approval.
+			if request.episodeID.Valid {
+				return auth.Delivery{
+					Result:   auth.Close,
+					Reason:   string(audit.AccessDeliveryApprovalEnded),
+					Evidence: auth.Evidence{Target: target, Assignment: decision.Evidence.Assignment, TokenUse: request.agentUse},
+				}, nil
+			}
 			// Without a live assignment approval, only a requester who has held
 			// fleet-wide scripts.manage since queuing the request may keep it.
 			// Even fleet-wide selected tokens cannot borrow their issuer's approval.
@@ -294,13 +334,15 @@ func scriptClosedReason(deliveryReason string) string {
 	}
 }
 
-// runEntryID is independent of which requester still authorises delivery.
-// The first row identifies the run even after that person's right ends. Prefer
-// an ID already sent by an older server so a Mac never runs the same work twice.
+// runEntryID is independent of which requester still authorises delivery of an
+// immediate coalesced Run now. The first row identifies the run even after that
+// person's right ends. Prefer an ID already sent by an older server so a Mac
+// never runs the same work twice. Scheduled and remediation rows never join here.
 func runEntryID(ctx context.Context, tx pgx.Tx, device, script uuid.UUID, revision int64, expires time.Time) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT q.id FROM managed_script_run_requests q
 		WHERE q.device_id=$1 AND q.script_id=$2 AND q.script_revision=$3 AND q.expires_at=$4 AND q.origin='run-now'
+		  AND q.starts_at IS NULL AND q.episode_id IS NULL
 		ORDER BY EXISTS (SELECT FROM script_work_entries e JOIN script_work_documents d ON d.id=e.document_id
 			WHERE d.device_id=q.device_id AND e.entry_id=q.id) DESC, q.requested_at,q.id LIMIT 1`,
 		device, script, revision, expires).Scan(&id)
@@ -312,13 +354,22 @@ func runEntryID(ctx context.Context, tx pgx.Tx, device, script uuid.UUID, revisi
 
 // standingWork returns the requests that may still run, and closes any request
 // that expired or whose requester, credential, scope or approval ended. A
-// shared run proceeds once while at least one authorised requester survives.
+// shared immediate run proceeds once while at least one authorised requester
+// survives; scheduled and remediation requests are isolated by their own ID.
 // The caller holds the Mac's row. Each delivery check locks its own entry.
 func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openRequest) ([]Work, error) {
 	type run struct {
+		isolated uuid.UUID
 		script   uuid.UUID
 		revision uint64
 		expires  time.Time
+	}
+	runKey := func(request openRequest) run {
+		var isolated uuid.UUID
+		if request.isolated() {
+			isolated = request.work.EntryID
+		}
+		return run{isolated, request.work.ScriptID, request.work.Revision, request.work.Expires.UTC()}
 	}
 	type closedRequest struct {
 		id           uuid.UUID
@@ -382,7 +433,7 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 				},
 			}
 			outcomes[request.work.EntryID] = outcome
-			key := run{request.work.ScriptID, request.work.Revision, request.work.Expires.UTC()}
+			key := runKey(request)
 			if asked[key] == nil {
 				order = append(order, key)
 			}
@@ -397,7 +448,7 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 			continue
 		}
 		outcomes[request.work.EntryID] = outcome
-		key := run{request.work.ScriptID, request.work.Revision, request.work.Expires.UTC()}
+		key := runKey(request)
 		if asked[key] == nil {
 			order = append(order, key)
 		}
@@ -426,9 +477,13 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 		}
 		if len(authorised) != 0 {
 			item := requests[0].work
-			id, err := runEntryID(ctx, tx, device, key.script, int64(item.Revision), key.expires) // #nosec G115 -- read from a positive bigint.
-			if err != nil {
-				return nil, err
+			id := key.isolated
+			if id == uuid.Nil {
+				var err error
+				id, err = runEntryID(ctx, tx, device, key.script, int64(item.Revision), key.expires) // #nosec G115 -- read from a positive bigint.
+				if err != nil {
+					return nil, err
+				}
 			}
 			item.EntryID = id
 			given, err := handedOut(ctx, tx, device, id)

@@ -163,6 +163,8 @@ for (const flow of [
           if (pathname === api) return route.fulfill({ json: { items: [] } })
           if (pathname === `${api}/${scriptId}/runs`)
             return route.fulfill({ json: { items: [], waitingForUser: [] } })
+          if (pathname === `${api}/${scriptId}/scheduled-runs`)
+            return route.fulfill({ json: { items: [] } })
         }
         return route.fulfill({ status: 404 })
       })

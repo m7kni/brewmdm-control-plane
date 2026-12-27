@@ -44,7 +44,7 @@ these credentials.
 | [posture](posture.md) | 21 |
 | [remediation](remediation.md) | 7 |
 | [scim](scim.md) | 19 |
-| [scripts](scripts.md) | 8 |
+| [scripts](scripts.md) | 10 |
 | [session](session.md) | 7 |
 | [settings](settings.md) | 26 |
 | [user-enrolment](user-enrolment.md) | 8 |
