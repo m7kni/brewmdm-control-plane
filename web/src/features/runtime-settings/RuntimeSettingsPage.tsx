@@ -25,6 +25,7 @@ import { OwnershipSuspension } from '../code-ownership/suspension'
 import { durationUnits, exactSeconds } from '../../components/duration-picker'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { useConsoleQuery } from '../../lib/use-console-query'
+import { useFragmentScroll } from '../../lib/use-fragment-scroll'
 import { enrolPagePath } from '../../lib/user-enrolment'
 import { timeZoneNames } from '../../lib/time-zones'
 import { operatorPreferenceKey } from '../fleet/all-devices-model'
@@ -163,28 +164,13 @@ function UserRuntimeSettings({ api }: { readonly api: RuntimeSettingsApi }) {
       writable: view.writeAvailable,
     })
   }
-  // The settings arrive after the page, so a link to one of them has nothing
-  // to scroll to until they first do. A later refresh leaves the scroll alone.
-  // A link followed on the page, from search or the feature list, scrolls again.
-  const { hash, key: visit } = useLocation()
-  const target = !mayRead
-    ? null
-    : hash === '#runtime-controls' ||
-        hash === '#runtime-setting-editors' ||
-        hash === '#outbound-email' ||
-        hash === `#${intuneConnectionSectionId}`
-      ? hash.slice(1)
-      : adopted === null
-        ? null
-        : hash.startsWith('#feature-')
-          ? hash.slice(1)
-          : settingFromHash(hash)
-  // Connection editors are available even if the runtime read fails. Re-align
-  // a followed link when the initial controls above the editors settle.
-  const initialLayout = adopted === null ? query.state.status : 'loaded'
-  useEffect(() => {
-    if (target !== null) document.getElementById(target)?.scrollIntoView()
-  }, [target, visit, initialLayout])
+  const { hash } = useLocation()
+  // The initial runtime read mounts setting rows and moves the connection
+  // editors below them. A failed read still leaves those editors available.
+  useFragmentScroll({
+    enabled: mayRead,
+    pending: adopted === null && query.state.status === 'loading',
+  })
   useEffect(() => {
     // Losing authority drops the drafts, like a read-only load does.
     if (!mayRead || !mayWrite) dispatch({ type: 'discard-all' })

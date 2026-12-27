@@ -12,6 +12,7 @@ import {
 } from '../../components'
 import { DocumentationLink } from '../../components/documentation-link'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
+import { useFragmentScroll } from '../../lib/use-fragment-scroll'
 import {
   connectorStateLabels,
   connectorStateTones,
@@ -20,6 +21,7 @@ import {
   type ConnectorRow,
 } from './connector-status'
 import { SettingsFinder } from '../settings-directory/SettingsFinder'
+import { appleBusinessSetupSectionId } from '../settings-directory/settings-directory'
 import { AppleBusinessSetup } from './AppleBusinessSetup'
 import { setupConnectorAnchor } from './SetupReturnLink'
 
@@ -273,7 +275,12 @@ function AppleBetaProgrammes({
 
 /** Settings > Setup: every connector a tenant sets up, with its status and one action. */
 export function SettingsSetupPage() {
-  const { rows, retryPush, adeToken } = useConnectorStatus('setup')
+  const { rows, loading, retryPush, adeToken } = useConnectorStatus('setup')
+  const { hash } = useLocation()
+  useFragmentScroll({
+    enabled: hash === `#${appleBusinessSetupSectionId}`,
+    pending: loading,
+  })
   return (
     <ListPage
       eyebrow="Settings"
