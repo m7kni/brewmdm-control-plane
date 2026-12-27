@@ -1268,7 +1268,7 @@ func (s *Service) OpenRevision(ctx context.Context, session auth.Session, itemID
 		return Download{}, ErrObjectUnavailable
 	}
 	copy(digest[:], raw)
-	file, err := s.store.open(ctx, digest, revision.PackageSize)
+	file, err := s.openRevisionObject(ctx, itemID, revisionID, digest, revision.PackageSize)
 	if err != nil {
 		return Download{}, err
 	}
