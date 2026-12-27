@@ -247,15 +247,20 @@ func scanWorkRaw(ctx context.Context, tx pgx.Tx, query string, device uuid.UUID)
 // answered, with the rows of everyone else who asked for that immediate run,
 // and queues the retry that a failed scheduled assignment allows. Scheduled
 // one-off and remediation requests settle strictly by their own request ID.
-// The caller holds the device lock and has stored the run.
-func SettleWork(ctx context.Context, tx pgx.Tx, device, entry, script uuid.UUID, revision int64, trigger string, failed bool, now time.Time) error {
+// An unsettled report (not-started) can only expire an open request, never
+// answer it or change an earlier closure. The caller holds the device lock
+// and has stored the run.
+func SettleWork(ctx context.Context, tx pgx.Tx, device, entry, script uuid.UUID, revision int64, trigger string, settled, failed bool, now time.Time) error {
 	if err := lockScript(ctx, tx, script); err != nil {
 		return err
 	}
 	if trigger != TriggerAssignment {
 		// The Mac may have started before the last requester lost the run. With nobody left in that cohort, the reported request itself counts as answered.
-		if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests q SET completed_at=COALESCE(q.completed_at,$3),closed_reason='answered' FROM managed_script_run_requests a
+		if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests q
+			SET completed_at=COALESCE(q.completed_at,$3), closed_reason=CASE WHEN $4 THEN 'answered' ELSE 'expired' END
+			FROM managed_script_run_requests a
 			WHERE a.id=$1 AND a.device_id=$2
+			  AND ($4 OR (q.completed_at IS NULL AND q.expires_at <= $3))
 			  AND (q.id=a.id OR (a.starts_at IS NULL AND a.episode_id IS NULL
 				AND q.starts_at IS NULL AND q.episode_id IS NULL
 				AND q.device_id=a.device_id AND q.script_id=a.script_id AND q.script_revision=a.script_revision
@@ -265,11 +270,11 @@ func SettleWork(ctx context.Context, tx pgx.Tx, device, entry, script uuid.UUID,
 				  AND a.starts_at IS NULL AND a.episode_id IS NULL
 				  AND o.starts_at IS NULL AND o.episode_id IS NULL
 				  AND o.device_id=a.device_id AND o.script_id=a.script_id AND o.script_revision=a.script_revision
-				  AND o.origin=a.origin AND o.expires_at=a.expires_at)))`, entry, device, now); err != nil {
+				  AND o.origin=a.origin AND o.expires_at=a.expires_at)))`, entry, device, now, settled); err != nil {
 			return ErrUnavailable
 		}
 	}
-	if !failed {
+	if !settled || !failed {
 		return nil
 	}
 	return queueRetry(ctx, tx, device, script, revision, trigger, now)

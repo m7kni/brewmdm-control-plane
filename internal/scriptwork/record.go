@@ -112,7 +112,7 @@ func (s *Service) Record(ctx context.Context, token endpoint.SessionTokenDigest,
 			return applyAttribute(ctx, tx, mac, entry, run, started)
 		case protocol.ScriptWorkV1PurposeLibrary:
 			failed := settled && (run.ExitCode == nil || *run.ExitCode != 0)
-			return managedscript.SettleWork(ctx, tx, mac.id, entry.entry, entry.script, entry.revision, entry.trigger, failed, mac.now)
+			return managedscript.SettleWork(ctx, tx, mac.id, entry.entry, entry.script, entry.revision, entry.trigger, settled, failed, mac.now)
 		case protocol.ScriptWorkV1PurposePackage:
 			// The catalogue reads the stored run. A run that never started leaves
 			// the step waiting until its request lapses.
