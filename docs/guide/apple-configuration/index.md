@@ -194,7 +194,9 @@ not justify guessing a new target. Enter a device-local deadline time for each
 intent; the form applies no default time.
 
 Macs retain their laptop and server cohorts and the **Group assignments** publication
-step. For iPhone and iPad, review and publish the stored hardware group from
+step. In a Mac cohort, **Devices without a target** links each addressable device
+to its enrolment record. A device remains listed if its name cannot be loaded.
+For iPhone and iPad, review and publish the stored hardware group from
 **OS updates**. These devices need supervised device enrolment, iOS or iPadOS
 17 or later, and declarative management with reported support. User Enrolment
 and unsupervised devices are not eligible for this workflow.
