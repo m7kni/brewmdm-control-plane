@@ -254,6 +254,13 @@ func NewGatewayWithProviders(logger *slog.Logger, resource Resource, meters metr
 	if err != nil {
 		return nil, errors.New("create safe request duration histogram")
 	}
+	// Only the control plane's serving gateway handles queued delivery.
+	// Operator commands use telemetry without constructing this gateway.
+	if resource.Service == ServiceControlPlane {
+		if err := initialiseDeliveryDeferrals(meters); err != nil {
+			return nil, errors.New("create safe delivery deferral counter")
+		}
+	}
 	return &Gateway{
 		logger:   logger,
 		resource: resource,
