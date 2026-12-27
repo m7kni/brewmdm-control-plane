@@ -267,6 +267,7 @@
       "agents": ["macos"],
       "method": "GET",
       "path": "/agent/v1/app-reporting/definition-files/scope",
+      "definitionReader": "shared-labels-v1",
       "query": "after=11111111-1111-4111-8111-111111111111",
       "auth": "session",
       "success": [200]
@@ -276,6 +277,7 @@
       "agents": ["macos"],
       "method": "POST",
       "path": "/agent/v1/app-reporting/definition-files",
+      "definitionReader": "shared-labels-v1",
       "auth": "session",
       "contentType": "application/json",
       "body": "{\"attemptId\":\"30000000-0000-4000-8000-000000000001\",\"files\":[{\"path\":\"fragments/functions.sh\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":42}],\"observedAt\":1797140120,\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:definition-file-receipt:v1\",\"scopeId\":\"11111111-1111-4111-8111-111111111111\"}",

@@ -45,6 +45,11 @@ func (s *Service) SetDefinitionReaderForTest(source thirdpartypatcher.Definition
 	s.legacyDefinitionReader = source
 }
 
+// SetSharedReaderForTest recognises the inert files in a shared publication.
+func (s *Service) SetSharedReaderForTest(source thirdpartypatcher.DefinitionPayload) {
+	s.sharedDefinitionReader = source
+}
+
 // SetPatcherReviewForTest replaces the check for an assignment that needs a new
 // review, and returns the one it replaces. The synthetic reviews in this
 // package's fixtures never match the content that the server ships.

@@ -45,7 +45,8 @@ type titlePatchCohortTarget struct {
 // the one the patcher reports under: the reviewed definition's own. The claim
 // itself keeps the label that was reviewed, which can be an alias. A publication
 // from before definitions were bound has only that one.
-const definitionLabelSQL = `COALESCE((SELECT v.settings->'definitions'->>'CanonicalLabel' FROM third_party_patcher_profile_publications p
+const definitionLabelSQL = `COALESCE((SELECT COALESCE(v.settings->'definitions'->'CanonicalLabels'->>c.patcher_label,
+ v.settings->'definitions'->>'CanonicalLabel') FROM third_party_patcher_profile_publications p
  JOIN third_party_patcher_profile_revisions v ON v.revision=p.revision WHERE p.publication=c.publication AND p.definition_revision_id IS NOT NULL),c.patcher_label)`
 
 // A Mac whose rollout failed under a live assignment that reviews the title is

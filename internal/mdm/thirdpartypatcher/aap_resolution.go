@@ -101,6 +101,21 @@ func (a storedAssignment) accepts(p AppAutoPatchPreview) bool {
 	}
 }
 
+// Existing Audacity assignments still name their three-file package. Only
+// replay that exact review here, never when recording a new assignment.
+func (a storedAssignment) replay(p AppAutoPatchPreview) (AppAutoPatchPreview, bool) {
+	if a.accepts(p) {
+		return p, true
+	}
+	legacy := LegacyDefinitionSource()
+	if len(p.Titles) != 1 || p.definitions == nil || p.definitions.CanonicalLabel != legacy.CanonicalLabel || !p.definitions.SameSource(CurrentDefinitionSource()) {
+		return AppAutoPatchPreview{}, false
+	}
+	p.definitions = &legacy
+	p.ContentSHA256 = p.contentDigest()
+	return p, a.accepts(p)
+}
+
 // Within one snapshot, identical review inputs need only one catalogue read,
 // even for many direct enrolments. The cache never spans transactions.
 func (s *Service) resolveContent(ctx context.Context, tx pgx.Tx, a storedAssignment, cache map[string]AppAutoPatchPreview) (string, error) {
@@ -121,7 +136,8 @@ func (s *Service) resolveContent(ctx context.Context, tx pgx.Tx, a storedAssignm
 	if err != nil {
 		return "", err
 	}
-	if !a.accepts(p) {
+	p, ok := a.replay(p)
+	if !ok {
 		return "", nil
 	}
 	cache[a.ContentSHA256] = p

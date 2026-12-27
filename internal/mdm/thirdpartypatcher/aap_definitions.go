@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -29,13 +30,22 @@ type DefinitionFile struct {
 }
 
 // DefinitionPayload is the manifest for a single reviewed source, not an
-// instruction to enable updates. CanonicalLabel names the fragment on disk.
+// instruction to enable updates. A single title keeps its original binding.
+// For several titles, CanonicalLabels maps each catalogue label to its fragment.
 type DefinitionPayload struct {
-	Source         string
-	Root           string
-	CanonicalLabel string
-	Files          []DefinitionFile
-	Helper         DefinitionFile
+	Source          string
+	Root            string
+	CanonicalLabel  string
+	Files           []DefinitionFile
+	Helper          DefinitionFile
+	CanonicalLabels map[string]string `json:",omitempty"`
+}
+
+func (m DefinitionPayload) labels() []string {
+	if len(m.CanonicalLabels) == 0 {
+		return []string{m.CanonicalLabel}
+	}
+	return slices.Sorted(maps.Values(m.CanonicalLabels))
 }
 
 // The v10.10 script contains both the exact functions and audacity3 case
@@ -91,8 +101,7 @@ func (m DefinitionPayload) SameSource(other DefinitionPayload) bool {
 	return len(m.Files) != 0 && m.Source == other.Source && m.Root == other.Root && m.Helper == other.Helper && slices.Equal(m.Files, other.Files)
 }
 
-// ReviewedDefinitions checks an update-only binding for source verification,
-// not delivery. Keep Audacity on its original manifest and consent digest.
+// ReviewedDefinitions checks one update-only binding against the shared tree.
 func ReviewedDefinitions(pin aaprelease.Release, title AppAutoPatchTitle) (DefinitionPayload, bool) {
 	if pin != aaprelease.Pinned() || pin.Version != "4.1.0" || pin.Build != "160" ||
 		pin.SHA256 != "2849312de5ef1963adbc2245355f19f05bc2883c21ea6fe92f742e964772c7fa" || title.Install != InstallUpdate {
@@ -100,7 +109,7 @@ func ReviewedDefinitions(pin aaprelease.Release, title AppAutoPatchTitle) (Defin
 	}
 	if (title.PatcherLabel == "audacity" || title.PatcherLabel == "audacity3") &&
 		title.TargetBundleIdentifier == "org.audacityteam.audacity" && title.PublisherTeamID == audioInstallerTeam {
-		return audioDefinitions(), true
+		return CurrentDefinitionSource(), true
 	}
 	for _, entry := range sharedLabels {
 		if title.PatcherLabel == entry.label && title.TargetBundleIdentifier == entry.bundle && title.PublisherTeamID == entry.team {
@@ -114,10 +123,12 @@ func ReviewedDefinitions(pin aaprelease.Release, title AppAutoPatchTitle) (Defin
 // advertise an expanded allowlist. It does not follow package promotion.
 func LegacyDefinitionSource() DefinitionPayload { return audioDefinitions() }
 
-// CurrentDefinitionSource is the one reviewed source this server can deliver.
-// Do not promote the shared tree without a verified signed package, explicit
-// reader support for all its paths and real Mac qualification.
-func CurrentDefinitionSource() DefinitionPayload { return audioDefinitions() }
+// CurrentDefinitionSource is the package required for all new reviews.
+func CurrentDefinitionSource() DefinitionPayload { return SharedDefinitionSourceV1() }
+
+// SharedDefinitionSourceV1 pins the reader's locations independently of later
+// changes to the package accepted for new assignments.
+func SharedDefinitionSourceV1() DefinitionPayload { return sharedDefinitions("audacity3") }
 
 // FileMatch is the reviewed tree as a containment pattern for the file list a
 // catalogue revision stores. Compare the number of files as well.
@@ -129,8 +140,41 @@ func (m DefinitionPayload) FileMatch() []map[string]any {
 	return files
 }
 
-func refersToAudio(title AppAutoPatchTitle) bool {
-	return strings.EqualFold(title.PatcherLabel, "audacity") || strings.EqualFold(title.PatcherLabel, "audacity3") || title.TargetBundleIdentifier == "org.audacityteam.audacity"
+func refersToReviewedTitle(title AppAutoPatchTitle) bool {
+	if strings.EqualFold(title.PatcherLabel, "audacity") || strings.EqualFold(title.PatcherLabel, "audacity3") || strings.EqualFold(title.TargetBundleIdentifier, "org.audacityteam.audacity") {
+		return true
+	}
+	for _, entry := range sharedLabels {
+		if strings.EqualFold(title.PatcherLabel, entry.label) || strings.EqualFold(title.TargetBundleIdentifier, entry.bundle) {
+			return true
+		}
+	}
+	return false
+}
+
+// A planning selection cannot add an unreviewed title to a live publication.
+func reviewSelection(pin aaprelease.Release, titles []AppAutoPatchTitle) (*DefinitionPayload, error) {
+	if !slices.ContainsFunc(titles, refersToReviewedTitle) {
+		return nil, nil
+	}
+	source := CurrentDefinitionSource()
+	seen := make(map[string]bool, len(titles))
+	labels := make(map[string]string, len(titles))
+	for _, title := range titles {
+		review, ok := ReviewedDefinitions(pin, title)
+		if !ok || !review.SameSource(source) || seen[review.CanonicalLabel] {
+			return nil, &IssuesError{Issues: []Issue{{
+				Code: "invalid-title-binding", Severity: SeverityInvalid, Field: "titles", Message: "Select distinct reviewed titles with matching labels, bundles, publishers and installer build.",
+			}}}
+		}
+		if len(titles) == 1 {
+			return &review, nil
+		}
+		seen[review.CanonicalLabel] = true
+		labels[title.PatcherLabel] = review.CanonicalLabel
+	}
+	source.CanonicalLabel, source.CanonicalLabels = "", labels
+	return &source, nil
 }
 
 // VerifyDefinitionSource checks the full package input before signing, without
@@ -180,7 +224,7 @@ func MatchesDefinitionReadback(pin aaprelease.Release, title AppAutoPatchTitle, 
 }
 
 func (m DefinitionPayload) binding() string {
-	// Fixed struct of strings, integers and arrays; no maps or optional fields.
+	// JSON sorts string map keys. Single-title bindings omit the map entirely.
 	data, _ := json.Marshal(m)
 	return string(data)
 }

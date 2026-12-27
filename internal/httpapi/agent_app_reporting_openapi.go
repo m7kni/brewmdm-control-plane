@@ -103,14 +103,17 @@ func addAgentAppReportingOpenAPI(document map[string]any) {
 			})},
 		"nextAfter": map[string]any{"oneOf": []any{id, map[string]any{"type": "null"}}},
 	})
+	reader := map[string]any{"name": definitionReaderHeader, "in": "header", "schema": map[string]any{"type": "string", "const": sharedDefinitionReader},
+		"description": "Send once on each page and receipt if this agent can read the shared App Auto-Patch definitions. A scope request without this declaration withdraws previous support. Only the original Audacity locations are available without it."}
 	paths[agentDefinitionFilesScopePath] = map[string]any{"get": map[string]any{
 		"description": "Read the reviewed definition file locations this Mac may read now. Send no body. Follow nextAfter until null, even if a page has no scopes. A scope names one sent package and ends with a later send, a new pairing or withdrawn consent. It is not execution authority.", "security": security,
-		"parameters": []map[string]any{{"name": "after", "in": "query", "schema": id}},
+		"parameters": []map[string]any{reader, {"name": "after", "in": "query", "schema": id}},
 		"responses": map[string]any{"200": map[string]any{"description": "Current definition file scopes", "headers": noStoreOpenAPIHeader(),
 			"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/AgentDefinitionFileScopePageV1"}}}}, "400": map[string]any{"description": "Invalid request"},
 			"401": map[string]any{"description": "Unauthorized"}, "503": map[string]any{"description": "Unavailable"}},
 	}}
 	paths[agentDefinitionFilesPath] = map[string]any{"post": map[string]any{
+		"parameters":  []map[string]any{reader},
 		"description": "Submit one reading of the exact locations in a scope: the path, size and SHA-256 digest of each regular file that is there, in path order. Leave out a file that is not there. The reading carries no owner, group or mode and never proves that a title is installed. An exact retry changes nothing.",
 		"security":    security, "requestBody": map[string]any{"required": true, "content": map[string]any{
 			"application/json": map[string]any{"schema": closedOpenAPIObject([]string{"schemaId", "protocolVersion", "scopeId", "attemptId", "observedAt", "files"}, map[string]any{

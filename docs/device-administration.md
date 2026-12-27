@@ -346,10 +346,15 @@ It updates selected apps already on a Mac. To install an app for the first time,
 see [software delivery](guide/software-delivery/index.md). **Previous provider**
 only keeps profile revisions. Publishing there sends nothing to Macs.
 
-The reviewed delivery supports updates to Audacity 3 only. Select it on its own
-with the matching catalogue label, bundle and publisher. You can preview other
-titles for planning, but their assignments do not deliver the patcher or start
-updates.
+You can update Audacity 3 (`audacity3`), Firefox (`firefoxpkg`), Google Chrome
+(`googlechromepkg`), Microsoft Edge (`microsoftedge`) and Nextcloud (`nextcloud`).
+Select one or more together. Each catalogue entry needs the matching label,
+bundle and publisher. Preview other titles separately for planning.
+
+New assignments use one shared definitions package. A Mac receives it only
+after its agent reports that it can read the shared files. If the agent stops
+reporting support, delivery stops. An existing Audacity assignment keeps its
+original package until you review and assign it again.
 
 ### Roll out App Auto-Patch
 
@@ -359,7 +364,7 @@ updates.
    the reviewed App Auto-Patch installer before assigning Macs. In **Library >
    Signed packages**, use the **App Auto-Patch** delivery route for the title
    to update. Changing the route alone assigns nothing.
-3. Under **Preview**, choose a **Proposed device group**, add the catalogue title
+3. Under **Preview**, choose a **Proposed device group**, add the catalogue titles
    and review the settings. With no title selected the patcher updates nothing.
    Choose **Generate preview**. Check the Macs and the permissions the profile grants.
 4. Under **Assignment target**, choose the entire group or one Mac. A group includes
@@ -380,6 +385,8 @@ that ignore every title and the definition files. Only then can the installer fo
 
 App Auto-Patch is not sent to a Mac until the reviewed definition files are in place, and those files arrive in a
 package you sign. The page lists each file with its full path, size and SHA-256, and the pinned source to take it from.
+Include all five label files even if you select just one title. Leave out `LabelVersionHelper.zsh`.
+App Auto-Patch supplies that helper itself.
 
 1. Copy the files unchanged into an empty folder that mirrors their full paths. Make directories mode 755 and
    `Installomator.sh` executable. Nothing may be writable by a group or by everyone.

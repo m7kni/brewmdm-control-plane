@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 )
 
 // A stored file observation has exactly one evidence kind. Measured metadata
@@ -30,7 +31,7 @@ const (
 
 // DefinitionEvidenceAge is how long a reading can admit the patcher. It is the
 // same limit as for the patcher's own progress reports.
-const DefinitionEvidenceAge = time.Hour
+const DefinitionEvidenceAge = observation.DefinitionEvidenceAge
 
 // ObservedFile is one stored entry. Owner, group and mode appear only in
 // measured metadata: a digest-and-size entry has no such keys at all.

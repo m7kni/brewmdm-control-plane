@@ -11,6 +11,7 @@ Generated from the served OpenAPI document. See the [API reference](index.md) fo
 
 Submit one reading of the exact locations in a scope: the path, size and SHA-256 digest of each regular file that is there, in path order. Leave out a file that is not there. The reading carries no owner, group or mode and never proves that a title is installed. An exact retry changes nothing.
 
+- Parameters: `BrewMDM-Definition-Reader` (header).
 - Request body: `application/json` with `attemptId` (required), `files` (required), `observedAt` (required), `protocolVersion` (required), `schemaId` (required), `scopeId` (required).
 - Responses: 204 Reading accepted or unchanged; 400 Invalid receipt; 401 Unauthorized; 409 Not a current scope, or a file outside it; 503 Unavailable.
 
@@ -18,7 +19,7 @@ Submit one reading of the exact locations in a scope: the path, size and SHA-256
 
 Read the reviewed definition file locations this Mac may read now. Send no body. Follow nextAfter until null, even if a page has no scopes. A scope names one sent package and ends with a later send, a new pairing or withdrawn consent. It is not execution authority.
 
-- Parameters: `after` (query).
+- Parameters: `BrewMDM-Definition-Reader` (header), `after` (query).
 - Responses: 200 Current definition file scopes; 400 Invalid request; 401 Unauthorized; 409 Conflict; 503 Unavailable.
 
 ## `POST /agent/v1/app-reporting/patcher-progress`

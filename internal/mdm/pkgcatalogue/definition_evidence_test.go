@@ -28,10 +28,10 @@ func TestSharedDefinitionPackageAndEvidence(t *testing.T) {
 		}
 		installed = append(installed, flatpkg.PackagedFile{Path: m.Root + file.Path, Size: file.Size, SHA256: [sha256.Size]byte(digest), Mode: 0o755})
 	}
-	if _, ok := reviewedFiles(thirdpartypatcher.CurrentDefinitionSource(), installed); ok {
-		t.Fatal("live admission accepted the shared package")
+	if _, ok := reviewedFiles(thirdpartypatcher.LegacyDefinitionSource(), installed); ok {
+		t.Fatal("the original review accepted the shared package")
 	}
-	record, ok := reviewedFiles(m, installed)
+	record, ok := reviewedFiles(thirdpartypatcher.CurrentDefinitionSource(), installed)
 	if !ok {
 		t.Fatal("shared review refused the packaged files")
 	}
