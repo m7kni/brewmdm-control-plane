@@ -78,7 +78,6 @@ import {
   assignedItemRelationLabel,
   deviceReference,
   enrolmentPath,
-  groupDetailPath,
   groupKindLabel,
   keyedValue,
   mergeRevisions,
@@ -92,11 +91,11 @@ const defaultAPI = createDeviceGroupsAPI()
 
 export type GroupDetailTab = 'members' | 'assigned' | 'history'
 
-function tabPath(groupID: string, tab: GroupDetailTab): string {
-  return tab === 'members'
-    ? groupDetailPath(groupID)
-    : `${groupDetailPath(groupID)}/${tab}`
-}
+const tabRoutes = {
+  members: 'fleet-group-detail',
+  assigned: 'fleet-group-assigned',
+  history: 'fleet-group-history',
+} as const
 
 const tabs: readonly { readonly id: GroupDetailTab; readonly label: string }[] =
   [
@@ -244,7 +243,10 @@ export function GroupDetailPage({
 }: {
   readonly tab?: GroupDetailTab
 }) {
-  const { hasCapability, appleMDMDisabled } = useCapabilities()
+  const session = useCapabilities()
+  const { hasCapability, appleMDMDisabled } = session
+  const canReadGroup = consoleLinkVisible(tabRoutes[tab], session)
+  const canBrowseGroups = consoleLinkVisible('fleet-groups', session)
   const { groupId = '' } = useParams()
   const { state } = useLocation()
   const [loaded, setLoaded] = useState<{
@@ -255,6 +257,7 @@ export function GroupDetailPage({
   const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
+    if (!canReadGroup) return
     let active = true
     void (async () => {
       await Promise.resolve()
@@ -273,9 +276,9 @@ export function GroupDetailPage({
     return () => {
       active = false
     }
-  }, [groupId, reloadToken])
+  }, [canReadGroup, groupId, reloadToken])
 
-  if (!hasCapability('device-groups.read'))
+  if (!canReadGroup)
     return (
       <DataErrorState
         subject="Group"
@@ -288,9 +291,11 @@ export function GroupDetailPage({
         message="Group unavailable. It may no longer exist or could not be loaded."
         action={
           <div className="flex items-center gap-3">
-            <Link to="/devices/groups" state={state}>
-              Return to groups
-            </Link>
+            {canBrowseGroups ? (
+              <Link to={consoleHref('fleet-groups')} state={state}>
+                Return to groups
+              </Link>
+            ) : null}
             <Button
               variant="outline"
               size="sm"
@@ -354,9 +359,11 @@ export function GroupDetailPage({
         }
         actions={
           <>
-            <Link to="/devices/groups" state={state}>
-              All groups
-            </Link>
+            {canBrowseGroups ? (
+              <Link to={consoleHref('fleet-groups')} state={state}>
+                All groups
+              </Link>
+            ) : null}
             {!linuxOnly && hasCapability('operations.create') && (
               <SendCompanionNotice
                 key={group.id}
@@ -409,18 +416,20 @@ export function GroupDetailPage({
         aria-label="Group sections"
       >
         <ul className="console-navigation__tab-list">
-          {tabs.map((item) => (
-            <li key={item.id}>
-              <NavLink
-                end
-                className={tabLinkClassName}
-                to={tabPath(groupId, item.id)}
-                state={state}
-              >
-                {item.label}
-              </NavLink>
-            </li>
-          ))}
+          {tabs
+            .filter((item) => consoleLinkVisible(tabRoutes[item.id], session))
+            .map((item) => (
+              <li key={item.id}>
+                <NavLink
+                  end
+                  className={tabLinkClassName}
+                  to={consoleHref(tabRoutes[item.id], { groupId })}
+                  state={state}
+                >
+                  {item.label}
+                </NavLink>
+              </li>
+            ))}
         </ul>
       </nav>
       {tab === 'members' ? (
@@ -972,8 +981,7 @@ function AssignedItemsTab({
   readonly onMissing: () => void
 }) {
   const session = useCapabilities()
-  const { capabilities, hasCapability, sessionIdentity, appleMDMDisabled } =
-    session
+  const { capabilities, sessionIdentity, appleMDMDisabled } = session
   const { search, sort, setSort, order } =
     useGroupListView(assignmentSortValues)
   const capabilityKey = capabilities.join(' ')
@@ -1067,8 +1075,8 @@ function AssignedItemsTab({
         actions={
           !appleMDMDisabled &&
           !linuxOnly &&
-          hasCapability('operations.read') ? (
-            <Link to="/devices/groups/assignments">Revise assignments</Link>
+          consoleLinkVisible('mdm-cohorts', session) ? (
+            <Link to={consoleHref('mdm-cohorts')}>Revise assignments</Link>
           ) : null
         }
       />

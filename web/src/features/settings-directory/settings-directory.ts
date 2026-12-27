@@ -1,4 +1,8 @@
-import { consoleRouteForPath } from '../../app/route-manifest'
+import {
+  consoleRouteForPath,
+  consoleRouteVisible,
+} from '../../app/route-manifest'
+import type { CapabilityContextValue } from '../../auth/CapabilityContext'
 import type { ConsoleCapability } from '../../auth-client'
 import type { RuntimeSetting } from '../runtime-settings/runtime-settings-api'
 import {
@@ -38,6 +42,7 @@ export interface SettingEntry {
   readonly keywords: string
   readonly capability: ConsoleCapability | null
   readonly alternateCapability?: ConsoleCapability
+  readonly pageCapability?: ConsoleCapability
   /** What changing it needs; null when only its page can say. */
   readonly writeCapability: ConsoleCapability | null
   /** The registry key, for a setting whose value the server publishes. */
@@ -563,6 +568,8 @@ export const editorEntries: readonly SettingEntry[] = editors.map(
     const route = consoleRouteForPath(pathOf(editor.href))
     return {
       ...editor,
+      pageCapability:
+        needs === undefined ? undefined : (route?.capability ?? undefined),
       capability: needs ?? route?.capability ?? null,
       alternateCapability:
         needs === undefined ? route?.alternateCapability : undefined,
@@ -645,24 +652,26 @@ export function runtimeEntries(
 /** The entries a session may read. */
 export function readableEntries(
   entries: readonly SettingEntry[],
-  hasCapability: (capability: ConsoleCapability) => boolean,
+  hasCapability: CapabilityContextValue['hasCapability'],
 ): readonly SettingEntry[] {
+  // Settings editors (including report schedules) are fleet-wide, even
+  // where the containing page also has a limited view.
   return entries.filter(
-    ({ capability, alternateCapability }) =>
-      capability === null ||
-      hasCapability(capability) ||
-      (alternateCapability !== undefined && hasCapability(alternateCapability)),
+    (entry) =>
+      consoleRouteVisible(entry, hasCapability) &&
+      (entry.pageCapability === undefined ||
+        hasCapability(entry.pageCapability, 'fleet')),
   )
 }
 
 /** Whether a session may change what the entry opens, or null when unknown. */
 export function changeable(
   entry: SettingEntry,
-  hasCapability: (capability: ConsoleCapability) => boolean,
+  hasCapability: CapabilityContextValue['hasCapability'],
 ): boolean | null {
   return entry.writeCapability === null
     ? null
-    : hasCapability(entry.writeCapability)
+    : hasCapability(entry.writeCapability, 'fleet')
 }
 
 const domainLabels: ReadonlyMap<SettingDomain, string> = new Map(

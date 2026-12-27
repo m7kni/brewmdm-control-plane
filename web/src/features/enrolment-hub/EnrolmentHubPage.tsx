@@ -36,7 +36,7 @@ export function EnrolmentHubPage({
   readonly ade: ADEAPI
   readonly adeProfiles?: ADEProfilesAPI
 }) {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, hasFleetCapability } = useCapabilities()
   const [query] = useSearchParams()
   const state: unknown = useLocation().state
   const fallback = enrolmentHubFallback(tab, hasCapability)
@@ -55,7 +55,7 @@ export function EnrolmentHubPage({
   if (
     tab === 'profiles' &&
     query.get('view') === 'links' &&
-    hasCapability('mdm.enrolment-links.manage')
+    hasFleetCapability('mdm.enrolment-links.manage')
   )
     return <EnrolmentLinks />
 
@@ -69,7 +69,7 @@ export function EnrolmentHubPage({
     state.addDeviceSearch.startsWith('?')
       ? state.addDeviceSearch
       : ''
-  const eyebrow = hasCapability('device.approve') ? (
+  const eyebrow = hasFleetCapability('device.approve') ? (
     <Link to={{ pathname: consoleHref('fleet-enrollment'), search }}>
       Back to Add a device
     </Link>
@@ -83,7 +83,7 @@ export function EnrolmentHubPage({
         api={ade}
         profiles={adeProfiles}
         eyebrow={eyebrow}
-        canManageAppleBusiness={hasCapability('mdm.ade.manage')}
+        canManageAppleBusiness={hasFleetCapability('mdm.ade.manage')}
       />
     )
   const title = enrolmentHubTabs.find((item) => item.id === tab)?.label
