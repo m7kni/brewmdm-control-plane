@@ -21,8 +21,7 @@ func (set CapabilitySet) HasAll(capabilities ...Capability) bool {
 	return true
 }
 
-// Preset resolves fixed-role authority, including the retained server-only
-// atoms. Recovery authority is deliberately absent from every ordinary preset.
+// Preset resolves fixed-role authority, including server-only authority.
 func Preset(role Role) CapabilitySet {
 	set := CapabilitySet{held: make(map[Capability]struct{})}
 	for _, capability := range Capabilities(role) {
@@ -45,11 +44,11 @@ func SingleCapability(capability Capability) CapabilitySet {
 }
 
 // CapabilitySetOf builds a CapabilitySet from closed Capability constants.
-// Invalid or retired capabilities are ignored.
+// Invalid capabilities are ignored.
 func CapabilitySetOf(capabilities ...Capability) CapabilitySet {
 	set := CapabilitySet{held: make(map[Capability]struct{}, len(capabilities))}
 	for _, capability := range capabilities {
-		if ValidCapability(capability) && capability != ManageAuthenticators {
+		if ValidCapability(capability) {
 			set.held[capability] = struct{}{}
 		}
 	}

@@ -356,7 +356,7 @@ func TestRetiredAuthenticatorCapabilityIsInvalid(t *testing.T) {
 func TestRecoveryScopedSessionsHoldNoAuthority(t *testing.T) {
 	t.Parallel()
 
-	for _, capability := range []authz.Capability{authz.ManageAuthenticators, authz.ApproveDeviceEnrollment, authz.PolicyActivate, authz.AccessMutate, authz.AuditRead} {
+	for _, capability := range []authz.Capability{"manage_authenticators", authz.ApproveDeviceEnrollment, authz.PolicyActivate, authz.AccessMutate, authz.AuditRead} {
 		if authz.AllowsSession(authz.SessionScope("recovery"), capability) {
 			t.Fatalf("recovery scope received capability %q", capability)
 		}

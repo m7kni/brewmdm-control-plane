@@ -24,7 +24,6 @@ type Capability string
 
 const (
 	AuditRead               Capability = "audit.read"
-	ManageAuthenticators    Capability = "manage_authenticators" // Retired: no session scope or role admits it.
 	ApproveDeviceEnrollment Capability = "approve_device_enrollment"
 	FleetRead               Capability = "fleet.read"
 	VulnerabilitiesRead     Capability = "vulnerabilities.read"
@@ -165,7 +164,7 @@ func Capabilities(role Role) []Capability {
 }
 
 // SessionCapabilityNames generates the closed browser-session enum from the
-// canonical preset projections. Server-only and recovery atoms are excluded.
+// canonical preset projections. Server-only capabilities are excluded.
 // The sorted copy is stable and cannot mutate a preset.
 func SessionCapabilityNames() []string {
 	held := make(map[string]struct{})
@@ -201,7 +200,7 @@ func ValidRole(role Role) bool {
 
 func ValidCapability(capability Capability) bool {
 	switch capability {
-	case AuditRead, VettedCommandsRun, ManageAuthenticators, ApproveDeviceEnrollment, ManageADECredential,
+	case AuditRead, VettedCommandsRun, ApproveDeviceEnrollment, ManageADECredential,
 		FleetRead, VulnerabilitiesRead, FleetMetadataRead, FleetMetadataManage, FleetMetadataRedact, DeviceGroupsRead, DeviceGroupsManage,
 		FleetRingRead, FleetRingManage, EndpointUpdateRead, EndpointUpdateManage, DeviceApprove, DeviceRevoke, OperationsRead, OperationsCreate, OperationsCancel, SoftwareManage,
 		PolicyRead, PolicyActivate, AccessRead, AccessMutate, GovernanceRead, GovernanceMutate,
@@ -280,7 +279,7 @@ func CheckImplications(set []Capability) error {
 }
 
 func AllowsSession(scope SessionScope, capability Capability) bool {
-	return scope == GeneralSession && capability != ManageAuthenticators && ValidCapability(capability)
+	return scope == GeneralSession && ValidCapability(capability)
 }
 
 // IsFresh is intentionally strict: equality is stale. PostgreSQL time must be
@@ -305,7 +304,7 @@ func StructuralOwnerPresets() []Role { return []Role{Owner} }
 func AdministrativePresets() []Role { return []Role{Owner, Admin} }
 
 // SessionProjectedCapability reports whether capability belongs to the browser
-// session projection enum (excluding server-only and retired atoms).
+// session projection enum.
 func SessionProjectedCapability(capability Capability) bool {
 	return slices.Contains(SessionCapabilityNames(), string(capability))
 }

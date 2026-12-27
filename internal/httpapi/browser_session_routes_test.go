@@ -166,8 +166,8 @@ func TestBrowserSessionRouteReturnsCapabilitiesForEveryRole(t *testing.T) {
 			}
 			canEditTerms := false
 			for _, capability := range payload.Capabilities {
-				if capability == "policy.terms.manage" || capability == authz.ManageAuthenticators {
-					t.Fatalf("ordinary browser session projects retired/recovery authority %q", capability)
+				if capability == "policy.terms.manage" || capability == "manage_authenticators" {
+					t.Fatalf("ordinary browser session projects retired authority %q", capability)
 				}
 				canEditTerms = canEditTerms || capability == authz.PolicyActivate
 			}

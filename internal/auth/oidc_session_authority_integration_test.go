@@ -78,7 +78,7 @@ func (h *oidcAuthorityHarness) check(ctx context.Context, run func(context.Conte
 }
 
 func authorityCapabilities() []authz.Capability {
-	return append(authz.Capabilities(authz.Owner), authz.AuditRead, authz.ManageAuthenticators, authz.ApproveDeviceEnrollment, authz.DeviceSecretsReveal)
+	return append(authz.Capabilities(authz.Owner), authz.AuditRead, "manage_authenticators", authz.ApproveDeviceEnrollment, authz.DeviceSecretsReveal)
 }
 
 // The same role and capability rules decide for an OIDC session as decided for
