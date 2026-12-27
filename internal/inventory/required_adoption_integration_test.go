@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -9,9 +10,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/adoption"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
@@ -223,6 +227,24 @@ func TestRequiredPackageMixedDecisions(t *testing.T) {
 	}
 	if f.count(`SELECT count(*) FROM homebrew_package_adoption_decisions WHERE kind='cask' AND token='editor' AND state='conflict' AND conflict='tap-unverifiable'`) != 1 {
 		t.Fatal("cask without a tap should be unverifiable")
+	}
+}
+
+func TestRequiredPackageMissingWitnessRefusesDecision(t *testing.T) {
+	t.Parallel()
+	f := startRequiredAdoption(t)
+	result := f.accept(0, inventoryFormula{token: "jq", version: "1"})
+	f.deliver([]string{"homebrew/core/jq"}, nil)
+	// Model a projected package without a witness. Another Accept would
+	// repair the missing state before evaluating requirements.
+	if _, err := f.harness.MigrationPool().Exec(f.ctx, `DELETE FROM homebrew_package_incarnations WHERE device_id=$1`, f.device); err != nil {
+		t.Fatal(err)
+	}
+	err := storepkg.WithTx(f.ctx, f.harness.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		return adoption.EvaluateRequirements(f.ctx, tx, f.device, uuid.MustParse(result.Receipt().ID()))
+	})
+	if !errors.Is(err, adoption.ErrWitnessUnavailable) {
+		t.Fatalf("missing witness: %v", err)
 	}
 }
 
