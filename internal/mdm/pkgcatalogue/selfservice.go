@@ -30,6 +30,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 	"github.com/m7kni/brewmdm-control-plane/internal/notification"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/quota"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -1120,13 +1121,13 @@ func (s *Service) fulfil(ctx context.Context, tx pgx.Tx, scope *mdmboundary.Targ
 		ExpectedVersion:  version,
 		HostedOrigin:     s.hostedOrigin(&desired),
 	}
-	asked := macRequest{id: uuid.New(), item: item.id, revision: revision, enrolment: enrolment, generation: current, selfService: hostedUUID(request), agentUse: agentUseOf(session)}
+	asked := macRequest{id: uuid.New(), item: item.id, revision: revision, enrolment: enrolment, generation: current, selfService: pgconv.ZeroToNullUUID(request), agentUse: agentUseOf(session)}
 	if !selfService {
 		person, err := browserActor(session)
 		if err != nil {
 			return uuid.Nil, err
 		}
-		asked.user = hostedUUID(person.user)
+		asked.user = pgconv.ZeroToNullUUID(person.user)
 	}
 	if scripts.pre != nil {
 		return asked.id, recordInstall(ctx, tx, asked, scripts, now)

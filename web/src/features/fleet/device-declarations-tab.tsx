@@ -28,6 +28,8 @@ import {
   Table,
   Timestamp,
 } from '../../components'
+import { useCapabilities } from '../../auth/CapabilityContext'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { IdentifierCopy } from './fleet-surface-contracts'
 import { TypedDeviceFacts } from './typed-device-facts'
 import { AgentPackageStatusPanel } from './agent-package-status-panel'
@@ -45,6 +47,7 @@ export function DeviceDeclarationsTab({
 }: {
   readonly deviceId: string
 }) {
+  const session = useCapabilities()
   const [read, setRead] = useState<MDMDeviceRead | null>(null)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<OwnerApiError | null>(null)
@@ -102,8 +105,17 @@ export function DeviceDeclarationsTab({
         <h2>No MDM channel linked</h2>
         <p>
           This Mac's MDM enrolment is not linked to this agent-managed device
-          yet. Review uncorrelated channels in{' '}
-          <Link to="/devices/enrolment/mdm">MDM-only enrolments</Link>.
+          yet.
+          {consoleLinkVisible('mdm-enrolments', session) ? (
+            <>
+              {' '}
+              Review uncorrelated channels in{' '}
+              <Link to={consoleHref('mdm-enrolments')}>
+                MDM-only enrolments
+              </Link>
+              .
+            </>
+          ) : null}
         </p>
       </Panel>
     )

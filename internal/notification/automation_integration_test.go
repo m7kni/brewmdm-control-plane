@@ -59,6 +59,40 @@ func TestWebhookV2CarriesSubjectAndTheEventRecordIsReadable(t *testing.T) {
 	}
 }
 
+func TestPublishWithoutSubjectLeavesReadableRecord(t *testing.T) {
+	t.Parallel()
+	ctx, f := newAutomationFixture(t)
+	const origin = "https://console.example.test"
+	record := uuid.NewString()
+	if err := f.service.Publish(ctx, OperationFailed, record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.EventRecord(ctx, f.session, record, origin); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unsubscribed event read: %v", err)
+	}
+	_, subscription := f.subscribedSink(ctx, t, SinkInput{Kind: "webhook", URL: "https://hooks.example.test/x", SigningKey: "synthetic-signing-key"}, OperationFailed)
+	if err := f.service.Publish(ctx, OperationFailed, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.dispatcher.Dispatch(ctx, deliveryFor(subscription, record)); err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		ConsoleURL string    `json:"consoleUrl"`
+		OccurredAt time.Time `json:"occurredAt"`
+	}
+	if err := json.Unmarshal(f.sender.body, &payload); err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.service.EventRecord(ctx, f.session, record, origin)
+	if err != nil {
+		t.Fatalf("read linked event without a subject: %v", err)
+	}
+	if view.ID != record || view.EventType != OperationFailed || view.Subject != nil || view.Related != nil || !view.OccurredAt.Equal(payload.OccurredAt) || !strings.HasSuffix(payload.ConsoleURL, "/settings/notifications?recordId="+view.ID) {
+		t.Fatalf("event record %+v does not match delivery %+v", view, payload)
+	}
+}
+
 // failDelivery publishes one event and fails its delivery on the last allowed
 // attempt, which is what makes it a failed delivery.
 func failDelivery(ctx context.Context, t *testing.T, f *automationFixture, subscription SubscriptionView, attempts int) {

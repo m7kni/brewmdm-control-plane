@@ -285,7 +285,7 @@ func (w *Withdrawer) WithdrawAll(ctx context.Context, session auth.Session, requ
 		return WithdrawalResult{}, ErrUnavailable
 	}
 	kind, reference, err := request.configuration()
-	if err != nil || !canonicalUUID(request.PreviewID) || !validSetToken(request.SetToken) || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) || strings.TrimSpace(key) != key || updateenforcement.ValidateAcknowledgementInput(request.DeadlineAcknowledgements) != nil {
+	if err != nil || !canonicalid.Valid(request.PreviewID) || !validSetToken(request.SetToken) || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) || strings.TrimSpace(key) != key || updateenforcement.ValidateAcknowledgementInput(request.DeadlineAcknowledgements) != nil {
 		return WithdrawalResult{}, ErrInvalid
 	}
 	actor, sid, err := writerIDs(session)
@@ -597,7 +597,7 @@ func projectWithdrawalDeadlines(ctx context.Context, tx pgx.Tx, c withdrawalConf
 func (r WithdrawalRequest) configuration() (string, string, error) {
 	switch {
 	case r.DeclarationID != "" && r.PayloadIdentifier == "":
-		if !canonicalUUID(r.DeclarationID) {
+		if !canonicalid.Valid(r.DeclarationID) {
 			return "", "", ErrInvalid
 		}
 		return audit.ConfigurationKindDeclaration, r.DeclarationID, nil

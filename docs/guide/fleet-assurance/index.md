@@ -30,11 +30,16 @@ assignment** and a **Retry cap** from 0 to 5. Save the policy. The action pins t
 revision and that exact live approval; approval for a single manual request does not qualify. The
 script may run as root or as the signed-in user. Review it before approving it.
 
+If **Approved scripts could not be loaded** appears, choose **Try again**. Script
+information already shown may be out of date; a failed refresh keeps the current
+selection and draft.
+
 Remediation is off unless you select a script. When a check required by the policy has a fresh
 failure after its grace period, BrewMDM queues the script for the Mac. This also works for agent-only
 Macs. Missing, stale or ambiguous evidence and an offline Mac do not start a run. A retry follows
 only a definitively failed script run while the check is still freshly failing. A cap of 0 allows
-one attempt and no retries; 5 allows up to six attempts. An expired request is not retried.
+one attempt and no retries; 5 allows up to six attempts. A **Not started** report does not answer
+the request. If it has not expired, it remains pending and can be offered again. An expired request is not retried.
 
 The policy's **Remediation** column shows the selected script and exhausted episodes in your device scope. Open a Mac
 in **Device posture** to see its **Remediation scripts**, attempts, last result and status. A run
@@ -126,7 +131,7 @@ For commands sent to several devices, the command list omits the erased device. 
 
 ## Route alerts and check delivery
 
-The console health banner and outbound subscriptions serve different purposes. A banner can point you to a provider or delivery problem even when nobody is subscribed to that event. For infrastructure and service metrics alerts, use the [monitoring guide](../../monitoring.md).
+The console health banner and outbound subscriptions serve different purposes. A banner can point you to a provider or delivery problem even when nobody is subscribed to that event. Warning text can appear without a link when you cannot access its destination; ask someone with access to investigate. For infrastructure and service metrics alerts, use the [monitoring guide](../../monitoring.md).
 
 1. Open **Settings > Notifications** and select **Create subscription**.
 2. Choose a **Destination type** and enter the destination. For email, enter
@@ -137,6 +142,8 @@ The console health banner and outbound subscriptions serve different purposes. A
    the events under **Subscriptions**.
 
 Use **Signed webhook** for a generic HTTPS receiver. The console also offers email and chat destinations; they do not use the generic receiver's payload contract. Destination secrets are write-only. A browser session must step up in place to save a sealed webhook destination or its replacement. Keep destination URLs and signing keys out of tickets, logs and screenshots. **Send test delivery** sends a real message to the saved destination.
+
+Open a notification's console link to see its event type, time, record ID and any subject or related record. For an MDM command outcome, the panel shows the command UUID and links to the enrolment when those are available. Select **Show subscribed destinations** to filter the destination table by that event type. If the event is unavailable, check the link or try again later. A test delivery link opens a test ID and lets you check destination status or send another test; see the [webhook contract](../../api/notification-webhook-payload-v2.md#body) for the test payload.
 
 If a sink is paused, check its delivery health and correct the destination before selecting **Resume deliveries**. Resuming applies to future events; it does not replay skipped ones. A delivery failure says the notification could not be delivered, not that the underlying device action failed.
 

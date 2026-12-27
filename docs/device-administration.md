@@ -319,7 +319,7 @@ Runs for a package say **Package**.
 | Interrupted | The Mac stopped during the script. It may have finished. It counts as a failure, so an assignment that allows retries runs it again. |
 | Interpreter unavailable | The script did not run, because the Mac has no copy of the interpreter that only root can change. For Python, [install the Command Line Tools](#what-a-python-script-needs). For zsh, the Mac has its own `/etc/zshenv`: use bash. |
 | Could not start | The Mac could not start the script. |
-| Not started | The run expired before the Mac could start it. For a script that runs as the signed-in user, this is not a failure. |
+| Not started | The Mac reports that it did not start the run. A one-off request can remain pending until its own expiry and can be offered again. For a script that runs as the signed-in user, this is not a failure. |
 
 ### Custom attribute scripts
 
@@ -346,6 +346,18 @@ It updates selected apps already on a Mac. To install an app for the first time,
 see [software delivery](guide/software-delivery/index.md). **Previous provider**
 only keeps profile revisions. Publishing there sends nothing to Macs.
 
+You can update Audacity 3 (`audacity3`), Firefox (`firefoxpkg`), Google Chrome
+(`googlechromepkg`), Microsoft Edge (`microsoftedge`) and Nextcloud (`nextcloud`).
+Select one or more together. Each catalogue entry needs the matching label,
+bundle and publisher. Preview other titles separately for planning.
+
+New assignments use one shared definitions package. A Mac receives it only
+after its paired BrewMDM agent reports that it can read the shared files. The
+declaration must be from the current pairing and no more than an hour old. If it
+expires or the agent withdraws support, delivery stops and BrewMDM begins
+withdrawal. An existing Audacity assignment keeps its original package until
+you review and assign it again.
+
 ### Roll out App Auto-Patch
 
 1. Check **App Auto-Patch assignments**. Rollout starts off. If it is already on,
@@ -354,7 +366,7 @@ only keeps profile revisions. Publishing there sends nothing to Macs.
    the reviewed App Auto-Patch installer before assigning Macs. In **Library >
    Signed packages**, use the **App Auto-Patch** delivery route for the title
    to update. Changing the route alone assigns nothing.
-3. Under **Preview**, choose a **Proposed device group**, add the catalogue title
+3. Under **Preview**, choose a **Proposed device group**, add the catalogue titles
    and review the settings. With no title selected the patcher updates nothing.
    Choose **Generate preview**. Check the Macs and the permissions the profile grants.
 4. Under **Assignment target**, choose the entire group or one Mac. A group includes
@@ -375,6 +387,8 @@ that ignore every title and the definition files. Only then can the installer fo
 
 App Auto-Patch is not sent to a Mac until the reviewed definition files are in place, and those files arrive in a
 package you sign. The page lists each file with its full path, size and SHA-256, and the pinned source to take it from.
+Include all five label files even if you select just one title. Leave out `LabelVersionHelper.zsh`.
+App Auto-Patch supplies that helper itself.
 
 1. Copy the files unchanged into an empty folder that mirrors their full paths. Make directories mode 755 and
    `Installomator.sh` executable. Nothing may be writable by a group or by everyone.
@@ -439,10 +453,10 @@ Auto-Patch by its build. An entry added earlier that compares the short version 
 package again.
 
 Once the Mac runs the reviewed App Auto-Patch and has confirmed the files within the last hour, BrewMDM replaces the
-preferences with ones that let the assigned title be updated. App Auto-Patch updates it only where the app is installed
-and out of date, and never installs it. The title needs an approved, active version in the catalogue. When you make another
-version active, the Mac ignores every title for a short time, then the title starts for the new version. An assignment
-recorded before titles could be updated needs a new review.
+preferences with ones that let the assigned titles be updated. App Auto-Patch updates each only where the app is installed
+and out of date, and never installs it. Every assigned title needs an approved, active version in the catalogue before any
+can start. When you make another version active, the Mac ignores every title for a short time, then the titles start for the
+active versions. An assignment recorded before titles could be updated needs a new review.
 
 ### Check rollout and progress
 

@@ -73,11 +73,7 @@ func (authorizer *PostgresOwnerAuthorizer) AuthorizeOwner(ctx context.Context, s
 }
 
 func quotaAuthUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, errors.New("session identity is invalid")
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, errors.New("session identity is invalid"))
 }
 
 // PostgresAdmissionQuotaStatusReader projects the identity provider start budget

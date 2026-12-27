@@ -16,6 +16,7 @@ import (
 	"github.com/micromdm/plist"
 
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/schema/fingerprinttest"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -149,7 +150,7 @@ func rejectPredecessorRTS(t *testing.T, h *testdb.Harness, enrolment uuid.UUID, 
 	if !errors.Is(refusal, ErrSecretUnavailable) {
 		return refusal
 	}
-	if err := parkSecretUnavailable(ctx, tx, toPGUUID(d.QueueID), time.Now().UTC()); err != nil {
+	if err := parkSecretUnavailable(ctx, tx, pgconv.UUID(d.QueueID), time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -3222,7 +3222,7 @@ test('All devices keeps scoped agent and MDM rows without fleet-wide evidence', 
     '',
     undefined,
     'operator',
-    ['fleet.read'],
+    ['fleet.read', 'fleet.metadata.read', 'mdm.enrolment-links.manage'],
     false,
     true,
   )
@@ -3236,8 +3236,57 @@ test('All devices keeps scoped agent and MDM rows without fleet-wide evidence', 
   assert.ok(before.includes(agentHref) && before.includes(phoneHref))
   assert.ok(after.includes(agentHref), 'scoped agent row remains visible')
   assert.ok(after.includes(phoneHref), 'scoped MDM-only row remains visible')
+  for (const href of [
+    '/devices/enrolment/mdm?view=links',
+    '/devices/details',
+    '/settings/diagnostics',
+  ])
+    assert.ok(
+      !after.includes(`href="${href}"`),
+      `unexpected fleet-only link: ${href}`,
+    )
   assert.deepEqual(fleetWideReads, [])
 })
+
+for (const grants of [
+  ['diagnostics.manage'],
+  ['endpoint.update.read'],
+  ['endpoint.update.read', 'diagnostics.manage'],
+  ['fleet.metadata.read', 'diagnostics.manage', 'mdm.enrolment-links.manage'],
+]) {
+  test(`scoped Devices opens Diagnostics with ${grants.join(' and ')}`, async (t) => {
+    const render = mountReadPage(
+      t,
+      FleetPage,
+      '/devices',
+      {},
+      async (request) => {
+        switch (request.split('?')[0]) {
+          case '/api/v1/devices':
+            return defaultFleetPage([])
+          case '/api/v1/mdm/enrolments':
+            return Response.json({ enrolments: [], nextCursor: null })
+          default:
+            return new Response(null, { status: 404 })
+        }
+      },
+      '',
+      undefined,
+      'custom',
+      ['fleet.read', ...grants],
+      false,
+      true,
+    )
+    await settleRead()
+    const html = renderRoutedMarkup(render())
+    assert.match(
+      html,
+      /href="\/settings\/diagnostics"/u,
+      'missing scoped Diagnostics shortcut',
+    )
+    assert.doesNotMatch(html, /href="\/devices\/(?:details|enrolment\/mdm)/u)
+  })
+}
 
 test('the All devices toolbar offers a real link-manager destination to enrolment-capable Admins', async (t) => {
   const render = mountReadPage(
@@ -11088,10 +11137,11 @@ test('the Automated enrolment surface offers Apple Business device actions only 
   )
   const { contexts } = fleetPageFixture(t, '/devices/enrolment/automated')
   const page = async (owner, connected) => {
+    const hasFleetCapability = (capability) =>
+      capability === 'fleet.read' || (owner && capability === 'mdm.ade.manage')
     contexts.set(CapabilityContext, {
-      hasCapability: (capability) =>
-        capability === 'fleet.read' ||
-        (owner && capability === 'mdm.ade.manage'),
+      hasCapability: hasFleetCapability,
+      hasFleetCapability,
     })
     const body = createDeviceFactsHookHarness(
       EnrolmentHubPage,

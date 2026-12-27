@@ -73,11 +73,7 @@ type Diff struct {
 }
 
 func parseDeclarationID(value string) (uuid.UUID, error) {
-	id, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, ErrInvalid
-	}
-	return id, nil
+	return canonicalid.ParseOr(value, ErrInvalid)
 }
 
 // operatorDeclaration loads an operator-authored declaration. Server-derived

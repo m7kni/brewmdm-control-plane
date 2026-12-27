@@ -142,8 +142,13 @@ func definitionFixtureExec(t *testing.T, f deliveryFixture) func(string, ...any)
 // this proof. The production insert triggers still validate the binding.
 func seedDefinitionDelivery(t *testing.T, f deliveryFixture, enrolment uuid.UUID, mismatchedTree bool) (uuid.UUID, uuid.UUID, []byte) {
 	t.Helper()
-	exec := definitionFixtureExec(t, f)
 	assignment, filesRevision, body := seedDefinitionConsent(t, f, enrolment, "ignore all", mismatchedTree)
+	return queueDefinitionDelivery(t, f, enrolment, assignment, filesRevision, body)
+}
+
+func queueDefinitionDelivery(t *testing.T, f deliveryFixture, enrolment, assignment, filesRevision uuid.UUID, body []byte) (uuid.UUID, uuid.UUID, []byte) {
+	t.Helper()
+	exec := definitionFixtureExec(t, f)
 	digest := sha256.Sum256(body)
 	binding, attempt, commandID, queue := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	var generation uuid.UUID
@@ -192,6 +197,13 @@ func seedConsent(t *testing.T, f deliveryFixture, enrolment uuid.UUID, preferenc
 // review. The reviewed definitions know it as canonical.
 func seedLabelledConsent(t *testing.T, f deliveryFixture, enrolment uuid.UUID, preferences, titlePreferences []byte, mismatchedTree bool, label, canonical string) (uuid.UUID, uuid.UUID, []byte) {
 	t.Helper()
+	review := thirdpartypatcher.DefinitionPayload{Root: definitionRoot, CanonicalLabel: canonical, Files: definitionFixtureReading()}
+	f.service.SetDefinitionReaderForTest(review)
+	return seedReviewedConsent(t, f, enrolment, preferences, titlePreferences, mismatchedTree, label, review)
+}
+
+func seedReviewedConsent(t *testing.T, f deliveryFixture, enrolment uuid.UUID, preferences, titlePreferences []byte, mismatchedTree bool, label string, review thirdpartypatcher.DefinitionPayload) (uuid.UUID, uuid.UUID, []byte) {
+	t.Helper()
 	exec := definitionFixtureExec(t, f)
 	user, session := f.owner.UserID, f.owner.ID
 	installer, installerRevision, files, filesRevision, title := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
@@ -199,14 +211,13 @@ func seedLabelledConsent(t *testing.T, f deliveryFixture, enrolment uuid.UUID, p
 
 	// The separate definition component has an installer identifier, but no
 	// app bundle in PackageInfo. Its payload stands in for reviewed file bytes.
-	review := thirdpartypatcher.DefinitionPayload{Root: "/Library/Example/Definitions/", CanonicalLabel: canonical}
 	var metadata []map[string]any
 	var payload []byte
-	for i, path := range []string{"Installomator.sh", "fragments/functions.sh", "fragments/labels/example.sh"} {
+	for i, entry := range review.Files {
+		path := entry.Path
 		file := []byte("# inert fixture for " + path + "\n")
 		hash := sha256.Sum256(file)
 		digest := hex.EncodeToString(hash[:])
-		review.Files[i] = thirdpartypatcher.DefinitionFile{Path: path, Size: len(file), SHA256: digest}
 		if mismatchedTree && i == 0 {
 			// Both snapshots are internally valid but refer to different bytes.
 			file[0] = ' '

@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/retention"
 	"github.com/m7kni/brewmdm-control-plane/internal/retentionpolicy"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/maintenancedb"
@@ -30,7 +31,7 @@ func configuredReceiptBacklog(ctx context.Context, queries *maintenancedb.Querie
 	// expected maps each selectable class to whether its receipt is required.
 	expected := make(map[retention.Class]bool, len(classes))
 	for i, class := range classes {
-		ids[i] = pgUUID(uuid.NewSHA1(parent, []byte(class)))
+		ids[i] = pgconv.UUID(uuid.NewSHA1(parent, []byte(class)))
 		switch class {
 		case retention.ADEMinimumRefusals:
 			expected[class] = parentPolicy.requiresADE
@@ -49,7 +50,7 @@ func configuredReceiptBacklog(ctx context.Context, queries *maintenancedb.Querie
 		if _, ok := expected[class]; !ok {
 			return false, healthUnavailable(ctx, row.Domain, "configured-retention-receipt-class", "actual", receipt.RetentionClass)
 		}
-		if !samePGUUID(receipt.RunID, pgUUID(uuid.NewSHA1(parent, []byte(class)))) {
+		if !samePGUUID(receipt.RunID, pgconv.UUID(uuid.NewSHA1(parent, []byte(class)))) {
 			return false, healthUnavailable(ctx, row.Domain, "configured-retention-receipt-run-id", "class", receipt.RetentionClass, "actual", receipt.RunID)
 		}
 		if !retention.ValidRevisionedPolicyAuthority(policy.Revision, class, snapshot, receipt.PolicyAuthorityRevision, receipt.PolicyAuthorityFingerprint) {

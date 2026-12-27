@@ -422,7 +422,7 @@ func parseEnrollmentClaimQueueBoundCursor(value string, query EnrollmentClaimQue
 		return enrollmentClaimQueueBoundCursor{}, ErrEnrollmentClaimQueueInvalid
 	}
 	var cursor enrollmentClaimQueueBoundCursor
-	if json.Unmarshal(raw, &cursor) != nil || !canonicalUUID(cursor.ID) {
+	if json.Unmarshal(raw, &cursor) != nil || !canonicalid.Valid(cursor.ID) {
 		return enrollmentClaimQueueBoundCursor{}, ErrEnrollmentClaimQueueInvalid
 	}
 	cursor.Query.Cursor = ""

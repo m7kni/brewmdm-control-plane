@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/userenrollment"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -259,10 +260,10 @@ func enqueueProfileCommand(ctx context.Context, store *PostgresStore, tx pgx.Tx,
 		return uuid.Nil, err
 	}
 	queries := mdmdb.New(store.pool).WithTx(tx)
-	if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, toPGUUID(enrolment)); err != nil {
+	if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, pgconv.UUID(enrolment)); err != nil {
 		return uuid.Nil, err
 	}
-	position, err := queries.NextMDMQueuePosition(ctx, toPGUUID(enrolment))
+	position, err := queries.NextMDMQueuePosition(ctx, pgconv.UUID(enrolment))
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -270,7 +271,7 @@ func enqueueProfileCommand(ctx context.Context, store *PostgresStore, tx pgx.Tx,
 	if err := commandorigin.Insert(ctx, tx, origin, commandID, commandUUID, requestType, payload, now.Add(7*24*time.Hour)); err != nil {
 		return uuid.Nil, err
 	}
-	if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(commandID), QueuePosition: int64(position)}); err != nil {
+	if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgconv.UUID(queueID), EnrolmentID: pgconv.UUID(enrolment), CommandID: pgconv.UUID(commandID), QueuePosition: int64(position)}); err != nil {
 		return uuid.Nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_command_ownership(queue_id,assignment_id,generation,action_id,profile_id,declaration_id,command_uuid) VALUES($1,$2,$3,$4,$5,$6,$7)`, queueID, assignment, generation, actionID, profileID, nullableUUID(declarationID), commandUUID); err != nil {

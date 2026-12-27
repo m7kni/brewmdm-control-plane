@@ -1287,11 +1287,7 @@ func validMDMProfileRemovalPayloadIdentifier(value string) bool {
 }
 
 func parseCanonicalAuditUUID(value string) (uuid.UUID, error) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, errors.New("audit identity is invalid")
-	}
-	return parsed, nil
+	return canonicalid.ParseOr(value, errors.New("audit identity is invalid"))
 }
 
 func (authEntry) auditEntry()                          {}

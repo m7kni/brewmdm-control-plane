@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -143,7 +144,7 @@ func TestEnterpriseVerificationRetryAsksOnceForOneDueDelivery(t *testing.T) {
 	if _, err := mdmboundary.LockTargetMutationScope(ctx, first, mdmboundary.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{enrolment}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := enqueueEnterpriseVerification(ctx, first, toPGUUID(enrolment), toPGUUID(deliveryID), *now); err != nil {
+	if err := enqueueEnterpriseVerification(ctx, first, pgconv.UUID(enrolment), pgconv.UUID(deliveryID), *now); err != nil {
 		t.Fatal(err)
 	}
 	second := make(chan error, 1)

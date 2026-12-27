@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/agentrollout"
 )
@@ -30,7 +31,7 @@ func (routes deviceGroupRoutes) listAgentRolloutDeliveries(writer http.ResponseW
 	if !ok {
 		return
 	}
-	if search != "" || cursor != "" && !canonicalUUID(cursor) || !canonicalUUID(groupID) {
+	if search != "" || cursor != "" && !canonicalid.Valid(cursor) || !canonicalid.Valid(groupID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -50,7 +51,7 @@ func (routes deviceGroupRoutes) listAgentRolloutDeliveries(writer http.ResponseW
 // starts is running, a repeat is refused.
 func (routes deviceGroupRoutes) retryAgentRollout(writer http.ResponseWriter, request *http.Request) {
 	enrolmentID := chi.URLParam(request, "enrolmentId")
-	if !canonicalUUID(enrolmentID) || !validBodylessBrowserMutation(request, routes.config.ExpectedOrigin) {
+	if !canonicalid.Valid(enrolmentID) || !validBodylessBrowserMutation(request, routes.config.ExpectedOrigin) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

@@ -12,11 +12,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/setupbinding"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicedb"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
@@ -111,7 +111,7 @@ func (service *AuthenticationChallengeService) Issue(ctx context.Context, reques
 		if !allowed {
 			return store.ExpectedRollback(ErrDeviceAdmissionExceeded)
 		}
-		locked, err := deviceQueries.LockActiveDeviceKeyForAuthentication(ctx, devicedb.LockActiveDeviceKeyForAuthenticationParams{DeviceID: pgUUID(presentedDeviceID), KeyID: pgUUID(presentedKeyID)})
+		locked, err := deviceQueries.LockActiveDeviceKeyForAuthentication(ctx, devicedb.LockActiveDeviceKeyForAuthenticationParams{DeviceID: pgconv.UUID(presentedDeviceID), KeyID: pgconv.UUID(presentedKeyID)})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return store.ExpectedRollback(ErrDeviceAuthenticationUnavailable)
 		}
@@ -143,14 +143,14 @@ func (service *AuthenticationChallengeService) Issue(ctx context.Context, reques
 		bodyDigest := sha256.Sum256(raw)
 		expiresAt := now.Add(time.Duration(deviceauthv2.DeviceAuthenticationV2AuthenticationChallengeLifetimeSeconds) * time.Second)
 		endpointQueries := endpointdb.New(tx)
-		if _, err := endpointQueries.SupersedePendingDeviceAuthenticationChallenges(ctx, endpointdb.SupersedePendingDeviceAuthenticationChallengesParams{DeviceID: locked.DeviceID, KeyID: locked.KeyID, Now: pgTime(now)}); err != nil {
+		if _, err := endpointQueries.SupersedePendingDeviceAuthenticationChallenges(ctx, endpointdb.SupersedePendingDeviceAuthenticationChallengesParams{DeviceID: locked.DeviceID, KeyID: locked.KeyID, Now: pgconv.Timestamptz(now.UTC())}); err != nil {
 			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 		}
 		params := endpointdb.CreateDeviceSessionAuthenticationChallengeParams{
-			ID: pgUUID(challengeID), DeviceID: locked.DeviceID, KeyID: locked.KeyID,
+			ID: pgconv.UUID(challengeID), DeviceID: locked.DeviceID, KeyID: locked.KeyID,
 			ChallengeDigest: challengeDigest[:], BodyDigest: bodyDigest[:],
 			ReaderCapabilities: readerCapabilities,
-			IssuedAt:           pgTime(now), ExpiresAt: pgTime(expiresAt),
+			IssuedAt:           pgconv.Timestamptz(now.UTC()), ExpiresAt: pgconv.Timestamptz(expiresAt.UTC()),
 		}
 		combined := deviceauthv2.ValidCombinedReaderSetV10(readerCapabilities)
 		paired := combined || deviceauthv2.ValidGroupProjectionReaderSetV8(readerCapabilities)
@@ -267,14 +267,6 @@ func admissionAllowed(ctx context.Context, queries *devicedb.Queries, digest []b
 
 func parseCanonicalUUID(value string) (uuid.UUID, error) {
 	return canonicalid.ParseOr(value, errors.New("identity is not canonical"))
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
-}
-
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func randomBytes(reader io.Reader, size int) ([]byte, error) {

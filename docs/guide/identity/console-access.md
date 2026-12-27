@@ -91,8 +91,18 @@ when it moves between groups, and pagination cursors recheck current membership
 on every page. Group selectors and group summaries show only permitted groups
 and their current members, while creating, changing or deleting group rules and
 rosters stays fleet-wide. Navigation reflects the person's effective access for
-each feature, not the scope of any one role. For token limits, see
+each feature, not the scope of any one role. Links to fleet-wide pages and
+settings require the corresponding fleet-wide access. A group-limited reader
+with `endpoint.update.read` or `diagnostics.manage` can still open Diagnostics
+from Devices. The former permits scoped lookups; the latter permits scoped
+overrides. For token limits, see
 [automation credentials](#give-automation-a-separate-credential).
+
+The search palette uses each page or setting's own access when showing results
+and recent destinations. If your `fleet.read` grant is limited to groups, record
+searches cover only devices and enrolments in your scope. Previously opened
+records are hidden from recent results because their group membership has not
+been rechecked.
 
 If all selected groups are deleted, the assignment remains limited and covers no
 devices until you add another group or make it fleet-wide. Unverified links between
@@ -312,6 +322,10 @@ describes `actions` and `scope`, which replace `scopes` for this token type. The
 A script approval covers the exact revision, independently of which Macs the token
 can reach. An approval for one group can support a run in another. The token still
 needs access to the target and cannot give one-off approval to an unapproved revision.
+A retained **Not started** result for an expired request is visible to the token
+that requested the run, provided the script revision remains approved and the
+device is in scope. Another token from the same issuer cannot read that result
+unless it also requested the run.
 
 ### Review, rotate or revoke a selected token
 

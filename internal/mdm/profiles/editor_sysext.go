@@ -5,6 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -38,7 +39,7 @@ func (service *Service) SystemExtensionsEditorSchema(ctx context.Context, sessio
 		}
 		return systemExtensionsStaticEditorSchema(), nil
 	}
-	if !canonicalUUID(enrolmentID) {
+	if !canonicalid.Valid(enrolmentID) {
 		return SystemExtensionsEditorSchemaResponse{}, ErrInvalidDelivery
 	}
 	target, err := store.editorTarget(ctx, session, enrolmentID)

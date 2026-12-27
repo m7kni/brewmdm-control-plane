@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/retention"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	limits "github.com/m7kni/brewmdm-protocol/go/maintenance"
@@ -230,7 +231,7 @@ WHERE receipt.run_id = $1`, runID).Scan(&replayedReceipt, &bound, &completed, &a
 				t.Fatal("retry rewrote the receipt or removed more expired rows")
 			}
 			if tc.corrupt {
-				if bound.Valid || completed.Valid || !samePGUUID(attached, pgUUID(runID)) {
+				if bound.Valid || completed.Valid || !samePGUUID(attached, pgconv.UUID(runID)) {
 					t.Fatal("invalid receipt was bound or its pending run was lost")
 				}
 				return

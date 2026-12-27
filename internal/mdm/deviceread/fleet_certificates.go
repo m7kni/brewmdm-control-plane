@@ -74,7 +74,7 @@ func parseFleetCertificateCursor(value string) (fleetCertificateKey, bool) {
 	}
 	expiry, tail, ok := strings.Cut(string(raw), "|")
 	id, fingerprint, split := strings.Cut(tail, "|")
-	if !ok || !split || !canonicalUUID(id) || !validCertificateReference(fingerprint) {
+	if !ok || !split || !canonicalid.Valid(id) || !validCertificateReference(fingerprint) {
 		return fleetCertificateKey{}, false
 	}
 	instant, err := time.Parse(time.RFC3339Nano, expiry)

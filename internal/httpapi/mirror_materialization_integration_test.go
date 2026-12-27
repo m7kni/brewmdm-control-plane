@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mirrormaterialization"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
@@ -1048,7 +1049,7 @@ func (proof *mirrorMaterializationProof) issueCredential(t *testing.T) *http.Res
 	if err := json.Unmarshal(body, &value); err != nil {
 		t.Fatalf("decode materialiser credential response: %v", err)
 	}
-	if !canonicalUUID(value.CredentialID) || value.Audience != mirrormaterialization.MaterialiserAudience || value.ExpiresAt == "" {
+	if !canonicalid.Valid(value.CredentialID) || value.Audience != mirrormaterialization.MaterialiserAudience || value.ExpiresAt == "" {
 		t.Fatalf("materialiser credential response = %#v, want authenticated credential metadata", value)
 	}
 	token, err := base64.RawURLEncoding.DecodeString(value.BearerToken)
@@ -1109,7 +1110,7 @@ func (proof *mirrorMaterializationProof) createAndClaim(t *testing.T) {
 		ID     string `json:"materialisationJobId"`
 		Digest string `json:"materialisationJobDigest"`
 	}
-	if err := json.Unmarshal(jobResponse, &job); err != nil || !canonicalUUID(job.ID) || len(job.Digest) != 43 {
+	if err := json.Unmarshal(jobResponse, &job); err != nil || !canonicalid.Valid(job.ID) || len(job.Digest) != 43 {
 		t.Fatalf("decode materialisation job response %q: %#v %v", jobResponse, job, err)
 	}
 	claimResponse := proof.claimJob(t)
@@ -1146,7 +1147,7 @@ func (proof *mirrorMaterializationProof) applyClaimResponse(t *testing.T, claimB
 		LeaseID    string `json:"claimLeaseId"`
 		Generation uint64 `json:"claimLeaseGeneration"`
 	}
-	if err := json.Unmarshal(claimBody, &claim); err != nil || !canonicalUUID(claim.JobID) || len(claim.JobDigest) != 43 || !canonicalUUID(claim.LeaseID) || claim.Generation == 0 {
+	if err := json.Unmarshal(claimBody, &claim); err != nil || !canonicalid.Valid(claim.JobID) || len(claim.JobDigest) != 43 || !canonicalid.Valid(claim.LeaseID) || claim.Generation == 0 {
 		t.Fatalf("decode materialisation claim response %q: %#v %v", claimBody, claim, err)
 	}
 	proof.jobID, proof.jobDigest, proof.claimLeaseID, proof.claimGeneration = claim.JobID, claim.JobDigest, claim.LeaseID, claim.Generation

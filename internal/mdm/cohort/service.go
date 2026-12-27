@@ -18,6 +18,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	mdm "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
@@ -155,7 +156,7 @@ func (s *Service) readAuthority(ctx context.Context, tx pgx.Tx, session auth.Ses
 	return nil
 }
 func (s *Service) PreviewPage(ctx context.Context, session auth.Session, id, cursor string) (Page, error) {
-	if !canonicalUUID(id) || uint64(len(cursor)) > s.limits.CursorUTF8Bytes {
+	if !canonicalid.Valid(id) || uint64(len(cursor)) > s.limits.CursorUTF8Bytes {
 		return Page{}, ErrInvalid
 	}
 	// A refused cursor is reported after the authority and existence checks.
@@ -225,7 +226,7 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 	if err := updateenforcement.ValidateAcknowledgementInput(acks); err != nil {
 		return Publication{}, ErrInvalid
 	}
-	if !canonicalUUID(previewID) || uint64(len(override)) > s.limits.ReasonUTF8Bytes || override != "" && strings.TrimSpace(override) == "" {
+	if !canonicalid.Valid(previewID) || uint64(len(override)) > s.limits.ReasonUTF8Bytes || override != "" && strings.TrimSpace(override) == "" {
 		return Publication{}, ErrInvalid
 	}
 	actor, sid, err := writerIDs(session)
@@ -323,7 +324,7 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 		}
 		var ids []uuid.UUID
 		for _, d := range original.Devices {
-			if canonicalUUID(d.EnrolmentID) {
+			if canonicalid.Valid(d.EnrolmentID) {
 				ids = append(ids, uuid.MustParse(d.EnrolmentID))
 			}
 		}
@@ -454,7 +455,7 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 				}
 				// A target that keeps its earlier library revision keeps its
 				// current grant: no new grant, outbox item or head.
-				if (d.Class == Included || d.Class == Excluded) && !libraryRevisionRetained(d) && canonicalUUID(d.EnrolmentID) && canonicalUUID(d.AuthenticationGeneration) {
+				if (d.Class == Included || d.Class == Excluded) && !libraryRevisionRetained(d) && canonicalid.Valid(d.EnrolmentID) && canonicalid.Valid(d.AuthenticationGeneration) {
 					next := targetHead{Workload: d.WorkloadID, Enrolment: d.EnrolmentID, Revision: revisionID, Authority: uuid.NewString(), Generation: d.AuthenticationGeneration, Present: d.Class == Included}
 					if effective != nil {
 						next.Receipt = effective.Receipt
@@ -466,10 +467,10 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 					result.Pending++
 				}
 				row := decisionRow{Publication: result.ID, Workload: d.WorkloadID, Device: d.DeviceID, Kind: d.Kind, Class: d.Class, Delta: d.Delta}
-				if canonicalUUID(d.EnrolmentID) {
+				if canonicalid.Valid(d.EnrolmentID) {
 					row.Enrolment = &d.EnrolmentID
 				}
-				if canonicalUUID(d.AuthenticationGeneration) {
+				if canonicalid.Valid(d.AuthenticationGeneration) {
 					row.Generation = &d.AuthenticationGeneration
 				}
 				if d.PreviousRevision != "" {
@@ -579,7 +580,7 @@ func writeHead(ctx context.Context, tx pgx.Tx, workload, revision, publication s
 	return witness, err
 }
 func (s *Service) Publication(ctx context.Context, session auth.Session, id string) (Publication, error) {
-	if !canonicalUUID(id) {
+	if !canonicalid.Valid(id) {
 		return Publication{}, ErrInvalid
 	}
 	ctx, cancel := s.operationContext(ctx)

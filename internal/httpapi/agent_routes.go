@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/device"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/updatevariant"
@@ -565,7 +566,7 @@ func agentClaimCredentials(request *http.Request) (string, endpoint.ClaimSecretD
 	claimID, idOK := exactSingletonHeaderValue(request, "BrewMDM-Claim-Id")
 	authorization, authOK := exactSingletonHeaderValue(request, "Authorization")
 	const prefix = "BrewMDM-Claim "
-	if !idOK || !authOK || !canonicalUUID(claimID) || len(authorization) <= len(prefix) || authorization[:len(prefix)] != prefix {
+	if !idOK || !authOK || !canonicalid.Valid(claimID) || len(authorization) <= len(prefix) || authorization[:len(prefix)] != prefix {
 		return "", nil, false
 	}
 	secret, err := base64.RawURLEncoding.DecodeString(authorization[len(prefix):])
@@ -593,10 +594,10 @@ func agentTimestamp(value time.Time) string {
 	return value.UTC().Truncate(time.Second).Format("2006-01-02T15:04:05.000Z")
 }
 func validAgentInitiation(value endpoint.ClaimInitiationResult) bool {
-	return canonicalUUID(value.InstanceID) && canonicalUUID(value.ClaimID) && canonicalUUID(value.DeviceID) && canonicalUUID(value.KeyID) && canonicalUUID(value.ChallengeID) && canonical32(value.ClaimSecret) && len(value.LocatorCode) == 8 && canonical32(value.Challenge) && len(value.BodyDigest) == 32 && lifetime(value.IssuedAt, value.ChallengeExpiresAt, time.Duration(deviceauthv2.DeviceAuthenticationV2PreApprovalChallengeLifetimeSeconds)*time.Second) && lifetime(value.IssuedAt, value.ClaimExpiresAt, time.Duration(deviceauthv2.DeviceAuthenticationV2InteractiveClaimLifetimeSeconds)*time.Second)
+	return canonicalid.Valid(value.InstanceID) && canonicalid.Valid(value.ClaimID) && canonicalid.Valid(value.DeviceID) && canonicalid.Valid(value.KeyID) && canonicalid.Valid(value.ChallengeID) && canonical32(value.ClaimSecret) && len(value.LocatorCode) == 8 && canonical32(value.Challenge) && len(value.BodyDigest) == 32 && lifetime(value.IssuedAt, value.ChallengeExpiresAt, time.Duration(deviceauthv2.DeviceAuthenticationV2PreApprovalChallengeLifetimeSeconds)*time.Second) && lifetime(value.IssuedAt, value.ClaimExpiresAt, time.Duration(deviceauthv2.DeviceAuthenticationV2InteractiveClaimLifetimeSeconds)*time.Second)
 }
 func validAgentChallenge(instanceID, deviceID, keyID, challengeID, challenge string, digest endpoint.BodyDigest) bool {
-	return canonicalUUID(instanceID) && canonicalUUID(deviceID) && canonicalUUID(keyID) && canonicalUUID(challengeID) && canonical32(challenge) && len(digest) == 32
+	return canonicalid.Valid(instanceID) && canonicalid.Valid(deviceID) && canonicalid.Valid(keyID) && canonicalid.Valid(challengeID) && canonical32(challenge) && len(digest) == 32
 }
 func validPlatformPrefixProposal(platform, homebrewPrefix string) bool {
 	raw := []byte(`{"platform":` + strconv.Quote(platform) + `,"homebrewPrefix":` + strconv.Quote(homebrewPrefix) + `}`)
@@ -663,7 +664,7 @@ func validEnrollmentCompletion(value endpoint.ClaimCompletionResult, claimID str
 		return false
 	}
 	epoch, ok := positiveEpoch(receipt.ExpectedPolicyKeyEpoch)
-	if !ok || receipt.DeviceAuthorityVersion <= 0 || uint64(receipt.DeviceAuthorityVersion) != proof.DeviceAuthorityVersion || !equalEpoch(epoch, proof.ExpectedPolicyKeyEpoch) || receipt.ClaimID != claimID || receipt.DeviceID != proof.DeviceID || receipt.KeyID != proof.KeyID || !canonicalUUID(receipt.InstanceID) || !canonicalUUID(receipt.ClaimID) || !canonicalUUID(receipt.DeviceID) || !canonicalUUID(receipt.KeyID) || !canonicalUUID(receipt.SessionID) || !validAgentText(receipt.DeviceName, deviceauthv2.DeviceAuthenticationV2DeviceNameUTF8Bytes, true) || (receipt.Placement != nil && !validAgentText(*receipt.Placement, deviceauthv2.DeviceAuthenticationV2PlacementUTF8Bytes, true)) || !orderedTimes(receipt.EnrolledAt, receipt.SessionIdleExpiresAt, receipt.SessionAbsoluteExpiresAt) {
+	if !ok || receipt.DeviceAuthorityVersion <= 0 || uint64(receipt.DeviceAuthorityVersion) != proof.DeviceAuthorityVersion || !equalEpoch(epoch, proof.ExpectedPolicyKeyEpoch) || receipt.ClaimID != claimID || receipt.DeviceID != proof.DeviceID || receipt.KeyID != proof.KeyID || !canonicalid.Valid(receipt.InstanceID) || !canonicalid.Valid(receipt.ClaimID) || !canonicalid.Valid(receipt.DeviceID) || !canonicalid.Valid(receipt.KeyID) || !canonicalid.Valid(receipt.SessionID) || !validAgentText(receipt.DeviceName, deviceauthv2.DeviceAuthenticationV2DeviceNameUTF8Bytes, true) || (receipt.Placement != nil && !validAgentText(*receipt.Placement, deviceauthv2.DeviceAuthenticationV2PlacementUTF8Bytes, true)) || !orderedTimes(receipt.EnrolledAt, receipt.SessionIdleExpiresAt, receipt.SessionAbsoluteExpiresAt) {
 		return false
 	}
 	return value.CredentialState != endpoint.CredentialIssued || canonical32(value.SessionToken)
@@ -686,7 +687,7 @@ func validAuthenticationCompletion(value device.AuthenticationSessionResult, pro
 	if value.CredentialState != endpoint.CredentialIssued && value.CredentialState != endpoint.CredentialNotReissued {
 		return false
 	}
-	if receipt.DeviceID != proof.DeviceID || receipt.KeyID != proof.KeyID || receipt.ChallengeID != proof.ChallengeID || !canonicalUUID(receipt.InstanceID) || !canonicalUUID(receipt.DeviceID) || !canonicalUUID(receipt.KeyID) || !canonicalUUID(receipt.ChallengeID) || !canonicalUUID(receipt.SessionID) || !orderedTimes(receipt.IssuedAt, receipt.IdleExpiresAt, receipt.AbsoluteExpiresAt) {
+	if receipt.DeviceID != proof.DeviceID || receipt.KeyID != proof.KeyID || receipt.ChallengeID != proof.ChallengeID || !canonicalid.Valid(receipt.InstanceID) || !canonicalid.Valid(receipt.DeviceID) || !canonicalid.Valid(receipt.KeyID) || !canonicalid.Valid(receipt.ChallengeID) || !canonicalid.Valid(receipt.SessionID) || !orderedTimes(receipt.IssuedAt, receipt.IdleExpiresAt, receipt.AbsoluteExpiresAt) {
 		return false
 	}
 	return value.CredentialState != endpoint.CredentialIssued || canonical32(value.SessionToken)

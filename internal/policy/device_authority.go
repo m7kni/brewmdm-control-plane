@@ -9,6 +9,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -46,8 +47,8 @@ func lockPolicyDeviceSession(ctx context.Context, tx pgx.Tx, token endpoint.Sess
 		return lockedPolicyDeviceSession{}, store.QueryFailure(err, deviceauthority.ErrUnavailable)
 	}
 	return lockedPolicyDeviceSession{
-		ID: pgUUID(sessionID), DeviceID: pgUUID(deviceID), KeyID: pgUUID(keyID), IdleExpiresAt: pgTime(locked.IdleExpiresAt),
-		AbsoluteExpiresAt: pgTime(locked.AbsoluteExpiry), AuthorityVersion: authorityVersion, KeyFingerprint: append([]byte(nil), fingerprint...),
+		ID: pgconv.UUID(sessionID), DeviceID: pgconv.UUID(deviceID), KeyID: pgconv.UUID(keyID), IdleExpiresAt: pgconv.Timestamptz(locked.IdleExpiresAt.UTC()),
+		AbsoluteExpiresAt: pgconv.Timestamptz(locked.AbsoluteExpiry.UTC()), AuthorityVersion: authorityVersion, KeyFingerprint: append([]byte(nil), fingerprint...),
 		ReaderCapabilities: append([]string(nil), readers...),
 	}, nil
 }

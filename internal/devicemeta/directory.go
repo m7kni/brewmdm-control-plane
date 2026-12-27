@@ -54,7 +54,7 @@ func normalizeDirectoryInput(input DirectoryInput, limits Limits) (DirectoryInpu
 // change is audited. Retrying with the same idempotency key replays the receipt.
 func (service *Service) SetDirectoryAssignment(ctx context.Context, session auth.Session, deviceID, idempotencyKey string, input DirectoryInput) (MutationReceipt, error) {
 	input, err := normalizeDirectoryInput(input, service.limits)
-	if err != nil || !canonicalUUID(deviceID) || !validIdempotencyKey(idempotencyKey) {
+	if err != nil || !canonicalid.Valid(deviceID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
 	action := "directory.assign"

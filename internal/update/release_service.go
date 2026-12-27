@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -135,7 +136,7 @@ func (service *Service) verifyManifests(variant Variant, manifests RingManifests
 		} else if version != value.ReleaseVersion {
 			return nil, "", ErrInvalidInput
 		}
-		manifestID, ok := parseUUID(value.ManifestID)
+		manifestID, ok := canonicalid.Parse(value.ManifestID)
 		if !ok {
 			return nil, "", ErrInvalidInput
 		}
@@ -206,7 +207,7 @@ func (service *Service) Halt(ctx context.Context, session auth.Session, releaseI
 }
 
 func (service *Service) ownerTransition(ctx context.Context, session auth.Session, releaseID string, reason endpointupdate.RolloutPromotionReasonV1, transition func(Rollout) (Rollout, error)) (Release, error) {
-	id, ok := parseUUID(releaseID)
+	id, ok := canonicalid.Parse(releaseID)
 	if service == nil || service.pool == nil || ctx == nil || !ok {
 		return Release{}, ErrInvalidInput
 	}
@@ -248,7 +249,7 @@ func (service *Service) ownerTransition(ctx context.Context, session auth.Sessio
 }
 
 func (service *Service) EvaluateAutomaticHalt(ctx context.Context, releaseID string) (bool, error) {
-	id, ok := parseUUID(releaseID)
+	id, ok := canonicalid.Parse(releaseID)
 	if service == nil || service.pool == nil || ctx == nil || !ok {
 		return false, ErrInvalidInput
 	}
@@ -274,7 +275,7 @@ func (service *Service) EvaluateAutomaticHalt(ctx context.Context, releaseID str
 // share one serializable transaction so an observed failure cannot escape the
 // rollout safety check.
 func (service *Service) ReportTerminalOutcome(ctx context.Context, digest endpoint.SessionTokenDigest, report TerminalOutcomeReport) error {
-	manifestID, manifestOK := parseUUID(report.ManifestID)
+	manifestID, manifestOK := canonicalid.Parse(report.ManifestID)
 	failureOK := report.Failure != nil && endpointupdate.ValidFailureStageV1(report.Failure.Stage) && endpointupdate.ValidFailureCauseV1(report.Failure.Cause)
 	if service == nil || service.pool == nil || ctx == nil || !validDigest(digest) || !manifestOK || (report.Outcome != TerminalOutcomeApplied && report.Outcome != TerminalOutcomeFailed) || (report.Outcome == TerminalOutcomeApplied && report.Failure != nil) || (report.Outcome == TerminalOutcomeFailed && !failureOK) {
 		return ErrInvalidInput
@@ -353,7 +354,7 @@ func nullableFailureCause(failure *endpointupdate.FailureV1) *string {
 // state. It deliberately leaves assignment state and automatic-halt accounting
 // unchanged: an admission refusal is neither an apply nor a terminal failure.
 func (service *Service) ReportRefusal(ctx context.Context, digest endpoint.SessionTokenDigest, report RefusalReport) error {
-	manifestID, manifestOK := parseUUID(report.ManifestID)
+	manifestID, manifestOK := canonicalid.Parse(report.ManifestID)
 	if service == nil || service.pool == nil || ctx == nil || !validDigest(digest) || !manifestOK || !endpointupdate.ValidFailureStageV1(report.Stage) || !endpointupdate.ValidFailureCauseV1(report.Cause) {
 		return ErrInvalidInput
 	}
@@ -402,7 +403,7 @@ func (service *Service) ReportRefusal(ctx context.Context, digest endpoint.Sessi
 // current exact manifest. An identical replay is a no-op; a stale manifest or
 // any non-assigned state is rejected.
 func (service *Service) ReportStaged(ctx context.Context, digest endpoint.SessionTokenDigest, report StageReport) error {
-	manifestID, manifestOK := parseUUID(report.ManifestID)
+	manifestID, manifestOK := canonicalid.Parse(report.ManifestID)
 	if service == nil || service.pool == nil || ctx == nil || !validDigest(digest) || !manifestOK {
 		return ErrInvalidInput
 	}

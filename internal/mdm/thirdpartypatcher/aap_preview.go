@@ -164,18 +164,9 @@ func (s *Service) renderReview(input AppAutoPatchPreviewInput, titles []AppAutoP
 		return AppAutoPatchPreview{}, &IssuesError{Issues: issues}
 	}
 	pin := aaprelease.Pinned()
-	var definitions *DefinitionPayload
-	for _, title := range titles {
-		if !refersToAudio(title) {
-			continue // Unqualified catalogue entries are still planning-only.
-		}
-		manifest, ok := ReviewedDefinitions(pin, title)
-		if !ok || len(titles) != 1 {
-			return AppAutoPatchPreview{}, &IssuesError{Issues: []Issue{{
-				Code: "invalid-title-binding", Severity: SeverityInvalid, Field: "titles", Message: "Select the reviewed title by itself with its matching label, bundle, publisher and installer build.",
-			}}}
-		}
-		definitions = &manifest
+	definitions, err := reviewSelection(pin, titles)
+	if err != nil {
+		return AppAutoPatchPreview{}, err
 	}
 	profile, err := renderAppAutoPatchProfile(*input.IgnoreExternalDrives, input.Settings, definitions != nil, s.limits)
 	if err != nil {
@@ -183,7 +174,7 @@ func (s *Service) renderReview(input AppAutoPatchPreviewInput, titles []AppAutoP
 	}
 	var starts Profile
 	if definitions != nil {
-		if starts, err = renderAppAutoPatchTitleProfile(*input.IgnoreExternalDrives, input.Settings, definitions.CanonicalLabel, s.limits); err != nil {
+		if starts, err = renderAppAutoPatchTitleProfile(*input.IgnoreExternalDrives, input.Settings, definitions.labels(), s.limits); err != nil {
 			return AppAutoPatchPreview{}, err
 		}
 	}
@@ -268,7 +259,7 @@ func (s *Service) previewCatalogueTitles(ctx context.Context, tx pgx.Tx, selecti
 	// A second live item on any delivery route can name the same bundle with
 	// different casing. Resolve the whole selection or refuse the preview.
 	rows, err := tx.Query(ctx, `WITH selected AS (
- SELECT i.id, i.display_name, i.patcher_label, i.publisher_team_id,
+ SELECT i.id, i.display_name, i.patcher_label, i.publisher_team_id, i.target_bundle_identifier,
         lower(i.target_bundle_identifier COLLATE "C") AS bundle, requested.ord
  FROM unnest($1::uuid[]) WITH ORDINALITY AS requested(id,ord)
  JOIN mdm_package_catalogue_items i ON i.id=requested.id
@@ -279,7 +270,7 @@ func (s *Service) previewCatalogueTitles(ctx context.Context, tx pgx.Tx, selecti
  WHERE retired_at IS NULL AND lower(target_bundle_identifier COLLATE "C") IN (SELECT bundle FROM selected)
  GROUP BY 1 HAVING count(*)>1
 )
-SELECT s.id::text,s.display_name,s.patcher_label,s.bundle,s.publisher_team_id
+SELECT s.id::text,s.display_name,s.patcher_label,s.target_bundle_identifier,s.publisher_team_id
  FROM selected s LEFT JOIN ambiguous a USING(bundle)
  WHERE a.bundle IS NULL ORDER BY s.ord`, ids)
 	if err != nil {
@@ -299,6 +290,11 @@ SELECT s.id::text,s.display_name,s.patcher_label,s.bundle,s.publisher_team_id
 			return nil, refused
 		}
 		title.Install = InstallUpdate
+		// Planning reviews historically fold bundle IDs. Delivery must retain
+		// the exact spelling that the catalogue and consent guards compare.
+		if !refersToReviewedTitle(title) {
+			title.TargetBundleIdentifier = strings.ToLower(bundle)
+		}
 		titles = append(titles, title)
 	}
 	if err := rows.Err(); err != nil {
@@ -388,15 +384,19 @@ func renderAppAutoPatchProfile(ignoreExternalDrives bool, settings AppAutoPatchS
 		appAutoPatchValues(ignoreExternalDrives, settings, pinned), limits, appAutoPatchApprovalPayloads(identifier)...)
 }
 
-// renderAppAutoPatchTitleProfile adds the one reviewed label to the ignore-all
+// renderAppAutoPatchTitleProfile adds the reviewed labels to the ignore-all
 // settings. An optional label is updated only where its app is installed and out
 // of date, while a required one would also install it. The profile replaces the
 // ignore-all one in place, so it has the same identifier, but its own UUID: a
 // Mac's profile list then shows which of the two it holds.
 // See https://appautopatch.app/reference/preferences/#optionallabels.
-func renderAppAutoPatchTitleProfile(ignoreExternalDrives bool, settings AppAutoPatchSettings, label string, limits Limits) (Profile, error) {
+func renderAppAutoPatchTitleProfile(ignoreExternalDrives bool, settings AppAutoPatchSettings, labels []string, limits Limits) (Profile, error) {
 	values := appAutoPatchValues(ignoreExternalDrives, settings, true)
-	values["OptionalLabels"] = []any{label}
+	optional := make([]any, len(labels))
+	for i, label := range labels {
+		optional[i] = label
+	}
+	values["OptionalLabels"] = optional
 	identifier, _, payloadUUID := profileIdentity(appAutoPatchPreferences)
 	profileUUID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("brewmdm.third-party-patcher.title-profile.v1\x00"+identifier)).String()
 	return buildAs(identifier, profileUUID, payloadUUID, appAutoPatchPreferences, appAutoPatchPreferenceDomain, "App Auto-Patch preferences", values, limits, appAutoPatchApprovalPayloads(identifier)...)

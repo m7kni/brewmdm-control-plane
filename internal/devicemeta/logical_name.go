@@ -10,6 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/devicename"
 )
 
@@ -26,7 +27,7 @@ func validLogicalName(value *string) bool {
 // SetLogicalName edits just the name. It never replaces the other operator
 // details or authorises a Settings command on a correlated device.
 func (service *Service) SetLogicalName(ctx context.Context, session auth.Session, id, key string, name *string) (MutationReceipt, error) {
-	if !canonicalUUID(id) || !validIdempotencyKey(key) || !validLogicalName(name) {
+	if !canonicalid.Valid(id) || !validIdempotencyKey(key) || !validLogicalName(name) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
 	request := mutationRequest{action: "details.set", deviceID: id, idempotencyKey: key, fingerprint: mutationFingerprint("details.set", id, logicalField, name)}

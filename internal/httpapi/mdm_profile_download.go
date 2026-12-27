@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 )
 
@@ -30,7 +31,7 @@ type mdmProfileDownloadService interface {
 
 func (routes mdmProfileRoutes) downloadDelivery(w http.ResponseWriter, r *http.Request) {
 	enrolment, delivery := chi.URLParam(r, "enrolmentId"), chi.URLParam(r, "deliveryId")
-	if !validOwnerOrAgentGET(r, routes.config.ExpectedOrigin) || !canonicalUUID(enrolment) || !canonicalUUID(delivery) {
+	if !validOwnerOrAgentGET(r, routes.config.ExpectedOrigin) || !canonicalid.Valid(enrolment) || !canonicalid.Valid(delivery) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -62,7 +63,7 @@ type mdmSavedProfileDownloadService interface {
 
 func (routes mdmProfileRoutes) downloadSavedProfile(w http.ResponseWriter, r *http.Request) {
 	profileID := chi.URLParam(r, "profileId")
-	if !validOwnerOrAgentGET(r, routes.config.ExpectedOrigin) || !canonicalUUID(profileID) {
+	if !validOwnerOrAgentGET(r, routes.config.ExpectedOrigin) || !canonicalid.Valid(profileID) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -97,7 +98,7 @@ func (routes mdmProfileRoutes) mountEditorRevisionDownload(router chi.Router, pa
 	}
 	router.Method(http.MethodGet, path, agentOperation{authz.OperationsRead, func(w http.ResponseWriter, r *http.Request) {
 		document, revision := chi.URLParam(r, "documentId"), chi.URLParam(r, "revisionId")
-		if !validOwnerOrAgentGET(r, routes.config.ExpectedOrigin) || !canonicalUUID(document) || !canonicalUUID(revision) {
+		if !validOwnerOrAgentGET(r, routes.config.ExpectedOrigin) || !canonicalid.Valid(document) || !canonicalid.Valid(revision) {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}
@@ -178,7 +179,7 @@ func (routes mdmProfileRoutes) downloadAssignment(w http.ResponseWriter, r *http
 	enrolment, assignment, profile := chi.URLParam(r, "enrolmentId"), chi.URLParam(r, "assignmentId"), chi.URLParam(r, "profileId")
 	value := chi.URLParam(r, "revision")
 	revision, err := strconv.ParseInt(value, 10, 64)
-	if !validOwnerOrAgentGET(r, routes.config.ExpectedOrigin) || !canonicalUUID(enrolment) || !canonicalUUID(assignment) || !canonicalUUID(profile) || err != nil || revision < 1 || strconv.FormatInt(revision, 10) != value {
+	if !validOwnerOrAgentGET(r, routes.config.ExpectedOrigin) || !canonicalid.Valid(enrolment) || !canonicalid.Valid(assignment) || !canonicalid.Valid(profile) || err != nil || revision < 1 || strconv.FormatInt(revision, 10) != value {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

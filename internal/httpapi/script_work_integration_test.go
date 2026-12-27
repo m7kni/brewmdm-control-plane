@@ -40,13 +40,14 @@ type workMac struct{ id, token, keyDigest string }
 // that scripts are assigned to and other is not.
 type scriptWorkFixture struct {
 	versionLockReaderHTTPFixture
-	group      string
-	signer     *policy.Service
-	root       protocol.PolicyRootV1
-	mac, other workMac
-	names      int
-	emails     workEmails
-	logs       bytes.Buffer
+	group       string
+	signer      *policy.Service
+	root        protocol.PolicyRootV1
+	mac, other  workMac
+	names       int
+	emails      workEmails
+	logs        bytes.Buffer
+	pollContext func(context.Context) context.Context
 }
 
 // workEmails stands in for key custody, by contact ID.
@@ -156,6 +157,9 @@ func (f *scriptWorkFixture) enrol(t *testing.T) workMac {
 func (f *scriptWorkFixture) send(t *testing.T, method, path, token string, body []byte, want int, ifNoneMatch ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	ctx := obs.WithLogger(t.Context(), slog.New(slog.NewJSONHandler(&f.logs, nil)))
+	if f.pollContext != nil && path == agentScriptWorkPath {
+		ctx = f.pollContext(ctx)
+	}
 	request := httptest.NewRequestWithContext(ctx, method, path, bytes.NewReader(body))
 	if body == nil {
 		request.Body = http.NoBody

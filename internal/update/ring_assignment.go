@@ -8,13 +8,14 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
 func (service *Service) AssignRing(ctx context.Context, session auth.Session, deviceID string, ring Ring) error {
-	device, ok := parseUUID(deviceID)
+	device, ok := canonicalid.Parse(deviceID)
 	if service == nil || service.pool == nil || service.appender == nil || ctx == nil || !ok || !knownRing(ring) {
 		return ErrInvalidInput
 	}

@@ -14,6 +14,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/versionceiling"
 
 	"github.com/google/uuid"
@@ -582,7 +583,7 @@ func (service *Store) persistPreparedMaterialization(ctx context.Context, tx pgx
 		}
 	}
 	inserted, err := scheduledb.New(tx).InsertOperation(ctx, scheduledb.InsertOperationParams{
-		ID: operationPGUUID(operationID), CreatorUserID: operationPGUUID(creatorID),
+		ID: pgconv.UUID(operationID), CreatorUserID: pgconv.UUID(creatorID),
 		CommandKind: commandKind(input.Operation), PackageKind: string(input.Target.Kind), PackageIdentity: input.Target.Identity,
 		CaskUpgradePolicy: commandPolicyText(input.CaskUpgradePolicy), TargetSnapshotDigest: snapshotDigest[:],
 		TargetSnapshotJson: snapshotJSON, RequestDigest: requestDigest[:], RequestJson: requestJSON,

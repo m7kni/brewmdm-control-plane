@@ -114,7 +114,7 @@ type noteCursor struct {
 }
 
 func (service *Service) ListCustodians(ctx context.Context, session auth.Session, deviceID string, input PageInput) (CustodianPage, error) {
-	if !canonicalUUID(deviceID) || input.Search != "" {
+	if !canonicalid.Valid(deviceID) || input.Search != "" {
 		return CustodianPage{}, ErrInvalidInput
 	}
 	cursor, err := parseCustodianCursor(input.Cursor, service.limits.CursorUTF8Bytes, deviceID)
@@ -176,7 +176,7 @@ LIMIT $4`, deviceID, cursor.effectiveFrom(), cursor.id(), service.pageQueryLimit
 }
 
 func (service *Service) ListNotes(ctx context.Context, session auth.Session, deviceID string, input PageInput) (NotePage, error) {
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		return NotePage{}, ErrInvalidInput
 	}
 	query, cursor, err := service.normalizeNotePage(deviceID, input)
@@ -228,7 +228,7 @@ LIMIT $5`, deviceID, escapeLike(query.Search), cursor.createdAt(), cursor.id(), 
 
 func (service *Service) AssignCustodian(ctx context.Context, session auth.Session, deviceID, idempotencyKey string, input CustodianInput) (MutationReceipt, error) {
 	input, err := normalizeCustodianInput(input, service.limits)
-	if err != nil || !canonicalUUID(deviceID) || !validIdempotencyKey(idempotencyKey) {
+	if err != nil || !canonicalid.Valid(deviceID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
 	return service.mutate(ctx, session, mutationRequest{field: FieldCustodian, action: "custodian.assign", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("custodian.assign", deviceID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
@@ -270,7 +270,7 @@ func assignCustodianTx(ctx context.Context, tx pgx.Tx, session auth.Session, dev
 
 func (service *Service) CreateNote(ctx context.Context, session auth.Session, deviceID, idempotencyKey string, input NoteCreateInput) (MutationReceipt, error) {
 	input, err := normalizeNoteCreateInput(input, service.limits)
-	if err != nil || !canonicalUUID(deviceID) || !validIdempotencyKey(idempotencyKey) {
+	if err != nil || !canonicalid.Valid(deviceID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
 	return service.mutate(ctx, session, mutationRequest{field: FieldNotes, action: "note.create", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.create", deviceID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
@@ -298,7 +298,7 @@ func createNoteTx(ctx context.Context, tx pgx.Tx, deviceID, actorID, body string
 
 func (service *Service) SupersedeNote(ctx context.Context, session auth.Session, deviceID, noteID, idempotencyKey string, input NoteSupersedeInput) (MutationReceipt, error) {
 	input, err := normalizeNoteSupersedeInput(input, service.limits)
-	if err != nil || !canonicalUUID(deviceID) || !canonicalUUID(noteID) || !validIdempotencyKey(idempotencyKey) {
+	if err != nil || !canonicalid.Valid(deviceID) || !canonicalid.Valid(noteID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
 	return service.mutate(ctx, session, mutationRequest{field: FieldNotes, action: "note.supersede", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.supersede", deviceID, noteID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
@@ -324,7 +324,7 @@ func (service *Service) SupersedeNote(ctx context.Context, session auth.Session,
 }
 
 func (service *Service) RedactNote(ctx context.Context, session auth.Session, deviceID, noteID, idempotencyKey string) (MutationReceipt, error) {
-	if !canonicalUUID(deviceID) || !canonicalUUID(noteID) || !validIdempotencyKey(idempotencyKey) {
+	if !canonicalid.Valid(deviceID) || !canonicalid.Valid(noteID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
 	return service.mutate(ctx, session, mutationRequest{action: "note.redact", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.redact", deviceID, noteID)}, authz.FleetMetadataRedact, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
@@ -434,7 +434,7 @@ func (service *Service) mutate(ctx context.Context, session auth.Session, reques
 		if err != nil {
 			return err
 		}
-		if !canonicalUUID(effect.subjectID) || effect.recordedAt.IsZero() {
+		if !canonicalid.Valid(effect.subjectID) || effect.recordedAt.IsZero() {
 			return ErrUnavailable
 		}
 		var useID *uuid.UUID
@@ -671,7 +671,7 @@ func parseCustodianCursor(value string, maximum uint64, deviceID string) (custod
 		return custodianCursor{}, err
 	}
 	var cursor custodianCursor
-	if !decodeCanonicalCursor(raw, value, &cursor) || cursor.DeviceID != deviceID || !canonicalUUID(cursor.ID) {
+	if !decodeCanonicalCursor(raw, value, &cursor) || cursor.DeviceID != deviceID || !canonicalid.Valid(cursor.ID) {
 		return custodianCursor{}, ErrInvalidInput
 	}
 	if _, err := canonicalTime(cursor.EffectiveFrom); err != nil {
@@ -689,7 +689,7 @@ func parseNoteCursor(value string, maximum uint64, deviceID, search string) (not
 		return noteCursor{}, err
 	}
 	var cursor noteCursor
-	if !decodeCanonicalCursor(raw, value, &cursor) || cursor.DeviceID != deviceID || cursor.QueryFingerprint != noteQueryFingerprint(deviceID, search) || !canonicalUUID(cursor.ID) {
+	if !decodeCanonicalCursor(raw, value, &cursor) || cursor.DeviceID != deviceID || cursor.QueryFingerprint != noteQueryFingerprint(deviceID, search) || !canonicalid.Valid(cursor.ID) {
 		return noteCursor{}, ErrInvalidInput
 	}
 	if _, err := canonicalTime(cursor.CreatedAt); err != nil {
@@ -720,7 +720,7 @@ func decodeCanonicalCursor(raw []byte, encoded string, target any) bool {
 }
 
 func encodeCustodianCursor(deviceID string, assignment CustodianAssignment) (string, error) {
-	if !canonicalUUID(deviceID) || !canonicalUUID(assignment.ID) || assignment.EffectiveFrom.Location() != time.UTC {
+	if !canonicalid.Valid(deviceID) || !canonicalid.Valid(assignment.ID) || assignment.EffectiveFrom.Location() != time.UTC {
 		return "", ErrInvalidInput
 	}
 	raw, err := json.Marshal(custodianCursor{DeviceID: deviceID, EffectiveFrom: assignment.EffectiveFrom.Format(time.RFC3339Nano), ID: assignment.ID})
@@ -731,7 +731,7 @@ func encodeCustodianCursor(deviceID string, assignment CustodianAssignment) (str
 }
 
 func encodeNoteCursor(deviceID, search string, note DeviceNote) (string, error) {
-	if !canonicalUUID(deviceID) || !canonicalUUID(note.ID) || note.CreatedAt.Location() != time.UTC {
+	if !canonicalid.Valid(deviceID) || !canonicalid.Valid(note.ID) || note.CreatedAt.Location() != time.UTC {
 		return "", ErrInvalidInput
 	}
 	raw, err := json.Marshal(noteCursor{DeviceID: deviceID, QueryFingerprint: noteQueryFingerprint(deviceID, search), CreatedAt: note.CreatedAt.Format(time.RFC3339Nano), ID: note.ID})
@@ -818,8 +818,6 @@ func pageEncodedBytes(value any) uint64 {
 func validIdempotencyKey(value string) bool {
 	return value != "" && utf8.ValidString(value) && !strings.ContainsRune(value, '\x00')
 }
-
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }
 
 func classifyMutationError(err error) error {
 	var postgres *pgconn.PgError

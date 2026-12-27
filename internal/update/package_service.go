@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-protocol/go/endpointupdate"
@@ -40,7 +41,7 @@ func NewPackageService(pool *pgxpool.Pool, packages *PackageStore) *PackageServi
 // again with the metadata write. It publishes the immutable file before that
 // write commits, so a failure can at most leave an inert, unreferenced blob.
 func (service *PackageService) StorePackage(ctx context.Context, session auth.Session, manifestID string, source io.Reader) error {
-	manifest, manifestOK := parseUUID(manifestID)
+	manifest, manifestOK := canonicalid.Parse(manifestID)
 	if service == nil || service.pool == nil || service.packages == nil || ctx == nil || source == nil || !manifestOK {
 		return ErrInvalidInput
 	}
@@ -139,7 +140,7 @@ func recordPackage(ctx context.Context, tx pgx.Tx, manifest uuid.UUID, target up
 // bytes only for its exact nonterminal forward assignment or an active,
 // verified rollback destination from that assignment.
 func (service *PackageService) OpenPackage(ctx context.Context, digest endpoint.SessionTokenDigest, manifestID string) (PackageDownload, error) {
-	manifest, manifestOK := parseUUID(manifestID)
+	manifest, manifestOK := canonicalid.Parse(manifestID)
 	if service == nil || service.pool == nil || service.packages == nil || ctx == nil || !validDigest(digest) || !manifestOK {
 		return PackageDownload{}, ErrUnauthorized
 	}

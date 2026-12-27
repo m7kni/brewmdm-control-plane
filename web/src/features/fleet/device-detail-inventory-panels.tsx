@@ -39,7 +39,8 @@ import {
   type TableSort,
 } from '../../components'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import { consoleHref } from '../../lib/console-links'
+import { useCapabilities } from '../../auth/CapabilityContext'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import {
   detailFilterChipLabel,
   detailHistoryRefreshFailureMessage,
@@ -421,6 +422,7 @@ function InventoryTable({
   readonly sort: TableSort<InventorySort>
   readonly onSortChange: (sort: TableSort<InventorySort>) => void
 }) {
+  const canOpenPackage = consoleLinkVisible('package-detail', useCapabilities())
   const metadata = new Map(
     inventory.catalogueMetadata.map((entry) => [
       `${entry.kind}:${entry.identity}`,
@@ -536,7 +538,7 @@ function InventoryTable({
         rows={inventory.items}
         rowKey={inventoryItemKey}
         rowHref={(item) =>
-          item.token === ''
+          !canOpenPackage || item.token === ''
             ? null
             : consoleHref('package-detail', {
                 packageId: `${item.kind}~${inventoryPackageIdentity(item)}`,

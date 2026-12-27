@@ -24,6 +24,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointlogstreamdb"
 )
@@ -201,12 +202,12 @@ func (p *PostgresRepository) Commit(ctx context.Context, supplied Custody, batch
 			return ErrInvalid
 		}
 		inserted, err := endpointlogstreamdb.New(tx).InsertEndpointLogBatch(ctx, endpointlogstreamdb.InsertEndpointLogBatchParams{
-			ID: rowUUID(rowID), InstanceID: rowUUID(instanceUUID), DeviceID: rowUUID(deviceUUID),
-			BatchID: rowUUID(batchID), FirstSequence: firstSequence, LastSequence: lastSequence,
+			ID: pgconv.UUID(rowID), InstanceID: pgconv.UUID(instanceUUID), DeviceID: pgconv.UUID(deviceUUID),
+			BatchID: pgconv.UUID(batchID), FirstSequence: firstSequence, LastSequence: lastSequence,
 			RecordCount: recordCount, Payload: batch.Raw, BatchSha256: rawHash[:],
 			PayloadSha256: batch.PayloadDigest, LossLedgerSha256: batch.LossDigest,
 			Signature: mustDecode(batch.Envelope.Signature.Value), RetentionClass: retention,
-			ReceivedAt: pgtype.Timestamptz{Time: result.ReceivedAt, Valid: true}, ReceiptID: rowUUID(receiptID),
+			ReceivedAt: pgtype.Timestamptz{Time: result.ReceivedAt, Valid: true}, ReceiptID: pgconv.UUID(receiptID),
 		})
 		if err != nil || !inserted.ReceiptID.Valid || inserted.ReceiptID.Bytes != receiptID ||
 			!inserted.ReceivedAt.Valid || !inserted.ReceivedAt.Time.Equal(result.ReceivedAt) {
@@ -526,7 +527,6 @@ func freshOwner(ctx context.Context, tx pgx.Tx, session auth.Session, capability
 	}
 	return actor, nil
 }
-func rowUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
 func flatten(resources []contract.ResourceLogsV1) []Record {
 	var records []Record
 	for _, resource := range resources {

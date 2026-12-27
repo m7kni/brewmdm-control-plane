@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mirrorassignmentdb"
 )
@@ -138,9 +139,9 @@ func (tx *postgresTransaction) PublishAssignment(ctx context.Context, publicatio
 		}
 	}
 	err = tx.queries.InsertMirrorAssignment(ctx, mirrorassignmentdb.InsertMirrorAssignmentParams{
-		AssignmentID: pgUUID(assignmentID), InstanceID: pgUUID(instanceID), AssignmentRevision: int64(publication.Assignment.Revision),
-		MaterialisationPlanID: pgUUID(planID), MaterialisationPlanDigest: publication.MaterialisationDigest,
-		AssignmentRaw: publication.Assignment.Raw, AssignmentDigest: publication.Assignment.Digest, CreatedByOwnerUserID: pgUUID(ownerID),
+		AssignmentID: pgconv.UUID(assignmentID), InstanceID: pgconv.UUID(instanceID), AssignmentRevision: int64(publication.Assignment.Revision),
+		MaterialisationPlanID: pgconv.UUID(planID), MaterialisationPlanDigest: publication.MaterialisationDigest,
+		AssignmentRaw: publication.Assignment.Raw, AssignmentDigest: publication.Assignment.Digest, CreatedByOwnerUserID: pgconv.UUID(ownerID),
 	})
 	if err != nil {
 		var postgresError *pgconn.PgError
@@ -150,12 +151,12 @@ func (tx *postgresTransaction) PublishAssignment(ctx context.Context, publicatio
 		return ErrUnavailable
 	}
 	for _, endpointID := range endpointIDs {
-		rows, insertErr := tx.queries.InsertMirrorAssignmentTarget(ctx, mirrorassignmentdb.InsertMirrorAssignmentTargetParams{AssignmentID: pgUUID(assignmentID), EndpointID: pgUUID(endpointID)})
+		rows, insertErr := tx.queries.InsertMirrorAssignmentTarget(ctx, mirrorassignmentdb.InsertMirrorAssignmentTargetParams{AssignmentID: pgconv.UUID(assignmentID), EndpointID: pgconv.UUID(endpointID)})
 		if insertErr != nil || rows != 1 {
 			return ErrInvalidInput
 		}
 		if err := tx.queries.UpsertMirrorAssignmentEndpointState(ctx, mirrorassignmentdb.UpsertMirrorAssignmentEndpointStateParams{
-			EndpointID: pgUUID(endpointID), AssignmentID: pgUUID(assignmentID), AssignmentRevision: int64(publication.Assignment.Revision), AssignmentDigest: publication.Assignment.Digest,
+			EndpointID: pgconv.UUID(endpointID), AssignmentID: pgconv.UUID(assignmentID), AssignmentRevision: int64(publication.Assignment.Revision), AssignmentDigest: publication.Assignment.Digest,
 		}); err != nil {
 			return ErrUnavailable
 		}
@@ -169,7 +170,7 @@ func (tx *postgresTransaction) PublishAssignment(ctx context.Context, publicatio
 	}
 	if err := tx.queries.InsertMirrorAssignmentPublicationReceipt(ctx, mirrorassignmentdb.InsertMirrorAssignmentPublicationReceiptParams{
 		IdempotencyDigest: publication.IdempotencyDigest, RequestFingerprint: publication.RequestFingerprint,
-		AssignmentID: pgUUID(assignmentID), ActorOwnerUserID: pgUUID(ownerID),
+		AssignmentID: pgconv.UUID(assignmentID), ActorOwnerUserID: pgconv.UUID(ownerID),
 	}); err != nil {
 		var postgresError *pgconn.PgError
 		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
@@ -206,7 +207,7 @@ func (tx *postgresTransaction) CurrentAssignment(ctx context.Context, endpointID
 	if err != nil {
 		return StoredAssignment{}, ErrInvalidInput
 	}
-	row, err := tx.queries.GetCurrentMirrorAssignmentForEndpoint(ctx, pgUUID(endpoint))
+	row, err := tx.queries.GetCurrentMirrorAssignmentForEndpoint(ctx, pgconv.UUID(endpoint))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StoredAssignment{}, ErrNoCurrentAssignment
 	}
@@ -222,7 +223,7 @@ func (tx *postgresTransaction) Assignment(ctx context.Context, endpointID, assig
 	if endpointErr != nil || assignmentErr != nil || revision == 0 || revision > math.MaxInt64 {
 		return StoredAssignment{}, ErrInvalidInput
 	}
-	row, err := tx.queries.GetMirrorAssignmentForEndpoint(ctx, mirrorassignmentdb.GetMirrorAssignmentForEndpointParams{EndpointID: pgUUID(endpoint), AssignmentID: pgUUID(assignment), AssignmentRevision: int64(revision)})
+	row, err := tx.queries.GetMirrorAssignmentForEndpoint(ctx, mirrorassignmentdb.GetMirrorAssignmentForEndpointParams{EndpointID: pgconv.UUID(endpoint), AssignmentID: pgconv.UUID(assignment), AssignmentRevision: int64(revision)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StoredAssignment{}, ErrUnauthorized
 	}
@@ -237,7 +238,7 @@ func (tx *postgresTransaction) Event(ctx context.Context, eventID string) (Store
 	if eventErr != nil {
 		return StoredEvent{}, false, ErrInvalidInput
 	}
-	row, err := tx.queries.GetMirrorAssignmentEvent(ctx, pgUUID(event))
+	row, err := tx.queries.GetMirrorAssignmentEvent(ctx, pgconv.UUID(event))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StoredEvent{}, false, nil
 	}
@@ -257,7 +258,7 @@ func (tx *postgresTransaction) RememberEvent(ctx context.Context, event StoredEv
 	if instanceErr != nil || endpointErr != nil || idErr != nil || (event.Kind != "receipt" && event.Kind != "effective") || len(event.Raw) == 0 {
 		return ErrInvalidInput
 	}
-	if err := tx.queries.InsertMirrorAssignmentEvent(ctx, mirrorassignmentdb.InsertMirrorAssignmentEventParams{InstanceID: pgUUID(instance), EndpointID: pgUUID(endpoint), EventKind: event.Kind, EventID: pgUUID(id), EventRaw: event.Raw}); err != nil {
+	if err := tx.queries.InsertMirrorAssignmentEvent(ctx, mirrorassignmentdb.InsertMirrorAssignmentEventParams{InstanceID: pgconv.UUID(instance), EndpointID: pgconv.UUID(endpoint), EventKind: event.Kind, EventID: pgconv.UUID(id), EventRaw: event.Raw}); err != nil {
 		var postgresError *pgconn.PgError
 		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
 			return ErrConflict
@@ -273,10 +274,10 @@ func (tx *postgresTransaction) EndpointState(ctx context.Context, endpointID str
 	if endpointErr != nil || assignmentErr != nil || initial.Revision == 0 || initial.Revision > math.MaxInt64 {
 		return EndpointState{}, ErrInvalidInput
 	}
-	if err := tx.queries.EnsureMirrorAssignmentEndpointState(ctx, mirrorassignmentdb.EnsureMirrorAssignmentEndpointStateParams{EndpointID: pgUUID(endpoint), AssignmentID: pgUUID(assignment), AssignmentRevision: int64(initial.Revision), AssignmentDigest: initial.Digest}); err != nil {
+	if err := tx.queries.EnsureMirrorAssignmentEndpointState(ctx, mirrorassignmentdb.EnsureMirrorAssignmentEndpointStateParams{EndpointID: pgconv.UUID(endpoint), AssignmentID: pgconv.UUID(assignment), AssignmentRevision: int64(initial.Revision), AssignmentDigest: initial.Digest}); err != nil {
 		return EndpointState{}, ErrUnavailable
 	}
-	row, err := tx.queries.LockMirrorAssignmentEndpointState(ctx, pgUUID(endpoint))
+	row, err := tx.queries.LockMirrorAssignmentEndpointState(ctx, pgconv.UUID(endpoint))
 	if err != nil || !row.EndpointID.Valid || !row.HighestAssignmentID.Valid || row.HighestAssignmentRevision < 1 {
 		return EndpointState{}, ErrUnavailable
 	}
@@ -297,10 +298,8 @@ func (tx *postgresTransaction) SaveEndpointState(ctx context.Context, state Endp
 	if state.State != "" {
 		effective = pgtype.Text{String: string(state.State), Valid: true}
 	}
-	if err := tx.queries.UpsertMirrorAssignmentEndpointState(ctx, mirrorassignmentdb.UpsertMirrorAssignmentEndpointStateParams{EndpointID: pgUUID(endpoint), AssignmentID: pgUUID(assignment), AssignmentRevision: int64(state.Assignment.Revision), AssignmentDigest: state.Assignment.Digest, EffectiveState: effective}); err != nil {
+	if err := tx.queries.UpsertMirrorAssignmentEndpointState(ctx, mirrorassignmentdb.UpsertMirrorAssignmentEndpointStateParams{EndpointID: pgconv.UUID(endpoint), AssignmentID: pgconv.UUID(assignment), AssignmentRevision: int64(state.Assignment.Revision), AssignmentDigest: state.Assignment.Digest, EffectiveState: effective}); err != nil {
 		return ErrUnavailable
 	}
 	return nil
 }
-
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }

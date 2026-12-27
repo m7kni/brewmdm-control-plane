@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/update"
 )
@@ -60,7 +61,7 @@ func (routes endpointUpdatePackageRoutes) store(writer http.ResponseWriter, requ
 		return
 	}
 	manifestID := chi.URLParam(request, "manifestId")
-	if !canonicalUUID(manifestID) {
+	if !canonicalid.Valid(manifestID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -95,7 +96,7 @@ func (routes endpointUpdatePackageRoutes) open(writer http.ResponseWriter, reque
 		return
 	}
 	manifestID := chi.URLParam(request, "manifestId")
-	if !canonicalUUID(manifestID) {
+	if !canonicalid.Valid(manifestID) {
 		agentSchemaFailure(writer)
 		return
 	}

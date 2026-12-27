@@ -51,7 +51,7 @@ func (loader PostgresLoader) Load(ctx context.Context, q Queryer, scope Scope, l
 		return nil, err
 	}
 	snapshot := &Snapshot{Scope: scope, GeneratedAt: q.TransactionTimestamp(), Resources: []LiveResource{}, Dependencies: []Observation{}}
-	if q.QueryRow(ctx, `SELECT instance_id::text FROM brewmdm_instance_identity WHERE singleton`).Scan(&snapshot.Instance) != nil || !canonicalUUID(snapshot.Instance) {
+	if q.QueryRow(ctx, `SELECT instance_id::text FROM brewmdm_instance_identity WHERE singleton`).Scan(&snapshot.Instance) != nil || !canonicalid.Valid(snapshot.Instance) {
 		return nil, failure("unavailable")
 	}
 	if loader.ExpectedInstance != "" && loader.ExpectedInstance != snapshot.Instance {
@@ -546,7 +546,7 @@ func loadPersistedKeys(ctx context.Context, q Queryer) (persistedKeys, error) {
 	keys := persistedKeys{}
 	for rows.Next() {
 		var class, id, key string
-		if rows.Scan(&class, &id, &key) != nil || !canonicalUUID(id) || !validKey(key) || (!codeownership.ValidClass(class) && class != adeDefinitionClass) {
+		if rows.Scan(&class, &id, &key) != nil || !canonicalid.Valid(id) || !validKey(key) || (!codeownership.ValidClass(class) && class != adeDefinitionClass) {
 			return nil, failure("unavailable")
 		}
 		keys[class+"\x00"+id] = key

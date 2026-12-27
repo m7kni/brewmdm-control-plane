@@ -91,7 +91,7 @@ func TestAppAutoPatchTitleProfileOnlyAddsTheReviewedLabel(t *testing.T) {
 		return outer, content[0].(map[string]any)
 	}
 	stopped, ignoring := decode(renderAppAutoPatchProfile(true, AppAutoPatchSettings{}, true, limits))
-	started, updating := decode(renderAppAutoPatchTitleProfile(true, AppAutoPatchSettings{}, "example", limits))
+	started, updating := decode(renderAppAutoPatchTitleProfile(true, AppAutoPatchSettings{}, []string{"example"}, limits))
 	if stopped["PayloadUUID"] == started["PayloadUUID"] {
 		t.Fatal("both profiles have one UUID")
 	}

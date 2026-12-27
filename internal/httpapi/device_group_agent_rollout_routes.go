@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 )
 
@@ -32,7 +33,7 @@ func (routes deviceGroupRoutes) readAgentRollout(writer http.ResponseWriter, req
 	if !ok {
 		return
 	}
-	if search != "" || cursor != "" || !canonicalUUID(groupID) {
+	if search != "" || cursor != "" || !canonicalid.Valid(groupID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -59,7 +60,7 @@ func (routes deviceGroupRoutes) readAgentRollout(writer http.ResponseWriter, req
 // Idempotency-Key.
 func (routes deviceGroupRoutes) saveAgentRollout(writer http.ResponseWriter, request *http.Request) {
 	groupID := chi.URLParam(request, "groupId")
-	if !canonicalUUID(groupID) || request.URL.RawQuery != "" || request.URL.ForceQuery || request.Body == nil || !routes.browser.validSchemaRequest(request) || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") {
+	if !canonicalid.Valid(groupID) || request.URL.RawQuery != "" || request.URL.ForceQuery || request.Body == nil || !routes.browser.validSchemaRequest(request) || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -81,7 +82,7 @@ func (routes deviceGroupRoutes) saveAgentRollout(writer http.ResponseWriter, req
 	expected, valid := strictNonNegativeRevision(body.ExpectedRevision)
 	// On needs a target and off takes none, so a client cannot believe it
 	// kept a target the server dropped.
-	if !valid || !enabled && string(body.Enabled) != "false" || enabled != (body.TargetGroupID != nil) || body.TargetGroupID != nil && !canonicalUUID(*body.TargetGroupID) {
+	if !valid || !enabled && string(body.Enabled) != "false" || enabled != (body.TargetGroupID != nil) || body.TargetGroupID != nil && !canonicalid.Valid(*body.TargetGroupID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}

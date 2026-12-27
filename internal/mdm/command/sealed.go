@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -98,17 +99,17 @@ func (s *SealedCommand) Write(ctx context.Context, tx pgx.Tx, origin commandorig
 		return err
 	}
 	queries := mdmdb.New(nil).WithTx(tx)
-	if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, toPGUUID(s.command.EnrolmentID)); err != nil {
+	if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, pgconv.UUID(s.command.EnrolmentID)); err != nil {
 		return err
 	}
-	position, err := queries.NextMDMQueuePosition(ctx, toPGUUID(s.command.EnrolmentID))
+	position, err := queries.NextMDMQueuePosition(ctx, pgconv.UUID(s.command.EnrolmentID))
 	if err != nil {
 		return err
 	}
 	if err = commandorigin.Insert(ctx, tx, origin, s.commandID, s.command.UUID, s.command.RequestType, s.command.Raw, s.command.ExpiresAt); err != nil {
 		return err
 	}
-	if err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(s.queueID), CommandID: toPGUUID(s.commandID), EnrolmentID: toPGUUID(s.command.EnrolmentID), QueuePosition: int64(position)}); err != nil {
+	if err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgconv.UUID(s.queueID), CommandID: pgconv.UUID(s.commandID), EnrolmentID: pgconv.UUID(s.command.EnrolmentID), QueuePosition: int64(position)}); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO mdm_sealed_command_bodies(queue_id,command_id,dek_generation,aad_version,nonce,ciphertext,tag) VALUES($1,$2,$3,$4,$5,$6,$7)`, s.queueID, s.commandID, s.sealed.DEKGeneration, s.sealed.AADVersion, s.sealed.Nonce, s.sealed.Ciphertext, s.sealed.Tag)

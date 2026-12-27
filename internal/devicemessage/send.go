@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	wire "github.com/m7kni/brewmdm-protocol/go/companionnotices"
 )
@@ -43,7 +44,7 @@ type SendResult struct {
 
 // Send records one message and its recipients atomically. Exact retries return the original send.
 func (s *Service) Send(ctx context.Context, actor auth.Session, target Target, input SendInput, key string) (SendResult, error) {
-	if (target.Kind != "device" && target.Kind != "group") || !canonicalUUID(target.ID) || key == "" ||
+	if (target.Kind != "device" && target.Kind != "group") || !canonicalid.Valid(target.ID) || key == "" ||
 		!utf8.ValidString(input.Title) || !utf8.ValidString(input.Body) || input.DeadlineText != nil && !utf8.ValidString(*input.DeadlineText) {
 		return SendResult{}, ErrInvalid
 	}
@@ -90,7 +91,7 @@ func (s *Service) Send(ctx context.Context, actor auth.Session, target Target, i
 // server delivery times and each local user's recorded display and acknowledgement
 // receipts.
 func (s *Service) ListForDevice(ctx context.Context, actor auth.Session, deviceID string) ([]DeviceMessageRecord, error) {
-	if !canonicalUUID(deviceID) {
+	if !canonicalid.Valid(deviceID) {
 		return nil, ErrInvalid
 	}
 	user, session, err := auth.OperationIdentity(actor)

@@ -10,6 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -24,7 +25,7 @@ func (w *Withdrawer) Archive(ctx context.Context, session auth.Session, kind, so
 	if w == nil || w.service == nil || w.appender == nil {
 		return ErrUnavailable
 	}
-	if !canonicalUUID(sourceID) || (kind != audit.ConfigurationKindDeclaration && kind != audit.ConfigurationKindProfile) {
+	if !canonicalid.Valid(sourceID) || (kind != audit.ConfigurationKindDeclaration && kind != audit.ConfigurationKindProfile) {
 		return ErrInvalid
 	}
 	actor, sid, err := writerIDs(session)

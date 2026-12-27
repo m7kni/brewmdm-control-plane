@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
 	"github.com/m7kni/brewmdm-control-plane/internal/vettedcommand"
@@ -64,12 +65,12 @@ func (x vettedCommandRoutes) setGroups(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	checkID := chi.URLParam(r, "checkId")
-	if decoder.Decode(&input) != nil || decoder.More() || input.GroupIDs == nil || !canonicalUUID(checkID) {
+	if decoder.Decode(&input) != nil || decoder.More() || input.GroupIDs == nil || !canonicalid.Valid(checkID) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
 	for _, id := range *input.GroupIDs {
-		if !canonicalUUID(id) {
+		if !canonicalid.Valid(id) {
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
 			return
 		}
@@ -92,7 +93,7 @@ func (x vettedCommandRoutes) associateSchedule(w http.ResponseWriter, r *http.Re
 	}
 	var exact map[string]json.RawMessage
 	checkID, scheduleID := chi.URLParam(r, "checkId"), chi.URLParam(r, "scheduleId")
-	if json.Unmarshal(body, &exact) != nil || len(exact) != 0 || !canonicalUUID(checkID) || !canonicalUUID(scheduleID) {
+	if json.Unmarshal(body, &exact) != nil || len(exact) != 0 || !canonicalid.Valid(checkID) || !canonicalid.Valid(scheduleID) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -159,7 +160,7 @@ func (x vettedCommandRoutes) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var exact map[string]json.RawMessage
-	if json.Unmarshal(body, &exact) != nil || len(exact) != 0 || !canonicalUUID(chi.URLParam(r, "checkId")) {
+	if json.Unmarshal(body, &exact) != nil || len(exact) != 0 || !canonicalid.Valid(chi.URLParam(r, "checkId")) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

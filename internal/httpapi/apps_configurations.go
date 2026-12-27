@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appconfig"
 )
 
@@ -56,7 +57,7 @@ func validAppConfigurationQuery(q url.Values) bool {
 		switch key {
 		case "bundleIdentifier", "view":
 		case "afterId":
-			if !canonicalUUID(values[0]) {
+			if !canonicalid.Valid(values[0]) {
 				return false
 			}
 		default:

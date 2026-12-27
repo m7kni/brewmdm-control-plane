@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/updatevariant"
 	"github.com/m7kni/brewmdm-protocol/go/endpointupdate"
@@ -33,7 +34,7 @@ func (service *Service) StoreRollbackDirective(ctx context.Context, session auth
 	if !ok {
 		return ErrInvalidInput
 	}
-	directiveID, validID := parseUUID(directive.DirectiveID)
+	directiveID, validID := canonicalid.Parse(directive.DirectiveID)
 	fromDigest, fromErr := base64.RawURLEncoding.DecodeString(directive.FromManifestDigest)
 	toDigest, toErr := base64.RawURLEncoding.DecodeString(directive.ToManifestDigest)
 	if !validID || fromErr != nil || toErr != nil || len(fromDigest) != int(endpointupdate.EndpointUpdateV1DigestBytes) || len(toDigest) != int(endpointupdate.EndpointUpdateV1DigestBytes) {

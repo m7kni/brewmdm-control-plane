@@ -413,13 +413,13 @@ func (dispatcher *Dispatcher) auditNotificationSourceDetails(ctx context.Context
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "Occurred", Value: occurred}}, Link: consoleLink(dispatcher.publicOrigin, routeAuditExport)}, nil
 	case OperationFailed:
 		operationID := stringField(data, "operationId")
-		if !canonicalUUID(operationID) || !canonicalUUID(subjectID) {
+		if !canonicalid.Valid(operationID) || !canonicalid.Valid(subjectID) {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "Operation", Value: operationID}, {Label: "Endpoint", Value: subjectID}, {Label: "Disposition", Value: stringField(data, "terminalDisposition")}, {Label: "Occurred", Value: occurred}}, Link: consoleLink(dispatcher.publicOrigin, routeOperationDetail, operationID)}, nil
 	case OperationDeadLettered:
 		operationID, attemptID := stringField(data, "operationId"), stringField(data, "deliveryAttemptId")
-		if !canonicalUUID(operationID) || !canonicalUUID(subjectID) || !canonicalUUID(attemptID) {
+		if !canonicalid.Valid(operationID) || !canonicalid.Valid(subjectID) || !canonicalid.Valid(attemptID) {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "Operation", Value: operationID}, {Label: "Endpoint", Value: subjectID}, {Label: "Delivery attempt", Value: attemptID}, {Label: "Occurred", Value: occurred}}, Link: consoleLink(dispatcher.publicOrigin, routeOperationDetail, operationID)}, nil
@@ -430,12 +430,12 @@ func (dispatcher *Dispatcher) auditNotificationSourceDetails(ctx context.Context
 		}
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "Endpoints retired", Value: strconv.FormatInt(retiredCount, 10)}, {Label: "Occurred", Value: occurred}}, Link: consoleLink(dispatcher.publicOrigin, routeDevices) + "?retired=true"}, nil
 	case EndpointAuthenticationAnomaly:
-		if !canonicalUUID(subjectID) || stringField(data, "anomalyClass") == "" || stringField(data, "disposition") == "" {
+		if !canonicalid.Valid(subjectID) || stringField(data, "anomalyClass") == "" || stringField(data, "disposition") == "" {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "Endpoint", Value: subjectID}, {Label: "Anomaly", Value: stringField(data, "anomalyClass")}, {Label: "Disposition", Value: stringField(data, "disposition")}, {Label: "Occurred", Value: occurred}}, Link: consoleLink(dispatcher.publicOrigin, routeDeviceDetail, subjectID)}, nil
 	case EndpointEnrolled, EndpointStoppedReporting:
-		if !canonicalUUID(subjectID) {
+		if !canonicalid.Valid(subjectID) {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "Endpoint", Value: subjectID}, {Label: "Occurred", Value: occurred}}, Link: consoleLink(dispatcher.publicOrigin, routeDeviceDetail, subjectID)}, nil
@@ -495,25 +495,25 @@ func (dispatcher *Dispatcher) mdmPushNotificationSourceDetails(ctx context.Conte
 	link := consoleLink(dispatcher.publicOrigin, routeNotifications) + "?recordId=" + url.QueryEscape(recordID.String())
 	switch eventType {
 	case MDMPushTokenDead:
-		if !canonicalUUID(subjectID) {
+		if !canonicalid.Valid(subjectID) {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "MDM enrolment", Value: subjectID}, {Label: "Occurred", Value: occurred}}, Link: link}, nil
 	case MDMBootstrapTokenMissing:
 		missing, err := time.Parse(time.RFC3339Nano, stringField(data, "missingSince"))
-		if !canonicalUUID(subjectID) || err != nil {
+		if !canonicalid.Valid(subjectID) || err != nil {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "MDM enrolment", Value: subjectID}, {Label: "Missing since", Value: emailtmpl.FormatAbsolute(missing)}, {Label: "Occurred", Value: occurred}}, Link: link}, nil
 	case MDMActivationLockBypassMissed:
 		ended, err := time.Parse(time.RFC3339Nano, stringField(data, "windowEndsAt"))
-		if !canonicalUUID(subjectID) || err != nil {
+		if !canonicalid.Valid(subjectID) || err != nil {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "MDM enrolment", Value: subjectID}, {Label: "Retrieval window ended", Value: emailtmpl.FormatAbsolute(ended)}, {Label: "Occurred", Value: occurred}}, Link: link}, nil
 	case MDMFileVaultRotationFailed:
 		rotationID := stringField(data, "rotationId")
-		if !canonicalUUID(rotationID) || stringField(data, "failure") != "command_failed" {
+		if !canonicalid.Valid(rotationID) || stringField(data, "failure") != "command_failed" {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		var device string
@@ -530,7 +530,7 @@ func (dispatcher *Dispatcher) mdmPushNotificationSourceDetails(ctx context.Conte
 		enrolment := stringField(data, "enrolmentId")
 		reason := stringField(data, "reason")
 		months := integerField(data, "intervalMonths")
-		if subjectID == "" || !canonicalUUID(enrolment) || months < 1 || (reason != "missed" && reason != "failed") {
+		if subjectID == "" || !canonicalid.Valid(enrolment) || months < 1 || (reason != "missed" && reason != "failed") {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		condition := "Scheduled rotation failed"
@@ -543,7 +543,7 @@ func (dispatcher *Dispatcher) mdmPushNotificationSourceDetails(ctx context.Conte
 		policy, scope := stringField(data, "policyId"), stringField(data, "scope")
 		exception := stringField(data, "exceptionId")
 		expires, err := time.Parse(time.RFC3339Nano, stringField(data, "expiresAt"))
-		if !canonicalUUID(subjectID) || !canonicalUUID(exception) || posturePolicyLabels[policy] == "" || err != nil || (scope != "device" && scope != "cohort") {
+		if !canonicalid.Valid(subjectID) || !canonicalid.Valid(exception) || posturePolicyLabels[policy] == "" || err != nil || (scope != "device" && scope != "cohort") {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		label, link := "MDM enrolment", consoleLink(dispatcher.publicOrigin, routeDevicePostureDetail, subjectID)
@@ -562,20 +562,20 @@ func (dispatcher *Dispatcher) mdmPushNotificationSourceDetails(ctx context.Conte
 		// The fact names only the device and its policy; the link opens the
 		// device's posture page, which shows the rules and their evidence.
 		policy := stringField(data, "policyId")
-		if !canonicalUUID(subjectID) || (policy != "macos" && policy != "ios") {
+		if !canonicalid.Valid(subjectID) || (policy != "macos" && policy != "ios") {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		facts := []emailtmpl.Fact{{Label: "MDM enrolment", Value: subjectID}, {Label: "Posture policy", Value: posturePolicyLabels[policy]}, {Label: "Occurred", Value: occurred}}
 		return notificationSourceDetails{Facts: facts, Link: consoleLink(dispatcher.publicOrigin, routeDevicePostureDetail, subjectID)}, nil
 	case MDMEnrolmentInactive:
 		started, err := time.Parse(time.RFC3339Nano, stringField(data, "inactivityStartedAt"))
-		if !canonicalUUID(subjectID) || err != nil {
+		if !canonicalid.Valid(subjectID) || err != nil {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "MDM enrolment", Value: subjectID}, {Label: "Inactivity started", Value: emailtmpl.FormatAbsolute(started)}, {Label: "Occurred", Value: occurred}}, Link: link}, nil
 	case MDMPushRoutingFailure:
 		topic := stringField(data, "topic")
-		if !canonicalUUID(subjectID) || topic == "" || integerField(data, "tokenUpdateTally") < 1 {
+		if !canonicalid.Valid(subjectID) || topic == "" || integerField(data, "tokenUpdateTally") < 1 {
 			return notificationSourceDetails{}, ErrUnavailable
 		}
 		return notificationSourceDetails{Facts: []emailtmpl.Fact{{Label: "MDM enrolment", Value: subjectID}, {Label: "Topic", Value: topic}, {Label: "Occurred", Value: occurred}}, Link: link}, nil
@@ -691,8 +691,6 @@ func integerField(data map[string]any, key string) int64 {
 	}
 	return parsed
 }
-
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }
 
 func (dispatcher *Dispatcher) catalogueRequestAwaitingApprovalSourceDetails(ctx context.Context, recordID uuid.UUID) (notificationSourceDetails, error) {
 	var displayName, bundleID, targetVersion, deviceID, enrolmentID string

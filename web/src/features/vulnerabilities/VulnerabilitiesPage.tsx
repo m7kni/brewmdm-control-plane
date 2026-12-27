@@ -28,6 +28,7 @@ import { CreateDrawer } from '../../components/create-drawer'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { changedParameters } from '../../lib/url-parameters'
 import { useConsoleQuery, type QueryState } from '../../lib/use-console-query'
+import { useFragmentScroll } from '../../lib/use-fragment-scroll'
 import { downloadVisibleCSV } from '../operations/operations-surface-utils'
 import {
   createVulnerabilitiesApiClient,
@@ -70,6 +71,7 @@ const severityFilters = Object.keys(
 
 // The server refuses a longer change search.
 const changeSearchLength = 200
+const reportedFindingsTrendId = 'reported-findings-trend'
 
 type PackageSortKey =
   'identity' | 'kind' | 'worst' | 'advisoryCount' | 'affectedDevices'
@@ -191,6 +193,10 @@ export function VulnerabilitiesPage() {
     count: (page) => page.items.length,
   })
   const state = assessment.state
+  useFragmentScroll({
+    enabled: location.hash === `#${reportedFindingsTrendId}`,
+    pending: state.status === 'loading',
+  })
   const loaded = state.status === 'ready' || state.status === 'partial'
   const refreshing = loaded ? state.refreshing : state.status === 'loading'
   const groups = loaded
@@ -677,7 +683,7 @@ function AssessmentPanels({
         <header className="ui-panel__header">
           <div className="ui-panel__heading">
             <p className="ui-panel__eyebrow">Available-provider history</p>
-            <h2 className="ui-panel__title" id="reported-findings-trend">
+            <h2 className="ui-panel__title" id={reportedFindingsTrendId}>
               Reported findings trend
             </h2>
           </div>

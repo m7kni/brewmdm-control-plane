@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 )
 
 // Service queues display-only messages and serves them and their receipts to the device behind a session.
@@ -21,8 +20,6 @@ func NewService(pool *pgxpool.Pool) (*Service, error) {
 	}
 	return &Service{pool: pool}, nil
 }
-
-func canonicalUUID(value string) bool { return canonicalid.Valid(value) }
 
 func utc(value *time.Time) *time.Time {
 	if value == nil {

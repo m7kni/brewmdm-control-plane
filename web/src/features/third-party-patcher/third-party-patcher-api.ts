@@ -694,8 +694,7 @@ function parseAppAutoPatchTitles(
       entry.patcherLabel !== patcherLabel ||
       entry.install !== 'update' ||
       displayName.trim() === '' ||
-      targetBundleIdentifier === '' ||
-      targetBundleIdentifier !== targetBundleIdentifier.toLowerCase() ||
+      !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$/u.test(targetBundleIdentifier) ||
       publisherTeamId === ''
     )
       return invalid()

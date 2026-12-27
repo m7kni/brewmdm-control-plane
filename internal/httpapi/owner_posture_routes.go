@@ -218,7 +218,7 @@ func (r postureRoutes) fleetQuery(request *http.Request) (posture.FleetQuery, Fa
 			}
 		}
 	}
-	if values.Has("cursor") && !canonicalUUID(query.Cursor) {
+	if values.Has("cursor") && !canonicalid.Valid(query.Cursor) {
 		return posture.FleetQuery{}, FailureSet{Schema: errInvalidRequest, Parameter: "cursor"}, false
 	}
 	if raw := values.Get("limit"); values.Has("limit") {
@@ -273,7 +273,7 @@ func (r postureRoutes) fleet(w http.ResponseWriter, request *http.Request) {
 }
 
 func (r postureRoutes) device(w http.ResponseWriter, request *http.Request) {
-	if !r.validGET(request) || !canonicalUUID(chi.URLParam(request, "enrolmentId")) {
+	if !r.validGET(request) || !canonicalid.Valid(chi.URLParam(request, "enrolmentId")) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -306,7 +306,7 @@ func (r postureRoutes) device(w http.ResponseWriter, request *http.Request) {
 
 func (r postureRoutes) grant(w http.ResponseWriter, request *http.Request) {
 	enrolment := chi.URLParam(request, "enrolmentId")
-	if !r.validMutation(request) || !canonicalUUID(enrolment) {
+	if !r.validMutation(request) || !canonicalid.Valid(enrolment) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -338,7 +338,7 @@ func (r postureRoutes) grant(w http.ResponseWriter, request *http.Request) {
 
 func (r postureRoutes) revoke(w http.ResponseWriter, request *http.Request) {
 	enrolment, exception := chi.URLParam(request, "enrolmentId"), chi.URLParam(request, "exceptionId")
-	if !r.validMutation(request) || !canonicalUUID(enrolment) || !canonicalUUID(exception) {
+	if !r.validMutation(request) || !canonicalid.Valid(enrolment) || !canonicalid.Valid(exception) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -362,7 +362,7 @@ func (r postureRoutes) revoke(w http.ResponseWriter, request *http.Request) {
 
 func (r postureRoutes) previewCohort(w http.ResponseWriter, request *http.Request) {
 	group := chi.URLParam(request, "groupId")
-	if !r.validGET(request) || !canonicalUUID(group) {
+	if !r.validGET(request) || !canonicalid.Valid(group) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -399,7 +399,7 @@ func (r postureRoutes) grantCohort(w http.ResponseWriter, request *http.Request)
 	expiry, expiryOK := decodeJSONString(fields["expiresAt"])
 	expiresAt, err := time.Parse(postureExpiryLayout, expiry)
 	if !groupOK || !revisionOK || !policyOK || !ruleOK || !expiryOK || err != nil || expiresAt.Format(postureExpiryLayout) != expiry ||
-		!canonicalUUID(group) || !postureIdentifier.MatchString(policyID) || !postureIdentifier.MatchString(rule) {
+		!canonicalid.Valid(group) || !postureIdentifier.MatchString(policyID) || !postureIdentifier.MatchString(rule) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -420,7 +420,7 @@ func (r postureRoutes) grantCohort(w http.ResponseWriter, request *http.Request)
 
 func (r postureRoutes) revokeCohort(w http.ResponseWriter, request *http.Request) {
 	exception := chi.URLParam(request, "exceptionId")
-	if !r.validMutation(request) || !canonicalUUID(exception) {
+	if !r.validMutation(request) || !canonicalid.Valid(exception) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

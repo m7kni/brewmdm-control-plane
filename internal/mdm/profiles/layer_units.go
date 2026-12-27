@@ -17,7 +17,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -65,8 +64,8 @@ func LayerContributorDigest(refs []LayerSourceRef) ([sha256.Size]byte, error) {
 	return sha256.Sum256([]byte(text.String())), nil
 }
 
-// LayerProfileRouteRecoveryNeededTx detects only missing C1 paired activation
-// assignments for present, declarative layer units. A nil assignment selects all
+// LayerProfileRouteRecoveryNeededTx detects missing paired activations on
+// declarative layers. A nil assignment selects all
 // units in the enrolment; callers hold the generation-owning locks. It does not
 // authorize delivery or cover C2/native activation recovery.
 func (store *PostgresStore) LayerProfileRouteRecoveryNeededTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, enrolment uuid.UUID, assignment *uuid.UUID) (bool, error) {
@@ -88,9 +87,9 @@ WHERE activation.identifier=configuration.identifier||'.activation' AND activati
 	return missing, err
 }
 
-// LayerTransportRepairsTx finds existing ordinary layer projections whose wire
-// transport disagrees with the locked route input. Units behind a predecessor
-// barrier are scheduled by the observation path, not by another generation.
+// LayerTransportRepairsTx compares live winning units against the same route
+// used at apply and poll time. Ownership can change without changing either
+// the winners or the enrolment's default route.
 func (store *PostgresStore) LayerTransportRepairsTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, enrolment uuid.UUID, input RouteInputs, selected []string) (map[string]bool, error) {
 	if err := scope.Require(tx, []uuid.UUID{enrolment}); err != nil {
 		return nil, err
@@ -98,28 +97,48 @@ func (store *PostgresStore) LayerTransportRepairsTx(ctx context.Context, tx pgx.
 	if len(selected) == 0 {
 		return nil, nil
 	}
+	rows, err := tx.Query(ctx, `SELECT unit.compile_unit,a.id,a.desired_route,`+commandOwnedLayer+`,p.raw_profile,
+ a.blocking_predecessor_queue_id IS NULL AND EXISTS (
+ SELECT 1 FROM mdm_declarations d JOIN mdm_declaration_revisions r ON r.id=d.current_revision_id
+ JOIN mdm_declaration_assignments assigned ON assigned.declaration_id=d.id AND assigned.enrolment_id=a.enrolment_id
+ WHERE d.id=a.profile_declaration_id AND d.origin='profile_route' AND d.declaration_type='com.apple.configuration.legacy'
+ AND (r.payload ? 'ProfileAssetReference')<>$3)
+FROM mdm_layer_units unit
+JOIN mdm_profile_assignments a ON a.id=unit.profile_assignment_id AND a.enrolment_id=unit.enrolment_id
+JOIN mdm_profiles p ON p.id=a.desired_profile_id
+WHERE unit.enrolment_id=$1 AND unit.compile_unit=ANY($2::text[])
+AND a.owner='layer' AND a.desired_present AND a.presentation='automatic'
+ORDER BY unit.compile_unit`, enrolment, selected, input.profileAsset())
+	if err != nil {
+		return nil, err
+	}
 	type repair struct {
 		Unit       string
 		Assignment uuid.UUID
 	}
-	rows, err := tx.Query(ctx, `SELECT unit.compile_unit,a.id
-FROM mdm_layer_units unit
-JOIN mdm_profile_assignments a ON a.id=unit.profile_assignment_id AND a.enrolment_id=unit.enrolment_id
-JOIN mdm_declarations d ON d.id=a.profile_declaration_id
-JOIN mdm_declaration_revisions r ON r.id=d.current_revision_id
-JOIN mdm_declaration_assignments assigned ON assigned.declaration_id=d.id AND assigned.enrolment_id=a.enrolment_id
-WHERE unit.enrolment_id=$1 AND unit.compile_unit=ANY($2::text[])
-AND a.owner='layer' AND a.desired_present AND a.desired_route='declarative' AND a.presentation='automatic'
-AND a.blocking_predecessor_queue_id IS NULL AND d.origin='profile_route' AND d.declaration_type='com.apple.configuration.legacy'
-AND (r.payload ? 'ProfileAssetReference')<>$3 ORDER BY unit.compile_unit`, enrolment, selected, input.profileAsset())
+	needed := make(map[string]bool)
+	var repairs []repair
+	var candidate repair
+	var route string
+	var raw []byte
+	var transportChanged bool
+	_, err = pgx.ForEachRow(rows, []any{&candidate.Unit, &candidate.Assignment, &route, &input.commandOwnedLayer, &raw, &transportChanged}, func() error {
+		decision, err := input.selectForProfile(raw)
+		if err != nil || !decision.Persistable {
+			return ErrInvalidDelivery
+		}
+		if route != string(decision.Route) {
+			// A route mismatch necessarily fails delayed validation of the old
+			// receipt. Recompose under fresh authority, retaining any barrier.
+			needed[candidate.Unit] = true
+		} else if decision.Route == RouteDeclarative && transportChanged {
+			repairs = append(repairs, candidate)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	repairs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[repair])
-	if err != nil {
-		return nil, err
-	}
-	needed := make(map[string]bool, len(repairs))
 	for _, repair := range repairs {
 		valid, err := store.LayerDelayedAuthorityTx(ctx, tx, scope, enrolment, repair.Assignment)
 		if err != nil {
@@ -186,7 +205,7 @@ func (store *PostgresStore) ApplyLayerUnitsTx(ctx context.Context, tx pgx.Tx, sc
 			return nil, ErrInvalidDelivery
 		}
 		seen[unit.CompileUnit] = true
-		result, err := store.applyPresentLayerUnitTx(ctx, tx, scope, enrolment, input, decision, authority, unit, validator, &manifestStored)
+		result, err := store.applyPresentLayerUnitTx(ctx, tx, scope, enrolment, input, authority, unit, validator, &manifestStored)
 		if err != nil {
 			return nil, err
 		}
@@ -211,7 +230,7 @@ func (store *PostgresStore) ApplyLayerUnitsTx(ctx context.Context, tx pgx.Tx, sc
 	return results, nil
 }
 
-func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, enrolment uuid.UUID, input RouteInputs, decision RouteDecision, authority LayerAuthority, unit LayerUnit, validator *Validator, manifestStored *bool) (LayerUnitResult, error) {
+func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, enrolment uuid.UUID, input RouteInputs, authority LayerAuthority, unit LayerUnit, validator *Validator, manifestStored *bool) (LayerUnitResult, error) {
 	if err := scope.Require(tx, []uuid.UUID{enrolment}); err != nil {
 		return LayerUnitResult{}, err
 	}
@@ -227,13 +246,6 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 	if profile.ProfileIdentifier != unit.Identifier {
 		return result, ErrInvalidDelivery
 	}
-	if configvariable.HasXMLMarker(unit.Raw) {
-		input.Templated = true
-		decision, err = SelectRoute(input)
-		if err != nil || !decision.Persistable {
-			return result, ErrInvalidDelivery
-		}
-	}
 	var storedDigest []byte
 	if err := tx.QueryRow(ctx, `SELECT raw_sha256 FROM mdm_profiles WHERE id=$1 AND raw_profile=$2 AND profile_identifier=$3`, unit.ProfileID, unit.Raw, unit.Identifier).Scan(&storedDigest); err != nil {
 		return result, err
@@ -248,7 +260,7 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 	var declaration *uuid.UUID
 	var priorDigest []byte
 	var priorPresent bool
-	err = tx.QueryRow(ctx, `SELECT id,desired_profile_id,desired_route,owner,transition_state,generation,profile_declaration_id,desired_present,presentation FROM mdm_profile_assignments WHERE enrolment_id=$1 AND profile_identifier=$2 FOR UPDATE`, enrolment, unit.Identifier).Scan(&assignment, &priorProfile, &priorRoute, &owner, &state, &generation, &declaration, &priorPresent, &presentation)
+	err = tx.QueryRow(ctx, `SELECT id,desired_profile_id,desired_route,owner,transition_state,generation,profile_declaration_id,desired_present,presentation,`+commandOwnedLayer+` FROM mdm_profile_assignments a WHERE enrolment_id=$1 AND profile_identifier=$2 FOR UPDATE`, enrolment, unit.Identifier).Scan(&assignment, &priorProfile, &priorRoute, &owner, &state, &generation, &declaration, &priorPresent, &presentation, &input.commandOwnedLayer)
 	exists := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return result, err
@@ -331,6 +343,10 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 			unit.ProfileID = *priorProfile
 		}
 	}
+	decision, err := input.selectForProfile(unit.Raw)
+	if err != nil || !decision.Persistable {
+		return result, ErrInvalidDelivery
+	}
 	projectionRecovery := false
 	if exists && owner == "layer" && priorPresent && !contentChanged && priorRoute == string(RouteDeclarative) && decision.Route == RouteDeclarative && bytes.Equal(priorDigest, digest[:]) {
 		projectionRecovery, err = store.LayerProfileRouteRecoveryNeededTx(ctx, tx, scope, enrolment, &assignment)
@@ -368,6 +384,24 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 		if err != nil {
 			return result, err
 		}
+	}
+	// An older server may have published the edit as a declaration. The
+	// observed profile is command-owned, so the ordinary withdrawal probe
+	// (which demands DDM ownership) cannot succeed. Retract only the offer;
+	// keep the effective profile and the predecessor fence until replacement.
+	if input.commandOwnedLayer && priorRoute == string(RouteDeclarative) && declaration != nil {
+		engine := declarative.NewPostgresEngine(store.pool, false).WithStatusSubscriptionsEnabled(store.routing.DDMStatusSubscriptionsEnabled)
+		if err := engine.UnassignProfileRouteLegacyTx(ctx, tx, scope, *declaration, enrolment); err != nil {
+			return result, err
+		}
+		if err := recordProfileRouteAuditTx(ctx, tx, "mdm.profile.declarative-removal", uuid.Nil, assignment, generation, RouteDeclarative); err != nil {
+			return result, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET profile_declaration_id=NULL WHERE id=$1`, assignment); err != nil {
+			return result, err
+		}
+		declaration = nil
+		*manifestStored = true
 	}
 	state = "imperative_install_pending"
 	if decision.Route == RouteDeclarative {

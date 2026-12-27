@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/versionlock"
 )
 
@@ -22,7 +23,7 @@ type VersionLockAuthor interface {
 func (routes versionLockRoutes) author(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "brewfileId")
 	revision, valid := strictPositiveInt64([]byte(chi.URLParam(r, "configurationRevision")))
-	if !valid || !canonicalUUID(id) || r.URL.RawQuery != "" || r.URL.ForceQuery || !routes.browser.validSchemaRequest(r) || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") {
+	if !valid || !canonicalid.Valid(id) || r.URL.RawQuery != "" || r.URL.ForceQuery || !routes.browser.validSchemaRequest(r) || headerPresent(r, "Content-Encoding") || headerPresent(r, "Idempotency-Key") {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

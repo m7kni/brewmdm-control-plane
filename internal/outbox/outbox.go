@@ -16,6 +16,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/outboxdb"
 )
@@ -144,8 +145,8 @@ func (store *PostgresStore) EnqueueID(ctx context.Context, tx pgx.Tx, event Even
 	id, err := queries.EnqueueOutboxEvent(ctx, outboxdb.EnqueueOutboxEventParams{
 		Topic:       topic,
 		Payload:     []byte(payload),
-		CreatedAt:   pgTimestamp(now),
-		AvailableAt: pgTimestamp(now),
+		CreatedAt:   pgconv.Timestamptz(now.UTC()),
+		AvailableAt: pgconv.Timestamptz(now.UTC()),
 	})
 	if err != nil {
 		return "", fmt.Errorf("enqueue outbox event: %w", err)
@@ -225,7 +226,7 @@ func (store *PostgresStore) claim(ctx context.Context, tx pgx.Tx, lease time.Dur
 		ORDER BY event.urgent DESC,event.available_at,event.id FOR UPDATE SKIP LOCKED LIMIT 1
 	) UPDATE outbox_events AS event SET lease_generation=event.lease_generation+1,
 		attempts=event.attempts+1,lease_until=$1 FROM candidate WHERE event.id=candidate.id
-		RETURNING event.id,event.lease_generation,event.topic,event.payload,event.attempts`, pgTimestamp(leaseUntil), pgTimestamp(now), topics).Scan(&claimed.ID, &claimed.LeaseGeneration, &claimed.Topic, &claimed.Payload, &claimed.Attempts)
+		RETURNING event.id,event.lease_generation,event.topic,event.payload,event.attempts`, pgconv.Timestamptz(leaseUntil.UTC()), pgconv.Timestamptz(now.UTC()), topics).Scan(&claimed.ID, &claimed.LeaseGeneration, &claimed.Topic, &claimed.Payload, &claimed.Attempts)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Claim{}, ErrNoEvent
@@ -338,7 +339,7 @@ func (store *PostgresStore) MarkDelivered(ctx context.Context, tx pgx.Tx, eventI
 		return err
 	}
 	_, err = outboxdb.New(tx).MarkOutboxEventDelivered(ctx, outboxdb.MarkOutboxEventDeliveredParams{
-		DeliveredAt:     pgTimestamp(now),
+		DeliveredAt:     pgconv.Timestamptz(now.UTC()),
 		ID:              pgtype.UUID{Bytes: parsedID, Valid: true},
 		LeaseGeneration: generation,
 	})
@@ -349,10 +350,6 @@ func (store *PostgresStore) MarkDelivered(ctx context.Context, tx pgx.Tx, eventI
 		return fmt.Errorf("mark outbox event delivered: %w", err)
 	}
 	return nil
-}
-
-func pgTimestamp(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func postgresEvent(event Event) (string, string, error) {

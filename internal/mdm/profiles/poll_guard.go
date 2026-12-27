@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
@@ -208,8 +207,7 @@ func (store *PostgresStore) currentRoutePermitsActionTx(ctx context.Context, tx 
 	if err := loadPresentation(ctx, tx, assignment, &input); err != nil {
 		return false, err
 	}
-	input.Templated = configvariable.HasXMLMarker(raw)
-	decision, err := SelectRoute(input)
+	decision, err := input.selectForProfile(raw)
 	if err != nil || !decision.Persistable {
 		return false, nil
 	}

@@ -89,7 +89,7 @@ func (f definitionEvidenceFixture) resend(t *testing.T) uuid.UUID {
 
 func (f definitionEvidenceFixture) scopes(t *testing.T, want int) []pkgcatalogue.DefinitionFileScope {
 	t.Helper()
-	page, err := f.service.ListDefinitionFileScopes(f.ctx, f.token, uuid.Nil)
+	page, err := f.service.ListDefinitionFileScopes(f.ctx, f.token, uuid.Nil, false)
 	if err != nil || len(page.Scopes) != want || page.NextAfter != nil {
 		t.Fatalf("definition file scopes = %+v, %v; want %d and no continuation", page, err, want)
 	}
@@ -431,6 +431,34 @@ func TestDefinitionFileReadingAllowsClockSkewAndKeepsChangesOnly(t *testing.T) {
 		t.Fatalf("changed readings stored %d rows, want 3", n)
 	}
 	f.shows(t, "the files restored", f.attempt, pkgcatalogue.DefinitionFilesInstalled, pkgcatalogue.EvidenceDigestSize)
+}
+
+func TestDefinitionScopeWithholdsAnUnknownLabel(t *testing.T) {
+	t.Parallel()
+	f := newDefinitionEvidenceFixture(t)
+	router := f.appReportingRouter(t, reportingOrigin)
+	f.send(t)
+	if page := f.servedPage(t, router, ""); len(page.Scopes) != 1 || !slices.Equal(page.Scopes[0].Paths, definitionFixturePaths) {
+		t.Fatalf("missing known paths: %+v", page)
+	}
+	// Changing the package open for admission does not change the reader.
+	other := thirdpartypatcher.DefinitionPayload{Root: definitionRoot, CanonicalLabel: "other", Files: definitionFixtureReading()}
+	other.Files[2].Path = "fragments/labels/other.sh"
+	f.service.SetDefinitionSourceForTest(other)
+	scope := f.scopes(t, 1)[0]
+	if err := f.report(t, scope, definitionFixtureReading()[:2]); err != nil {
+		t.Fatal(err)
+	}
+	// Keep the sent publication intact. A reader that knows a different
+	// fragment must not get even the common subset of this scope.
+	f.service.SetDefinitionReaderForTest(other)
+	if page := f.servedPage(t, router, ""); len(page.Scopes) != 0 {
+		t.Fatal("served a scope with an unknown label")
+	}
+	if err := f.report(t, scope, definitionFixtureReading()); !errors.Is(err, pkgcatalogue.ErrReportingScope) {
+		t.Fatalf("report under the withdrawn reader scope: %v", err)
+	}
+	f.shows(t, "the earlier mismatch remains evidence", f.attempt, pkgcatalogue.DefinitionFilesIncomplete, pkgcatalogue.EvidenceDigestSize)
 }
 
 // The mounted routes carry the published records in both directions, for the

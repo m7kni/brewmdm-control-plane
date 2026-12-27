@@ -135,7 +135,7 @@ func (s *Service) loadHostedDefinition(ctx context.Context, tx pgx.Tx, id uuid.U
 func definitionSourceMatches(files, review, labelsDigest []byte) bool {
 	var reviewed thirdpartypatcher.DefinitionPayload
 	var verified []thirdpartypatcher.DefinitionFile
-	if json.Unmarshal(review, &reviewed) != nil || json.Unmarshal(files, &verified) != nil || len(verified) != len(reviewed.Files) {
+	if json.Unmarshal(review, &reviewed) != nil || json.Unmarshal(files, &verified) != nil || len(verified) == 0 || len(verified) != len(reviewed.Files) {
 		return false
 	}
 	canonical, err := json.Marshal(reviewed)

@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/agentrollout"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
@@ -96,7 +97,7 @@ func (routes policySigningKeyRoutes) read(writer http.ResponseWriter, request *h
 	if len(query) > 0 {
 		raw, cursor := query.Get("devicesForEpoch"), query.Get("cursor")
 		epoch, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || epoch < 1 || strconv.FormatInt(epoch, 10) != raw || cursor != "" && !canonicalUUID(cursor) {
+		if err != nil || epoch < 1 || strconv.FormatInt(epoch, 10) != raw || cursor != "" && !canonicalid.Valid(cursor) {
 			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 			return
 		}

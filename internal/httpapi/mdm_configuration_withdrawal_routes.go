@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/cohort"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
@@ -64,7 +65,7 @@ type mdmConfigurationWithdrawalRoutes struct {
 
 func (r mdmConfigurationWithdrawalRoutes) archive(w http.ResponseWriter, request *http.Request) {
 	id, kind := chi.URLParam(request, "configurationId"), chi.URLParam(request, "kind")
-	if !canonicalNonzeroMDMDeclarationUUID(id) || (kind != "declaration" && kind != "profile") || !validBodylessBrowserMutation(request, r.config.ExpectedOrigin) {
+	if !canonicalid.Valid(id) || (kind != "declaration" && kind != "profile") || !validBodylessBrowserMutation(request, r.config.ExpectedOrigin) {
 		layerBadRequest(w)
 		return
 	}
@@ -112,7 +113,7 @@ func (r mdmConfigurationWithdrawalRoutes) withdraw(w http.ResponseWriter, reques
 	}
 	input := cohort.WithdrawalRequest{DeadlineAcknowledgements: acknowledgements}
 	var present bool
-	if input.PreviewID, present = decodeJSONString(fields["previewId"]); !present || !canonicalUUID(input.PreviewID) {
+	if input.PreviewID, present = decodeJSONString(fields["previewId"]); !present || !canonicalid.Valid(input.PreviewID) {
 		layerBadRequest(w)
 		return
 	}
@@ -121,7 +122,7 @@ func (r mdmConfigurationWithdrawalRoutes) withdraw(w http.ResponseWriter, reques
 		return
 	}
 	if raw, has := fields["declarationId"]; has {
-		if input.DeclarationID, present = decodeJSONString(raw); !present || !canonicalNonzeroMDMDeclarationUUID(input.DeclarationID) {
+		if input.DeclarationID, present = decodeJSONString(raw); !present || !canonicalid.Valid(input.DeclarationID) {
 			layerBadRequest(w)
 			return
 		}
@@ -169,7 +170,7 @@ func (r mdmConfigurationWithdrawalRoutes) preview(w http.ResponseWriter, request
 		}
 		switch name {
 		case "declarationId":
-			if !canonicalNonzeroMDMDeclarationUUID(values[0]) {
+			if !canonicalid.Valid(values[0]) {
 				layerBadRequest(w)
 				return
 			}

@@ -507,7 +507,8 @@ func TestAgentWithdrawAllFromDirectTargets(t *testing.T) {
 // A fleet of this size could not be withdrawn from while each Mac took its own
 // statements: 499 passed the operation's 30 second limit.
 func TestWithdrawAllReachesTwoThousandDirectTargets(t *testing.T) {
-	t.Parallel()
+	// Run both withdrawals before parallel tests start cloning and dropping
+	// databases on the same PostgreSQL server. Each has a real 30 second deadline.
 	const fleet = 2000
 	f := newDirectWithdrawal(t)
 	mac := f.mac(t, false)

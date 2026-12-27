@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/authdb"
 )
@@ -60,7 +61,7 @@ func (store *Store) GetBrowserSession(ctx context.Context, sessionToken, csrfTok
 		}
 		queries := authdb.New(tx)
 		row, err := queries.GetBrowserSession(ctx, authdb.GetBrowserSessionParams{
-			TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Now: pgAuthTimestamp(now),
+			TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Now: pgconv.Timestamptz(now.UTC()),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			result.EndReason, err = endedBrowserSessionReason(ctx, queries, tokenDigest[:], csrfDigest[:], now)
@@ -83,7 +84,7 @@ func (store *Store) GetBrowserSession(ctx context.Context, sessionToken, csrfTok
 		bounds := boundGeneralSession(lifetimes, row.CreatedAt.Time, row.LastSeenAt.Time, row.IdleExpiresAt, row.AbsoluteExpiresAt)
 		if bounds.endedAt(now) != "" {
 			locked, err := queries.GetSessionForAuthorization(ctx, authdb.GetSessionForAuthorizationParams{
-				TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Scope: string(GeneralSession), Now: pgAuthTimestamp(now),
+				TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Scope: string(GeneralSession), Now: pgconv.Timestamptz(now.UTC()),
 			})
 			if errors.Is(err, pgx.ErrNoRows) {
 				// Another request ended or revoked it first.
@@ -130,7 +131,7 @@ func (store *Store) GetBrowserSession(ctx context.Context, sessionToken, csrfTok
 // holder of both exact credentials learns why.
 func endedBrowserSessionReason(ctx context.Context, queries *authdb.Queries, tokenDigest, csrfDigest []byte, now time.Time) (SessionEndReason, error) {
 	ended, err := queries.GetEndedBrowserSession(ctx, authdb.GetEndedBrowserSessionParams{
-		TokenDigest: tokenDigest, CsrfDigest: csrfDigest, Now: pgAuthTimestamp(now),
+		TokenDigest: tokenDigest, CsrfDigest: csrfDigest, Now: pgconv.Timestamptz(now.UTC()),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -161,7 +162,7 @@ func (store *Store) RefreshBrowserSession(ctx context.Context, sessionToken, csr
 		}
 		queries := authdb.New(tx)
 		locked, err := queries.GetSessionForAuthorization(ctx, authdb.GetSessionForAuthorizationParams{
-			TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Scope: string(GeneralSession), Now: pgAuthTimestamp(now),
+			TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:], Scope: string(GeneralSession), Now: pgconv.Timestamptz(now.UTC()),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrSessionUnavailable
@@ -189,7 +190,7 @@ func (store *Store) RefreshBrowserSession(ctx context.Context, sessionToken, csr
 			return nil
 		}
 		row, err := queries.RefreshBrowserSession(ctx, authdb.RefreshBrowserSessionParams{
-			Now: pgAuthTimestamp(now), AbsoluteExpiresAt: pgAuthTimestamp(bounds.absolute), IdleExpiresAt: pgAuthTimestamp(now.Add(lifetimes.Idle)),
+			Now: pgconv.Timestamptz(now.UTC()), AbsoluteExpiresAt: pgconv.Timestamptz(bounds.absolute.UTC()), IdleExpiresAt: pgconv.Timestamptz(now.Add(lifetimes.Idle).UTC()),
 			TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:],
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -275,7 +276,7 @@ func (store *Store) LogoutBrowserSession(ctx context.Context, sessionToken, csrf
 			return err
 		}
 		return authdb.New(tx).RevokeBrowserSession(ctx, authdb.RevokeBrowserSessionParams{
-			RevokedAt: pgAuthTimestamp(now), TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:],
+			RevokedAt: pgconv.Timestamptz(now.UTC()), TokenDigest: tokenDigest[:], CsrfDigest: csrfDigest[:],
 		})
 	})
 }

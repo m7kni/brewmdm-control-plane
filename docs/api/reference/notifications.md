@@ -12,7 +12,11 @@ Generated from the served OpenAPI document. See the [API reference](index.md) fo
 Read what one published notification event is about
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `recordId` (path, required).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `recordId` (path, required)
 - Responses: 200 OK; 400 Unknown record; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `GET /api/v1/notifications/events`
@@ -20,7 +24,10 @@ Read what one published notification event is about
 List the closed notification event catalogue
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `GET /api/v1/notifications/sinks`
@@ -28,7 +35,10 @@ List the closed notification event catalogue
 List notification sinks with delivery health
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/notifications/sinks`
@@ -36,7 +46,11 @@ List notification sinks with delivery health
 Create a sealed notification sink (with one or more recipients for email)
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
 - Responses: 201 Created; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `DELETE /api/v1/notifications/sinks/{sinkId}`
@@ -44,7 +58,12 @@ Create a sealed notification sink (with one or more recipients for email)
 Delete a notification sink and its subscriptions
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `sinkId` (path, required).
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `sinkId` (path, required)
 - Responses: 204 Deleted; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `PUT /api/v1/notifications/sinks/{sinkId}`
@@ -52,7 +71,12 @@ Delete a notification sink and its subscriptions
 Replace a notification sink destination
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `sinkId` (path, required).
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `sinkId` (path, required)
 - Responses: 200 Updated; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/notifications/sinks/{sinkId}/resume`
@@ -60,7 +84,12 @@ Replace a notification sink destination
 Resume a paused notification sink
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `sinkId` (path, required).
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `sinkId` (path, required)
 - Responses: 200 Resumed; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/notifications/sinks/{sinkId}/test`
@@ -68,7 +97,12 @@ Resume a paused notification sink
 Send a test delivery to a notification sink
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `sinkId` (path, required).
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `sinkId` (path, required)
 - Responses: 200 Delivery result; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `GET /api/v1/notifications/subscriptions`
@@ -76,7 +110,10 @@ Send a test delivery to a notification sink
 List notification subscriptions
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/notifications/subscriptions`
@@ -84,7 +121,11 @@ List notification subscriptions
 Subscribe a sink to one closed event, optionally limited to device groups
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
 - Responses: 201 Created; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/notifications/subscriptions/batch`
@@ -92,7 +133,11 @@ Subscribe a sink to one closed event, optionally limited to device groups
 Subscribe a sink to several closed events in one transaction, optionally limited to device groups
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
 - Responses: 201 Created; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `DELETE /api/v1/notifications/subscriptions/{subscriptionId}`
@@ -100,5 +145,10 @@ Subscribe a sink to several closed events in one transaction, optionally limited
 Delete a notification subscription
 
 - Agent credential: `notifications.manage`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `subscriptionId` (path, required).
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `subscriptionId` (path, required)
 - Responses: 204 Deleted; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.

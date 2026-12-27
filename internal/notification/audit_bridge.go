@@ -105,13 +105,13 @@ func (bridge *AuditBridgeDispatcher) auditSubjects(ctx context.Context, event Ev
 		}
 		return &Ref{Kind: SubjectEnrolment, ID: audited.String()}, nil
 	case MDMFileVaultRotationAlarm:
-		if dataEnrolmentID != nil && canonicalUUID(*dataEnrolmentID) {
+		if dataEnrolmentID != nil && canonicalid.Valid(*dataEnrolmentID) {
 			return &Ref{Kind: SubjectEnrolment, ID: *dataEnrolmentID}, nil
 		}
 	case MDMFileVaultRotationFailed:
-		if rotationID != nil && canonicalUUID(*rotationID) && bridge != nil && bridge.pool != nil {
+		if rotationID != nil && canonicalid.Valid(*rotationID) && bridge != nil && bridge.pool != nil {
 			var enrolmentID string
-			if err := bridge.pool.QueryRow(ctx, `SELECT e.id::text FROM mdm_filevault_rotations r JOIN mdm_enrolments e ON e.device_channel_id=r.device_channel_id AND e.user_channel_id IS NULL WHERE r.id=$1::uuid ORDER BY e.enabled DESC, e.created_at DESC LIMIT 1`, *rotationID).Scan(&enrolmentID); err == nil && canonicalUUID(enrolmentID) {
+			if err := bridge.pool.QueryRow(ctx, `SELECT e.id::text FROM mdm_filevault_rotations r JOIN mdm_enrolments e ON e.device_channel_id=r.device_channel_id AND e.user_channel_id IS NULL WHERE r.id=$1::uuid ORDER BY e.enabled DESC, e.created_at DESC LIMIT 1`, *rotationID).Scan(&enrolmentID); err == nil && canonicalid.Valid(enrolmentID) {
 				return &Ref{Kind: SubjectEnrolment, ID: enrolmentID}, nil
 			}
 		}

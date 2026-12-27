@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/device"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 )
@@ -118,7 +119,7 @@ func ownerRetirementDeviceIDs(raw []byte, maximum uint64) ([]string, bool) {
 	}
 	seen := make(map[string]struct{}, len(deviceIDs))
 	for _, deviceID := range deviceIDs {
-		if !canonicalUUID(deviceID) {
+		if !canonicalid.Valid(deviceID) {
 			return nil, false
 		}
 		if _, duplicate := seen[deviceID]; duplicate {
@@ -137,7 +138,7 @@ func ownerRetirementDigests(idempotencyKey string, deviceIDs []string) ([sha256.
 }
 
 func validOwnerRetirementReceipt(receipt device.OwnerRetirementReceipt, ownerUserID string, deviceIDs []string) bool {
-	if !canonicalUUID(receipt.ReceiptID) || receipt.RetiredByOwnerUserID != ownerUserID || receipt.RetiredAt.IsZero() || receipt.RetiredAt.Location() != time.UTC || receipt.RetiredAt.Unix() < 0 || len(receipt.Members) != len(deviceIDs) {
+	if !canonicalid.Valid(receipt.ReceiptID) || receipt.RetiredByOwnerUserID != ownerUserID || receipt.RetiredAt.IsZero() || receipt.RetiredAt.Location() != time.UTC || receipt.RetiredAt.Unix() < 0 || len(receipt.Members) != len(deviceIDs) {
 		return false
 	}
 	for index, member := range receipt.Members {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
 )
 
@@ -40,7 +41,7 @@ func (routes mdmBuilderRoutes) responseBytes() (int, error) {
 
 func (routes mdmBuilderRoutes) diffValues(w http.ResponseWriter, r *http.Request) {
 	id, from, to := chi.URLParam(r, "declarationId"), chi.URLParam(r, "fromRevisionId"), chi.URLParam(r, "toRevisionId")
-	if !routes.validRead(r) || !canonicalUUID(id) || !canonicalUUID(from) || !canonicalUUID(to) {
+	if !routes.validRead(r) || !canonicalid.Valid(id) || !canonicalid.Valid(from) || !canonicalid.Valid(to) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

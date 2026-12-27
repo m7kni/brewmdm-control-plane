@@ -52,7 +52,7 @@ func (routes mdmDeclarationsReadRoutes) assignments(w http.ResponseWriter, r *ht
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	declarationID, idOK := canonicalDeclarationAssignmentsUUID(chi.URLParam(r, "declarationId"))
+	declarationID, idOK := canonicalid.Parse(chi.URLParam(r, "declarationId"))
 	cursor, cursorOK := routes.assignmentsCursor(r)
 	if !idOK || !cursorOK {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
@@ -82,14 +82,6 @@ func (routes mdmDeclarationsReadRoutes) assignments(w http.ResponseWriter, r *ht
 	writeNoStoreJSON(w, http.StatusOK, json.RawMessage(body))
 }
 
-func canonicalDeclarationAssignmentsUUID(value string) (uuid.UUID, bool) {
-	parsed, err := canonicalid.Read(value)
-	if err != nil {
-		return uuid.Nil, false
-	}
-	return parsed, true
-}
-
 // assignmentsCursor returns the cursor (uuid.Nil when absent) and whether the
 // query is acceptable: nothing, or exactly one non-empty cursor.
 func (routes mdmDeclarationsReadRoutes) assignmentsCursor(r *http.Request) (uuid.UUID, bool) {
@@ -107,7 +99,7 @@ func (routes mdmDeclarationsReadRoutes) assignmentsCursor(r *http.Request) (uuid
 	if !present || len(entries) != 1 || !utf8.ValidString(entries[0]) || uint64(len(entries[0])) > routes.config.Limits.CursorUTF8Bytes {
 		return uuid.Nil, false
 	}
-	return canonicalDeclarationAssignmentsUUID(entries[0])
+	return canonicalid.Parse(entries[0])
 }
 
 func (routes mdmDeclarationsReadRoutes) readAssignments(ctx context.Context, session auth.Session, declarationID, cursor uuid.UUID) (MDMDeclarationAssignmentsPage, error) {

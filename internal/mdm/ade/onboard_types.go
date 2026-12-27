@@ -10,7 +10,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 )
 
@@ -161,9 +160,6 @@ func onboardingMetadataText(s string) bool {
 	return err == nil && len(s) <= limits.MetadataBytes && metadataText(s)
 }
 
-func localID(s string) bool {
-	return canonicalid.Valid(s)
-}
 func idempotencyIdentity(s string) bool {
 	if len(s) < 16 || len(s) > 512 {
 		return false

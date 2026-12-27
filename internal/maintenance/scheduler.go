@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/externaldevicemetadata"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -647,14 +648,14 @@ FROM maintenance_domain_cursors WHERE domain = $1 FOR UPDATE`, string(domain)).S
 			if leaseOwner.Valid && leaseExpires.Valid {
 				if _, err := tx.Exec(ctx, `UPDATE maintenance_domain_runs
 SET last_failure_class = $2, last_failed_at = $3
-WHERE run_id = $1`, pgUUID(runID), string(failureInterrupted), now); err != nil {
+WHERE run_id = $1`, pgconv.UUID(runID), string(failureInterrupted), now); err != nil {
 					return ErrUnavailable
 				}
 			}
 		} else {
 			runID = uuid.New()
 			if _, err := tx.Exec(ctx, `INSERT INTO maintenance_domain_runs (run_id, domain, scheduled_at)
-VALUES ($1, $2, $3)`, pgUUID(runID), string(domain), nextDue); err != nil {
+VALUES ($1, $2, $3)`, pgconv.UUID(runID), string(domain), nextDue); err != nil {
 				return ErrUnavailable
 			}
 		}
@@ -665,7 +666,7 @@ VALUES ($1, $2, $3)`, pgUUID(runID), string(domain), nextDue); err != nil {
 		}
 		if _, err := tx.Exec(ctx, `UPDATE maintenance_domain_cursors
 SET run_id = $2, lease_owner = $3, lease_expires_at = $4
-WHERE domain = $1`, string(domain), pgUUID(runID), pgUUID(scheduler.owner), pgTime(now.Add(scheduler.lease))); err != nil {
+WHERE domain = $1`, string(domain), pgconv.UUID(runID), pgconv.UUID(scheduler.owner), pgconv.Timestamptz(now.Add(scheduler.lease).UTC())); err != nil {
 			return ErrUnavailable
 		}
 		claimed = true
@@ -751,7 +752,7 @@ FROM maintenance_domain_cursors WHERE domain = $1 FOR UPDATE`, string(domain)).S
 		}
 		command, err := tx.Exec(ctx, `UPDATE maintenance_domain_cursors
 SET lease_expires_at = $4
-WHERE domain = $1 AND run_id = $2 AND lease_owner = $3`, string(domain), pgUUID(runID), pgUUID(scheduler.owner), pgTime(now.Add(scheduler.lease)))
+WHERE domain = $1 AND run_id = $2 AND lease_owner = $3`, string(domain), pgconv.UUID(runID), pgconv.UUID(scheduler.owner), pgconv.Timestamptz(now.Add(scheduler.lease).UTC()))
 		if err != nil || command.RowsAffected() != 1 {
 			return ErrUnavailable
 		}
@@ -793,12 +794,12 @@ FROM maintenance_domain_cursors WHERE domain = $1 FOR UPDATE`, string(domain)).S
 			return ErrUnavailable
 		}
 		if _, err := tx.Exec(releaseCtx, `UPDATE maintenance_domain_runs
-SET last_failure_class = $2, last_failed_at = $3 WHERE run_id = $1`, pgUUID(runID), string(failure), now); err != nil {
+SET last_failure_class = $2, last_failed_at = $3 WHERE run_id = $1`, pgconv.UUID(runID), string(failure), now); err != nil {
 			return ErrUnavailable
 		}
 		command, err := tx.Exec(releaseCtx, `UPDATE maintenance_domain_cursors
 SET lease_owner = NULL, lease_expires_at = NULL
-WHERE domain = $1 AND run_id = $2 AND lease_owner = $3`, string(domain), pgUUID(runID), pgUUID(scheduler.owner))
+WHERE domain = $1 AND run_id = $2 AND lease_owner = $3`, string(domain), pgconv.UUID(runID), pgconv.UUID(scheduler.owner))
 		if err != nil || command.RowsAffected() != 1 {
 			return ErrUnavailable
 		}
@@ -822,7 +823,7 @@ FROM maintenance_domain_cursors WHERE domain = $1 FOR UPDATE`, string(domain)).S
 				return ErrUnavailable
 			}
 			command, err := tx.Exec(ctx, `UPDATE maintenance_domain_runs
-	SET completed_at = $2 WHERE run_id = $1 AND completed_at IS NULL`, pgUUID(runID), now)
+	SET completed_at = $2 WHERE run_id = $1 AND completed_at IS NULL`, pgconv.UUID(runID), now)
 			if err != nil {
 				return ErrUnavailable
 			}
@@ -840,7 +841,7 @@ FROM maintenance_domain_cursors WHERE domain = $1 FOR UPDATE`, string(domain)).S
  SELECT 1 FROM maintenance_domain_runs r JOIN retention_maintenance_receipts m USING (run_id)
  WHERE r.run_id=$1 AND m.retention_class='transient-auth-device-state'
  AND m.affected_count >= r.transient_batch_size
-)`, pgUUID(runID)).Scan(&more); err != nil {
+)`, pgconv.UUID(runID)).Scan(&more); err != nil {
 					return ErrUnavailable
 				}
 				if more {
@@ -849,7 +850,7 @@ FROM maintenance_domain_cursors WHERE domain = $1 FOR UPDATE`, string(domain)).S
 			}
 			command, err = tx.Exec(ctx, `UPDATE maintenance_domain_cursors
 SET next_due_at = $4, overdue_at = $5, run_id = NULL, lease_owner = NULL, lease_expires_at = NULL
-WHERE domain = $1 AND run_id = $2 AND lease_owner = $3`, string(domain), pgUUID(runID), pgUUID(scheduler.owner), nextDue, nextDue.Add(schedule.Cadence))
+WHERE domain = $1 AND run_id = $2 AND lease_owner = $3`, string(domain), pgconv.UUID(runID), pgconv.UUID(scheduler.owner), nextDue, nextDue.Add(schedule.Cadence))
 			if err != nil || command.RowsAffected() != 1 {
 				return ErrUnavailable
 			}
@@ -857,7 +858,7 @@ WHERE domain = $1 AND run_id = $2 AND lease_owner = $3`, string(domain), pgUUID(
 		}
 		_, err := tx.Exec(ctx, `UPDATE maintenance_domain_cursors
 SET lease_owner = NULL, lease_expires_at = NULL
-WHERE domain = $1 AND run_id = $2 AND lease_owner = $3`, string(domain), pgUUID(runID), pgUUID(scheduler.owner))
+WHERE domain = $1 AND run_id = $2 AND lease_owner = $3`, string(domain), pgconv.UUID(runID), pgconv.UUID(scheduler.owner))
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -875,12 +876,4 @@ func validDomain(domain Domain) bool {
 
 func validSchedule(schedule Schedule) bool {
 	return validDomain(schedule.Domain) && schedule.Cadence > 0 && schedule.BatchSize > 0
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
-}
-
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }

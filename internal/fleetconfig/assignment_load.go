@@ -219,8 +219,8 @@ type assignmentObservation struct {
 
 func validAssignmentObservation(raw []byte) bool {
 	var v assignmentObservation
-	if decodeClosed(raw, []string{"profileId"}, &v, "groupId", "groupKey") != nil || canonicalUUID(v.GroupID) == validKey(v.GroupKey) ||
-		v.GroupID != "" && v.GroupKey != "" || !canonicalUUID(v.ProfileID) {
+	if decodeClosed(raw, []string{"profileId"}, &v, "groupId", "groupKey") != nil || canonicalid.Valid(v.GroupID) == validKey(v.GroupKey) ||
+		v.GroupID != "" && v.GroupKey != "" || !canonicalid.Valid(v.ProfileID) {
 		return false
 	}
 	canonical, err := CanonicalJSON(v)

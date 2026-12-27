@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
 )
 
@@ -55,7 +56,7 @@ func samePolicyVersion(parser *updateenforcement.Parser, payload []byte, version
 	return err == nil && updateenforcement.NormalizedVersion(p.TargetOSVersion) == version
 }
 func (s *Service) holdProjectedDeadlineExtensions(ctx context.Context, tx pgx.Tx, reads *captureReads, d Device, bodies []Body, decisions []Decision) error {
-	if !canonicalUUID(d.EnrolmentID) {
+	if !canonicalid.Valid(d.EnrolmentID) {
 		return nil
 	}
 	relevant := false
@@ -193,7 +194,7 @@ func projectPublishedDeadlineState(before updateenforcement.State, bodies []Body
 	var written []updateenforcement.Policy
 	for _, d := range decisions {
 		b, ok := byWorkload[d.WorkloadID]
-		if !ok || (d.Class != Included && d.Class != Excluded) || !canonicalUUID(d.EnrolmentID) || !canonicalUUID(d.AuthenticationGeneration) {
+		if !ok || (d.Class != Included && d.Class != Excluded) || !canonicalid.Valid(d.EnrolmentID) || !canonicalid.Valid(d.AuthenticationGeneration) {
 			continue
 		}
 		source := "cohort/" + d.WorkloadID

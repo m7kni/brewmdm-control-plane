@@ -459,7 +459,7 @@ func (service *Service) SearchEnrolments(ctx context.Context, session auth.Sessi
 	if uint64(len(search)) > limits.CursorUTF8Bytes || !utf8.ValidString(search) || strings.ContainsRune(search, 0) {
 		return page, ErrInvalidInput
 	}
-	if _, valid := ParseEnrolmentListState(string(state)); !valid || limits.PageItems == 0 || limits.PageItems >= math.MaxInt32 || limits.ResponseBytes == 0 || (cursor != "" && (!canonicalUUID(cursor) || uint64(len(cursor)) > limits.CursorUTF8Bytes)) {
+	if _, valid := ParseEnrolmentListState(string(state)); !valid || limits.PageItems == 0 || limits.PageItems >= math.MaxInt32 || limits.ResponseBytes == 0 || (cursor != "" && (!canonicalid.Valid(cursor) || uint64(len(cursor)) > limits.CursorUTF8Bytes)) {
 		return page, ErrInvalidInput
 	}
 	after := uuid.Nil

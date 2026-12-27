@@ -411,7 +411,7 @@ func actorIDs(ctx context.Context, session auth.Session) (uuid.UUID, uuid.UUID, 
 	if session.ReadGrant != nil {
 		return uuid.Nil, uuid.Nil, false, false
 	}
-	actor, actorOK := canonicalUUID(session.UserID)
+	actor, actorOK := canonicalid.Parse(session.UserID)
 	if session.AgentGrant != nil {
 		if session.ID != "" || session.Scope != "" {
 			return uuid.Nil, uuid.Nil, false, false
@@ -424,8 +424,6 @@ func actorIDs(ctx context.Context, session auth.Session) (uuid.UUID, uuid.UUID, 
 	if _, delegated := auth.AdmittedAgent(ctx); delegated {
 		return uuid.Nil, uuid.Nil, false, false
 	}
-	sessionID, sessionOK := canonicalUUID(session.ID)
+	sessionID, sessionOK := canonicalid.Parse(session.ID)
 	return actor, sessionID, false, actorOK && sessionOK
 }
-
-func canonicalUUID(value string) (uuid.UUID, bool) { return canonicalid.Parse(value) }

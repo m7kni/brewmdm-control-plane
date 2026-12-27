@@ -65,7 +65,7 @@ func (op readScopedOperation) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 // admitted read grant. It must never fall back to the browser or agent handler.
 func (op readScopedOperation) serveScopedActor(w http.ResponseWriter, r *http.Request, actor apitoken.Actor) {
 	token, err := canonicalid.Read(actor.TokenID)
-	if err != nil || actor.UseID == uuid.Nil || !canonicalUUID(actor.MintedByUserID) || actor.Scope != op.scope {
+	if err != nil || actor.UseID == uuid.Nil || !canonicalid.Valid(actor.MintedByUserID) || actor.Scope != op.scope {
 		writeFailure(w, FailureSet{Dependency: apitoken.ErrUnavailable})
 		return
 	}
@@ -290,7 +290,7 @@ func (routes ownerWaveTwoRoutes) devicesScoped(w http.ResponseWriter, r *http.Re
 
 func (routes ownerWaveTwoRoutes) deviceScoped(w http.ResponseWriter, r *http.Request, session auth.Session) {
 	deviceID := chi.URLParam(r, "deviceId")
-	if r.URL.RawQuery != "" || r.URL.ForceQuery || !scopedFraming(r) || !canonicalUUID(deviceID) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || !scopedFraming(r) || !canonicalid.Valid(deviceID) {
 		scopedInvalid(w)
 		return
 	}
@@ -490,7 +490,7 @@ var scopedPolicyLeaf = regexp.MustCompile(`^(formulae|casks)\.(admission|allowed
 
 func (routes effectivePolicyExplainerRoutes) explainScoped(w http.ResponseWriter, r *http.Request, session auth.Session) {
 	deviceID := chi.URLParam(r, "deviceId")
-	if r.URL.RawQuery != "" || r.URL.ForceQuery || !scopedFraming(r) || !canonicalUUID(deviceID) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || !scopedFraming(r) || !canonicalid.Valid(deviceID) {
 		scopedInvalid(w)
 		return
 	}

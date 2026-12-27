@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -59,7 +60,7 @@ func (s *Service) UninstallFromMac(ctx context.Context, session auth.Session, it
 			return err
 		}
 		if open == nil {
-			asked := macRequest{id: uuid.New(), kind: MacUninstall, item: itemID, enrolment: enrolment, user: hostedUUID(who.user), agentUse: agentUseOf(session)}
+			asked := macRequest{id: uuid.New(), kind: MacUninstall, item: itemID, enrolment: enrolment, user: pgconv.ZeroToNullUUID(who.user), agentUse: agentUseOf(session)}
 			script, err := s.resolveUninstall(ctx, tx, item, &asked, limits)
 			if err != nil {
 				return err

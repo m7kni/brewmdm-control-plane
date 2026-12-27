@@ -485,7 +485,7 @@ export function RevokeAPITokenConfirmation({
       object={{ kind: 'API token', name: token?.name ?? '' }}
       blastRadius={
         token?.scopes?.includes('agent:operations')
-          ? 'This agent credential and the mirror materialiser credentials it issued stop working immediately. Revoke separate API tokens and agent credentials individually.'
+          ? 'This agent credential and the mirror materialiser credentials it issued stop working immediately. Revoke separate API tokens and agent credentials individually. Self-service offers made by this credential stay live, so find and withdraw any you want to end.'
           : 'Anything using this token is refused from now on.'
       }
       impact={{

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -163,7 +164,7 @@ func TestReaderAssociationAtomicConsumptionAndPermanentRedaction(t *testing.T) {
 	readerRefused(t, h.ApplicationPool(), "23514", redact, challenge, nil)
 	readerRefused(t, h.ApplicationPool(), "23514", redact, challenge, consumedAt.Add(time.Microsecond))
 	n, err := retentiondb.New(h.ApplicationPool()).TombstoneExpiredReferencedDeviceAuthenticationChallenges(ctx,
-		retentiondb.TombstoneExpiredReferencedDeviceAuthenticationChallengesParams{CutoffAt: toPGTimestamp(cutoff), BatchSize: 1})
+		retentiondb.TombstoneExpiredReferencedDeviceAuthenticationChallengesParams{CutoffAt: pgconv.Timestamptz(cutoff.UTC()), BatchSize: 1})
 	if err != nil || n != 1 {
 		t.Fatalf("challenge redaction: %d, %v", n, err)
 	}

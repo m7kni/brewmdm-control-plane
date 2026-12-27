@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/micromdm/nanomdm/mdm"
 
@@ -76,7 +77,7 @@ func (queue *PostgresQueue) proveConnectSigner(ctx context.Context, tx pgx.Tx, i
 	}
 	user := pgtype.Text{String: signer.channel.UserChannelID, Valid: signer.channel.UserChannelID != ""}
 	_, err := mdmdb.New(tx).GetMDMCheckOutSigner(ctx, mdmdb.GetMDMCheckOutSignerParams{
-		EnrolmentID: toPGUUID(id), NormalisedID: signer.channel.NormalisedID,
+		EnrolmentID: pgconv.UUID(id), NormalisedID: signer.channel.NormalisedID,
 		DeviceChannelID: signer.channel.DeviceChannelID, UserChannelID: user,
 		EnrolmentType: signer.channel.Type, CertificateSha256: signer.digest[:],
 		CertificateDer: signer.certificate.Raw, RequireIssuedIdentity: queue.requireIssuedIdentity,

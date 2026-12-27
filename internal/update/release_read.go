@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/updatevariant"
 	"github.com/m7kni/brewmdm-protocol/go/endpointupdate"
@@ -201,10 +202,10 @@ func encodeReleaseCursor(cursor releaseCursor) string {
 }
 
 func validReleaseCursor(cursor releaseCursor) bool {
-	if _, ok := parseUUID(cursor.ID); !ok {
+	if _, ok := canonicalid.Parse(cursor.ID); !ok {
 		return false
 	}
-	if _, ok := parseUUID(cursor.SnapshotID); !ok {
+	if _, ok := canonicalid.Parse(cursor.SnapshotID); !ok {
 		return false
 	}
 	if _, ok := parseReleaseCursorTime(cursor.SnapshotCreatedAt); !ok {
@@ -281,7 +282,7 @@ func (service *Service) ListReleases(ctx context.Context, session auth.Session, 
 // GetRelease is the direct deep-link projection. Transition history is
 // complete because persistence and this read share the generated history cap.
 func (service *Service) GetRelease(ctx context.Context, session auth.Session, releaseID string) (ReleaseDetail, error) {
-	id, ok := parseUUID(releaseID)
+	id, ok := canonicalid.Parse(releaseID)
 	if !ok {
 		return ReleaseDetail{}, ErrInvalidInput
 	}
@@ -311,7 +312,7 @@ func (service *Service) GetRelease(ctx context.Context, session auth.Session, re
 }
 
 func (service *Service) GetDeviceUpdateAssignment(ctx context.Context, session auth.Session, deviceID string) (*DeviceUpdateAssignment, error) {
-	id, ok := parseUUID(deviceID)
+	id, ok := canonicalid.Parse(deviceID)
 	if !ok {
 		return nil, ErrInvalidInput
 	}
@@ -500,7 +501,7 @@ func (service *Service) loadReleaseFailureBreakdowns(ctx context.Context, tx pgx
 }
 
 func canonicalReleaseSummaryIdentity(id, version string, variant Variant, createdAt time.Time) bool {
-	_, ok := parseUUID(id)
+	_, ok := canonicalid.Parse(id)
 	return ok && version != "" && variant.Valid() && uint64(len([]byte(version))) <= endpointupdate.EndpointUpdateV1ReleaseVersionUTF8Bytes && !createdAt.IsZero()
 }
 
@@ -672,7 +673,7 @@ func validReleaseTransition(entry ReleaseTransition) bool {
 		return false
 	}
 	if entry.ActorUserID != nil {
-		if _, ok := parseUUID(*entry.ActorUserID); !ok {
+		if _, ok := canonicalid.Parse(*entry.ActorUserID); !ok {
 			return false
 		}
 	}

@@ -8,17 +8,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 )
 
 var errReportTitleNotFound = errors.New("report title not found")
-
-func validTitleID(value string) bool {
-	return canonicalid.Valid(value)
-}
 
 // titlePatch is a current snapshot, not a reconstruction of the requested
 // history window. The admission clock starts at local admission. The upstream
