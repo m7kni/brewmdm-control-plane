@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -43,7 +42,17 @@ const profileReconcileDelay = 30 * time.Second
 // reconcilableAssignment leaves out an absent assignment, which needs nothing,
 // except a direct one that is still wanted: an erase removed its effect. The
 // composer owns the same recovery for its own assignments.
-const reconcilableAssignment = `(assignment.transition_state<>'absent' OR (assignment.desired_present AND assignment.owner='direct'))`
+const reconcilableAssignment = `(assignment.transition_state<>'absent' OR (assignment.desired_present AND assignment.owner='direct')) AND (assignment.retry_after IS NULL OR assignment.retry_after<=clock_timestamp())`
+
+// Match the same receipt and profile when selecting a candidate and when
+// reading it again under the target lock.
+const currentProfileIntent = `JOIN mdm_profile_intent_receipts receipt ON receipt.id=assignment.authority_receipt_id AND receipt.assignment_id=assignment.id AND receipt.generation=assignment.generation AND receipt.desired_present=assignment.desired_present AND receipt.desired_profile_id IS NOT DISTINCT FROM assignment.desired_profile_id
+JOIN mdm_profiles profile ON profile.id=COALESCE(assignment.desired_profile_id,assignment.effective_profile_id,(SELECT action.profile_id FROM mdm_profile_route_actions action WHERE action.assignment_id=assignment.id ORDER BY action.generation DESC,action.created_at LIMIT 1))`
+
+func requestLayerRouteTx(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID) error {
+	_, err := tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id) SELECT 'route',$1 WHERE NOT EXISTS(SELECT 1 FROM mdm_layer_triggers WHERE kind='route' AND enrolment_id=$1)`, enrolment)
+	return err
+}
 
 // Reconcile reevaluates one assignment from locked current target facts. It
 // preserves authorised bytes/presence and retains the device-observation barrier.
@@ -55,7 +64,7 @@ func (store *PostgresStore) Reconcile(ctx context.Context) error {
 	err := storepkg.WithTx(ctx, store.pool, pgx.TxOptions{}, func(tx pgx.Tx) (reconcileErr error) {
 		var candidateAssignment, candidateEnrolment uuid.UUID
 		var candidateChannel string
-		err := tx.QueryRow(ctx, `SELECT assignment.id,assignment.enrolment_id,enrolment.device_channel_id FROM mdm_profile_assignments assignment JOIN mdm_enrolments enrolment ON enrolment.id=assignment.enrolment_id AND enrolment.enabled AND NOT enrolment.checked_out JOIN mdm_profile_intent_receipts receipt ON receipt.id=assignment.authority_receipt_id AND receipt.assignment_id=assignment.id AND receipt.generation=assignment.generation AND receipt.desired_present=assignment.desired_present AND receipt.desired_profile_id IS NOT DISTINCT FROM assignment.desired_profile_id JOIN mdm_profiles profile ON profile.id=COALESCE(assignment.desired_profile_id,assignment.effective_profile_id,(SELECT action.profile_id FROM mdm_profile_route_actions action WHERE action.assignment_id=assignment.id ORDER BY action.generation DESC,action.created_at LIMIT 1)) WHERE `+reconcilableAssignment+` AND (assignment.retry_after IS NULL OR assignment.retry_after<=clock_timestamp()) ORDER BY assignment.updated_at,assignment.id LIMIT 1`).Scan(&candidateAssignment, &candidateEnrolment, &candidateChannel)
+		err := tx.QueryRow(ctx, `SELECT assignment.id,assignment.enrolment_id,enrolment.device_channel_id FROM mdm_profile_assignments assignment JOIN mdm_enrolments enrolment ON enrolment.id=assignment.enrolment_id AND enrolment.enabled AND NOT enrolment.checked_out `+currentProfileIntent+` WHERE `+reconcilableAssignment+` ORDER BY assignment.updated_at,assignment.id LIMIT 1`).Scan(&candidateAssignment, &candidateEnrolment, &candidateChannel)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -89,13 +98,12 @@ func (store *PostgresStore) Reconcile(ctx context.Context) error {
 		var raw, rawDigest, capabilities, authorisedSet []byte
 		input := RouteInputs{DeclarativeRouteEnabled: store.routing.DeclarativeEnabled, ProfileHostReady: store.routing.ProfileHostReady}
 		err = tx.QueryRow(ctx, `SELECT assignment.id,assignment.enrolment_id,assignment.generation,assignment.desired_present,assignment.desired_route,receipt.id,receipt.authority,assignment.owner,profile.raw_profile,profile.raw_sha256,
-EXISTS(SELECT 1 FROM mdm_enrolment_declarative_state ddm WHERE ddm.enrolment_id=enrolment.id),`+statusfacts.CurrentCapabilitiesExpression("enrolment")+`,receipt.authorised_profile_set_digest,assignment.blocking_predecessor_queue_id,assignment.retry_after,assignment.transition_state
+`+routeFactsSQL+`,receipt.authorised_profile_set_digest,assignment.blocking_predecessor_queue_id,assignment.retry_after,assignment.transition_state
 FROM mdm_profile_assignments assignment
 JOIN mdm_enrolments enrolment ON enrolment.id=assignment.enrolment_id AND enrolment.enabled AND NOT enrolment.checked_out
 JOIN mdm_devices device ON device.device_channel_id=enrolment.device_channel_id
-JOIN mdm_profile_intent_receipts receipt ON receipt.id=assignment.authority_receipt_id AND receipt.assignment_id=assignment.id AND receipt.generation=assignment.generation AND receipt.desired_present=assignment.desired_present AND receipt.desired_profile_id IS NOT DISTINCT FROM assignment.desired_profile_id
-JOIN mdm_profiles profile ON profile.id=COALESCE(assignment.desired_profile_id,assignment.effective_profile_id,(SELECT action.profile_id FROM mdm_profile_route_actions action WHERE action.assignment_id=assignment.id ORDER BY action.generation DESC,action.created_at LIMIT 1))
-WHERE assignment.id=$1 AND enrolment.id=$2 AND enrolment.device_channel_id=$3 AND `+reconcilableAssignment+` AND (assignment.retry_after IS NULL OR assignment.retry_after<=clock_timestamp())
+`+currentProfileIntent+`
+WHERE assignment.id=$1 AND enrolment.id=$2 AND enrolment.device_channel_id=$3 AND `+reconcilableAssignment+`
 FOR UPDATE OF assignment SKIP LOCKED`, candidateAssignment, candidateEnrolment, candidateChannel).Scan(&assignmentID, &enrolmentID, &generation, &present, &route, &receiptID, &authority, &owner, &raw, &rawDigest, &input.DDMEnabled, &capabilities, &authorisedSet, &priorPredecessor, &priorRetryAfter, &transition)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -154,8 +162,7 @@ FOR UPDATE OF assignment SKIP LOCKED`, candidateAssignment, candidateEnrolment, 
 		switch owner {
 		case "layer":
 			if present && route != string(decision.Route) {
-				_, err = tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id) SELECT 'route',$1 WHERE NOT EXISTS(SELECT 1 FROM mdm_layer_triggers WHERE kind='route' AND enrolment_id=$1)`, enrolmentID)
-				return err
+				return requestLayerRouteTx(ctx, tx, enrolmentID)
 			}
 			valid, err := store.LayerDelayedAuthorityTx(ctx, tx, scope, enrolmentID, assignmentID)
 			if err != nil {
@@ -201,8 +208,7 @@ WHERE assignment.id=$1 AND ((revision.payload ? 'ProfileAssetReference')<>$2 OR 
 					// Only the composer may allocate a selected evaluation and
 					// receipt for a damaged layer projection. A copied legacy
 					// receipt lacks that authority and violates the layer fence.
-					_, err = tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id) SELECT 'route',$1 WHERE NOT EXISTS(SELECT 1 FROM mdm_layer_triggers WHERE kind='route' AND enrolment_id=$1)`, enrolmentID)
-					return err
+					return requestLayerRouteTx(ctx, tx, enrolmentID)
 				}
 				// The set was just proven against this receipt. The next generation
 				// has no observation of its own, so it binds to the live set.
