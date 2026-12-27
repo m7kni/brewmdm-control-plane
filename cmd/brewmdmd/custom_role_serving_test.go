@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/ownerread"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyread"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
@@ -87,6 +90,50 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	}
 
 	const path = "/api/v1/access/custom-roles"
+	var openAPI map[string]any
+	if status := console.call(owner, http.MethodGet, "/api/v1/openapi.json", "", &openAPI); status != http.StatusOK {
+		t.Fatalf("read served OpenAPI: status %d", status)
+	}
+	validateSchema := func(routePattern, method string, status int, body []byte) {
+		t.Helper()
+		response := openAPI["paths"].(map[string]any)[routePattern].(map[string]any)[method].(map[string]any)["responses"].(map[string]any)[strconv.Itoa(status)].(map[string]any)
+		schema := response["content"].(map[string]any)["application/json"].(map[string]any)["schema"]
+		resource := map[string]any{"components": openAPI["components"], "allOf": []any{schema}}
+		encoded, err := json.Marshal(resource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded any
+		if err := json.Unmarshal(encoded, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		compiler := jsonschema.NewCompiler()
+		compiler.AssertFormat()
+		if err := compiler.AddResource("https://example.test/custom-role-response", decoded); err != nil {
+			t.Fatal(err)
+		}
+		compiled, err := compiler.Compile("https://example.test/custom-role-response")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var value any
+		if err := json.Unmarshal(body, &value); err != nil {
+			t.Fatal(err)
+		}
+		if err := compiled.Validate(value); err != nil {
+			t.Fatalf("%s %s %d body %s violates served OpenAPI: %v", strings.ToUpper(method), routePattern, status, body, err)
+		}
+	}
+	routePattern := func(url string) string {
+		switch {
+		case strings.HasSuffix(url, "/revise"):
+			return path + "/{roleId}/revise"
+		case strings.HasSuffix(url, "/retire"):
+			return path + "/{roleId}/retire"
+		default:
+			return path
+		}
+	}
 	type definition struct {
 		ID           string
 		Revision     int64
@@ -126,19 +173,24 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 		assertStatus(response, status)
 		return response
 	}
+	stepUp := post(owner, path, create, http.StatusForbidden)
+	validateSchema(path, "post", http.StatusForbidden, stepUp.Body.Bytes())
 	var denial struct{ Error string }
-	decode(post(owner, path, create, http.StatusForbidden), &denial)
+	decode(stepUp, &denial)
 	if denial.Error != "step-up-required" {
 		t.Fatalf("unconfirmed Owner refusal = %q", denial.Error)
 	}
 	console.confirmIdentityProvider(owner, oidcOnlySubject)
 	for _, set := range []string{`["endpoint-secrets.manage"]`, `["access.mutate"]`, `["fleet.read","fleet.read"]`, `[]`} {
-		post(owner, path, `{"name":"Fixture rejected","capabilities":`+set+`}`, http.StatusBadRequest)
+		invalid := post(owner, path, `{"name":"Fixture rejected","capabilities":`+set+`}`, http.StatusBadRequest)
+		validateSchema(path, "post", http.StatusBadRequest, invalid.Body.Bytes())
 	}
 	refused := func(url, body string, status int, code string) {
 		t.Helper()
+		response := post(owner, url, body, status)
+		validateSchema(routePattern(url), "post", status, response.Body.Bytes())
 		var failure struct{ Error string }
-		decode(post(owner, url, body, status), &failure)
+		decode(response, &failure)
 		if failure.Error != code {
 			t.Fatalf("refusal = %q, want %q", failure.Error, code)
 		}
@@ -224,6 +276,7 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	if status := console.call(existingAccount, http.MethodGet, "/api/v1/devices", "", nil); status != http.StatusOK {
 		t.Fatalf("fleet read after the change: %d", status)
 	}
+	refused(resource+"/revise", `{"name":"Fixture fleet reader","capabilities":["fleet.read","access.read"],"expectedRevision":2}`, http.StatusConflict, "custom-role-in-use")
 	refused(resource+"/retire", `{"expectedRevision":2}`, http.StatusConflict, "custom-role-in-use")
 	console.confirmIdentityProvider(owner, oidcOnlySubject)
 	for _, holder := range []string{assigned.UserID, existing.UserID} {
@@ -236,6 +289,8 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	}
 	refused(resource+"/retire", `{"expectedRevision":1}`, http.StatusConflict, "custom-role-stale")
 	post(owner, resource+"/retire", `{"expectedRevision":2}`, http.StatusOK)
+	refused(resource+"/retire", `{"expectedRevision":2}`, http.StatusConflict, "custom-role-retired")
+	refused(path+"/"+uuid.NewString()+"/retire", `{"expectedRevision":1}`, http.StatusNotFound, "custom-role-not-found")
 	if len(list()) != 0 {
 		t.Fatal("retired role still listed")
 	}

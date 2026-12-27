@@ -2230,6 +2230,7 @@ test(
       let rolesLoadGate
       let roleReads = 0
       const authoringRequests = []
+      const reviseWrites = []
       let assignRefusal
       let canAssign = true
       let canReadAccess = true
@@ -2443,6 +2444,24 @@ test(
         }
         if (url.pathname.startsWith('/api/v1/access/custom-roles')) {
           authoringRequests.push(request.method())
+          if (
+            canAssign &&
+            ownerAuthority &&
+            request.method() === 'POST' &&
+            url.pathname ===
+              `/api/v1/access/custom-roles/${assignableRole.id}/revise`
+          ) {
+            const payload = request.postDataJSON()
+            reviseWrites.push(payload)
+            assignableRole.name = payload.name
+            assignableRole.revision++
+            return route.fulfill({
+              json: {
+                id: assignableRole.id,
+                revision: assignableRole.revision,
+              },
+            })
+          }
           if (canAssign && request.method() === 'GET') {
             const definitions = ownerAuthority
               ? [assignableRole]
@@ -3019,6 +3038,35 @@ test(
           await expect(roleSelect).toHaveValue(customChoice)
           await expect(submit).toBeEnabled()
           assertSingleAssignPost(postsBeforeOwner, expectedPost, 'After cancel')
+        },
+      )
+
+      await t.test(
+        'Renaming an in-use custom role preserves its capabilities',
+        async () => {
+          await page.reload()
+          await page.getByRole('tab', { name: 'Roles', exact: true }).click()
+          await expect(page).toHaveURL(/tab=roles/u)
+          await customRoles.getByRole('button', { name: 'Edit' }).click()
+          const editRole = page.getByRole('dialog', { name: 'Edit role' })
+          await expect(
+            editRole.getByRole('checkbox', { name: 'View fleet' }),
+          ).toBeDisabled()
+          await editRole
+            .getByRole('textbox', { name: 'Role name' })
+            .fill('Renamed fleet viewer')
+          await editRole.getByRole('button', { name: 'Save role' }).click()
+          await expect(editRole).toBeHidden()
+          assert.deepEqual(reviseWrites, [
+            {
+              name: 'Renamed fleet viewer',
+              capabilities: ['fleet.read'],
+              expectedRevision: 2,
+            },
+          ])
+          await expect(
+            customRoles.getByRole('button', { name: 'Renamed fleet viewer' }),
+          ).toBeVisible()
         },
       )
     } finally {

@@ -41,16 +41,20 @@ func addCustomRoleOpenAPI(document map[string]any) {
 		op := map[string]any{"description": description, "parameters": parameters, "security": []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}}, "responses": responses}
 		addOpenAPIErrorSchemas(op, map[string]string{"400": "invalid-request", "401": "unauthorized", "403": "forbidden", "503": "unavailable"})
 		roleError := func(description string, codes ...string) map[string]any {
-			schema := closedOpenAPIObject([]string{"error"}, map[string]any{"error": map[string]any{"enum": codes}})
+			variants := make([]any, 0, len(codes))
+			for _, code := range codes {
+				variants = append(variants, ownerErrorBodyOpenAPI(code))
+			}
+			schema := variants[0]
+			if len(variants) > 1 {
+				schema = map[string]any{"oneOf": variants}
+			}
 			return map[string]any{"description": description, "headers": noStoreOpenAPIHeader(), "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 		}
 		if body != nil {
 			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}
-			responses["403"].(map[string]any)["content"] = map[string]any{"application/json": map[string]any{"schema": map[string]any{"oneOf": []any{ownerErrorBodyOpenAPI("forbidden"), ownerErrorBodyOpenAPI(stepUpRequiredCode)}}}}
-			responses["400"].(map[string]any)["content"] = map[string]any{"application/json": map[string]any{"schema": map[string]any{"oneOf": []any{
-				ownerErrorBodyOpenAPI("invalid-request"),
-				closedOpenAPIObject([]string{"error"}, map[string]any{"error": map[string]any{"enum": []string{"custom-role-invalid-name", "custom-role-invalid-permissions"}}}),
-			}}}}
+			responses["403"] = roleError("OIDC Owner or Admin session required; writes require recent identity-provider confirmation", "forbidden", stepUpRequiredCode)
+			responses["400"] = roleError("Invalid transport, name or capability set", "invalid-request", "custom-role-invalid-name", "custom-role-invalid-permissions")
 			responses["409"] = roleError("Role in use, stale revision, retired role, name in use or role limit", "custom-role-in-use", "custom-role-stale", "custom-role-retired", "custom-role-name-in-use", "custom-role-limit")
 		}
 		if existing {
