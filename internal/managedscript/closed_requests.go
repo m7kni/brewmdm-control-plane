@@ -52,10 +52,12 @@ func (s *Service) ClosedRequests(ctx context.Context, session auth.Session, filt
 		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
 			SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
 		), requests AS (
-			SELECT q.*,row_number() OVER (PARTITION BY device_id,script_id,script_revision,expires_at
+			SELECT q.*,row_number() OVER (PARTITION BY CASE WHEN q.starts_at IS NULL AND q.episode_id IS NULL THEN NULL::uuid ELSE q.id END,
+				device_id,script_id,script_revision,expires_at
 				ORDER BY completed_at DESC NULLS FIRST,id DESC) AS latest,
 				bool_and(closed_reason IS NOT NULL AND closed_reason <> 'answered') OVER
-					(PARTITION BY device_id,script_id,script_revision,expires_at) AS withdrawn
+					(PARTITION BY CASE WHEN q.starts_at IS NULL AND q.episode_id IS NULL THEN NULL::uuid ELSE q.id END,
+						device_id,script_id,script_revision,expires_at) AS withdrawn
 			FROM managed_script_run_requests q
 			WHERE q.origin='run-now' AND ($1::uuid IS NULL OR script_id=$1) AND ($2::uuid IS NULL OR device_id=$2)
 		)

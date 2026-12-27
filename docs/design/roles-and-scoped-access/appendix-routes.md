@@ -227,7 +227,8 @@ assignment and lifecycle operations from the retired routes and later steps.
 | `sbom.export` | `GET /sbom-artifacts/{artifactId}`, `POST /sbom-artifacts` |
 | `sbom.verifier-metadata.export` | `GET /sbom-verifier-metadata` |
 | `scripts.manage` | `POST /mdm/package-catalogue/items/{itemId}/scripts`, `POST /scripts`, `POST /scripts/{scriptId}/archive`, `POST /scripts/{scriptId}/revisions`, `PUT /scripts/{scriptId}/assignments` |
-| `scripts.run` | `GET /devices/{deviceId}/script-runs`, `GET /mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/output`, `GET /scripts`, `GET /scripts/{scriptId}`, `GET /scripts/{scriptId}/runs`, `POST /scripts/{scriptId}/runs` |
+| `scripts.run` | `GET /devices/{deviceId}/script-runs`, `GET /mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/output`, `GET /scripts`, `GET /scripts/{scriptId}`, `GET /scripts/{scriptId}/runs`, `GET /scripts/{scriptId}/scheduled-runs` |
+| `scripts.run` | `POST /scripts/{scriptId}/runs`, `POST /scripts/{scriptId}/scheduled-runs/{requestId}/cancel` |
 | `software.manage` | `POST /mdm/applications`, `POST /mdm/applications/agent`, `POST /mdm/declarations`, `POST /mdm/declarations/upload`, `POST /mdm/layer-assignments`, `POST /mdm/layer-assignments/{assignmentId}/revisions` |
 | `software.manage` | `POST /mdm/package-catalogue/definitions`, `POST /mdm/package-catalogue/definitions/{itemId}/revisions/{revisionId}/approval`, `POST /mdm/package-catalogue/items`, `POST /mdm/package-catalogue/items/from-package`, `POST /mdm/package-catalogue/items/inspection`, `POST /mdm/package-catalogue/items/{itemId}/promotion` |
 | `software.manage` | `POST /mdm/package-catalogue/items/{itemId}/release-source`, `POST /mdm/package-catalogue/items/{itemId}/revisions`, `POST /mdm/package-catalogue/items/{itemId}/revisions/{revisionId}/approval`, `POST /mdm/package-catalogue/items/{itemId}/scripts`, `POST /mdm/package-catalogue/items/{itemId}/uninstall` |

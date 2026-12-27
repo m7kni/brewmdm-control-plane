@@ -65,6 +65,8 @@ func TestScopedPersonReachesOnlyInScopeDevicesAndTheDeviceLists(t *testing.T) {
 		{"approved script list is narrowed", Route{Key: "GET /api/v1/scripts", Governed: true}, false, Narrow},
 		{"approved script detail is narrowed", Route{Key: "GET /api/v1/scripts/{scriptId}", Governed: true, Param: params(map[string]string{"scriptId": device})}, false, Narrow},
 		{"approved script runs are narrowed", Route{Key: "GET /api/v1/scripts/{scriptId}/runs", Governed: true, Param: params(map[string]string{"scriptId": device})}, false, Narrow},
+		{"approved script scheduled runs are narrowed", Route{Key: "GET /api/v1/scripts/{scriptId}/scheduled-runs", Governed: true, Param: params(map[string]string{"scriptId": device})}, false, Narrow},
+		{"approved script scheduled run cancel is narrowed", Route{Key: "POST /api/v1/scripts/{scriptId}/scheduled-runs/{requestId}/cancel", Governed: true, Param: params(map[string]string{"scriptId": device, "requestId": device})}, false, Narrow},
 		{"script authoring stays fleet-wide", Route{Key: "POST /api/v1/scripts", Governed: true}, true, Refuse},
 		{"script assignment edit stays fleet-wide", Route{Key: "PUT /api/v1/scripts/{scriptId}/assignments", Governed: true, Param: params(map[string]string{"scriptId": device})}, true, Refuse},
 		{"fleet-wide read is refused", Route{Key: "GET /api/v1/policy", Governed: true}, true, Refuse},

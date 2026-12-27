@@ -565,6 +565,11 @@ async function installConsole(
       /^\/api\/v1\/devices\/[^/]+\/script-runs$/u.test(path)
     )
       return route.fulfill({ json: { items: [], waitingForUser: [] } })
+    if (
+      route.request().method() === 'GET' &&
+      /^\/api\/v1\/scripts\/[^/]+\/scheduled-runs$/u.test(path)
+    )
+      return route.fulfill({ json: { items: [] } })
     const scriptId = '11111111-1111-4111-8111-111111111111'
     if (
       route.request().method() === 'GET' &&
@@ -14915,8 +14920,9 @@ test('recurring script assignments keep the interval draft until save', async ({
   await editor.getByLabel('Group', { exact: true }).selectOption(groupId)
   await editor.getByLabel('Frequency').selectOption('recurring')
   const interval = editor.getByRole('spinbutton', {
-    name: 'Interval (seconds)',
+    name: 'Interval',
   })
+  const unit = editor.getByLabel('Interval unit')
   const save = editor.getByRole('button', { name: 'Approve revision 1' })
   const error = editor.getByRole('alert')
 
@@ -14926,17 +14932,19 @@ test('recurring script assignments keep the interval draft until save', async ({
   await expect(error).toContainText('Recurring interval')
   expect(writes).toEqual([])
 
+  await unit.selectOption('seconds')
   await interval.fill('7200.5')
   await expect(interval).toHaveValue('7200.5')
   await save.click()
   await expect(error).toContainText('Recurring interval')
   expect(writes).toEqual([])
 
+  await unit.selectOption('minutes')
   await interval.fill('')
-  await interval.pressSequentially('7')
-  await expect(interval).toHaveValue('7')
-  await interval.pressSequentially('200')
-  await expect(interval).toHaveValue('7200')
+  await interval.pressSequentially('1')
+  await expect(interval).toHaveValue('1')
+  await interval.pressSequentially('20')
+  await expect(interval).toHaveValue('120')
   await save.click()
   await expect(
     editor.getByRole('button', { name: 'Review assignments' }),

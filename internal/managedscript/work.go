@@ -159,17 +159,19 @@ func pendingAssignedWork(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Wo
 }
 
 // pendingOpenRequests reads open run-now and retry candidate entries for device
-// without acquiring locks. Each entry is then locked and rechecked individually
-// inside auth.CheckDeliveryWith so contention on one entry defers only that
-// entry (with step 06's single retry and deferral counter) and lets the next
-// entry proceed.
+// without acquiring locks, excluding scheduled runs whose starts_at is still in
+// the future on the database clock. Each entry is then locked and rechecked
+// individually inside auth.CheckDeliveryWith so contention on one entry defers
+// only that entry (with step 06's single retry and deferral counter) and lets
+// the next entry proceed.
 func pendingOpenRequests(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]openRequest, error) {
 	rows, err := tx.Query(ctx, `SELECT q.id,s.id,r.revision,q.origin,r.execution_context,r.interpreter,r.body,r.parameters,r.timeout_milliseconds,r.output_bytes_per_stream,NULL::integer,q.expires_at,
- q.requested_by_user_id, `+requestAgentUse+`, q.requested_at
+ q.requested_by_user_id, `+requestAgentUse+`, q.requested_at, q.starts_at, q.episode_id, q.remediation_policy_id, q.remediation_revision, q.attempt
  FROM managed_script_run_requests q
  JOIN managed_scripts s ON s.id=q.script_id
  JOIN managed_script_revisions r ON r.script_id=q.script_id AND r.revision=q.script_revision
  WHERE q.device_id=$1 AND q.origin IN ('run-now','retry') AND q.completed_at IS NULL
+ AND (q.starts_at IS NULL OR q.starts_at <= clock_timestamp())
  AND r.execution_context IN ('root','signed-in-user')
  AND NOT EXISTS (SELECT FROM custom_attribute_scripts c WHERE c.script_id=s.id)
  ORDER BY q.requested_at,q.id`, device)
@@ -180,7 +182,8 @@ func pendingOpenRequests(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]op
 	var open []openRequest
 	for rows.Next() {
 		var item openRequest
-		if err := scanWorkRow(rows, &item.work, &item.requester, &item.agentUse, &item.requestedAt); err != nil {
+		if err := scanWorkRow(rows, &item.work, &item.requester, &item.agentUse, &item.requestedAt,
+			&item.startsAt, &item.episodeID, &item.remediationPolicy, &item.remediationRevision, &item.attempt); err != nil {
 			return nil, ErrUnavailable
 		}
 		open = append(open, item)
@@ -241,19 +244,28 @@ func scanWorkRaw(ctx context.Context, tx pgx.Tx, query string, device uuid.UUID)
 }
 
 // SettleWork follows a recorded library run: it closes the request that the run
-// answered, with the rows of everyone else who asked for that run, and queues the retry that a failed scheduled run allows. The caller
-// holds the device lock and has stored the run.
+// answered, with the rows of everyone else who asked for that immediate run,
+// and queues the retry that a failed scheduled assignment allows. Scheduled
+// one-off and remediation requests settle strictly by their own request ID.
+// The caller holds the device lock and has stored the run.
 func SettleWork(ctx context.Context, tx pgx.Tx, device, entry, script uuid.UUID, revision int64, trigger string, failed bool, now time.Time) error {
 	if err := lockScript(ctx, tx, script); err != nil {
 		return err
 	}
 	if trigger != TriggerAssignment {
-		// The Mac may have started before the last requester lost the run. With nobody left, the reported request itself counts as answered.
+		// The Mac may have started before the last requester lost the run. With nobody left in that cohort, the reported request itself counts as answered.
 		if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests q SET completed_at=COALESCE(q.completed_at,$3),closed_reason='answered' FROM managed_script_run_requests a
-			WHERE a.id=$1 AND a.device_id=$2 AND q.device_id=a.device_id AND q.script_id=a.script_id AND q.script_revision=a.script_revision
-			AND q.origin=a.origin AND q.expires_at=a.expires_at AND (q.completed_at IS NULL OR q.id=a.id AND NOT EXISTS (SELECT FROM managed_script_run_requests o
-				WHERE o.device_id=a.device_id AND o.script_id=a.script_id AND o.script_revision=a.script_revision
-				AND o.origin=a.origin AND o.expires_at=a.expires_at AND o.completed_at IS NULL))`, entry, device, now); err != nil {
+			WHERE a.id=$1 AND a.device_id=$2
+			  AND (q.id=a.id OR (a.starts_at IS NULL AND a.episode_id IS NULL
+				AND q.starts_at IS NULL AND q.episode_id IS NULL
+				AND q.device_id=a.device_id AND q.script_id=a.script_id AND q.script_revision=a.script_revision
+				AND q.origin=a.origin AND q.expires_at=a.expires_at))
+			  AND (q.completed_at IS NULL OR (q.id=a.id AND NOT EXISTS (SELECT FROM managed_script_run_requests o
+				WHERE o.completed_at IS NULL
+				  AND a.starts_at IS NULL AND a.episode_id IS NULL
+				  AND o.starts_at IS NULL AND o.episode_id IS NULL
+				  AND o.device_id=a.device_id AND o.script_id=a.script_id AND o.script_revision=a.script_revision
+				  AND o.origin=a.origin AND o.expires_at=a.expires_at)))`, entry, device, now); err != nil {
 			return ErrUnavailable
 		}
 	}

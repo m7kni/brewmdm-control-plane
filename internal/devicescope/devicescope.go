@@ -136,6 +136,8 @@ var scopedLists = map[string]bool{
 var scopedStoredTargetRoutes = map[string]bool{
 	"GET /api/v1/scripts/{scriptId}":                                                true,
 	"GET /api/v1/scripts/{scriptId}/runs":                                           true,
+	"GET /api/v1/scripts/{scriptId}/scheduled-runs":                                 true,
+	"POST /api/v1/scripts/{scriptId}/scheduled-runs/{requestId}/cancel":             true,
 	"GET /api/v1/operations/{operationId}":                                          true,
 	"POST /api/v1/operations/{operationId}/cancel":                                  true,
 	"GET /api/v1/operation-campaigns/{campaignId}":                                  true,

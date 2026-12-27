@@ -500,3 +500,93 @@ test('check policies sort by name without changing the loaded list', () => {
   assert.deepEqual(names({ direction: 'ascending' }), ['Kiosks', 'Laptops'])
   assert.equal(policies[0].name, 'Laptops')
 })
+
+test('remediation script wire parsing enforces macOS-only bounds and clears on edit', () => {
+  const scriptId = '33333333-3333-4333-8333-333333333333'
+  const approvalAssignmentId = '44444444-4444-4444-8444-444444444444'
+  const action = {
+    scriptId,
+    scriptRevision: 2,
+    approvalAssignmentId,
+    retryCap: 3,
+  }
+  const parsed = api.parseCheckPolicy({
+    ...wirePolicy,
+    remediationScript: action,
+    remediationSummary: { openEpisodes: 2, exhaustedEpisodes: 1 },
+  })
+  assert.deepEqual(parsed.remediationScript, action)
+  assert.deepEqual(parsed.remediationSummary, {
+    openEpisodes: 2,
+    exhaustedEpisodes: 1,
+  })
+
+  // Non-macOS remediation script is rejected by the parser and form validation.
+  assert.throws(() =>
+    api.parseCheckPolicy({
+      ...wirePolicy,
+      platform: 'ios',
+      remediationScript: action,
+    }),
+  )
+  assert.throws(() =>
+    api.parseCheckPolicy({
+      ...wirePolicy,
+      remediationScript: { ...action, retryCap: 6 },
+    }),
+  )
+  assert.throws(() =>
+    api.parseCheckPolicy({
+      ...wirePolicy,
+      remediationSummary: { openEpisodes: 1, exhaustedEpisodes: 0 },
+    }),
+  )
+
+  // Editing an existing policy clears the remediation script so it never auto-carries.
+  const draft = model.checkPolicyEditForm(parsed, offered)
+  assert.equal(draft.remediationScriptId, '')
+  assert.equal(draft.remediationApprovalAssignmentId, '')
+  assert.equal(model.remediationScriptInput(draft), undefined)
+  assert.equal(model.checkPolicyFormError(draft, offered, limits), null)
+
+  // Form validation refuses non-macOS remediation and out-of-range retry caps.
+  assert.match(
+    model.checkPolicyFormError(
+      {
+        ...draft,
+        platform: 'ios',
+        remediationScriptId: scriptId,
+        remediationScriptRevision: 2,
+        remediationApprovalAssignmentId: approvalAssignmentId,
+        remediationRetryCap: '1',
+      },
+      offered,
+      limits,
+    ),
+    /macOS/u,
+  )
+  assert.match(
+    model.checkPolicyFormError(
+      {
+        ...draft,
+        remediationScriptId: scriptId,
+        remediationScriptRevision: 2,
+        remediationApprovalAssignmentId: approvalAssignmentId,
+        remediationRetryCap: '6',
+      },
+      offered,
+      limits,
+    ),
+    /0 to 5/u,
+  )
+  assert.deepEqual(
+    model.remediationScriptInput({
+      ...draft,
+      remediationScriptId: scriptId,
+      remediationScriptRevision: 2,
+      remediationApprovalAssignmentId: approvalAssignmentId,
+      remediationRetryCap: '0',
+    }),
+    { ...action, retryCap: 0 },
+  )
+})

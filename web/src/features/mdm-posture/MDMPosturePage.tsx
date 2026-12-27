@@ -42,7 +42,11 @@ import {
   postureOutcome,
 } from '../compliance/compliance-model'
 import { settingHref } from '../runtime-settings/runtime-settings-model'
-import { latestExpiryDate, RuleEvidenceDetails } from './MDMPostureDevicePage'
+import {
+  latestExpiryDate,
+  remediationStatusInfo,
+  RuleEvidenceDetails,
+} from './MDMPostureDevicePage'
 import {
   mdmEnrolmentName,
   secondaryName,
@@ -500,6 +504,22 @@ export function PostureDetail({
             label: 'Why',
             value: verdictReasonText(device.verdict, fleet),
           },
+          ...(device.remediationStatus === undefined
+            ? []
+            : [
+                {
+                  label: 'Remediation',
+                  value: (
+                    <Badge
+                      tone={
+                        remediationStatusInfo(device.remediationStatus).tone
+                      }
+                    >
+                      {remediationStatusInfo(device.remediationStatus).label}
+                    </Badge>
+                  ),
+                },
+              ]),
           {
             label: 'Policy',
             value: `${device.verdict.policyId} version ${device.verdict.policyVersion}`,
@@ -819,9 +839,23 @@ export function FleetView({
             header: 'Posture',
             sortKey: 'posture',
             render: (device) => (
-              <Badge tone={verdictTone(device.verdict)}>
-                {verdictLabel(device.verdict)}
-              </Badge>
+              <>
+                <Badge tone={verdictTone(device.verdict)}>
+                  {verdictLabel(device.verdict)}
+                </Badge>
+                {device.remediationStatus !== undefined ? (
+                  <>
+                    {' '}
+                    <Badge
+                      tone={
+                        remediationStatusInfo(device.remediationStatus).tone
+                      }
+                    >
+                      {remediationStatusInfo(device.remediationStatus).label}
+                    </Badge>
+                  </>
+                ) : null}
+              </>
             ),
           },
           {

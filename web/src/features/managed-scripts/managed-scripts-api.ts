@@ -113,9 +113,32 @@ export interface ManagedScriptRunRequest {
   readonly id: string
   readonly deviceId: string
   readonly scriptRevision: number
+  readonly startsAt?: string | null
   readonly expiresAt: string
   /** This Mac's agent has not reported a script runner, so nothing runs yet. */
   readonly agentUpdateNeeded: boolean
+}
+
+export interface ManagedScriptScheduledRun {
+  readonly id: string
+  readonly deviceId: string
+  readonly deviceName: string
+  readonly scriptId: string
+  readonly scriptName: string
+  readonly scriptRevision: number
+  readonly requestedAt: string
+  readonly startsAt: string
+  readonly expiresAt: string
+}
+
+export interface ManagedScriptScheduledRunPage {
+  readonly items: readonly ManagedScriptScheduledRun[]
+}
+
+export interface ManagedScriptScheduledRunQuery {
+  readonly limit?: number
+  readonly after?: string
+  readonly afterId?: string
 }
 
 export interface ManagedScriptStream {
@@ -208,7 +231,17 @@ export interface ManagedScriptsApiClient {
     scriptId: string,
     deviceIds: readonly string[],
     approvedRevision: number,
+    startsAt?: string,
   ) => Promise<{ readonly requests: readonly ManagedScriptRunRequest[] }>
+  readonly scheduledRuns: (
+    scriptId: string,
+    query?: ManagedScriptScheduledRunQuery,
+    signal?: AbortSignal,
+  ) => Promise<ManagedScriptScheduledRunPage>
+  readonly cancelScheduledRun: (
+    scriptId: string,
+    requestId: string,
+  ) => Promise<void>
   readonly scriptRuns: (
     scriptId: string,
     query?: ManagedScriptRunQuery,
@@ -495,6 +528,25 @@ export function runNowNotice(
   }
 }
 
+export function parseFutureStartTime(
+  localValue: string,
+  nowMs = Date.now(),
+): { readonly iso: string } | { readonly error: string } {
+  const trimmed = localValue.trim()
+  if (trimmed === '') {
+    return { error: 'Choose a future start time.' }
+  }
+  const parsed = new Date(trimmed)
+  const timestamp = parsed.getTime()
+  if (!Number.isFinite(timestamp)) {
+    return { error: 'Enter a valid start time.' }
+  }
+  if (timestamp <= nowMs) {
+    return { error: 'Start time must be in the future.' }
+  }
+  return { iso: parsed.toISOString() }
+}
+
 // Run now locks the latest revision at submission and can reuse an existing
 // request. Neither the revision on screen nor a fresh expiry is authoritative.
 export function runRequestSummary(
@@ -520,7 +572,11 @@ export function runRequestSummary(
       : count === 1
         ? ' This Mac needs a newer agent before it can run scripts.'
         : ` ${outdated} of these Macs ${outdated === 1 ? 'needs' : 'need'} a newer agent before ${outdated === 1 ? 'it' : 'they'} can run scripts.`
-  return `Queued "${script.name}" (r${revision}) for ${count} ${count === 1 ? 'Mac' : 'Macs'}.${changed}${receipt}${update} This is not a run result.`
+  const scheduled =
+    first.startsAt !== undefined && first.startsAt !== null
+      ? `Scheduled "${script.name}" (r${revision}) for ${count} ${count === 1 ? 'Mac' : 'Macs'} starting at ${first.startsAt}.`
+      : `Queued "${script.name}" (r${revision}) for ${count} ${count === 1 ? 'Mac' : 'Macs'}.`
+  return `${scheduled}${changed}${receipt}${update} This is not a run result.`
 }
 
 export function frequencyLabel(
@@ -670,6 +726,18 @@ function runQueryString(query?: ManagedScriptRunQuery): string {
   return serialized === '' ? '' : `?${serialized}`
 }
 
+function scheduledRunQueryString(
+  query?: ManagedScriptScheduledRunQuery,
+): string {
+  if (query === undefined) return ''
+  const parameters = new URLSearchParams()
+  if (query.limit !== undefined) parameters.set('limit', String(query.limit))
+  if (query.after !== undefined) parameters.set('after', query.after)
+  if (query.afterId !== undefined) parameters.set('afterId', query.afterId)
+  const serialized = parameters.toString()
+  return serialized === '' ? '' : `?${serialized}`
+}
+
 export function createManagedScriptsApiClient(
   options: {
     readonly fetch?: typeof fetch
@@ -754,11 +822,27 @@ export function createManagedScriptsApiClient(
           })),
         },
       ),
-    runNow: (scriptId, deviceIds, approvedRevision) =>
+    runNow: (scriptId, deviceIds, approvedRevision, startsAt) =>
       request(`/api/v1/scripts/${encodeURIComponent(scriptId)}/runs`, 'POST', {
         deviceIds,
         approvedRevision,
+        ...(startsAt === undefined ? {} : { startsAt }),
       }),
+    scheduledRuns: (scriptId, query, signal) =>
+      request(
+        `/api/v1/scripts/${encodeURIComponent(scriptId)}/scheduled-runs${scheduledRunQueryString(query)}`,
+        'GET',
+        undefined,
+        signal,
+      ),
+    cancelScheduledRun: (scriptId, requestId) =>
+      request(
+        `/api/v1/scripts/${encodeURIComponent(scriptId)}/scheduled-runs/${encodeURIComponent(requestId)}/cancel`,
+        'POST',
+        {},
+        undefined,
+        true,
+      ),
     scriptRuns: (scriptId, query, signal) =>
       request(
         `/api/v1/scripts/${encodeURIComponent(scriptId)}/runs${runQueryString(query)}`,

@@ -79,6 +79,8 @@ function closureReason(reason: string) {
       return 'Approval for this revision ended.'
     case 'archived':
       return 'The script was archived.'
+    case 'cancelled':
+      return 'The scheduled run was cancelled.'
     default:
       return 'The request ended.'
   }

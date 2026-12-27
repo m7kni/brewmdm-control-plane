@@ -108,6 +108,8 @@ test(
         return route.fulfill({ json: { items: [], nextCursor: null } })
       if (/\/(?:runs|script-runs)$/u.test(pathname))
         return route.fulfill({ json: { items: [], waitingForUser: [] } })
+      if (pathname.endsWith('/scheduled-runs'))
+        return route.fulfill({ json: { items: [] } })
       const found = [approved, draft].find(
         (item) => pathname === `${api}/${item.id}`,
       )

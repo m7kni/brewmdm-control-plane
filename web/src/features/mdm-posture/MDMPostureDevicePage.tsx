@@ -54,6 +54,26 @@ import {
   verdictTone,
 } from './presentation'
 
+const remediationStatusBadge: Readonly<
+  Record<
+    api.RemediationStatus,
+    {
+      readonly label: string
+      readonly tone: 'danger' | 'warn' | 'info' | 'neutral'
+    }
+  >
+> = {
+  exhausted: { label: 'Retries exhausted', tone: 'danger' },
+  retrying: { label: 'Retry pending', tone: 'warn' },
+  pending: { label: 'Queued', tone: 'info' },
+  expired: { label: 'Request expired', tone: 'warn' },
+  answered: { label: 'Ran, waiting for check', tone: 'neutral' },
+}
+
+export function remediationStatusInfo(status: api.RemediationStatus) {
+  return remediationStatusBadge[status]
+}
+
 const evidenceChannels: Readonly<Record<api.Source, string>> = {
   'mdm-security-info': 'MDM channel',
   'ddm-status': 'MDM channel',
@@ -318,6 +338,7 @@ function DevicePostureRead({
   const location = useLocation()
   const section = useRef<HTMLElement>(null)
   const active = useRef(false)
+  const mayRunScripts = useCapability('scripts.run')
   const [view, setView] = useState<api.DeviceView | null>(null)
   const [read, setRead] = useState<'loading' | 'ready' | 'failed' | 'denied'>(
     'loading',
@@ -662,6 +683,57 @@ function DevicePostureRead({
               </section>
             </Panel>
           )}
+          {view.remediations !== undefined && view.remediations.length > 0 ? (
+            <Panel as="div">
+              <section aria-labelledby="posture-remediations-heading">
+                <h3 id="posture-remediations-heading">Remediation scripts</h3>
+                <ul aria-label="Remediation episodes">
+                  {view.remediations.map((episode) => {
+                    const badge = remediationStatusBadge[episode.status]
+                    return (
+                      <li key={episode.episodeId}>
+                        <strong>
+                          {episode.policyName} (revision{' '}
+                          {episode.policyRevision})
+                        </strong>{' '}
+                        <Badge tone={badge.tone}>{badge.label}</Badge>{' '}
+                        <span>
+                          Attempt {episode.attempts} of {episode.retryCap + 1}{' '}
+                          (retry cap {episode.retryCap}).
+                        </span>{' '}
+                        {mayRunScripts ? (
+                          <Link to={`/library/scripts/${episode.scriptId}`}>
+                            Script revision {episode.scriptRevision}
+                          </Link>
+                        ) : (
+                          <span>
+                            Script {episode.scriptId} (revision{' '}
+                            {episode.scriptRevision})
+                          </span>
+                        )}
+                        {episode.lastOutcome !== undefined ? (
+                          <span>
+                            {' '}
+                            · Last result: {episode.lastOutcome}
+                            {episode.lastExitCode !== undefined
+                              ? ` (exit code ${episode.lastExitCode})`
+                              : ''}
+                          </span>
+                        ) : null}
+                        {episode.status === 'exhausted' ? (
+                          <p>
+                            Retries are used up for this failure episode.
+                            Remediation will not run again until the check
+                            passes or the policy changes.
+                          </p>
+                        ) : null}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            </Panel>
+          ) : null}
           <Panel>
             <h3>Rules</h3>
             <RuleResults view={view} previous={read !== 'ready'} />

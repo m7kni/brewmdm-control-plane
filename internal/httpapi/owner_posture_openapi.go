@@ -95,10 +95,50 @@ func addPostureOpenAPI(document map[string]any, limits adminapi.PostureLimits) {
 		"reason":          map[string]any{"type": "string", "enum": reasons, "description": "The reason of the rule (or the device) that decided state. A compliant device with any excepted rule carries excepted, never satisfied: it is compliant only because an Owner or Admin set a rule aside. A compliant device with no excepted rule but any switched-off rule carries switched-off. A device with no assessed rule (every rule switched off, unsupported or not applicable) is unknown, with reason switched-off when any rule is switched off, otherwise fact-not-collected when any rule is unsupported, else not-applicable. reference-missing: the rule's fact is judged against a reference (OS currency: the latest catalogue release for the device's hardware less the update delay; homebrew-policy-conformance: an effective Homebrew policy; homebrew-current: the minimum Homebrew release an Owner or Admin sets) that is not available. evaluation-failed: the device's own inputs could not be read."},
 		"policyId":        identifier, "policyVersion": map[string]any{"type": "integer", "minimum": 1}, "evaluatedAt": timestamp, "lastSeenAt": nullable(timestamp), "rules": array(ref("PostureRuleResult")),
 	})
+	remediationStatuses := []string{
+		posture.RemediationStatusPending,
+		posture.RemediationStatusRetrying,
+		posture.RemediationStatusExhausted,
+		posture.RemediationStatusAnswered,
+		posture.RemediationStatusExpired,
+	}
+	remediationStatusSchema := map[string]any{
+		"type":        "string",
+		"enum":        remediationStatuses,
+		"description": "Highest-priority open compliance-check remediation status on this Mac. Omitted when no remediation episode is open.",
+	}
+	scriptLimits, _ := adminapi.ManagedScriptLimitsV1()
+	retryCapMax := scriptLimits.RetryCountMaximum
+	schemas["PostureRemediationScript"] = closedOpenAPIObject([]string{"scriptId", "scriptRevision", "approvalAssignmentId", "retryCap"}, map[string]any{
+		"scriptId":             uuidString,
+		"scriptRevision":       map[string]any{"type": "integer", "minimum": 1, "description": "Pinned latest approved script revision."},
+		"approvalAssignmentId": map[string]any{"type": "string", "format": "uuid", "description": "Exact live managed script assignment that approves scriptRevision."},
+		"retryCap":             map[string]any{"type": "integer", "minimum": 0, "maximum": retryCapMax, "description": "Bounded retries after a definitively failed script run (0 runs once with no retry)."},
+	})
+	schemas["PostureRemediationSummary"] = closedOpenAPIObject([]string{"openEpisodes", "exhaustedEpisodes"}, map[string]any{
+		"openEpisodes":      map[string]any{"type": "integer", "minimum": 0, "description": "Open failure remediation episodes for this policy revision within the reader's device scope."},
+		"exhaustedEpisodes": map[string]any{"type": "integer", "minimum": 0, "description": "Open failure remediation episodes in scope whose latest attempt failed at the retry cap."},
+	})
+	schemas["PostureRemediationEpisode"] = closedOpenAPIObject([]string{"episodeId", "policyId", "policyName", "policyRevision", "scriptId", "scriptRevision", "attempts", "retryCap", "status", "startedAt", "lastAttemptAt"}, map[string]any{
+		"episodeId":      uuidString,
+		"policyId":       uuidString,
+		"policyName":     str,
+		"policyRevision": map[string]any{"type": "integer", "minimum": 1},
+		"scriptId":       uuidString,
+		"scriptRevision": map[string]any{"type": "integer", "minimum": 1},
+		"attempts":       map[string]any{"type": "integer", "minimum": 1, "maximum": retryCapMax + 1, "description": "Attempts queued so far in this failure episode (at most retryCap + 1)."},
+		"retryCap":       map[string]any{"type": "integer", "minimum": 0, "maximum": retryCapMax},
+		"status":         map[string]any{"type": "string", "enum": remediationStatuses, "description": "Derived from the latest attempt and recorded script result against retryCap."},
+		"startedAt":      timestamp,
+		"lastAttemptAt":  timestamp,
+		"lastOutcome":    str,
+		"lastExitCode":   map[string]any{"type": "integer"},
+	})
 	schemas["PostureDevice"] = closedOpenAPIObject([]string{"enrolmentId", "deviceId", "platform", "modelFamily", "osVersion", "verdict"}, map[string]any{
 		"enrolmentId": map[string]any{"oneOf": []any{uuidString, map[string]any{"const": ""}}, "description": "Empty for an agent-only device."}, "deviceId": map[string]any{"oneOf": []any{uuidString, map[string]any{"type": "null"}}, "description": "The active agent endpoint, either agent-only or joined to this enrolment by an unambiguous trusted correlation."},
 		"deviceName": nullable(str), "logicalName": nullable(str), "modelName": nullable(str), "serialNumber": nullable(str),
 		"platform": str, "modelFamily": nullable(str), "osVersion": nullable(str), "verdict": ref("PostureVerdict"),
+		"remediationStatus": remediationStatusSchema,
 	})
 	// The fleet read's own forms: what the rest of its response already says is
 	// left out of each device, to stay within the response bound.
@@ -121,6 +161,7 @@ func addPostureOpenAPI(document map[string]any, limits adminapi.PostureLimits) {
 	schemas["PostureFleetRuleResult"].(map[string]any)["required"] = []string{"ruleId", "state", "reason", "evidence"}
 	schemas["PostureFleetVerdict"] = without("PostureVerdict", map[string]any{"rules": array(ref("PostureFleetRuleResult"))}, "policyVersion", "evaluatedAt")
 	schemas["PostureFleetDevice"] = without("PostureDevice", map[string]any{"verdict": ref("PostureFleetVerdict"), "enrolmentId": uuidString})
+	schemas["PostureFleetDevice"].(map[string]any)["required"] = []string{"enrolmentId", "deviceId", "platform", "modelFamily", "osVersion", "verdict"}
 	counts := map[string]any{"type": "integer", "minimum": 0}
 	schemas["PostureCounts"] = closedOpenAPIObject([]string{"compliant", "nonCompliant", "stale", "unknown", "evaluationError"}, map[string]any{"compliant": counts, "nonCompliant": counts, "stale": counts, "unknown": counts, "evaluationError": counts})
 	bounds := map[string]any{
@@ -187,6 +228,7 @@ func addPostureOpenAPI(document map[string]any, limits adminapi.PostureLimits) {
 		"checkPolicies":    map[string]any{"type": "array", "items": ref("PostureAppliedPolicy"), "description": "The check policies the device was evaluated under; its appliedPolicies and every rule's sources are indexes into it."},
 		"exceptions":       map[string]any{"type": "array", "items": ref("PostureException"), "description": "Every exception granted on this device under its policy, newest first, bounded by the posture limits."},
 		"commandLineTools": commandLineTools,
+		"remediations":     map[string]any{"type": "array", "items": ref("PostureRemediationEpisode"), "description": "Open compliance-check script remediation episodes on this Mac. Omitted when none are open."},
 		"invalidDeclaration": closedOpenAPIObject([]string{"class", "identifier", "observedAt", "focusKey"}, map[string]any{
 			"class":      map[string]any{"type": "string", "enum": []string{"activation", "configuration", "asset", "management"}},
 			"identifier": map[string]any{"type": "string", "minLength": 1, "maxLength": statusfacts.DeclarationEvidenceIdentifierChars},
@@ -304,6 +346,7 @@ func addPostureOpenAPI(document map[string]any, limits adminapi.PostureLimits) {
 		"id": uuidString, "name": str, "platform": platformEnum, "revision": revisionNumber, "ruleIds": array(checkIdentifier),
 		"groups": array(ref("PostureCheckPolicyGroup")), "retired": map[string]any{"type": "boolean"}, "createdAt": timestamp, "updatedAt": timestamp, "graceDays": graceDays, "notifyUserDuringGrace": notifyDuringGrace,
 		"minimumOSVersion": minimumOS, "maximumOSVersion": maximumOS, "customCheck": ref("PostureInventoryCheck"), "restrictedBundleIds": bundleIDs,
+		"remediationScript": ref("PostureRemediationScript"), "remediationSummary": ref("PostureRemediationSummary"),
 	}
 	checkPolicyRequired := []string{"id", "name", "platform", "revision", "ruleIds", "groups", "retired", "createdAt", "updatedAt", "graceDays", "notifyUserDuringGrace"}
 	schemas["PostureCheckPolicy"] = closedOpenAPIObject(checkPolicyRequired, checkPolicyFields)
@@ -311,6 +354,7 @@ func addPostureOpenAPI(document map[string]any, limits adminapi.PostureLimits) {
 		"revision": revisionNumber, "name": str, "ruleIds": array(checkIdentifier), "groupIds": array(uuidString), "platformPolicyVersion": revisionNumber,
 		"retired": map[string]any{"type": "boolean"}, "changedBy": uuidString, "changedAt": timestamp, "graceDays": graceDays, "notifyUserDuringGrace": notifyDuringGrace,
 		"minimumOSVersion": minimumOS, "maximumOSVersion": maximumOS, "customCheck": ref("PostureInventoryCheck"), "restrictedBundleIds": bundleIDs,
+		"remediationScript": ref("PostureRemediationScript"),
 	})
 	detailFields := map[string]any{"history": array(ref("PostureCheckPolicyRevision"))}
 	for key, value := range checkPolicyFields {
@@ -328,8 +372,8 @@ func addPostureOpenAPI(document map[string]any, limits adminapi.PostureLimits) {
 	schemas["PostureCheckPolicyList"] = closedOpenAPIObject([]string{"schemaVersion", "platforms", "policies", "limits"}, map[string]any{"schemaVersion": map[string]any{"const": 1}, "platforms": array(ref("PostureCheckPlatform")), "policies": array(ref("PostureCheckPolicy")), "limits": ref("PostureCheckPolicyLimits")})
 	schemas["PostureCheckPolicyDetailResponse"] = closedOpenAPIObject([]string{"schemaVersion", "policy"}, map[string]any{"schemaVersion": map[string]any{"const": 1}, "policy": ref("PostureCheckPolicyDetail")})
 	schemas["PostureCheckPolicyResponse"] = closedOpenAPIObject([]string{"schemaVersion", "policy"}, map[string]any{"schemaVersion": map[string]any{"const": 1}, "policy": ref("PostureCheckPolicy")})
-	schemas["PostureCheckPolicyCreateRequest"] = closedOpenAPIObject([]string{"name", "platform", "ruleIds", "groupIds"}, map[string]any{"name": checkName, "platform": platformEnum, "ruleIds": checkIDs, "groupIds": groupIDs, "minimumOSVersion": minimumOS, "maximumOSVersion": maximumOS, "graceDays": graceDays, "notifyUserDuringGrace": notifyDuringGrace, "customCheck": ref("PostureInventoryCheckInput"), "restrictedBundleIds": bundleIDs})
-	schemas["PostureCheckPolicyReviseRequest"] = closedOpenAPIObject([]string{"expectedRevision", "name", "ruleIds", "groupIds"}, map[string]any{"expectedRevision": revisionNumber, "name": checkName, "ruleIds": checkIDs, "groupIds": groupIDs, "minimumOSVersion": minimumOS, "maximumOSVersion": maximumOS, "graceDays": graceDays, "notifyUserDuringGrace": notifyDuringGrace, "customCheck": ref("PostureInventoryCheckInput"), "restrictedBundleIds": bundleIDs})
+	schemas["PostureCheckPolicyCreateRequest"] = closedOpenAPIObject([]string{"name", "platform", "ruleIds", "groupIds"}, map[string]any{"name": checkName, "platform": platformEnum, "ruleIds": checkIDs, "groupIds": groupIDs, "minimumOSVersion": minimumOS, "maximumOSVersion": maximumOS, "graceDays": graceDays, "notifyUserDuringGrace": notifyDuringGrace, "customCheck": ref("PostureInventoryCheckInput"), "restrictedBundleIds": bundleIDs, "remediationScript": ref("PostureRemediationScript")})
+	schemas["PostureCheckPolicyReviseRequest"] = closedOpenAPIObject([]string{"expectedRevision", "name", "ruleIds", "groupIds"}, map[string]any{"expectedRevision": revisionNumber, "name": checkName, "ruleIds": checkIDs, "groupIds": groupIDs, "minimumOSVersion": minimumOS, "maximumOSVersion": maximumOS, "graceDays": graceDays, "notifyUserDuringGrace": notifyDuringGrace, "customCheck": ref("PostureInventoryCheckInput"), "restrictedBundleIds": bundleIDs, "remediationScript": ref("PostureRemediationScript")})
 	schemas["PostureCheckPolicyRetireRequest"] = closedOpenAPIObject([]string{"expectedRevision"}, map[string]any{"expectedRevision": revisionNumber})
 	paths[postureCheckPoliciesPath] = map[string]any{
 		"get":  operation("List compliance check policies", "Lists every check policy (live first) with its platform, current revision, required checks and assigned static groups, and the existing checks each platform offers. A device in no assigned group keeps the platform's default checks; a device in several is held to the union of their checks, each once. Read-only; requires fleet.read and group read. No body, query, Content-Type or Idempotency-Key.", read, "", "PostureCheckPolicyList", nil),
