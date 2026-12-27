@@ -20,12 +20,30 @@ const paths = {
   group: '/devices/groups/',
 }
 
-function referenceLink(ref: NotificationReference) {
-  return (
-    <Link to={paths[ref.kind] + ref.id}>
-      View {ref.kind} {ref.id}
-    </Link>
-  )
+function referenceFact(
+  label: string,
+  ref: NotificationReference,
+  eventType: string,
+) {
+  // For MDM outcomes the wire kind is operation, but the ID is a CommandUUID.
+  if (
+    ref.kind === 'operation' &&
+    (eventType === 'mdm.command.completed' ||
+      eventType === 'mdm.command.failed')
+  ) {
+    return {
+      label: 'MDM command',
+      value: <IdentifierCopy label="MDM command UUID" value={ref.id} />,
+    }
+  }
+  return {
+    label,
+    value: (
+      <Link to={paths[ref.kind] + ref.id}>
+        View {ref.kind} {ref.id}
+      </Link>
+    ),
+  }
 }
 
 type PanelOptions = {
@@ -65,12 +83,8 @@ function LinkedEvent({
             label: 'Record ID',
             value: <IdentifierCopy label="record ID" value={id} />,
           },
-          ...(subject
-            ? [{ label: 'Subject', value: referenceLink(subject) }]
-            : []),
-          ...(related
-            ? [{ label: 'Related', value: referenceLink(related) }]
-            : []),
+          ...(subject ? [referenceFact('Subject', subject, eventType)] : []),
+          ...(related ? [referenceFact('Related', related, eventType)] : []),
         ]}
       />
       <Button variant="secondary" onClick={() => onFilter(eventType)}>
