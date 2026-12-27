@@ -830,6 +830,19 @@ FROM maintenance_domain_cursors WHERE domain = $1 FOR UPDATE`, string(domain)).S
 			if command.RowsAffected() != 1 {
 				return ErrUnavailable
 			}
+			if domain == DomainRetention {
+				// Only retire receipts when the new run and its health evidence
+				// commit together. Predecessor upgrade tests also run this scheduler.
+				var present bool
+				if err := tx.QueryRow(ctx, `SELECT to_regprocedure('public.prune_maintenance_receipts()') IS NOT NULL`).Scan(&present); err != nil {
+					return ErrUnavailable
+				}
+				if present {
+					if _, err := tx.Exec(ctx, `SELECT public.prune_maintenance_receipts()`); err != nil {
+						return ErrUnavailable
+					}
+				}
+			}
 			nextDue := now.Add(schedule.Cadence)
 			// A full transient batch asks for another pass. Release the lease
 			// and let the scheduler visit other due domains before reclaiming.

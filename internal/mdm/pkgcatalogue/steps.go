@@ -614,9 +614,11 @@ func endScriptStep(ctx context.Context, tx pgx.Tx, step *scriptStep) error {
 		return ErrConflict
 	}
 	step.unstored = false
-	// Expiry is recorded on the package step. It has no script answer.
-	reason := ""
-	if step.reason == StepSuperseded {
+	reason := "answered"
+	switch step.reason {
+	case StepNotIssued, StepNoResult:
+		reason = "expired"
+	case StepSuperseded:
 		reason = "approval-ended"
 	}
 	return managedscript.CloseCatalogueRequest(ctx, tx, step.request, *step.closedAt, reason)

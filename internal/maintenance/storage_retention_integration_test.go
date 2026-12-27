@@ -1,0 +1,58 @@
+package maintenance
+
+import (
+	"testing"
+	"time"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/retention"
+)
+
+func TestRetentionJobPrunesSupersededListsAndOldReceipts(t *testing.T) {
+	t.Parallel()
+	h := startMaintenanceSchema(t)
+	ctx, pool := t.Context(), h.ApplicationPool()
+	source := retention.NewRuntimePolicyService(pool, nil)
+	if err := source.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	policy := retention.ProtocolRuntimePolicy()
+	policy.MaintenanceBatchSize = 2
+	policy.Revision = 2
+	setRuntimePolicyForMaintenanceTest(ctx, t, h, policy)
+	for _, q := range []string{
+		`INSERT INTO catalogue_availability_baseline_snapshots
+ SELECT gen_random_uuid(),label,stamp,stamp,sha256('x'),CASE WHEN label='partial' THEN 'partial' ELSE 'fresh' END,
+ label<>'partial', CASE WHEN label<>'partial' THEN stamp END
+ FROM (VALUES ('old',4000),('active',3000),('newest',2000),('partial',1000)) v(label,age_days)
+ CROSS JOIN LATERAL (SELECT now()-age_days*interval '1 day' AS stamp) d`,
+		`INSERT INTO catalogue_availability_baseline_state SELECT true,id,activated_at FROM catalogue_availability_baseline_snapshots WHERE generator_format='active'`,
+		`INSERT INTO catalogue_availability_baseline_rows(snapshot_id,package_kind,package_identity,platform,architecture,status)
+ SELECT id,'formula','fixture-'||n,'macos','arm64','unknown' FROM catalogue_availability_baseline_snapshots CROSS JOIN generate_series(1,5) n`,
+		`INSERT INTO quota_maintenance_receipts SELECT gen_random_uuid(),'resolved-identity-pruning',n,now()-CASE WHEN n=1 THEN interval '1 day' ELSE interval '400 days' END FROM generate_series(1,4) n`,
+		`INSERT INTO maintenance_domain_runs(run_id,domain,scheduled_at,completed_at)
+ SELECT run_id,'quota',completed_at-affected_count*interval '1 hour',CASE WHEN affected_count=2 THEN completed_at END FROM quota_maintenance_receipts WHERE affected_count IN (2,3)`,
+		`INSERT INTO retention_maintenance_receipts SELECT gen_random_uuid(),'raw-inventory-evidence',1,sha256('x'),now()-interval '500 days',n,now()-n*interval '1 day' FROM (VALUES(1),(400)) v(n)`,
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task := RetentionClassesTask{TaskDomain: DomainRetention, Service: retention.NewService(pool, maintenanceRetentionAppender{}), PolicySource: source}
+	scheduler, err := NewScheduler(pool, time.Minute, []Schedule{{Domain: DomainRetention, Cadence: time.Hour, BatchSize: 2}}, []Task{task})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ran, err := scheduler.RunOnce(ctx); err != nil || !ran {
+		t.Fatalf("RunOnce = %v, %v", ran, err)
+	}
+	for label, q := range map[string]string{
+		"superseded snapshot and all its rows": `SELECT string_agg(generator_format,',' ORDER BY generator_format)='active,newest,partial' AND (SELECT count(*) FROM catalogue_availability_baseline_rows)=15 FROM catalogue_availability_baseline_snapshots`,
+		"quota replay and health":              `SELECT array_agg(affected_count ORDER BY affected_count)=ARRAY[1,2,3]::bigint[] FROM quota_maintenance_receipts`,
+		"old retention receipt":                `SELECT count(*)=1 AND min(affected_count)=1 FROM retention_maintenance_receipts WHERE policy_authority_fingerprint=sha256('x')`,
+	} {
+		var ok bool
+		if err := pool.QueryRow(ctx, q).Scan(&ok); err != nil || !ok {
+			t.Errorf("%s: %v, %v", label, ok, err)
+		}
+	}
+}

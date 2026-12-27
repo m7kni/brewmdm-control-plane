@@ -456,6 +456,19 @@ func (service *Service) Run(ctx context.Context, input RunInput) (Result, error)
 		if err != nil {
 			return err
 		}
+		if input.Class == RawInventoryEvidence && affectedCount < int64(batchSize32) {
+			present, err := availabilityRetentionPresent(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if present {
+				var removed int64
+				if err := tx.QueryRow(ctx, `SELECT public.prune_availability_baselines($1,$2)`, cutoff, int64(batchSize32)-affectedCount).Scan(&removed); err != nil {
+					return fmt.Errorf("prune availability snapshots: %w", ErrUnavailable)
+				}
+				affectedCount += removed
+			}
+		}
 		classAffectedCount := affectedCount
 		var transitionCutoff time.Time
 		var transitionAffected int64
@@ -761,6 +774,15 @@ func implementedClass(class Class) bool {
 	default:
 		return false
 	}
+}
+
+// Upgrade proofs also exercise the job on predecessor schemas.
+func availabilityRetentionPresent(ctx context.Context, tx pgx.Tx) (bool, error) {
+	var present bool
+	if err := tx.QueryRow(ctx, `SELECT to_regprocedure('public.expired_availability_baselines(timestamptz)') IS NOT NULL`).Scan(&present); err != nil {
+		return false, ErrUnavailable
+	}
+	return present, nil
 }
 
 func deleteClass(ctx context.Context, tx pgx.Tx, queries *retentiondb.Queries, class Class, cutoff time.Time, batchSize int32) (int64, error) {

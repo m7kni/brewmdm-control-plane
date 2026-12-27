@@ -152,6 +152,13 @@ func TestScheduledScriptRunTimingAndExpiry(t *testing.T) {
 	if err := f.h.ApplicationPool().QueryRow(t.Context(), `SELECT COALESCE(closed_reason,'') FROM managed_script_run_requests WHERE id=$1`, expiredReq.ID).Scan(&closedReason); err != nil || closedReason != "expired" {
 		t.Fatalf("expired closed_reason = %q (%v), want expired", closedReason, err)
 	}
+	resp := f.people.call(operator, http.MethodGet, f.path("/runs"), nil)
+	var history struct{ ClosedRequests []managedscript.ClosedRequest }
+	if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &history) != nil || !slices.ContainsFunc(history.ClosedRequests, func(c managedscript.ClosedRequest) bool {
+		return c.ID == expiredReq.ID && c.ClosedReason == "expired"
+	}) {
+		t.Fatalf("expired request missing from history: %d %s", resp.Code, resp.Body)
+	}
 }
 
 func TestScheduledScriptRunModifiedAuthorityBeforeStart(t *testing.T) {
