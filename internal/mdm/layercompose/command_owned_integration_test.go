@@ -130,6 +130,8 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 			var profileUUID string
 			if err := pool.QueryRow(ctx, `SELECT a.desired_route,a.transition_state,p.raw_profile,p.profile_uuid::text,
     a.effective_profile_id=$2 AND a.desired_profile_id<>$2 AND a.profile_declaration_id IS NULL
+    AND a.route_reason='imperative_command_owned'
+    AND EXISTS(SELECT 1 FROM mdm_enrolment_validation_target WHERE enrolment_id=$1 AND platform='macos' AND model_family='Mac')
     AND NOT EXISTS(SELECT 1 FROM mdm_declaration_assignments da JOIN mdm_declarations d ON d.id=da.declaration_id WHERE da.enrolment_id=$1 AND d.origin='profile_route')
     AND NOT EXISTS(SELECT 1 FROM mdm_profile_route_actions WHERE assignment_id=a.id AND action='remove')
     FROM mdm_profile_assignments a JOIN mdm_profiles p ON p.id=a.desired_profile_id WHERE a.enrolment_id=$1`, e, old).Scan(&route, &state, &raw, &profileUUID, &clean); err != nil {

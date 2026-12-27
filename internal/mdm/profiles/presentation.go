@@ -31,9 +31,11 @@ func (service *Service) UploadInteractive(ctx context.Context, session auth.Sess
 	return store.storeProfile(ctx, session, service.validator, raw, enrolmentID, command, payload, key, "raw_upload", "upload", name)
 }
 
-// An unserved install is not ownership. Pin only the observed effect of this
-// assignment, never the default route for the whole enrolment.
-const commandOwnedLayer = `(a.owner='layer' AND a.effective_profile_id IS NOT NULL AND a.effective_route IS NOT DISTINCT FROM 'imperative')`
+// Only a Mac's observed command installation pins the layer. An iPhone or
+// iPad can take up declarative delivery when it reports capabilities after
+// enrolment. Use the same canonical platform as the route selector.
+const commandOwnedLayer = `(a.owner='layer' AND a.effective_profile_id IS NOT NULL AND a.effective_route IS NOT DISTINCT FROM 'imperative'
+ AND EXISTS (SELECT 1 FROM mdm_enrolment_validation_target target WHERE target.enrolment_id=a.enrolment_id AND target.platform='macos'))`
 
 func loadPresentation(ctx context.Context, tx pgx.Tx, id uuid.UUID, input *RouteInputs) error {
 	return tx.QueryRow(ctx, `SELECT COALESCE(a.visible_name,''),a.owner='patcher',`+commandOwnedLayer+` FROM mdm_profile_assignments a
