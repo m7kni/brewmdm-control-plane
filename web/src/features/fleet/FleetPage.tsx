@@ -2086,7 +2086,10 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
               Device details
             </Button>
           ) : null}
-          {consoleLinkVisible('diagnostics-level', session) ? (
+          {/* Settings navigation is fleet-only, but Diagnostics also offers
+              scoped lookups and overrides independently of fleet defaults. */}
+          {hasCapability('endpoint.update.read') ||
+          hasCapability('diagnostics.manage') ? (
             <Button variant="secondary" href={consoleHref('diagnostics-level')}>
               Diagnostics
             </Button>
