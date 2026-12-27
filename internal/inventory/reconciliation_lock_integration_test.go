@@ -49,7 +49,8 @@ func (tr reconciliationTrace) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, da
 
 func TestInventoryReconciliationLockBurst(t *testing.T) {
 	t.Parallel()
-	h := startInventorySchema(t)
+	// Include platform bindings and the patch rollup triggers in the measured transaction.
+	h := startAdoptionInventorySchema(t)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	cfg := h.ApplicationPool().Config()
@@ -63,7 +64,7 @@ func TestInventoryReconciliationLockBurst(t *testing.T) {
 	const devices = 8
 	var tokens [devices]endpoint.SessionTokenDigest
 	for i := range tokens {
-		tokens[i] = endpoint.SessionTokenDigest(seedInventoryAuthorityOnSchema(ctx, t, h, true))
+		tokens[i] = endpoint.SessionTokenDigest(seedAdoptionInventoryAuthority(ctx, t, h))
 	}
 	formulae := make([]inventoryFormula, 128)
 	for i := range formulae {
@@ -117,7 +118,7 @@ func TestInventoryReconciliationLockBurst(t *testing.T) {
 			peak = max(peak, pending)
 			t.Logf("%s upload %d: lock wait=%s hold=%s", phase, i, s.acquired.Sub(s.requested), s.committed.Sub(s.acquired))
 		}
-		t.Logf("%s: %d devices, %d formulae each, burst=%s peak concurrent lock calls=%d", phase, devices, len(formulae), elapsed, peak)
+		t.Logf("%s: %d devices, %d formulae and %d bytes each, burst=%s peak concurrent lock calls=%d", phase, devices, len(formulae), len(raw), elapsed, peak)
 
 		var heads, rollups int
 		err := h.ApplicationPool().QueryRow(ctx, `SELECT
