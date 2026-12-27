@@ -93,7 +93,8 @@ func TestFleetRollsUpMixedTerminalOutcomes(t *testing.T) {
 		fleetsim.BehaviourSilent, fleetsim.BehaviourOffline,
 	}
 	expected := map[fleetsim.Behaviour]int64{}
-	outcomes := fleet.Drive(ctx, store, func(index int) fleetsim.Behaviour {
+	pollCtx := auth.NewDeliveryFixture(t)(ctx)
+	outcomes := fleet.Drive(pollCtx, store, func(index int) fleetsim.Behaviour {
 		return behaviours[index%len(behaviours)]
 	})
 	for index := range fleetSize {
