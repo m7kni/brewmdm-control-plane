@@ -119,7 +119,7 @@ jobs:
           package-manager-cache: false
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        uses: rknightion/.github/.github/actions/setup-just@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
       - name: Verify just comes from the runner image
         run: |
           command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
