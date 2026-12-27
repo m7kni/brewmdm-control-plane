@@ -142,10 +142,14 @@ test(
     const table = page.getByRole('table', {
       name: 'Configured notification destinations',
     })
-    const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true })
+    const dismiss = (region) =>
+      region.getByRole('button', { name: 'Dismiss', exact: true }).click()
     await page.goto(settings + '?keep=yes&recordId=' + id)
     await expect(table).toBeVisible()
-    const panel = page.getByRole('region', { name: 'Notification event' })
+    const panel = page.getByRole('region', {
+      name: 'Notification event',
+      exact: true,
+    })
     await expect(panel).toContainText(id)
     await expect(panel).toContainText(event.displayName)
     await expect(panel).toContainText(event.eventType)
@@ -161,21 +165,25 @@ test(
       .click()
     await expect(table).not.toContainText(healthy.destination)
     await expect(table).toContainText(paused.destination)
-    await dismiss.click()
+    await dismiss(panel)
     await expect(page).toHaveURL(settings + '?keep=yes')
     await expect(panel).toHaveCount(0)
     await page.goto(settings + '?recordId=' + unknown)
-    await expect(page.getByRole('alert')).toContainText(/event/i)
+    await expect(panel.getByRole('alert')).toContainText(/event/i)
     await expect(table).toContainText(healthy.destination)
-    await dismiss.click()
+    await dismiss(panel)
     await expect(page).toHaveURL(settings)
+    await expect(panel).toHaveCount(0)
     await page.goto(settings + '?testId=' + operation)
-    await expect(
-      page.getByRole('region', { name: 'Test delivery' }),
-    ).toContainText(operation)
+    const testPanel = page.getByRole('region', {
+      name: 'Test delivery',
+      exact: true,
+    })
+    await expect(testPanel).toContainText(operation)
     await expect(table).toBeVisible()
-    await dismiss.click()
+    await dismiss(testPanel)
     await expect(page).toHaveURL(settings)
+    await expect(testPanel).toHaveCount(0)
     await expect(reads).toEqual([
       ['GET', endpoint + id, null],
       ['GET', endpoint + unknown, null],

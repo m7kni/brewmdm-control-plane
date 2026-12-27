@@ -93,29 +93,31 @@ export function NotificationLinkPanel(options: PanelOptions) {
   }
   return (
     <Panel>
-      {testId !== null ? (
-        <section aria-label="Test delivery">
-          <h2>Test delivery</h2>
-          {validateUUIDIdentifier(testId) === null ? (
-            <>
-              <IdentifierCopy label="test ID" value={testId} />
-              <p>
-                Test deliveries are not saved as events. Check the destination
-                status below or send another test.
-              </p>
-            </>
-          ) : (
-            <p role="alert">The test delivery link is invalid.</p>
-          )}
-        </section>
-      ) : recordId !== null ? (
-        <section aria-label="Notification event">
+      <section
+        aria-label={testId !== null ? 'Test delivery' : 'Notification event'}
+      >
+        {testId !== null ? (
+          <>
+            <h2>Test delivery</h2>
+            {validateUUIDIdentifier(testId) === null ? (
+              <>
+                <IdentifierCopy label="test ID" value={testId} />
+                <p>
+                  Test deliveries are not saved as events. Check the destination
+                  status below or send another test.
+                </p>
+              </>
+            ) : (
+              <p role="alert">The test delivery link is invalid.</p>
+            )}
+          </>
+        ) : recordId !== null ? (
           <LinkedEvent {...options} id={recordId} />
-        </section>
-      ) : null}
-      <Button variant="secondary" onClick={dismiss}>
-        Dismiss
-      </Button>
+        ) : null}
+        <Button variant="secondary" onClick={dismiss}>
+          Dismiss
+        </Button>
+      </section>
     </Panel>
   )
 }
