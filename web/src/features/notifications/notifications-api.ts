@@ -1,3 +1,4 @@
+import { validateUUIDIdentifier } from '../../components/entity-picker'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import {
   consolePollHeaders,
@@ -111,6 +112,54 @@ export function listNotificationEvents(): Promise<
   readonly NotificationEvent[]
 > {
   return getItems('/api/v1/notifications/events', isEvent)
+}
+
+export interface NotificationReference {
+  readonly kind: 'device' | 'enrolment' | 'operation' | 'group'
+  readonly id: string
+}
+
+function isReference(value: unknown): value is NotificationReference | null {
+  return (
+    value === null ||
+    (record(value) &&
+      (value.kind === 'device' ||
+        value.kind === 'enrolment' ||
+        value.kind === 'operation' ||
+        value.kind === 'group') &&
+      typeof value.id === 'string' &&
+      validateUUIDIdentifier(value.id) === null)
+  )
+}
+
+export async function readNotificationRecord(id: string, signal: AbortSignal) {
+  if (validateUUIDIdentifier(id) !== null)
+    throw ConsoleAPIError.invalidResponse()
+  const response = await request(`/api/v1/notifications/event-records/${id}`, {
+    headers: headers(),
+    signal,
+  })
+  const data: unknown = await response.json()
+  if (
+    !record(data) ||
+    data.id !== id ||
+    typeof data.eventType !== 'string' ||
+    !data.eventType ||
+    typeof data.occurredAt !== 'string' ||
+    !Number.isFinite(Date.parse(data.occurredAt)) ||
+    typeof data.consoleUrl !== 'string' ||
+    !isReference(data.subject) ||
+    !isReference(data.related)
+  ) {
+    throw ConsoleAPIError.invalidResponse()
+  }
+  return {
+    id,
+    eventType: data.eventType,
+    occurredAt: data.occurredAt,
+    subject: data.subject,
+    related: data.related,
+  }
 }
 
 export function listNotificationSinks(
