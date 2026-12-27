@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
@@ -144,15 +143,15 @@ FOR UPDATE OF assignment SKIP LOCKED`, candidateAssignment, candidateEnrolment, 
 		if err := loadPresentation(ctx, tx, assignmentID, &input); err != nil {
 			return err
 		}
+		var decision RouteDecision
 		if present {
-			input.Templated = configvariable.HasXMLMarker(raw)
+			decision, err = input.selectForProfile(raw)
+			if err != nil || !decision.Persistable {
+				return nil
+			}
 		}
 		switch owner {
 		case "layer":
-			decision, err := SelectRoute(input)
-			if present && (err != nil || !decision.Persistable) {
-				return nil
-			}
 			if present && route != string(decision.Route) {
 				_, err = tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id) SELECT 'route',$1 WHERE NOT EXISTS(SELECT 1 FROM mdm_layer_triggers WHERE kind='route' AND enrolment_id=$1)`, enrolmentID)
 				return err
@@ -184,13 +183,6 @@ FOR UPDATE OF assignment SKIP LOCKED`, candidateAssignment, candidateEnrolment, 
 			return nil
 		}
 		if present {
-			decision, err := SelectRoute(input)
-			if err != nil {
-				return nil
-			}
-			if !decision.Persistable {
-				return nil
-			}
 			digest := RouteInputDigest(input, decision)
 			// A pre-activation-link assignment may already have a completed
 			// apply action. Give its repair a fresh generation so retired

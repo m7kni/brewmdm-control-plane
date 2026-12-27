@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 )
 
 // LayerDelayedAuthorityTx refuses stale work without mutating authority. A
@@ -98,8 +97,7 @@ func (store *PostgresStore) LayerDelayedAuthorityTx(ctx context.Context, tx pgx.
 	}
 	var decision RouteDecision
 	if present {
-		input.Templated = configvariable.HasXMLMarker(raw)
-		decision, err = SelectRoute(input)
+		decision, err = input.selectForProfile(raw)
 		if err != nil || !decision.Persistable || string(decision.Route) != route {
 			return false, nil
 		}

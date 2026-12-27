@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 )
 
@@ -190,8 +189,7 @@ WHERE assignment.id=$1 AND assignment.enrolment_id=$2 FOR UPDATE OF assignment`,
 		return false, nil
 	}
 	if present {
-		input.Templated = configvariable.HasXMLMarker(raw)
-		decision, err := SelectRoute(input)
+		decision, err := input.selectForProfile(raw)
 		if err != nil || !decision.Persistable || string(decision.Route) != route {
 			return false, nil
 		}

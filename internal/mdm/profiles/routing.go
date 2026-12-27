@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 )
@@ -56,6 +57,13 @@ type RouteDecision struct {
 	Route       Route
 	Reason      RouteReason
 	Persistable bool
+}
+
+// selectForProfile completes the locked assignment inputs before selecting
+// a route. Keep the template flag for the digest recorded with the decision.
+func (input *RouteInputs) selectForProfile(raw []byte) (RouteDecision, error) {
+	input.Templated = configvariable.HasXMLMarker(raw)
+	return SelectRoute(*input)
 }
 
 // SelectRoute applies the product floor independently from Apple's generated
