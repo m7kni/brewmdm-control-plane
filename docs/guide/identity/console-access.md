@@ -91,7 +91,11 @@ when it moves between groups, and pagination cursors recheck current membership
 on every page. Group selectors and group summaries show only permitted groups
 and their current members, while creating, changing or deleting group rules and
 rosters stays fleet-wide. Navigation reflects the person's effective access for
-each feature, not the scope of any one role. For token limits, see
+each feature, not the scope of any one role. Links to fleet-wide pages and
+settings require the corresponding fleet-wide access. A group-limited reader
+with `endpoint.update.read` or `diagnostics.manage` can still open Diagnostics
+from Devices. The former permits scoped lookups; the latter permits scoped
+overrides. For token limits, see
 [automation credentials](#give-automation-a-separate-credential).
 
 If all selected groups are deleted, the assignment remains limited and covers no
