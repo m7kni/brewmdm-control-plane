@@ -168,6 +168,10 @@ func (listening listeningNodeServer) ListenAndServe() error {
 		_ = listener.Close()
 		return errors.New("control plane node could not record that it is serving")
 	}
+	if err := obs.RegisterServingDeliveryDeferrals(); err != nil {
+		_ = listener.Close()
+		return errors.New("control plane delivery deferral metrics could not start")
+	}
 	// Shutdown waits for requests in flight. A held agent poll can outlast the
 	// time a host gives a stopping process, so it is told to answer at once.
 	stopping, stop := context.WithCancel(context.Background())
