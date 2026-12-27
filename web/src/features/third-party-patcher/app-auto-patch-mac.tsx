@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Timestamp } from '../../components'
-import { appNotListedHint } from '../../lib/app-list-hint'
+import { appNotListedCheck, appNotListedHint } from '../../lib/app-list-hint'
 import { deviceErrorText } from '../../lib/device-error-text'
 import type {
   AssignmentMac,
@@ -123,6 +123,13 @@ export function rolloutText(mac: AssignmentMac): string {
   // A Mac that already has something keeps its state, but new work is held.
   const label = rolloutLabels[reason === 'review-required' ? 'held' : state]
   if (reason === '') return label
+  if (
+    reason === 'installer-pending' &&
+    mac.observedInstallation === 'absent' &&
+    mac.definitionFiles === 'installed' &&
+    mac.definitionFilesCurrent
+  )
+    return `${label}. Updates wait for the Mac’s app list to confirm the App Auto-Patch build. ${appNotListedCheck}`
   return `${label}. ${rolloutReasons[reason] ?? reason.replaceAll('-', ' ')}`
 }
 
@@ -155,7 +162,7 @@ export function installationText(
     case 'independent':
       return 'Installed by another manager'
     case 'absent':
-      return 'Not installed'
+      return 'Missing from the Mac’s app list'
     default:
       return 'Not known'
   }
