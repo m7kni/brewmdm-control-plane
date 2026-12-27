@@ -167,11 +167,11 @@ An Owner or Admin's agent credential can do it within its issuer's authority. Cu
   If the right has gone at that moment, the run ends and does not come back with the right. A right that
   is lost and restored between two fetches leaves the run in place. If several people asked for the same run,
   it lasts while one of them could still ask. A Mac that already started it still reports the result. The run list
-  shows a run that ended before it started, with the reason. Assigned scripts, retries and package scripts do not depend on a person.
+  shows a run that ended before it started, with the reason. Group-assigned scripts, their retries and package scripts do not depend on a person.
 - If you can run scripts only on some groups, open **Library > Scripts** to see approved revisions. You can run them
   on eligible Macs in your groups even when another group holds the only approval. You see counts and results for your
   groups, not drafts, script bodies or other groups' assignments. Only the latest revision is visible, and only while it
-  is approved. A direct link to an unapproved or archived script shows a not-found page. Scheduled runs and retries stay
+  is approved. A direct link to an unapproved or archived script shows a not-found page. Recurring group assignments and their retries stay
   with the assigned groups.
 
 ### Create a script
@@ -215,6 +215,20 @@ If you have a receipt but no result, check **Withdrawn Run now requests** for
 a reason the request ended. If it is still pending, check **Script readiness** on the Mac's record.
 A request can wait for an agent update or for someone to sign in. A receipt alone
 cannot tell you whether running the script again would repeat a change.
+
+### Schedule a one-off script run
+
+In the **Run now** dialog, choose **Schedule for later**, enter a future **Start time (viewer local time)**
+and confirm the target Macs. The same approval and target permissions as **Run now** apply. Each
+scheduled request is separate from other requests for the script. The Mac cannot receive it before
+the start time, and it expires 24 hours after that time. Approval and the requester's current rights
+are checked again before delivery.
+
+On the script page, **Pending scheduled runs** lists requests waiting for their start time or handoff.
+Choose **Cancel** on a row to cancel it before handoff. Cancellation is refused once the Mac has
+received the run, or the request has completed or expired. A cancelled request cannot be resumed;
+schedule another if needed. Cancellation records `operation.schedule.cancelled` and
+`operation.target.terminal` audit events for the request.
 
 ### Who a script runs as
 

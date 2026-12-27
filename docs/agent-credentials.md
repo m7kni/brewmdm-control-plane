@@ -205,6 +205,9 @@ revision and can target only Macs within their reach. Read the same path with
 `GET` for reported runs. `GET /api/v1/devices/{deviceId}/script-runs` returns
 404 when the device is outside the issuer's reach. A receipt records a request.
 The Mac can still be waiting for an agent update or for someone to sign in.
+To schedule a one-off run, include a future `startsAt` timestamp. Use the
+[script API reference](api/reference/scripts.md) to list pending scheduled requests and cancel one
+before handoff.
 
 ## Enrolment profiles from an agent credential
 
