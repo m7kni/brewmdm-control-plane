@@ -102,7 +102,7 @@ export function CheckPoliciesPage() {
     new Map(),
   )
   const [scriptListError, setScriptListError] = useState<string | null>(null)
-  const [loadingScripts, setLoadingScripts] = useState(false)
+  const [retryingScripts, setRetryingScripts] = useState(false)
   const scriptListRequest = useRef<AbortController | null>(null)
   const [scriptAssignments, setScriptAssignments] = useState<
     readonly ManagedScriptAssignment[]
@@ -141,31 +141,33 @@ export function CheckPoliciesPage() {
   const [reloading, setReloading] = useState(false)
   const [retiring, setRetiring] = useState<CheckPolicy | null>(null)
 
-  const readApprovedScripts = useCallback(async () => {
+  const readApprovedScripts = useCallback(() => {
     if (!mayRunScripts) return
     scriptListRequest.current?.abort()
     const request = new AbortController()
     scriptListRequest.current = request
-    setLoadingScripts(true)
-    try {
-      const response = await scriptsApi.list(request.signal)
-      if (request.signal.aborted) return
-      const approved = response.items.filter(
-        (script) => script.archivedAt === null && script.latestRevisionApproved,
-      )
-      setApprovedScripts(approved)
-      setScriptNames(
-        new Map(response.items.map((script) => [script.id, script.name])),
-      )
-      setScriptListError(null)
-    } catch (error) {
-      if (!request.signal.aborted) setScriptListError(failureMessage(error))
-    } finally {
-      if (!request.signal.aborted) {
+    return scriptsApi
+      .list(request.signal)
+      .then((response) => {
+        if (request.signal.aborted) return
+        const approved = response.items.filter(
+          (script) =>
+            script.archivedAt === null && script.latestRevisionApproved,
+        )
+        setApprovedScripts(approved)
+        setScriptNames(
+          new Map(response.items.map((script) => [script.id, script.name])),
+        )
+        setScriptListError(null)
+      })
+      .catch((error: unknown) => {
+        if (!request.signal.aborted) setScriptListError(failureMessage(error))
+      })
+      .finally(() => {
+        if (request.signal.aborted) return
         scriptListRequest.current = null
-        setLoadingScripts(false)
-      }
-    }
+        setRetryingScripts(false)
+      })
   }, [mayRunScripts, scriptsApi])
 
   const load = useCallback(async () => {
@@ -864,8 +866,11 @@ export function CheckPoliciesPage() {
                       <Button
                         type="button"
                         variant="outline"
-                        disabled={busy || loadingScripts}
-                        onClick={() => void readApprovedScripts()}
+                        disabled={busy || reloading || retryingScripts}
+                        onClick={() => {
+                          setRetryingScripts(true)
+                          void readApprovedScripts()
+                        }}
                       >
                         Try again
                       </Button>
