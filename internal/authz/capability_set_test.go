@@ -1,14 +1,15 @@
 package authz_test
 
 import (
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"testing"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
-// The fold retains the enrolment atom outside the console projection.
-// Audit reads are projected; recovery authority is not an ordinary preset.
+// Presets retain the enrolment capability outside the console projection.
+// Audit reads are projected; no preset holds the retired authenticator capability.
 func TestPresetRetainsOnlyAdmittedLegacyAuthority(t *testing.T) {
-	capabilities := []authz.Capability{authz.FleetRead, authz.AuditRead, authz.AccessMutate, authz.ManageAuthenticators, authz.ApproveDeviceEnrollment}
+	capabilities := []authz.Capability{authz.FleetRead, authz.AuditRead, authz.AccessMutate, "manage_authenticators", authz.ApproveDeviceEnrollment}
 	for _, tc := range []struct {
 		role authz.Role
 		want []bool
