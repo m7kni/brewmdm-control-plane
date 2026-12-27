@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/fleetsim"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
@@ -32,7 +33,8 @@ func TestFleetFansOutToEveryTargetExactlyOnce(t *testing.T) {
 		t.Fatalf("created targets = %d, want %d", len(created.Targets), fleetSize)
 	}
 
-	outcomes := fleet.Drive(ctx, store, func(int) fleetsim.Behaviour { return fleetsim.BehaviourFail })
+	pollCtx := auth.NewDeliveryFixture(t)(ctx)
+	outcomes := fleet.Drive(pollCtx, store, func(int) fleetsim.Behaviour { return fleetsim.BehaviourFail })
 	// A poll can see no offer because work was deferred, closed or never
 	// queued. Compare the durable attempts with the authority decisions, not
 	// just the number of responses observed by the simulated endpoints.
@@ -187,7 +189,8 @@ func TestFleetSurvivesConcurrentTerminalReportsWithoutLosingTargets(t *testing.T
 
 	// Every endpoint races to a terminal report at once. This is the
 	// contention case a real fleet produces and a serialised loop never does.
-	outcomes := fleet.Drive(ctx, store, func(int) fleetsim.Behaviour { return fleetsim.BehaviourFail })
+	pollCtx := auth.NewDeliveryFixture(t)(ctx)
+	outcomes := fleet.Drive(pollCtx, store, func(int) fleetsim.Behaviour { return fleetsim.BehaviourFail })
 	if err := fleetsim.FirstError(outcomes); err != nil {
 		t.Fatalf("concurrent terminal reports: %v", err)
 	}
