@@ -1,13 +1,60 @@
 package pkgcatalogue
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher/aaprelease"
+	"github.com/m7kni/brewmdm-protocol/go/definitionfiles"
 )
+
+func TestSharedDefinitionPackageAndEvidence(t *testing.T) {
+	title := thirdpartypatcher.AppAutoPatchTitle{PatcherLabel: "firefoxpkg", TargetBundleIdentifier: "org.mozilla.firefox", PublisherTeamID: "43AQ936H96", Install: thirdpartypatcher.InstallUpdate}
+	m, ok := thirdpartypatcher.ReviewedDefinitions(aaprelease.Pinned(), title)
+	if !ok || m.SameSource(thirdpartypatcher.LegacyDefinitionSource()) || len(m.Fixed()) > definitionfiles.DefinitionFilesV1FilesPerScope {
+		t.Fatal("shared source must fit one scope but not the legacy reader")
+	}
+	var installed []flatpkg.PackagedFile
+	for _, file := range m.Files {
+		digest, err := hex.DecodeString(file.SHA256)
+		if err != nil || len(digest) != sha256.Size {
+			t.Fatal("invalid reviewed digest")
+		}
+		installed = append(installed, flatpkg.PackagedFile{Path: m.Root + file.Path, Size: file.Size, SHA256: [sha256.Size]byte(digest), Mode: 0o755})
+	}
+	if _, ok := reviewedFiles(thirdpartypatcher.CurrentDefinitionSource(), installed); ok {
+		t.Fatal("live admission accepted the shared package")
+	}
+	record, ok := reviewedFiles(m, installed)
+	if !ok {
+		t.Fatal("shared review refused the packaged files")
+	}
+	files, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(review)
+	if !definitionSourceMatches(files, review, digest[:]) {
+		t.Fatal("hosted reader lost part of the review")
+	}
+	if state, packaged := m.Compare(EvidenceFileMetadata, files); state != DefinitionFilesHelperPending || !packaged {
+		t.Fatalf("without helper: %s, %t", state, packaged)
+	}
+	installed[len(installed)-1].SHA256[0] ^= 1
+	if _, ok := reviewedFiles(m, installed); ok {
+		t.Fatal("accepted a changed last fragment")
+	}
+}
 
 // reviewedDefinitionScope stands for a resolved scope over three reviewed files.
 func reviewedDefinitionScope() (definitionScope, []thirdpartypatcher.DefinitionFile) {
@@ -15,7 +62,7 @@ func reviewedDefinitionScope() (definitionScope, []thirdpartypatcher.DefinitionF
 	var files []thirdpartypatcher.DefinitionFile
 	for i, path := range []string{"Installomator.sh", "fragments/functions.sh", "fragments/labels/example.sh"} {
 		file := thirdpartypatcher.DefinitionFile{Path: path, Size: i + 1, SHA256: strings.Repeat(string(rune('a'+i)), 64)}
-		scope.reviewed.Files[i] = file
+		scope.reviewed.Files = append(scope.reviewed.Files, file)
 		scope.scope.Paths = append(scope.scope.Paths, path)
 		files = append(files, file)
 	}

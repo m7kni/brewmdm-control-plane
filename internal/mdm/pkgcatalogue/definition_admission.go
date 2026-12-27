@@ -240,7 +240,7 @@ func (s *Service) ApproveDefinitions(ctx context.Context, session auth.Session, 
 // the reviewed ones: same paths and bytes, owned by root:wheel, with the script
 // the patcher runs executable.
 func reviewedFiles(review thirdpartypatcher.DefinitionPayload, installed []flatpkg.PackagedFile) ([]map[string]any, bool) {
-	if len(installed) != len(review.Files) {
+	if len(installed) == 0 || len(installed) != len(review.Files) {
 		return nil, false
 	}
 	byPath := make(map[string]flatpkg.PackagedFile, len(installed))

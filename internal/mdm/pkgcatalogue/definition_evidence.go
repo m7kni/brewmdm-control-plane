@@ -136,8 +136,6 @@ WHERE d.id=$1 AND d.enrolment_id=$2 AND b.patcher_generation=$3
 	if hosted.enrolment != d.Enrolment || hosted.generation != d.Generation || json.Unmarshal(review, &reviewed) != nil {
 		return definitionScope{}, nil, nil
 	}
-	// The package holds three files. The patcher installs its helper itself,
-	// at a fixed location in the same reviewed binding.
 	fixed := reviewed.Fixed()
 	slices.SortFunc(fixed, func(a, b thirdpartypatcher.DefinitionFile) int { return cmp.Compare(a.Path, b.Path) })
 	out.reviewed, out.scope.Paths = reviewed, make([]string, 0, len(fixed))
@@ -163,6 +161,18 @@ WHERE d.id=$1 AND d.enrolment_id=$2 AND b.patcher_generation=$3
 	}
 	digest := sha256.Sum256(binding)
 	return out, digest[:], nil
+}
+
+// readerDefinitionScope gates both issuing scopes and accepting reports.
+// Definition files v1 advertises no support for the expanded paths. Do not
+// apply this reader check to stored evidence: the command poll must still see
+// a mismatch for the current send even when it cannot issue another scope.
+func (s *Service) readerDefinitionScope(ctx context.Context, tx pgx.Tx, d observation.ReportingDevice, attempt uuid.UUID) (definitionScope, []byte, error) {
+	found, binding, err := s.resolveDefinitionScope(ctx, tx, d, attempt)
+	if err != nil || binding == nil || !found.reviewed.SameSource(s.legacyDefinitionReader) {
+		return definitionScope{}, nil, err
+	}
+	return found, binding, nil
 }
 
 // DefinitionFileScopePage lists a bounded page for the authenticated Mac alone.
@@ -207,7 +217,7 @@ func (s *Service) ListDefinitionFileScopes(ctx context.Context, token endpoint.S
 			out.NextAfter = &sent[len(sent)-1].Item
 		}
 		for _, latest := range sent {
-			found, binding, err := s.resolveDefinitionScope(ctx, tx, d, latest.Attempt)
+			found, binding, err := s.readerDefinitionScope(ctx, tx, d, latest.Attempt)
 			if err != nil {
 				return err
 			}
@@ -253,7 +263,7 @@ func (s *Service) AcceptDefinitionFileReport(ctx context.Context, token endpoint
 		if err != nil {
 			return err
 		}
-		found, binding, err := s.resolveDefinitionScope(ctx, tx, d, report.AttemptID)
+		found, binding, err := s.readerDefinitionScope(ctx, tx, d, report.AttemptID)
 		if err != nil {
 			return err
 		}

@@ -114,6 +114,8 @@ type Service struct {
 	// definitionSource is the reviewed file tree a definitions package must
 	// hold exactly (definition_admission.go).
 	definitionSource func() thirdpartypatcher.DefinitionPayload
+	// Reader support is independent of which package is open for admission.
+	legacyDefinitionReader thirdpartypatcher.DefinitionPayload
 	// patcherNeedsReview reports whether an App Auto-Patch assignment that covers
 	// the Mac needs a new review, which holds new patcher work for it.
 	patcherNeedsReview func(context.Context, pgx.Tx, uuid.UUID) (bool, error)
@@ -128,7 +130,8 @@ func NewService(pool *pgxpool.Pool) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{pool: pool, appender: audit.NewPostgresAppender(), definitionSource: thirdpartypatcher.CurrentDefinitionSource, patcherNeedsReview: reviews.NeedsReviewTx}
+	s := &Service{pool: pool, appender: audit.NewPostgresAppender(), definitionSource: thirdpartypatcher.CurrentDefinitionSource,
+		legacyDefinitionReader: thirdpartypatcher.LegacyDefinitionSource(), patcherNeedsReview: reviews.NeedsReviewTx}
 	if _, err := rand.Read(s.managedCursorKey[:]); err != nil {
 		return nil, err
 	}
