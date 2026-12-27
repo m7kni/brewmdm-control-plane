@@ -50,15 +50,14 @@ func (f ledgerFixture) seedUserEnrolment(t *testing.T, account string) uuid.UUID
 	return id
 }
 
-// On a User Enrolment the management app is licensed to the person: BrewMDM
+// On a User Enrolment each assigned app is licensed to the person: BrewMDM
 // registers the Managed Apple Account, waits for Apple to associate it, assigns
 // one licence for all of the person's devices, installs with PurchaseMethod 1,
-// and releases the licence when the last device leaves. No other app is licensed
-// there (#4395).
-func TestManagementAppIsLicensedToThePersonOnUserEnrolment(t *testing.T) {
+// and releases each licence when its last assignment or enrolment goes away.
+func TestAssignedAppsAreLicensedToThePersonOnUserEnrolment(t *testing.T) {
 	f := newCustodyFixture(t)
 	f.activate(t, 0)
-	const managementApp, account = "app.example.management", "person@example.test"
+	const bundle, managementApp, account = "app.example.other", "app.example.management", "person@example.test"
 	asset, other := Asset{AdamID: "123456", PricingParam: "STDQ"}, Asset{AdamID: "654321", PricingParam: "STDQ"}
 	groups := catalogueStoreFixture{ledgerFixture: f.ledgerFixture, session: f.session}
 	group := groups.seedGroup(t, "Personal devices")
@@ -68,9 +67,7 @@ func TestManagementAppIsLicensedToThePersonOnUserEnrolment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO runtime_settings(key,value,revision,updated_by_user_id,updated_by_session_id,updated_at)
-VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp())`, managementApp, f.session.UserID, f.session.ID)
-	for adam, bundle := range map[string]string{asset.AdamID: managementApp, other.AdamID: "app.example.other"} {
+	for adam, bundle := range map[string]string{asset.AdamID: bundle, other.AdamID: managementApp} {
 		if err := recordBundle(f.ctx, f.h.ApplicationPool(), ContentMetadata{AdamID: adam, BundleID: bundle, Name: "Fixture", Kind: "iosSoftware"}); err != nil {
 			t.Fatal(err)
 		}
@@ -81,6 +78,7 @@ VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp()
 	}
 
 	var licences []Operation
+	wantAsset := asset
 	var created, status string
 	config := fixture(t, "service-config.json")
 	config = bytes.Replace(config, []byte(`"clientConfig":`), []byte(`"getAssets":"https://vpp.itunes.apple.com/mdm/v2/assets","getUsers":"https://vpp.itunes.apple.com/mdm/v2/users","createUsers":"https://vpp.itunes.apple.com/mdm/v2/users/create","clientConfig":`), 1)
@@ -130,8 +128,8 @@ VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp()
 				ClientUserIDs []string `json:"clientUserIds"`
 				SerialNumbers []string
 			}
-			if json.NewDecoder(r.Body).Decode(&request) != nil || !slices.Equal(request.Assets, []Asset{asset}) || created == "" || !slices.Equal(request.ClientUserIDs, []string{created}) || request.SerialNumbers != nil {
-				t.Fatalf("the licence request is not for the management app and the person: %+v", request)
+			if json.NewDecoder(r.Body).Decode(&request) != nil || !slices.Equal(request.Assets, []Asset{wantAsset}) || created == "" || !slices.Equal(request.ClientUserIDs, []string{created}) || request.SerialNumbers != nil {
+				t.Fatalf("the licence request is not for the expected app and the person: %+v", request)
 			}
 			operation := Associate
 			if r.URL.Path == "/mdm/v2/assets/disassociate" {
@@ -184,10 +182,9 @@ VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp()
 	}
 
 	sweep() // The catalogue observation that licensing needs.
-	for _, assigned := range []Asset{asset, other} {
-		if err := service.ReplaceLicenceAssignment(f.ctx, f.session, f.unit.ID, assigned.AdamID, assigned.PricingParam, []string{group.String()}, true); err != nil {
-			t.Fatal(err)
-		}
+	// No management app is configured or assigned.
+	if err := service.ReplaceLicenceAssignment(f.ctx, f.session, f.unit.ID, asset.AdamID, asset.PricingParam, []string{group.String()}, true); err != nil {
+		t.Fatal(err)
 	}
 	sweep()
 	sweep()
@@ -196,9 +193,6 @@ VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp()
 	}
 	if device := read(asset, phone); device.LicenceAutomation != managedAccountPending {
 		t.Fatalf("an account Apple has not associated reads %+v", device)
-	}
-	if device := read(other, phone); device.LicenceAutomation != managementAppOnly || device.Licence != "not-device-enrolment" {
-		t.Fatalf("another app on a personal iPhone reads %+v", device)
 	}
 
 	// A later assignment must also restart a personal install that ran out of retries.
@@ -221,9 +215,9 @@ VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp()
 	}
 
 	groups.syncInstalls(t)
-	target := installTarget{Enrolment: phone, Adam: asset.AdamID, Pricing: asset.PricingParam, Serial: created, Bundle: managementApp}
+	target := installTarget{Enrolment: phone, Adam: asset.AdamID, Pricing: asset.PricingParam, Serial: created, Bundle: bundle}
 	if err := f.h.MigrationPool().QueryRow(f.ctx, `SELECT id FROM mdm_apps_books_installs WHERE enrolment_id=$1 AND retired_at IS NULL`, phone).Scan(&target.ID); err != nil {
-		t.Fatalf("a personal iPhone does not have exactly the management app to install: %v", err)
+		t.Fatalf("a personal iPhone does not have the required app to install: %v", err)
 	}
 	var separate bool
 	if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT i.serial_number IS NULL AND to_jsonb(i)->>'client_user_id'=$2
@@ -241,17 +235,40 @@ VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp()
 		t.Fatalf("queued installs = %d, payload %s", count, payload)
 	}
 
+	// A second, direct assignment shares the registration but not the licence.
+	exec(`INSERT INTO runtime_settings(key,value,revision,updated_by_user_id,updated_by_session_id,updated_at)
+VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp())`, managementApp, f.session.UserID, f.session.ID)
+	wantAsset = other
+	for _, assigned := range []bool{true, false} {
+		if err := service.SetDeviceAssignment(f.ctx, f.session, f.uid, other, phone, assigned); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			sweep()
+		}
+		want := "released"
+		if assigned {
+			want = "assigned"
+		}
+		if device := read(other, phone); device.Licence != want {
+			t.Fatalf("direct assignment: got %+v, want %s", device, want)
+		}
+		if device := read(asset, phone); device.Licence != "assigned" {
+			t.Fatalf("the original app lost its licence: %+v", device)
+		}
+	}
+	wantAsset = asset
 	exec(`DELETE FROM device_group_enrolment_membership_spans WHERE enrolment_id=$1`, phone)
 	sweep()
 	sweep()
-	if len(licences) != 1 {
+	if !slices.Equal(licences, []Operation{Associate, Associate, Disassociate}) {
 		t.Fatal("the person's licence was released while another of their iPhones needs it")
 	}
-	exec(`DELETE FROM device_group_enrolment_membership_spans WHERE enrolment_id=$1`, second)
+	exec(`UPDATE mdm_enrolments SET enabled=false,checked_out=true,token_update_tally=0,topic=NULL,push_magic=NULL,token_hex=NULL WHERE id=$1`, second)
 	for range 3 {
 		sweep()
 	}
-	if !slices.Equal(licences, []Operation{Associate, Disassociate}) {
+	if !slices.Equal(licences, []Operation{Associate, Associate, Disassociate, Disassociate}) {
 		t.Fatalf("after the last iPhone left: %v", licences)
 	}
 }

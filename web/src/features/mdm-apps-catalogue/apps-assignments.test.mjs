@@ -458,12 +458,12 @@ test('device licensing sends explicit intent and keeps failures separate from Ap
     installedApps: { ...devices.installedApps, groups: new Map() },
   })
   assert.deepEqual(await client.readAssignmentDevices(asset, null), parsed())
-  for (const outcome of ['management-app-only', 'managed-account-pending']) {
+  devices.devices[0].licenceAutomation = 'managed-account-pending'
+  assert.deepEqual(await client.readAssignmentDevices(asset, null), parsed())
+  for (const outcome of ['management-app-only', 'installed']) {
     devices.devices[0].licenceAutomation = outcome
-    assert.deepEqual(await client.readAssignmentDevices(asset, null), parsed())
+    await assert.rejects(() => client.readAssignmentDevices(asset, null))
   }
-  devices.devices[0].licenceAutomation = 'installed'
-  await assert.rejects(() => client.readAssignmentDevices(asset, null))
 })
 
 test('managed app removals preserve device outcomes and require a blocker for a refusal', async () => {
