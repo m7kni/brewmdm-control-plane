@@ -101,6 +101,9 @@ export function CheckPoliciesPage() {
   const [scriptNames, setScriptNames] = useState<ReadonlyMap<string, string>>(
     new Map(),
   )
+  const [scriptListError, setScriptListError] = useState<string | null>(null)
+  const [retryingScripts, setRetryingScripts] = useState(false)
+  const scriptListRequest = useRef<AbortController | null>(null)
   const [scriptAssignments, setScriptAssignments] = useState<
     readonly ManagedScriptAssignment[]
   >([])
@@ -138,20 +141,33 @@ export function CheckPoliciesPage() {
   const [reloading, setReloading] = useState(false)
   const [retiring, setRetiring] = useState<CheckPolicy | null>(null)
 
-  const readApprovedScripts = useCallback(async () => {
+  const readApprovedScripts = useCallback(() => {
     if (!mayRunScripts) return
-    try {
-      const response = await scriptsApi.list()
-      const approved = response.items.filter(
-        (script) => script.archivedAt === null && script.latestRevisionApproved,
-      )
-      setApprovedScripts(approved)
-      setScriptNames(
-        new Map(response.items.map((script) => [script.id, script.name])),
-      )
-    } catch {
-      setApprovedScripts([])
-    }
+    scriptListRequest.current?.abort()
+    const request = new AbortController()
+    scriptListRequest.current = request
+    return scriptsApi
+      .list(request.signal)
+      .then((response) => {
+        if (request.signal.aborted) return
+        const approved = response.items.filter(
+          (script) =>
+            script.archivedAt === null && script.latestRevisionApproved,
+        )
+        setApprovedScripts(approved)
+        setScriptNames(
+          new Map(response.items.map((script) => [script.id, script.name])),
+        )
+        setScriptListError(null)
+      })
+      .catch((error: unknown) => {
+        if (!request.signal.aborted) setScriptListError(failureMessage(error))
+      })
+      .finally(() => {
+        if (request.signal.aborted) return
+        scriptListRequest.current = null
+        setRetryingScripts(false)
+      })
   }, [mayRunScripts, scriptsApi])
 
   const load = useCallback(async () => {
@@ -189,25 +205,7 @@ export function CheckPoliciesPage() {
     readGroupNames().then((names) => {
       if (active) setGroupNames(names)
     })
-    if (mayRunScripts) {
-      scriptsApi
-        .list()
-        .then((response) => {
-          if (!active) return
-          setApprovedScripts(
-            response.items.filter(
-              (script) =>
-                script.archivedAt === null && script.latestRevisionApproved,
-            ),
-          )
-          setScriptNames(
-            new Map(response.items.map((script) => [script.id, script.name])),
-          )
-        })
-        .catch(() => {
-          if (active) setApprovedScripts([])
-        })
-    }
+    void readApprovedScripts()
     loadCheckPolicies().then(
       (loaded) => {
         if (!active) return
@@ -220,9 +218,10 @@ export function CheckPoliciesPage() {
     )
     return () => {
       active = false
+      scriptListRequest.current?.abort()
       approvalLoadGenRef.current += 1
     }
-  }, [mayRunScripts, scriptsApi])
+  }, [readApprovedScripts])
 
   const selectRemediationScript = (scriptId: string) => {
     const gen = ++approvalLoadGenRef.current
@@ -855,6 +854,29 @@ export function CheckPoliciesPage() {
                     ))}
                   </NativeSelect>
                 </Field>
+                {scriptListError !== null ? (
+                  <ErrorState
+                    title="Approved scripts could not be loaded"
+                    message={
+                      scriptNames.size === 0
+                        ? scriptListError
+                        : `${scriptListError} Script information already shown may be out of date.`
+                    }
+                    action={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy || reloading || retryingScripts}
+                        onClick={() => {
+                          setRetryingScripts(true)
+                          void readApprovedScripts()
+                        }}
+                      >
+                        Try again
+                      </Button>
+                    }
+                  />
+                ) : null}
                 {assignmentError !== null ? (
                   <p role="alert">{assignmentError}</p>
                 ) : null}

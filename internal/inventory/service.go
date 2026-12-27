@@ -246,11 +246,11 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 		return acceptanceResult{}, ErrInvalidInput
 	}
 
-	packagesChanged, err := queries.InventoryPackagesChanged(ctx, inventorydb.InventoryPackagesChangedParams{DeviceID: devicePG, Packages: input.packages})
+	outcome, err := projection(ctx, queries, devicePG, head, headErr, &input)
 	if err != nil {
 		return acceptanceResult{}, ErrUnavailable
 	}
-	outcome, becameCurrent := projection(head, headErr, input.collectedAt, input.snapshot.ContentHash, packagesChanged)
+	becameCurrent := outcome != audit.InventoryProjectionOutOfOrder
 	if err := queries.InsertInventoryEvidenceDescriptor(ctx, inventorydb.InsertInventoryEvidenceDescriptorParams{
 		DeviceID: devicePG, EvidenceDigest: input.evidenceDigest, RawByteLength: input.rawByteLength, CreatedAt: pgTime(now),
 	}); err != nil {
@@ -336,17 +336,25 @@ func replayResult(existing inventorydb.GetInventoryObservationRow) (acceptanceRe
 	}}}, nil
 }
 
-func projection(head inventorydb.LockInventoryHeadRow, headErr error, collectedAt time.Time, contentHash string, packagesChanged bool) (audit.InventoryProjectionOutcome, bool) {
+func projection(ctx context.Context, queries *inventorydb.Queries, deviceID pgtype.UUID, head inventorydb.LockInventoryHeadRow, headErr error, input *acceptanceInput) (audit.InventoryProjectionOutcome, error) {
 	if errors.Is(headErr, pgx.ErrNoRows) {
-		return audit.InventoryProjectionBaseline, true
+		return audit.InventoryProjectionBaseline, nil
 	}
-	if collectedAt.After(head.CollectedAt.Time) {
-		if contentHash == head.ContentHash || !packagesChanged {
-			return audit.InventoryProjectionAdvancedUnchanged, true
-		}
-		return audit.InventoryProjectionAdvancedChanged, true
+	if !input.collectedAt.After(head.CollectedAt.Time) {
+		return audit.InventoryProjectionOutOfOrder, nil
 	}
-	return audit.InventoryProjectionOutOfOrder, false
+	if input.snapshot.ContentHash == head.ContentHash {
+		return audit.InventoryProjectionAdvancedUnchanged, nil
+	}
+	// A different hash may reflect only catalogue metadata.
+	changed, err := queries.InventoryPackagesChanged(ctx, inventorydb.InventoryPackagesChangedParams{DeviceID: deviceID, Packages: input.packages})
+	if err != nil {
+		return "", err
+	}
+	if !changed {
+		return audit.InventoryProjectionAdvancedUnchanged, nil
+	}
+	return audit.InventoryProjectionAdvancedChanged, nil
 }
 
 func applyProjection(ctx context.Context, queries *inventorydb.Queries, deviceID pgtype.UUID, observationID uuid.UUID, collectedAt, now time.Time, contentHash string, packages, catalogueMetadata []byte, outcome audit.InventoryProjectionOutcome, head inventorydb.LockInventoryHeadRow, headErr error) error {

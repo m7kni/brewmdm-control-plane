@@ -9,8 +9,10 @@ import {
 } from '../src/admin-api'
 import type { CommandAnalyticsFleet } from '../src/admin-api-command-analytics'
 import type { AccessUserPage } from '../src/features/access/access-api'
+import type { CheckPolicy } from '../src/features/compliance-check-policies/check-policy-api'
 import type {
   ManagedScriptDetail,
+  ManagedScriptSummary,
   ManagedScriptRun,
 } from '../src/features/managed-scripts/managed-scripts-api'
 import type {
@@ -680,7 +682,7 @@ async function installConsole(
   })
 }
 
-async function signIn(page: Page) {
+async function signIn(page: Page, landing = { path: '/', title: 'Dashboard' }) {
   await gotoWithoutShell(page, '/')
   const signIn = page.getByRole('button', {
     name: 'Sign in with organisation account',
@@ -689,7 +691,8 @@ async function signIn(page: Page) {
   await expect(page.getByRole('button')).toHaveCount(1)
   await expect(page.locator('input, textarea')).toHaveCount(0)
   await signIn.click()
-  await expect(page).toHaveTitle('Dashboard - BrewMDM')
+  await expect(page).toHaveURL(`${localOrigin}${landing.path}`)
+  await expect(page).toHaveTitle(`${landing.title} - BrewMDM`)
 }
 
 async function expectInitialTableContent(
@@ -1156,7 +1159,12 @@ for (const fleetReadDenied of [true, false]) {
         }),
       )
     }
-    await signIn(page)
+    await signIn(
+      page,
+      fleetReadDenied
+        ? { path: '/software/admission', title: 'Admission' }
+        : undefined,
+    )
     const content = page.locator('#console-content')
     for (const { path, title, denial } of [
       {
@@ -12036,7 +12044,12 @@ test.describe('Group member search', () => {
         },
       }),
     )
-    await signIn(page)
+    await signIn(
+      page,
+      fleetReadDenied
+        ? { path: '/devices/groups', title: 'Groups' }
+        : undefined,
+    )
     await page.goto(detailPath)
     return page.getByRole('table', { name: 'Group members' })
   }
@@ -14597,6 +14610,154 @@ async function installRetirementCandidateHandlers(page: Page) {
     return route.fallback()
   })
 }
+
+test('check policy editor retries a failed approved script list', async ({
+  page,
+}) => {
+  const scriptsPath = '/api/v1/scripts'
+  const policiesPath = '/api/v1/posture/check-policies'
+  const policyName = 'Disk encryption check'
+  const ruleId = 'storage-encryption'
+  const script: ManagedScriptSummary = {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'Example remediation',
+    description: '',
+    latestRevision: 2,
+    interpreter: 'zsh',
+    executionContext: 'signed-in-user',
+    createdAt: activationAt,
+    archivedAt: null,
+    assignments: 1,
+    runs: 0,
+    failedRuns: 0,
+    latestRevisionApproved: true,
+  }
+  const assignment = {
+    id: '22222222-2222-4222-8222-222222222222',
+    groupId: '44444444-4444-4444-8444-444444444444',
+    groupName: 'Pilot Macs',
+    frequency: 'on-demand',
+    intervalSeconds: null,
+    retryCount: 0,
+    assignedAt: activationAt,
+  } as const
+  let scriptListStatus = 500
+  let policy: CheckPolicy | undefined
+  await installConsole(page, { signedInOwner: true })
+  await page.route(`**${scriptsPath}`, (route) =>
+    scriptListStatus === 500
+      ? route.fulfill({ status: 500 })
+      : route.fulfill({ json: { items: [script] } }),
+  )
+  await page.route(`**${scriptsPath}/${script.id}`, (route) =>
+    route.fulfill({ json: { ...script, assignmentList: [assignment] } }),
+  )
+  await page.route(`**${policiesPath}`, (route) => {
+    if (route.request().method() === 'POST') {
+      const input = route.request().postDataJSON() as Pick<
+        CheckPolicy,
+        'name' | 'ruleIds' | 'remediationScript'
+      >
+      expect(input.remediationScript).toEqual({
+        scriptId: script.id,
+        scriptRevision: script.latestRevision,
+        approvalAssignmentId: assignment.id,
+        retryCap: 0,
+      })
+      policy = {
+        id: '55555555-5555-4555-8555-555555555555',
+        name: input.name,
+        platform: 'macos',
+        revision: 1,
+        ruleIds: input.ruleIds,
+        graceDays: 0,
+        notifyUserDuringGrace: false,
+        remediationScript: input.remediationScript,
+        groups: [],
+        retired: false,
+        createdAt: activationAt,
+        updatedAt: activationAt,
+      }
+      return route.fulfill({ json: { schemaVersion: 1, policy } })
+    }
+    return route.fulfill({
+      json: {
+        schemaVersion: 1,
+        platforms: [
+          {
+            platform: 'macos',
+            checks: [{ id: ruleId, fact: 'filevault', collected: true }],
+          },
+        ],
+        policies: policy === undefined ? [] : [policy],
+        limits: {
+          nameMaxChars: 100,
+          maxChecks: 10,
+          maxGroups: 10,
+          maxPolicies: 10,
+          osVersionMaxChars: 20,
+          maxGraceDays: 30,
+          maxRestrictedBundleIds: 10,
+          bundleIdMaxChars: 100,
+        },
+      },
+    })
+  })
+
+  const scriptListResponse = () =>
+    page.waitForResponse((response) => response.url().endsWith(scriptsPath))
+  await page.goto('/compliance/device-posture')
+  const initialRead = scriptListResponse()
+  await page.getByRole('link', { name: 'Check policies', exact: true }).click()
+  expect((await initialRead).status()).toBe(500)
+  await page.getByRole('button', { name: 'New check policy' }).click()
+  const dialog = page.getByRole('dialog')
+  const scriptSelect = dialog.getByLabel('Approved remediation script')
+  const approvalSelect = dialog.getByLabel('Pinned approval assignment')
+  const alert = dialog
+    .getByRole('alert')
+    .filter({ hasText: 'Approved scripts could not be loaded' })
+  const retry = alert.getByRole('button', { name: 'Try again' })
+
+  await expect(
+    alert,
+    'a failed script read is not an empty library',
+  ).toBeVisible()
+  scriptListStatus = 200
+  await retry.click()
+  await expect(alert).toBeHidden()
+  await scriptSelect.selectOption(script.id)
+  await expect(approvalSelect).toHaveValue(assignment.id)
+  await dialog.getByLabel('Name', { exact: true }).fill(policyName)
+  await dialog.getByRole('checkbox', { name: 'FileVault on' }).check()
+
+  scriptListStatus = 500
+  const postSaveRefresh = scriptListResponse()
+  await dialog.getByRole('button', { name: 'Create policy' }).click()
+  expect((await postSaveRefresh).status()).toBe(500)
+  const row = page.getByRole('row').filter({ hasText: policyName })
+  await expect(
+    row.getByRole('cell', { name: /Example remediation/ }),
+  ).toBeVisible()
+  await row.getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(alert).toBeVisible()
+  await expect(scriptSelect).toHaveValue('') // A new revision still requires opt-in.
+  await scriptSelect.selectOption(script.id)
+  await expect(approvalSelect).toHaveValue(assignment.id)
+
+  const failedRetry = scriptListResponse()
+  await retry.click()
+  expect((await failedRetry).status()).toBe(500)
+  await expect(retry).toBeEnabled()
+  await expect(scriptSelect).toHaveValue(script.id)
+  await expect(approvalSelect).toHaveValue(assignment.id)
+
+  scriptListStatus = 200
+  await retry.click()
+  await expect(alert).toBeHidden()
+  await expect(scriptSelect).toHaveValue(script.id)
+  await expect(approvalSelect).toHaveValue(assignment.id)
+})
 
 for (const action of ['create', 'revise', 'failed refresh'] as const) {
   const failedRefresh = action === 'failed refresh'

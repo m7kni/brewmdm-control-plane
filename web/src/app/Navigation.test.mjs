@@ -37,6 +37,8 @@ const {
   consoleTitleForPath,
   consoleRoutes,
   consoleSections,
+  consoleRouteVisible,
+  firstAccessibleRoute,
   consoleRedirectForPath,
   settingsAccessRedirect,
 } = await server.ssrLoadModule('/src/app/route-manifest.ts')
@@ -78,10 +80,36 @@ test('the frozen IA exposes seven consistently named, capability-aware sections'
   const restricted = shellNavigation('/settings/system', () => false)
   assert.deepEqual(
     restricted.map(({ label, href }) => [label, href]),
-    [
-      ['Dashboard', '/'],
-      ['Settings', '/settings'],
-    ],
+    [['Settings', '/settings']],
+  )
+})
+
+test('console landing follows the first permitted sidebar destination', async () => {
+  const { shellNavigation } = await server.ssrLoadModule(
+    '/src/app/AppShell.tsx',
+  )
+  const dashboard = consoleRoutes.find(({ id }) => id === 'dashboard')
+  for (const [fleet, scoped, destination] of [
+    [[], ['operations.read'], '/activity'],
+    [['policy.read'], [], '/software/admission'],
+    [['access.read'], [], '/settings'],
+    [['policy.read'], ['fleet.read'], '/devices'],
+    [['fleet.read'], ['operations.read'], '/'],
+    [[], [], undefined],
+  ]) {
+    const limited = fleet.length === 0
+    const permits = (key, scope) =>
+      fleet.includes(key) || (scope !== 'fleet' && scoped.includes(key))
+    assert.equal(
+      consoleRouteVisible(dashboard, permits, limited),
+      destination === '/',
+    )
+    assert.equal(shellNavigation('/', permits, limited)[0]?.href, destination)
+    assert.equal(firstAccessibleRoute(permits, limited), destination)
+  }
+  assert.equal(
+    firstAccessibleRoute(() => false, false),
+    undefined,
   )
 })
 
