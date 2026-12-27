@@ -145,6 +145,30 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 			if err := pool.QueryRow(ctx, `SELECT count(*) FROM mdm_layer_triggers WHERE enrolment_id=$1 AND kind='route'`, e).Scan(&triggers); err != nil || triggers != 0 {
 				t.Fatalf("route churn: %d %v", triggers, err)
 			}
+			stable := func() {
+				t.Helper()
+				var generation int64
+				if err := pool.QueryRow(ctx, `SELECT generation FROM mdm_profile_assignments WHERE enrolment_id=$1`, e).Scan(&generation); err != nil {
+					t.Fatal(err)
+				}
+				if err := store.Reconcile(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := pool.QueryRow(ctx, `SELECT count(*) FROM mdm_layer_triggers WHERE enrolment_id=$1 AND kind='route'`, e).Scan(&triggers); err != nil || triggers != 0 {
+					t.Fatalf("repeated route trigger: %d %v", triggers, err)
+				}
+				// Even an unrelated evaluation must not reissue the settled route.
+				if _, err := pool.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id) VALUES('route',$1)`, e); err != nil {
+					t.Fatal(err)
+				}
+				if err := worker.Tick(ctx); err != nil {
+					t.Fatal(err)
+				}
+				var current int64
+				if err := pool.QueryRow(ctx, `SELECT generation FROM mdm_profile_assignments WHERE enrolment_id=$1`, e).Scan(&current); err != nil || current != generation {
+					t.Fatalf("generation churn: %d to %d %v", generation, current, err)
+				}
+			}
 			if tc.outcome == "remove" {
 				if stuck {
 					retract(first, "command-owned-retract-first")
@@ -202,11 +226,40 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 					if held || next.Command == nil || next.Command.RequestType != "RemoveProfile" {
 						t.Fatal("withdrawn layer retained command ownership or did not queue removal")
 					}
+					stable()
+					var removed bool
+					if err := pool.QueryRow(ctx, `SELECT NOT desired_present AND profile_declaration_id IS NULL FROM mdm_profile_assignments WHERE enrolment_id=$1`, e).Scan(&removed); err != nil || !removed {
+						t.Fatalf("reconciliation revived withdrawn layer: %v", err)
+					}
 					return
 				}
 				if tc.outcome == "absent" || tc.outcome == "DDM" {
 					if !absent || (next.Command != nil && next.Command.RequestType == "InstallProfile") {
 						t.Fatal("absent profile retained command ownership")
+					}
+					if err := store.Reconcile(ctx); err != nil {
+						t.Fatal(err)
+					}
+					if err := worker.Tick(ctx); err != nil {
+						t.Fatal(err)
+					}
+					if err := pool.QueryRow(ctx, `SELECT desired_route, transition_state FROM mdm_profile_assignments WHERE enrolment_id=$1`, e).Scan(&route, &state); err != nil {
+						t.Fatal(err)
+					}
+					if route != "declarative" || state != "declarative_apply_pending" {
+						t.Fatalf("after command ownership ended: route=%s state=%s", route, state)
+					}
+					stable()
+					var command string
+					if err := pool.QueryRow(ctx, `SELECT o.command_uuid FROM mdm_profile_assignments a
+JOIN mdm_profile_command_ownership o ON o.assignment_id=a.id AND o.generation=a.generation AND o.profile_id=a.desired_profile_id AND o.declaration_id=a.profile_declaration_id
+JOIN mdm_declaration_assignments d ON d.enrolment_id=a.enrolment_id AND d.declaration_id=a.profile_declaration_id
+WHERE a.enrolment_id=$1`, e).Scan(&command); err != nil {
+						t.Fatal(err)
+					}
+					served, err := queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Idle"})
+					if err != nil || served.Command == nil || served.Command.RequestType != "DeclarativeManagement" || served.Command.UUID != command {
+						t.Fatalf("expected current declaration command: %v", err)
 					}
 					return
 				}
@@ -246,6 +299,7 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 			if err := pool.QueryRow(ctx, `SELECT effective_profile_id=desired_profile_id AND effective_route='imperative' AND transition_state='effective' FROM mdm_profile_assignments WHERE enrolment_id=$1`, e).Scan(&effective); err != nil || !effective {
 				t.Fatalf("changed layer not effective: %v", err)
 			}
+			stable()
 		})
 	}
 }
