@@ -319,7 +319,7 @@ Runs for a package say **Package**.
 | Interrupted | The Mac stopped during the script. It may have finished. It counts as a failure, so an assignment that allows retries runs it again. |
 | Interpreter unavailable | The script did not run, because the Mac has no copy of the interpreter that only root can change. For Python, [install the Command Line Tools](#what-a-python-script-needs). For zsh, the Mac has its own `/etc/zshenv`: use bash. |
 | Could not start | The Mac could not start the script. |
-| Not started | The run expired before the Mac could start it. For a script that runs as the signed-in user, this is not a failure. |
+| Not started | The Mac reports that it did not start the run. A one-off request can remain pending until its own expiry and can be offered again. For a script that runs as the signed-in user, this is not a failure. |
 
 ### Custom attribute scripts
 
