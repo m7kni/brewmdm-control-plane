@@ -6,6 +6,7 @@ import { createServer, preview } from 'vite'
 
 // @ts-expect-error TS5097 -- Node's direct TypeScript runner needs the source extension.
 import { browserLaunchOptions } from '../../../e2e/fixtures/browser-network-isolation.ts'
+import { ownerReadResponseFixtures } from '../../../e2e/fixtures/owner-device-fixture.ts'
 
 const server = await createServer({
   appType: 'custom',
@@ -732,6 +733,84 @@ async function withOSUpdateReads(reads, check) {
 
 const updateLatestPath = '/api/v1/mdm/update-latest'
 const updatePreviewPath = '/api/v1/mdm/cohorts/update-preview'
+
+test(
+  'OS updates names held and ahead Macs by enrolment and opens the held record',
+  { timeout: 60_000 },
+  async () => {
+    const view = fixture('view-grouped')
+    const servers = view.roles[1]
+    const [held] = servers.heldDevices
+    const malformed = { ...held, deviceId: '.', detail: 'No enrolment ID' }
+    servers.heldDevices.push(malformed)
+    const agents = ownerReadResponseFixtures.listDevices
+    const agent = agents.items[0]
+    assert.equal(
+      agent.ddmFacts.enrolmentId,
+      servers.groups[0].aheadDeviceIds[0],
+    )
+    assert.notEqual(agent.id, agent.ddmFacts.enrolmentId)
+    const detail = {
+      ...ownerReadResponseFixtures.getMDMEnrolment,
+      enrolment: {
+        ...ownerReadResponseFixtures.getMDMEnrolment.enrolment,
+        enrolmentId: held.deviceId,
+        platform: 'macos',
+        modelFamily: 'Mac',
+      },
+      inventory: { status: 'unavailable', items: [] },
+      installedApplications: null,
+    }
+    const enrolmentsPath = '/api/v1/mdm/enrolments'
+    const detailPath = `/devices/enrolments/${held.deviceId}`
+    const { serialNumber } = detail.enrolment
+    const reads = {
+      [updateLatestPath]: () => ({ json: view }),
+      [updatePreviewPath]: () => ({ json: readinessFixture(view) }),
+      '/api/v1/devices': () => ({ json: agents }),
+      [enrolmentsPath]: () => ({
+        json: { enrolments: [detail.enrolment], nextCursor: null },
+      }),
+      [`${enrolmentsPath}/${held.deviceId}`]: () => ({ json: detail }),
+    }
+    await withOSUpdateReads(reads, async (consolePage, origin) => {
+      await consolePage.goto(`${origin}/compliance/os-updates`)
+      await consolePage.getByRole('button', { name: 'Review Servers' }).click()
+      const drawer = consolePage.getByRole('dialog', { name: 'Servers' })
+      const table = drawer.getByRole('table', {
+        name: 'Devices without a target',
+      })
+      const row = (detail) => table.getByRole('row').filter({ hasText: detail })
+      const link = row(held.detail).getByRole('link')
+      assert.equal(
+        await link.getAttribute('href'),
+        detailPath,
+        'Held device must link to its MDM enrolment',
+      )
+      await expect(link).toHaveText(`Mac ${serialNumber}`)
+      await expect(row(malformed.detail)).toContainText(
+        'Device name unavailable',
+      )
+      await expect(row(malformed.detail).getByRole('link')).toHaveCount(0)
+
+      const groups = drawer.getByRole('table', {
+        name: 'Servers hardware groups',
+      })
+      await groups.getByText('1 device', { exact: true }).click()
+      const ahead = groups.getByRole('listitem').filter({ hasText: agent.name })
+      await expect(ahead).toBeVisible()
+
+      await link.click()
+      await expect(consolePage).toHaveURL(`${origin}${detailPath}?tab=overview`)
+      await expect(
+        consolePage.getByRole('heading', {
+          name: `Mac · ${serialNumber}`,
+          exact: true,
+        }),
+      ).toBeVisible()
+    })
+  },
+)
 
 test(
   'mobile update status opens the matching MDM enrolment',

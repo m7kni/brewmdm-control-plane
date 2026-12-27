@@ -41,13 +41,14 @@ For a retained installation, work through the steps below.
    device-facing origin.
 7. **Check the configuration offline.** With the same environment the server will use, run
 
-   ```sh
-   brewmdmd recovery-check --config-only
-   ```
+    ```sh
+    brewmdmd recovery-check --config-only
+    ```
 
-   It applies the same checks as serving to the environment inputs, including OIDC trust and key
-   custody, without contacting PostgreSQL or the provider. It cannot check discovery,
-   mounted files, the client secret against the provider or keys against stored data.
+    It applies the same checks as serving to the environment inputs, including OIDC trust and key
+    custody, without contacting PostgreSQL or the provider. It cannot check discovery,
+    mounted files, the client secret against the provider or keys against stored data.
+
 8. Start the server. It applies the embedded schema to the empty database, binds the origin and starts
    serving. Check the [health probes](../../monitoring.md#health-probes): a listening process is not a
    ready service.

@@ -28,7 +28,7 @@ import {
   type TableSort,
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
-import { loadAgentEndpoints } from '../compliance/compliance-api'
+import { loadEnrolmentNames } from '../mdm-local-admin/enrolment-names'
 import {
   declarativeManagementAnchor,
   deviceRecordHref,
@@ -424,11 +424,13 @@ export function HeldDevicesTable({
       key: 'deviceId',
       header: 'Device',
       primary: true,
-      render: (d) => (
-        <Link to={`/devices/${encodeURIComponent(d.deviceId)}`}>
-          {deviceLabel(names, d.deviceId)}
-        </Link>
-      ),
+      render: ({ deviceId }) => {
+        const label = deviceLabel(names, deviceId)
+        // Keep a row visible even if the response has no addressable enrolment ID.
+        if (deviceId === '' || deviceId === '.' || deviceId === '..')
+          return label
+        return <Link to={deviceRecordHref('enrolment', deviceId)}>{label}</Link>
+      },
     },
     { key: 'hardware', header: 'Hardware', render: (d) => d.hardware || '-' },
     {
@@ -982,22 +984,16 @@ export function MDMUpdateLatestPage() {
   const needsNames =
     view?.roles.some(
       (cohort) =>
-        cohort.heldDevices.length > 0 ||
-        cohort.groups.some((group) => group.aheadDeviceIds.length > 0),
+        cohort.role !== 'ios' &&
+        (cohort.heldDevices.length > 0 ||
+          cohort.groups.some((group) => group.aheadDeviceIds.length > 0)),
     ) ?? false
   useEffect(() => {
     if (!needsNames) return
     let current = true
-    // A failed or partial read leaves a device unnamed; it never hides it.
-    void loadAgentEndpoints(ownerApi).then(
-      (list) => {
-        if (current)
-          setNames(
-            new Map(list.items.map((device) => [device.id, device.name])),
-          )
-      },
-      () => undefined,
-    )
+    void loadEnrolmentNames(ownerApi).then((loaded) => {
+      if (current) setNames(loaded)
+    })
     return () => {
       current = false
     }

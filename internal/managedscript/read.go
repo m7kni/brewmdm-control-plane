@@ -172,7 +172,8 @@ const permittedResult = `((SELECT token_id FROM reader) IS NULL OR (
 		)
 		JOIN api_token_audit_events u ON u.id=own.agent_use_id
 		WHERE entry.id=x.entry_id AND entry.device_id=x.device_id AND entry.script_id=x.script_id
-		  AND entry.script_revision=x.script_revision AND entry.origin='run-now' AND own.closed_reason='answered'
+		  AND entry.script_revision=x.script_revision AND entry.origin='run-now'
+		  AND (own.closed_reason='answered' OR (own.closed_reason='expired' AND x.outcome='not-started'))
 		  AND u.actor_token_id=(SELECT token_id FROM reader)
 	)))`
 

@@ -290,9 +290,8 @@ func TestUserScriptWaitsForSomeoneToSignIn(t *testing.T) {
 	}
 
 	// Nobody signed in before the Run now expired.
-	unstarted := runOf(payload, asked, 0)
-	unstarted.Outcome, unstarted.ExitCode, unstarted.StartedAt, unstarted.FinishedAt, unstarted.Stdout = "not-started", nil, nil, nil, ""
-	f.report(t, f.mac, unstarted, http.StatusOK)
+	f.expireScriptRequests(t, f.mac)
+	f.report(t, f.mac, unstartedRun(payload, asked), http.StatusOK)
 	if run := f.pages(t, "", 1, 1).Items[0]; run.Failed || run.Outcome != "not-started" || run.RunAs == nil || *run.RunAs != "signed-in-user" {
 		t.Fatalf("a request that waited until it expired = %+v", run)
 	}
@@ -312,6 +311,18 @@ func TestUserScriptWaitsForSomeoneToSignIn(t *testing.T) {
 	f.only(t, "retry")
 }
 
+func (f *rootScriptFixture) expireScriptRequests(t *testing.T, mac workMac) {
+	t.Helper()
+	f.exec(t, `UPDATE managed_script_run_requests SET requested_at=now()-interval '2 hours', expires_at=now()-interval '1 hour'
+		WHERE device_id=$1 AND completed_at IS NULL AND starts_at IS NULL`, mac.id)
+}
+
+func unstartedRun(payload protocol.ScriptWorkPayloadV1, entry protocol.ScriptWorkEntryV1) protocol.ScriptWorkRunV1 {
+	run := runOf(payload, entry, 0)
+	run.Outcome, run.ExitCode, run.StartedAt, run.FinishedAt, run.Stdout = "not-started", nil, nil, nil, ""
+	return run
+}
+
 // A retry that expires with nobody signed in is no failure, but it is no success
 // either. It does not earn the script another set of retries.
 func TestUnstartedRetryDoesNotRenewTheRetryCount(t *testing.T) {
@@ -329,9 +340,8 @@ func TestUnstartedRetryDoesNotRenewTheRetryCount(t *testing.T) {
 	if len(payload.Entries) != 2 || index < 0 {
 		t.Fatalf("entries after a failure = %+v, want the assignment and one retry", payload.Entries)
 	}
-	unstarted := runOf(payload, payload.Entries[index], 0)
-	unstarted.Outcome, unstarted.ExitCode, unstarted.StartedAt, unstarted.FinishedAt, unstarted.Stdout = "not-started", nil, nil, nil, ""
-	f.report(t, f.mac, unstarted, http.StatusOK)
+	f.expireScriptRequests(t, f.mac)
+	f.report(t, f.mac, unstartedRun(payload, payload.Entries[index]), http.StatusOK)
 
 	payload, entry = f.only(t, "assignment")
 	f.report(t, f.mac, runOf(payload, entry, 3), http.StatusOK)

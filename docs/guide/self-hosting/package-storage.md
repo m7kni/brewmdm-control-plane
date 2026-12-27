@@ -95,17 +95,18 @@ Devices cannot check in while the nodes are stopped in step 3. Back up the packa
 
 1. Save the bucket in Settings > Features > Package storage. The running nodes keep using the directories.
 2. Copy the packages. Run the command inside a running node's container, which has the configuration and the
-   directories it needs:
+    directories it needs:
 
-   ```sh
-   /usr/local/bin/brewmdmd copy-packages-to-bucket
-   ```
+    ```sh
+    /usr/local/bin/brewmdmd copy-packages-to-bucket
+    ```
 
-   It checks each file against its name, uploads it, reads it back and checks the digest again. It
-   prints one line for each store with the number of packages `copied`, the number `alreadyPresent` and
-   the names of any `damaged` files, which it does not copy. It exits with an error if any file is
-   damaged or the copy stops. You can run it again at any time. If nodes have separate
-   directories, run it on each one.
+    It checks each file against its name, uploads it, reads it back and checks the digest again. It
+    prints one line for each store with the number of packages `copied`, the number `alreadyPresent` and
+    the names of any `damaged` files, which it does not copy. It exits with an error if any file is
+    damaged or the copy stops. You can run it again at any time. If nodes have separate
+    directories, run it on each one.
+
 3. Upload no packages from here on. Run the command once more to pick up packages stored since, then stop every node.
 4. Start one node. It adopts the bucket and logs a warning that says so. Check that a package stored before
    the move still downloads.

@@ -122,10 +122,10 @@ Rehearse the stopped procedure if the target image
    and keys unchanged.
 3. Run the configuration check and start the new image.
 
-   ```sh
-   docker compose run --rm --no-deps --pull never -T control-plane recovery-check --config-only
-   docker compose up --no-build -d --wait
-   ```
+    ```sh
+    docker compose run --rm --no-deps --pull never -T control-plane recovery-check --config-only
+    docker compose up --no-build -d --wait
+    ```
 
 4. [Wait for HTTPS readiness](compose.md#start-and-sign-in). Startup applies migrations.
    Repeat the checkpoint queries and run the full `recovery-check` command above.
