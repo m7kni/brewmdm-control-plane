@@ -197,7 +197,7 @@ func sessionScopeOperation(capabilities []authz.Capability) (auth.Operation, boo
 	}
 	clauses := make([]auth.Requirement, 0, len(capabilities))
 	for _, capability := range capabilities {
-		if !authz.ValidCapability(capability) || capability == authz.ManageAuthenticators {
+		if !authz.ValidCapability(capability) {
 			continue
 		}
 		clauses = append(clauses, auth.Requirement{All: []authz.Capability{capability}})

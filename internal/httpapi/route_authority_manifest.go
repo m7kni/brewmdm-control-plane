@@ -405,9 +405,6 @@ func validateManifestDeclaration(key string, decl routeAuthority, allowPublic bo
 		if !authz.ValidCapability(capability) {
 			return fmt.Errorf("%s: %q is not a closed authz capability", key, capability)
 		}
-		if capability == authz.ManageAuthenticators {
-			return fmt.Errorf("%s: retired capability %q admits no session", key, capability)
-		}
 		if seenCapabilities[capability] {
 			return fmt.Errorf("%s: duplicate capability %q", key, capability)
 		}
@@ -417,7 +414,7 @@ func validateManifestDeclaration(key string, decl routeAuthority, allowPublic bo
 		return fmt.Errorf("%s: agentStructural and agentCapability cannot both be set", key)
 	}
 	if decl.agentCapability != "" {
-		if !authz.ValidCapability(decl.agentCapability) || decl.agentCapability == authz.ManageAuthenticators {
+		if !authz.ValidCapability(decl.agentCapability) {
 			return fmt.Errorf("%s: invalid agent capability %q", key, decl.agentCapability)
 		}
 	}
@@ -494,7 +491,7 @@ func validateManifestDeclaration(key string, decl routeAuthority, allowPublic bo
 					return fmt.Errorf("%s: structural route withAnyOf clause %d must name presets", key, idx)
 				}
 				for _, capability := range clause.All {
-					if !authz.ValidCapability(capability) || capability == authz.ManageAuthenticators {
+					if !authz.ValidCapability(capability) {
 						return fmt.Errorf("%s: withAnyOf clause %d has invalid capability %q", key, idx, capability)
 					}
 					referenced[capability] = true

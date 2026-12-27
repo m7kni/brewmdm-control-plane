@@ -585,12 +585,12 @@ func TestRouteAuthoritySeededFaultGate(t *testing.T) {
 			}
 		}
 
-		// 4. Recovery capability ManageAuthenticators injected into general route fails init.
+		// 4. A retired capability injected into a general route fails init.
 		{
 			mutated := maps.Clone(routeAuthorityManifest)
-			mutated["GET /api/v1/devices"] = needs(authz.ManageAuthenticators)
+			mutated["GET /api/v1/devices"] = needs("manage_authenticators")
 			if _, err := compileRouteAuthority(fullRouter, mutated); err == nil {
-				t.Fatal("ManageAuthenticators on general capability route was not rejected")
+				t.Fatal("retired authenticator capability on general capability route was not rejected")
 			}
 		}
 

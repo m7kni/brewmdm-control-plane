@@ -26,7 +26,7 @@ func TestCustomRoleSetIsTheStoredSetWithinGrantable(t *testing.T) {
 	stored := []string{
 		string(authz.FleetRead), string(authz.ReportsRead), string(authz.FleetRead),
 		string(authz.AccessMutate), string(authz.MDMRemoteOperations), string(authz.FleetConfigApply),
-		string(authz.ManageAuthenticators), string(authz.ApproveDeviceEnrollment), "invented.capability", "", "FLEET.READ",
+		"manage_authenticators", string(authz.ApproveDeviceEnrollment), "invented.capability", "", "FLEET.READ",
 	}
 	got := authz.CustomRoleSet(stored).Values()
 	want := []authz.Capability{authz.FleetRead, authz.ReportsRead}

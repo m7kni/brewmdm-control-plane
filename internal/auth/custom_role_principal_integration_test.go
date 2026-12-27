@@ -30,10 +30,10 @@ func startCustomRoleSchema(t *testing.T) *testdb.Harness {
 	return testdb.StartWithSchema(t, source)
 }
 
-// everyCapability is the closed vocabulary: every preset-projected name plus
-// the two unprojected atoms.
+// everyCapability probes each projected capability, server-only enrolment
+// approval and the retired authenticator capability as a refusal case.
 func everyCapability() []authz.Capability {
-	capabilities := []authz.Capability{authz.ManageAuthenticators, authz.ApproveDeviceEnrollment}
+	capabilities := []authz.Capability{"manage_authenticators", authz.ApproveDeviceEnrollment}
 	for _, name := range authz.SessionCapabilityNames() {
 		capabilities = append(capabilities, authz.Capability(name))
 	}
@@ -257,7 +257,7 @@ func TestCustomRolePrincipalIgnoresNonGrantableStoredCapabilities(t *testing.T) 
 	planted := []string{
 		string(authz.AccessMutate), string(authz.GovernanceMutate), string(authz.MDMRemoteOperations), string(authz.FleetConfigApply), // preset only
 		string(authz.DeviceRevoke), string(authz.EndpointSecretsManage), // Owner reserved
-		string(authz.ManageAuthenticators), string(authz.ApproveDeviceEnrollment), // unprojected atoms
+		"manage_authenticators", string(authz.ApproveDeviceEnrollment), // retired and server-only
 		"invented.capability", "", "FLEET.READ", "fleet.read ", // not capabilities at all
 	}
 	for _, capability := range planted {
@@ -267,7 +267,7 @@ func TestCustomRolePrincipalIgnoresNonGrantableStoredCapabilities(t *testing.T) 
 		// Each planted row committed on its own, so each advanced the revision.
 		requireCustomPrincipal(t, r, seed, 1+int64(len(planted)), authz.FleetRead)
 	}
-	for _, capability := range []authz.Capability{authz.AccessMutate, authz.FleetConfigApply, authz.ManageAuthenticators, authz.ApproveDeviceEnrollment} {
+	for _, capability := range []authz.Capability{authz.AccessMutate, authz.FleetConfigApply, "manage_authenticators", authz.ApproveDeviceEnrollment} {
 		if allowed := helperDecisions(ctx, t, h, seed, capability); len(allowed) != 0 {
 			t.Errorf("planted %s allowed by %v", capability, allowed)
 		}

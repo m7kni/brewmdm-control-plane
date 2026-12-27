@@ -97,8 +97,8 @@ func TestS1cMountedPresetAuthorityAndFieldFiltering(t *testing.T) {
 			}
 			canEditTerms := false
 			for _, capability := range session.Capabilities {
-				if capability == "policy.terms.manage" || capability == authz.ManageAuthenticators {
-					t.Fatalf("ordinary session projects retired/recovery capability %q", capability)
+				if capability == "policy.terms.manage" || capability == "manage_authenticators" {
+					t.Fatalf("ordinary session projects retired capability %q", capability)
 				}
 				canEditTerms = canEditTerms || capability == authz.PolicyActivate
 			}

@@ -93,18 +93,18 @@ func (store *PostgresStore) Reconcile(ctx context.Context) error {
 		var priorPredecessor *uuid.UUID
 		var priorRetryAfter pgtype.Timestamptz
 		var generation int64
-		var present bool
+		var present, declared bool
 		var route, authority, owner, transition string
 		var raw, rawDigest, capabilities, authorisedSet []byte
 		input := RouteInputs{DeclarativeRouteEnabled: store.routing.DeclarativeEnabled, ProfileHostReady: store.routing.ProfileHostReady}
 		err = tx.QueryRow(ctx, `SELECT assignment.id,assignment.enrolment_id,assignment.generation,assignment.desired_present,assignment.desired_route,receipt.id,receipt.authority,assignment.owner,profile.raw_profile,profile.raw_sha256,
-`+routeFactsSQL+`,receipt.authorised_profile_set_digest,assignment.blocking_predecessor_queue_id,assignment.retry_after,assignment.transition_state
+`+routeFactsSQL+`,receipt.authorised_profile_set_digest,assignment.blocking_predecessor_queue_id,assignment.retry_after,assignment.transition_state,assignment.profile_declaration_id IS NOT NULL
 FROM mdm_profile_assignments assignment
 JOIN mdm_enrolments enrolment ON enrolment.id=assignment.enrolment_id AND enrolment.enabled AND NOT enrolment.checked_out
 JOIN mdm_devices device ON device.device_channel_id=enrolment.device_channel_id
 `+currentProfileIntent+`
 WHERE assignment.id=$1 AND enrolment.id=$2 AND enrolment.device_channel_id=$3 AND `+reconcilableAssignment+`
-FOR UPDATE OF assignment SKIP LOCKED`, candidateAssignment, candidateEnrolment, candidateChannel).Scan(&assignmentID, &enrolmentID, &generation, &present, &route, &receiptID, &authority, &owner, &raw, &rawDigest, &input.DDMEnabled, &capabilities, &authorisedSet, &priorPredecessor, &priorRetryAfter, &transition)
+FOR UPDATE OF assignment SKIP LOCKED`, candidateAssignment, candidateEnrolment, candidateChannel).Scan(&assignmentID, &enrolmentID, &generation, &present, &route, &receiptID, &authority, &owner, &raw, &rawDigest, &input.DDMEnabled, &capabilities, &authorisedSet, &priorPredecessor, &priorRetryAfter, &transition, &declared)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -232,11 +232,8 @@ WHERE assignment.id=$1 AND ((revision.payload ? 'ProfileAssetReference')<>$2 OR 
 SELECT $2,$3,request_fingerprint,assignment_id,$4,actor_user_id,actor_session_id,authority,desired_profile_id,desired_present,$6,$5,agent_use_id,presentation,visible_name FROM mdm_profile_intent_receipts WHERE id=$1`, receiptID, newReceipt, key[:], generation, now, nextSet[:]); err != nil {
 					return err
 				}
-				state := "imperative_install_pending"
-				if decision.Route == RouteDeclarative {
-					state = "declarative_apply_pending"
-				}
-				if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET generation=$2,desired_route=$3,route_reason=$4,route_input_digest=$5,authority_receipt_id=$6,blocking_predecessor_queue_id=$7,transition_state=CASE WHEN profile_declaration_id IS NOT NULL AND $3='imperative' THEN 'declarative_withdrawal_observation_pending' ELSE $8 END,updated_at=$9 WHERE id=$1`, assignmentID, generation, string(decision.Route), string(decision.Reason), digest[:], newReceipt, predecessor, state, now); err != nil {
+				step := firstProfileStep(true, decision.Route, declared)
+				if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET generation=$2,desired_route=$3,route_reason=$4,route_input_digest=$5,authority_receipt_id=$6,blocking_predecessor_queue_id=$7,transition_state=$8,updated_at=$9 WHERE id=$1`, assignmentID, generation, string(decision.Route), string(decision.Reason), digest[:], newReceipt, predecessor, step.state, now); err != nil {
 					return err
 				}
 				if err := recordProfileRouteAuditTx(ctx, tx, "mdm.profile.route-reselected", uuid.Nil, assignmentID, generation, decision.Route); err != nil {

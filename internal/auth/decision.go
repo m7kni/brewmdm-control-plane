@@ -26,7 +26,7 @@ func validRequirementClause(req Requirement) bool {
 		return false
 	}
 	for _, capability := range req.All {
-		if !authz.ValidCapability(capability) || capability == authz.ManageAuthenticators {
+		if !authz.ValidCapability(capability) {
 			return false
 		}
 	}

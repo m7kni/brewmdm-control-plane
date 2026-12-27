@@ -71,7 +71,6 @@ still apply. For example, revealing a FileVault recovery key requires fleet-wide
 | `governance.mutate` | Owner, Admin | No | No |
 | `governance.read` | Owner, Admin, Auditor | Yes | No |
 | `identity.manage` | Owner, Admin | No | No |
-| `manage_authenticators` | None (retired) | No | n/a |
 | `mdm.ade.manage` | Owner, Admin | No | No |
 | `mdm.enrolment-links.manage` | Owner, Admin | No | No |
 | `mdm.location.read` | Owner, Admin | Yes | Yes |
