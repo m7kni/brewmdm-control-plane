@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.10](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.9...v0.1.10) (2026-12-27)
+
+
+### Features
+
+* **scripts,posture:** schedule script runs and run approved remediation scripts ([#273](https://github.com/m7kni/brewmdm-control-plane/issues/273)) ([f7945c0](https://github.com/m7kni/brewmdm-control-plane/commit/f7945c0be4fdee3d67d19b1aadc36f4c3f68f939))
+
+
+### Bug Fixes
+
+* **access:** show custom role prerequisites and assignment usage ([#271](https://github.com/m7kni/brewmdm-control-plane/issues/271)) ([4ff4c4b](https://github.com/m7kni/brewmdm-control-plane/commit/4ff4c4b90e29749a29789cbf851ee2ca1415a06d))
+* **pkgcatalogue:** fill missing short versions on first package use ([#270](https://github.com/m7kni/brewmdm-control-plane/issues/270)) ([8fea1a8](https://github.com/m7kni/brewmdm-control-plane/commit/8fea1a871f644c84840283b293f397ab630b87a1))
+* **profiles:** start group copies from the saved revision ([#269](https://github.com/m7kni/brewmdm-control-plane/issues/269)) ([8751ea3](https://github.com/m7kni/brewmdm-control-plane/commit/8751ea3299822aa62d70e37bfe5960e64353079b))
+
 ## [0.1.9](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.8...v0.1.9) (2026-12-27)
 
 
