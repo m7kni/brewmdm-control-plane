@@ -72,6 +72,21 @@ import sysextDescriptor from './fixtures/sysext-editor-descriptor.json' with { t
 const csrf = 'console-smoke-csrf'
 const csrfCookie = `__Host-brewmdm-csrf=${csrf}; Path=/; Secure; SameSite=Strict`
 
+// Search binds to the proof sent on the first session read, not a cookie
+// returned by that read. Signed-in fixtures start after the callback.
+async function seedSearchProof(page: Page) {
+  await page.context().addCookies([
+    {
+      name: '__Host-brewmdm-csrf',
+      value: csrf,
+      domain: new URL(localOrigin).hostname,
+      path: '/',
+      secure: true,
+      sameSite: 'Strict',
+    },
+  ])
+}
+
 async function failureTokenColour(page: Page) {
   return page.evaluate(() => {
     const probe = document.createElement('span')
@@ -9576,17 +9591,7 @@ test('an agent record keeps its saved logical name when an earlier refresh finis
       }),
   )
 
-  // The first session read must already carry proof for Search.
-  await page.context().addCookies([
-    {
-      name: '__Host-brewmdm-csrf',
-      value: csrf,
-      domain: new URL(localOrigin).hostname,
-      path: '/',
-      secure: true,
-      sameSite: 'Strict',
-    },
-  ])
+  await seedSearchProof(page)
   await page.goto(`/devices/${summary.id}?tab=overview`)
   const header = page.locator('header.device-record__summary')
   const editor = page.getByRole('region', { name: 'Logical name' })
@@ -11182,6 +11187,89 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(
       page.getByRole('button', { name: 'Revoke device authority' }),
     ).toBeDisabled()
+  })
+}
+
+for (const [journey, fleet, scoped, query, destination] of [
+  [
+    'mixed-a-cmdk-hides-fleet-pages',
+    'policy.read',
+    'fleet.read',
+    'Admission',
+    '/software/admission',
+  ],
+  [
+    'mixed-b-cmdk-hides-scoped-pages',
+    'fleet.read',
+    'operations.read',
+    'Operations',
+    '/activity',
+  ],
+  ['owner-cmdk-admission', null, null, 'Admission', '/software/admission'],
+] as const) {
+  test(`global search: ${journey}`, async ({ page }) => {
+    await installConsole(page, { signedInOwner: true })
+    await seedSearchProof(page)
+    if (fleet !== null) {
+      const session = {
+        ...owner,
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        capabilities: [fleet, scoped],
+        assignments: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            customRoleId: '22222222-2222-4222-8222-222222222222',
+            limited: false,
+            capabilities: [fleet],
+          },
+          {
+            id: '44444444-4444-4444-8444-444444444444',
+            customRoleId: '55555555-5555-4555-8555-555555555555',
+            limited: true,
+            capabilities: [scoped],
+          },
+        ],
+      }
+      await page.route('**/api/v1/session', (route) =>
+        route.fulfill({ headers: { 'Set-Cookie': csrfCookie }, json: session }),
+      )
+    }
+    await page.goto('/devices')
+    await expect(
+      page.getByRole('button', { name: /^Search/u }).first(),
+    ).toBeVisible()
+    await page.keyboard.press('Meta+k')
+    const dialog = page.getByRole('dialog', { name: 'Search BrewMDM' })
+    const requests: string[] = []
+    page.on('request', (request) =>
+      requests.push(new URL(request.url()).pathname),
+    )
+    const deviceRead = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === '/api/v1/devices' &&
+        url.searchParams.get('search') === query
+      )
+    })
+    await dialog.getByRole('combobox').fill(query)
+    const response = await deviceRead
+    expect(response.status()).toBe(200)
+    expect(await response.json()).toMatchObject({ items: expect.any(Array) })
+    await expect(dialog.getByRole('status')).not.toHaveText('Searching…')
+    if (scoped === 'fleet.read') {
+      expect(requests).not.toContain('/api/v1/mdm/ade-devices')
+      expect(requests).not.toContain(
+        '/api/v1/inventory/homebrew/package-rollups',
+      )
+    }
+    if (scoped === 'operations.read')
+      expect(requests).not.toContain('/api/v1/operations')
+    const option = dialog.getByRole('option').getByText(query, { exact: true })
+    await expect(option, `Missing search destination: ${query}`).toBeVisible()
+    await option.click()
+    await expect(page).toHaveURL(`${localOrigin}${destination}`)
   })
 }
 

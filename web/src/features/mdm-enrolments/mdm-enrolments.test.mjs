@@ -1771,8 +1771,27 @@ test('Activation Lock says why organisation-linked Activation Lock is unavailabl
     'device-not-linked': 'not yet linked in Apple Business',
     'enrolment-inactive': 'not active',
   }
-  const markup = (node) =>
-    renderToStaticMarkup(createElement(MemoryRouter, null, node))
+  const markup = (node, limited) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'member',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            capabilities: ['fleet.read', 'governance.read'],
+            assignments: [
+              { limited: false, capabilities: ['fleet.read'] },
+              { limited, capabilities: ['governance.read'] },
+            ],
+          },
+          node,
+        ),
+      ),
+    )
   for (const [reason, text] of Object.entries(reasons)) {
     const api = createOwnerApiClient({
       cookies: () => '__Host-brewmdm-csrf=test-csrf-token',
@@ -1792,7 +1811,10 @@ test('Activation Lock says why organisation-linked Activation Lock is unavailabl
       () => summary.type(summary.props),
       api,
     )(enrolmentId).find((node) => node.props.reason === reason)
-    const html = markup(notice)
+    const scoped = markup(notice, true)
+    assert.match(scoped, new RegExp(text), reason)
+    assert.doesNotMatch(scoped, /href="\/settings#apple-business-connection"/u)
+    const html = markup(notice, false)
     assert.match(html, new RegExp(text), reason)
     // Only the missing connection points an admin to Settings, Setup.
     assert.equal(

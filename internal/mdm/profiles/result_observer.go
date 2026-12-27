@@ -144,7 +144,7 @@ func (store *PostgresStore) observeOwnedResult(ctx context.Context, tx pgx.Tx, s
 		if err != nil {
 			return nil
 		}
-		return store.releasePredecessorTx(ctx, tx, scope, enrolmentID, owned, ownership)
+		return store.releasePredecessorTx(ctx, tx, scope, enrolmentID, owned, ownership, result.Raw)
 	case "withdrawal_observation", "withdrawal_probe":
 		if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolmentID, "ProfileList", true); err != nil {
 			if errors.Is(err, ErrForbidden) {

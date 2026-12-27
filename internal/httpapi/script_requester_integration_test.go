@@ -127,6 +127,7 @@ func (f *scriptRequesterFixture) wantOpen(t *testing.T, why string, mac workMac,
 func TestRunNowEndsWithItsRequestersRight(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
+	f.pollContext = auth.NewDeliveryFixture(t)
 	elsewhere := f.people.group(f.admin, "Other Macs")
 	unapproved := f.people.want(http.StatusCreated, f.admin, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Nobody assigned this")).ID
 	for _, test := range []struct {

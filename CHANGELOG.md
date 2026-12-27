@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.1.11](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.10...v0.1.11) (2026-12-27)
+
+
+### Bug Fixes
+
+* **console:** hide fleet-only links in scoped views ([#298](https://github.com/m7kni/brewmdm-control-plane/issues/298)) ([705e064](https://github.com/m7kni/brewmdm-control-plane/commit/705e064aae05a99d765b4872dc829f495c94c912))
+* **console:** open reachable notification destinations ([#290](https://github.com/m7kni/brewmdm-control-plane/issues/290)) ([0c7a736](https://github.com/m7kni/brewmdm-control-plane/commit/0c7a7364ccc5ec5b124ea00136836371255c5c50))
+* **console:** open the first page the session can use ([#285](https://github.com/m7kni/brewmdm-control-plane/issues/285)) ([6a03d3f](https://github.com/m7kni/brewmdm-control-plane/commit/6a03d3fe6bf7c0240a7a15277d8382a4d3bdb00a))
+* **console:** scroll to the requested panel after navigation ([#301](https://github.com/m7kni/brewmdm-control-plane/issues/301)) ([09f8153](https://github.com/m7kni/brewmdm-control-plane/commit/09f8153bfb76e81a0eaf99ab7bae61d18f270d8b))
+* **console:** show health links only for reachable pages ([#284](https://github.com/m7kni/brewmdm-control-plane/issues/284)) ([a831b3e](https://github.com/m7kni/brewmdm-control-plane/commit/a831b3eb81944bc737a609a7c3a4b330501893a7))
+* **console:** show script list failures and offer a retry ([#288](https://github.com/m7kni/brewmdm-control-plane/issues/288)) ([953937d](https://github.com/m7kni/brewmdm-control-plane/commit/953937de5307606e8b94bb61336030970caeedbc))
+* **console:** use enrolment links and names for held devices ([#286](https://github.com/m7kni/brewmdm-control-plane/issues/286)) ([90901a3](https://github.com/m7kni/brewmdm-control-plane/commit/90901a3e698354ec712723104bca342a69a1e8ca))
+* **profiles:** preserve command delivery for installed profiles ([#289](https://github.com/m7kni/brewmdm-control-plane/issues/289)) ([5fb68ac](https://github.com/m7kni/brewmdm-control-plane/commit/5fb68acad30c8adce923dfd8787d27dc2ef0793c))
+* **protocol:** adopt the 4.2.1 inventory validators ([#297](https://github.com/m7kni/brewmdm-control-plane/issues/297)) ([81ae844](https://github.com/m7kni/brewmdm-control-plane/commit/81ae84420b11e8656a8449b484724cd5b9818ddd))
+* **scripts:** bound delivery rechecks without losing work ([#294](https://github.com/m7kni/brewmdm-control-plane/issues/294)) ([ae3a1b9](https://github.com/m7kni/brewmdm-control-plane/commit/ae3a1b9de66fac89b72494aac823c1fba8274293))
+* **scripts:** keep unstarted requests out of answered results ([#287](https://github.com/m7kni/brewmdm-control-plane/issues/287)) ([2132b58](https://github.com/m7kni/brewmdm-control-plane/commit/2132b584e8f4e12950d3923684f99680091cebaa))
+
+
+### Performance Improvements
+
+* **inventory:** reduce repeated work during acceptance ([#296](https://github.com/m7kni/brewmdm-control-plane/issues/296)) ([98e7015](https://github.com/m7kni/brewmdm-control-plane/commit/98e7015220a614669790a2c206bd3c19675dc280))
+* **inventory:** skip package comparison on a matching report ([#283](https://github.com/m7kni/brewmdm-control-plane/issues/283)) ([43b7567](https://github.com/m7kni/brewmdm-control-plane/commit/43b756748efdb1aa7af61132829cc597cc6e4bf4))
+
 ## [0.1.10](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.9...v0.1.10) (2026-12-27)
 
 

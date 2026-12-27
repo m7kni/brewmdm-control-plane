@@ -54,6 +54,10 @@ Route never participates in precedence. After entry winners are fixed, winning p
 
 Consequently, one group-sourced profile entry can be `declarative` on an eligible Mac and `imperative` below the floor while retaining the same source. “Legacy” in `com.apple.configuration.legacy` names the profile wrapper; its delivery is declarative and gives it no higher precedence.
 
+If a Mac still holds a layer installed by MDM command, BrewMDM updates it in place with `InstallProfile`. macOS can refuse a declaration that tries to take over a different version of the profile. Removing the old profile first would interrupt permissions. If an update is already stuck, BrewMDM withdraws the declaration and sends the replacement by command. You do not need to withdraw the contributing profiles.
+
+If the device refuses the current profile declaration, profile history shows `failed` and the reason. An acknowledgement of the synchronisation command alone does not mean the device installed the profile.
+
 The landed reservation remains an authoring boundary. Generic declaration mutation must reject the legacy type, `com.brewmdm.profile.*` identifiers, and references to those identifiers. Generated configuration and activation declarations are route projections of the winning profile entries, so they never appear as additional sources. An operator-owned native declaration participates only under its own identity and canonical keys; it cannot impersonate or revise the profile-route wrapper.
 
 ### Cross-authoring convergence

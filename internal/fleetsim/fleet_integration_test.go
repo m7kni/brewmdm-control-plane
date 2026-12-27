@@ -93,7 +93,8 @@ func TestFleetRollsUpMixedTerminalOutcomes(t *testing.T) {
 		fleetsim.BehaviourSilent, fleetsim.BehaviourOffline,
 	}
 	expected := map[fleetsim.Behaviour]int64{}
-	outcomes := fleet.Drive(ctx, store, func(index int) fleetsim.Behaviour {
+	pollCtx := auth.NewDeliveryFixture(t)(ctx)
+	outcomes := fleet.Drive(pollCtx, store, func(index int) fleetsim.Behaviour {
 		return behaviours[index%len(behaviours)]
 	})
 	for index := range fleetSize {
@@ -135,13 +136,14 @@ func TestFleetRepollUnderLiveLeaseReturnsTheSameOfferNotASecondAttempt(t *testin
 	_, store, fleet := startFleet(ctx, t, fleetSize)
 	createOperation(ctx, t, store, fleet, "repoll")
 
+	pollCtx := auth.NewDeliveryFixture(t)(ctx)
 	attempts := map[string]struct{}{}
 	for _, binding := range fleet.Bindings {
-		first, err := store.NextOffer(ctx, binding)
+		first, err := store.NextOffer(pollCtx, binding)
 		if err != nil {
 			t.Fatalf("first NextOffer for %s: %v", binding.EndpointID, err)
 		}
-		second, err := store.NextOffer(ctx, binding)
+		second, err := store.NextOffer(pollCtx, binding)
 		if err != nil {
 			t.Fatalf("second NextOffer for %s: %v", binding.EndpointID, err)
 		}
