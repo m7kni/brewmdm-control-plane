@@ -35,7 +35,7 @@ these pages:
 
 In **Library > Scripts**, a group-limited Operator can run a revision approved
 for another group. Approval covers the exact revision. The Operator's role
-covers the target Macs. Scheduled runs and retries stay in the assigned group.
+covers the target Macs. Recurring group assignments and their retries stay in the assigned group.
 
 Find `managed-script.run-requested` for the script and revision. Match its
 actor and timestamp to the `access.delivery.decision` for each target. Follow

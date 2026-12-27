@@ -17,6 +17,38 @@ Owners and Admins can open **Devices > All devices > Suggested links** and selec
 2. For a posture result, open **Compliance > Device posture** or the **Compliance** tab on the device record. Read the individual rule, its reason and any exception before acting. **Unknown** means the evidence does not support a verdict; **Stale** means the evidence is too old to rely on. Neither is a pass. An unavailable source on the Overview is not a count of zero.
 3. Use **Check policies** from **Device posture** to see which checks apply to a group. Devices without a group policy use their platform's default checks. An exception sets aside a rule until it expires; it does not change the device or supply missing evidence. After a change, look for a new observation rather than treating a saved policy or a command acknowledgement as proof.
 
+## Run a script when a Mac fails a check
+
+An Owner or Admin can attach an optional remediation script to a macOS check policy. First
+[approve the script revision](../../device-administration.md#managed-scripts) with a group assignment.
+The policy author needs `identity.manage`, plus `fleet.read` and `scripts.run` over the policy's
+assigned groups. The same applies to an agent credential within its issuer's authority.
+
+Open **Compliance > Device posture > Check policies** and create or edit a macOS policy. Under
+**Remediation script (optional)**, select an **Approved remediation script**, its **Pinned approval
+assignment** and a **Retry cap** from 0 to 5. Save the policy. The action pins the latest script
+revision and that exact live approval; approval for a single manual request does not qualify. The
+script may run as root or as the signed-in user. Review it before approving it.
+
+Remediation is off unless you select a script. When a check required by the policy has a fresh
+failure after its grace period, BrewMDM queues the script for the Mac. This also works for agent-only
+Macs. Missing, stale or ambiguous evidence and an offline Mac do not start a run. A retry follows
+only a definitively failed script run while the check is still freshly failing. A cap of 0 allows
+one attempt and no retries; 5 allows up to six attempts. An expired request is not retried.
+
+The policy's **Remediation** column shows the selected script and exhausted episodes in your device scope. Open a Mac
+in **Device posture** to see its **Remediation scripts**, attempts, last result and status. A run
+answer is not proof that the check passed; look for fresh posture evidence. An exhausted or answered
+episode remains open until the check recovers, the Mac leaves the policy's scope or the action ends. Missing evidence does not reset it.
+After recovery, a later fresh failure can start another episode.
+
+Saving a new policy revision withdraws the current action. Select the script and approval again if
+the new revision should continue remediation. API clients must include `remediationScript` again,
+with `scriptId`, `scriptRevision`, `approvalAssignmentId` and `retryCap`.
+Retiring or changing the policy, changing or archiving the script, or ending the pinned approval
+withdraws pending work. BrewMDM also rechecks the policy author's current authority, credential
+and device scope before delivery.
+
 ## Triage vulnerability findings
 
 Open **Software > Vulnerabilities** and check mapping coverage and provider health before reading the findings total. The page assesses current Homebrew inventory against configured advisory sources. An unmapped package was not assessed; an unavailable or disabled provider leaves a gap. A valid zero means an available provider returned no retained findings for the mapped packages it assessed, not that the fleet is free of vulnerabilities. See [Advisory provider matching](../../advisory-provider-matching.md) for the assessment boundary.

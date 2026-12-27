@@ -43,6 +43,8 @@ A **Run now** request for a script has a 24-hour window. The Mac still needs
 a compatible agent and the server checks the requester's permission when the
 Mac fetches its work. A signed-in user script can wait for someone to sign in.
 An assignment keeps waiting after a one-off request would have expired.
+For a scheduled one-off run, the window starts at the chosen start time. See
+[schedule a one-off script run](../device-administration.md#schedule-a-one-off-script-run).
 
 Check the [script receipt and run history](../device-administration.md#queue-a-script-and-check-the-result)
 before you request another run. The Mac may have started the first one

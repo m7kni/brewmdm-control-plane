@@ -299,6 +299,10 @@ operations. Choosing the fleet changes the devices in reach, not this list of ac
 | `packages:read` | Read approved catalogue summaries, item details and visible status. With a group limit, items must be assigned or offered to a reachable device. | `fleet:read` |
 | `packages:install` | Install an approved package on one eligible Mac. With a group limit, the package must be assigned or offered to that Mac. | `fleet:read` and `packages:read` |
 
+A token with `scripts:run` can schedule a one-off run, but selected-action tokens cannot list or
+cancel scheduled requests. Use an eligible browser session or full-access agent credential for those
+actions. See [scheduled script runs](../../device-administration.md#schedule-a-one-off-script-run).
+
 Actions must be present on the token even when they're prerequisites for another
 action. Each operation still needs all its required permissions on one qualifying
 role assignment for the target. The [API reference](../../api/reference/access.md)
