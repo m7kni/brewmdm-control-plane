@@ -60,11 +60,14 @@ recent confirmation. Raw profile imports, custom uploads, protected profile
 replacements and custom restores stay reserved to fleet-wide Owners and Admins
 with `software.manage`, alongside reusable data files and code-bearing
 declarations. Attaching scripts to a catalogue package requires both
-`software.manage` and `scripts.manage`. To change the capabilities of a custom role
-in use, copy it in **Settings > People and roles > Roles**, switch the assignments
-and mappings you intend to change, then retire the original when no references
-remain. A mapping with no members and an assignment that covers no devices still
-count as references.
+`software.manage` and `scripts.manage`. In **Settings > People and roles > Roles**,
+the editor shows required permissions and prevents saving until you select them.
+The usage column shows whether a role has an assignment or directory group mapping.
+You can rename a role in use, but cannot change its permissions or retire it.
+To change its capabilities, create a new role with the permissions you need,
+switch the assignments and mappings you intend to change, then retire the original
+when no references remain. A mapping with no members and an assignment that covers
+no devices still count as references.
 
 In **Settings > People and roles > People**, each role assignment shows its role,
 source and device scope. A person can hold several distinct roles. A person with no

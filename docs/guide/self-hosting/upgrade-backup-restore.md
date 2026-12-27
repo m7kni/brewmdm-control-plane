@@ -26,6 +26,16 @@ rehearsal or an old host, at the live database.
 For one server, plan downtime from stopping writers until the checks in step 4 pass.
 If several nodes share the database, stop them all for a coherent backup.
 
+Before upgrading, update custom-role API clients to accept the `inUse` field on
+each role and the `prerequisites` field in the catalogue response. Handle
+`custom-role-invalid-name` and `custom-role-invalid-permissions` as well as
+`invalid-request` for HTTP 400. Handle `custom-role-name-in-use` and
+`custom-role-limit` in place of `custom-role-conflict`, and
+`custom-role-retired` as well as `custom-role-stale`, for HTTP 409. Clients that
+require the earlier response shape or error codes can fail to read roles or
+handle a refusal after the upgrade. See the server's OpenAPI document for the
+current schemas.
+
 1. **Rehearse on a separate restore.** Record both image digests and source revisions.
    Compare the releases' configuration, the [PostgreSQL prerequisites](requirements.md#postgresql)
    and the numbered SQL files in `db/migrations` between those revisions. Check for
