@@ -27,7 +27,7 @@ Apple School Manager. The Apps and Books token is separate.
 
 ### Connect the service in the console
 
-1. Sign in as an Owner and open **Devices > Enrolment > Automated > Manage ADE token**.
+1. Sign in as an Owner and open **Devices > Automated > Manage ADE token**.
    Confirm your identity if asked.
 2. Select **Create certificate**, then **Download certificate**. BrewMDM
    keeps the private key sealed in its database.
@@ -82,7 +82,7 @@ control plane reads your organisation's devices from Apple Business, hourly:
 That feeds the organisation device state shown in device details, the Activation Lock state for Macs and
 the key's own expiry alarm.
 
-With permission to manage Automated Device Enrolment, open **Devices > Enrolment > Automated**.
+With permission to manage Automated Device Enrolment, open **Devices > Automated**.
 Choose **Find Apple Business device**, enter the exact **Apple Business serial number** and
 select **Find device**. You can assign the device to your service, unassign it, schedule a
 migration to your service, or change or cancel a pending migration to it.
