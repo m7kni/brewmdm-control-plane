@@ -500,6 +500,54 @@ func TestPostureRemediationCapZeroExhaustionStaleAndRecovery(t *testing.T) {
 	}
 }
 
+func TestNotStartedLibraryRemediationStaysPendingUntilExpiry(t *testing.T) {
+	t.Parallel()
+	f := newPostureRemediationFixture(t)
+	mac := f.newMac(t)
+	group := f.people.group(f.admin, "Waiting Macs", mac.id)
+	f.setAgentFailing(t, mac)
+	f.createPolicy(t, f.admin, map[string]any{
+		"name": "Waiting remediation", "platform": "macos", "ruleIds": []string{"agent-reporting"},
+		"groupIds": []string{group}, "graceDays": 0,
+		"remediationScript": map[string]any{
+			"scriptId": f.script, "scriptRevision": f.revision, "approvalAssignmentId": f.approvalID, "retryCap": 2,
+		},
+	}, http.StatusOK)
+	sweep := func() {
+		t.Helper()
+		if _, err := f.posture.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sweep()
+	payload := f.fresh(t, mac)
+	if len(payload.Entries) != 1 {
+		t.Fatalf("expected one remediation, got %v", workIDs(payload))
+	}
+	id := payload.Entries[0].EntryID
+	for _, status := range []string{posture.RemediationStatusPending, posture.RemediationStatusExpired} {
+		if status == posture.RemediationStatusExpired {
+			f.expireScriptRequests(t, mac)
+		}
+		f.report(t, mac, unstartedRun(payload, workEntry(t, payload, id)), http.StatusOK)
+		sweep()
+		rec := f.callPosture(t, f.admin, http.MethodGet, "/api/v1/posture/devices/"+mac.id, nil)
+		var view struct{ Remediations []posture.RemediationEpisode }
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &view) != nil || len(view.Remediations) != 1 {
+			t.Fatalf("device posture = %d %s", rec.Code, rec.Body)
+		}
+		if ep := view.Remediations[0]; ep.Status != status || ep.Attempts != 1 {
+			t.Fatalf("remediation = %s, attempts = %d, want %s and 1", ep.Status, ep.Attempts, status)
+		}
+		payload = f.fresh(t, mac)
+		if status == posture.RemediationStatusPending {
+			f.wantWork(t, "same request offered again", payload, id)
+		} else {
+			f.wantWork(t, "no retry after expiry", payload)
+		}
+	}
+}
+
 func TestPostureRemediationGracePeriodRetriesAndNonFailureAnswer(t *testing.T) {
 	t.Parallel()
 	f := newPostureRemediationFixture(t)
