@@ -11185,6 +11185,84 @@ for (const colorScheme of ['light', 'dark'] as const) {
   })
 }
 
+for (const [journey, fleet, scoped, query, destination] of [
+  [
+    'mixed-a-cmdk-hides-fleet-pages',
+    'policy.read',
+    'fleet.read',
+    'Admission',
+    '/software/admission',
+  ],
+  [
+    'mixed-b-cmdk-hides-scoped-pages',
+    'fleet.read',
+    'operations.read',
+    'Operations',
+    '/activity',
+  ],
+  ['owner-cmdk-admission', null, null, 'Admission', '/software/admission'],
+] as const) {
+  test(`global search: ${journey}`, async ({ page }) => {
+    await installConsole(page, { signedInOwner: true })
+    if (fleet !== null) {
+      const session = {
+        ...owner,
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        capabilities: [fleet, scoped],
+        assignments: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            customRoleId: '22222222-2222-4222-8222-222222222222',
+            limited: false,
+            capabilities: [fleet],
+          },
+          {
+            id: '44444444-4444-4444-8444-444444444444',
+            customRoleId: '55555555-5555-4555-8555-555555555555',
+            limited: true,
+            capabilities: [scoped],
+          },
+        ],
+      }
+      await page.route('**/api/v1/session', (route) =>
+        route.fulfill({ headers: { 'Set-Cookie': csrfCookie }, json: session }),
+      )
+    }
+    await page.goto('/devices')
+    await expect(
+      page.getByRole('button', { name: /^Search/u }).first(),
+    ).toBeVisible()
+    await page.keyboard.press('Meta+k')
+    const dialog = page.getByRole('dialog', { name: 'Search BrewMDM' })
+    const requests: string[] = []
+    page.on('request', (request) =>
+      requests.push(new URL(request.url()).pathname),
+    )
+    const deviceRead = page.waitForRequest((request) => {
+      const url = new URL(request.url())
+      return (
+        url.pathname === '/api/v1/devices' &&
+        url.searchParams.get('search') === query
+      )
+    })
+    await dialog.getByRole('combobox').fill(query)
+    await deviceRead
+    await expect(dialog.getByRole('status')).not.toHaveText('Searching…')
+    if (scoped === 'fleet.read') {
+      expect(requests).not.toContain('/api/v1/mdm/ade-devices')
+      expect(requests).not.toContain(
+        '/api/v1/inventory/homebrew/package-rollups',
+      )
+    }
+    if (scoped === 'operations.read')
+      expect(requests).not.toContain('/api/v1/operations')
+    await dialog.getByRole('option').getByText(query, { exact: true }).click()
+    await expect(page).toHaveURL(`${localOrigin}${destination}`)
+  })
+}
+
 test('Devices and global search open the same unlinked awaiting-enrolment record', async ({
   page,
 }) => {

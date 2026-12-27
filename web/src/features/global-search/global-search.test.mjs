@@ -682,6 +682,87 @@ test('global search breaks reported device name ties by logical name after recen
   )
 })
 
+for (const [profile, fleet, scoped, expected] of [
+  [
+    'mixed-fleet-policy-scoped-fleet',
+    ['policy.read', 'remediation.manage'],
+    ['fleet.read'],
+    ['Admission', 'All settings', 'Quiet hours'],
+  ],
+  [
+    'mixed-fleet-read-scoped-ops',
+    ['fleet.read'],
+    ['operations.read', 'remediation.manage'],
+    ['Operations', 'All settings', 'Cached device'],
+  ],
+  [
+    'scoped only',
+    [],
+    ['fleet.read', 'operations.read', 'policy.read', 'remediation.manage'],
+    ['Operations'],
+  ],
+  [
+    'owner',
+    ['fleet.read', 'operations.read', 'policy.read', 'remediation.manage'],
+    [],
+    ['Admission', 'Operations', 'All settings', 'Quiet hours', 'Cached device'],
+  ],
+]) {
+  test(`palette recents follow route scope: ${profile}`, () => {
+    const items = [
+      ['page', 'policy', 'Admission', '/software/admission'],
+      ['page', 'operations', 'Operations', '/activity'],
+      ['page', 'settings-directory', 'All settings', '/settings/all'],
+      [
+        'setting',
+        'quiet-hours',
+        'Quiet hours',
+        '/compliance/maintenance-windows',
+      ],
+      ['device', 'd1', 'Cached device', '/devices/d1'],
+    ].map(([kind, id, label, href]) => ({
+      kind,
+      id,
+      label,
+      href,
+      description: '',
+      recent: true,
+      selectedAt: Date.now(),
+    }))
+    const assignments = [
+      { limited: false, capabilities: fleet },
+      { limited: true, capabilities: scoped },
+    ].filter(({ capabilities }) => capabilities.length > 0)
+    const markup = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: profile === 'owner' ? 'owner' : 'custom',
+            ownerAuthority: profile === 'owner',
+            sessionIdentity: { userId: 'fixture-operator' },
+            capabilities: [...fleet, ...scoped],
+            assignments,
+          },
+          createElement(GlobalSearchPalette, {
+            initiallyOpen: true,
+            storage: { getItem: () => JSON.stringify(items) },
+          }),
+        ),
+      ),
+    )
+    for (const { label } of items) {
+      assert.equal(
+        markup.includes(label),
+        expected.includes(label),
+        `${profile}: ${label} visibility`,
+      )
+    }
+  })
+}
+
 test('palette exposes a keyboard-operable combobox and listbox contract', () => {
   const markup = renderToStaticMarkup(
     createElement(
