@@ -22,11 +22,13 @@ var publishedDocsRefusals = []struct {
 	{"a link into a private repository", false, regexp.MustCompile(`(github|githubusercontent)\.com/m7kni/`), "https://github.com/m7kni/example/issues/1"},
 }
 
-// publishedDocsPublicSource matches a link to the front page or a file of the
-// one repository under m7kni that the site sends self-hosters to. It has been
-// public since 22 December 2026, so a reader can open it. Every other link
-// under m7kni is still refused.
-var publishedDocsPublicSource = regexp.MustCompile(`https://github\.com/m7kni/brewmdm-signing-service(/blob/main/|\))`)
+// publishedDocsPublicSource matches approved public GitHub links: the signing
+// service front page or a file on main, and the exact inline Markdown link to
+// the Linux agent's recovery section. Every other link under m7kni is refused.
+var publishedDocsPublicSource = regexp.MustCompile(
+	`https://github\.com/m7kni/brewmdm-signing-service(/blob/main/|\))` +
+		`|\]\(https://github\.com/m7kni/brewmdm-linux-agent/blob/main/docs/enrol\.md#start-again\)`,
+)
 
 func withoutPublicSource(line string) string {
 	return publishedDocsPublicSource.ReplaceAllString(line, "")
