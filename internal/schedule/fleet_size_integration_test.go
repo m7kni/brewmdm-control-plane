@@ -168,6 +168,7 @@ func TestScheduleDispatchChecksEveryStoredEndpointTogether(t *testing.T) {
 // an extra exchange inside the bounded authority check.
 type dispatchTrace struct {
 	budgets, pipelined atomic.Int64
+	batchDelay         time.Duration
 }
 
 const deliveryBudgetSQL = "current_setting('statement_timeout')"
@@ -186,6 +187,9 @@ func (trace *dispatchTrace) TraceBatchStart(ctx context.Context, _ *pgx.Conn, da
 	for _, query := range data.Batch.QueuedQueries {
 		if strings.Contains(query.SQL, deliveryBudgetSQL) {
 			trace.budgets.Add(1)
+			// Model a descheduled client inside the authority check, not a
+			// slow SQL statement or an expired schedule window.
+			time.Sleep(trace.batchDelay)
 			budget = true
 		}
 		if budget && strings.Contains(query.SQL, "group_protected_target_lease") {
@@ -198,6 +202,18 @@ func (trace *dispatchTrace) TraceBatchStart(ctx context.Context, _ *pgx.Conn, da
 func (*dispatchTrace) TraceBatchQuery(context.Context, *pgx.Conn, pgx.TraceBatchQueryData) {}
 func (*dispatchTrace) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEndData)     {}
 
+func tracedDispatchPool(ctx context.Context, t *testing.T, harness *testdb.Harness, checks *dispatchTrace) *pgxpool.Pool {
+	t.Helper()
+	config := harness.ApplicationPool().Config()
+	config.ConnConfig.Tracer = checks
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
 // A schedule for more Macs than one operation may name starts work once on each
 // of them, also when two servers find it due together (#4803).
 func TestScheduleReachesAWholeFleetOnce(t *testing.T) {
@@ -208,13 +224,7 @@ func TestScheduleReachesAWholeFleetOnce(t *testing.T) {
 	service, owner, created, groupID := dueFleetSchedule(ctx, t, harness)
 
 	checks := &dispatchTrace{}
-	config := harness.ApplicationPool().Config()
-	config.ConnConfig.Tracer = checks
-	pool, err := pgxpool.NewWithConfig(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
+	pool := tracedDispatchPool(ctx, t, harness, checks)
 	worked := testdb.RaceTwoNodes(ctx, t, harness, pool, "operation_schedule_materialization_receipts", func(ctx context.Context, _ int, pool *pgxpool.Pool) (bool, error) {
 		node, _, err := newFleetScheduleService(pool)
 		if err != nil {

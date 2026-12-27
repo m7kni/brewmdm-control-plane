@@ -1644,6 +1644,20 @@ func TestCreateRefusesALinuxTarget(t *testing.T) {
 	}
 }
 
+// These tests observe the process-wide deferral counter and must run serially.
+func scheduleDeferralReader(t *testing.T) *sdkmetric.ManualReader {
+	t.Helper()
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	prevProvider := otel.GetMeterProvider()
+	otel.SetMeterProvider(provider)
+	t.Cleanup(func() {
+		otel.SetMeterProvider(prevProvider)
+		_ = provider.Shutdown(context.Background())
+	})
+	return reader
+}
+
 func scheduleDeferredCounts(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
 	t.Helper()
 	var rm metricdata.ResourceMetrics
@@ -1703,6 +1717,39 @@ func scopeScheduleUser(ctx context.Context, t *testing.T, harness *testdb.Harnes
 	}
 }
 
+func TestRunNextDueKeepsFleetDueAfterDeliveryTimeout(t *testing.T) {
+	ctx := t.Context()
+	reader := scheduleDeferralReader(t)
+	harness := startScheduleSchema(t)
+	_, _, created, _ := dueFleetSchedule(ctx, t, harness)
+	checks := &dispatchTrace{batchDelay: 250 * time.Millisecond}
+	service, _, err := newFleetScheduleService(tracedDispatchPool(ctx, t, harness, checks))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The production delivery deadline can expire even with the window open.
+	if worked, err := service.RunNextDue(ctx); err != nil || worked {
+		t.Fatalf("delayed dispatch = (%t, %v), want no work", worked, err)
+	}
+	if counts := scheduleDeferredCounts(t, reader); counts["timeout"] != 1 {
+		t.Fatalf("delivery deferrals = %v, want one timeout", counts)
+	}
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT id FROM operation_schedules WHERE id=$1 AND state='pending'
+		AND not_before <= clock_timestamp() AND not_after > clock_timestamp()`, created.ID).Scan(nil); err != nil {
+		t.Fatalf("schedule must still be due after timeout: %v", err)
+	}
+	if campaigns, operations, targets := startedByFleet(ctx, t, harness); campaigns != 0 || operations != 0 || targets != 0 {
+		t.Fatalf("timeout started %d campaigns, %d operations and %d targets", campaigns, operations, targets)
+	}
+	// Keep the same delay on the poll which proves materialisation.
+	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("dispatch after timeout = (%t, %v), want materialisation", worked, err)
+	}
+	if campaigns, operations, targets := startedByFleet(ctx, t, harness); campaigns != 1 || operations != 3 || targets != fleetTargets {
+		t.Fatalf("retry started %d campaigns, %d operations and %d targets", campaigns, operations, targets)
+	}
+}
+
 // TestRunNextDueDefersOnGroupLockAndRefusesAfterMove implements the primary
 // acceptance proof for step 06: hold the protected group lock while a due
 // schedule tries to release, verify one bounded jittered retry and a single
@@ -1712,14 +1759,7 @@ func scopeScheduleUser(ctx context.Context, t *testing.T, harness *testdb.Harnes
 // successful later check-in when access remains intact and expiry handling.
 func TestRunNextDueDefersOnGroupLockAndRefusesAfterMove(t *testing.T) {
 	ctx := t.Context()
-	reader := sdkmetric.NewManualReader()
-	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-	prevProvider := otel.GetMeterProvider()
-	otel.SetMeterProvider(provider)
-	t.Cleanup(func() {
-		otel.SetMeterProvider(prevProvider)
-		_ = provider.Shutdown(context.Background())
-	})
+	reader := scheduleDeferralReader(t)
 
 	harness := startScheduleSchema(t)
 	owner := seedScheduleSession(ctx, t, harness, "owner")
