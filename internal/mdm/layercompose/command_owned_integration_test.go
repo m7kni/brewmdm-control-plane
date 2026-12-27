@@ -12,10 +12,24 @@ import (
 )
 
 func TestCommandOwnedPPPCUpdate(t *testing.T) {
-	for _, name := range []string{"already stuck", "new change", "in flight", "in flight absent"} {
-		stuck := name != "new change"
-		inFlight := name == "in flight" || name == "in flight absent"
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		stuck, inFlight bool
+		outcome         string
+	}{
+		{name: "already stuck", stuck: true},
+		{name: "new change"},
+		{name: "in flight", stuck: true, inFlight: true},
+		{name: "in flight absent", stuck: true, inFlight: true, outcome: "absent"},
+		{name: "in flight wrong source", stuck: true, inFlight: true, outcome: "DDM"},
+		{name: "in flight removal", stuck: true, inFlight: true, outcome: "remove"},
+		{name: "install in flight", inFlight: true},
+		{name: "install in flight absent", inFlight: true, outcome: "absent"},
+		{name: "install in flight wrong source", inFlight: true, outcome: "DDM"},
+		{name: "install in flight removal", inFlight: true, outcome: "remove"},
+	} {
+		stuck, inFlight := tc.stuck, tc.inFlight
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			h := layerHarness(t)
@@ -32,16 +46,24 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 			author := NewAuthoring(pool, v, nil)
 			store := profiles.NewPostgresStore(pool, audit.NewPostgresAppender(), profiles.RoutingConfig{DeclarativeEnabled: true, ProfileHostReady: true, ProfileOrigin: "https://mdm-assets.brewmdm.uk"})
 			worker := NewWorker(pool, store, nil)
-			add := func(raw []byte, key string) {
+			add := func(raw []byte, key string) uuid.UUID {
 				t.Helper()
-				if _, err := author.Create(ctx, session, AssignmentInput{SelectorKind: "device", EnrolmentID: e, DisplayName: key, ProfileRaw: raw}, key); err != nil {
+				created, err := author.Create(ctx, session, AssignmentInput{SelectorKind: "device", EnrolmentID: e, DisplayName: key, ProfileRaw: raw}, key)
+				if err != nil {
 					t.Fatal(err)
 				}
 				if err := worker.Tick(ctx); err != nil {
 					t.Fatal(err)
 				}
+				return created.AssignmentID
 			}
-			add(q4Profile(), "command-owned-first")
+			retract := func(id uuid.UUID, key string) {
+				t.Helper()
+				if _, err := author.Revise(ctx, session, id, RevisionInput{State: "retracted"}, key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			first := add(q4Profile(), "command-owned-first")
 			var old uuid.UUID
 			if err := pool.QueryRow(ctx, `SELECT desired_profile_id FROM mdm_profile_assignments WHERE enrolment_id=$1 AND desired_route='imperative' AND profile_identifier=$2`, e, profiles.LayerPPPCProfileIdentifier).Scan(&old); err != nil {
 				t.Fatal(err)
@@ -67,7 +89,7 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 			if _, err := pool.Exec(ctx, `INSERT INTO mdm_enrolment_declarative_state(enrolment_id,enabled_by) VALUES($1,'test')`, e); err != nil {
 				t.Fatal(err)
 			}
-			add(secondPPPCProfile(string(q4Profile()), "Calendar"), "command-owned-second")
+			second := add(secondPPPCProfile(string(q4Profile()), "Calendar"), "command-owned-second")
 			queue := mdmcommand.NewPostgresQueue(pool, store.ObserveCommandResult).WithProfilePollGuard(store.GuardQueuedCommands)
 			poll := mdmcommand.Result{Status: "Idle"}
 			if stuck {
@@ -86,6 +108,18 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 				if err := store.Reconcile(ctx); err != nil {
 					t.Fatal(err)
 				}
+				if err := worker.Tick(ctx); err != nil {
+					t.Fatal(err)
+				}
+			} else if inFlight {
+				// A third revision supersedes the command before the Mac reports
+				// the failed second install. The first profile is still installed.
+				served, err := queue.ReportAndNext(ctx, e, poll)
+				if err != nil || served.Command == nil || served.Command.RequestType != "InstallProfile" {
+					t.Fatalf("serve pending install: %v", err)
+				}
+				poll = mdmcommand.Result{Status: "Error", CommandUUID: served.Command.UUID, Raw: []byte(`<plist version="1.0"><dict/></plist>`)}
+				retract(first, "command-owned-retract-first")
 				if err := worker.Tick(ctx); err != nil {
 					t.Fatal(err)
 				}
@@ -111,8 +145,26 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 			if err := pool.QueryRow(ctx, `SELECT count(*) FROM mdm_layer_triggers WHERE enrolment_id=$1 AND kind='route'`, e).Scan(&triggers); err != nil || triggers != 0 {
 				t.Fatalf("route churn: %d %v", triggers, err)
 			}
+			if tc.outcome == "remove" {
+				if stuck {
+					retract(first, "command-owned-retract-first")
+				}
+				retract(second, "command-owned-retract-second")
+				if err := worker.Tick(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
 			next, err := queue.ReportAndNext(ctx, e, poll)
 			if inFlight {
+				if poll.Status == "Error" {
+					if err != nil || next.Command != nil {
+						t.Fatalf("failed install bypassed observation: %v %v", next.Command, err)
+					}
+					if err := store.Reconcile(ctx); err != nil {
+						t.Fatal(err)
+					}
+					next, err = queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Idle"})
+				}
 				if err == nil && next.Command != nil && next.Command.RequestType == "DeclarativeManagement" {
 					next, err = queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Acknowledged", CommandUUID: next.Command.UUID, Raw: []byte(`<plist version="1.0"><dict/></plist>`)})
 				}
@@ -124,8 +176,12 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 					t.Fatal(err)
 				}
 				items := []any{}
-				if name != "in flight absent" {
-					items = append(items, map[string]any{"PayloadIdentifier": profiles.LayerPPPCProfileIdentifier, "PayloadUUID": previousUUID})
+				if tc.outcome != "absent" {
+					item := map[string]any{"PayloadIdentifier": profiles.LayerPPPCProfileIdentifier, "PayloadUUID": previousUUID}
+					if tc.outcome == "DDM" {
+						item["Source"] = "Declarative Device Management"
+					}
+					items = append(items, item)
 				}
 				observation, err := plist.Marshal(map[string]any{"ProfileList": items})
 				if err != nil {
@@ -142,7 +198,13 @@ func TestCommandOwnedPPPCUpdate(t *testing.T) {
 				if !released {
 					t.Fatal("predecessor observation did not release barrier")
 				}
-				if name == "in flight absent" {
+				if tc.outcome == "remove" {
+					if held || next.Command == nil || next.Command.RequestType != "RemoveProfile" {
+						t.Fatal("withdrawn layer retained command ownership or did not queue removal")
+					}
+					return
+				}
+				if tc.outcome == "absent" || tc.outcome == "DDM" {
 					if !absent || (next.Command != nil && next.Command.RequestType == "InstallProfile") {
 						t.Fatal("absent profile retained command ownership")
 					}
