@@ -9,6 +9,7 @@ createRoot(document.getElementById('root')!).render(
       roles={[]}
       authoring={{
         grantable: ['devices.read'],
+        prerequisites: {},
         api: {
           saveCustomRole: () => Promise.reject(new Error('not used')),
           retireCustomRole: () => Promise.reject(new Error('not used')),

@@ -97,4 +97,14 @@ func TestCapabilityTierPartitionIsClosed(t *testing.T) {
 			t.Errorf("%s with required read: %v", capability, err)
 		}
 	}
+	for capability, reads := range GrantablePrerequisites() {
+		if !Grantable().Has(capability) {
+			t.Errorf("prerequisite owner %s is not grantable", capability)
+		}
+		for _, required := range reads {
+			if !Grantable().Has(required) {
+				t.Errorf("prerequisite %s for %s is not grantable", required, capability)
+			}
+		}
+	}
 }

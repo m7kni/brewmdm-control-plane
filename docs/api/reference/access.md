@@ -56,7 +56,7 @@ Requires the issuer's current mint authority for the stored scopes or selected a
 
 ## `GET /api/v1/access/custom-roles`
 
-List live custom roles and grantable capabilities for an OIDC Owner or Admin
+List live custom roles, usage, grantable capabilities and their prerequisites for an OIDC Owner or Admin
 
 - Agent credential: any Owner or Admin credential.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
