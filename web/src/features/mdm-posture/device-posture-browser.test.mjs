@@ -368,3 +368,67 @@ test(
     )
   },
 )
+
+test(
+  'Device posture shows open remediation episode status and retry exhaustion',
+  { timeout: 60_000 },
+  async () => {
+    const device = {
+      ...body.device,
+      deviceId: '44444444-4444-4444-8444-444444444444',
+      remediationStatus: 'exhausted',
+    }
+    const episodeId = '55555555-5555-4555-8555-555555555555'
+    const policyId = '66666666-6666-4666-8666-666666666666'
+    const scriptId = '77777777-7777-4777-8777-777777777777'
+    const reply = {
+      ...body,
+      device,
+      remediations: [
+        {
+          episodeId,
+          policyId,
+          policyName: 'Mac firewall baseline',
+          policyRevision: 2,
+          scriptId,
+          scriptRevision: 3,
+          attempts: 1,
+          retryCap: 0,
+          status: 'exhausted',
+          startedAt: '2026-10-30T11:00:00Z',
+          lastAttemptAt: '2026-10-30T11:05:00Z',
+          lastOutcome: 'exited',
+          lastExitCode: 1,
+        },
+      ],
+    }
+    await withPostureFixture(
+      (route, path) => {
+        if (route.request().method() !== 'GET' || path !== devicePath)
+          return route.abort()
+        return route.fulfill({ status: 200, json: reply })
+      },
+      async (_page, section) => {
+        const remediations = section.getByRole('region', {
+          name: 'Remediation scripts',
+        })
+        await expect(remediations).toBeVisible()
+        await expect(
+          remediations.getByText('Mac firewall baseline (revision 2)'),
+        ).toBeVisible()
+        await expect(
+          remediations.getByText('Retries exhausted', { exact: true }),
+        ).toBeVisible()
+        await expect(
+          remediations.getByText('Attempt 1 of 1 (retry cap 0).'),
+        ).toBeVisible()
+        await expect(remediations.getByText(/exit code 1/u)).toBeVisible()
+        await expect(
+          remediations.getByText(
+            /Retries are used up for this failure episode/u,
+          ),
+        ).toBeVisible()
+      },
+    )
+  },
+)

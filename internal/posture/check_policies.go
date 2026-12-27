@@ -42,14 +42,16 @@ type CheckPolicy struct {
 	Revision int      `json:"revision"`
 	RuleIDs  []string `json:"ruleIds"`
 	OSVersionBounds
-	RestrictedBundleIDs   []string           `json:"restrictedBundleIds,omitempty"`
-	GraceDays             int                `json:"graceDays"`
-	NotifyUserDuringGrace bool               `json:"notifyUserDuringGrace"`
-	Groups                []CheckPolicyGroup `json:"groups"`
-	Retired               bool               `json:"retired"`
-	CustomCheck           *InventoryCheck    `json:"customCheck,omitempty"`
-	CreatedAt             time.Time          `json:"createdAt"`
-	UpdatedAt             time.Time          `json:"updatedAt"`
+	RestrictedBundleIDs   []string            `json:"restrictedBundleIds,omitempty"`
+	GraceDays             int                 `json:"graceDays"`
+	NotifyUserDuringGrace bool                `json:"notifyUserDuringGrace"`
+	Groups                []CheckPolicyGroup  `json:"groups"`
+	Retired               bool                `json:"retired"`
+	CustomCheck           *InventoryCheck     `json:"customCheck,omitempty"`
+	RemediationScript     *RemediationScript  `json:"remediationScript,omitempty"`
+	RemediationSummary    *RemediationSummary `json:"remediationSummary,omitempty"`
+	CreatedAt             time.Time           `json:"createdAt"`
+	UpdatedAt             time.Time           `json:"updatedAt"`
 }
 
 // CheckPolicyRevision is one immutable revision of a check policy.
@@ -58,15 +60,16 @@ type CheckPolicyRevision struct {
 	Name     string   `json:"name"`
 	RuleIDs  []string `json:"ruleIds"`
 	OSVersionBounds
-	RestrictedBundleIDs   []string        `json:"restrictedBundleIds,omitempty"`
-	GraceDays             int             `json:"graceDays"`
-	NotifyUserDuringGrace bool            `json:"notifyUserDuringGrace"`
-	GroupIDs              []string        `json:"groupIds"`
-	PlatformPolicyVersion int             `json:"platformPolicyVersion"`
-	Retired               bool            `json:"retired"`
-	ChangedBy             string          `json:"changedBy"`
-	ChangedAt             time.Time       `json:"changedAt"`
-	CustomCheck           *InventoryCheck `json:"customCheck,omitempty"`
+	RestrictedBundleIDs   []string           `json:"restrictedBundleIds,omitempty"`
+	GraceDays             int                `json:"graceDays"`
+	NotifyUserDuringGrace bool               `json:"notifyUserDuringGrace"`
+	GroupIDs              []string           `json:"groupIds"`
+	PlatformPolicyVersion int                `json:"platformPolicyVersion"`
+	Retired               bool               `json:"retired"`
+	ChangedBy             string             `json:"changedBy"`
+	ChangedAt             time.Time          `json:"changedAt"`
+	CustomCheck           *InventoryCheck    `json:"customCheck,omitempty"`
+	RemediationScript     *RemediationScript `json:"remediationScript,omitempty"`
 }
 
 // CheckPolicyDetail is a policy with its revision history, newest first.
@@ -126,6 +129,7 @@ type CheckPolicyRequest struct {
 	RestrictedBundleIDs   []string             `json:"restrictedBundleIds"`
 	GraceDays             int                  `json:"graceDays"`
 	NotifyUserDuringGrace bool                 `json:"notifyUserDuringGrace"`
+	RemediationScript     *RemediationScript   `json:"remediationScript,omitempty"`
 	OSVersionBounds
 }
 
@@ -177,6 +181,9 @@ func (service *Service) validateCheckPolicy(request CheckPolicyRequest) (name st
 		!request.validOSVersionBounds(chosen[osCurrentRule], service.limits.CheckPolicyOSVersionMaxChars) ||
 		!validRestrictedBundleIDs(request.RestrictedBundleIDs, chosen[restrictedAppsRule.ID], service.limits) {
 		return "", nil, nil, ErrInvalidInput
+	}
+	if _, err := validateRemediationScript(request.Platform, request.RemediationScript); err != nil {
+		return "", nil, nil, err
 	}
 	for _, rule := range policy.Rules {
 		if chosen[rule.ID] {
@@ -291,9 +298,17 @@ func (service *Service) CreateCheckPolicyWith(ctx context.Context, session auth.
 	if err != nil {
 		return CheckPolicyCreation{}, err
 	}
+	parsedAction, err := validateRemediationScript(request.Platform, request.RemediationScript)
+	if err != nil {
+		return CheckPolicyCreation{}, err
+	}
 	var created CheckPolicyCreation
 	err = service.write(ctx, session, func(ctx context.Context, tx pgx.Tx, actor uuid.UUID, now time.Time) error {
 		if err := lockStaticGroups(ctx, tx, groupIDs); err != nil {
+			return err
+		}
+		tokenUse, err := authorizeAndLockRemediationScript(ctx, tx, session, now, groupIDs, parsedAction, uuid.NullUUID{})
+		if err != nil {
 			return err
 		}
 		custom, err := service.prepareInventoryCheck(ctx, tx, request.CustomCheck, nil)
@@ -322,6 +337,9 @@ func (service *Service) CreateCheckPolicyWith(ctx context.Context, session auth.
 			return err
 		}
 		if err := insertRevision(ctx, tx, id, 1, name, request.Platform, rules, groupIDs, request.OSVersionBounds, request.GraceDays, request.RestrictedBundleIDs, request.NotifyUserDuringGrace, false, actor, now, custom); err != nil {
+			return err
+		}
+		if err := insertRemediationScriptAction(ctx, tx, id, 1, parsedAction, tokenUse); err != nil {
 			return err
 		}
 		if err := writeAssignment(ctx, tx, id, groupIDs); err != nil {
@@ -371,7 +389,19 @@ func (service *Service) UpdateCheckPolicy(ctx context.Context, session auth.Sess
 		if err != nil {
 			return err
 		}
+		parsedAction, err := validateRemediationScript(platform, request.RemediationScript)
+		if err != nil {
+			return err
+		}
 		if err := lockStaticGroups(ctx, tx, groupIDs); err != nil {
+			return err
+		}
+		priorScript, err := priorRemediationScriptID(ctx, tx, id, revision)
+		if err != nil {
+			return err
+		}
+		tokenUse, err := authorizeAndLockRemediationScript(ctx, tx, session, now, groupIDs, parsedAction, priorScript)
+		if err != nil {
 			return err
 		}
 		custom, err := service.prepareInventoryCheck(ctx, tx, request.CustomCheck, prior)
@@ -389,6 +419,14 @@ func (service *Service) UpdateCheckPolicy(ctx context.Context, session auth.Sess
 			return err
 		}
 		if err := insertRevision(ctx, tx, id, next, name, platform, rules, groupIDs, request.OSVersionBounds, request.GraceDays, request.RestrictedBundleIDs, request.NotifyUserDuringGrace, false, actor, now, custom); err != nil {
+			return err
+		}
+		if priorScript.Valid {
+			if err := withdrawPolicyRemediationEpisodes(ctx, tx, id, revision, now); err != nil {
+				return err
+			}
+		}
+		if err := insertRemediationScriptAction(ctx, tx, id, next, parsedAction, tokenUse); err != nil {
 			return err
 		}
 		if err := writeAssignment(ctx, tx, id, groupIDs); err != nil {
@@ -431,12 +469,26 @@ func (service *Service) RetireCheckPolicy(ctx context.Context, session auth.Sess
 		if retired || revision != expectedRevision {
 			return ErrConflict
 		}
+		priorScript, err := priorRemediationScriptID(ctx, tx, id, revision)
+		if err != nil {
+			return err
+		}
+		if priorScript.Valid {
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM managed_scripts WHERE id=$1 FOR SHARE`, priorScript.UUID); err != nil {
+				return err
+			}
+		}
 		next := revision + 1
 		if _, err := tx.Exec(ctx, `UPDATE compliance_check_policies SET current_revision = $2, updated_at = $3, retired_at = $3 WHERE id = $1`, id, next, now); err != nil {
 			return err
 		}
 		if err := insertRevision(ctx, tx, id, next, name, platform, rules, nil, bounds, graceDays, restrictedBundleIDs, notifyUserDuringGrace, true, actor, now, custom); err != nil {
 			return err
+		}
+		if priorScript.Valid {
+			if err := withdrawPolicyRemediationEpisodes(ctx, tx, id, revision, now); err != nil {
+				return err
+			}
 		}
 		if err := writeAssignment(ctx, tx, id, nil); err != nil {
 			return err
@@ -526,6 +578,22 @@ func readCheckPolicies(ctx context.Context, tx pgx.Tx, session auth.Session, now
 		}
 		policies[index[item.policy]].Groups = append(policies[index[item.policy]].Groups, item.group)
 	}
+	actions, err := readPolicyRemediationActions(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range policies {
+		policies[i].RemediationScript = actions[policies[i].ID]
+	}
+	summaries, err := readPolicyRemediationSummaries(ctx, tx, session, now, primary, policies)
+	if err != nil {
+		return nil, err
+	}
+	for i := range policies {
+		if summary, ok := summaries[policies[i].ID]; ok {
+			policies[i].RemediationSummary = summary
+		}
+	}
 	return policies, nil
 }
 
@@ -590,6 +658,10 @@ func (service *Service) CheckPolicy(ctx context.Context, session auth.Session, p
 			return ErrNotFound
 		}
 		detail.CheckPolicy, detail.History = policies[0], []CheckPolicyRevision{}
+		revisionActions, err := readRevisionRemediationActions(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT revision, name, rule_ids, group_ids, platform_policy_version, retired, changed_by_user_id, changed_at, minimum_os_version, maximum_os_version, grace_days, custom_check, restricted_bundle_ids, notify_user_during_grace
  FROM compliance_check_policy_revisions WHERE policy_id = $1 ORDER BY revision DESC LIMIT $2`, id, int64(service.limits.CheckPolicyHistory)) // #nosec G115 -- the limits file bounds it below MaxInt32.
 		if err != nil {
@@ -607,6 +679,7 @@ func (service *Service) CheckPolicy(ctx context.Context, session auth.Session, p
 			for _, group := range groupIDs {
 				item.GroupIDs = append(item.GroupIDs, group.String())
 			}
+			item.RemediationScript = revisionActions[item.Revision]
 			item.ChangedBy, item.ChangedAt = by.String(), item.ChangedAt.UTC()
 			detail.History = append(detail.History, item)
 		}

@@ -176,7 +176,9 @@ internal/command/store.go insertCreationTargets insert operation_targets
 internal/command/store.go persistPreparedMaterialization InsertOperation
 internal/managedscript/catalogue.go QueueForCatalogue insert managed_script_run_requests
 internal/managedscript/ingest.go queueRetry insert managed_script_run_requests
-internal/managedscript/service.go RunNow insert managed_script_run_requests
+internal/managedscript/service.go queueRun insert managed_script_run_requests
+internal/managedscript/service.go queueRun insert managed_script_run_requests
+internal/posture/remediation_script.go insertRemediationAttempt insert managed_script_run_requests
 internal/mdm/activationlock/custody.go requestFetch bypass escrow
 internal/mdm/activationlock/custody.go requestFetch insert mdm_enrolment_queue
 internal/mdm/activationlock/service.go SetPolicy insert mdm_commands

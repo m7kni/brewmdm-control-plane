@@ -67,6 +67,41 @@ func TestPostureCheckPolicyRoutesAcceptRestrictedBundleIDs(t *testing.T) {
 	}
 }
 
+func TestPostureCheckPolicyRoutesValidateRemediationScriptField(t *testing.T) {
+	t.Parallel()
+	service := &postureRouteService{}
+	router := postureRouter(t, service, 0)
+	scriptID, approvalID := uuid.NewString(), uuid.NewString()
+	action := `"remediationScript":{"scriptId":"` + scriptID + `","scriptRevision":2,"approvalAssignmentId":"` + approvalID + `","retryCap":3}`
+	create := `{"name":"Mac remediation","platform":"macos","ruleIds":["firewall"],"groupIds":[],` + action + `}`
+	revise := `{"expectedRevision":1,"name":"Mac remediation","ruleIds":["firewall"],"groupIds":[],` + action + `}`
+	for _, fixture := range []struct{ path, body string }{
+		{postureCheckPoliciesPath, create},
+		{postureCheckPoliciesPath + "/" + uuid.NewString() + "/revise", revise},
+	} {
+		r := updateLatestServe(router, updateLatestRequest(http.MethodPost, fixture.path, fixture.body, true))
+		if r.Code != http.StatusOK {
+			t.Fatalf("valid remediationScript refused: %d %s", r.Code, r.Body.String())
+		}
+		got := service.policyRequests[len(service.policyRequests)-1].RemediationScript
+		if got == nil || got.ScriptID != scriptID || got.ScriptRevision != 2 || got.ApprovalAssignmentID != approvalID || got.RetryCap != 3 {
+			t.Fatalf("decoded remediationScript = %+v", got)
+		}
+	}
+	for name, body := range map[string]string{
+		"missing approvalAssignmentId": `{"name":"A","platform":"macos","ruleIds":["firewall"],"groupIds":[],"remediationScript":{"scriptId":"` + scriptID + `","scriptRevision":1,"retryCap":0}}`,
+		"bad script uuid":              `{"name":"A","platform":"macos","ruleIds":["firewall"],"groupIds":[],"remediationScript":{"scriptId":"nope","scriptRevision":1,"approvalAssignmentId":"` + approvalID + `","retryCap":0}}`,
+		"zero scriptRevision":          `{"name":"A","platform":"macos","ruleIds":["firewall"],"groupIds":[],"remediationScript":{"scriptId":"` + scriptID + `","scriptRevision":0,"approvalAssignmentId":"` + approvalID + `","retryCap":0}}`,
+		"negative retryCap":            `{"name":"A","platform":"macos","ruleIds":["firewall"],"groupIds":[],"remediationScript":{"scriptId":"` + scriptID + `","scriptRevision":1,"approvalAssignmentId":"` + approvalID + `","retryCap":-1}}`,
+		"fractional retryCap":          `{"name":"A","platform":"macos","ruleIds":["firewall"],"groupIds":[],"remediationScript":{"scriptId":"` + scriptID + `","scriptRevision":1,"approvalAssignmentId":"` + approvalID + `","retryCap":1.5}}`,
+		"extra field":                  `{"name":"A","platform":"macos","ruleIds":["firewall"],"groupIds":[],"remediationScript":{"scriptId":"` + scriptID + `","scriptRevision":1,"approvalAssignmentId":"` + approvalID + `","retryCap":1,"extra":true}}`,
+	} {
+		if r := updateLatestServe(router, updateLatestRequest(http.MethodPost, postureCheckPoliciesPath, body, true)); r.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400", name, r.Code)
+		}
+	}
+}
+
 func TestPostureCheckPolicyRoutesTakeStrictBodiesAndMapServiceFailures(t *testing.T) {
 	t.Parallel()
 	service := &postureRouteService{}

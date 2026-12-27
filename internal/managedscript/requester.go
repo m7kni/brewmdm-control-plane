@@ -3,15 +3,26 @@ package managedscript
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/posture"
+)
+
+const (
+	// remediationPostureCap bounds the read-only posture re-evaluation savepoint
+	// that runs before CheckDeliveryWith acquires authority and group-lease locks.
+	remediationPostureCap   = 2 * time.Second
+	savepointRollbackCap    = 5 * time.Second
+	pgQueryCanceledSQLState = "57014"
 )
 
 // Everyone who asks for a script that a Mac already has queued gets a row of their
@@ -37,6 +48,7 @@ type openRequest struct {
 	episodeID           uuid.NullUUID
 	remediationPolicy   uuid.NullUUID
 	remediationRevision *int32
+	attempt             *int16
 }
 
 func (r openRequest) isolated() bool {
@@ -48,6 +60,64 @@ type requesterOutcome struct {
 	delivery         auth.Delivery
 	requestedAt      time.Time
 	alreadyCompleted bool
+}
+
+// precheckRemediationPosture evaluates the Mac's current compliance posture
+// inside a bounded-timeout savepoint before CheckDeliveryWith acquires any
+// authority or group_protected_target_lease locks. Because the outer fetch
+// transaction already holds managed_endpoints FOR UPDATE (via
+// ResolveActiveSession), the Mac's endpoint activity cannot mutate underneath
+// this read, and CheckDeliveryWith subsequently re-checks policy static-group
+// membership under the group lease and verifies credential and request expiry
+// at commit.
+func precheckRemediationPosture(ctx context.Context, tx pgx.Tx, device, policyID uuid.UUID, policyRevision int, deadline time.Time) (posture.RemediationDeliveryDecision, obs.DeliveryDeferralReason, bool, error) {
+	postureDeadline := time.Now().Add(remediationPostureCap)
+	if !deadline.IsZero() && deadline.Before(postureDeadline) {
+		postureDeadline = deadline
+	}
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(postureDeadline) {
+		postureDeadline = ctxDeadline
+	}
+	if ctx.Err() != nil || time.Until(postureDeadline) <= 0 {
+		obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredTimeout)
+		return 0, obs.DeliveryDeferredTimeout, true, nil
+	}
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return 0, obs.DeliveryDeferredUnavailable, false, err
+	}
+	rollbackDefer := func(opErr error) (posture.RemediationDeliveryDecision, obs.DeliveryDeferralReason, bool, error) {
+		rbCtx, rbCancel := context.WithTimeout(context.WithoutCancel(ctx), savepointRollbackCap)
+		defer rbCancel()
+		if rbErr := sp.Rollback(rbCtx); rbErr != nil {
+			return 0, obs.DeliveryDeferredUnavailable, false, rbErr
+		}
+		reason := obs.DeliveryDeferredUnavailable
+		var pgErr *pgconn.PgError
+		if ctx.Err() != nil || time.Until(postureDeadline) <= 0 || (errors.As(opErr, &pgErr) && pgErr.Code == pgQueryCanceledSQLState) {
+			reason = obs.DeliveryDeferredTimeout
+		}
+		obs.RecordDeliveryDeferred(ctx, reason)
+		return 0, reason, true, nil
+	}
+	budgetMS := max(time.Until(postureDeadline).Milliseconds(), 1)
+	var prevTimeout string
+	if err := sp.QueryRow(ctx, `WITH prior AS MATERIALIZED (SELECT current_setting('statement_timeout') AS timeout)
+		SELECT timeout, set_config('statement_timeout', $1, true) FROM prior`,
+		fmt.Sprintf("%dms", budgetMS)).Scan(&prevTimeout, nil); err != nil {
+		return rollbackDefer(err)
+	}
+	decision, err := posture.CheckRemediationDelivery(ctx, sp, device, policyID, policyRevision)
+	if err != nil {
+		return rollbackDefer(err)
+	}
+	if _, err := sp.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, pgx.QueryExecModeExec, prevTimeout); err != nil {
+		return rollbackDefer(err)
+	}
+	if err := sp.Commit(ctx); err != nil {
+		return 0, obs.DeliveryDeferredUnavailable, false, err
+	}
+	return decision, "", false, nil
 }
 
 // checkRequester is the per-entry savepoint adapter over auth.CheckDeliveryWith.
@@ -69,14 +139,34 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 		Target:    target,
 		ExpiresAt: expiresAt,
 	}
+	var postureDecision posture.RemediationDeliveryDecision
+	hasPostureDecision := false
+	if request.episodeID.Valid && request.remediationPolicy.Valid && request.remediationRevision != nil && request.attempt != nil {
+		decision, deferReason, deferred, err := precheckRemediationPosture(ctx, tx, device, request.remediationPolicy.UUID, int(*request.remediationRevision), deadline)
+		if err != nil {
+			return requesterOutcome{}, ErrUnavailable
+		}
+		if deferred {
+			return requesterOutcome{
+				pending:     pending,
+				delivery:    auth.Delivery{Result: auth.Defer, Reason: string(deferReason)},
+				requestedAt: request.requestedAt,
+			}, nil
+		}
+		postureDecision = decision
+		hasPostureDecision = true
+	}
 	alreadyCompleted := false
 	approvalCheck := func(ctx context.Context, sp pgx.Tx, actor auth.Actor, decision auth.Delivery) (auth.Delivery, error) {
 		alreadyCompleted = false
 		// Lock order inside CheckDeliveryWith savepoint (after group lease,
-		// user, scope, custom role and token): approval, script, request.
+		// user, scope, custom role and token): policy/approval, script,
+		// episode attempt=0 (when different), request attempt=k.
 		var approvalID uuid.UUID
 		var hasLiveApproval bool
+		inPolicyGroup := true
 		var archived, superseded, scriptMissing bool
+		var episodeEnded, episodeMissing bool
 		var completed, notDue, requestMissing bool
 		var batch pgx.Batch
 		scanApproval := func(row pgx.Row) error {
@@ -91,19 +181,69 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 			return err
 		}
 		if request.episodeID.Valid {
-			if !request.remediationPolicy.Valid || request.remediationRevision == nil {
+			if !request.remediationPolicy.Valid || request.remediationRevision == nil || request.attempt == nil {
 				return auth.Delivery{
 					Result:   auth.Close,
 					Reason:   string(audit.AccessDeliveryApprovalEnded),
 					Evidence: auth.Evidence{Target: target, Assignment: decision.Evidence.Assignment, TokenUse: request.agentUse},
 				}, nil
 			}
+			// Compliance remediation requires the author to retain check-policy
+			// management rights in addition to FleetRead/ScriptsRun on the Mac.
+			policyDecision, policyErr := auth.Decide(ctx, sp, actor,
+				auth.OperationFor("posture.check-policy.remediation.deliver", authz.IdentityManage))
+			if policyErr != nil {
+				return auth.Delivery{}, policyErr
+			}
+			if policyDecision.Result != auth.Permit {
+				return auth.Delivery{
+					Result:   auth.Close,
+					Reason:   string(audit.AccessDeliveryRequesterEnded),
+					Evidence: auth.Evidence{Target: target, Assignment: decision.Evidence.Assignment, TokenUse: request.agentUse},
+				}, nil
+			}
 			batch.Queue(`SELECT a.id FROM posture_script_actions p
+				JOIN compliance_check_policies pol ON pol.id=p.policy_id AND pol.current_revision=p.revision
+				JOIN compliance_check_policy_revisions rev ON rev.policy_id=p.policy_id AND rev.revision=p.revision
 				JOIN managed_script_assignments a ON a.id=p.approval_assignment_id
-				WHERE p.policy_id=$1 AND p.revision=$2 AND a.script_id=$3 AND a.removed_at IS NULL AND a.approved_revision=$4
-				FOR SHARE OF a NOWAIT`,
+				WHERE p.policy_id=$1 AND p.revision=$2
+				  AND pol.platform='macos' AND pol.retired_at IS NULL AND NOT rev.retired
+				  AND rev.changed_by_user_id=$5 AND p.agent_use_id IS NOT DISTINCT FROM $6
+				  AND p.script_id=$3 AND p.script_revision=$4 AND $7 <= p.retry_cap
+				  AND a.script_id=$3 AND a.removed_at IS NULL AND a.approved_revision=$4
+				FOR SHARE OF pol, a NOWAIT`,
 				request.remediationPolicy.UUID, *request.remediationRevision,
-				request.work.ScriptID, int64(request.work.Revision)).QueryRow(scanApproval) // #nosec G115 -- read from positive bigint.
+				request.work.ScriptID, int64(request.work.Revision), // #nosec G115 -- read from positive bigint.
+				request.requester.UUID, request.agentUse, *request.attempt).QueryRow(scanApproval)
+			inPolicyGroup = false
+			batch.Queue(`SELECT EXISTS (
+				SELECT 1 FROM compliance_check_policy_groups assignment
+				JOIN device_groups grp ON grp.id = assignment.group_id
+				WHERE assignment.policy_id = $1 AND grp.current_revision > 0
+				  AND NOT EXISTS (SELECT 1 FROM device_group_rules rule WHERE rule.group_id = grp.id)
+				  AND (
+					EXISTS (
+						SELECT 1 FROM device_group_memberships m
+						WHERE m.group_id = grp.id AND m.revision = grp.current_revision AND m.endpoint_id = $2
+					)
+					OR EXISTS (
+						SELECT 1 FROM device_group_enrolment_memberships m
+						JOIN mdm_enrolments e ON e.id = m.enrolment_id
+						JOIN mdm_devices d ON d.device_channel_id = e.device_channel_id
+						JOIN mdm_agent_device_correlations c ON c.device_channel_id = e.device_channel_id AND c.status = 'verified'
+						WHERE m.group_id = grp.id AND m.revision = grp.current_revision
+						  AND c.agent_device_id = $2
+						  AND e.user_channel_id IS NULL AND e.enabled AND NOT e.checked_out
+						  AND d.platform = 'macos'
+						  AND NOT EXISTS (
+							SELECT 1 FROM mdm_agent_device_correlations other
+							WHERE other.agent_device_id = $2 AND other.id <> c.id AND other.status IN ('verified', 'high')
+						  )
+					)
+				  )
+			)`, request.remediationPolicy.UUID, device).QueryRow(func(row pgx.Row) error {
+				return row.Scan(&inPolicyGroup)
+			})
 		} else {
 			batch.Queue(`SELECT a.id FROM managed_script_assignments a
 				WHERE a.script_id=$1 AND a.removed_at IS NULL AND a.approved_revision=$2
@@ -119,6 +259,19 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 			}
 			return err
 		})
+		// Match sweepScriptRemediation's parent-before-child lock order: lock
+		// attempt=0 (episode_id) before attempt=k (entry_id) when they differ.
+		if request.episodeID.Valid && request.episodeID.UUID != request.work.EntryID {
+			batch.Queue(`SELECT episode_ended_at IS NOT NULL FROM managed_script_run_requests WHERE id=$1 AND attempt=0 FOR SHARE NOWAIT`,
+				request.episodeID.UUID).QueryRow(func(row pgx.Row) error {
+				err := row.Scan(&episodeEnded)
+				if errors.Is(err, pgx.ErrNoRows) {
+					episodeMissing = true
+					return nil
+				}
+				return err
+			})
+		}
 		batch.Queue(`SELECT completed_at IS NOT NULL, starts_at IS NOT NULL AND starts_at > clock_timestamp()
 			FROM managed_script_run_requests WHERE id=$1 FOR SHARE NOWAIT`,
 			request.work.EntryID).QueryRow(func(row pgx.Row) error {
@@ -199,7 +352,17 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 			}
 		}
 
-		if requestMissing || completed {
+		if request.episodeID.Valid {
+			if !inPolicyGroup || (hasPostureDecision && postureDecision == posture.RemediationDeliveryCloseScope) {
+				return auth.Delivery{
+					Result:   auth.Close,
+					Reason:   string(audit.AccessDeliveryScopeEnded),
+					Evidence: auth.Evidence{Target: target, Assignment: decision.Evidence.Assignment, Approval: decision.Evidence.Approval, TokenUse: request.agentUse},
+				}, nil
+			}
+		}
+
+		if episodeMissing || episodeEnded || requestMissing || completed {
 			alreadyCompleted = true
 			return decision, nil
 		}
@@ -208,6 +371,12 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 	delivery, err := auth.CheckDeliveryWith(ctx, tx, pending, deadline, approvalCheck)
 	if err != nil {
 		return requesterOutcome{}, ErrUnavailable
+	}
+	if delivery.Result == auth.Allow && !alreadyCompleted && hasPostureDecision && postureDecision == posture.RemediationDeliveryDefer {
+		// Stale, missing, in-grace or ambiguous posture evidence defers
+		// delivery without closing the request or ending the episode, while
+		// preserving any Expired or CredentialEnded Close from commitDecision.
+		alreadyCompleted = true
 	}
 	return requesterOutcome{
 		pending:          pending,
@@ -373,6 +542,7 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 	}
 	type closedRequest struct {
 		id           uuid.UUID
+		episodeID    uuid.NullUUID
 		closedReason string
 		outcome      requesterOutcome
 		requester    bool
@@ -469,6 +639,7 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 			case auth.Close:
 				closed = append(closed, closedRequest{
 					id:           request.work.EntryID,
+					episodeID:    request.episodeID,
 					closedReason: scriptClosedReason(outcome.delivery.Reason),
 					outcome:      outcome,
 					requester:    true,
@@ -512,13 +683,48 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 	var entries []audit.Entry
 	for _, item := range closed {
 		var at time.Time
-		err := tx.QueryRow(ctx, `UPDATE managed_script_run_requests SET completed_at=clock_timestamp(),closed_reason=$2
+		if item.episodeID.Valid && item.closedReason != "expired" {
+			if item.episodeID.UUID == item.id {
+				err := tx.QueryRow(ctx, `WITH now_ts AS (SELECT clock_timestamp() AS at)
+ UPDATE managed_script_run_requests
+ SET completed_at=now_ts.at, closed_reason=$2, episode_ended_at=COALESCE(episode_ended_at, GREATEST(requested_at, now_ts.at))
+ FROM now_ts
+ WHERE id=$1 AND completed_at IS NULL
+ RETURNING completed_at`, item.id, item.closedReason).Scan(&at)
+				if errors.Is(err, pgx.ErrNoRows) {
+					continue
+				}
+				if err != nil {
+					return nil, ErrUnavailable
+				}
+			} else {
+				// Lock attempt=0 (parent) before updating attempt=k (child) to
+				// preserve strict parent-before-child lock order with sweep.
+				if _, err := tx.Exec(ctx, `SELECT 1 FROM managed_script_run_requests WHERE id=$1 AND attempt=0 FOR NO KEY UPDATE`, item.episodeID.UUID); err != nil {
+					return nil, ErrUnavailable
+				}
+				err := tx.QueryRow(ctx, `UPDATE managed_script_run_requests SET completed_at=clock_timestamp(),closed_reason=$2
  WHERE id=$1 AND completed_at IS NULL RETURNING completed_at`, item.id, item.closedReason).Scan(&at)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return nil, ErrUnavailable
+				if errors.Is(err, pgx.ErrNoRows) {
+					continue
+				}
+				if err != nil {
+					return nil, ErrUnavailable
+				}
+				if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests SET episode_ended_at=GREATEST(requested_at, $2)
+ WHERE id=$1 AND attempt=0 AND episode_ended_at IS NULL`, item.episodeID.UUID, at); err != nil {
+					return nil, ErrUnavailable
+				}
+			}
+		} else {
+			err := tx.QueryRow(ctx, `UPDATE managed_script_run_requests SET completed_at=clock_timestamp(),closed_reason=$2
+ WHERE id=$1 AND completed_at IS NULL RETURNING completed_at`, item.id, item.closedReason).Scan(&at)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return nil, ErrUnavailable
+			}
 		}
 		if item.requester && (item.closedReason == "requester-ended" || item.closedReason == "scope-ended") {
 			terminalEntry, err := audit.NewOperationTargetTerminal(audit.Server(), item.id.String(), device.String(), audit.OperationTargetAuthorityRevoked, audit.OperationTerminalAuthorityRevoked, at.UTC())

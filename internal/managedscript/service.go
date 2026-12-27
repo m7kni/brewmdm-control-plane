@@ -200,6 +200,93 @@ func closeUnapprovedRuns(ctx context.Context, tx pgx.Tx, script uuid.UUID, now t
 	return nil
 }
 
+// closeScriptRemediationEpisodes closes open pending remediation requests for
+// script, records their access.delivery.decision audit rows, and ends open
+// episodes in the same transaction. When onlyRemovedApproval is true, only
+// episodes whose pinned approval_assignment_id has removed_at IS NOT NULL are
+// affected.
+func closeScriptRemediationEpisodes(ctx context.Context, tx pgx.Tx, script uuid.UUID, now time.Time, closedReason string, deliveryReason audit.AccessDeliveryDecisionReason, onlyRemovedApproval bool) error {
+	// End attempt=0 parent rows before closing child attempts to preserve
+	// parent-before-child lock order with sweepScriptRemediation and standingWork.
+	if onlyRemovedApproval {
+		if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests q SET episode_ended_at=GREATEST(q.requested_at, $2)
+			FROM posture_script_actions a
+			JOIN managed_script_assignments msa ON msa.id=a.approval_assignment_id
+			WHERE q.script_id=$1 AND q.attempt=0 AND q.episode_ended_at IS NULL
+			  AND a.policy_id=q.remediation_policy_id AND a.revision=q.remediation_revision
+			  AND msa.removed_at IS NOT NULL`, script, now); err != nil {
+			return ErrUnavailable
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests SET episode_ended_at=GREATEST(requested_at, $2)
+			WHERE script_id=$1 AND attempt=0 AND episode_ended_at IS NULL`, script, now); err != nil {
+			return ErrUnavailable
+		}
+	}
+	var rows pgx.Rows
+	var err error
+	if onlyRemovedApproval {
+		rows, err = tx.Query(ctx, `UPDATE managed_script_run_requests q
+			SET completed_at=$2, closed_reason=CASE WHEN q.expires_at <= $2 THEN 'expired' ELSE $3 END
+			FROM posture_script_actions a
+			JOIN managed_script_assignments msa ON msa.id=a.approval_assignment_id
+			WHERE q.script_id=$1 AND q.episode_id IS NOT NULL AND q.completed_at IS NULL
+			  AND a.policy_id=q.remediation_policy_id AND a.revision=q.remediation_revision
+			  AND msa.removed_at IS NOT NULL
+			RETURNING q.id, q.device_id, q.requested_by_user_id, q.agent_use_id, q.closed_reason`,
+			script, now, closedReason)
+	} else {
+		rows, err = tx.Query(ctx, `UPDATE managed_script_run_requests
+			SET completed_at=$2, closed_reason=CASE WHEN expires_at <= $2 THEN 'expired' ELSE $3 END
+			WHERE script_id=$1 AND episode_id IS NOT NULL AND completed_at IS NULL
+			RETURNING id, device_id, requested_by_user_id, agent_use_id, closed_reason`,
+			script, now, closedReason)
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	type closedRow struct {
+		id, device uuid.UUID
+		requester  uuid.NullUUID
+		tokenUse   uuid.NullUUID
+		reason     string
+	}
+	closed, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (closedRow, error) {
+		var item closedRow
+		err := row.Scan(&item.id, &item.device, &item.requester, &item.tokenUse, &item.reason)
+		return item, err
+	})
+	if err != nil {
+		return ErrUnavailable
+	}
+	if len(closed) == 0 {
+		return nil
+	}
+	entries := make([]audit.Entry, 0, len(closed))
+	for _, item := range closed {
+		reason := deliveryReason
+		if item.reason == "expired" {
+			reason = audit.AccessDeliveryExpired
+		}
+		entry, err := audit.NewAccessDeliveryDecision(audit.AccessDeliveryDecisionFact{
+			Actor:     item.requester,
+			RequestID: item.id,
+			Target:    item.device,
+			TokenUse:  item.tokenUse,
+			Reason:    reason,
+			At:        now.UTC(),
+		})
+		if err != nil {
+			return ErrUnavailable
+		}
+		entries = append(entries, entry)
+	}
+	if audit.NewPostgresAppender().AppendSet(ctx, tx, entries) != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
 // hasAsked reports whether the caller already has a row in an open immediate run,
 // made in the same way: in person, or with the same credential, and returns that
 // row's ID. A row from before a change of role does not count, because it may
@@ -355,7 +442,11 @@ func (s *Service) Revise(ctx context.Context, session auth.Session, scriptID str
 			}
 		}
 		// A replacement revision ends approval of the previous library
-		// work, including a Run now approved by its own requester.
+		// work, including a Run now approved by its own requester, and ends
+		// open compliance remediation episodes pinned to the old revision.
+		if err := closeScriptRemediationEpisodes(ctx, tx, id, now, "approval-ended", audit.AccessDeliveryApprovalEnded, false); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests SET completed_at=$2,closed_reason='approval-ended'
 			WHERE script_id=$1 AND origin IN ('run-now','retry') AND completed_at IS NULL AND expires_at>$2`, id, now); err != nil {
 			return ErrUnavailable
@@ -408,6 +499,9 @@ func (s *Service) Archive(ctx context.Context, session auth.Session, scriptID st
 		}
 		if _, err := tx.Exec(ctx, `UPDATE managed_script_assignments SET removed_at=$2 WHERE script_id=$1 AND removed_at IS NULL`, id, now); err != nil {
 			return ErrUnavailable
+		}
+		if err := closeScriptRemediationEpisodes(ctx, tx, id, now, "archived", audit.AccessDeliveryArchived, false); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests SET completed_at=$2,closed_reason='archived' WHERE script_id=$1 AND completed_at IS NULL`, id, now); err != nil {
 			return ErrUnavailable
@@ -525,6 +619,12 @@ func (s *Service) SetAssignments(ctx context.Context, session auth.Session, scri
 			WHERE a.script_id=q.script_id AND a.removed_at IS NULL AND a.frequency IN ('once', 'recurring') AND a.retry_count>0
 			AND a.approved_revision=q.script_revision)`, id, now); err != nil {
 			return ErrUnavailable
+		}
+		// Close each open remediation request and end its episode when its
+		// pinned approval assignment was removed by this edit. Never substitute
+		// a replacement assignment or personal scripts.manage approval.
+		if err := closeScriptRemediationEpisodes(ctx, tx, id, now, "approval-ended", audit.AccessDeliveryApprovalEnded, true); err != nil {
+			return err
 		}
 		approved, err := revisionApproved(ctx, tx, id, revision)
 		if err != nil {

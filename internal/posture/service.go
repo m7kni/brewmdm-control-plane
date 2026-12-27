@@ -58,12 +58,13 @@ var (
 // channel (see HomebrewObservations); its other facts take no part.
 type Device struct {
 	*inventory.DeviceNames
-	EnrolmentID string  `json:"enrolmentId"`
-	DeviceID    *string `json:"deviceId"`
-	Platform    string  `json:"platform"`
-	ModelFamily *string `json:"modelFamily"`
-	OSVersion   *string `json:"osVersion"`
-	Verdict     Verdict `json:"verdict"`
+	EnrolmentID       string  `json:"enrolmentId"`
+	DeviceID          *string `json:"deviceId"`
+	Platform          string  `json:"platform"`
+	ModelFamily       *string `json:"modelFamily"`
+	OSVersion         *string `json:"osVersion"`
+	Verdict           Verdict `json:"verdict"`
+	RemediationStatus string  `json:"remediationStatus,omitempty"`
 	// AuthenticatedOSVersion is available only while the current-generation
 	// OS observation is fresh at the verdict's snapshot time. OSVersion is
 	// inventory and may persist without such an observation.
@@ -212,6 +213,7 @@ type DeviceView struct {
 	CheckPolicies      []AppliedPolicy                         `json:"checkPolicies"`
 	InvalidDeclaration *statusfacts.InvalidDeclarationEvidence `json:"invalidDeclaration,omitempty"`
 	CommandLineTools   *CommandLineToolsEvidence               `json:"commandLineTools,omitempty"`
+	Remediations       []RemediationEpisode                    `json:"remediations,omitempty"`
 	// Limits are the periods the verdict was judged under.
 	Limits Limits `json:"-"`
 }
@@ -1248,6 +1250,21 @@ func (service *Service) FleetPage(ctx context.Context, session auth.Session, que
 		if err := nameDevices(ctx, tx, view.Devices); err != nil {
 			return err
 		}
+		var endpointIDs []uuid.UUID
+		for _, dev := range view.Devices {
+			if dev.DeviceID != nil {
+				endpointIDs = append(endpointIDs, uuid.MustParse(*dev.DeviceID))
+			}
+		}
+		remediationStatuses, err := readFleetRemediationStatuses(ctx, tx, endpointIDs, now)
+		if err != nil {
+			return err
+		}
+		for i := range view.Devices {
+			if view.Devices[i].DeviceID != nil {
+				view.Devices[i].RemediationStatus = remediationStatuses[uuid.MustParse(*view.Devices[i].DeviceID)]
+			}
+		}
 		view = view.page(more)
 		view.CohortExceptions, err = readCohortHistory(ctx, tx, now, service.limits.ExceptionHistory)
 		if err != nil {
@@ -1466,6 +1483,12 @@ func (service *Service) Device(ctx context.Context, session auth.Session, device
 			}
 			table := IndexCheckPolicies(evaluated, true)
 			view = DeviceView{AsOf: now.UTC(), Device: evaluated[0], Policy: catalog.addRules(switches.apply(MacOSPolicy)), Exceptions: []ExceptionRecord{}, CheckPolicies: table, Limits: limits}
+			if view.Device.DeviceID != nil {
+				view.Remediations, err = readDeviceRemediationEpisodes(ctx, tx, uuid.MustParse(*view.Device.DeviceID), now)
+				if err != nil {
+					return err
+				}
+			}
 			view.CommandLineTools, err = readCommandLineTools(ctx, tx, view.Device, now, limits.FactMaxAge)
 			return err
 		}
@@ -1484,6 +1507,12 @@ func (service *Service) Device(ctx context.Context, session auth.Session, device
 		}
 		table := IndexCheckPolicies(evaluated, true)
 		view = DeviceView{AsOf: now.UTC(), Device: evaluated[0], Policy: policy, Exceptions: history, CheckPolicies: table, Limits: limits}
+		if view.Device.DeviceID != nil {
+			view.Remediations, err = readDeviceRemediationEpisodes(ctx, tx, uuid.MustParse(*view.Device.DeviceID), now)
+			if err != nil {
+				return err
+			}
+		}
 		if devices[0].enrolment == id {
 			_, _, evidence, err := statusfacts.InvalidDeclarationRepresentative(ctx, tx, &id)
 			if err != nil {
@@ -2125,6 +2154,9 @@ func (service *Service) sweep(ctx context.Context, clock func(context.Context, p
 		notified += pageTransitions
 		if listed < page {
 			if err := service.sweepAgentGrace(ctx, page, clock); err != nil {
+				return notified, err
+			}
+			if err := service.sweepScriptRemediation(ctx, clock); err != nil {
 				return notified, err
 			}
 			expired, err := service.sweepExpiredExceptions(ctx)

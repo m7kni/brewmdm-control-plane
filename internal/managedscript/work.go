@@ -166,7 +166,7 @@ func pendingAssignedWork(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Wo
 // the next entry proceed.
 func pendingOpenRequests(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]openRequest, error) {
 	rows, err := tx.Query(ctx, `SELECT q.id,s.id,r.revision,q.origin,r.execution_context,r.interpreter,r.body,r.parameters,r.timeout_milliseconds,r.output_bytes_per_stream,NULL::integer,q.expires_at,
- q.requested_by_user_id, `+requestAgentUse+`, q.requested_at, q.starts_at, q.episode_id, q.remediation_policy_id, q.remediation_revision
+ q.requested_by_user_id, `+requestAgentUse+`, q.requested_at, q.starts_at, q.episode_id, q.remediation_policy_id, q.remediation_revision, q.attempt
  FROM managed_script_run_requests q
  JOIN managed_scripts s ON s.id=q.script_id
  JOIN managed_script_revisions r ON r.script_id=q.script_id AND r.revision=q.script_revision
@@ -183,7 +183,7 @@ func pendingOpenRequests(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]op
 	for rows.Next() {
 		var item openRequest
 		if err := scanWorkRow(rows, &item.work, &item.requester, &item.agentUse, &item.requestedAt,
-			&item.startsAt, &item.episodeID, &item.remediationPolicy, &item.remediationRevision); err != nil {
+			&item.startsAt, &item.episodeID, &item.remediationPolicy, &item.remediationRevision, &item.attempt); err != nil {
 			return nil, ErrUnavailable
 		}
 		open = append(open, item)

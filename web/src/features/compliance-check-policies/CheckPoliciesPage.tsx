@@ -1,8 +1,9 @@
 import { NativeSelect } from '@m7kni/ui'
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useLocation, useNavigationType, useSearchParams } from 'react-router'
 import { useCapability } from '../../auth/CapabilityContext'
 import {
+  Badge,
   Button,
   ConfirmWithBlastRadius,
   CreateDialog,
@@ -20,10 +21,16 @@ import {
 import { TargetPicker } from '../../components/target-picker'
 import { changedParameters } from '../../lib/url-parameters'
 import { loadGroupDirectory } from '../library-assignments/group-directory'
+import {
+  createManagedScriptsApiClient,
+  type ManagedScriptAssignment,
+  type ManagedScriptSummary,
+} from '../managed-scripts/managed-scripts-api'
 import { osVersionBoundsText, ruleLabel } from '../mdm-posture/presentation'
 import {
   createCheckPolicy,
   loadCheckPolicies,
+  maxRemediationRetries,
   retireCheckPolicy,
   reviseCheckPolicy,
   restrictedAppsCheck,
@@ -39,6 +46,7 @@ import {
   mayCreatePolicy,
   groupSummary,
   platformLabel,
+  remediationScriptInput,
   restrictedBundleIds,
   sortCheckPolicies,
   toggleCheck,
@@ -55,6 +63,10 @@ const emptyForm: CheckPolicyForm = {
   graceDays: '0',
   notifyUserDuringGrace: false,
   restrictedBundles: '',
+  remediationScriptId: '',
+  remediationScriptRevision: null,
+  remediationApprovalAssignmentId: '',
+  remediationRetryCap: '0',
 }
 
 function failureMessage(error: unknown): string {
@@ -77,10 +89,23 @@ async function readGroupNames(): Promise<ReadonlyMap<string, string>> {
 export function CheckPoliciesPage() {
   // The server also enforces the Owner or Admin session requirement for writes.
   const mayManage = useCapability('identity.manage')
+  const mayRunScripts = useCapability('scripts.run')
+  const scriptsApi = useMemo(() => createManagedScriptsApiClient(), [])
   const [list, setList] = useState<CheckPolicyList | null>(null)
   const [groupNames, setGroupNames] = useState<ReadonlyMap<string, string>>(
     new Map(),
   )
+  const [approvedScripts, setApprovedScripts] = useState<
+    readonly ManagedScriptSummary[]
+  >([])
+  const [scriptNames, setScriptNames] = useState<ReadonlyMap<string, string>>(
+    new Map(),
+  )
+  const [scriptAssignments, setScriptAssignments] = useState<
+    readonly ManagedScriptAssignment[]
+  >([])
+  const [loadingAssignments, setLoadingAssignments] = useState(false)
+  const [assignmentError, setAssignmentError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<CheckPolicy | null>(null)
@@ -106,6 +131,22 @@ export function CheckPoliciesPage() {
   const [reloading, setReloading] = useState(false)
   const [retiring, setRetiring] = useState<CheckPolicy | null>(null)
 
+  const readApprovedScripts = useCallback(async () => {
+    if (!mayRunScripts) return
+    try {
+      const response = await scriptsApi.list()
+      const approved = response.items.filter(
+        (script) => script.archivedAt === null && script.latestRevisionApproved,
+      )
+      setApprovedScripts(approved)
+      setScriptNames(
+        new Map(response.items.map((script) => [script.id, script.name])),
+      )
+    } catch {
+      setApprovedScripts([])
+    }
+  }, [mayRunScripts, scriptsApi])
+
   const load = useCallback(async () => {
     setReloading(true)
     try {
@@ -115,8 +156,9 @@ export function CheckPoliciesPage() {
       setLoadError(failureMessage(error))
     }
     setGroupNames(await readGroupNames())
+    await readApprovedScripts()
     setReloading(false)
-  }, [])
+  }, [readApprovedScripts])
 
   const change = (changes: Readonly<Record<string, string>>) => {
     setParameters(changedParameters(parameters, changes), {
@@ -140,6 +182,25 @@ export function CheckPoliciesPage() {
     readGroupNames().then((names) => {
       if (active) setGroupNames(names)
     })
+    if (mayRunScripts) {
+      scriptsApi
+        .list()
+        .then((response) => {
+          if (!active) return
+          setApprovedScripts(
+            response.items.filter(
+              (script) =>
+                script.archivedAt === null && script.latestRevisionApproved,
+            ),
+          )
+          setScriptNames(
+            new Map(response.items.map((script) => [script.id, script.name])),
+          )
+        })
+        .catch(() => {
+          if (active) setApprovedScripts([])
+        })
+    }
     loadCheckPolicies().then(
       (loaded) => {
         if (!active) return
@@ -153,7 +214,55 @@ export function CheckPoliciesPage() {
     return () => {
       active = false
     }
-  }, [])
+  }, [mayRunScripts, scriptsApi])
+
+  const selectRemediationScript = (scriptId: string) => {
+    setAssignmentError(null)
+    setScriptAssignments([])
+    if (scriptId === '') {
+      setForm((current) => ({
+        ...current,
+        remediationScriptId: '',
+        remediationScriptRevision: null,
+        remediationApprovalAssignmentId: '',
+      }))
+      return
+    }
+    const chosen = approvedScripts.find((item) => item.id === scriptId)
+    setForm((current) => ({
+      ...current,
+      remediationScriptId: scriptId,
+      remediationScriptRevision: chosen?.latestRevision ?? null,
+      remediationApprovalAssignmentId: '',
+    }))
+    setLoadingAssignments(true)
+    scriptsApi
+      .get(scriptId)
+      .then((detail) => {
+        setScriptAssignments(detail.assignmentList)
+        setForm((current) =>
+          current.remediationScriptId === scriptId
+            ? {
+                ...current,
+                remediationScriptRevision: detail.latestRevision,
+                remediationApprovalAssignmentId:
+                  detail.assignmentList[0]?.id ?? '',
+              }
+            : current,
+        )
+        if (detail.assignmentList.length === 0) {
+          setAssignmentError(
+            'This script has no active approval assignment for its latest revision.',
+          )
+        }
+      })
+      .catch((error: unknown) => {
+        setAssignmentError(failureMessage(error))
+      })
+      .finally(() => {
+        setLoadingAssignments(false)
+      })
+  }
 
   const offered = (platform: CheckPlatform) =>
     list?.platforms.find((entry) => entry.platform === platform)?.checks ?? []
@@ -161,12 +270,16 @@ export function CheckPoliciesPage() {
   const openCreate = () => {
     setEditing(null)
     setForm(emptyForm)
+    setScriptAssignments([])
+    setAssignmentError(null)
     setFormError(null)
     setDialogOpen(true)
   }
   const openEdit = (policy: CheckPolicy) => {
     setEditing(policy)
     setForm(checkPolicyEditForm(policy, offered(policy.platform)))
+    setScriptAssignments([])
+    setAssignmentError(null)
     setFormError(null)
     setDialogOpen(true)
   }
@@ -190,6 +303,7 @@ export function CheckPoliciesPage() {
         ...form,
         name: form.name.trim(),
         restrictedBundleIds: restrictedBundleIds(form),
+        remediationScript: remediationScriptInput(form),
         graceDays: Number(form.graceDays),
         minimumOSVersion: form.minimumOSVersion || undefined,
         maximumOSVersion: form.maximumOSVersion || undefined,
@@ -279,6 +393,34 @@ export function CheckPoliciesPage() {
           : String(item.graceDays),
     },
     {
+      key: 'remediationScript',
+      header: 'Remediation',
+      render: (item) => {
+        const action = item.remediationScript
+        if (action === undefined) return 'None'
+        const label = scriptNames.get(action.scriptId) ?? action.scriptId
+        const summary = item.remediationSummary
+        return (
+          <>
+            {label} (rev {action.scriptRevision}, retry cap {action.retryCap})
+            {summary !== undefined && summary.exhaustedEpisodes > 0 ? (
+              <>
+                {' '}
+                <Badge tone="danger">
+                  {summary.exhaustedEpisodes} retries exhausted
+                </Badge>
+              </>
+            ) : summary !== undefined && summary.openEpisodes > 0 ? (
+              <>
+                {' '}
+                <Badge tone="warn">{summary.openEpisodes} active</Badge>
+              </>
+            ) : null}
+          </>
+        )
+      },
+    },
+    {
       key: 'groups',
       header: 'Groups (devices)',
       render: (item) => groupSummary(item, groupNames),
@@ -328,7 +470,7 @@ export function CheckPoliciesPage() {
     ) ?? []
   const search = query.trim()
   const details = (item: CheckPolicy) =>
-    `${item.ruleIds.map(ruleLabel).join(' ')} ${item.customCheck?.name ?? ''} ${osVersionBoundsText(item) ?? ''} ${item.restrictedBundleIds?.join(' ') ?? ''} ${groupSummary(item, groupNames)}`
+    `${item.ruleIds.map(ruleLabel).join(' ')} ${item.customCheck?.name ?? ''} ${osVersionBoundsText(item) ?? ''} ${item.restrictedBundleIds?.join(' ') ?? ''} ${item.remediationScript ? (scriptNames.get(item.remediationScript.scriptId) ?? item.remediationScript.scriptId) : ''} ${groupSummary(item, groupNames)}`
   const matching = (list?.policies ?? []).filter((item) =>
     checkPolicyMatches(item, filters, search, details(item)),
   )
@@ -493,7 +635,9 @@ export function CheckPoliciesPage() {
           <NativeSelect
             value={form.platform}
             disabled={editing !== null}
-            onChange={(event) =>
+            onChange={(event) => {
+              setScriptAssignments([])
+              setAssignmentError(null)
               setForm({
                 ...form,
                 platform: event.currentTarget.value as CheckPlatform,
@@ -503,8 +647,12 @@ export function CheckPoliciesPage() {
                 restrictedBundles: '',
                 minimumOSVersion: undefined,
                 maximumOSVersion: undefined,
+                remediationScriptId: '',
+                remediationScriptRevision: null,
+                remediationApprovalAssignmentId: '',
+                remediationRetryCap: '0',
               })
-            }
+            }}
           >
             <option value="macos">macOS</option>
             <option value="ios">iOS and iPadOS</option>
@@ -655,6 +803,110 @@ export function CheckPoliciesPage() {
               verified individual. No notice is sent for an existing failure.
             </p>
           </>
+        ) : null}
+        {form.platform === 'macos' ? (
+          <fieldset>
+            <legend>Remediation script (optional)</legend>
+            {editing?.remediationScript !== undefined ? (
+              <p role="status">
+                Saving a new revision withdraws the current remediation script (
+                {scriptNames.get(editing.remediationScript.scriptId) ??
+                  editing.remediationScript.scriptId}
+                , revision {editing.remediationScript.scriptRevision}, retry cap{' '}
+                {editing.remediationScript.retryCap}). Select an approved script
+                below to opt in again.
+              </p>
+            ) : null}
+            <p>
+              {Number(form.graceDays) > 0
+                ? 'Waits until the rule grace period ends. Queues the pinned approved script once if the Mac is still freshly failing after grace expires, and stops on recovery, policy or script changes, approval revocation, or the retry cap.'
+                : 'With grace days set to 0, queues the pinned approved script after a fresh check failure is observed. Stops on recovery, policy or script changes, approval revocation, or the retry cap.'}
+            </p>
+            {mayRunScripts ? (
+              <>
+                <Field
+                  id="check-policy-remediation-script"
+                  label="Approved remediation script"
+                >
+                  <NativeSelect
+                    value={form.remediationScriptId ?? ''}
+                    disabled={busy}
+                    onChange={(event) =>
+                      selectRemediationScript(event.currentTarget.value)
+                    }
+                  >
+                    <option value="">None (off by default)</option>
+                    {approvedScripts.map((script) => (
+                      <option key={script.id} value={script.id}>
+                        {script.name} (rev {script.latestRevision})
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                {assignmentError !== null ? (
+                  <p role="alert">{assignmentError}</p>
+                ) : null}
+                {form.remediationScriptId ? (
+                  <>
+                    <Field
+                      id="check-policy-remediation-approval"
+                      label="Pinned approval assignment"
+                    >
+                      <NativeSelect
+                        value={form.remediationApprovalAssignmentId ?? ''}
+                        disabled={busy || loadingAssignments}
+                        onChange={(event) =>
+                          setForm({
+                            ...form,
+                            remediationApprovalAssignmentId:
+                              event.currentTarget.value,
+                          })
+                        }
+                      >
+                        {scriptAssignments.length === 0 ? (
+                          <option value="">
+                            {loadingAssignments
+                              ? 'Loading approvals...'
+                              : 'No active approval assignment'}
+                          </option>
+                        ) : (
+                          scriptAssignments.map((assignment) => (
+                            <option key={assignment.id} value={assignment.id}>
+                              {assignment.groupName} ({assignment.frequency})
+                            </option>
+                          ))
+                        )}
+                      </NativeSelect>
+                    </Field>
+                    <Field
+                      id="check-policy-remediation-retries"
+                      label={`Retry cap (0-${maxRemediationRetries})`}
+                      hint="0 runs the script once with no retries. Only a definitively failed script run triggers a retry while the check stays failing."
+                    >
+                      <input
+                        type="number"
+                        min={0}
+                        max={maxRemediationRetries}
+                        step={1}
+                        disabled={busy}
+                        value={form.remediationRetryCap ?? '0'}
+                        onChange={(event) =>
+                          setForm({
+                            ...form,
+                            remediationRetryCap: event.currentTarget.value,
+                          })
+                        }
+                      />
+                    </Field>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <p>
+                Attaching an approved remediation script requires scripts.run.
+              </p>
+            )}
+          </fieldset>
         ) : null}
         <fieldset>
           <legend>Static groups</legend>

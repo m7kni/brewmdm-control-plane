@@ -481,7 +481,8 @@ func TestScriptRunEqualExpiryIsolation(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
 	mac := f.newMac(t)
-	office := f.people.group(f.admin, "Isolation Office", mac.id)
+	mac2 := f.newMac(t)
+	office := f.people.group(f.admin, "Isolation Office", mac.id, mac2.id)
 
 	// Requesters: human Operator, Admin (scripts.manage), two selected tokens.
 	op := f.people.person(authz.Operator)
@@ -489,19 +490,27 @@ func TestScriptRunEqualExpiryIsolation(t *testing.T) {
 	selImmediate := f.selectedScriptCaller(t, f.admin, true, office)
 	selScheduled := f.selectedScriptCaller(t, f.admin, true, office)
 
-	// Seed a real compliance check policy + posture_script_actions row so a
-	// remediation request (episode_id IS NOT NULL) passes migration 324's trigger.
+	// Seed a real macOS compliance check policy assigned to office with failing
+	// agent-reporting posture on both Macs so remediation delivery revalidation
+	// passes checkRequester's live posture and scope checks.
 	var approvalID string
 	if err := f.h.ApplicationPool().QueryRow(t.Context(),
 		`SELECT id::text FROM managed_script_assignments WHERE script_id=$1 AND removed_at IS NULL AND approved_revision=1 ORDER BY id LIMIT 1`, f.script).Scan(&approvalID); err != nil {
 		t.Fatal(err)
 	}
+	f.exec(t, `INSERT INTO runtime_settings(key, value, revision, updated_by_user_id, updated_by_session_id, updated_at)
+		VALUES('notifications.endpointStoppedReportingSeconds', '86400'::jsonb, 1, $1, $2, clock_timestamp())
+		ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, revision=runtime_settings.revision+1, updated_by_user_id=EXCLUDED.updated_by_user_id, updated_by_session_id=EXCLUDED.updated_by_session_id, updated_at=EXCLUDED.updated_at`,
+		f.admin.session.UserID, f.admin.session.ID)
+	f.exec(t, `UPDATE managed_endpoints SET platform='macos', first_authoritative_activity_at=now()-interval '2 days', last_seen_at=now()-interval '2 days'
+		WHERE id IN ($1, $2)`, mac.id, mac2.id)
 	policyID := uuid.NewString()
 	remediationID := uuid.NewString()
 	f.exec(t, `INSERT INTO compliance_check_policies(id,name,platform,current_revision,created_by_user_id,created_at,updated_at)
 		VALUES($1,'Equal Expiry Policy','macos',1,$2,now(),now())`, policyID, admin.session.UserID)
 	f.exec(t, `INSERT INTO compliance_check_policy_revisions(policy_id,revision,name,rule_ids,group_ids,platform_policy_version,retired,changed_by_user_id,changed_at)
-		VALUES($1,1,'Equal Expiry Policy','{firewall}','{}',2,false,$2,now())`, policyID, admin.session.UserID)
+		VALUES($1,1,'Equal Expiry Policy','{agent-reporting}',ARRAY[$3::uuid],3,false,$2,now())`, policyID, admin.session.UserID, office)
+	f.exec(t, `INSERT INTO compliance_check_policy_groups(policy_id,group_id) VALUES($1,$2)`, policyID, office)
 	f.exec(t, `INSERT INTO posture_script_actions(policy_id,revision,script_id,script_revision,approval_assignment_id,retry_cap,agent_use_id)
 		VALUES($1,1,$2,1,$3,1,NULL)`, policyID, f.script, approvalID)
 
@@ -609,10 +618,9 @@ func TestScriptRunEqualExpiryIsolation(t *testing.T) {
 		t.Fatalf("selScheduled saw remediation run at equal expiry: %+v", items)
 	}
 
-	// Test closeUnapprovedRuns isolation & late-result isolation on a second Mac
+	// Test closeUnapprovedRuns isolation & late-result isolation on mac2
 	// with equal expires_at across immediate (kept by Admin), scheduled (Operator),
 	// and remediation (Admin — must NOT borrow personal scripts.manage!).
-	mac2 := f.newMac(t)
 	imm2 := f.request(t, admin, f.script, mac2)
 	var exp2 time.Time
 	if err := f.h.ApplicationPool().QueryRow(t.Context(), `SELECT expires_at FROM managed_script_run_requests WHERE id=$1`, imm2).Scan(&exp2); err != nil {

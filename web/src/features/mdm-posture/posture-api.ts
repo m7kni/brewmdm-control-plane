@@ -1,4 +1,5 @@
 import adminLimits from '../../../../api/admin-api-limits.v1.json' with { type: 'json' }
+import managedScriptLimits from '../../../../api/managed-script-limits.v1.json' with { type: 'json' }
 import postureLimits from '../../../../api/posture-limits.v1.json' with { type: 'json' }
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import {
@@ -115,6 +116,25 @@ export interface Verdict {
   // Empty means the platform default (every check) applied.
   appliedPolicies: AppliedPolicy[]
 }
+export type RemediationStatus =
+  'pending' | 'retrying' | 'exhausted' | 'answered' | 'expired'
+
+export interface RemediationEpisode {
+  readonly episodeId: string
+  readonly policyId: string
+  readonly policyName: string
+  readonly policyRevision: number
+  readonly scriptId: string
+  readonly scriptRevision: number
+  readonly attempts: number
+  readonly retryCap: number
+  readonly status: RemediationStatus
+  readonly startedAt: string
+  readonly lastAttemptAt: string
+  readonly lastOutcome?: string
+  readonly lastExitCode?: number
+}
+
 export interface Device {
   deviceName?: string | null
   logicalName?: string | null
@@ -126,6 +146,7 @@ export interface Device {
   modelFamily: string | null
   osVersion: string | null
   verdict: Verdict
+  remediationStatus?: RemediationStatus
 }
 export interface Counts {
   compliant: number
@@ -217,6 +238,7 @@ export interface DeviceView extends Bounds {
   exceptions: ExceptionRecord[]
   invalidDeclaration?: InvalidDeclaration
   commandLineTools?: CommandLineToolsEvidence
+  remediations?: readonly RemediationEpisode[]
 }
 
 const states: readonly string[] = [
@@ -264,6 +286,13 @@ const sources: readonly string[] = [
   'homebrew-inventory',
 ]
 const exceptionStates: readonly string[] = ['active', 'expired', 'revoked']
+const remediationStatuses: readonly string[] = [
+  'pending',
+  'retrying',
+  'exhausted',
+  'answered',
+  'expired',
+]
 const identifierPattern = /^[a-z][a-z0-9-]{0,62}$/u
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u
@@ -779,7 +808,13 @@ function device(
       'osVersion',
       'verdict',
     ],
-    ['deviceName', 'logicalName', 'modelName', 'serialNumber'],
+    [
+      'deviceName',
+      'logicalName',
+      'modelName',
+      'serialNumber',
+      'remediationStatus',
+    ],
   )
   if (
     !(uuid(v.enrolmentId) || (v.enrolmentId === '' && uuid(v.deviceId))) ||
@@ -788,6 +823,8 @@ function device(
     [v.deviceName, v.logicalName, v.modelName, v.serialNumber].some(
       (value) => value !== undefined && !optionalText(value),
     ) ||
+    (v.remediationStatus !== undefined &&
+      !remediationStatuses.includes(v.remediationStatus as string)) ||
     !optionalText(v.modelFamily) ||
     !optionalText(v.osVersion)
   )
@@ -804,6 +841,9 @@ function device(
     ...('serialNumber' in v
       ? { serialNumber: v.serialNumber as string | null }
       : {}),
+    ...(v.remediationStatus === undefined
+      ? {}
+      : { remediationStatus: v.remediationStatus as RemediationStatus }),
     modelFamily: v.modelFamily as string | null,
     osVersion: v.osVersion as string | null,
     verdict: readVerdict(v.verdict),
@@ -1066,6 +1106,68 @@ function parseCommandLineTools(
   return fail()
 }
 
+function parseRemediationEpisode(value: unknown): RemediationEpisode {
+  const v = exact(
+    value,
+    [
+      'episodeId',
+      'policyId',
+      'policyName',
+      'policyRevision',
+      'scriptId',
+      'scriptRevision',
+      'attempts',
+      'retryCap',
+      'status',
+      'startedAt',
+      'lastAttemptAt',
+    ],
+    ['lastOutcome', 'lastExitCode'],
+  )
+  if (
+    !uuid(v.episodeId) ||
+    !uuid(v.policyId) ||
+    typeof v.policyName !== 'string' ||
+    v.policyName === '' ||
+    !whole(v.policyRevision) ||
+    v.policyRevision < 1 ||
+    !uuid(v.scriptId) ||
+    !whole(v.scriptRevision) ||
+    v.scriptRevision < 1 ||
+    !whole(v.retryCap) ||
+    v.retryCap > managedScriptLimits.retryCountMaximum ||
+    !whole(v.attempts) ||
+    v.attempts < 1 ||
+    v.attempts > v.retryCap + 1 ||
+    !remediationStatuses.includes(v.status as string) ||
+    !timestamp(v.startedAt) ||
+    !timestamp(v.lastAttemptAt) ||
+    (v.lastOutcome !== undefined &&
+      (typeof v.lastOutcome !== 'string' || v.lastOutcome === '')) ||
+    (v.lastExitCode !== undefined && !Number.isSafeInteger(v.lastExitCode))
+  )
+    return fail()
+  return {
+    episodeId: v.episodeId,
+    policyId: v.policyId,
+    policyName: v.policyName,
+    policyRevision: v.policyRevision,
+    scriptId: v.scriptId,
+    scriptRevision: v.scriptRevision,
+    attempts: v.attempts,
+    retryCap: v.retryCap,
+    status: v.status as RemediationStatus,
+    startedAt: v.startedAt,
+    lastAttemptAt: v.lastAttemptAt,
+    ...(v.lastOutcome === undefined
+      ? {}
+      : { lastOutcome: v.lastOutcome as string }),
+    ...(v.lastExitCode === undefined
+      ? {}
+      : { lastExitCode: v.lastExitCode as number }),
+  }
+}
+
 export function parseDeviceView(value: unknown): DeviceView {
   const v = exact(
     value,
@@ -1078,7 +1180,7 @@ export function parseDeviceView(value: unknown): DeviceView {
       'checkPolicies',
       ...boundKeys,
     ],
-    ['invalidDeclaration', 'commandLineTools'],
+    ['invalidDeclaration', 'commandLineTools', 'remediations'],
   )
   if (v.schemaVersion !== 1 || !timestamp(v.asOf)) return fail()
   const checkPolicies = list(v.checkPolicies, parseAppliedPolicy)
@@ -1088,6 +1190,11 @@ export function parseDeviceView(value: unknown): DeviceView {
   if (Object.hasOwn(v, 'commandLineTools')) {
     if (device.platform !== 'macos' || device.deviceId === null) return fail()
     commandLineTools = parseCommandLineTools(v.commandLineTools, v.asOf, bounds)
+  }
+  let remediations: RemediationEpisode[] | undefined
+  if (Object.hasOwn(v, 'remediations')) {
+    if (device.platform !== 'macos' || device.deviceId === null) return fail()
+    remediations = list(v.remediations, parseRemediationEpisode)
   }
   let invalidDeclaration: InvalidDeclaration | undefined
   if (Object.hasOwn(v, 'invalidDeclaration')) {
@@ -1122,6 +1229,7 @@ export function parseDeviceView(value: unknown): DeviceView {
     exceptions: list(v.exceptions, parseExceptionRecord),
     ...(invalidDeclaration === undefined ? {} : { invalidDeclaration }),
     ...(commandLineTools === undefined ? {} : { commandLineTools }),
+    ...(remediations === undefined ? {} : { remediations }),
     ...bounds,
   }
 }

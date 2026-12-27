@@ -86,7 +86,7 @@ Names a policy for one platform, picks built-in checks of that platform, lists t
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
-- Request body: `application/json` with `groupIds` (required), `name` (required), `platform` (required), `ruleIds` (required), `customCheck`, `graceDays`, `maximumOSVersion`, `minimumOSVersion`, `notifyUserDuringGrace`, `restrictedBundleIds`.
+- Request body: `application/json` with `groupIds` (required), `name` (required), `platform` (required), `ruleIds` (required), `customCheck`, `graceDays`, `maximumOSVersion`, `minimumOSVersion`, `notifyUserDuringGrace`, `remediationScript`, `restrictedBundleIds`.
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `GET /api/v1/posture/check-policies/{policyId}`
@@ -118,7 +118,7 @@ Replaces a policy's name, built-in checks, optional custom check, OS version bou
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `policyId` (path, required).
-- Request body: `application/json` with `expectedRevision` (required), `groupIds` (required), `name` (required), `ruleIds` (required), `customCheck`, `graceDays`, `maximumOSVersion`, `minimumOSVersion`, `notifyUserDuringGrace`, `restrictedBundleIds`.
+- Request body: `application/json` with `expectedRevision` (required), `groupIds` (required), `name` (required), `ruleIds` (required), `customCheck`, `graceDays`, `maximumOSVersion`, `minimumOSVersion`, `notifyUserDuringGrace`, `remediationScript`, `restrictedBundleIds`.
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/posture/cohort-exceptions`
