@@ -338,6 +338,21 @@ func TestCanEraseDeviceDataAdmitsOnlyBuiltInOwnerAndAdmin(t *testing.T) {
 	}
 }
 
+func TestRetiredAuthenticatorCapabilityIsInvalid(t *testing.T) {
+	t.Parallel()
+
+	const retired authz.Capability = "manage_authenticators"
+	if authz.ValidCapability(retired) {
+		t.Fatalf("retired capability %q remains valid", retired)
+	}
+	if authz.SingleCapability(retired).Has(retired) {
+		t.Fatal("retired capability grants delegated authority")
+	}
+	if got := authz.CapabilitySetOf(retired, authz.FleetRead).Values(); !slices.Equal(got, []authz.Capability{authz.FleetRead}) {
+		t.Fatalf("authority set = %v, want [fleet.read]", got)
+	}
+}
+
 func TestRecoveryScopedSessionsHoldNoAuthority(t *testing.T) {
 	t.Parallel()
 
