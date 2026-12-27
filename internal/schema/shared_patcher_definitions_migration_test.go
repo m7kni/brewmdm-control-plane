@@ -19,6 +19,19 @@ func TestSharedPatcherDefinitionGuard(t *testing.T) {
 	checkDefinitionTrees(t, h, func() {})
 }
 
+func TestSharedPatcherDefinitionMigration326(t *testing.T) {
+	ctx := t.Context()
+	current := currentSchemaCached(t)
+	prior, index := auditSchemaAt(t, current, "326")
+	target := auditSchemaAfter(t, current, index)
+	h := startEmptyParallel(t)
+	fingerprinttest.Apply(ctx, t, h, prior)
+	checkDefinitionTrees(t, h, func() {
+		fingerprinttest.Apply(ctx, t, h, target)
+		assertMigrationState(ctx, t, h, target, index+1)
+	})
+}
+
 // The application can write both trees without changing the original revision.
 // Exercise the trigger independently of the service's narrower live review.
 func checkDefinitionTrees(t *testing.T, h *testdb.Harness, upgrade func()) {
@@ -61,6 +74,7 @@ func checkDefinitionTrees(t *testing.T, h *testdb.Harness, upgrade func()) {
 		"extra": func(f []map[string]any) []map[string]any {
 			return append(f, metadata([]string{"fragments/labels/other.sh"})...)
 		},
+		"missing functions":  func(f []map[string]any) []map[string]any { f[1]["path"] = "fragments/other.sh"; return f },
 		"missing script":     func(f []map[string]any) []map[string]any { f[0]["path"] = "fragments/labels/other.sh"; return f },
 		"unprivileged owner": func(f []map[string]any) []map[string]any { f[4]["uid"] = 501; return f },
 		"not executable":     func(f []map[string]any) []map[string]any { f[0]["mode"] = 0o644; return f },

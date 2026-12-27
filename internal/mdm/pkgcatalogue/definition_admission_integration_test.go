@@ -22,18 +22,27 @@ const definitionRoot = "/Library/Example/Definitions/"
 // reviewDefinitions gives the service a synthetic review and returns the
 // payload entries that install exactly it.
 func reviewDefinitions(f fixture) (thirdpartypatcher.DefinitionPayload, []flatpkgtest.PayloadEntry) {
-	review := thirdpartypatcher.DefinitionPayload{Source: "https://example.test/source/", Root: definitionRoot, CanonicalLabel: "example"}
+	review, entries := syntheticDefinitionTree("example")
+	f.service.SetDefinitionSourceForTest(review)
+	return review, entries
+}
+
+func syntheticDefinitionTree(labels ...string) (thirdpartypatcher.DefinitionPayload, []flatpkgtest.PayloadEntry) {
+	review := thirdpartypatcher.DefinitionPayload{Source: "https://example.test/source/", Root: definitionRoot, CanonicalLabel: labels[0]}
 	var entries []flatpkgtest.PayloadEntry
 	for _, directory := range []string{"./Library", "./Library/Example", "./Library/Example/Definitions", "./Library/Example/Definitions/fragments", "./Library/Example/Definitions/fragments/labels"} {
 		entries = append(entries, flatpkgtest.PayloadEntry{Name: directory, Mode: 0o040755})
 	}
-	for _, path := range []string{"Installomator.sh", "fragments/functions.sh", "fragments/labels/example.sh"} {
+	paths := []string{"Installomator.sh", "fragments/functions.sh"}
+	for _, label := range labels {
+		paths = append(paths, "fragments/labels/"+label+".sh")
+	}
+	for _, path := range paths {
 		data := []byte("# inert fixture for " + path + "\n")
 		digest := sha256.Sum256(data)
 		review.Files = append(review.Files, thirdpartypatcher.DefinitionFile{Path: path, Size: len(data), SHA256: hex.EncodeToString(digest[:])})
 		entries = append(entries, flatpkgtest.PayloadEntry{Name: "." + definitionRoot + path, Mode: 0o755, Data: data})
 	}
-	f.service.SetDefinitionSourceForTest(review)
 	return review, entries
 }
 
@@ -42,6 +51,37 @@ func (f fixture) definitionsPackage(t *testing.T, signer, version string, entrie
 	return f.build(t, signer, func(p *flatpkgtest.Package) {
 		p.Identifier, p.Version, p.OmitBundle, p.Payload = definitionInstallerID, version, true, flatpkgtest.FilesPayload(entries...)
 	})
+}
+
+func TestSharedDefinitionPackageAdmissionRequiresItsOwnReview(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, 0)
+	legacy, _ := syntheticDefinitionTree("audacity3")
+	shared, entries := syntheticDefinitionTree("audacity3", "firefoxpkg", "googlechromepkg", "microsoftedge", "nextcloud")
+	raw := f.definitionsPackage(t, "trusted", "2.0", entries)
+	admit := func() (pkgcatalogue.DefinitionsPackage, bool, error) {
+		return f.service.AdmitDefinitions(f.ctx, f.owner, bytes.NewReader(raw), int64(len(raw)), nil)
+	}
+	f.service.SetDefinitionSourceForTest(legacy)
+	var refused pkgcatalogue.RefusedError
+	if _, _, err := admit(); !errors.As(err, &refused) || refused.Reason != "target" {
+		t.Fatalf("single-label review should refuse the shared package: %v", err)
+	}
+	// Only the inert fixture gets the expanded review, never the live service.
+	f.service.SetDefinitionSourceForTest(shared)
+	got, created, err := admit()
+	if err != nil || !created || !got.Current || got.Approval != nil {
+		t.Fatalf("shared admission = %+v created=%t, %v", got, created, err)
+	}
+	if n := f.count(t, `SELECT count(*) FROM mdm_package_catalogue_revisions WHERE id=$1 AND approved_at IS NULL
+ AND definition_files @> $2::jsonb AND jsonb_array_length(definition_files)=7`, uuid.MustParse(got.RevisionID), shared.FileMatch()); n != 1 {
+		t.Fatal("shared revision does not hold exactly the unapproved reviewed tree")
+	}
+	f.service.SetDefinitionSourceForTest(legacy)
+	listed, err := f.service.ReadDefinitions(f.ctx, f.auditor)
+	if err != nil || len(listed.Packages) != 1 || listed.Packages[0].RevisionID != got.RevisionID || listed.Packages[0].Current {
+		t.Fatalf("legacy review after shared admission: %+v, %v", listed, err)
+	}
 }
 
 func TestDefinitionsPackageIsAdmittedThenApproved(t *testing.T) {
