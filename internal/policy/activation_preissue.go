@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy/baseline"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -183,7 +184,7 @@ func storePreissuedPolicies(ctx context.Context, tx pgx.Tx, baselineRevision int
 		SELECT next.device_id,next.revision,$8,next.epoch,$9,next.payload,next.envelope,next.transport,next.transport_digest,$10,true
 		FROM unnest($1::uuid[],$2::bigint[],$3::bigint[],$4::bytea[],$5::bytea[],$6::bytea[],$7::bytea[])
 			AS next(device_id,revision,epoch,payload,envelope,transport,transport_digest)`,
-		devices, revisions, epochs, payloads, envelopes, transports, digests, baselineRevision, pgTime(now), readerDigest)
+		devices, revisions, epochs, payloads, envelopes, transports, digests, baselineRevision, pgconv.Timestamptz(now.UTC()), readerDigest)
 	if err != nil || stored.RowsAffected() != int64(len(batch)) {
 		return ErrPolicyUnavailable
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyread"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
@@ -179,15 +180,15 @@ func (service *Service) ChangeSigningKey(ctx context.Context, actor auth.Session
 			func() (int64, error) { return queries.SetPolicySigningRootRetiring(ctx, expectedEpoch) },
 			func() (int64, error) {
 				return 1, queries.InsertPolicySigningRoot(ctx, policydb.InsertPolicySigningRootParams{
-					Epoch: nextEpoch, InstanceID: pgUUID(who.instance), PublicKey: next.PublicKey, PublicKeyFingerprint: next.Fingerprint,
-					WrappingKeyVersion: int64(next.WrappingKeyVersion), Nonce: next.Nonce, Ciphertext: next.Ciphertext, Tag: next.Tag, CreatedAt: pgTime(who.now),
+					Epoch: nextEpoch, InstanceID: pgconv.UUID(who.instance), PublicKey: next.PublicKey, PublicKeyFingerprint: next.Fingerprint,
+					WrappingKeyVersion: int64(next.WrappingKeyVersion), Nonce: next.Nonce, Ciphertext: next.Ciphertext, Tag: next.Tag, CreatedAt: pgconv.Timestamptz(who.now.UTC()),
 				})
 			},
 			func() (int64, error) {
 				return queries.MovePolicySigningEpoch(ctx, policydb.MovePolicySigningEpochParams{Epoch: nextEpoch, ExpectedEpoch: expectedEpoch})
 			},
 			func() (int64, error) {
-				return 1, queries.InsertPolicyKeyChange(ctx, policydb.InsertPolicyKeyChangeParams{FromEpoch: expectedEpoch, ToEpoch: nextEpoch, Document: document, ChangedAt: pgTime(who.now)})
+				return 1, queries.InsertPolicyKeyChange(ctx, policydb.InsertPolicyKeyChangeParams{FromEpoch: expectedEpoch, ToEpoch: nextEpoch, Document: document, ChangedAt: pgconv.Timestamptz(who.now.UTC())})
 			},
 		} {
 			if rows, err := change(); err != nil {
@@ -257,7 +258,7 @@ func (service *Service) RetireSigningKey(ctx context.Context, actor auth.Session
 		if macs != 0 {
 			return ErrSigningKeyInUse
 		}
-		if rows, err := queries.RetirePolicySigningRoot(ctx, policydb.RetirePolicySigningRootParams{Epoch: epoch, RetiredAt: pgTime(who.now)}); err != nil {
+		if rows, err := queries.RetirePolicySigningRoot(ctx, policydb.RetirePolicySigningRootParams{Epoch: epoch, RetiredAt: pgconv.Timestamptz(who.now.UTC())}); err != nil {
 			return err
 		} else if rows != 1 {
 			return ErrSigningKeyConflict

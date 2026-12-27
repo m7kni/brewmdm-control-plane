@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/inventorydb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -247,7 +248,7 @@ func TestInventoryApplicationRoleCanAcquireRequiredAuthorityLocks(t *testing.T) 
 		if err != nil {
 			return err
 		}
-		devicePG := pgUUID(deviceID)
+		devicePG := pgconv.UUID(deviceID)
 		if _, err := queries.LockInventoryInstance(ctx); err != nil {
 			return err
 		}
@@ -268,26 +269,26 @@ func TestInventoryApplicationRoleCanAcquireRequiredAuthorityLocks(t *testing.T) 
 			return err
 		}
 		observationID := uuid.New()
-		if err := queries.InsertInventoryEvidenceDescriptor(ctx, inventorydb.InsertInventoryEvidenceDescriptorParams{DeviceID: devicePG, EvidenceDigest: []byte("evidence"), RawByteLength: 1, CreatedAt: pgTime(now)}); err != nil {
+		if err := queries.InsertInventoryEvidenceDescriptor(ctx, inventorydb.InsertInventoryEvidenceDescriptorParams{DeviceID: devicePG, EvidenceDigest: []byte("evidence"), RawByteLength: 1, CreatedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 			return err
 		}
 		if _, err := queries.GetInventoryEvidenceDescriptor(ctx, inventorydb.GetInventoryEvidenceDescriptorParams{DeviceID: devicePG, EvidenceDigest: []byte("evidence")}); err != nil {
 			return err
 		}
-		if err := queries.InsertInventoryEvidencePayload(ctx, inventorydb.InsertInventoryEvidencePayloadParams{DeviceID: devicePG, EvidenceDigest: []byte("evidence"), CompressedPayload: []byte{1}, CreatedAt: pgTime(now)}); err != nil {
+		if err := queries.InsertInventoryEvidencePayload(ctx, inventorydb.InsertInventoryEvidencePayloadParams{DeviceID: devicePG, EvidenceDigest: []byte("evidence"), CompressedPayload: []byte{1}, CreatedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 			return err
 		}
-		if err := queries.InsertInventoryObservation(ctx, inventorydb.InsertInventoryObservationParams{DeviceID: devicePG, ObservationID: pgUUID(observationID), CollectedAt: pgTime(now.Add(-time.Minute)), AcceptedAt: pgTime(now), AgentVersion: snapshot.AgentVersion, HomebrewVersion: snapshot.SourceVersions.HomebrewVersion, ContentHash: snapshot.ContentHash, EvidenceDigest: []byte("evidence"), BecameCurrent: true, ProjectionOutcome: "baseline"}); err != nil {
+		if err := queries.InsertInventoryObservation(ctx, inventorydb.InsertInventoryObservationParams{DeviceID: devicePG, ObservationID: pgconv.UUID(observationID), CollectedAt: pgconv.Timestamptz(now.Add(-time.Minute).UTC()), AcceptedAt: pgconv.Timestamptz(now.UTC()), AgentVersion: snapshot.AgentVersion, HomebrewVersion: snapshot.SourceVersions.HomebrewVersion, ContentHash: snapshot.ContentHash, EvidenceDigest: []byte("evidence"), BecameCurrent: true, ProjectionOutcome: "baseline"}); err != nil {
 			return err
 		}
 		catalogueMetadata, err := json.Marshal(snapshot.Content.CatalogueMetadata)
 		if err != nil {
 			return err
 		}
-		if err := queries.InsertInventoryHead(ctx, inventorydb.InsertInventoryHeadParams{DeviceID: devicePG, ObservationID: pgUUID(observationID), CollectedAt: pgTime(now.Add(-time.Minute)), ContentHash: snapshot.ContentHash, CatalogueMetadata: catalogueMetadata, AcceptedAt: pgTime(now)}); err != nil {
+		if err := queries.InsertInventoryHead(ctx, inventorydb.InsertInventoryHeadParams{DeviceID: devicePG, ObservationID: pgconv.UUID(observationID), CollectedAt: pgconv.Timestamptz(now.Add(-time.Minute).UTC()), ContentHash: snapshot.ContentHash, CatalogueMetadata: catalogueMetadata, AcceptedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 			return err
 		}
-		if err := queries.UpsertInventoryCurrentPackages(ctx, inventorydb.UpsertInventoryCurrentPackagesParams{DeviceID: devicePG, ObservationID: pgUUID(observationID), FirstObservedAt: pgTime(now.Add(-time.Minute)), Packages: packages}); err != nil {
+		if err := queries.UpsertInventoryCurrentPackages(ctx, inventorydb.UpsertInventoryCurrentPackagesParams{DeviceID: devicePG, ObservationID: pgconv.UUID(observationID), FirstObservedAt: pgconv.Timestamptz(now.Add(-time.Minute).UTC()), Packages: packages}); err != nil {
 			return err
 		}
 		entry, err := audit.NewHomebrewInventoryObservationAccepted(audit.Server(), deviceID.String(), observationID.String(), now.Add(-time.Minute), now, audit.InventoryProjectionBaseline)

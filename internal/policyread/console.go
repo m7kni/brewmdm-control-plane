@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 )
 
@@ -52,9 +53,9 @@ func (service *Service) ListRevisionsForConsole(ctx context.Context, session aut
 			afterActivatedAt = pgtype.Timestamptz{Time: parsed, Valid: true}
 		}
 		baselines, queryErr := queries.ListPolicyReadBaselinesForConsole(ctx, policydb.ListPolicyReadBaselinesForConsoleParams{
-			FormulaeAdmission: nullableText(normalized.FormulaeAdmission),
-			CasksAdmission:    nullableText(normalized.CasksAdmission),
-			Search:            nullableText(escapePolicyLike(normalized.Search)),
+			FormulaeAdmission: pgconv.EmptyToNullText(normalized.FormulaeAdmission),
+			CasksAdmission:    pgconv.EmptyToNullText(normalized.CasksAdmission),
+			Search:            pgconv.EmptyToNullText(escapePolicyLike(normalized.Search)),
 			AfterRevision:     afterRevision,
 			SortKey:           normalized.Sort,
 			SortDirection:     normalized.Direction,
@@ -203,8 +204,6 @@ func validAdmission(value string) bool { return value == "" || value == "open" |
 func escapePolicyLike(value string) string {
 	return strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(value)
 }
-
-func nullableText(value string) pgtype.Text { return pgtype.Text{String: value, Valid: value != ""} }
 
 func parseConsoleRevisionCursor(value string) (consoleRevisionCursor, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(value)

@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -249,10 +250,10 @@ func request(ctx context.Context, pool *pgxpool.Pool, device string, who request
 	rotationID, commandID, commandUUID := uuid.New(), uuid.New(), uuid.New()
 	expires := now.Add(CommandTTL)
 	queries := mdmdb.New(tx)
-	if _, err = queries.LockMDMEnrolmentQueuePosition(ctx, toPGUUID(enrolment)); err != nil {
+	if _, err = queries.LockMDMEnrolmentQueuePosition(ctx, pgconv.UUID(enrolment)); err != nil {
 		return Receipt{}, err
 	}
-	position, err := queries.NextMDMQueuePosition(ctx, toPGUUID(enrolment))
+	position, err := queries.NextMDMQueuePosition(ctx, pgconv.UUID(enrolment))
 	if err != nil {
 		return Receipt{}, err
 	}

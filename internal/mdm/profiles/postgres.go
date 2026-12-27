@@ -34,6 +34,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -99,7 +100,7 @@ func (store *PostgresStore) Target(ctx context.Context, session auth.Session, en
 		if err := requireCapability(ctx, tx, session, authz.OperationsCreate, false); err != nil {
 			return err
 		}
-		row, err := mdmdb.New(store.pool).WithTx(tx).GetMDMProfileDeliveryTarget(ctx, toPGUUID(enrolment))
+		row, err := mdmdb.New(store.pool).WithTx(tx).GetMDMProfileDeliveryTarget(ctx, pgconv.UUID(enrolment))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -348,7 +349,7 @@ WHERE assignment.enrolment_id=$1 AND assignment.profile_identifier=$2
 		existing, err := queries.GetMDMProfileByRawSHA256(ctx, profile.RawSHA256[:])
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			if err := queries.CreateMDMProfile(ctx, mdmdb.CreateMDMProfileParams{ID: toPGUUID(profileID), ProfileIdentifier: profile.ProfileIdentifier, ProfileUuid: toPGUUID(mustUUID(profile.ProfileUUID)), DisplayName: profile.DisplayName, RawProfile: append([]byte(nil), profile.Raw...), RawSha256: profile.RawSHA256[:], PayloadTypes: append([]string(nil), profile.PayloadTypes...), Source: source}); err != nil {
+			if err := queries.CreateMDMProfile(ctx, mdmdb.CreateMDMProfileParams{ID: pgconv.UUID(profileID), ProfileIdentifier: profile.ProfileIdentifier, ProfileUuid: pgconv.UUID(mustUUID(profile.ProfileUUID)), DisplayName: profile.DisplayName, RawProfile: append([]byte(nil), profile.Raw...), RawSha256: profile.RawSHA256[:], PayloadTypes: append([]string(nil), profile.PayloadTypes...), Source: source}); err != nil {
 				return classifyProfileError(err)
 			}
 			if source == "raw_upload" {
@@ -695,10 +696,10 @@ WHERE receipt.idempotency_digest = $1`, idempotencyDigest[:])
 			return ErrInvalidDelivery
 		}
 		queries := mdmdb.New(store.pool).WithTx(tx)
-		if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, toPGUUID(enrolment)); err != nil {
+		if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, pgconv.UUID(enrolment)); err != nil {
 			return classifyProfileError(err)
 		}
-		position, err := queries.NextMDMQueuePosition(ctx, toPGUUID(enrolment))
+		position, err := queries.NextMDMQueuePosition(ctx, pgconv.UUID(enrolment))
 		if err != nil {
 			return classifyProfileError(err)
 		}
@@ -706,7 +707,7 @@ WHERE receipt.idempotency_digest = $1`, idempotencyDigest[:])
  VALUES($1,$2,'RemoveProfile',$3,$4,$5,'native_owner',$6)`, commandID, commandUUID, payload, now.Add(mdmcommand.DefaultCommandTTL), userID, session.AgentUseID()); err != nil {
 			return classifyProfileError(err)
 		}
-		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(commandID), QueuePosition: int64(position)}); err != nil {
+		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgconv.UUID(queueID), EnrolmentID: pgconv.UUID(enrolment), CommandID: pgconv.UUID(commandID), QueuePosition: int64(position)}); err != nil {
 			return classifyProfileError(err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_removal_receipts (
@@ -796,7 +797,7 @@ func (store *PostgresStore) ListForEnrolment(ctx context.Context, session auth.S
 		if err != nil {
 			return err
 		}
-		rows, err := mdmdb.New(store.pool).WithTx(tx).ListMDMProfileDeliveriesForEnrolment(ctx, toPGUUID(enrolment))
+		rows, err := mdmdb.New(store.pool).WithTx(tx).ListMDMProfileDeliveriesForEnrolment(ctx, pgconv.UUID(enrolment))
 		if err != nil {
 			return classifyProfileError(err)
 		}
@@ -916,8 +917,7 @@ func parseUUID(value string) (uuid.UUID, error) {
 	return parsed, nil
 }
 
-func mustUUID(value string) uuid.UUID      { parsed, _ := parseUUID(value); return parsed }
-func toPGUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
+func mustUUID(value string) uuid.UUID { parsed, _ := parseUUID(value); return parsed }
 func fromPGUUID(value pgtype.UUID) uuid.UUID {
 	if !value.Valid {
 		return uuid.Nil

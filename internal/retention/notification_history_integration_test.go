@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
 )
@@ -219,7 +220,7 @@ func TestNotificationRetentionKeepsTheExactCutoff(t *testing.T) {
 	oldDelivery := h.delivery(expired, old, nil, &old)
 	boundaryDelivery := h.delivery(boundary, old, &equal, nil)
 	if err := store.WithTx(h.ctx, h.app, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		count, err := deleteNotificationHistory(h.ctx, retentiondb.New(tx), toPGTimestamp(cutoff), 100)
+		count, err := deleteNotificationHistory(h.ctx, retentiondb.New(tx), pgconv.Timestamptz(cutoff.UTC()), 100)
 		if err != nil {
 			return err
 		}

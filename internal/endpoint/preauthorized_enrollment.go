@@ -24,6 +24,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
 )
@@ -220,7 +221,7 @@ func (service *PreauthorizedEnrollmentService) Mint(ctx context.Context, session
 			return ErrPreauthorizedEnrollmentInvalid
 		}
 		var lockedGroup pgtype.UUID
-		if err := tx.QueryRow(ctx, `SELECT id FROM device_groups WHERE id = $1 FOR UPDATE`, pgUUID(groupID)).Scan(&lockedGroup); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id FROM device_groups WHERE id = $1 FOR UPDATE`, pgconv.UUID(groupID)).Scan(&lockedGroup); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				refusal, _ = audit.NewPreauthorizedEnrollmentMintRefused(userID.String(), audit.PreauthorizedEnrollmentMintRefusalTargetGroupNotFound, now)
 				return ErrPreauthorizedEnrollmentNotFound
@@ -263,13 +264,13 @@ func (service *PreauthorizedEnrollmentService) Mint(ctx context.Context, session
 				return fmt.Errorf("%w: generate authorization id: %w", ErrPreauthorizedEnrollmentUnavailable, err)
 			}
 			row, err := endpointdb.New(tx).InsertPreauthorizedEnrollmentAuthorization(ctx, endpointdb.InsertPreauthorizedEnrollmentAuthorizationParams{
-				ID: pgUUID(id), MintBatchID: pgUUID(batchID), InstanceID: instanceID,
+				ID: pgconv.UUID(id), MintBatchID: pgconv.UUID(batchID), InstanceID: instanceID,
 				LookupKeyVersion: int16(service.lookupVersion), LookupMac: lookupMAC, //nolint:gosec // constructor bounds the version to PostgreSQL smallint.
-				MintedByUserID: pgUUID(userID), MintedBySessionID: pgUUID(sessionID),
+				MintedByUserID: pgconv.UUID(userID), MintedBySessionID: pgconv.UUID(sessionID),
 				Platform: request.platform(), DeviceIdentityCustody: EnrollmentCustodyFor(request.platform()),
-				EndpointUpdateVariant: request.EndpointUpdateVariant, Placement: pgNullableText(request.Placement),
-				TargetGroupID: pgUUID(groupID), ExpiresAt: pgTime(request.ExpiresAt),
-				MaximumUses: int16(request.maximumUses()), CreatedAt: pgTime(now), //nolint:gosec // validation bounds uses to the protocol limit, below MaxInt16.
+				EndpointUpdateVariant: request.EndpointUpdateVariant, Placement: pgconv.OptionalText(request.Placement),
+				TargetGroupID: pgconv.UUID(groupID), ExpiresAt: pgconv.Timestamptz(request.ExpiresAt.UTC()),
+				MaximumUses: int16(request.maximumUses()), CreatedAt: pgconv.Timestamptz(now.UTC()), //nolint:gosec // validation bounds uses to the protocol limit, below MaxInt16.
 			})
 			clear(rawCapability)
 			clear(lookupMAC)
@@ -325,7 +326,7 @@ func (service *PreauthorizedEnrollmentService) List(ctx context.Context, session
 			if err := tx.QueryRow(ctx, `SELECT created_at FROM preauthorized_enrollment_authorizations WHERE id = $1 AND target_group_id IS NOT NULL`, cursorUUID).Scan(&cursorTime); err != nil {
 				return ErrPreauthorizedEnrollmentInvalid
 			}
-			cursorID = pgUUID(cursorUUID)
+			cursorID = pgconv.UUID(cursorUUID)
 		}
 		state := pgtype.Text{}
 		if request.State != "" {
@@ -337,7 +338,7 @@ func (service *PreauthorizedEnrollmentService) List(ctx context.Context, session
 			if err != nil {
 				return ErrPreauthorizedEnrollmentInvalid
 			}
-			targetGroupID = pgUUID(parsedTargetGroupID)
+			targetGroupID = pgconv.UUID(parsedTargetGroupID)
 		}
 		queries := endpointdb.New(tx)
 		total, err := queries.CountPreauthorizedEnrollmentAuthorizations(ctx, endpointdb.CountPreauthorizedEnrollmentAuthorizationsParams{
@@ -407,7 +408,7 @@ func (service *PreauthorizedEnrollmentService) Revoke(ctx context.Context, sessi
 			}
 			return err
 		}
-		row, err := endpointdb.New(tx).LockGroupedPreauthorizedEnrollmentAuthorization(ctx, pgUUID(id))
+		row, err := endpointdb.New(tx).LockGroupedPreauthorizedEnrollmentAuthorization(ctx, pgconv.UUID(id))
 		if errors.Is(err, pgx.ErrNoRows) {
 			refusal, _ = audit.NewPreauthorizedEnrollmentRevokeRefused(session.UserID, authorizationID, audit.PreauthorizedEnrollmentRevokeRefusalAuthorizationNotFound, now)
 			return ErrPreauthorizedEnrollmentNotFound
@@ -426,7 +427,7 @@ func (service *PreauthorizedEnrollmentService) Revoke(ctx context.Context, sessi
 		case "active", "reserved":
 			priorState := audit.PreauthorizedEnrollmentPriorState(row.State)
 			updated, err := endpointdb.New(tx).RevokePreauthorizedEnrollmentAuthorization(ctx, endpointdb.RevokePreauthorizedEnrollmentAuthorizationParams{
-				RevokedAt: pgTime(now), RevokedByUserID: pgUUID(userID), ID: pgUUID(id),
+				RevokedAt: pgconv.Timestamptz(now.UTC()), RevokedByUserID: pgconv.UUID(userID), ID: pgconv.UUID(id),
 			})
 			if err != nil {
 				return ErrPreauthorizedEnrollmentUnavailable
@@ -578,17 +579,6 @@ func parsePreauthorizedUUID(value string) (uuid.UUID, error) {
 func canonicalPreauthorizedUUID(value string) bool {
 	_, err := parsePreauthorizedUUID(value)
 	return err == nil
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
-}
-
-func pgNullableText(value *string) pgtype.Text {
-	if value == nil {
-		return pgtype.Text{}
-	}
-	return pgtype.Text{String: *value, Valid: true}
 }
 
 func preauthorizedEnrollmentProjection(row endpointdb.PreauthorizedEnrollmentAuthorization) PreauthorizedEnrollmentAuthorization {

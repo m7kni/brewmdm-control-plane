@@ -12,6 +12,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/credentialalarm"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -101,19 +102,19 @@ func (recorder *PostgresOutcomeRecorder) record(ctx context.Context, enrolment E
 // writeProviderObservation requires the caller to hold the dispatch guard's
 // locks for this enrolment. Do not pass provider-controlled strings to SQL.
 func writeProviderObservation(ctx context.Context, tx pgx.Tx, id uuid.UUID, outcome Outcome) error {
-	params := mdmdb.UpsertMDMPushObservationParams{EnrolmentID: pgUUID(id), Outcome: "rejected"}
+	params := mdmdb.UpsertMDMPushObservationParams{EnrolmentID: pgconv.UUID(id), Outcome: "rejected"}
 	switch outcome {
 	case OutcomeDelivered:
 		params.Outcome = "accepted"
 	case OutcomeTokenDead:
-		params.ReasonClass = pgText("token_dead")
+		params.ReasonClass = pgconv.Text("token_dead")
 	case OutcomeRoutingAlarm:
-		params.ReasonClass = pgText("routing")
+		params.ReasonClass = pgconv.Text("routing")
 	case OutcomeRetry:
-		params.ReasonClass = pgText("transient")
+		params.ReasonClass = pgconv.Text("transient")
 	case OutcomeUnknown:
 		// Only reached for a confirmed HTTP rejection, not an unknown send.
-		params.ReasonClass = pgText("other")
+		params.ReasonClass = pgconv.Text("other")
 	case OutcomeCertificateAlarm:
 		params.Outcome = "certificate_alarm"
 	default:
@@ -162,7 +163,7 @@ func (recorder *PostgresOutcomeRecorder) recordTokenDead(ctx context.Context, tx
 		return err
 	}
 	row, err := mdmdb.New(tx).MarkMDMEnrolmentPushTokenDead(ctx, mdmdb.MarkMDMEnrolmentPushTokenDeadParams{
-		UpdatedAt: pgTime(now), ID: pgUUID(enrolment.ID), Topic: pgText(enrolment.Topic), TokenHex: pgText(enrolment.TokenHex),
+		UpdatedAt: pgconv.Timestamptz(now.UTC()), ID: pgconv.UUID(enrolment.ID), Topic: pgconv.Text(enrolment.Topic), TokenHex: pgconv.Text(enrolment.TokenHex),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -178,7 +179,7 @@ func (recorder *PostgresOutcomeRecorder) recordTokenDead(ctx context.Context, tx
 }
 
 func (recorder *PostgresOutcomeRecorder) recordRoutingFailure(ctx context.Context, tx pgx.Tx, enrolment Enrolment) error {
-	row, err := mdmdb.New(tx).LockMDMEnrolmentForPushIncident(ctx, pgUUID(enrolment.ID))
+	row, err := mdmdb.New(tx).LockMDMEnrolmentForPushIncident(ctx, pgconv.UUID(enrolment.ID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -277,7 +278,7 @@ SELECT 1 FROM audit_events
 WHERE event_type='mdm.enrolment.inactive'
   AND subject_id=$1
   AND (data->>'inactivityStartedAt')::timestamptz=$2
-)`, row.ID, pgTime(startedAt)).Scan(&alreadyRecorded); err != nil {
+)`, row.ID, pgconv.Timestamptz(startedAt.UTC())).Scan(&alreadyRecorded); err != nil {
 			return err
 		}
 		if alreadyRecorded {
@@ -348,14 +349,6 @@ func (recorder *PostgresOutcomeRecorder) ReportCertificateExpiring(ctx context.C
 		return nil
 	})
 	return recorded, err
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
-
-func pgText(value string) pgtype.Text { return pgtype.Text{String: value, Valid: true} }
-
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func pgInterval(value time.Duration) pgtype.Interval {

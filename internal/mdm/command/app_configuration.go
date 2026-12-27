@@ -10,6 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appconfig"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -20,7 +21,7 @@ func (queue *PostgresQueue) materialiseAppConfiguration(ctx context.Context, tx 
 		raw, err = appconfig.MaterialiseServer(ctx, tx, queue.profileDispatchCustody, queue.serverApp, enrolment, next.RawPayload, next.CommandUuid)
 		if errors.Is(err, appconfig.ErrServerObsolete) {
 			// The setting was cleared or the device moved on: the body no longer applies.
-			_, markErr := mdmdb.New(tx).MarkMDMCommandTerminal(ctx, mdmdb.MarkMDMCommandTerminalParams{QueueID: next.QueueID, State: string(StateFailed), UpdatedAt: toPGTime(now)})
+			_, markErr := mdmdb.New(tx).MarkMDMCommandTerminal(ctx, mdmdb.MarkMDMCommandTerminalParams{QueueID: next.QueueID, State: string(StateFailed), UpdatedAt: pgconv.Timestamptz(now.UTC())})
 			return nil, markErr
 		}
 	} else {

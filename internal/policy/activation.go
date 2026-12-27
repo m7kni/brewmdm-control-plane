@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 )
@@ -60,7 +61,7 @@ func lockSessionOwnerAuthority(ctx context.Context, tx pgx.Tx, queries *policydb
 	if err != nil {
 		return uuid.Nil, time.Time{}, err
 	}
-	authority, err := queries.LockPolicyOwnerAuthority(ctx, policydb.LockPolicyOwnerAuthorityParams{SessionID: pgUUID(sessionID), UserID: pgUUID(ownerUserID)})
+	authority, err := queries.LockPolicyOwnerAuthority(ctx, policydb.LockPolicyOwnerAuthorityParams{SessionID: pgconv.UUID(sessionID), UserID: pgconv.UUID(ownerUserID)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, time.Time{}, ErrActivationForbidden
 	}
@@ -166,8 +167,8 @@ func (service *Service) publishFleetTx(ctx context.Context, tx pgx.Tx, queries *
 	canonical := append([]byte(nil), input.canonical...)
 	canonicalDigest := sha256.Sum256(canonical)
 	baseline := policydb.PolicyBaseline{
-		ID: pgUUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgUUID(ownerUserID),
-		ActivatedAt: pgTime(now), SigningEpoch: signingEpoch, CanonicalPayload: canonical,
+		ID: pgconv.UUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgconv.UUID(ownerUserID),
+		ActivatedAt: pgconv.Timestamptz(now.UTC()), SigningEpoch: signingEpoch, CanonicalPayload: canonical,
 		CanonicalPayloadDigest: append([]byte(nil), canonicalDigest[:]...),
 	}
 	if err := queries.InsertPolicyBaseline(ctx, policydb.InsertPolicyBaselineParams(baseline)); err != nil {
@@ -207,7 +208,7 @@ func (service *Service) publishFleetTx(ctx context.Context, tx pgx.Tx, queries *
 	}
 	if err := queries.InsertPolicyActivationReceipt(ctx, policydb.InsertPolicyActivationReceiptParams{
 		IdempotencyDigest: idempotencyDigest, RequestFingerprint: requestFingerprint,
-		PolicyID: pgUUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgUUID(ownerUserID), ActivatedAt: pgTime(now),
+		PolicyID: pgconv.UUID(policyID), Revision: revision, ActivatedByOwnerUserID: pgconv.UUID(ownerUserID), ActivatedAt: pgconv.Timestamptz(now.UTC()),
 	}); err != nil {
 		return ActivationReceipt{}, publishFailure(err)
 	}

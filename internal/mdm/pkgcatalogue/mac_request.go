@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -161,7 +162,7 @@ func startRequestStep(ctx context.Context, tx pgx.Tx, r macRequest, stage string
 	if err != nil {
 		return err
 	}
-	return insertScriptStep(ctx, tx, scriptStep{revision: r.revision, generation: r.generation, device: r.device, stage: stage, script: choice}, r.item, r.enrolment, delivery, hostedUUID(r.id), now)
+	return insertScriptStep(ctx, tx, scriptStep{revision: r.revision, generation: r.generation, device: r.device, stage: stage, script: choice}, r.item, r.enrolment, delivery, pgconv.ZeroToNullUUID(r.id), now)
 }
 
 // auditScriptAsk records who asked one Mac to run a script of this item.
@@ -316,7 +317,7 @@ func nameMacRequests(ctx context.Context, tx pgx.Tx, requests []MacRequest) erro
 }
 
 func (r macRequest) view(ctx context.Context, tx pgx.Tx, now time.Time, limits Limits) (MacRequest, error) {
-	steps, err := readScriptSteps(ctx, tx, r.item, r.enrolment, hostedUUID(r.id), now, limits.SweepHistoryRows)
+	steps, err := readScriptSteps(ctx, tx, r.item, r.enrolment, pgconv.ZeroToNullUUID(r.id), now, limits.SweepHistoryRows)
 	if err != nil {
 		return MacRequest{}, err
 	}
@@ -439,7 +440,7 @@ func (worker *AssignmentSweep) advanceMacRequest(ctx context.Context, tx pgx.Tx,
 	if p.now, err = storepkg.DatabaseNow(ctx, tx); err != nil {
 		return err
 	}
-	if p.steps, err = readScriptSteps(ctx, tx, itemID, enrolment, hostedUUID(id), p.now, worker.limits.SweepHistoryRows); err != nil {
+	if p.steps, err = readScriptSteps(ctx, tx, itemID, enrolment, pgconv.ZeroToNullUUID(id), p.now, worker.limits.SweepHistoryRows); err != nil {
 		return err
 	}
 	reason, err := p.next(ctx)

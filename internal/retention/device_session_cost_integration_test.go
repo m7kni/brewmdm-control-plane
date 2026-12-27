@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -45,7 +46,7 @@ func TestSessionReceiptCleanupReadsOnePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	got, err := retentiondb.New(tx).DeleteExpiredDeviceSessionsWithOnlyDeviceSessionReceipts(ctx, retentiondb.DeleteExpiredDeviceSessionsWithOnlyDeviceSessionReceiptsParams{BatchSize: 8, CutoffAt: toPGTimestamp(time.Now().Add(-7 * 24 * time.Hour))})
+	got, err := retentiondb.New(tx).DeleteExpiredDeviceSessionsWithOnlyDeviceSessionReceipts(ctx, retentiondb.DeleteExpiredDeviceSessionsWithOnlyDeviceSessionReceiptsParams{BatchSize: 8, CutoffAt: pgconv.Timestamptz(time.Now().Add(-7 * 24 * time.Hour).UTC())})
 	if err != nil || got != 8 {
 		t.Fatalf("deleted %d rows, want four pairs: %v", got, err)
 	}

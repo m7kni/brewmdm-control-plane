@@ -19,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/emailaddress"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/authdb"
 )
@@ -131,7 +132,7 @@ func (service *Service) ListUsers(ctx context.Context, session auth.Session, cur
 			}
 		} else {
 			queryRows, queryErr := queries.ListAccessUsersBefore(ctx, authdb.ListAccessUsersBeforeParams{
-				BeforeCreatedAt: pgTime(*decoded.createdAt), BeforeUserID: pgUUID(*decoded.id), PageSize: service.queryLimit(),
+				BeforeCreatedAt: pgconv.Timestamptz(decoded.createdAt.UTC()), BeforeUserID: pgconv.UUID(*decoded.id), PageSize: service.queryLimit(),
 			})
 			if queryErr != nil {
 				return queryErr
@@ -411,12 +412,6 @@ func canonicalPGUUID(value pgtype.UUID) (uuid.UUID, error) {
 		return uuid.Nil, ErrUnavailable
 	}
 	return parsed, nil
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
-
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func classify(err error) error {

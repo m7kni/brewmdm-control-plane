@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	mdmschema "github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -114,11 +115,11 @@ func queueManifestSync(ctx context.Context, queries *mdmdb.Queries, enrolmentID 
 	if err != nil {
 		return err
 	}
-	commandID := toPGUUID(uuid.New())
-	if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: commandID, CommandUuid: commandUUID.String(), RequestType: "DeclarativeManagement", RawPayload: rawPayload, ExpiresAt: toPGTime(now.Add(DefaultCommandTTL))}); err != nil {
+	commandID := pgconv.UUID(uuid.New())
+	if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: commandID, CommandUuid: commandUUID.String(), RequestType: "DeclarativeManagement", RawPayload: rawPayload, ExpiresAt: pgconv.Timestamptz(now.Add(DefaultCommandTTL).UTC())}); err != nil {
 		return err
 	}
-	queueID := toPGUUID(uuid.New())
+	queueID := pgconv.UUID(uuid.New())
 	if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: queueID, EnrolmentID: enrolmentID, CommandID: commandID, QueuePosition: int64(position)}); err != nil {
 		return err
 	}

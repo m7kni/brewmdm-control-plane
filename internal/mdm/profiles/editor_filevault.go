@@ -22,6 +22,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/filevault"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -556,7 +557,7 @@ func (service *Service) GetFileVaultEditor(ctx context.Context, session auth.Ses
 		}
 		document.ID = id.String()
 		document.EnrolmentID = enrolmentID.String()
-		if _, err := editorTargetTx(ctx, tx, toPGUUID(enrolmentID)); err != nil {
+		if _, err := editorTargetTx(ctx, tx, pgconv.UUID(enrolmentID)); err != nil {
 			return err
 		}
 		return nil

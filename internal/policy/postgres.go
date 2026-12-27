@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 )
 
@@ -43,9 +44,9 @@ func (service *Service) activeSigningRoot(ctx context.Context, queries *policydb
 		}
 		epoch := int64(generated.Epoch)
 		if err := queries.InsertPolicySigningRoot(ctx, policydb.InsertPolicySigningRootParams{
-			Epoch: epoch, InstanceID: pgUUID(instanceID), PublicKey: generated.PublicKey,
+			Epoch: epoch, InstanceID: pgconv.UUID(instanceID), PublicKey: generated.PublicKey,
 			PublicKeyFingerprint: generated.Fingerprint, WrappingKeyVersion: int64(generated.WrappingKeyVersion),
-			Nonce: generated.Nonce, Ciphertext: generated.Ciphertext, Tag: generated.Tag, CreatedAt: pgTime(now),
+			Nonce: generated.Nonce, Ciphertext: generated.Ciphertext, Tag: generated.Tag, CreatedAt: pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return sealedSigningRoot{}, ErrPolicyUnavailable
 		}
@@ -144,12 +145,6 @@ func policyAgentOrigin(ctx context.Context, queries *policydb.Queries) (string, 
 		return "", ErrPolicyUnavailable
 	}
 	return origin.String, nil
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
-
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func policyTimestampAfter(value pgtype.Timestamptz, now time.Time) bool {

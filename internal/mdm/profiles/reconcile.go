@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -225,7 +226,7 @@ WHERE assignment.id=$1 AND ((revision.payload ? 'ProfileAssetReference')<>$2 OR 
 				// A terminal command is not a cleared device-effect barrier.
 				// Carry unresolved predecessors into the reselected generation.
 				if priorPredecessor != nil {
-					predecessor = toPGUUID(*priorPredecessor)
+					predecessor = pgconv.UUID(*priorPredecessor)
 				}
 				newReceipt := uuid.New()
 				key := sha256.Sum256([]byte("brewmdm.profile-route-generation.v1\x00" + newReceipt.String()))

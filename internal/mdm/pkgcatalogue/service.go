@@ -47,6 +47,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/titles"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher/aaprelease"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -341,7 +342,7 @@ func agentUseOf(session auth.Session) pgtype.UUID {
 	if session.AgentGrant == nil {
 		return pgtype.UUID{}
 	}
-	return hostedUUID(session.AgentGrant.UseID)
+	return pgconv.ZeroToNullUUID(session.AgentGrant.UseID)
 }
 
 // requireFresh checks fleet-wide operations.create authority for catalogue

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"os"
 	"testing"
 	"time"
@@ -306,9 +307,9 @@ func TestTokenUpdatePreservesDeviceInformationSupervisionWhenOmitted(t *testing.
 		t.Fatal(err)
 	}
 	queries := mdmdb.New(harness.ApplicationPool())
-	now := toPGTime(time.Now())
+	now := pgconv.Timestamptz(time.Now().UTC())
 	if _, err := queries.UpsertMDMEnrolmentTokenUpdate(ctx, mdmdb.UpsertMDMEnrolmentTokenUpdateParams{
-		ID: toPGUUID(enrolmentID), NormalisedID: "token-update-supervision", DeviceChannelID: "token-update-supervision",
+		ID: pgconv.UUID(enrolmentID), NormalisedID: "token-update-supervision", DeviceChannelID: "token-update-supervision",
 		EnrolmentType: "device", Topic: pgtype.Text{String: "com.example.topic", Valid: true}, PushMagic: pgtype.Text{String: "magic", Valid: true}, TokenHex: pgtype.Text{String: "aa", Valid: true},
 		LastSeenAt: now, AccessRights: []byte("[]"), ServerCapabilities: []byte("[]"), DdmClientCapabilities: []byte("{}"), UpdatedAt: now,
 	}); err != nil {
