@@ -249,7 +249,7 @@ test(
     })
     await expect(confirmDialog).toBeVisible()
     await confirmDialog
-      .getByRole('button', { name: 'Cancel scheduled run' })
+      .getByRole('button', { name: 'Cancel scheduled run', exact: true })
       .click()
     await expect(confirmDialog).toBeHidden()
     assert.deepEqual(cancelPosts, [{}])
