@@ -218,7 +218,7 @@ func requireHeldLicence(ctx context.Context, tx pgx.Tx, unitID uuid.UUID, a Assi
 	return nil
 }
 
-// planUserLicensedAppTx plans the management app's install on an iPhone or iPad
+// planUserLicensedAppTx plans a required app's install on an iPhone or iPad
 // under User Enrolment. Apple installs an App Store app there only from a licence
 // assigned to the person and only with PurchaseMethod 1, and always removes it
 // with the enrolment, so the command needs no removal flag. The caller holds the
@@ -231,7 +231,7 @@ func planUserLicensedAppTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.Ta
 	if err != nil || adamID <= 0 || !a.valid() {
 		return DeliveryPlan{}, ErrInvalid
 	}
-	holder, platform, blocker, err := userLicenceHolder(ctx, tx, unitID, a.AdamID, enrolment)
+	holder, platform, blocker, err := userLicenceHolder(ctx, tx, unitID, enrolment)
 	if err != nil {
 		return DeliveryPlan{}, err
 	}

@@ -17,8 +17,7 @@ const licenceLabels: Record<AppsAssignmentDevice['licence'], string> = {
   released: 'Licence release recorded',
   uncertain: 'Current licence state uncertain',
   unrecorded: 'No licence confirmation recorded',
-  'not-device-enrolment':
-    'Personal device - only the management app is licensed here',
+  'not-device-enrolment': 'This enrolment does not support app licences',
   'identity-unavailable': 'Device or account identity unavailable',
   'identity-ambiguous': 'Device serial shared by multiple active channels',
 }
@@ -42,19 +41,16 @@ const automationLabels: Record<
   pending: 'Waiting for an Apple outcome',
   assigned: 'Licence available',
   withdrawn: 'No longer covered by this licence assignment',
-  'device-ineligible': 'Not an eligible iPhone, iPad or Mac device enrolment',
+  'device-ineligible': 'Not an eligible iPhone, iPad or Mac enrolment',
   'install-right-missing':
     'The enrolment was not issued app installation permission',
-  'asset-unavailable':
-    'No recent evidence that this asset can be licensed to devices',
+  'asset-unavailable': 'No recent evidence that this app can be licensed here',
   'location-unavailable': 'The Apps and Books location is unavailable',
   'licence-outcome-unknown':
     'Apple’s outcome is not known - do not assume the licence changed',
   'licence-conflict':
     'Another licence request or device identity is in the way',
   'retry-exhausted': 'The licence request reached its retry limit',
-  'management-app-only':
-    'On a personal iPhone or iPad, only the management app named in Settings can be licensed',
   'managed-account-pending':
     'Waiting for Apple to associate the person’s Managed Apple Account',
 }

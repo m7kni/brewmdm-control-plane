@@ -18,18 +18,14 @@ import (
 
 // A personal iPhone or iPad under User Enrolment reports no serial number, and
 // Apple installs an App Store app there only from a licence assigned to a
-// person. So for the management app named in Settings, and for no other app,
-// BrewMDM registers the enrolment's Managed Apple Account as a user of the Apps
-// and Books library and assigns that user the licence. One person's devices share
-// one user, and so one licence.
+// person. BrewMDM registers the enrolment's Managed Apple Account once per
+// Apps and Books library. One person's devices share one licence per app.
 // https://developer.apple.com/documentation/devicemanagement/managing-users
 const (
 	getUsersKey    = "getUsers"
 	createUsersKey = "createUsers"
 	maxUsersKey    = "maxUsers"
 
-	// Licence outcomes of a User Enrolment.
-	managementAppOnly     = "management-app-only"
 	managedAccountPending = "managed-account-pending"
 
 	userRegistered = "Registered"
@@ -47,11 +43,9 @@ const managedAccountSQL = `(SELECT issuance.account FROM mdm_certificate_auth_as
 const userEnrolledMobileSQL = `(e.enrolment_type='user-enrollment-device' AND d.platform='ios' AND e.enabled AND NOT e.checked_out
   AND e.user_channel_id IS NULL AND d.authentication_generation IS NOT NULL)`
 
-// wantedUsersSQL is each account an assignment of the management app ($1)
-// currently needs registered, by library.
+// wantedUsersSQL lists the accounts current licence assignments need, by library.
 const wantedUsersSQL = `SELECT DISTINCT m.unit_id,` + managedAccountSQL + ` AS account
  FROM (` + currentLicenceMembers + `) m JOIN mdm_enrolments e ON e.id=m.enrolment_id JOIN mdm_devices d ON d.device_channel_id=e.device_channel_id
- JOIN mdm_apps_books_asset_bundles b ON b.adam_id=m.adam_id AND lower(b.bundle_identifier)=lower($1)
  WHERE ` + userEnrolledMobileSQL
 
 // licenceHolder answers who would hold the enrolment's licence, the platform the
@@ -63,7 +57,7 @@ func licenceHolder(ctx context.Context, tx pgx.Tx, key licenceKey) (holder, plat
 		return "", "", "", err
 	}
 	if userEnrolled {
-		return userLicenceHolder(ctx, tx, key.unit, key.asset.AdamID, key.enrolment)
+		return userLicenceHolder(ctx, tx, key.unit, key.enrolment)
 	}
 	return licenceSerial(ctx, tx, key.enrolment)
 }
@@ -72,7 +66,7 @@ func licenceHolder(ctx context.Context, tx pgx.Tx, key licenceKey) (holder, plat
 // Apple fixes the rights of such an enrolment, so its profile states none and
 // Apple's own tables decide whether the install is allowed. While the account is
 // not yet associated it answers the platform with managedAccountPending.
-func userLicenceHolder(ctx context.Context, tx pgx.Tx, unit uuid.UUID, adamID string, enrolment uuid.UUID) (holder, platform, blocker string, err error) {
+func userLicenceHolder(ctx context.Context, tx pgx.Tx, unit, enrolment uuid.UUID) (holder, platform, blocker string, err error) {
 	var channel string
 	var user *uuid.UUID
 	var associated *bool
@@ -102,17 +96,6 @@ func userLicenceHolder(ctx context.Context, tx pgx.Tx, unit uuid.UUID, adamID st
 	if target.OS != "iOS" || schema.Validate(schema.FamilyCommand, string(InstallApplication), target) != nil {
 		return "", "", "device-ineligible", nil
 	}
-	bundle, err := managementAppBundleID(ctx, tx)
-	if err != nil {
-		return "", "", "", err
-	}
-	var managementApp bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_apps_books_asset_bundles WHERE adam_id=$1 AND lower(bundle_identifier)=lower($2))`, adamID, bundle).Scan(&managementApp); err != nil {
-		return "", "", "", err
-	}
-	if !managementApp {
-		return "", "", managementAppOnly, nil
-	}
 	if user == nil || associated == nil || !*associated {
 		return "", target.OS, managedAccountPending, nil
 	}
@@ -124,21 +107,17 @@ type licenceUser struct {
 	account           string
 }
 
-// reconcileLicenceUsers registers the accounts the management app's assignments
-// need and waits until Apple reports each associated. A user is claimed, with
+// reconcileLicenceUsers registers accounts for assigned apps and waits until
+// Apple reports each associated. A user is claimed, with
 // its next attempt set, before Apple is asked: a pass that dies cannot repeat a
 // request at once, and the user's identifier makes a repeated one harmless.
 func (s *OwnerSetup) reconcileLicenceUsers(ctx context.Context) error {
 	var due []licenceUser
 	claimCtx, cancel := s.custody.operation(ctx)
 	err := s.custody.tx(claimCtx, nil, func(tx pgx.Tx, _ time.Time) error {
-		bundle, err := managementAppBundleID(claimCtx, tx)
-		if err != nil || bundle == "" {
-			return err
-		}
 		if _, err := tx.Exec(claimCtx, `INSERT INTO mdm_apps_books_users(id,unit_id,account,state,next_at)
  SELECT gen_random_uuid(),unit_id,account,'pending',clock_timestamp() FROM (`+wantedUsersSQL+`) wanted
- WHERE account IS NOT NULL ON CONFLICT (unit_id,account) DO NOTHING`, bundle); err != nil {
+ WHERE account IS NOT NULL ON CONFLICT (unit_id,account) DO NOTHING`); err != nil {
 			return err
 		}
 		// The wait doubles from one refresh interval to sixteen.
@@ -147,9 +126,9 @@ func (s *OwnerSetup) reconcileLicenceUsers(ctx context.Context) error {
  JOIN mdm_apps_books_custody_heads h ON h.unit_id=u.unit_id AND NOT h.quarantined
  JOIN mdm_apps_books_custody_records r ON r.id=h.credential_version AND r.expires_at>clock_timestamp()
  WHERE u.state='pending' AND u.next_at<=clock_timestamp() AND (u.unit_id,u.account) IN (SELECT unit_id,account FROM (`+wantedUsersSQL+`) wanted)
- ORDER BY u.next_at,u.id LIMIT $2 FOR UPDATE OF u SKIP LOCKED
-) UPDATE mdm_apps_books_users u SET attempts=u.attempts+1,next_at=clock_timestamp()+make_interval(secs => $3::float8*power(2,LEAST(u.attempts,4)))
- FROM due WHERE u.id=due.id RETURNING u.id,u.unit_id,due.credential_version,u.account`, bundle, limits.LicenceBatch, CatalogueRefreshInterval().Seconds())
+ ORDER BY u.next_at,u.id LIMIT $1 FOR UPDATE OF u SKIP LOCKED
+) UPDATE mdm_apps_books_users u SET attempts=u.attempts+1,next_at=clock_timestamp()+make_interval(secs => $2::float8*power(2,LEAST(u.attempts,4)))
+ FROM due WHERE u.id=due.id RETURNING u.id,u.unit_id,due.credential_version,u.account`, limits.LicenceBatch, CatalogueRefreshInterval().Seconds())
 		if err != nil {
 			return err
 		}

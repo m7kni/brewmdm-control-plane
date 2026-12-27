@@ -148,10 +148,12 @@ export function DeviceAssignmentEditor({
         >
           selected device
         </Link>
-        . This requests a device licence and a required install. Withdrawing the
-        direct assignment does not change group assignments. If no other
-        assignment covers the app, a declaration-based install can be removed. A
-        command-based uninstall requires a separate confirmation here.
+        . This requests a licence and a required install. On iPhone and iPad
+        with User Enrolment, the licence goes to the Managed Apple Account.
+        Withdrawing the direct assignment does not change group assignments. If
+        no other assignment covers the app, a declaration-based install can be
+        removed. A command-based uninstall requires a separate confirmation
+        here.
       </p>
       <AutomaticUpdatesSelect
         label="Automatic updates"
