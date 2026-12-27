@@ -59,7 +59,7 @@ var credentialChecks = map[string]bool{
 	// Browser and report sessions.
 	"AuthorizeSession": true, "AuthorizeReportRequest": true, "PairedGeneralSession": true, "AuthorizeRuntimePolicySession": true,
 	// Device and agent credentials, and the log stream's session token.
-	"Authorize": true, "AdmitAgent": true, "AdmitGrantedAgent": true, "Resolve": true,
+	"Authorize": true, "AdmitAgent": true, "AdmitGrantedAgent": true, "AdmitOperation": true, "Resolve": true,
 	// The enrolment portal and the companion app hand the presented session to
 	// the call that does the work, which checks it first.
 	"IssueProfile": true, "IssueAgentSetup": true, "SignOut": true, "ReadNotice": true,

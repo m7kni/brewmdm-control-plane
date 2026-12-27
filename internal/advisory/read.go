@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -216,16 +217,11 @@ type advisoryScope struct {
 	restricted bool
 }
 
-func (scope advisoryScope) cte(personParam, idsParam string) string {
-	return `WITH access_scope AS MATERIALIZED (
-	SELECT fleet, group_id FROM public.access_rows(` + personParam + `::uuid, ` + idsParam + `::uuid[], false, NULL::uuid[])
-) `
-}
-
-func (scope advisoryScope) cteClause(personParam, idsParam string) string {
-	return `, access_scope AS MATERIALIZED (
-	SELECT fleet, group_id FROM public.access_rows(` + personParam + `::uuid, ` + idsParam + `::uuid[], false, NULL::uuid[])
-)`
+func (scope advisoryScope) cte(prefix string, args []any) (string, []any) {
+	n := len(args)
+	return prefix + fmt.Sprintf(` access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($%d::uuid, $%d::uuid[], false, $%d::uuid[])
+) `, n+1, n+2, n+3), append(args, scope.userID, scope.qualified, scope.actor.TokenGroups)
 }
 
 func (scope advisoryScope) endpointPredicate(endpointExpr string) string {
@@ -307,8 +303,9 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 			FROM advisory_package_assessments WHERE refresh_id = $1 AND kind IN ('formula','cask')`
 		assessmentArgs := []any{refreshID}
 		if scope.restricted {
-			assessmentQuery = scope.cte("$2", "$3") + assessmentQuery + ` AND ` + scope.endpointPredicate("device_id")
-			assessmentArgs = append(assessmentArgs, scope.userID, scope.qualified)
+			var cte string
+			cte, assessmentArgs = scope.cte("WITH", assessmentArgs)
+			assessmentQuery = cte + assessmentQuery + ` AND ` + scope.endpointPredicate("device_id")
 		}
 		if err := tx.QueryRow(ctx, assessmentQuery, assessmentArgs...).Scan(
 			&assessed, &mapped, &unmapped, &caskAssessed, &caskMapped, &caskUnmapped, &unavailable, &zeroFindings, &findings, &disabled,
@@ -323,9 +320,8 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 		findingsWhere := ""
 		findingsArgs := []any{limit}
 		if scope.restricted {
-			findingsCTE += scope.cteClause("$2", "$3")
+			findingsCTE, findingsArgs = scope.cte(findingsCTE+",", findingsArgs)
 			findingsWhere = ` WHERE ` + scope.endpointPredicate("finding.device_id")
-			findingsArgs = append(findingsArgs, scope.userID, scope.qualified)
 		}
 		rows, err := tx.Query(ctx, findingsCTE+`
 			SELECT finding.token, finding.installed_version, finding.advisory_id, finding.severity,
@@ -374,7 +370,7 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 }
 
 func resolveAppAssessmentScope(ctx context.Context, tx pgx.Tx, session auth.Session, parent advisoryScope) (advisoryScope, bool, error) {
-	if session.ReadGrant != nil {
+	if session.ReadGrant != nil || session.SelectedGrant != nil {
 		return advisoryScope{}, false, nil
 	}
 	if session.AgentGrant != nil {
@@ -415,10 +411,9 @@ func (service *ReadService) PackageFindings(ctx context.Context, session auth.Se
 		assessmentFilter := ""
 		args := []any{limit}
 		if scope.restricted {
-			scopeCTE = scope.cteClause("$2", "$3")
+			scopeCTE, args = scope.cte(",", args)
 			findingFilter = ` WHERE ` + scope.endpointPredicate("finding.device_id")
 			assessmentFilter = ` AND ` + scope.endpointPredicate("assessment.device_id")
-			args = append(args, scope.userID, scope.qualified)
 		}
 		rows, err := tx.Query(ctx, openfindings.Evidence+scopeCTE+`, current_findings AS (
 				SELECT finding.kind,finding.tap_key,finding.token,finding.advisory_id,finding.package_severity AS severity,
@@ -498,9 +493,8 @@ func (service *ReadService) FindingTransitions(ctx context.Context, session auth
 		scopeFilter := ""
 		args := []any{query.State, escapeTransitionILIKE(query.Search), limit}
 		if scope.restricted {
-			scopeCTE = scope.cte("$4", "$5")
+			scopeCTE, args = scope.cte("WITH", args)
 			scopeFilter = ` AND ` + scope.endpointPredicate("device_id")
-			args = append(args, scope.userID, scope.qualified)
 		}
 		rows, err := tx.Query(ctx, scopeCTE+`SELECT kind,CASE WHEN tap_key='' THEN token ELSE tap_key || '/' || token END,advisory_id,transition_kind,resolution_reason,
 			installed_versions,occurred_at,count(DISTINCT device_id)
@@ -596,7 +590,12 @@ func (service *ReadService) authorized(ctx context.Context, session auth.Session
 		if err != nil {
 			return ErrForbidden
 		}
-		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.VulnerabilitiesRead, auth.LockNone)
+		var actor auth.Actor
+		if session.SelectedGrant != nil {
+			actor, err = auth.ResolveSelectedActor(ctx, tx, session, "vulnerabilities:read")
+		} else {
+			actor, err = auth.ResolveActorForSession(ctx, tx, session, now, authz.VulnerabilitiesRead, auth.LockNone)
+		}
 		if err != nil {
 			return ErrForbidden
 		}

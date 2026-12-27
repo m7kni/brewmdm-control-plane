@@ -36,12 +36,26 @@ func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
 type actor struct {
 	user, session uuid.UUID
 	agent         *auth.AgentGrant
+	selected      *auth.SelectedGrant
+}
+
+func resolveScriptActor(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time, capability authz.Capability, action string) (auth.Actor, error) {
+	if session.SelectedGrant != nil {
+		if capability != authz.ScriptsRun || session.AgentGrant != nil || session.ID != "" || session.ReadGrant != nil {
+			return auth.Actor{}, auth.ErrSessionUnavailable
+		}
+		return auth.ResolveSelectedActor(ctx, tx, session, action)
+	}
+	return auth.ResolveActorForSession(ctx, tx, session, now, capability, auth.LockShare)
 }
 
 // authorize checks the capability on the exact browser session, or on the
 // admitted agent use and its issuing Owner, inside tx. scripts.manage is always
 // fleet-wide; targets restrict scripts.run when supplied.
 func authorize(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time, capability authz.Capability, targets ...devicescope.Target) (actor, error) {
+	if session.SelectedGrant != nil {
+		return actor{}, ErrForbidden
+	}
 	if session.AgentGrant != nil {
 		user, err := canonicalid.Read(session.UserID)
 		if err != nil || session.ID != "" {
@@ -112,10 +126,12 @@ func revisionApproved(ctx context.Context, tx pgx.Tx, script uuid.UUID, revision
 // capability is read first: a promotion that it shows is in the log by then. A run
 // that expired is over already.
 //
-// A row that the Mac was already given stays while someone else's own approval keeps
-// that run: another ID could run the script twice.
+// A selected token always loses its request. runEntryID keeps the original
+// entry stable if another requester still authorises the shared run.
 func closeUnapprovedRuns(ctx context.Context, tx pgx.Tx, script uuid.UUID, now time.Time) error {
-	rows, err := tx.Query(ctx, `SELECT q.id,q.requested_by_user_id,q.requested_at,q.device_id,q.expires_at FROM managed_script_run_requests q WHERE q.script_id=$1 AND q.origin='run-now' AND q.completed_at IS NULL AND q.expires_at>$2`, script, now)
+	rows, err := tx.Query(ctx, `SELECT q.id,q.requested_by_user_id,q.requested_at,q.device_id,q.expires_at,
+		EXISTS (SELECT FROM api_token_audit_events u JOIN access_token_limits l ON l.token_id=u.actor_token_id WHERE u.id=q.agent_use_id)
+		FROM managed_script_run_requests q WHERE q.script_id=$1 AND q.origin='run-now' AND q.completed_at IS NULL AND q.expires_at>$2`, script, now)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -124,6 +140,7 @@ func closeUnapprovedRuns(ctx context.Context, tx pgx.Tx, script uuid.UUID, now t
 		RequestedAt   time.Time
 		Device        uuid.UUID
 		Expires       time.Time
+		Selected      bool
 	}
 	type run struct {
 		device  uuid.UUID
@@ -136,6 +153,10 @@ func closeUnapprovedRuns(ctx context.Context, tx pgx.Tx, script uuid.UUID, now t
 	manages, kept := map[uuid.UUID]bool{}, map[run]bool{}
 	var unapproved []request
 	for _, item := range requests {
+		if item.Selected {
+			unapproved = append(unapproved, item)
+			continue
+		}
 		held, known := manages[item.Requester]
 		if !known {
 			if held, err = managesScripts(ctx, tx, item.Requester); err != nil {
@@ -156,7 +177,7 @@ func closeUnapprovedRuns(ctx context.Context, tx pgx.Tx, script uuid.UUID, now t
 		unapproved = append(unapproved, item)
 	}
 	for _, item := range unapproved {
-		if kept[run{item.Device, item.Expires.UTC()}] {
+		if !item.Selected && kept[run{item.Device, item.Expires.UTC()}] {
 			given, err := handedOut(ctx, tx, item.Device, item.ID)
 			if err != nil {
 				return err
@@ -180,6 +201,8 @@ func hasAsked(ctx context.Context, tx pgx.Tx, who actor, script, device uuid.UUI
 	var credential uuid.NullUUID
 	if who.agent != nil {
 		credential = uuid.NullUUID{UUID: who.agent.TokenID, Valid: true}
+	} else if who.selected != nil {
+		credential = uuid.NullUUID{UUID: who.selected.TokenID, Valid: true}
 	}
 	var existing uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT q.id FROM managed_script_run_requests q
@@ -201,6 +224,9 @@ func (a actor) fact(event audit.FoundationEventName, script uuid.UUID, at time.T
 	fact := audit.ManagedScript{Event: event, Actor: a.user, Script: script, At: at.UTC()}
 	if a.agent != nil {
 		fact.AgentCredential, fact.AgentUse = a.agent.TokenID, a.agent.UseID
+	} else if a.selected != nil {
+		// The existing audit shape has one credential arm for token ID and use.
+		fact.AgentCredential, fact.AgentUse = a.selected.TokenID, a.selected.UseID
 	} else {
 		fact.Session = a.session
 	}
@@ -561,7 +587,7 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 		if session.AgentGrant != nil && session.ID != "" {
 			return ErrForbidden
 		}
-		resolved, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.ScriptsRun, auth.LockShare)
+		resolved, err := resolveScriptActor(ctx, tx, session, now, authz.ScriptsRun, "scripts:run")
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}
@@ -569,7 +595,9 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 			return ErrUnavailable
 		}
 		var who actor
-		if session.AgentGrant != nil {
+		if session.SelectedGrant != nil {
+			who = actor{user: resolved.Principal.UserID, selected: session.SelectedGrant}
+		} else if session.AgentGrant != nil {
 			who = actor{user: resolved.Principal.UserID, agent: session.AgentGrant}
 		} else {
 			sid, sidErr := canonicalid.Read(session.ID)
@@ -590,7 +618,9 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 			assignmentByDevice[ev.Target.ID] = ev.Assignment
 		}
 		var revision int64
-		if err := tx.QueryRow(ctx, `SELECT latest_revision FROM managed_scripts WHERE id=$1 AND archived_at IS NULL FOR SHARE`, id).Scan(&revision); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT latest_revision FROM managed_scripts s WHERE id=$1 AND archived_at IS NULL
+			AND (NOT $2 OR EXISTS (SELECT FROM managed_script_assignments a
+				WHERE a.script_id=s.id AND a.removed_at IS NULL AND a.approved_revision=s.latest_revision)) FOR SHARE`, id, who.selected != nil).Scan(&revision); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -612,6 +642,9 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 		case err == nil:
 			approvalID = uuid.NullUUID{UUID: approvingAssignment, Valid: true}
 		case errors.Is(err, pgx.ErrNoRows):
+			if who.selected != nil {
+				return ErrNotFound
+			}
 			manageDecision, err := auth.Decide(ctx, tx, resolved, auth.OperationFor("managedscript.run-now.manage", authz.FleetRead, authz.ScriptsRun, authz.ScriptsManage))
 			if err != nil {
 				return ErrUnavailable
@@ -647,9 +680,9 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 		if err != nil {
 			return ErrUnavailable
 		}
-		var agentUse uuid.NullUUID
-		if who.agent != nil {
-			agentUse = uuid.NullUUID{UUID: who.agent.UseID, Valid: true}
+		tokenUse := session.TokenUseID()
+		if who.selected != nil && !tokenUse.Valid {
+			return ErrForbidden
 		}
 		expires := now.Add(time.Duration(limits.RunNowWindowSeconds) * time.Second)
 		auditEntries := make([]audit.Entry, 0, len(devices)+1)
@@ -675,7 +708,7 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 			auditRequestID := row
 			if !asked {
 				if _, err := tx.Exec(ctx, `INSERT INTO managed_script_run_requests(id,script_id,script_revision,device_id,origin,requested_by_user_id,requested_at,expires_at,agent_use_id) VALUES($1,$2,$3,$4,'run-now',$5,$6,$7,$8)`,
-					row, id, revision, device, who.user, now, request.ExpiresAt, agentUse); err != nil {
+					row, id, revision, device, who.user, now, request.ExpiresAt, tokenUse); err != nil {
 					return ErrUnavailable
 				}
 			} else if existingRow != uuid.Nil {
@@ -689,7 +722,7 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 				Target:     device,
 				Assignment: assignmentByDevice[device],
 				Approval:   approvalID,
-				TokenUse:   agentUse,
+				TokenUse:   tokenUse,
 				At:         now,
 			})
 			if err != nil {

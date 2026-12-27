@@ -13,8 +13,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 )
 
 const (
@@ -27,6 +29,24 @@ const (
 type mcpReadAuthority interface {
 	LiveReadScopes(context.Context, string) ([]apitoken.Scope, error)
 	AdmitExactRead(context.Context, string, apitoken.Scope) (apitoken.Actor, error)
+}
+
+// Legacy-only compositions need neither selected discovery nor admission.
+type mcpToolAuthority interface {
+	LiveReadAccess(context.Context, string) ([]apitoken.Scope, bool, error)
+	AdmitToolRead(context.Context, string, apitoken.Scope, string) (auth.Session, apitoken.Actor, error)
+}
+
+var _ mcpToolAuthority = (*apitoken.Service)(nil)
+
+type mcpAccess struct {
+	scopes   []apitoken.Scope
+	selected bool
+}
+
+func (access mcpAccess) allows(tool mcpTool) bool {
+	// The legacy rollup shares fleet:read, but is not a selected operation.
+	return slices.Contains(access.scopes, tool.scope) && (!access.selected || apitoken.SelectedAction("GET "+tool.pattern) == string(tool.scope))
 }
 
 type mcpEndpoint struct {
@@ -99,7 +119,12 @@ func (endpoint mcpEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := withTrustedBearerSource(r.Context(), r.RemoteAddr)
-	scopes, err := endpoint.authority.LiveReadScopes(ctx, presentation)
+	var access mcpAccess
+	if authority, ok := endpoint.authority.(mcpToolAuthority); ok {
+		access.scopes, access.selected, err = authority.LiveReadAccess(ctx, presentation)
+	} else {
+		access.scopes, err = endpoint.authority.LiveReadScopes(ctx, presentation)
+	}
 	if err != nil {
 		writeMCPAdmissionFailure(w, err)
 		return
@@ -150,14 +175,14 @@ func (endpoint mcpEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 		default:
 			visible := make([]mcpToolDescription, 0, len(endpoint.tools))
 			for _, tool := range endpoint.tools {
-				if slices.Contains(scopes, tool.scope) {
+				if access.allows(tool) {
 					visible = append(visible, tool.description)
 				}
 			}
 			writeMCPResult(w, id, map[string]any{"tools": visible})
 		}
 	case "tools/call":
-		endpoint.call(ctx, w, id, params, presentation, scopes)
+		endpoint.call(ctx, w, id, params, presentation, access)
 	default:
 		writeMCPError(w, http.StatusOK, id, -32601, "Method not found")
 	}
@@ -186,7 +211,7 @@ func (endpoint mcpEndpoint) initialize(w http.ResponseWriter, id, params json.Ra
 	})
 }
 
-func (endpoint mcpEndpoint) call(ctx context.Context, w http.ResponseWriter, id, params json.RawMessage, presentation string, scopes []apitoken.Scope) {
+func (endpoint mcpEndpoint) call(ctx context.Context, w http.ResponseWriter, id, params json.RawMessage, presentation string, access mcpAccess) {
 	values, ok := mcpClosedObject(params, func(key string, value json.RawMessage) bool {
 		return key == "name" || key == "arguments" || mcpMetaField(key, value)
 	})
@@ -201,7 +226,11 @@ func (endpoint mcpEndpoint) call(ctx context.Context, w http.ResponseWriter, id,
 		return
 	}
 	tool := endpoint.tools[index]
-	if !slices.Contains(scopes, tool.scope) {
+	if !access.allows(tool) {
+		if access.selected {
+			writeMCPToolError(w, id, "Read refused")
+			return
+		}
 		writeMCPToolError(w, id, "Required read scope: "+string(tool.scope))
 		return
 	}
@@ -212,7 +241,14 @@ func (endpoint mcpEndpoint) call(ctx context.Context, w http.ResponseWriter, id,
 	}
 	// Discovery may be stale even within this request. Only the exact bearer
 	// admission can mint a read grant, and the domain rechecks that grant.
-	actor, err := endpoint.authority.AdmitExactRead(ctx, presentation, tool.scope)
+	var session auth.Session
+	var actor apitoken.Actor
+	var err error
+	if authority, ok := endpoint.authority.(mcpToolAuthority); ok {
+		session, actor, err = authority.AdmitToolRead(ctx, presentation, tool.scope, "GET "+tool.pattern)
+	} else {
+		actor, err = endpoint.authority.AdmitExactRead(ctx, presentation, tool.scope)
+	}
 	if errors.Is(err, apitoken.ErrForbidden) {
 		writeMCPToolError(w, id, "Required read scope: "+string(tool.scope))
 		return
@@ -222,7 +258,16 @@ func (endpoint mcpEndpoint) call(ctx context.Context, w http.ResponseWriter, id,
 		return
 	}
 	capture := &mcpReadResponse{header: make(http.Header)}
-	tool.operation.serveScopedActor(capture, read, actor)
+	if access.selected {
+		grant := session.SelectedGrant
+		if actor.Scope != "" || grant == nil || grant.Action != string(tool.scope) || grant.TokenID == uuid.Nil || grant.UseID == uuid.Nil || !canonicalUUID(session.UserID) {
+			writeMCPAdmissionFailure(w, apitoken.ErrUnavailable)
+			return
+		}
+		tool.operation.scoped(capture, read, auth.Session{UserID: session.UserID, SelectedGrant: grant})
+	} else {
+		tool.operation.serveScopedActor(capture, read, actor)
+	}
 	if capture.status != http.StatusOK || !mcpObject(capture.body.Bytes()) || !json.Valid(capture.body.Bytes()) {
 		switch capture.status {
 		case http.StatusBadRequest:

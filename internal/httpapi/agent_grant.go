@@ -30,9 +30,7 @@ type agentOperation struct {
 }
 
 func (op agentOperation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	serveAgentOperation(w, r, op.capability, "", op.handler, func(ctx context.Context, service agentAuthority, secret, operation string) (apitoken.Actor, error) {
-		return service.AdmitAgent(ctx, secret, operation)
-	})
+	serveAgentOperation(w, r, op, "", nil)
 }
 
 // grantedAgentOperation is agentOperation for a route an agent credential
@@ -54,21 +52,18 @@ func deviceSecretsOperation(capability authz.Capability, handler http.HandlerFun
 }
 
 func (op grantedAgentOperation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	serveAgentOperation(w, r, op.capability, op.grant, op.handler, func(ctx context.Context, service agentAuthority, secret, operation string) (apitoken.Actor, error) {
-		granted, ok := service.(grantedAgentAuthority)
-		if !ok {
-			return apitoken.Actor{}, apitoken.ErrUnauthorized
-		}
-		return granted.AdmitGrantedAgent(ctx, secret, operation, op.grant)
-	})
+	serveAgentOperation(w, r, op.agentOperation, op.grant, nil)
 }
 
-func serveAgentOperation(w http.ResponseWriter, r *http.Request, capability authz.Capability, grant apitoken.Scope, handler http.HandlerFunc, admit func(context.Context, agentAuthority, string, string) (apitoken.Actor, error)) {
+// All bearer alternatives share framing and one admission attempt. A refusal
+// never retries the same presentation as another kind of credential.
+func serveAgentOperation(w http.ResponseWriter, r *http.Request, op agentOperation, grant apitoken.Scope, read *readScopedOperation) {
 	if !headerPresent(r, "Authorization") {
-		handler(w, r)
+		op.handler(w, r)
 		return
 	}
-	if entry, ok := routeAuthorityFromContext(r.Context()); ok && !entry.allowsAgent(capability, grant) {
+	entry, registered := routeAuthorityFromContext(r.Context())
+	if registered && (!entry.allowsAgent(op.capability, grant) || read != nil && !entry.allowsReadScope(read.scope, op.capability)) {
 		writeFailure(w, FailureSet{Authorization: apitoken.ErrForbidden})
 		return
 	}
@@ -82,22 +77,56 @@ func serveAgentOperation(w http.ResponseWriter, r *http.Request, capability auth
 		writeFailure(w, FailureSet{Authentication: apitoken.ErrUnauthorized})
 		return
 	}
-	service, ok := r.Context().Value(agentAuthorityKey{}).(agentAuthority)
-	if !ok {
-		writeFailure(w, FailureSet{Authentication: apitoken.ErrUnauthorized})
-		return
-	}
 	// Middleware runs before chi has filled in the pattern.
 	operation := r.Method + " " + chi.RouteContext(r.Context()).RoutePattern()
-	if entry, ok := routeAuthorityFromContext(r.Context()); ok && entry.defaultAgent {
+	if registered && entry.defaultAgent {
 		operation = entry.key
 	}
-	actor, err := admit(withTrustedBearerSource(r.Context(), r.RemoteAddr), service, secret, operation)
+	session, actor, err := admitRouteBearer(withTrustedBearerSource(r.Context(), r.RemoteAddr), secret, operation, grant, read)
 	if err != nil {
 		writeAgentAdmissionFailure(w, err)
 		return
 	}
-	serveAgentUse(w, r, actor, capability, handler)
+	if session.SelectedGrant != nil {
+		serveSelectedUse(w, r, session, apitoken.SelectedAction(operation), op.handler, read)
+		return
+	}
+	if read != nil && actor.Scope != apitoken.AgentOperations {
+		admitted := r.Clone(r.Context())
+		admitted.Header.Del("Authorization")
+		read.serveScopedActor(w, admitted, actor)
+		return
+	}
+	serveAgentUse(w, r, actor, op.capability, op.handler)
+}
+
+func admitRouteBearer(ctx context.Context, secret, operation string, grant apitoken.Scope, read *readScopedOperation) (auth.Session, apitoken.Actor, error) {
+	service, _ := ctx.Value(agentAuthorityKey{}).(agentAuthority)
+	legacy := apitoken.AgentOperations
+	reads, _ := ctx.Value(readAuthorityKey{}).(readScopeAuthority)
+	if read != nil && reads != nil {
+		legacy = read.scope
+	}
+	if selected, ok := service.(selectedAuthority); ok && grant == "" && apitoken.SelectedAction(operation) != "" {
+		return selected.AdmitOperation(ctx, secret, legacy, operation)
+	}
+	var actor apitoken.Actor
+	var err error
+	switch {
+	case grant != "":
+		granted, ok := service.(grantedAgentAuthority)
+		if !ok {
+			return auth.Session{}, actor, apitoken.ErrUnauthorized
+		}
+		actor, err = granted.AdmitGrantedAgent(ctx, secret, operation, grant)
+	case read != nil && reads != nil:
+		actor, err = reads.AdmitRead(ctx, secret, read.scope, operation)
+	case service != nil:
+		actor, err = service.AdmitAgent(ctx, secret, operation)
+	default:
+		err = apitoken.ErrUnauthorized
+	}
+	return auth.Session{}, actor, err
 }
 
 func writeAgentAdmissionFailure(w http.ResponseWriter, err error) {
@@ -144,6 +173,9 @@ func validOwnerOrAgentGET(request *http.Request, expectedOrigin string) bool {
 }
 
 func ownerTransportHeader(r *http.Request, name, expected string) bool {
+	if _, ok := selectedSession(r.Context()); ok {
+		return !headerPresent(r, name)
+	}
 	if _, ok := auth.AdmittedAgent(r.Context()); ok {
 		return !headerPresent(r, name)
 	}

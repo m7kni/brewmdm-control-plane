@@ -896,7 +896,7 @@ func parseAfter(after string) (uuid.UUID, error) {
 // ReadAssignmentStatus evaluates one page of the item's assigned enrolments
 // in one read-only snapshot. It needs fleet.read and queues nothing.
 func (s *Service) ReadAssignmentStatus(ctx context.Context, session auth.Session, itemID uuid.UUID, after string) (AssignmentStatus, error) {
-	who, err := browserActor(session)
+	who, err := packageActor(session)
 	if err != nil {
 		return AssignmentStatus{}, err
 	}

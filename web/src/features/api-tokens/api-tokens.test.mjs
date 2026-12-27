@@ -92,7 +92,12 @@ test('the agent credential action is offered to unscoped Owners and Admins, not 
   const { APITokensPanel } = await server.ssrLoadModule(
     '/src/features/api-tokens/APITokensPanel.tsx',
   )
-  const render = (role, ownerAuthority, deviceGroupScoped = false) =>
+  const render = (
+    role,
+    ownerAuthority,
+    deviceGroupScoped = false,
+    assignments,
+  ) =>
     renderToStaticMarkup(
       createElement(
         CapabilityProvider,
@@ -100,6 +105,7 @@ test('the agent credential action is offered to unscoped Owners and Admins, not 
           role,
           ownerAuthority,
           deviceGroupScoped,
+          assignments,
           sessionIdentity: {},
           capabilities: ['access.mutate', 'fleet.read'],
         },
@@ -110,6 +116,17 @@ test('the agent credential action is offered to unscoped Owners and Admins, not 
   assert.match(render('admin', false), /New agent credential/u)
   assert.doesNotMatch(render('admin', false, true), /New agent credential/u)
   assert.doesNotMatch(render('custom', false), /New agent credential/u)
+  assert.doesNotMatch(
+    render('admin', false, false, [
+      { role: 'admin', limited: false, capabilities: ['fleet.read'] },
+      {
+        customRoleId: 'custom',
+        limited: false,
+        capabilities: ['access.mutate'],
+      },
+    ]),
+    /New agent credential/u,
+  )
 })
 
 test('an eligible Admin gets agent credential and read-only mint actions in Access', async () => {
@@ -715,6 +732,270 @@ test('the rotation client uses the selected ID, and the receipt example uses onl
   assert.match(rotation, />I copied it - revoke old token</u)
   assert.doesNotMatch(render(undefined), /revoke old token/u)
 })
+
+test('selected tokens with no surviving groups have no devices, not fleet access', async () => {
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { APITokensTable, filterAPITokens } = await server.ssrLoadModule(
+    '/src/features/api-tokens/APITokensPanel.tsx',
+  )
+  const selected = tokenRow({
+    scopes: undefined,
+    actions: ['fleet:read', 'scripts:read', 'scripts:run'],
+    scope: { kind: 'groups', deviceGroupIds: [] },
+  })
+  assert.deepEqual(filterAPITokens([selected, tokenRow({})], 'scripts:run'), [
+    selected,
+  ])
+  const markup = renderToStaticMarkup(
+    createElement(APITokensTable, {
+      tokens: [selected],
+      busy: false,
+      onRevoke: () => {},
+    }),
+  )
+  assert.match(markup, /No devices/u)
+  assert.doesNotMatch(markup, /All devices/u)
+  assert.match(markup, /scripts:run/u)
+})
+
+test(
+  'Settings opens Full access for Owner and Admin and submits only explicitly selected actions and groups',
+  { timeout: 60_000 },
+  async () => {
+    const bundle = await preview({
+      preview: { host: '127.0.0.1', port: 0, strictPort: true },
+    })
+    let browser
+    try {
+      const origin = `http://127.0.0.1:${bundle.httpServer.address().port}`
+      browser = await chromium.launch({
+        headless: true,
+        ...browserLaunchOptions(),
+      })
+      for (const role of ['owner', 'admin']) {
+        const context = await browser.newContext({
+          serviceWorkers: 'block',
+          viewport: { width: 1440, height: 900 },
+        })
+        const groupId = '44444444-4444-4444-8444-444444444444'
+        const issuer = tokenRow({}).createdByUserId
+        const requests = []
+        let issued
+        await context.route('**/*', async (route) => {
+          const request = route.request()
+          const url = new URL(request.url())
+          if (url.origin !== origin) return route.abort('blockedbyclient')
+          if (request.method() === 'GET' && !url.pathname.startsWith('/api/'))
+            return route.continue()
+          switch (url.pathname) {
+            case '/api/v1/session': {
+              const expiresAt = new Date(Date.now() + 60 * 60_000).toISOString()
+              return route.fulfill({
+                headers: {
+                  'Set-Cookie':
+                    '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+                },
+                json: {
+                  authenticated: true,
+                  userId: issuer,
+                  displayName: 'Fixture issuer',
+                  role,
+                  ownerAuthority: role === 'owner',
+                  capabilities: [
+                    'access.read',
+                    'access.mutate',
+                    'device-groups.read',
+                    'device-secrets.reveal',
+                    'fleet.read',
+                    'operations.create',
+                    'scripts.run',
+                    'policy.read',
+                    'vulnerabilities.read',
+                  ],
+                  scope: 'general',
+                  idleExpiresAt: expiresAt,
+                  absoluteExpiresAt: expiresAt,
+                },
+              })
+            }
+            case '/api/v1/device-groups':
+              return route.fulfill({
+                json: {
+                  items: [
+                    {
+                      id: groupId,
+                      name: 'Lab Macs',
+                      description: null,
+                      kind: 'static',
+                      currentRevision: 1,
+                      memberCount: 0,
+                      endpointCount: 0,
+                      ownership: null,
+                      createdAt: '2026-08-28T00:00:00Z',
+                      updatedAt: '2026-08-28T00:00:00Z',
+                    },
+                  ],
+                  nextCursor: null,
+                },
+              })
+            case '/api/v1/access/api-tokens':
+              if (request.method() === 'POST') {
+                const input = request.postDataJSON()
+                requests.push(input)
+                issued = tokenRow({
+                  scopes: undefined,
+                  canRotate: true,
+                  ...input,
+                })
+                return route.fulfill({
+                  status: 201,
+                  json: {
+                    token: issued,
+                    secret: 'opaque response placeholder',
+                  },
+                })
+              }
+              return route.fulfill({ json: { items: issued ? [issued] : [] } })
+            case '/api/v1/access/api-token-audit-events':
+              return route.fulfill({
+                json: {
+                  items: [
+                    {
+                      id: 'event',
+                      operation: 'use',
+                      actorKind: 'api-token',
+                      actorUserId: issuer,
+                      actorTokenId: issued.id,
+                      subjectTokenId: issued.id,
+                      actions: ['packages:install'],
+                      scope: issued.scope,
+                      expiresAt: issued.expiresAt,
+                      occurredAt: issued.createdAt,
+                    },
+                  ],
+                },
+              })
+            default:
+              return route.fulfill({
+                status: 404,
+                json: { error: 'not-found' },
+              })
+          }
+        })
+        const page = await context.newPage()
+        page.setDefaultTimeout(10_000)
+        await page.goto(`${origin}/settings/all`)
+        await page
+          .getByRole('link', {
+            name: 'API tokens and agent credentials',
+            exact: true,
+          })
+          .click()
+        await expect(page).toHaveURL(`${origin}/settings/api-tokens`)
+        const open = page.getByRole('button', { name: 'New agent credential' })
+        await open.click()
+        const drawer = page.getByRole('dialog', {
+          name: 'New agent credential',
+        })
+        const full = drawer.getByRole('radio', { name: 'Full access' })
+        await expect(full).toBeChecked()
+        const optIn = drawer.getByRole('checkbox', {
+          name: /agent:device-secrets/u,
+        })
+        await expect(optIn).not.toBeChecked()
+        await optIn.check()
+        await drawer.getByRole('radio', { name: 'Selected actions' }).check()
+        await expect(optIn).toHaveCount(0)
+        await drawer.getByLabel('Token name').fill('Lab automation')
+        const expiresAt = new Date(
+          `${await drawer.getByLabel('Expires at', { exact: true }).inputValue()}Z`,
+        ).toISOString()
+        const submit = drawer.getByRole('button', { name: 'Mint API token' })
+        const action = (key) =>
+          drawer.getByRole('checkbox', { name: new RegExp(key, 'u') })
+        await expect(submit).toBeDisabled()
+        await action('packages:install').check()
+        await expect(submit).toBeDisabled()
+        await action('fleet:read').check()
+        await expect(submit).toBeDisabled()
+        await action('packages:read').check()
+        await expect(submit).toBeEnabled()
+        await drawer
+          .getByRole('radio', { name: 'Selected device groups' })
+          .check()
+        await expect(submit).toBeDisabled()
+        await action('Select Lab Macs').check()
+        await action('policy:read').check()
+        await expect(submit).toBeDisabled()
+        await action('policy:read').uncheck()
+        await action('scripts:run').check()
+        await expect(submit).toBeDisabled()
+        await action('scripts:read').check()
+        await expect(submit).toBeEnabled()
+        await action('fleet:read').uncheck()
+        await expect(submit).toBeDisabled()
+        await action('fleet:read').check()
+        await submit.click()
+        const receipt = page.getByRole('dialog', { name: 'API token created' })
+        await expect(receipt).toContainText('scripts:run')
+        assert.deepEqual(requests, [
+          {
+            name: 'Lab automation',
+            expiresAt,
+            actions: [
+              'packages:install',
+              'packages:read',
+              'scripts:run',
+              'scripts:read',
+              'fleet:read',
+            ],
+            scope: { kind: 'groups', deviceGroupIds: [groupId] },
+          },
+        ])
+        await receipt.getByRole('button', { name: 'I copied it' }).click()
+        const row = page.getByRole('row', { name: /Lab automation/u })
+        await expect(row).toContainText('Lab Macs')
+        await expect(row.getByRole('button', { name: 'Rotate' })).toBeEnabled()
+        await page
+          .getByRole('button', { name: 'Show API token audit log' })
+          .click()
+        const audit = page.getByRole('table', {
+          name: 'Recent API token audit events',
+        })
+        await expect(audit).toContainText('packages:install')
+        await expect(audit).not.toContainText('scripts:run')
+        await expect(audit).toContainText('Lab Macs')
+        await expect(
+          audit.locator(`time[datetime="${expiresAt}"]`),
+        ).toHaveCount(1)
+        await open.click()
+        await expect(full).toBeChecked()
+        await expect(optIn).not.toBeChecked()
+        await drawer.getByLabel('Token name').fill('Full automation')
+        const fullExpiry = await drawer
+          .getByLabel('Expires at', { exact: true })
+          .inputValue()
+        await drawer
+          .getByRole('button', { name: 'Issue agent credential' })
+          .click()
+        await expect(receipt).toBeVisible()
+        assert.deepEqual(requests[1], {
+          name: 'Full automation',
+          expiresAt: new Date(`${fullExpiry}Z`).toISOString(),
+          scopes: ['agent:operations'],
+        })
+        await context.close()
+      }
+    } finally {
+      try {
+        await browser?.close()
+      } finally {
+        await bundle.close()
+      }
+    }
+  },
+)
 
 test(
   'Settings reaches expiry presets, rotation and revocation of only the old token',

@@ -62,9 +62,8 @@ func readAppAssessments(ctx context.Context, tx pgx.Tx, refreshID uuid.UUID, lim
 	scopeFilter := ""
 	args := []any{refreshID, limit}
 	if scope.restricted {
-		scopeCTE = scope.cte("$3", "$4")
+		scopeCTE, args = scope.cte("WITH", args)
 		scopeFilter = ` AND ` + scope.enrolmentIDPredicate("a.device_id")
-		args = append(args, scope.userID, scope.qualified)
 	}
 	rows, err := tx.Query(ctx, scopeCTE+`SELECT a.device_id::text,i.bundle,i.platform,a.assessment_state,
 		NULLIF(i.version,''),f.advisory_id,f.fixed_version,f.severity,i.observed_at

@@ -326,7 +326,8 @@ func (x managedScriptRoutes) runs(w http.ResponseWriter, r *http.Request, script
 	// A waiting script has not run, so it belongs to no older page and no failure.
 	waiting := []managedscript.WaitingRun{}
 	closed := []managedscript.ClosedRequest{}
-	if !filter.FailedOnly && filter.Before == nil {
+	// Selected reads cover results, not outstanding work or other requesters' withdrawals.
+	if session.SelectedGrant == nil && !filter.FailedOnly && filter.Before == nil {
 		if closed, err = x.service.ClosedRequests(r.Context(), session, filter); err != nil {
 			x.failure(w, err)
 			return

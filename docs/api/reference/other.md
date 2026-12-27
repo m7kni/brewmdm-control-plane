@@ -517,7 +517,7 @@ Read the closed secret-free maintenance health projection
 
 Read masked fleet and policy data over MCP
 
-Stateless Streamable HTTP with JSON replies. Call tools/list to discover the typed tools covered by the current issuer and named read scopes. No SSE, browser session or Owner or Admin agent grant is accepted.
+Stateless Streamable HTTP with JSON replies. Call tools/list to discover the tools covered by the current issuer and the token's read scopes or selected actions. Selected tokens use the same device limits as the corresponding GET. No SSE, browser session or agent credential is accepted.
 
 - Parameters: `MCP-Protocol-Version` (header).
 - Request body: `application/json` with `jsonrpc` (required), `method` (required), `id`, `params`.

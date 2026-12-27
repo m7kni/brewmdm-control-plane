@@ -1154,6 +1154,7 @@ var capabilityNearMisses = map[string]string{
 	"fleet:read":           "API token scope, not fleet.read",
 	"vulnerabilities:read": "API token scope, not vulnerabilities.read",
 	"policy:read":          "API token scope, not policy.read",
+	"scripts:run":          "API token selected action, not scripts.run",
 }
 
 // closedCapabilityValues reads every Capability constant in authz.go, the

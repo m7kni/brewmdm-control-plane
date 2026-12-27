@@ -355,6 +355,12 @@ test(
         { name: 'Foreign agent', createdByUserId: otherCredentialId },
         { name: 'Missing Device secrets', scopes: ['agent:operations'] },
         { name: 'Missing operations', scopes: ['agent:device-secrets'] },
+        {
+          name: 'Selected API token',
+          scopes: undefined,
+          actions: ['fleet:read'],
+          scope: { kind: 'fleet' },
+        },
         { name: 'Revoked agent', revokedAt: timestamp(-1) },
         { name: 'Expired agent', expiresAt: timestamp(-1) },
       ].map((change, index) => ({

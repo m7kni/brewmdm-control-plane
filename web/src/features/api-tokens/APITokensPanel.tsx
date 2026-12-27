@@ -27,10 +27,14 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import type { AssignmentScope } from '../../auth-client'
+import type { DeviceGroup } from '../fleet/device-groups-api'
 import {
-  createDeviceGroupsAPI,
-  type DeviceGroup,
-} from '../fleet/device-groups-api'
+  fleetScope,
+  loadAllDeviceGroups,
+  ScopeFields,
+} from '../access/DeviceGroupScopeDialog'
+import { actionProblem, tokenActions } from './selected-actions'
 import {
   createAPITokenApiClient,
   type APIToken,
@@ -39,6 +43,8 @@ import {
   type EndpointUpdateVariant,
   type IssuedAPIToken,
   type ReadAPITokenScope,
+  type TokenAction,
+  type TokenTerms,
 } from './api-tokens-api'
 
 const api = createAPITokenApiClient()
@@ -55,7 +61,7 @@ const readScopeOptions: readonly (readonly [
   ['vulnerabilities:read', 'vulnerabilities.read'],
   ['policy:read', 'policy.read'],
 ]
-type TokenMode = 'agent' | 'fleet-config' | 'read'
+type TokenMode = 'agent' | 'selected' | 'fleet-config' | 'read'
 type TokenReceipt = IssuedAPIToken & {
   readonly previous?: { readonly token: APIToken; readonly expiresAt: string }
 }
@@ -110,7 +116,12 @@ export function APITokenExpiryField({
   )
 }
 
-const scopeLabels: Readonly<Record<APITokenScope, string>> = {
+type Permission = APITokenScope | TokenAction
+const scopeLabels: Readonly<Record<Permission, string>> = {
+  'scripts:read': 'Read approved scripts and own results',
+  'scripts:run': 'Run approved scripts',
+  'packages:read': 'Read approved packages and status',
+  'packages:install': 'Install approved packages',
   'fleet:read': 'Read fleet inventory',
   'vulnerabilities:read': 'Read vulnerabilities',
   'policy:read': 'Read effective policy',
@@ -123,12 +134,120 @@ const scopeLabels: Readonly<Record<APITokenScope, string>> = {
   'agent:enrolment-preauthorizations': 'Issue single-use enrolment tokens',
 }
 
-function ScopeLabel({ scope }: { readonly scope: APITokenScope }) {
+function ScopeLabel({ scope }: { readonly scope: Permission }) {
   return (
     <span>
       {scopeLabels[scope] ?? 'Unknown permission'}
       <code className="block font-mono text-xs text-ink-muted">{scope}</code>
     </span>
+  )
+}
+
+type GroupNames = ReadonlyMap<string, string>
+
+function Permissions({
+  terms,
+  groupNames,
+}: {
+  readonly terms: TokenTerms
+  readonly groupNames?: GroupNames
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      {(terms.actions ?? terms.scopes ?? []).map((scope) => (
+        <ScopeLabel key={scope} scope={scope} />
+      ))}
+      {terms.scope && (
+        <span>
+          {terms.scope.kind === 'fleet'
+            ? 'All devices (fleet-wide)'
+            : terms.scope.deviceGroupIds.length === 0
+              ? 'No devices'
+              : `Device groups: ${terms.scope.deviceGroupIds.map((id) => groupNames?.get(id) ?? id).join(', ')}`}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function TokenAudit({ groupNames }: { readonly groupNames?: GroupNames }) {
+  const { state, reload } = useConsoleQuery({
+    key: 'api-token-audit-events',
+    load: () => api.audit(),
+    missing: 'Recent API token audit events',
+  })
+  return (
+    <QueryBoundary
+      state={state}
+      subject="API token audit events"
+      capability="access.mutate"
+      onRetry={reload}
+      empty={{
+        when: (events) => events.length === 0,
+        view: <p>No recent API token events.</p>,
+      }}
+    >
+      {(events) => (
+        <>
+          <p>
+            Actions are recorded at the time of each event. Device groups and
+            expiry reflect the token now.
+          </p>
+          <Table
+            caption="Recent API token audit events"
+            rows={events}
+            rowKey={(event) => event.id}
+            layout="cards"
+            columns={[
+              {
+                key: 'operation',
+                header: 'Event',
+                primary: true,
+                render: (event) => (
+                  <>
+                    {event.operation} {event.requestOperation}
+                    <br />
+                    <Timestamp
+                      value={{ kind: 'rfc3339', value: event.occurredAt }}
+                    />
+                  </>
+                ),
+              },
+              {
+                key: 'actorKind',
+                header: 'Actor',
+                render: (event) => (
+                  <>
+                    {event.actorKind} {event.actorUserId} {event.actorTokenId}
+                  </>
+                ),
+              },
+              {
+                key: 'subjectTokenId',
+                header: 'Token ID',
+                render: (event) => event.subjectTokenId,
+              },
+              {
+                key: 'actions',
+                header: 'Actions and scope',
+                render: (event) => (
+                  <Permissions terms={event} groupNames={groupNames} />
+                ),
+              },
+              {
+                key: 'expiresAt',
+                header: 'Expires',
+                render: (event) => (
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: event.expiresAt }}
+                  />
+                ),
+              },
+            ]}
+          />
+        </>
+      )}
+    </QueryBoundary>
   )
 }
 
@@ -144,7 +263,7 @@ const tokenExamples = {
 
 /** An example using a scope that was actually issued, without the bearer value. */
 export function tokenExample(
-  scopes: readonly APITokenScope[],
+  scopes: readonly Permission[],
   origin: string,
 ): string {
   for (const [scope, [method, path]] of Object.entries(tokenExamples)) {
@@ -165,16 +284,21 @@ export function tokenExample(
 
 export function APITokenReceipt({
   issued,
+  groupNames,
   origin,
   onDone,
   onRevoke,
 }: {
   readonly issued: TokenReceipt
+  readonly groupNames?: GroupNames
   readonly origin: string
   readonly onDone: () => void
   readonly onRevoke: (token: APIToken) => void
 }) {
-  const example = tokenExample(issued.token.scopes, origin)
+  const example = tokenExample(
+    issued.token.actions ?? issued.token.scopes ?? [],
+    origin,
+  )
   const previous = issued.previous
   return (
     <section className="flex flex-col gap-2" aria-label="Issued API token">
@@ -184,6 +308,17 @@ export function APITokenReceipt({
       <code className="font-mono text-sm [overflow-wrap:anywhere] text-ink">
         {issued.secret}
       </code>
+      {issued.token.actions && (
+        <>
+          <Permissions terms={issued.token} groupNames={groupNames} />
+          <p>
+            Expires{' '}
+            <Timestamp
+              value={{ kind: 'rfc3339', value: issued.token.expiresAt }}
+            />
+          </p>
+        </>
+      )}
       <p className="m-0">
         API base address: <code>{origin}</code>
       </p>
@@ -245,7 +380,7 @@ export function filterAPITokens(
   return tokens.filter(
     (token) =>
       token.name.toLowerCase().includes(needle) ||
-      token.scopes.some(
+      (token.actions ?? token.scopes ?? []).some(
         (scope) =>
           scope.toLowerCase().includes(needle) ||
           (scopeLabels[scope] ?? '').toLowerCase().includes(needle),
@@ -349,7 +484,7 @@ export function RevokeAPITokenConfirmation({
       actionLabel="Revoke"
       object={{ kind: 'API token', name: token?.name ?? '' }}
       blastRadius={
-        token?.scopes.includes('agent:operations')
+        token?.scopes?.includes('agent:operations')
           ? 'This agent credential and the mirror materialiser credentials it issued stop working immediately. Revoke separate API tokens and agent credentials individually.'
           : 'Anything using this token is refused from now on.'
       }
@@ -568,12 +703,10 @@ export function APITokensTable({
         },
         {
           key: 'scopes',
-          header: 'Scopes',
+          header: 'Actions and scope',
           render: (token) => (
             <div className="flex flex-col gap-1">
-              {token.scopes.map((scope) => (
-                <ScopeLabel key={scope} scope={scope} />
-              ))}
+              <Permissions terms={token} groupNames={groupNames} />
               {token.preauthorizationGrant && (
                 <span className="block text-xs text-ink-muted">
                   Group:{' '}
@@ -666,10 +799,10 @@ export function APITokensPanel() {
 }
 
 function APITokensView() {
-  const { administrativeAuthority, hasCapability, hasFleetCapability } =
+  const { hasAdministrativeCapability, hasCapability, hasFleetCapability } =
     useCapabilities()
   // Listing is the one read here; a failed mint or revoke keeps its own error.
-  const { state: tokens, reload } = useConsoleQuery({
+  const { state: tokens, reload: reloadTokens } = useConsoleQuery({
     key: 'api-tokens',
     load: () => api.list(),
     missing: 'The latest API tokens',
@@ -686,6 +819,14 @@ function APITokensView() {
     defaultPreauthorizationGrantDraft,
   )
   const [groups, setGroups] = useState<readonly DeviceGroup[]>([])
+  const [showAudit, setShowAudit] = useState(false)
+  const [auditVersion, setAuditVersion] = useState(0)
+  const reload = () => {
+    reloadTokens()
+    setAuditVersion((value) => value + 1)
+  }
+  const [actions, setActions] = useState<readonly TokenAction[]>([])
+  const [scope, setScope] = useState<AssignmentScope>(fleetScope)
   const [selected, setSelected] = useState<readonly APITokenScope[]>([])
   const [expiresAt, setExpiresAt] = useState('')
   const [openedAt, setOpenedAt] = useState(0)
@@ -698,21 +839,25 @@ function APITokensView() {
   const mutationGuard = useRef(false)
   const [mutationInFlight, setMutationInFlight] = useState(false)
 
-  // Groups for the pre-authorisation grant selector and table labels; falls back to UUID on failure.
-  const hasPreauthTokens =
+  // Table labels fall back to IDs if the group catalogue is unavailable.
+  const hasGroupTokens =
     tokens.status === 'ready' &&
-    tokens.data.some((token) => token.preauthorizationGrant !== undefined)
+    tokens.data.some(
+      (token) =>
+        token.preauthorizationGrant !== undefined ||
+        token.scope?.kind === 'groups',
+    )
   const needsGroups =
     hasCapability('device-groups.read') &&
     ((createOpen && mode === 'agent' && enrolmentPreauthorizations) ||
-      hasPreauthTokens)
+      hasGroupTokens ||
+      showAudit)
   useEffect(() => {
     if (!needsGroups) return
     let active = true
-    createDeviceGroupsAPI()
-      .list()
-      .then((page) => {
-        if (active) setGroups(page.items)
+    loadAllDeviceGroups()
+      .then((items) => {
+        if (active) setGroups(items)
       })
       .catch(() => {})
     return () => {
@@ -725,10 +870,9 @@ function APITokensView() {
       ? new Map(groups.map((group) => [group.id, group.name]))
       : undefined
 
-  const canIssueAgent =
-    hasFleetCapability('access.mutate') && administrativeAuthority
+  const canIssueAgent = hasAdministrativeCapability('access.mutate')
   const canGrantEnrolmentProfiles =
-    administrativeAuthority && hasFleetCapability('identity.manage')
+    hasAdministrativeCapability('identity.manage')
   const canGrantPreauthorizations = hasCapability('device.approve')
   const canGrantDeviceSecrets = hasCapability('device-secrets.reveal')
   const availableReadScopes = readScopeOptions
@@ -741,22 +885,28 @@ function APITokensView() {
     mode === 'read' ? availableReadScopes : availableFleetScopes
   const canRotate = (token: APIToken) =>
     token.canRotate &&
-    token.scopes.every((scope) => {
-      switch (scope) {
-        case 'agent:operations':
-          return canIssueAgent
-        case 'agent:enrolment-profiles':
-          return canGrantEnrolmentProfiles
-        case 'agent:device-secrets':
-          return canGrantDeviceSecrets
-        case 'agent:enrolment-preauthorizations':
-          return canGrantPreauthorizations
-        default:
-          return [...availableReadScopes, ...availableFleetScopes].some(
-            (allowed) => allowed === scope,
-          )
-      }
-    })
+    (token.actions
+      ? actionProblem(
+          token.actions,
+          token.scope,
+          hasAdministrativeCapability,
+        ) === null
+      : token.scopes.every((scope) => {
+          switch (scope) {
+            case 'agent:operations':
+              return canIssueAgent
+            case 'agent:enrolment-profiles':
+              return canGrantEnrolmentProfiles
+            case 'agent:device-secrets':
+              return canGrantDeviceSecrets
+            case 'agent:enrolment-preauthorizations':
+              return canGrantPreauthorizations
+            default:
+              return [...availableReadScopes, ...availableFleetScopes].some(
+                (allowed) => allowed === scope,
+              )
+          }
+        }))
   const selectedScopes: readonly APITokenScope[] =
     mode === 'agent'
       ? canIssueAgent
@@ -767,8 +917,14 @@ function APITokensView() {
           )
         : []
       : selected.filter((scope) => availableScopes.includes(scope))
+  const problem = actionProblem(actions, scope, hasAdministrativeCapability)
+  const canMint =
+    mode === 'selected'
+      ? problem === null &&
+        (scope.kind === 'fleet' || scope.deviceGroupIds.length > 0)
+      : selectedScopes.length > 0
   const createTitle =
-    mode === 'agent'
+    mode === 'agent' || mode === 'selected'
       ? 'New agent credential'
       : mode === 'read'
         ? 'New read-only API token'
@@ -785,6 +941,8 @@ function APITokensView() {
 
   const openCreate = (nextMode: TokenMode) => {
     setMode(nextMode)
+    setActions([])
+    setScope(fleetScope)
     setSelected([])
     setEnrolmentProfiles(false)
     setDeviceSecrets(false)
@@ -799,7 +957,7 @@ function APITokensView() {
 
   const mint = async (event: FormEvent) => {
     event.preventDefault()
-    if (mutationGuard.current || selectedScopes.length === 0) return
+    if (mutationGuard.current || !canMint) return
     let preauthorizationGrant: APITokenPreauthorizationGrant | undefined
     if (mode === 'agent' && enrolmentPreauthorizations) {
       const built = buildPreauthorizationGrant(preauthDraft)
@@ -814,11 +972,14 @@ function APITokensView() {
     mutationGuard.current = true
     setMutationInFlight(true)
     try {
+      const terms: TokenTerms =
+        mode === 'selected'
+          ? { actions, scope }
+          : { scopes: selectedScopes, preauthorizationGrant }
       const minted = await api.mint({
         name,
-        scopes: selectedScopes,
+        ...terms,
         expiresAt: new Date(`${expiresAt}Z`).toISOString(),
-        ...(preauthorizationGrant ? { preauthorizationGrant } : {}),
       })
       setIssued(minted)
       setCreateOpen(false)
@@ -947,6 +1108,7 @@ function APITokensView() {
           (name !== '' ||
             expiresAt !== openedExpiry ||
             selected.length > 0 ||
+            mode === 'selected' ||
             enrolmentProfiles ||
             deviceSecrets ||
             enrolmentPreauthorizations)
@@ -966,6 +1128,7 @@ function APITokensView() {
         {issued ? (
           <APITokenReceipt
             issued={issued}
+            groupNames={groupNames}
             origin={window.location.origin}
             onDone={closeDrawer}
             onRevoke={(token) => {
@@ -977,10 +1140,11 @@ function APITokensView() {
           <div className="flex flex-col gap-4">
             <p>
               Issue a replacement for <strong>{pendingRotate.name}</strong> with
-              the same name and scopes. The old token will expire within one
-              day, or sooner if it is already due to expire. Update any
+              the same name and permissions. The old token will expire within
+              one day, or sooner if it is already due to expire. Update any
               automation that uses it before then.
             </p>
+            <Permissions terms={pendingRotate} groupNames={groupNames} />
             <div className={accessActionsClassName}>
               <Button
                 disabled={mutationInFlight}
@@ -1001,12 +1165,85 @@ function APITokensView() {
                 maxLength={128}
               />
             </AccessField>
-            {mode === 'agent' ? (
+            {(mode === 'agent' || mode === 'selected') && (
+              <fieldset
+                disabled={mutationInFlight}
+                className="flex flex-col gap-2"
+              >
+                <legend>Credential access</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="credential-access"
+                    checked={mode === 'agent'}
+                    onChange={() => setMode('agent')}
+                  />{' '}
+                  Full access
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="credential-access"
+                    checked={mode === 'selected'}
+                    onChange={() => {
+                      setEnrolmentProfiles(false)
+                      setDeviceSecrets(false)
+                      setEnrolmentPreauthorizations(false)
+                      setPreauthDraft(defaultPreauthorizationGrantDraft)
+                      setMode('selected')
+                    }}
+                  />{' '}
+                  Selected actions
+                </label>
+              </fieldset>
+            )}
+            {mode === 'selected' ? (
+              <>
+                <p>
+                  Only the actions you select are allowed. This token cannot
+                  issue credentials or approve scripts. Device access follows
+                  current group membership.
+                </p>
+                <ScopeFields
+                  scope={scope}
+                  onChange={setScope}
+                  disabled={mutationInFlight}
+                  emptySelection="Select at least one device group."
+                />
+                <fieldset
+                  className="flex flex-col gap-2"
+                  disabled={mutationInFlight}
+                >
+                  <legend>API actions</legend>
+                  {tokenActions.map((action) => (
+                    <label
+                      key={action}
+                      className="flex items-center gap-2 text-sm text-ink"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={actions.includes(action)}
+                        onChange={(event) =>
+                          setActions(
+                            event.target.checked
+                              ? [...actions, action]
+                              : actions.filter((item) => item !== action),
+                          )
+                        }
+                      />
+                      <ScopeLabel scope={action} />
+                    </label>
+                  ))}
+                </fieldset>
+                {problem && <p>{problem}</p>}
+              </>
+            ) : mode === 'agent' ? (
               <>
                 <ScopeLabel scope="agent:operations" />
                 <p>
                   Issue a credential with your current authority on delegated
-                  routes. Anyone holding it can lock, erase or restart devices.
+                  routes. Anyone holding it can lock, erase or restart devices
+                  and issue credentials for you.
                 </p>
                 {canGrantEnrolmentProfiles && (
                   <AgentEnrolmentProfilesChoice
@@ -1087,10 +1324,7 @@ function APITokensView() {
               disabled={mutationInFlight}
             />
             <div className={accessActionsClassName}>
-              <Button
-                type="submit"
-                disabled={selectedScopes.length === 0 || mutationInFlight}
-              >
+              <Button type="submit" disabled={!canMint || mutationInFlight}>
                 {mode === 'agent' ? 'Issue agent credential' : 'Mint API token'}
               </Button>
             </div>
@@ -1137,6 +1371,12 @@ function APITokensView() {
           />
         )}
       </QueryBoundary>
+      <div>
+        <Button variant="secondary" onClick={() => setShowAudit(!showAudit)}>
+          {showAudit ? 'Hide API token audit log' : 'Show API token audit log'}
+        </Button>
+      </div>
+      {showAudit && <TokenAudit key={auditVersion} groupNames={groupNames} />}
     </div>
   )
 }

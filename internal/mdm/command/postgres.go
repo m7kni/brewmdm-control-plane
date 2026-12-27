@@ -19,7 +19,6 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
@@ -921,9 +920,8 @@ selectNext:
 		// Every send needs current access, including Idle repeats
 		// and retries after NotNow. Closing frees the in-flight slot.
 		accessAllowed := access.allowed()
-		if accessAllowed && next.RequestType == "InstallEnterpriseApplication" && next.Attempts == 0 && access.person != nil &&
-			!access.person.HasFleetWide(authz.OperationsCreate, authz.FleetRead) {
-			result, err := packageHandoff(ctx, tx, enrolmentID, fromPGUUID(next.CommandID), access.person.User, next.ExpiresAt.Time, now)
+		if next.RequestType == "InstallEnterpriseApplication" {
+			result, err := packageHandoff(ctx, tx, enrolmentID, fromPGUUID(next.CommandID), accessAllowed, next.Attempts == 0, next.ExpiresAt.Time, now)
 			if err != nil {
 				return Reply{}, err
 			}

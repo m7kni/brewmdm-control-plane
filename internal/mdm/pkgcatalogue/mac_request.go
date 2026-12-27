@@ -166,7 +166,7 @@ func startRequestStep(ctx context.Context, tx pgx.Tx, r macRequest, stage string
 
 // auditScriptAsk records who asked one Mac to run a script of this item.
 func (s *Service) auditScriptAsk(ctx context.Context, tx pgx.Tx, session auth.Session, r macRequest, script *ItemScript, now time.Time) error {
-	who, err := browserActor(session)
+	who, err := packageActor(session)
 	if err != nil {
 		return err
 	}
@@ -176,9 +176,7 @@ func (s *Service) auditScriptAsk(ctx context.Context, tx pgx.Tx, session auth.Se
 	}
 	fact := audit.ManagedScript{Event: audit.ManagedScriptRunRequested, Actor: who.user, Session: who.session, AgentCredential: who.token,
 		Script: choice.ScriptID, Revision: choice.Revision, DeviceCount: 1, Item: r.item, Enrolment: r.enrolment, At: now}
-	if session.AgentGrant != nil {
-		fact.AgentUse = session.AgentGrant.UseID
-	}
+	fact.AgentUse = session.TokenUseID().UUID
 	entry, err := audit.NewManagedScript(fact)
 	if err != nil {
 		return err
@@ -659,17 +657,27 @@ func (r macRequest) checkDelivery(ctx context.Context, tx pgx.Tx, sent bool, exp
 		fleet = authz.SoftwareManage
 		op = auth.OperationFor("mdm.package-catalogue.uninstall.deliver", fleet)
 	} else {
-		op = auth.OperationFor("mdm.package-catalogue.install.deliver", authz.OperationsCreate, authz.FleetRead)
+		op = auth.OperationFor(auth.OpKeyPackageInstallDelivery, authz.OperationsCreate, authz.FleetRead)
 		extra = func(ctx context.Context, sp pgx.Tx, actor auth.Actor, decision auth.Delivery) (auth.Delivery, error) {
-			if sent {
-				return decision, nil
+			// CheckDeliveryWith has verified the exact use. Selected tokens
+			// still need an offer for post-install and fleet-scoped work.
+			var selected bool
+			if tokenUse.Valid {
+				if err := sp.QueryRow(ctx, `SELECT actor_user_id IS NULL FROM api_token_audit_events WHERE id=$1 AND operation='use'`, tokenUse.UUID).Scan(&selected); err != nil {
+					return auth.Delivery{}, err
+				}
 			}
-			sc, err := scopeForActor(ctx, sp, actor, op)
-			if err != nil {
-				return auth.Delivery{}, err
-			}
-			if !sc.restricted {
-				return decision, nil
+			if !selected {
+				if sent {
+					return decision, nil
+				}
+				sc, err := scopeForActor(ctx, sp, actor, op)
+				if err != nil {
+					return auth.Delivery{}, err
+				}
+				if !sc.restricted {
+					return decision, nil
+				}
 			}
 			approvalID, covered, err := enrolmentCoveredByItemOfferOrAssignment(ctx, sp, r.item, r.revision, r.enrolment, true)
 			if err != nil {

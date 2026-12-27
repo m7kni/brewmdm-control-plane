@@ -160,6 +160,9 @@ func (service *Service) createTx(ctx context.Context, tx pgx.Tx, scope *mdmbound
 	if service == nil || service.pool == nil || !canonicalUUID(input.EnrolmentID) || input.BundleIdentifier == "" || len(input.BundleIdentifier) > 255 || input.ExpectedVersion == "" || len(input.ExpectedVersion) > 255 || input.Package.Validate() != nil {
 		return Delivery{}, ErrInvalidDelivery
 	}
+	if session.SelectedGrant != nil && (!catalogue.checked || catalogue.assigned || catalogue.scheduled || catalogue.selfService || agent != nil || len(accepted) != 0) {
+		return Delivery{}, ErrForbidden
+	}
 	// The catalogue delivers what an Owner or Admin approved. Any other package
 	// comes from the caller, who then needs the authority to add software.
 	capability := authz.SoftwareManage
@@ -316,7 +319,7 @@ func (service *Service) createTx(ctx context.Context, tx pgx.Tx, scope *mdmbound
 		case catalogue.scheduled:
 			origin = catalogue.origin
 		case receipt.user != nil:
-			origin = commandorigin.Personal(*receipt.user, session.AgentUseID(), capability)
+			origin = commandorigin.Personal(*receipt.user, session.TokenUseID(), capability)
 		default:
 			return ErrForbidden
 		}

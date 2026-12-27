@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/policyread"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -67,7 +67,7 @@ func (service *Service) SigningKeys(ctx context.Context, actor auth.Session) (Si
 		if err != nil {
 			return err
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, actor, now, authz.PolicyRead); err != nil {
+		if err := policyread.RequireRead(ctx, tx, actor, now); err != nil {
 			return err
 		}
 		queries := policydb.New(tx)

@@ -33,6 +33,9 @@ func (s *Service) ClosedRequests(ctx context.Context, session auth.Session, filt
 	if err != nil {
 		return nil, err
 	}
+	if session.SelectedGrant != nil {
+		return nil, ErrForbidden
+	}
 	var closed []ClosedRequest
 	err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := store.DatabaseNow(ctx, tx)

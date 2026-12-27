@@ -66,31 +66,51 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 		// Lock order inside CheckDeliveryWith savepoint (after group lease,
 		// user, scope, custom role and token): approval, script, request.
 		var approvalID uuid.UUID
-		err := sp.QueryRow(ctx, `SELECT a.id FROM managed_script_assignments a
+		var hasLiveApproval bool
+		var archived, superseded, scriptMissing bool
+		var completed, requestMissing bool
+		var batch pgx.Batch
+		batch.Queue(`SELECT a.id FROM managed_script_assignments a
 			WHERE a.script_id=$1 AND a.removed_at IS NULL AND a.approved_revision=$2
 			ORDER BY a.id LIMIT 1 FOR SHARE NOWAIT`,
-			request.work.ScriptID, int64(request.work.Revision)).Scan(&approvalID) // #nosec G115 -- read from positive bigint.
-		var hasLiveApproval bool
-		if err == nil {
-			hasLiveApproval = true
-			decision.Evidence.Approval = uuid.NullUUID{UUID: approvalID, Valid: true}
-		} else if !errors.Is(err, pgx.ErrNoRows) {
+			request.work.ScriptID, int64(request.work.Revision)).QueryRow(func(row pgx.Row) error { // #nosec G115 -- read from positive bigint.
+			err := row.Scan(&approvalID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err == nil {
+				hasLiveApproval = true
+				decision.Evidence.Approval = uuid.NullUUID{UUID: approvalID, Valid: true}
+			}
+			return err
+		})
+		batch.Queue(`SELECT archived_at IS NOT NULL, latest_revision <> $2 FROM managed_scripts WHERE id=$1 FOR SHARE NOWAIT`,
+			request.work.ScriptID, int64(request.work.Revision)).QueryRow(func(row pgx.Row) error { // #nosec G115 -- read from positive bigint.
+			err := row.Scan(&archived, &superseded)
+			if errors.Is(err, pgx.ErrNoRows) {
+				scriptMissing = true
+				return nil
+			}
+			return err
+		})
+		batch.Queue(`SELECT completed_at IS NOT NULL FROM managed_script_run_requests WHERE id=$1 FOR SHARE NOWAIT`,
+			request.work.EntryID).QueryRow(func(row pgx.Row) error {
+			err := row.Scan(&completed)
+			if errors.Is(err, pgx.ErrNoRows) {
+				requestMissing = true
+				return nil
+			}
+			return err
+		})
+		if err := sp.SendBatch(ctx, &batch).Close(); err != nil {
 			return auth.Delivery{}, err
 		}
-
-		// Lock the script row and confirm it is live and still at this exact revision.
-		var archived, superseded bool
-		err = sp.QueryRow(ctx, `SELECT archived_at IS NOT NULL, latest_revision <> $2 FROM managed_scripts WHERE id=$1 FOR SHARE NOWAIT`,
-			request.work.ScriptID, int64(request.work.Revision)).Scan(&archived, &superseded) // #nosec G115 -- read from positive bigint.
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && archived) {
+		if scriptMissing || archived {
 			return auth.Delivery{
 				Result:   auth.Close,
 				Reason:   string(audit.AccessDeliveryArchived),
 				Evidence: auth.Evidence{Target: target, Assignment: decision.Evidence.Assignment, TokenUse: request.agentUse},
 			}, nil
-		}
-		if err != nil {
-			return auth.Delivery{}, err
 		}
 		if superseded {
 			return auth.Delivery{
@@ -103,12 +123,19 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 		if !hasLiveApproval {
 			// Without a live assignment approval, only a requester who has held
 			// fleet-wide scripts.manage since queuing the request may keep it.
-			var roleChanged bool
+			// Even fleet-wide selected tokens cannot borrow their issuer's approval.
+			var noPersonalApproval bool
 			if err := sp.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM audit_events WHERE subject_id=$1 AND event_type IN ('user.role.changed','scim.user.role-changed') AND occurred_at>=$2)`,
-				request.requester.UUID, request.requestedAt).Scan(&roleChanged); err != nil {
+				request.requester.UUID, request.requestedAt).Scan(&noPersonalApproval); err != nil {
 				return auth.Delivery{}, err
 			}
-			if roleChanged {
+			if !noPersonalApproval && request.agentUse.Valid {
+				if err := sp.QueryRow(ctx, `SELECT EXISTS (SELECT FROM api_token_audit_events u JOIN access_token_limits l ON l.token_id=u.actor_token_id WHERE u.id=$1)`,
+					request.agentUse.UUID).Scan(&noPersonalApproval); err != nil {
+					return auth.Delivery{}, err
+				}
+			}
+			if noPersonalApproval {
 				return auth.Delivery{
 					Result:   auth.Close,
 					Reason:   string(audit.AccessDeliveryApprovalEnded),
@@ -132,17 +159,9 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 			}
 		}
 
-		// Lock the request row last; if another writer already settled it, skip
-		// emitting a duplicate close or delivery.
-		var completed bool
-		err = sp.QueryRow(ctx, `SELECT completed_at IS NOT NULL FROM managed_script_run_requests WHERE id=$1 FOR SHARE NOWAIT`,
-			request.work.EntryID).Scan(&completed)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && completed) {
+		if requestMissing || completed {
 			alreadyCompleted = true
 			return decision, nil
-		}
-		if err != nil {
-			return auth.Delivery{}, err
 		}
 		return decision, nil
 	}
@@ -178,32 +197,53 @@ func checkStandingRetry(ctx context.Context, tx pgx.Tx, device uuid.UUID, reques
 	assignmentCheck := func(ctx context.Context, sp pgx.Tx, _ auth.Actor, decision auth.Delivery) (auth.Delivery, error) {
 		alreadyCompleted = false
 		var approvalID uuid.UUID
-		err := sp.QueryRow(ctx, `SELECT a.id FROM managed_script_assignments a
+		var hasAssignment bool
+		var archived, superseded, scriptMissing bool
+		var completed, requestMissing bool
+		var batch pgx.Batch
+		batch.Queue(`SELECT a.id FROM managed_script_assignments a
 			JOIN device_groups g ON g.id=a.group_id
 			JOIN device_group_memberships m ON m.group_id=g.id AND m.revision=g.current_revision AND m.endpoint_id=$1
 			WHERE a.script_id=$2 AND a.removed_at IS NULL AND a.frequency IN ('once','recurring') AND a.approved_revision=$3 AND a.retry_count>0
 			ORDER BY a.id LIMIT 1 FOR SHARE OF a, g NOWAIT`,
-			device, request.work.ScriptID, int64(request.work.Revision)).Scan(&approvalID) // #nosec G115 -- read from positive bigint.
-		var hasAssignment bool
-		if err == nil {
-			hasAssignment = true
-			decision.Evidence.Approval = uuid.NullUUID{UUID: approvalID, Valid: true}
-		} else if !errors.Is(err, pgx.ErrNoRows) {
+			device, request.work.ScriptID, int64(request.work.Revision)).QueryRow(func(row pgx.Row) error { // #nosec G115 -- read from positive bigint.
+			err := row.Scan(&approvalID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err == nil {
+				hasAssignment = true
+				decision.Evidence.Approval = uuid.NullUUID{UUID: approvalID, Valid: true}
+			}
+			return err
+		})
+		batch.Queue(`SELECT archived_at IS NOT NULL, latest_revision <> $2 FROM managed_scripts WHERE id=$1 FOR SHARE NOWAIT`,
+			request.work.ScriptID, int64(request.work.Revision)).QueryRow(func(row pgx.Row) error { // #nosec G115 -- read from positive bigint.
+			err := row.Scan(&archived, &superseded)
+			if errors.Is(err, pgx.ErrNoRows) {
+				scriptMissing = true
+				return nil
+			}
+			return err
+		})
+		batch.Queue(`SELECT completed_at IS NOT NULL FROM managed_script_run_requests WHERE id=$1 FOR SHARE NOWAIT`,
+			request.work.EntryID).QueryRow(func(row pgx.Row) error {
+			err := row.Scan(&completed)
+			if errors.Is(err, pgx.ErrNoRows) {
+				requestMissing = true
+				return nil
+			}
+			return err
+		})
+		if err := sp.SendBatch(ctx, &batch).Close(); err != nil {
 			return auth.Delivery{}, err
 		}
-
-		var archived, superseded bool
-		err = sp.QueryRow(ctx, `SELECT archived_at IS NOT NULL, latest_revision <> $2 FROM managed_scripts WHERE id=$1 FOR SHARE NOWAIT`,
-			request.work.ScriptID, int64(request.work.Revision)).Scan(&archived, &superseded) // #nosec G115 -- read from positive bigint.
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && archived) {
+		if scriptMissing || archived {
 			return auth.Delivery{
 				Result:   auth.Close,
 				Reason:   string(audit.AccessDeliveryArchived),
 				Evidence: auth.Evidence{Target: target},
 			}, nil
-		}
-		if err != nil {
-			return auth.Delivery{}, err
 		}
 		if superseded {
 			return auth.Delivery{
@@ -219,16 +259,9 @@ func checkStandingRetry(ctx context.Context, tx pgx.Tx, device uuid.UUID, reques
 				Evidence: auth.Evidence{Target: target},
 			}, nil
 		}
-
-		var completed bool
-		err = sp.QueryRow(ctx, `SELECT completed_at IS NOT NULL FROM managed_script_run_requests WHERE id=$1 FOR SHARE NOWAIT`,
-			request.work.EntryID).Scan(&completed)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && completed) {
+		if requestMissing || completed {
 			alreadyCompleted = true
 			return decision, nil
-		}
-		if err != nil {
-			return auth.Delivery{}, err
 		}
 		return decision, nil
 	}

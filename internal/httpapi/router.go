@@ -429,6 +429,7 @@ func newRouterWithManifest(config RouterConfig, manifest map[string]routeAuthori
 	agentOperations := map[string]authz.Capability{}
 	agentGrants := map[string]apitoken.Scope{}
 	readScopeOperations := readScopeRouteOperations{}
+	selectedActions := map[string]string{}
 	readScopesEnabled := false
 	mcpMounted := false
 	var vocabulary obs.RouteVocabulary
@@ -946,6 +947,9 @@ func newRouterWithManifest(config RouterConfig, manifest map[string]routeAuthori
 			addAgentOperationsOpenAPI(document, agentOperations, agentGrants)
 			if readScopesEnabled {
 				addReadScopeOpenAPI(document, readScopeOperations)
+			}
+			if len(selectedActions) != 0 {
+				addSelectedActionsOpenAPI(document, selectedActions)
 			}
 			if mcpMounted {
 				addMCPReadOpenAPI(document)
@@ -1755,6 +1759,7 @@ func newRouterWithManifest(config RouterConfig, manifest map[string]routeAuthori
 	}
 	if config.APITokens != nil {
 		maskedGETs := map[string]readScopedOperation{}
+		_, selected := config.APITokens.Service.(selectedAuthority)
 		if _, ok := config.APITokens.Service.(agentAuthority); ok {
 			if err := chi.Walk(router, func(method, pattern string, handler http.Handler, _ ...func(http.Handler) http.Handler) error {
 				// An unusable declaration fails router initialisation below.
@@ -1762,6 +1767,8 @@ func newRouterWithManifest(config RouterConfig, manifest map[string]routeAuthori
 					agentOperations[method+" "+pattern] = capability
 					if grant != "" {
 						agentGrants[method+" "+pattern] = grant
+					} else if action := apitoken.SelectedAction(method + " " + pattern); selected && action != "" {
+						selectedActions[method+" "+pattern] = action
 					}
 				}
 				if op, ok := handler.(registeredReadScopeOperation); ok && readScopesEnabled {

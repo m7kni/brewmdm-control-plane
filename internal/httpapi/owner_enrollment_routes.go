@@ -240,6 +240,9 @@ func (routes ownerEnrollmentRoutes) validSchemaRequest(request *http.Request) bo
 const sessionCheckReuse = 5 * time.Second
 
 func (routes ownerEnrollmentRoutes) authorizeRequest(writer http.ResponseWriter, request *http.Request) (auth.Session, bool) {
+	if session, ok := selectedSession(request.Context()); ok {
+		return session, true
+	}
 	if actor, ok := auth.AdmittedAgent(request.Context()); ok {
 		return actor, true
 	}

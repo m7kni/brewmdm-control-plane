@@ -235,6 +235,11 @@ func (routes mdmDeviceRoutes) enrolment(writer http.ResponseWriter, request *htt
 		routes.failure(writer, deviceread.ErrUnavailable)
 		return
 	}
+	// Selected fleet reads exclude operation eligibility and return-to-service choices.
+	if session.SelectedGrant != nil && (eligibilityOnly || headerPresent(request, "Prefer")) {
+		writeFailure(writer, FailureSet{Authorization: deviceread.ErrForbidden})
+		return
+	}
 	if eligibilityOnly {
 		eligibilityService, ok := service.(interface {
 			EnrolmentEligibilityWithRuntime(context.Context, auth.Session, string, deviceread.EnrolmentRuntime) (deviceread.EnrolmentEligibility, error)
@@ -264,7 +269,7 @@ func (routes mdmDeviceRoutes) enrolment(writer http.ResponseWriter, request *htt
 	}
 	if runtime, ok := service.(interface {
 		EnrolmentWithRuntime(context.Context, auth.Session, string, deviceread.EnrolmentRuntime) (deviceread.EnrolmentDetail, error)
-	}); ok {
+	}); ok && session.SelectedGrant == nil {
 		result, err = runtime.EnrolmentWithRuntime(request.Context(), session, id, deviceread.EnrolmentRuntime{
 			FileVaultReveal:        routes.config.FileVaultRevealEnabled,
 			FileVaultAgentApproval: routes.config.FileVaultAgentApprovalEnabled,

@@ -320,7 +320,7 @@ type actor struct {
 
 func browserActor(session auth.Session) (actor, error) {
 	user, userErr := canonicalid.Read(session.UserID)
-	if userErr != nil {
+	if userErr != nil || session.SelectedGrant != nil {
 		return actor{}, ErrForbidden
 	}
 	if session.AgentGrant != nil {
@@ -1007,7 +1007,7 @@ func (s *Service) ReadCatalogue(ctx context.Context, session auth.Session) (Cata
 // SearchCatalogue applies a literal, case-insensitive match on visible item
 // fields before the same bounded read used for browsing.
 func (s *Service) SearchCatalogue(ctx context.Context, session auth.Session, search string) (Catalogue, error) {
-	who, err := browserActor(session)
+	who, err := packageActor(session)
 	if err != nil {
 		return Catalogue{}, err
 	}
@@ -1047,18 +1047,7 @@ func (s *Service) SearchCatalogue(ctx context.Context, session auth.Session, sea
 			rows, err = tx.Query(ctx, `WITH `+visibleEnrolmentsCTE("$3", "$4", "$5")+`
 SELECT `+itemColumns+itemFrom+` AND `+visibleRevisionSQL()+`
  WHERE i.retired_at IS NULL
-   AND (
-     EXISTS (
-       SELECT 1 FROM public.mdm_package_catalogue_assignments a
-       JOIN visible_enrolments ve ON true
-       WHERE `+approvedAssignmentCoversSQL("ve.enrolment_id")+`
-     )
-     OR EXISTS (
-       SELECT 1 FROM public.mdm_self_service_offers o
-       JOIN visible_enrolments ve ON true
-       WHERE `+approvedOfferCoversSQL("ve.enrolment_id")+`
-     )
-   )
+   AND `+visibleItemSQL()+`
    AND ($2::text = ''
      OR strpos(lower(i.display_name), lower($2)) > 0
      OR strpos(lower(i.installer_identifier), lower($2)) > 0
@@ -1096,7 +1085,7 @@ SELECT `+itemColumns+itemFrom+` AND `+visibleRevisionSQL()+`
 // ReadItem returns one item with its revisions newest first, starting below
 // revision number before when it is set, at most pageItems at a time.
 func (s *Service) ReadItem(ctx context.Context, session auth.Session, itemID uuid.UUID, before *int64) (ItemDetail, error) {
-	who, err := browserActor(session)
+	who, err := packageActor(session)
 	if err != nil {
 		return ItemDetail{}, err
 	}
