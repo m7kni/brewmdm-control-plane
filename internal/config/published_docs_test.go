@@ -82,11 +82,17 @@ func TestPublishedDocsCarryNoInternalReferences(t *testing.T) {
 	}
 	private := regexp.MustCompile(`github\.com/m7kni/`)
 	for link, refused := range map[string]bool{
-		"[a](https://github.com/m7kni/brewmdm-signing-service)":                   false,
-		"[a](https://github.com/m7kni/brewmdm-signing-service/blob/main/LICENSE)": false,
-		"[a](https://github.com/m7kni/brewmdm-signing-service/issues/1)":          true,
-		"[a](https://github.com/m7kni/brewmdm-signing-service-example)":           true,
-		"[a](https://github.com/m7kni/brewmdm-control-plane/blob/main/LICENSE)":   true,
+		"[a](https://github.com/m7kni/brewmdm-signing-service)":                                         false,
+		"[a](https://github.com/m7kni/brewmdm-signing-service/blob/main/LICENSE)":                       false,
+		"[a](https://github.com/m7kni/brewmdm-signing-service/issues/1)":                                true,
+		"[a](https://github.com/m7kni/brewmdm-signing-service-example)":                                 true,
+		"[a](https://github.com/m7kni/brewmdm-control-plane/blob/main/LICENSE)":                         true,
+		"[a](https://github.com/m7kni/brewmdm-linux-agent/blob/main/docs/enrol.md#start-again)":         false,
+		"[a](https://github.com/m7kni/brewmdm-linux-agent/blob/main/docs/other.md#start-again)":         true,
+		"[a](https://github.com/m7kni/brewmdm-linux-agent/blob/main/docs/enrol.md#start-again-extra)":   true,
+		"[a](https://github.com/m7kni/brewmdm-linux-agent-example/blob/main/docs/enrol.md#start-again)": true,
+		"[a](https://github.com/m7kni/brewmdm-linux-agent/issues/1)":                                    true,
+		"https://github.com/m7kni/brewmdm-linux-agent/blob/main/docs/enrol.md#start-again":              true,
 	} {
 		if private.MatchString(withoutPublicSource(link)) != refused {
 			t.Errorf("link %q: refused is not %t", link, refused)
