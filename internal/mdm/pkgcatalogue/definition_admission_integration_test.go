@@ -27,10 +27,10 @@ func reviewDefinitions(f fixture) (thirdpartypatcher.DefinitionPayload, []flatpk
 	for _, directory := range []string{"./Library", "./Library/Example", "./Library/Example/Definitions", "./Library/Example/Definitions/fragments", "./Library/Example/Definitions/fragments/labels"} {
 		entries = append(entries, flatpkgtest.PayloadEntry{Name: directory, Mode: 0o040755})
 	}
-	for index, path := range []string{"Installomator.sh", "fragments/functions.sh", "fragments/labels/example.sh"} {
+	for _, path := range []string{"Installomator.sh", "fragments/functions.sh", "fragments/labels/example.sh"} {
 		data := []byte("# inert fixture for " + path + "\n")
 		digest := sha256.Sum256(data)
-		review.Files[index] = thirdpartypatcher.DefinitionFile{Path: path, Size: len(data), SHA256: hex.EncodeToString(digest[:])}
+		review.Files = append(review.Files, thirdpartypatcher.DefinitionFile{Path: path, Size: len(data), SHA256: hex.EncodeToString(digest[:])})
 		entries = append(entries, flatpkgtest.PayloadEntry{Name: "." + definitionRoot + path, Mode: 0o755, Data: data})
 	}
 	f.service.SetDefinitionSourceForTest(review)

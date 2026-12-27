@@ -40,6 +40,11 @@ func (s *Service) SetDefinitionSourceForTest(source thirdpartypatcher.Definition
 	s.definitionSource = func() thirdpartypatcher.DefinitionPayload { return source }
 }
 
+// SetDefinitionReaderForTest gives the legacy reader a synthetic allowlist.
+func (s *Service) SetDefinitionReaderForTest(source thirdpartypatcher.DefinitionPayload) {
+	s.legacyDefinitionReader = source
+}
+
 // SetPatcherReviewForTest replaces the check for an assignment that needs a new
 // review, and returns the one it replaces. The synthetic reviews in this
 // package's fixtures never match the content that the server ships.

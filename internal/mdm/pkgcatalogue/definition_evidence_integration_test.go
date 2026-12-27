@@ -433,8 +433,6 @@ func TestDefinitionFileReadingAllowsClockSkewAndKeepsChangesOnly(t *testing.T) {
 	f.shows(t, "the files restored", f.attempt, pkgcatalogue.DefinitionFilesInstalled, pkgcatalogue.EvidenceDigestSize)
 }
 
-// The mounted routes carry the published records in both directions, for the
-// authenticated Mac's own current scope only.
 func TestDefinitionScopeWithholdsAnUnknownLabel(t *testing.T) {
 	t.Parallel()
 	f := newDefinitionEvidenceFixture(t)
@@ -446,14 +444,16 @@ func TestDefinitionScopeWithholdsAnUnknownLabel(t *testing.T) {
 	// Keep the sent publication intact. A reader that knows a different
 	// fragment must not get even the common subset of this scope.
 	reader := thirdpartypatcher.DefinitionPayload{Root: definitionRoot, CanonicalLabel: "example"}
-	copy(reader.Files[:], definitionFixtureReading())
+	reader.Files = definitionFixtureReading()
 	reader.Files[2].Path = "fragments/labels/other.sh"
-	f.service.SetDefinitionSourceForTest(reader)
+	f.service.SetDefinitionReaderForTest(reader)
 	if page := f.servedPage(t, router, ""); len(page.Scopes) != 0 {
 		t.Fatal("served a scope with an unknown label")
 	}
 }
 
+// The mounted routes carry the published records in both directions, for the
+// authenticated Mac's own current scope only.
 func TestDefinitionFileRoutesServeTheScopeAndStoreAReading(t *testing.T) {
 	t.Parallel()
 	f := newDefinitionEvidenceFixture(t)

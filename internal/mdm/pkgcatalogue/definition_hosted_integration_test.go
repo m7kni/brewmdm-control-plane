@@ -206,7 +206,7 @@ func seedLabelledConsent(t *testing.T, f deliveryFixture, enrolment uuid.UUID, p
 		file := []byte("# inert fixture for " + path + "\n")
 		hash := sha256.Sum256(file)
 		digest := hex.EncodeToString(hash[:])
-		review.Files[i] = thirdpartypatcher.DefinitionFile{Path: path, Size: len(file), SHA256: digest}
+		review.Files = append(review.Files, thirdpartypatcher.DefinitionFile{Path: path, Size: len(file), SHA256: digest})
 		if mismatchedTree && i == 0 {
 			// Both snapshots are internally valid but refer to different bytes.
 			file[0] = ' '
@@ -226,6 +226,7 @@ func seedLabelledConsent(t *testing.T, f deliveryFixture, enrolment uuid.UUID, p
 			t.Fatal(err)
 		}
 	}
+	f.service.SetDefinitionReaderForTest(review)
 	reviewBytes, err := json.Marshal(review)
 	if err != nil {
 		t.Fatal(err)

@@ -136,8 +136,12 @@ WHERE d.id=$1 AND d.enrolment_id=$2 AND b.patcher_generation=$3
 	if hosted.enrolment != d.Enrolment || hosted.generation != d.Generation || json.Unmarshal(review, &reviewed) != nil {
 		return definitionScope{}, nil, nil
 	}
-	// The package holds three files. The patcher installs its helper itself,
-	// at a fixed location in the same reviewed binding.
+	// Definition files v1 has room for the shared tree but advertises no
+	// capability for its extra paths. Issue only the live legacy tree, never
+	// an unknown publication or a partial scope, even on a newer agent.
+	if !reviewed.SameSource(s.legacyDefinitionReader) {
+		return definitionScope{}, nil, nil
+	}
 	fixed := reviewed.Fixed()
 	slices.SortFunc(fixed, func(a, b thirdpartypatcher.DefinitionFile) int { return cmp.Compare(a.Path, b.Path) })
 	out.reviewed, out.scope.Paths = reviewed, make([]string, 0, len(fixed))

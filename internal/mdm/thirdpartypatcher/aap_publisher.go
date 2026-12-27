@@ -21,8 +21,14 @@ const audioAppTeam = "6EPAF2X3PR"
 // empty for definitions this server did not review. It is not part of the
 // payload, because a published review keeps the payload as it was.
 func (p DefinitionPayload) AppTeam() string {
-	if p == audioDefinitions() {
+	audio := audioDefinitions()
+	if p.CanonicalLabel == audio.CanonicalLabel && (p.SameSource(audio) || p.SameSource(sharedDefinitions(audio.CanonicalLabel))) {
 		return audioAppTeam
+	}
+	for _, entry := range sharedLabels {
+		if p.CanonicalLabel == entry.label && p.SameSource(sharedDefinitions(entry.label)) {
+			return entry.team
+		}
 	}
 	return ""
 }

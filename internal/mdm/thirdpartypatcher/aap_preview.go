@@ -166,10 +166,11 @@ func (s *Service) renderReview(input AppAutoPatchPreviewInput, titles []AppAutoP
 	pin := aaprelease.Pinned()
 	var definitions *DefinitionPayload
 	for _, title := range titles {
-		if !refersToAudio(title) {
-			continue // Unqualified catalogue entries are still planning-only.
-		}
 		manifest, ok := ReviewedDefinitions(pin, title)
+		// A source review alone does not qualify its package for delivery.
+		if !refersToAudio(title) && (!ok || !manifest.SameSource(CurrentDefinitionSource())) {
+			continue
+		}
 		if !ok || len(titles) != 1 {
 			return AppAutoPatchPreview{}, &IssuesError{Issues: []Issue{{
 				Code: "invalid-title-binding", Severity: SeverityInvalid, Field: "titles", Message: "Select the reviewed title by itself with its matching label, bundle, publisher and installer build.",

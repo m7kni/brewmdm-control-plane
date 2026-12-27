@@ -72,7 +72,7 @@ func TestDefinitionCompatibilityAndReadback(t *testing.T) {
 		t.Fatal("missing pinned source")
 	}
 	title.PatcherLabel = "audacity"
-	if alias, ok := ReviewedDefinitions(pin, title); !ok || alias != manifest {
+	if alias, ok := ReviewedDefinitions(pin, title); !ok || !reflect.DeepEqual(alias, manifest) {
 		t.Fatal("alias did not select the same source")
 	}
 	for _, change := range []func(*AppAutoPatchTitle){
@@ -174,6 +174,7 @@ func TestDefinitionReviewLocksSourceWithoutActivation(t *testing.T) {
 			t.Fatalf("%s refused matching manifest", policy)
 		}
 		changed := manifest
+		changed.Files = slices.Clone(manifest.Files)
 		changed.Files[1].SHA256 = "changed"
 		next := p
 		next.definitions = &changed
