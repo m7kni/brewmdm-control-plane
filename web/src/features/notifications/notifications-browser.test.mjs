@@ -192,6 +192,49 @@ test(
 )
 
 test(
+  'Notifications links MDM command outcomes to their enrolment instead of an operation',
+  { timeout: 40_000 },
+  withNotifications(async (page, settings) => {
+    const command = '88888888-8888-4888-8888-888888888888'
+    const enrolment = '99999999-9999-4999-8999-999999999999'
+    const panel = page.getByRole('region', {
+      name: 'Notification event',
+      exact: true,
+    })
+    for (const [id, eventType] of [
+      ['77777777-7777-4777-8777-777777777777', 'mdm.command.completed'],
+      ['66666666-6666-4666-8666-666666666666', 'mdm.command.failed'],
+    ]) {
+      const consoleUrl = settings + '?recordId=' + id
+      await page.route('**/notifications/event-records/' + id, (route) =>
+        route.fulfill({
+          json: {
+            id,
+            eventType,
+            consoleUrl,
+            occurredAt: healthy.createdAt,
+            subject: { kind: 'operation', id: command },
+            related: { kind: 'enrolment', id: enrolment },
+          },
+        }),
+      )
+      await page.goto(consoleUrl)
+      await expect(panel).toContainText(eventType)
+      await expect(panel).toContainText(command)
+      await expect(
+        panel.locator('a[href^="/activity/operations/"]'),
+      ).toHaveCount(0)
+      await expect(
+        panel.getByRole('link', { name: /enrolment/i }),
+      ).toHaveAttribute('href', '/devices/enrolments/' + enrolment)
+      await expect(
+        panel.getByRole('button', { name: 'Copy MDM command UUID' }),
+      ).toBeVisible()
+    }
+  }),
+)
+
+test(
   'Notifications orders delivery problems first and lets admins find a sink',
   { timeout: 40_000 },
   withNotifications(async (page, settings, feeds) => {
