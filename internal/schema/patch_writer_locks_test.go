@@ -20,6 +20,12 @@ func TestPatchPublicationSerializesOnlyTheSameMac(t *testing.T) {
 	ctx := t.Context()
 	fpApply(ctx, t, h, currentSchemaCached(t))
 	app := h.ApplicationPool()
+	// Negative control: suppress only the transient per-device key in this disposable database.
+	mustExec(ctx, t, h.MigrationPool(), `CREATE FUNCTION omit_publisher_key() RETURNS trigger
+ LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+ CREATE TRIGGER omit_publisher_key BEFORE INSERT ON patch_resolution_evidence
+ FOR EACH ROW WHEN (NEW.kind='publishing' AND NEW.transition_sequence=-1)
+ EXECUTE FUNCTION omit_publisher_key()`)
 	first, second, refresh := uuid.New(), uuid.New(), uuid.New()
 	mustExec(ctx, t, app, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix)
  SELECT id,id::text,'test','active',gen_random_uuid(),now(),'macos','/opt/homebrew' FROM unnest($1::uuid[]) id`, []uuid.UUID{first, second})
@@ -89,6 +95,8 @@ func TestPatchHistoryDeletionWaitsForInventory(t *testing.T) {
 	ctx := t.Context()
 	fpApply(ctx, t, h, currentSchemaCached(t))
 	app := h.ApplicationPool()
+	// Negative control: leave the projection triggers intact in this disposable database.
+	mustExec(ctx, t, h.MigrationPool(), `ALTER TABLE device_homebrew_inventory_package_changes DISABLE TRIGGER patch_lock_history`)
 	device := uuid.New()
 	mustExec(ctx, t, app, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix)
  VALUES($1,'Mac','test','active',gen_random_uuid(),now(),'macos','/opt/homebrew')`, device)
