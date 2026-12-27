@@ -501,7 +501,23 @@ func TestPolicyNeverHoldsAScript(t *testing.T) {
 		exec(`SELECT id FROM managed_script_run_requests WHERE id=$1 FOR UPDATE`, requestID)
 		payload = f.next(t)
 	})
-	if !hasRunNow(payload) {
+	runNow := hasRunNow(payload)
+	if runNow {
+		t.Fatal("script work carries Run now while the request is locked")
+	}
+	// A busy or slow handoff can leave Run now pending for the next check-in.
+	// Advance the fixture's signing minute without waiting or changing any deadline.
+	for range 3 {
+		if open := f.count(t, `SELECT count(*) FROM managed_script_run_requests
+			WHERE id=$1 AND completed_at IS NULL AND expires_at > clock_timestamp()`, requestID); open != 1 {
+			t.Fatal("the deferred Run now did not stay pending")
+		}
+		runNow = hasRunNow(f.next(t))
+		if runNow {
+			break
+		}
+	}
+	if !runNow {
 		t.Fatal("script work carries 2 entries: missing Run now")
 	}
 }
