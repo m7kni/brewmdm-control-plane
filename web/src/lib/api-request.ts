@@ -19,6 +19,18 @@ function mergeHeaders(
   return headers
 }
 
+function requireCSRF(source: string): string {
+  const csrf = readCSRFCookie(source)
+  if (csrf === null) throw ConsoleAPIError.fromHTTPStatus(401)
+  return csrf
+}
+
+async function sendRequest(path: string, init: RequestInit): Promise<Response> {
+  const response = await fetch(path, { credentials: 'same-origin', ...init })
+  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
+  return response
+}
+
 /**
  * Sends a same-origin console API request with the CSRF header, and converts
  * missing credentials or non-OK responses into ConsoleAPIError.
@@ -27,15 +39,22 @@ export async function apiRequest(
   path: string,
   init?: RequestInit,
 ): Promise<Response> {
-  const csrf = readCSRFCookie(
+  const csrf = requireCSRF(
     typeof document === 'undefined' ? '' : document.cookie,
   )
-  if (csrf === null) throw ConsoleAPIError.fromHTTPStatus(401)
-  const response = await fetch(path, {
-    credentials: 'same-origin',
+  return sendRequest(path, {
     ...init,
     headers: mergeHeaders(csrf, init?.headers),
   })
-  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
-  return response
+}
+
+/** Requests JSON with the browser's CSRF cookie and rejects redirects by default. */
+export async function apiJSONRequest(
+  path: string,
+  init?: RequestInit,
+): Promise<Response> {
+  const headers = new Headers(init?.headers)
+  headers.set('Accept', 'application/json')
+  headers.set('X-CSRF-Token', requireCSRF(document.cookie))
+  return sendRequest(path, { redirect: 'error', ...init, headers })
 }
