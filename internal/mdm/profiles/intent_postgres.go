@@ -107,17 +107,12 @@ func (store *PostgresStore) persistValidatedIntentTx(ctx context.Context, tx pgx
 		}
 	}
 
-	state := "imperative_install_pending"
-	if decision.Route == RouteDeclarative {
-		state = "declarative_apply_pending"
-	} else if exists && current.declarationID != uuid.Nil {
-		state = "declarative_withdrawal_observation_pending"
-	}
+	step := firstProfileStep(true, decision.Route, exists && current.declarationID != uuid.Nil)
 	digest := RouteInputDigest(input, decision)
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_assignments
 (id,enrolment_id,profile_identifier,desired_profile_id,desired_present,desired_route,route_reason,route_input_digest,generation,transition_state,blocking_predecessor_queue_id,retry_after,presentation,visible_name)
 VALUES($1,$2,$3,$4,true,$5,$6,$7,$8,$9,$10,NULL,CASE WHEN $12::text='' THEN 'automatic' ELSE 'interactive' END,NULLIF($12,''))
-ON CONFLICT (enrolment_id,profile_identifier) DO UPDATE SET presentation=EXCLUDED.presentation,visible_name=EXCLUDED.visible_name,desired_profile_id=EXCLUDED.desired_profile_id,desired_present=true,desired_route=EXCLUDED.desired_route,route_reason=EXCLUDED.route_reason,route_input_digest=EXCLUDED.route_input_digest,generation=EXCLUDED.generation,transition_state=EXCLUDED.transition_state,authority_receipt_id=NULL,blocking_predecessor_queue_id=EXCLUDED.blocking_predecessor_queue_id,retry_after=NULL,updated_at=$11`, assignmentID, enrolment, profile.ProfileIdentifier, profileID, string(decision.Route), string(decision.Reason), digest[:], generation, state, predecessor, now, input.VisibleName); err != nil {
+ON CONFLICT (enrolment_id,profile_identifier) DO UPDATE SET presentation=EXCLUDED.presentation,visible_name=EXCLUDED.visible_name,desired_profile_id=EXCLUDED.desired_profile_id,desired_present=true,desired_route=EXCLUDED.desired_route,route_reason=EXCLUDED.route_reason,route_input_digest=EXCLUDED.route_input_digest,generation=EXCLUDED.generation,transition_state=EXCLUDED.transition_state,authority_receipt_id=NULL,blocking_predecessor_queue_id=EXCLUDED.blocking_predecessor_queue_id,retry_after=NULL,updated_at=$11`, assignmentID, enrolment, profile.ProfileIdentifier, profileID, string(decision.Route), string(decision.Reason), digest[:], generation, step.state, predecessor, now, input.VisibleName); err != nil {
 		return Delivery{}, fmt.Errorf("persist profile assignment: %w", err)
 	}
 
@@ -135,36 +130,30 @@ ON CONFLICT (enrolment_id,profile_identifier) DO UPDATE SET presentation=EXCLUDE
 		}
 	}
 
-	assignment := persistedAssignment{id: assignmentID, generation: generation, profileID: profileID, route: decision.Route, state: state}
+	assignment := persistedAssignment{id: assignmentID, generation: generation, profileID: profileID, route: decision.Route, state: step.state}
 	if predecessor.Valid {
 		return finish(deliveryProjection(profile, profileID, assignment, "", now))
 	}
 
 	actionID := uuid.New()
-	action := "install"
-	requestType := "InstallProfile"
 	payload := installPayload
 	declarationID := uuid.Nil
 	actionProfileID := profileID
-	if state == "declarative_withdrawal_observation_pending" {
-		if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolment, "ProfileList", true); err != nil {
+	switch step.action {
+	case "withdrawal_observation":
+		if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolment, step.requestType, true); err != nil {
 			if errors.Is(err, ErrForbidden) {
 				return finish(deliveryProjection(profile, profileID, assignment, "", now))
 			}
 			return Delivery{}, err
 		}
-		action, requestType = "withdrawal_observation", "ProfileList"
 		declarationID = current.declarationID
-		actionProfileID, err = profileForDeclarationTx(ctx, tx, declarationID, profile.ProfileIdentifier)
-		if err != nil {
-			return Delivery{}, err
-		}
 		commandUUID = uuid.NewString()
-		payload, err = profileListCommand(commandUUID)
+		actionProfileID, payload, err = withdrawalObservationTx(ctx, tx, declarationID, profile.ProfileIdentifier, commandUUID)
 		if err != nil {
 			return Delivery{}, err
 		}
-	} else if decision.Route == RouteDeclarative {
+	case "declarative_apply":
 		if store.routing.ProfileOrigin == "" {
 			return Delivery{}, ErrProfileHostUnavailable
 		}
@@ -180,25 +169,17 @@ ON CONFLICT (enrolment_id,profile_identifier) DO UPDATE SET presentation=EXCLUDE
 		if err != nil {
 			return Delivery{}, err
 		}
-		action, requestType = "declarative_apply", "DeclarativeManagement"
 		if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET profile_declaration_id=$2 WHERE id=$1`, assignmentID, declarationID); err != nil {
 			return Delivery{}, fmt.Errorf("bind profile declaration: %w", err)
 		}
 		assignment.declarationID = declarationID
 	}
 
-	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignmentID, generation, action, actionProfileID, nullableUUID(declarationID)); err != nil {
+	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignmentID, generation, step.action, actionProfileID, nullableUUID(declarationID)); err != nil {
 		return Delivery{}, fmt.Errorf("persist profile route action: %w", err)
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignmentID, generation, actionID, actionProfileID, declarationID, commandUUID, requestType, payload, now)
-	if err != nil {
+	if err := step.enqueueTx(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignmentID, generation, actionID, actionProfileID, declarationID, commandUUID, payload, now); err != nil {
 		return Delivery{}, err
-	}
-	_ = queueID
-	if action == "withdrawal_observation" {
-		if _, err := tx.Exec(ctx, `UPDATE mdm_profile_route_actions SET pre_observation_queue_id=$2 WHERE id=$1`, actionID, queueID); err != nil {
-			return Delivery{}, err
-		}
 	}
 
 	deliveryID := uuid.New()
@@ -302,16 +283,17 @@ func nullableUUID(value uuid.UUID) any {
 // declaration installed. Witnesses always identify the declaration's version.
 // The match ignores the host on purpose: a declaration stored under an earlier
 // asset origin must still be withdrawable after the configured origin changes.
-func profileForDeclarationTx(ctx context.Context, tx pgx.Tx, declaration uuid.UUID, identifier string) (uuid.UUID, error) {
+func withdrawalObservationTx(ctx context.Context, tx pgx.Tx, declaration uuid.UUID, identifier, commandUUID string) (uuid.UUID, []byte, error) {
 	found, err := profilesForDeclarationsTx(ctx, tx, []uuid.UUID{declaration}, identifier)
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 	profile, ok := found[declaration]
 	if !ok {
-		return uuid.Nil, pgx.ErrNoRows
+		return uuid.Nil, nil, pgx.ErrNoRows
 	}
-	return profile, nil
+	payload, err := profileListCommand(commandUUID)
+	return profile, payload, err
 }
 
 func profilesForDeclarationsTx(ctx context.Context, tx pgx.Tx, declarations []uuid.UUID, identifier string) (map[uuid.UUID]uuid.UUID, error) {

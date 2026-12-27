@@ -403,15 +403,10 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 		declaration = nil
 		*manifestStored = true
 	}
-	state = "imperative_install_pending"
-	if decision.Route == RouteDeclarative {
-		state = "declarative_apply_pending"
-	} else if declaration != nil && changed {
-		state = "declarative_withdrawal_observation_pending"
-	}
+	step := firstProfileStep(true, decision.Route, declaration != nil)
 	routeDigest := RouteInputDigest(input, decision)
 	if changed {
-		_, err = tx.Exec(ctx, `INSERT INTO mdm_profile_assignments(id,enrolment_id,profile_identifier,desired_profile_id,desired_present,desired_route,route_reason,route_input_digest,generation,transition_state,blocking_predecessor_queue_id,retry_after,owner,layer_generation,authority_receipt_id) VALUES($1,$2,$3,$4,true,$5,$6,$7,$8,$9,$10,NULL,'layer',$11,$12) ON CONFLICT (enrolment_id,profile_identifier) DO UPDATE SET desired_profile_id=EXCLUDED.desired_profile_id,desired_present=true,desired_route=EXCLUDED.desired_route,route_reason=EXCLUDED.route_reason,route_input_digest=EXCLUDED.route_input_digest,generation=EXCLUDED.generation,transition_state=EXCLUDED.transition_state,blocking_predecessor_queue_id=EXCLUDED.blocking_predecessor_queue_id,retry_after=NULL,layer_generation=EXCLUDED.layer_generation,authority_receipt_id=EXCLUDED.authority_receipt_id,updated_at=$13`, assignment, enrolment, unit.Identifier, unit.ProfileID, string(decision.Route), string(decision.Reason), routeDigest[:], nextGeneration, state, predecessor, authority.Generation, receiptID, now)
+		_, err = tx.Exec(ctx, `INSERT INTO mdm_profile_assignments(id,enrolment_id,profile_identifier,desired_profile_id,desired_present,desired_route,route_reason,route_input_digest,generation,transition_state,blocking_predecessor_queue_id,retry_after,owner,layer_generation,authority_receipt_id) VALUES($1,$2,$3,$4,true,$5,$6,$7,$8,$9,$10,NULL,'layer',$11,$12) ON CONFLICT (enrolment_id,profile_identifier) DO UPDATE SET desired_profile_id=EXCLUDED.desired_profile_id,desired_present=true,desired_route=EXCLUDED.desired_route,route_reason=EXCLUDED.route_reason,route_input_digest=EXCLUDED.route_input_digest,generation=EXCLUDED.generation,transition_state=EXCLUDED.transition_state,blocking_predecessor_queue_id=EXCLUDED.blocking_predecessor_queue_id,retry_after=NULL,layer_generation=EXCLUDED.layer_generation,authority_receipt_id=EXCLUDED.authority_receipt_id,updated_at=$13`, assignment, enrolment, unit.Identifier, unit.ProfileID, string(decision.Route), string(decision.Reason), routeDigest[:], nextGeneration, step.state, predecessor, authority.Generation, receiptID, now)
 		if err != nil {
 			return result, err
 		}
@@ -444,24 +439,19 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 	if err != nil {
 		return result, err
 	}
-	action, requestType := "install", "InstallProfile"
 	actionProfileID := unit.ProfileID
 	declarationID := uuid.Nil
-	if state == "declarative_withdrawal_observation_pending" {
-		action, requestType = "withdrawal_observation", "ProfileList"
+	switch step.action {
+	case "withdrawal_observation":
 		if declaration == nil {
 			return result, ErrInvalidDelivery
 		}
 		declarationID = *declaration
-		actionProfileID, err = profileForDeclarationTx(ctx, tx, declarationID, unit.Identifier)
+		actionProfileID, payload, err = withdrawalObservationTx(ctx, tx, declarationID, unit.Identifier, commandUUID)
 		if err != nil {
 			return result, err
 		}
-		payload, err = profileListCommand(commandUUID)
-		if err != nil {
-			return result, err
-		}
-	} else if decision.Route == RouteDeclarative {
+	case "declarative_apply":
 		if store.routing.ProfileOrigin == "" {
 			return result, ErrProfileHostUnavailable
 		}
@@ -482,7 +472,6 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 		if err != nil {
 			return result, err
 		}
-		action, requestType = "declarative_apply", "DeclarativeManagement"
 		if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET profile_declaration_id=$2 WHERE id=$1`, assignment, declarationID); err != nil {
 			return result, err
 		}
@@ -493,21 +482,15 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 	if predecessor.Valid {
 		return result, nil
 	}
-	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolment, requestType, action == "withdrawal_observation"); err != nil {
+	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolment, step.requestType, step.action == "withdrawal_observation"); err != nil {
 		return result, err
 	}
 	actionID := uuid.New()
-	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignment, nextGeneration, action, actionProfileID, nullableUUID(declarationID)); err != nil {
+	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignment, nextGeneration, step.action, actionProfileID, nullableUUID(declarationID)); err != nil {
 		return result, err
 	}
-	queue, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignment, nextGeneration, actionID, actionProfileID, declarationID, commandUUID, requestType, payload, now)
-	if err != nil {
+	if err := step.enqueueTx(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignment, nextGeneration, actionID, actionProfileID, declarationID, commandUUID, payload, now); err != nil {
 		return result, err
-	}
-	if action == "withdrawal_observation" {
-		if _, err := tx.Exec(ctx, `UPDATE mdm_profile_route_actions SET pre_observation_queue_id=$2 WHERE id=$1`, actionID, queue); err != nil {
-			return result, err
-		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_deliveries(id,profile_id,enrolment_id,command_uuid,source,requested_at,assignment_generation,selected_route,profile_declaration_id) VALUES($1,$2,$3,$4,'layer_compiled',$5,$6,$7,$8)`, uuid.New(), unit.ProfileID, enrolment, commandUUID, now, nextGeneration, string(decision.Route), nullableUUID(declarationID)); err != nil {
 		return result, err

@@ -378,25 +378,24 @@ WHERE withdrawn.presentation='interactive' AND head.status='rejected-compile-inv
 		}
 	}
 	actionID, commandUUID := uuid.New(), uuid.NewString()
-	action, requestType, state := "install", "InstallProfile", "imperative_install_pending"
+	step := firstProfileStep(desiredPresent, RouteImperative, false)
 	payload, err := installProfileCommand(commandUUID, raw)
 	if !desiredPresent {
-		action, requestType, state = "remove", "RemoveProfile", "imperative_remove_pending"
 		payload, err = removeProfileCommand(commandUUID, owned.identifier)
 	}
 	if err != nil {
 		return err
 	}
-	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolmentID, requestType, false); err != nil {
+	if err := validateProfileCommandTargetTx(ctx, tx, scope, enrolmentID, step.requestType, false); err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return nil
 		}
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,state) VALUES($1,$2,$3,$5,$4,'pending')`, actionID, owned.assignmentID, owned.generation, desiredProfile, action); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,state) VALUES($1,$2,$3,$5,$4,'pending')`, actionID, owned.assignmentID, owned.generation, desiredProfile, step.action); err != nil {
 		return err
 	}
-	if _, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolmentID, owned.assignmentID, owned.generation, actionID, desiredProfile, uuid.Nil, commandUUID, requestType, payload, nowUTC()); err != nil {
+	if err := step.enqueueTx(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolmentID, owned.assignmentID, owned.generation, actionID, desiredProfile, uuid.Nil, commandUUID, payload, nowUTC()); err != nil {
 		return err
 	}
 	if !desiredPresent {
@@ -404,7 +403,7 @@ WHERE withdrawn.presentation='interactive' AND head.status='rejected-compile-inv
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE mdm_profile_assignments SET transition_state=$3,profile_declaration_id=NULL,updated_at=clock_timestamp() WHERE id=$1 AND generation=$2`, owned.assignmentID, owned.generation, state)
+	_, err = tx.Exec(ctx, `UPDATE mdm_profile_assignments SET transition_state=$3,profile_declaration_id=NULL,updated_at=clock_timestamp() WHERE id=$1 AND generation=$2`, owned.assignmentID, owned.generation, step.state)
 	return err
 }
 
