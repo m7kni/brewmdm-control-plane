@@ -5,6 +5,7 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/campaign"
 	"github.com/m7kni/brewmdm-control-plane/internal/fleetsim"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -36,13 +37,14 @@ func TestCampaignCompletesWithEveryDeviceAtWorkAtOnce(t *testing.T) {
 		t.Fatalf("campaign materialization = children %#v, targets %d; want one child and %d targets", created.Children, len(created.Targets), targets)
 	}
 
+	pollCtx := auth.NewDeliveryFixture(t)(ctx)
 	// The first pass is offer-only and concurrent: every device is at work
 	// before any of them finishes.
-	offers := fleet.Drive(ctx, commands, func(int) fleetsim.Behaviour { return fleetsim.BehaviourSilent })
+	offers := fleet.Drive(pollCtx, commands, func(int) fleetsim.Behaviour { return fleetsim.BehaviourSilent })
 	assertAllOffered(ctx, t, harness, created.CampaignID, offers)
 	assertCampaignTargets(ctx, t, harness, created, targets, 0)
 
-	finished := fleet.Drive(ctx, commands, func(int) fleetsim.Behaviour { return fleetsim.BehaviourSuccess })
+	finished := fleet.Drive(pollCtx, commands, func(int) fleetsim.Behaviour { return fleetsim.BehaviourSuccess })
 	assertAllTerminal(t, finished)
 	assertCampaignTargets(ctx, t, harness, created, 0, 0)
 

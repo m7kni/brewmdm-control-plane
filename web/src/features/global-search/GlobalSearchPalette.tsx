@@ -30,8 +30,8 @@ import './global-search.css'
 type GlobalSearch = ReturnType<typeof createDefaultBrowserGlobalSearch>
 type SearchReply = Awaited<ReturnType<GlobalSearch>>
 type SearchRun = {
-  readonly capabilities: readonly ConsoleCapability[]
-  readonly deviceGroupScoped: boolean
+  readonly recordCapabilities: readonly ConsoleCapability[]
+  readonly limitedRecords: boolean
   readonly search: GlobalSearch
   readonly query: string
   readonly reply: SearchReply | null
@@ -75,21 +75,19 @@ function SessionPalette({
   storage: storageOverride,
 }: GlobalSearchPaletteProps = {}) {
   const routerNavigate = useNavigate()
-  const {
-    capabilities: navigation,
-    hasCapability,
-    deviceGroupScoped: scopedOnly,
-    sessionIdentity,
-  } = useCapabilities()
-  const deviceGroupScoped =
-    scopedOnly ||
+  const { capabilities, hasCapability, deviceGroupScoped, sessionIdentity } =
+    useCapabilities()
+  // Record queries stay device-only when fleet.read is limited. This is
+  // not the scope of unrelated page or editor grants.
+  const limitedRecords =
+    deviceGroupScoped ||
     (hasCapability('fleet.read') && !hasCapability('fleet.read', 'fleet'))
-  const capabilities = useMemo(
+  const recordCapabilities = useMemo(
     () =>
-      deviceGroupScoped
-        ? navigation
-        : navigation.filter((key) => hasCapability(key, 'fleet')),
-    [deviceGroupScoped, navigation, hasCapability],
+      limitedRecords
+        ? capabilities
+        : capabilities.filter((key) => hasCapability(key, 'fleet')),
+    [limitedRecords, capabilities, hasCapability],
   )
   const operator = operatorPreferenceKey(sessionIdentity)
   const [open, setOpen] = useState(initiallyOpen)
@@ -143,8 +141,8 @@ function SessionPalette({
       const publish = (reply: SearchReply | null) => {
         if (requestGeneration.current === generation)
           setRun({
-            capabilities,
-            deviceGroupScoped,
+            recordCapabilities,
+            limitedRecords,
             search,
             query: trimmedQuery,
             reply,
@@ -159,11 +157,11 @@ function SessionPalette({
       }
       void search(
         trimmedQuery,
-        capabilities,
+        recordCapabilities,
         controller.signal,
         sessionIdentity,
         refuse,
-        deviceGroupScoped,
+        limitedRecords,
       ).then(publish, () => publish(null))
     }, 180)
     return () => {
@@ -172,8 +170,8 @@ function SessionPalette({
       window.clearTimeout(timer)
     }
   }, [
-    capabilities,
-    deviceGroupScoped,
+    recordCapabilities,
+    limitedRecords,
     open,
     search,
     sessionIdentity,
@@ -182,8 +180,8 @@ function SessionPalette({
 
   const activeRun =
     open &&
-    run?.capabilities === capabilities &&
-    run.deviceGroupScoped === deviceGroupScoped &&
+    run?.recordCapabilities === recordCapabilities &&
+    run.limitedRecords === limitedRecords &&
     run.search === search &&
     run.query === trimmedQuery
       ? run
@@ -242,44 +240,37 @@ function SessionPalette({
     const visibleRecent =
       operator === null
         ? []
-        : visibleRecentResults(recent, capabilities, deviceGroupScoped).filter(
-            ({ kind, id }) => {
-              // Cached targets have not been checked against current group membership.
-              if (
-                deviceGroupScoped &&
-                (kind === 'device' || kind === 'enrolment')
-              )
-                return false
-              return (
-                showRemoteRecents ||
-                kind === 'page' ||
-                (kind === 'setting' && !id.startsWith('runtime:'))
-              )
-            },
+        : visibleRecentResults(recent, hasCapability, deviceGroupScoped).filter(
+            // Cached records have not been checked against current group membership.
+            ({ kind, id }) =>
+              (showRemoteRecents && !limitedRecords) ||
+              kind === 'page' ||
+              (kind === 'setting' && !id.startsWith('runtime:')),
           )
     if (query.trim() === '') return visibleRecent
     const pages = pageSearchResults(
       query,
       consoleRoutes,
-      capabilities,
+      hasCapability,
       deviceGroupScoped,
     )
     const settings = settingSearchResults(
       query,
-      capabilities,
+      hasCapability,
       pages,
       deviceGroupScoped,
     )
     return rankGlobalSearchResults(
       [
-        ...visibleRecentResults(remoteResults, capabilities, deviceGroupScoped),
+        ...visibleRecentResults(remoteResults, hasCapability, limitedRecords),
         ...pages,
         ...settings,
       ],
       visibleRecent,
     )
   }, [
-    capabilities,
+    hasCapability,
+    limitedRecords,
     deviceGroupScoped,
     operator,
     query,

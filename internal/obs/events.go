@@ -3,6 +3,7 @@ package obs
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
@@ -379,8 +380,35 @@ func endpointUpdateResolveRetrySQLState(cause EndpointUpdateResolveRetryCause) s
 	return "40001"
 }
 
+var deliveryDeferralReasons = [...]DeliveryDeferralReason{
+	DeliveryDeferredBusy, DeliveryDeferredTimeout, DeliveryDeferredUnavailable,
+}
+
 func validDeliveryDeferralReason(reason DeliveryDeferralReason) bool {
-	return reason == DeliveryDeferredBusy || reason == DeliveryDeferredTimeout || reason == DeliveryDeferredUnavailable
+	return slices.Contains(deliveryDeferralReasons[:], reason)
+}
+
+func deliveryDeferralCounter() (metric.Int64Counter, error) {
+	return otel.Meter("brewmdm-control-plane/obs").Int64Counter("brewmdm.delivery.deferred")
+}
+
+func deliveryDeferralAttributes(reason DeliveryDeferralReason) metric.AddOption {
+	return metric.WithAttributes(attribute.String("reason", string(reason)))
+}
+
+// RegisterServingDeliveryDeferrals makes idle delivery counters observable. The
+// daemon calls it once when its listener is ready to accept device requests.
+func RegisterServingDeliveryDeferrals() error {
+	counter, err := deliveryDeferralCounter()
+	if err != nil {
+		return err
+	}
+	// A cumulative reader needs a measurement to create each series. Adding
+	// zero makes it observable without recording a deferral.
+	for _, reason := range deliveryDeferralReasons {
+		counter.Add(context.Background(), 0, deliveryDeferralAttributes(reason))
+	}
+	return nil
 }
 
 // RecordDeliveryDeferred increments brewmdm.delivery.deferred once when a
@@ -393,10 +421,10 @@ func RecordDeliveryDeferred(ctx context.Context, reason DeliveryDeferralReason) 
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	counter, err := otel.Meter("brewmdm-control-plane/obs").Int64Counter("brewmdm.delivery.deferred")
+	counter, err := deliveryDeferralCounter()
 	if err != nil {
 		return false
 	}
-	counter.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", string(reason))))
+	counter.Add(ctx, 1, deliveryDeferralAttributes(reason))
 	return true
 }

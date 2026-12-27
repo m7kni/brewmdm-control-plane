@@ -199,6 +199,20 @@ The four pool gauges keep their underscore names because published metric names 
 `brewmdm_db_pool_acquire_wait_cumulative_seconds` is cumulative over the lifetime of its pool, not
 an instantaneous wait.
 
+### Delivery timeout rate
+
+With cumulative OTLP export (the default), the serving control plane publishes a zero for each
+`brewmdm.delivery.deferred` reason before the first deferral. The asset sidecar and operator commands
+do not initialise these series. Under the default Prometheus translation, measure timeout deferrals
+per second by taking the rate for each instance before summing:
+
+```promql
+sum(rate(brewmdm_delivery_deferred_total{reason="timeout",deployment_environment_name="production"}[5m]))
+```
+
+The rate needs at least two samples. No data does not mean zero deferrals, and a measured zero is
+not a readiness or traffic check. Do not replace missing samples with zero.
+
 ## Go runtime metrics
 
 The runtime instrumentation uses its explicit telemetry meter provider, registered once before
