@@ -146,6 +146,12 @@ function deliveryText(
   const label = installLabels[install.state]
   if (install.state === 'installed')
     return `${label} (${appUpdateText(install)})`
+  if (install.state === 'declaration-reported') {
+    if (install.reason === 'optional')
+      return 'Optional offer reported by the device, installation unconfirmed'
+    if (install.reason === 'prompting-for-management')
+      return 'Waiting for the person to let the organisation manage the existing app'
+  }
   return install.reason === null
     ? label
     : `${label} (${installReasonLabel(install.reason)})`
@@ -153,7 +159,7 @@ function deliveryText(
 
 /**
  * Optional offers need the management app on an iPhone or iPad. Counts the
- * targeted devices that cannot show this offer yet and links to them.
+ * targeted devices without confirmation and links to them.
  */
 export function OptionalWithoutManagementApp({
   page,
@@ -166,11 +172,10 @@ export function OptionalWithoutManagementApp({
   return (
     <p role="status">
       {gap.count === 1
-        ? '1 targeted iPhone or iPad cannot show this Optional offer yet'
-        : `${gap.count} targeted iPhones and iPads cannot show this Optional offer yet`}
-      : the management app named in Settings is missing from{' '}
-      {gap.count === 1 ? 'its' : 'their'} current managed app report. The offer
-      is published and appears once the app arrives.{' '}
+        ? '1 targeted iPhone or iPad lacks confirmation of the management app.'
+        : `${gap.count} targeted iPhones and iPads lack confirmation of the management app.`}{' '}
+      Check its bundle ID in Settings and assign it as Required. Check the
+      licence for each Optional app separately.{' '}
       {gap.enrolmentIds.map((enrolmentId, index) => (
         <span key={enrolmentId}>
           {index === 0 ? null : ', '}

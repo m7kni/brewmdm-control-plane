@@ -248,7 +248,7 @@ func TestFreshMacPackageSettingsAcceptOnlyCompletePinnedPackages(t *testing.T) {
 func TestManagementAppBundleIDAcceptsOnlyABundleIdentifier(t *testing.T) {
 	definition := ManagementAppBundleID.Definition()
 	if ManagementAppBundleID.Default() != "" {
-		t.Fatal("the management app must ship unset: BrewMDM ships no management app of its own")
+		t.Fatal("the management app must stay unset until the owner chooses a distribution")
 	}
 	for value, valid := range map[string]bool{
 		`""`:                                 true,

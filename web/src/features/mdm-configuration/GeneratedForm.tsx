@@ -8,11 +8,11 @@ import type { OrganisationValues } from '../organisation/organisation'
 import {
   hasStoreSource,
   hasStoreVersion,
+  managedAppSourceProblem,
   managedAppType,
   pinStopsUpdates,
   parseStoreVersionInput,
   storeVersionPath,
-  storeVersionProblem,
 } from './managed-app-version'
 import {
   isManagementProperties,
@@ -922,7 +922,7 @@ export function GeneratedForm({
     }
     return softwareUpdate ? softwareUpdateFields(offered) : offered
   }, [type.fields, hidePin, softwareUpdate])
-  const pinProblem = managedApp ? storeVersionProblem(payload) : null
+  const sourceProblem = managedApp ? managedAppSourceProblem(payload) : null
   const top = childFields(fields, '').filter(
     (f) => !f.arrayItem && f.wireKey !== 'ANY',
   )
@@ -942,9 +942,9 @@ export function GeneratedForm({
       onChange={(value) => set(field.wireKey, value)}
       managedAppVersion={managedApp && field.path === 'InstallBehavior'}
       serverErrors={
-        pinProblem === null
+        sourceProblem === null
           ? serverErrors
-          : { ...serverErrors, [storeVersionPath]: pinProblem }
+          : { ...serverErrors, [sourceProblem.path]: sourceProblem.message }
       }
       operatorNote={
         type.family === 'profile' &&

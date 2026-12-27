@@ -65,7 +65,7 @@ func TestSignedADEMigrationQueuesOnceOnDestination(t *testing.T) {
 				}
 				migrationAppCapabilities(ctx, t, graph)
 				var err error
-				declarationID, err = engine.Save(ctx, declarative.SaveRequest{DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: "com.example.migration-app", Payload: []byte(`{"BundleID":"com.example.migration-app","InstallBehavior":{"Install":"Required"}}`), EnrolmentIDs: []uuid.UUID{predecessor}})
+				declarationID, err = engine.Save(ctx, declarative.SaveRequest{DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: "com.example.migration-app", Payload: []byte(`{"BundleID":"com.example.migration-app","InstallBehavior":{"Install":"Required","License":{"Assignment":"Device"}}}`), EnrolmentIDs: []uuid.UUID{predecessor}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -160,7 +160,7 @@ func TestSignedADEMigrationQueuesOnceOnDestination(t *testing.T) {
 						migrationDrainToIdle(ctx, t, graph)
 						assertMigrationRelease(ctx, t, graph, id, predecessor, "", "")
 					}
-					if _, err := engine.Save(ctx, declarative.SaveRequest{DeclarationID: declarationID, DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: app, Payload: []byte(`{"BundleID":"com.example.migration-app"}`)}); err != nil {
+					if _, err := engine.Save(ctx, declarative.SaveRequest{DeclarationID: declarationID, DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: app, Payload: []byte(`{"BundleID":"com.example.migration-app","InstallBehavior":{"License":{"Assignment":"Device"}}}`)}); err != nil {
 						t.Fatal(err)
 					}
 					current := migrationManifest(ctx, t, graph)
@@ -235,7 +235,7 @@ func TestSignedADEMigrationQueuesOnceOnDestination(t *testing.T) {
 				// Require a different app after the release decision and before
 				// first offer; the same command and outcome must survive the edit.
 				prior := migrationAppToken(t, migrationManifest(ctx, t, graph))
-				if _, err := engine.Save(ctx, declarative.SaveRequest{DeclarationID: declarationID, DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: "com.example.migration-app", Payload: []byte(`{"BundleID":"com.example.next-app","InstallBehavior":{"Install":"Required"}}`)}); err != nil {
+				if _, err := engine.Save(ctx, declarative.SaveRequest{DeclarationID: declarationID, DeclarationClass: "configuration", DeclarationType: "com.apple.configuration.app.managed", Identifier: "com.example.migration-app", Payload: []byte(`{"BundleID":"com.example.next-app","InstallBehavior":{"Install":"Required","License":{"Assignment":"Device"}}}`)}); err != nil {
 					t.Fatal(err)
 				}
 				if current := migrationAppToken(t, migrationManifest(ctx, t, graph)); current == prior {

@@ -266,6 +266,7 @@ func TestMDMReleaseOptionalStoreAppTakeoverAndWithdrawal(t *testing.T) {
 		InstallMode      string  `json:"installMode"`
 		State            string  `json:"state"`
 		Reason           *string `json:"reason"`
+		ReportedVersion  string  `json:"reportedVersion"`
 	}
 	installs := func() []installRead {
 		t.Helper()
@@ -277,29 +278,47 @@ func TestMDMReleaseOptionalStoreAppTakeoverAndWithdrawal(t *testing.T) {
 		}
 		return read.Installs
 	}
-	report := func(state, wantState, wantReason string) {
+	report := func(state, update, version, wantState, wantReason string) {
 		t.Helper()
-		status(`{"StatusItems":{"app":{"managed":{"list":[{"identifier":"` + bundle + `","declaration-identifier":"` + identifier + `","state":"` + state + `"}]}}},"Errors":[],"FullReport":false}`)
+		app := map[string]string{"identifier": bundle, "declaration-identifier": identifier, "state": state}
+		if update != "" {
+			app["update-state"] = update
+		}
+		if version != "" {
+			app["short-version"] = version
+		}
+		entry, err := json.Marshal(app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status(`{"StatusItems":{"app":{"managed":{"list":[` + string(entry) + `]}}},"Errors":[],"FullReport":false}`)
 		got := installs()
 		if len(got) != 1 || got[0].InstallMode != "Optional" || got[0].State != wantState || got[0].BundleIdentifier == nil || *got[0].BundleIdentifier != bundle ||
-			(wantReason == "") != (got[0].Reason == nil) || got[0].Reason != nil && *got[0].Reason != wantReason {
-			t.Fatalf("install read after %q = %+v", state, got)
+			got[0].ReportedVersion != version || (wantReason == "") != (got[0].Reason == nil) || got[0].Reason != nil && *got[0].Reason != wantReason {
+			t.Fatalf("install read after %s = %+v", entry, got)
 		}
 	}
 	const ownership = `SELECT count(*) FROM mdm_app_management_ownership WHERE enrolment_id=$1`
 	const appCommands = `SELECT count(*) FROM mdm_commands WHERE request_type IN ('InstallApplication','RemoveApplication')`
 	// Takeover: a present app stays the user's until they hand it over, and
 	// only the device's managed report makes the server own it.
-	report("prompting-for-management", "declaration-reported", "prompting-for-management")
+	report("optional", "", "", "declaration-reported", "optional")
+	report("prompting-for-management", "", "", "declaration-reported", "prompting-for-management")
 	reconcile()
 	if count(ownership, f.identity.enrolment) != 0 || count(appCommands) != 0 {
 		t.Fatal("an offer awaiting the user's consent was treated as managed or sent by command")
 	}
-	report("managed", "installed", "")
+	report("downloading", "", "", "declaration-reported", "downloading")
+	report("managed", "", "1.0", "installed", "")
 	reconcile()
 	if count(ownership, f.identity.enrolment) != 1 || count(appCommands) != 0 || count(declared) != 1 {
 		t.Fatal("the managed report did not take the app over under the same declaration")
 	}
+	// A requested update keeps the old installation visible until the
+	// device reports the new version and clears the separate update state.
+	report("managed", "available", "1.0", "installed", "available")
+	report("managed", "updating", "1.0", "installed", "updating")
+	report("managed", "", "2.0", "installed", "")
 
 	// Withdrawal of the installed app: the pair leaves the device's set, which
 	// is what removes the app, and then the licence the assignment took is

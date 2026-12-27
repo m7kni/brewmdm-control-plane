@@ -671,6 +671,17 @@ test('a declared app shows what the device reported for its declaration', async 
     markup,
     /Install: Installed and managed, reported by the device/u,
   )
+  devices.devices[0].install = install('declaration-reported', 'optional')
+  devices.devices[1].install = install(
+    'declaration-reported',
+    'prompting-for-management',
+  )
+  const pending = render(
+    createElement(AssignmentDeviceLicenceRows, { page: await read() }),
+  )
+  assert.match(pending, /Optional offer reported.*installation unconfirmed/u)
+  assert.match(pending, /Waiting for the person.*manage the existing app/u)
+  assert.doesNotMatch(pending, /Installed and managed/u)
   devices.devices[0].install = install('declaration-assigned', null)
   assert.match(
     render(createElement(AssignmentDeviceLicenceRows, { page: await read() })),
@@ -1106,7 +1117,7 @@ test('the assignment view counts Optional targets without the management app and
   )
   assert.match(
     markup,
-    /3 targeted iPhones and iPads cannot show this Optional offer yet/u,
+    /3 targeted iPhones and iPads lack confirmation of the management app/u,
   )
   assert.match(markup, /and 1 more/u)
   assert.ok(markup.includes(alpha) && markup.includes(beta))
@@ -1123,7 +1134,7 @@ test('the assignment view counts Optional targets without the management app and
         createElement(AssignmentDeviceLicenceRows, { page: await read() }),
       ),
     ),
-    /cannot show this Optional offer/u,
+    /confirmation of the management app/u,
   )
   delete devices.optionalWithoutManagementApp
   assert.equal((await read()).optionalWithoutManagementApp, undefined)
