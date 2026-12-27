@@ -105,10 +105,15 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 			// fleet-wide scripts.manage since queuing the request may keep it.
 			// Even fleet-wide selected tokens cannot borrow their issuer's approval.
 			var noPersonalApproval bool
-			if err := sp.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM audit_events WHERE subject_id=$1 AND event_type IN ('user.role.changed','scim.user.role-changed') AND occurred_at>=$2)
-				OR EXISTS (SELECT FROM api_token_audit_events u JOIN access_token_limits l ON l.token_id=u.actor_token_id WHERE u.id=$3)`,
-				request.requester.UUID, request.requestedAt, request.agentUse).Scan(&noPersonalApproval); err != nil {
+			if err := sp.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM audit_events WHERE subject_id=$1 AND event_type IN ('user.role.changed','scim.user.role-changed') AND occurred_at>=$2)`,
+				request.requester.UUID, request.requestedAt).Scan(&noPersonalApproval); err != nil {
 				return auth.Delivery{}, err
+			}
+			if !noPersonalApproval && request.agentUse.Valid {
+				if err := sp.QueryRow(ctx, `SELECT EXISTS (SELECT FROM api_token_audit_events u JOIN access_token_limits l ON l.token_id=u.actor_token_id WHERE u.id=$1)`,
+					request.agentUse.UUID).Scan(&noPersonalApproval); err != nil {
+					return auth.Delivery{}, err
+				}
 			}
 			if noPersonalApproval {
 				return auth.Delivery{
