@@ -8,6 +8,62 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher/aaprelease"
 )
 
+func TestSharedDefinitionReviewDoesNotOfferNewTitles(t *testing.T) {
+	limits, err := LoadLimits()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Service{limits: limits}
+	ignore := true
+	input := AppAutoPatchPreviewInput{Release: AppAutoPatchPreviewRelease, IgnoreExternalDrives: &ignore}
+	pin := aaprelease.Pinned()
+	want := []DefinitionFile{
+		{"Installomator.sh", 677099, "3ed5d385cd8d4a0d8f61c58ee11d89322f0298ed4700863a62cb13857ff175db"},
+		{"fragments/functions.sh", 43023, "85f8a4cde460a18bef503977563101e73739dc7a238295f828126039cd1ae29b"},
+		{"fragments/labels/audacity3.sh", 503, "4d4c30a0ab7dac9ef24df70499c4b3866e799fd1ee402a344d16f6d57e49a8ce"},
+		{"fragments/labels/firefoxpkg.sh", 390, "aa9e74512cb9d03e7d5c5f844a444ee5359c68ca50e96e57946292d2d330afc3"},
+		{"fragments/labels/googlechromepkg.sh", 978, "fa937ec24ea34cf90fd185abe3ae056444dfc36524c6b420f2348c1eccd58a5c"},
+		{"fragments/labels/microsoftedge.sh", 368, "9bcb4ca650d0a51b7ed820ee313a9055c1dd784bd45f1aff66f8ef35f0de3f7c"},
+		{"fragments/labels/nextcloud.sh", 255, "f08d01f05c640cc2b09e3e5334c2ddbacba995ffafb6be13f461e40b43c9899b"},
+		{"LabelVersionHelper.zsh", 11179, "a9fcbb608f4ce28d8dc7c20b4662728f6dfcde35cc2a3906fbf587c197228aa8"},
+	}
+	for _, tc := range []struct{ label, bundle, team string }{
+		{"firefoxpkg", "org.mozilla.firefox", "43AQ936H96"},
+		{"googlechromepkg", "com.google.Chrome", "EQHXZ8M8AV"},
+		{"microsoftedge", "com.microsoft.edgemac", "UBF8T346G9"},
+		{"nextcloud", "com.nextcloud.desktopclient", "NKUJUXUJ3B"},
+	} {
+		title := AppAutoPatchTitle{PatcherLabel: tc.label, TargetBundleIdentifier: tc.bundle, PublisherTeamID: tc.team, Install: InstallUpdate}
+		manifest, ok := ReviewedDefinitions(pin, title)
+		if !ok {
+			t.Fatalf("missing shared package review for %s", tc.label)
+		}
+		if manifest.CanonicalLabel != tc.label || manifest.AppTeam() != tc.team || !slices.Equal(manifest.Fixed(), want) || !MatchesDefinitionReadback(pin, title, want) {
+			t.Fatalf("wrong shared review for %s: %+v", tc.label, manifest)
+		}
+		if MatchesDefinitionReadback(pin, title, want[:len(want)-1]) {
+			t.Fatalf("missing helper accepted for %s", tc.label)
+		}
+		for _, change := range []func(*AppAutoPatchTitle){
+			func(v *AppAutoPatchTitle) { v.Install = InstallRequire }, func(v *AppAutoPatchTitle) { v.PatcherLabel += "beta" },
+			func(v *AppAutoPatchTitle) { v.TargetBundleIdentifier += ".beta" }, func(v *AppAutoPatchTitle) { v.PublisherTeamID = "EXAMPLE001" },
+		} {
+			bad := title
+			change(&bad)
+			if _, ok := ReviewedDefinitions(pin, bad); ok {
+				t.Fatalf("accepted mismatched title: %+v", bad)
+			}
+		}
+		preview, err := s.renderReview(input, []AppAutoPatchTitle{title}, nil)
+		if err != nil || preview.definitions != nil || preview.TitlePreferencesSHA256 != "" {
+			t.Fatalf("%s must stay planning-only: %+v, %v", tc.label, preview, err)
+		}
+	}
+	if !slices.Equal(CurrentDefinitionSource().Fixed(), []DefinitionFile{want[0], want[1], want[2], want[7]}) {
+		t.Fatal("changed the live package")
+	}
+}
+
 func TestDefinitionCompatibilityAndReadback(t *testing.T) {
 	pin := aaprelease.Pinned()
 	title := AppAutoPatchTitle{PatcherLabel: "audacity3", TargetBundleIdentifier: "org.audacityteam.audacity", PublisherTeamID: "6ZE93BN9HZ", Install: InstallUpdate}
