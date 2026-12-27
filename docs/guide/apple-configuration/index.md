@@ -98,6 +98,15 @@ for the target and the keys used. Assignment alone does not put an unsupported
 revision in a device's manifest. Use the [DDM support matrix](../../mdm-declarative-support.md)
 for release and seed eligibility, key restrictions and the evidence behind them.
 
+For a managed app declaration using `AppStoreID` or `BundleID`, set
+`InstallBehavior.License.Assignment` to `Device` or `User` to match the App
+Store licence, even when no version is pinned. Set up the licence in Apps and
+Books. A version pin is accepted only for a Store source. The server refuses a
+save or a new assignment without the required licence type. Existing assigned
+declarations remain in place; edit the saved declaration to add the licence
+type before assigning it to another device. Use the [declaration report](../troubleshooting/declarations.md#an-older-assigned-declaration-still-delivers)
+to find assigned declarations that need repair.
+
 Use the device's declaration view to distinguish current device reports from
 configured intent. For configurations governed by an activation, the device
 judges the activation and reports its status. Management declarations are the
