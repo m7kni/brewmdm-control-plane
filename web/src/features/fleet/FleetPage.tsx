@@ -54,7 +54,7 @@ import {
   consoleAPIErrorRetryable,
   toConsoleAPIError,
 } from '../../lib/console-api-error'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { enrolmentLinksHref } from '../add-device/enrolment-links'
 import { EndpointUpdateVariantBadge } from '../endpoint-update-variant'
 import { MatchingExportButton } from '../export/MatchingExportPanel'
@@ -912,6 +912,7 @@ function agentFleetQueryKey(
 }
 
 export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
+  const session = useCapabilities()
   const {
     administrativeAuthority,
     hasFleetCapability,
@@ -919,7 +920,9 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     hasCapability,
     appleMDMDisabled,
     sessionIdentity,
-  } = useCapabilities()
+  } = session
+  const canAddDevice = consoleLinkVisible('fleet-enrollment', session)
+  const canOpenGroup = consoleLinkVisible('fleet-group-detail', session)
   const deviceGroupScoped = !hasFleetCapability('fleet.read')
   const canReview = mayReviewLinks(
     hasFleetCapability('device-groups.manage'),
@@ -2024,6 +2027,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const deviceTable =
     visibleRows.length > 0 ? (
       <DeviceTable
+        canOpenGroup={canOpenGroup}
         fleetSearch={searchParameters.toString()}
         rows={visibleRows}
         checkInWindow={
@@ -2071,19 +2075,19 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
               Suggested links
             </Button>
           ) : null}
-          {hasCapability('mdm.enrolment-links.manage') ? (
+          {consoleLinkVisible('mdm-enrolments', session) &&
+          hasFleetCapability('mdm.enrolment-links.manage') ? (
             <Button variant="secondary" href={enrolmentLinksHref}>
               Enrolment links
             </Button>
           ) : null}
-          {hasCapability('fleet.metadata.read') ? (
-            <Button variant="secondary" href="/devices/details">
+          {consoleLinkVisible('device-details', session) ? (
+            <Button variant="secondary" href={consoleHref('device-details')}>
               Device details
             </Button>
           ) : null}
-          {hasCapability('endpoint.update.read') ||
-          hasCapability('diagnostics.manage') ? (
-            <Button variant="secondary" href="/settings/diagnostics">
+          {consoleLinkVisible('diagnostics-level', session) ? (
+            <Button variant="secondary" href={consoleHref('diagnostics-level')}>
               Diagnostics
             </Button>
           ) : null}
@@ -2111,6 +2115,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           filters={fleetFilters}
           linuxOnly={linuxOnly}
           canReadGroups={canReadGroups}
+          canBrowseGroups={consoleLinkVisible('fleet-groups', session)}
           canReadMetadata={canReadMetadata}
           canReadRing={canReadRing}
           canReadReleases={canReadReleases}
@@ -2290,13 +2295,17 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             ) : (
               <p>
                 Group:{' '}
-                <Link
-                  to={consoleHref('fleet-group-detail', {
-                    groupId: scopedGroup.group.id,
-                  })}
-                >
-                  {scopedGroup.group.name}
-                </Link>
+                {canOpenGroup ? (
+                  <Link
+                    to={consoleHref('fleet-group-detail', {
+                      groupId: scopedGroup.group.id,
+                    })}
+                  >
+                    {scopedGroup.group.name}
+                  </Link>
+                ) : (
+                  scopedGroup.group.name
+                )}
                 . Only loaded devices in this membership revision are shown.
               </p>
             )}
@@ -2598,12 +2607,12 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
               description={
                 moreSecondaryRows || (sortAcrossPages && hasUnreadDevicePages)
                   ? 'No devices in the loaded pages. Load more to extend the view.'
-                  : hasCapability('device.approve')
+                  : canAddDevice
                     ? 'No devices are enrolled yet. Add a device to start the list.'
                     : 'No devices are enrolled yet. A device appears here after an Owner approves its enrolment.'
               }
               action={
-                hasCapability('device.approve') ? (
+                canAddDevice ? (
                   <Button href={consoleHref('fleet-enrollment')}>
                     Add a device
                   </Button>
@@ -2768,6 +2777,7 @@ function FleetFilters({
   filters,
   linuxOnly,
   canReadGroups,
+  canBrowseGroups,
   canReadMetadata,
   canReadRing,
   canReadReleases,
@@ -2778,6 +2788,7 @@ function FleetFilters({
   readonly filters: FleetListFilters
   readonly linuxOnly: boolean
   readonly canReadGroups: boolean
+  readonly canBrowseGroups: boolean
   readonly canReadMetadata: boolean
   readonly canReadRing: boolean
   readonly canReadReleases: boolean
@@ -3201,7 +3212,7 @@ function FleetFilters({
               Retired only
             </label>
           </div>
-          {canReadGroups ? (
+          {canBrowseGroups ? (
             <p className="fleet-muted">
               <Link to={consoleHref('fleet-groups')}>Browse device groups</Link>{' '}
               to see the full membership of any group.
@@ -3305,6 +3316,7 @@ function agentCell(
 }
 
 function DeviceTable({
+  canOpenGroup,
   fleetSearch,
   rows,
   checkInWindow,
@@ -3322,6 +3334,7 @@ function DeviceTable({
   onSortChange,
   onRingChanged,
 }: {
+  readonly canOpenGroup: boolean
   readonly fleetSearch: string
   readonly rows: readonly AllDevicesRow[]
   readonly checkInWindow: FleetCheckInWindow | undefined
@@ -3521,9 +3534,13 @@ function DeviceTable({
             {row.groups.map(({ id, name }, index) => (
               <Fragment key={id}>
                 {index === 0 ? '' : '; '}
-                <Link to={consoleHref('fleet-group-detail', { groupId: id })}>
-                  {name}
-                </Link>
+                {canOpenGroup ? (
+                  <Link to={consoleHref('fleet-group-detail', { groupId: id })}>
+                    {name}
+                  </Link>
+                ) : (
+                  name
+                )}
               </Fragment>
             ))}
             {row.groupMembershipPartial ? partialGroupMembership : null}
