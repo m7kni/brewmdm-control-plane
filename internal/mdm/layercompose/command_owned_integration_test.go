@@ -1,0 +1,124 @@
+package layercompose
+
+import (
+	"bytes"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
+	"github.com/micromdm/plist"
+)
+
+func TestCommandOwnedPPPCUpdate(t *testing.T) {
+	for _, stuck := range []bool{true, false} {
+		name := "new change"
+		if stuck {
+			name = "already stuck"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := layerHarness(t)
+			pool := h.ApplicationPool()
+			e := layerEnrolment(t, h)
+			if _, err := pool.Exec(ctx, `INSERT INTO mdm_issued_access_rights(enrolment_id,rights_mask) VALUES($1,8191)`, e); err != nil {
+				t.Fatal(err)
+			}
+			v, err := profiles.NewValidator(1 << 20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			session := layerSession(t, h, "admin")
+			author := NewAuthoring(pool, v, nil)
+			store := profiles.NewPostgresStore(pool, audit.NewPostgresAppender(), profiles.RoutingConfig{DeclarativeEnabled: true, ProfileHostReady: true, ProfileOrigin: "https://mdm-assets.brewmdm.uk"})
+			worker := NewWorker(pool, store, nil)
+			add := func(raw []byte, key string) {
+				t.Helper()
+				if _, err := author.Create(ctx, session, AssignmentInput{SelectorKind: "device", EnrolmentID: e, DisplayName: key, ProfileRaw: raw}, key); err != nil {
+					t.Fatal(err)
+				}
+				if err := worker.Tick(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			add(q4Profile(), "command-owned-first")
+			var old uuid.UUID
+			if err := pool.QueryRow(ctx, `SELECT desired_profile_id FROM mdm_profile_assignments WHERE enrolment_id=$1 AND desired_route='imperative' AND profile_identifier=$2`, e, profiles.LayerPPPCProfileIdentifier).Scan(&old); err != nil {
+				t.Fatal(err)
+			}
+			// Restore the historical command effect either before composing the edit,
+			// or after creating the pending declaration to reproduce an older server.
+			restore := func() {
+				t.Helper()
+				if _, err := pool.Exec(ctx, `UPDATE mdm_profile_assignments SET effective_route='imperative',effective_profile_id=$2 WHERE enrolment_id=$1`, e, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !stuck {
+				restore()
+			}
+			if _, err := pool.Exec(ctx, `UPDATE mdm_devices SET os_version='15.0' WHERE device_channel_id=(SELECT device_channel_id FROM mdm_enrolments WHERE id=$1)`, e); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `UPDATE mdm_enrolments SET supervised=true,ddm_client_capabilities=$2 WHERE id=$1`, e, []byte(`{"supported-payloads":{"declarations":{"activations":["com.apple.activation.simple"],"configurations":["com.apple.configuration.legacy"]}}}`)); err != nil {
+				t.Fatal(err)
+			}
+			layerCapabilityReport(ctx, t, h, e)
+			if _, err := pool.Exec(ctx, `INSERT INTO mdm_enrolment_declarative_state(enrolment_id,enabled_by) VALUES($1,'test')`, e); err != nil {
+				t.Fatal(err)
+			}
+			add(secondPPPCProfile(string(q4Profile()), "Calendar"), "command-owned-second")
+			if stuck {
+				var pending bool
+				if err := pool.QueryRow(ctx, `SELECT transition_state='declarative_apply_pending' AND profile_declaration_id IS NOT NULL FROM mdm_profile_assignments WHERE enrolment_id=$1`, e).Scan(&pending); err != nil || !pending {
+					t.Fatalf("expected legacy stuck assignment: %v", err)
+				}
+				restore()
+				if err := store.Reconcile(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := worker.Tick(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var route, state string
+			var clean bool
+			var raw []byte
+			if err := pool.QueryRow(ctx, `SELECT a.desired_route,a.transition_state,p.raw_profile,
+    a.effective_profile_id=$2 AND a.desired_profile_id<>$2 AND a.profile_declaration_id IS NULL
+    AND NOT EXISTS(SELECT 1 FROM mdm_declaration_assignments da JOIN mdm_declarations d ON d.id=da.declaration_id WHERE da.enrolment_id=$1 AND d.origin='profile_route')
+    AND NOT EXISTS(SELECT 1 FROM mdm_profile_route_actions WHERE assignment_id=a.id AND action='remove')
+    FROM mdm_profile_assignments a JOIN mdm_profiles p ON p.id=a.desired_profile_id WHERE a.enrolment_id=$1`, e, old).Scan(&route, &state, &raw, &clean); err != nil {
+				t.Fatal(err)
+			}
+			if route != "imperative" || state != "imperative_install_pending" || !clean {
+				t.Fatalf("command-owned update: route=%s state=%s clean=%t", route, state, clean)
+			}
+			if err := store.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var triggers int
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM mdm_layer_triggers WHERE enrolment_id=$1 AND kind='route'`, e).Scan(&triggers); err != nil || triggers != 0 {
+				t.Fatalf("route churn: %d %v", triggers, err)
+			}
+			queue := mdmcommand.NewPostgresQueue(pool, store.ObserveCommandResult).WithProfilePollGuard(store.GuardQueuedCommands)
+			next, err := queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Idle"})
+			if err == nil && next.Command != nil && next.Command.RequestType == "DeclarativeManagement" {
+				next, err = queue.ReportAndNext(ctx, e, mdmcommand.Result{Status: "Acknowledged", CommandUUID: next.Command.UUID, Raw: []byte(`<plist version="1.0"><dict/></plist>`)})
+			}
+			if err != nil || next.Command == nil || next.Command.RequestType != "InstallProfile" {
+				t.Fatalf("expected InstallProfile: %v %v", next.Command, err)
+			}
+			var payload []byte
+			if err := pool.QueryRow(ctx, `SELECT raw_payload FROM mdm_commands WHERE command_uuid=$1`, next.Command.UUID).Scan(&payload); err != nil {
+				t.Fatal(err)
+			}
+			var install struct{ Command struct{ Payload []byte } }
+			if err := plist.Unmarshal(payload, &install); err != nil || !bytes.Equal(install.Command.Payload, raw) || !bytes.Contains(raw, []byte("Calendar")) {
+				t.Fatalf("missing changed PPPC payload: %v", err)
+			}
+		})
+	}
+}
