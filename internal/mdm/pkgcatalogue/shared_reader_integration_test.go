@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher"
 	"github.com/m7kni/brewmdm-protocol/go/definitionfiles"
