@@ -38,6 +38,7 @@ const {
   consoleRoutes,
   consoleSections,
   consoleRouteVisible,
+  firstAccessibleRoute,
   consoleRedirectForPath,
   settingsAccessRedirect,
 } = await server.ssrLoadModule('/src/app/route-manifest.ts')
@@ -91,6 +92,7 @@ test('console landing follows the first permitted sidebar destination', async ()
   for (const [fleet, scoped, destination] of [
     [[], ['operations.read'], '/activity'],
     [['policy.read'], [], '/software/admission'],
+    [['access.read'], [], '/settings'],
     [['policy.read'], ['fleet.read'], '/devices'],
     [['fleet.read'], ['operations.read'], '/'],
     [[], [], undefined],
@@ -103,7 +105,12 @@ test('console landing follows the first permitted sidebar destination', async ()
       destination === '/',
     )
     assert.equal(shellNavigation('/', permits, limited)[0]?.href, destination)
+    assert.equal(firstAccessibleRoute(permits, limited), destination)
   }
+  assert.equal(
+    firstAccessibleRoute(() => false, false),
+    undefined,
+  )
 })
 
 test('Software links to upgrade safety only with the policy activation capability', () => {

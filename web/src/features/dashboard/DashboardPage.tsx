@@ -188,7 +188,7 @@ export function DashboardPage() {
   const readingFleet = useRef(false)
   useLayoutEffect(() => {
     // The refusal already invalidates prior results through fleetScope.
-    if (fleetScope.sharedFleetDenied) return
+    if (!access.fleet || fleetScope.sharedFleetDenied) return
     // A manual fleet retry is foreground and does not advance maintenance.
     const backgroundRead = background && lastFleetRetry.current === fleetRetry
     lastFleetRetry.current = fleetRetry
@@ -225,7 +225,7 @@ export function DashboardPage() {
       active = false
       readingFleet.current = false
     }
-  }, [background, fleetRetry, fleetScope, refresh])
+  }, [access.fleet, background, fleetRetry, fleetScope, refresh])
   useConsolePoll((_, returning) => {
     if (!returning && readingFleet.current) return
     const sampledAt = new Date()
@@ -245,7 +245,7 @@ export function DashboardPage() {
       healthReads={healthReads}
       pushDecision={pushExpiry ?? undefined}
       setupRows={setupRows}
-      showVulnerabilityTrends={hasCapability('vulnerabilities.read')}
+      showVulnerabilityTrends={hasCapability('vulnerabilities.read', 'fleet')}
       onRetry={() => {
         if (fleet?.status !== 'error' || !fleet.retryable) return
         setFleetResult({
@@ -454,16 +454,16 @@ export function DashboardContent({
 }
 
 function dashboardAccess(
-  hasCapability: (capability: ConsoleCapability) => boolean,
+  hasCapability: (capability: ConsoleCapability, scope: 'fleet') => boolean,
 ): DashboardAccess {
   return {
-    fleet: hasCapability('fleet.read'),
-    updates: hasCapability('endpoint.update.read'),
-    policy: hasCapability('policy.read'),
-    operations: hasCapability('operations.read'),
-    governance: hasCapability('governance.read'),
-    pushSetup: hasCapability('device.approve'),
-    notifications: hasCapability('notifications.manage'),
+    fleet: hasCapability('fleet.read', 'fleet'),
+    updates: hasCapability('endpoint.update.read', 'fleet'),
+    policy: hasCapability('policy.read', 'fleet'),
+    operations: hasCapability('operations.read', 'fleet'),
+    governance: hasCapability('governance.read', 'fleet'),
+    pushSetup: hasCapability('device.approve', 'fleet'),
+    notifications: hasCapability('notifications.manage', 'fleet'),
   }
 }
 

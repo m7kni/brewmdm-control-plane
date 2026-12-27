@@ -109,7 +109,7 @@ export function useDashboardAttentionReads() {
   )
   const remediation = useAttentionRead(
     sessionIdentity,
-    !deviceGroupScoped && hasCapability('remediation.manage'),
+    !deviceGroupScoped && hasCapability('remediation.manage', 'fleet'),
     readRemediationHalt,
   )
   return { catalogue, managedApps, remediation }
