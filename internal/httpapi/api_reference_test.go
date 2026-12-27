@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -234,6 +235,7 @@ func renderAPIReferenceOperation(page *strings.Builder, document, agent map[stri
 	}
 	parameters, _ := operation.body["parameters"].([]any)
 	var described []string
+	var parameterDetails bool
 	for _, raw := range parameters {
 		parameter := apiReferenceResolve(document, apiReferenceMap(raw))
 		name, _ := parameter["name"].(string)
@@ -241,15 +243,33 @@ func renderAPIReferenceOperation(page *strings.Builder, document, agent map[stri
 		if name == "" {
 			continue
 		}
-		label := fmt.Sprintf("`%s` (%s", name, in)
+		label := apiReferenceCode(name) + " (" + in
 		if required, _ := parameter["required"].(bool); required {
 			label += ", required"
 		}
-		described = append(described, label+")")
+		label += ")"
+		schema := apiReferenceResolve(document, apiReferenceMap(parameter["schema"]))
+		if fixed := apiReferenceFixedValue(schema); fixed != "" {
+			label += ". Fixed value: " + fixed
+			parameterDetails = true
+		}
+		text, _ := parameter["description"].(string)
+		if strings.TrimSpace(text) == "" {
+			text, _ = schema["description"].(string)
+		}
+		if text = apiReferenceParameterText(text); text != "" {
+			label += ". " + text
+			parameterDetails = true
+		}
+		described = append(described, label)
 	}
 	if len(described) > 0 {
 		slices.Sort(described)
-		facts = append(facts, "Parameters: "+strings.Join(described, ", ")+".")
+		if parameterDetails {
+			facts = append(facts, "Parameters:\n    - "+strings.Join(described, "\n    - "))
+		} else {
+			facts = append(facts, "Parameters: "+strings.Join(described, ", ")+".")
+		}
 	}
 	request := apiReferenceMap(operation.body["requestBody"])
 	content := apiReferenceMap(request["content"])
@@ -282,6 +302,45 @@ func renderAPIReferenceOperation(page *strings.Builder, document, agent map[stri
 	for _, fact := range facts {
 		page.WriteString("- " + fact + "\n")
 	}
+}
+
+func apiReferenceFixedValue(schema map[string]any) string {
+	value, ok := schema["const"]
+	if !ok {
+		return ""
+	}
+	if text, ok := value.(string); ok {
+		if text == "" {
+			return "the empty string"
+		}
+		return apiReferenceCode(text)
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	return apiReferenceCode(string(encoded))
+}
+
+func apiReferenceCode(value string) string {
+	if strings.ContainsAny(value, "\r\n\t") {
+		value = strconv.Quote(value)
+	}
+	fence := "`"
+	for strings.Contains(value, fence) {
+		fence += "`"
+	}
+	if strings.HasPrefix(value, "`") || strings.HasSuffix(value, "`") ||
+		(strings.HasPrefix(value, " ") && strings.HasSuffix(value, " ") && strings.TrimSpace(value) != "") {
+		value = " " + value + " "
+	}
+	return fence + value + fence
+}
+
+func apiReferenceParameterText(value string) string {
+	// Keep parameter prose literal within the generated list item.
+	value = strings.NewReplacer("&", "&amp;", "\\", `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`, "\r", " ").Replace(value)
+	return apiReferenceText(value)
 }
 
 // apiReferenceFields lists the top-level fields of an object schema, required
