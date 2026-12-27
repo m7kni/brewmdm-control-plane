@@ -388,16 +388,18 @@ func validDeliveryDeferralReason(reason DeliveryDeferralReason) bool {
 	return slices.Contains(deliveryDeferralReasons[:], reason)
 }
 
-func deliveryDeferralCounter(provider metric.MeterProvider) (metric.Int64Counter, error) {
-	return provider.Meter("brewmdm-control-plane/obs").Int64Counter("brewmdm.delivery.deferred")
+func deliveryDeferralCounter() (metric.Int64Counter, error) {
+	return otel.Meter("brewmdm-control-plane/obs").Int64Counter("brewmdm.delivery.deferred")
 }
 
 func deliveryDeferralAttributes(reason DeliveryDeferralReason) metric.AddOption {
 	return metric.WithAttributes(attribute.String("reason", string(reason)))
 }
 
-func initialiseDeliveryDeferrals(provider metric.MeterProvider) error {
-	counter, err := deliveryDeferralCounter(provider)
+// RegisterServingDeliveryDeferrals makes idle delivery counters observable. The
+// daemon calls it once when its listener is ready to accept device requests.
+func RegisterServingDeliveryDeferrals() error {
+	counter, err := deliveryDeferralCounter()
 	if err != nil {
 		return err
 	}
@@ -419,7 +421,7 @@ func RecordDeliveryDeferred(ctx context.Context, reason DeliveryDeferralReason) 
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	counter, err := deliveryDeferralCounter(otel.GetMeterProvider())
+	counter, err := deliveryDeferralCounter()
 	if err != nil {
 		return false
 	}
