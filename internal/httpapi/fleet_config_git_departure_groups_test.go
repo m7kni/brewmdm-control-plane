@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -141,12 +142,27 @@ func (d *gitDeparture) deviceReads() (reads int) {
 func (d *gitDeparture) applyGit(key string) (planned, applied, removals int) {
 	d.t.Helper()
 	d.tally.take()
+	planStart := time.Now()
 	reviewed, err := d.planner.PlanGit(d.ctx)
+	planElapsed := time.Since(planStart)
+	d.t.Logf("Git %s: plan elapsed=%s", key, planElapsed)
 	d.must(err)
-	planned = d.deviceReads()
+	planned, removals = d.deviceReads(), planRemovals(reviewed)
+	applyStart := time.Now()
 	_, err = d.applier.Apply(d.ctx, reviewed, reviewed.Plan.PlanDigest, "git-departure-"+key)
+	applyElapsed := time.Since(applyStart)
+	d.t.Logf("Git %s: apply elapsed=%s (%d planned app removals)", key, applyElapsed, removals)
 	d.must(err)
-	return planned, d.deviceReads(), planRemovals(reviewed)
+	return planned, d.deviceReads(), removals
+}
+
+func (d *gitDeparture) requireQueuedRemovals(want int) {
+	d.t.Helper()
+	var queued int
+	d.must(d.h.ApplicationPool().QueryRow(d.ctx, `SELECT count(DISTINCT (q.enrolment_id,a.bundle_identifier)) FROM mdm_managed_app_removal_checks a JOIN mdm_enrolment_queue q ON q.id=a.queue_id`).Scan(&queued))
+	if queued != want {
+		d.t.Errorf("%d app removals were queued, want %d", queued, want)
+	}
 }
 
 // Matching serial numbers reads every device in the fleet. A plan names up to
@@ -162,11 +178,7 @@ func TestGitDepartureReadsTheFleetOnceForEveryGroup(t *testing.T) {
 	if one != 2 || rest != 2*(phones-1) {
 		t.Fatalf("the plans make %d and then %d app removals, want 2 and %d", one, rest, 2*(phones-1))
 	}
-	var queued int
-	d.must(d.h.ApplicationPool().QueryRow(d.ctx, `SELECT count(DISTINCT (q.enrolment_id,a.bundle_identifier)) FROM mdm_managed_app_removal_checks a JOIN mdm_enrolment_queue q ON q.id=a.queue_id`).Scan(&queued))
-	if queued != 2*phones {
-		t.Errorf("%d app removals were queued, want %d", queued, 2*phones)
-	}
+	d.requireQueuedRemovals(2 * phones)
 	// A plan reads the devices once to match serials and once for their apps.
 	if onePlanned != 2 || restPlanned != onePlanned || restApplied > oneApplied {
 		t.Errorf("one group leaving read the devices %d times to plan and %d to apply, and %d groups %d and %d: want 2 to plan and no growth", onePlanned, oneApplied, phones-1, restPlanned, restApplied)
@@ -201,4 +213,5 @@ func TestGitDepartureRefusesMoreAppRemovalsThanOneApplyCanMake(t *testing.T) {
 	if _, _, removals := d.applyGit("largest"); removals != limit {
 		t.Errorf("the largest allowed plan makes %d app removals, want %d", removals, limit)
 	}
+	d.requireQueuedRemovals(limit)
 }
