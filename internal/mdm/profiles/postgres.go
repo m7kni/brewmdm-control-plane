@@ -29,10 +29,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -225,14 +223,13 @@ func (store *PostgresStore) storeProfileWithMode(ctx context.Context, session au
 		var capabilities []byte
 		var ddmEnabled bool
 		var rights int64
-		err = tx.QueryRow(ctx, `SELECT (`+statusfacts.CurrentCapabilitiesExpression("enrolment")+`)::text::bytea,
-EXISTS (SELECT 1 FROM mdm_enrolment_declarative_state state WHERE state.enrolment_id=enrolment.id),
+		err = tx.QueryRow(ctx, `SELECT `+routeFactsSQL+`::text::bytea,
 rights.rights_mask
 FROM mdm_enrolments enrolment
 JOIN mdm_devices device ON device.device_channel_id=enrolment.device_channel_id
 JOIN mdm_issued_access_rights rights ON rights.enrolment_id=enrolment.id
 WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out
-`, enrolment).Scan(&capabilities, &ddmEnabled, &rights)
+`, enrolment).Scan(&ddmEnabled, &capabilities, &rights)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -371,8 +368,8 @@ WHERE assignment.enrolment_id=$1 AND assignment.profile_identifier=$2
 		if err != nil {
 			return ErrInvalidDelivery
 		}
-		input := RouteInputs{VisibleName: visibleName, Target: currentTarget, DDMEnabled: ddmEnabled, DeclarativeRouteEnabled: store.routing.DeclarativeEnabled, Capabilities: declarative.ParseClientCapabilities(capabilities), ProfileHostReady: store.routing.ProfileHostReady, Templated: configvariable.HasXMLMarker(profile.Raw)}
-		decision, err := SelectRoute(input)
+		input := RouteInputs{VisibleName: visibleName, Target: currentTarget, DDMEnabled: ddmEnabled, DeclarativeRouteEnabled: store.routing.DeclarativeEnabled, Capabilities: declarative.ParseClientCapabilities(capabilities), ProfileHostReady: store.routing.ProfileHostReady}
+		decision, err := input.selectForProfile(profile.Raw)
 		if err != nil {
 			return ErrInvalidDelivery
 		}
