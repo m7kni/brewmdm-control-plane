@@ -12,6 +12,7 @@ import { saveLibraryProfileFormRevision } from '../mdm-profiles/mdm-profiles-api
 import { profileAPIErrorMessage } from '../mdm-profiles/profile-refusal'
 import type { LibraryItem } from './builder-client'
 import { displayName } from './library-presentation'
+import { loadProfileCopy, safeCopySettings } from './profile-copy'
 
 const groupsAPI = createDeviceGroupsAPI()
 
@@ -44,7 +45,9 @@ export function SaveProfileForMyGroups({
   const [directory, setDirectory] = useState<GroupDirectory | 'failed'>()
   const [selectedGroups, setSelectedGroups] = useState<readonly string[]>([])
   const [name, setName] = useState(`${displayName(item)} (copy)`)
-  const [settingsText, setSettingsText] = useState('{}')
+  const [draft, setDraft] =
+    useState<Awaited<ReturnType<typeof loadProfileCopy>>>()
+  const [sourceFailed, setSourceFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -52,24 +55,38 @@ export function SaveProfileForMyGroups({
   const payloadType =
     item.payloadTypes.length === 1 ? item.payloadTypes[0] : undefined
   useEffect(() => {
-    if (!open) return
-    let active = true
-    loadGroupDirectory(groupsAPI, 'static').then(
+    if (!open || payloadType === undefined) return
+    const controller = new AbortController()
+    const { signal } = controller
+    void loadProfileCopy(
+      item.revisionId,
+      item.identifier,
+      payloadType,
+      signal,
+    ).then(
       (value) => {
-        if (active) setDirectory(value)
+        if (!signal.aborted) setDraft(value)
       },
       () => {
-        if (active) setDirectory('failed')
+        if (!signal.aborted) setSourceFailed(true)
       },
     )
-    return () => {
-      active = false
-    }
-  }, [open])
+    loadGroupDirectory(groupsAPI, 'static').then(
+      (value) => {
+        if (!signal.aborted) setDirectory(value)
+      },
+      () => {
+        if (!signal.aborted) setDirectory('failed')
+      },
+    )
+    return () => controller.abort()
+  }, [open, item.revisionId, item.identifier, payloadType])
 
   if (current === undefined || payloadType === undefined) return null
 
-  const parsedPayload = parseSettingsPayload(settingsText)
+  const parsedPayload = draft && parseSettingsPayload(draft.text)
+  const validSettings =
+    parsedPayload && safeCopySettings(parsedPayload, payloadType)
   const resetKey = () => {
     requestKey.current = null
     setError(undefined)
@@ -86,7 +103,9 @@ export function SaveProfileForMyGroups({
     if (
       busy ||
       !name.trim() ||
-      parsedPayload === null ||
+      !draft ||
+      !parsedPayload ||
+      !validSettings ||
       selectedGroups.length === 0
     )
       return
@@ -101,6 +120,7 @@ export function SaveProfileForMyGroups({
           settings: {
             displayName: name.trim(),
             payloadType,
+            payloadScope: draft.scope,
             payload: parsedPayload,
           },
           // The field is required, but a new identifier needs no reinstall request.
@@ -133,7 +153,9 @@ export function SaveProfileForMyGroups({
         onClick={() => {
           resetKey()
           setName(`${displayName(item)} (copy)`)
-          setSettingsText('{}')
+          setDraft(undefined)
+          setSourceFailed(false)
+          setDirectory(undefined)
           setSelectedGroups([])
           setOpen(true)
         }}
@@ -149,11 +171,15 @@ export function SaveProfileForMyGroups({
           submitDisabled={
             busy ||
             !name.trim() ||
-            parsedPayload === null ||
+            !validSettings ||
             selectedGroups.length === 0
           }
           busy={busy}
-          error={error}
+          error={
+            sourceFailed
+              ? 'The saved settings are unavailable or cannot be copied safely. Nothing was changed.'
+              : error
+          }
           onSubmit={() => void submit()}
           onClose={() => {
             if (!busy) {
@@ -179,22 +205,29 @@ export function SaveProfileForMyGroups({
           <Field
             id={payloadId}
             label="Settings payload (JSON)"
-            hint="Server validates fields against the Apple schema."
+            hint={
+              !draft && !sourceFailed
+                ? 'Loading saved settings'
+                : 'Server validates fields against the Apple schema.'
+            }
             error={
               parsedPayload === null
                 ? 'Enter a valid JSON object for the settings payload.'
-                : undefined
+                : draft && !validSettings
+                  ? 'Remove sensitive fields and masked values before saving.'
+                  : undefined
             }
           >
             <Textarea
               id={payloadId}
               rows={5}
               className="font-mono"
-              value={settingsText}
-              disabled={busy}
+              value={draft?.text ?? ''}
+              disabled={busy || !draft}
               onChange={(event) => {
+                if (!draft) return
                 resetKey()
-                setSettingsText(event.target.value)
+                setDraft({ ...draft, text: event.target.value })
               }}
             />
           </Field>

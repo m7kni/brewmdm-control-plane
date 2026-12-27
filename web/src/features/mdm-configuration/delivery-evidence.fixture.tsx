@@ -632,12 +632,48 @@ window.fetch = async (input, init) => {
         : new Response(null, { status: 404 })
     case `/api/v1/mdm/profiles/revisions/${profile.revisionId}/mobileconfig`:
       if (
-        !download ||
+        (!download && mode !== 'profile-group-scoped') ||
         url.search !== '' ||
         init?.credentials !== 'same-origin' ||
         new Headers(init.headers).get('X-CSRF-Token') !== 'fixture-csrf'
       )
         return new Response(null, { status: 403 })
+      if (mode === 'profile-group-scoped') {
+        const source = document.documentElement.dataset.copySource
+        if (source === 'withheld') return new Response(null, { status: 404 })
+        const extra =
+          source === 'sensitive'
+            ? '<key>SharedSecret</key><string>fixture-canary</string>'
+            : source === 'masked'
+              ? '<key>LocalIdentifier</key><string>••••••••</string>'
+              : ''
+        return new Response(
+          `<?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>PayloadType</key><string>Configuration</string>
+          <key>PayloadIdentifier</key><string>${profile.identifier}</string>
+          <key>PayloadUUID</key><string>${id(71)}</string>
+          <key>PayloadVersion</key><integer>1</integer>
+          <key>PayloadDisplayName</key><string>Legacy VPN</string>
+          <key>PayloadScope</key><string>User</string>
+          <key>PayloadContent</key><array><dict>
+          <key>PayloadType</key><string>com.apple.vpn.managed</string>
+          <key>PayloadIdentifier</key><string>${profile.identifier}.payload</string>
+          <key>PayloadUUID</key><string>${id(72)}</string>
+          <key>PayloadVersion</key><integer>1</integer>
+          <key>VPNType</key><string>IKEv2</string>
+          <key>IKEv2</key><dict><key>RemoteAddress</key><string>vpn.example.test</string>${extra}</dict>
+          <key>OnDemandRules</key><array><dict><key>Action</key><string>Connect</string></dict></array>
+          </dict></array></dict></plist>`,
+          {
+            headers: {
+              'Content-Type': 'application/x-apple-aspen-config',
+              'Content-Disposition':
+                'attachment; filename="profile-Legacy-VPN.mobileconfig"',
+            },
+          },
+        )
+      }
       if (++savedDownloadRequests > 1)
         return Response.json({ error: 'not-found' }, { status: 404 })
       return new Response('<plist><dict>\n</dict></plist>\n', {
