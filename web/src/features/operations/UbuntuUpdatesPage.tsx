@@ -17,6 +17,7 @@ import { OperationsPermissionDenied } from './operation-view'
 import {
   createUbuntuUpdatesApiClient,
   isUbuntuRequestOpen,
+  rfc3339Timestamp,
   ubuntuReasonLabel,
   ubuntuRebootLabel,
   ubuntuRequestStateOptions,
@@ -51,7 +52,7 @@ export function UbuntuUpdatesPage({
       if (!mayRead) return
       const seq = ++generation.current
       inFlight.current++
-      if (options?.poll !== true) setLoading(true)
+      if (options?.background !== true) setLoading(true)
       try {
         const result = await api.listRequests(
           stateFilter === '' ? {} : { state: stateFilter },
@@ -107,7 +108,7 @@ export function UbuntuUpdatesPage({
   return (
     <ListPage
       title="Ubuntu security updates"
-      subtitle="Authorised Ubuntu 24.04 LTS security update runs, reviewed package lists and APT execution outcomes."
+      description="Authorised Ubuntu 24.04 LTS security update runs, reviewed package lists and APT execution outcomes."
       filters={
         <label className="ui-field-inline">
           <span>State</span>
@@ -168,7 +169,7 @@ export function UbuntuUpdatesPage({
             caption="Authorised Ubuntu 24.04 security update requests"
             columns={[
               {
-                key: 'device',
+                key: 'deviceName',
                 header: 'Device',
                 render: (row) => (
                   <Link to={`/devices/${row.deviceId}`}>{row.deviceName}</Link>
@@ -193,7 +194,7 @@ export function UbuntuUpdatesPage({
                 },
               },
               {
-                key: 'packages',
+                key: 'packageCount',
                 header: 'Reviewed packages',
                 render: (row) =>
                   row.linkedCount > 0
@@ -201,7 +202,7 @@ export function UbuntuUpdatesPage({
                     : `${row.packageCount} requested`,
               },
               {
-                key: 'requester',
+                key: 'requestedByUserId',
                 header: 'Requested by',
                 render: (row) => (
                   <>
@@ -215,7 +216,7 @@ export function UbuntuUpdatesPage({
                 ),
               },
               {
-                key: 'reboot',
+                key: 'rebootRequiredAfter',
                 header: 'Reboot after',
                 render: (row) =>
                   row.finishedAt === null
@@ -225,10 +226,12 @@ export function UbuntuUpdatesPage({
               {
                 key: 'createdAt',
                 header: 'Requested',
-                render: (row) => <Timestamp value={row.createdAt} />,
+                render: (row) => (
+                  <Timestamp value={rfc3339Timestamp(row.createdAt)} />
+                ),
               },
               {
-                key: 'run',
+                key: 'runId',
                 header: 'Run',
                 render: (row) => (
                   <Link to={`/activity/ubuntu-security-updates/${row.runId}`}>

@@ -269,23 +269,33 @@ func validUbuntuIdempotencyKey(request *http.Request) (string, bool) {
 	return key, true
 }
 
-func (routes ubuntuUpdateRoutes) writeRequest(writer http.ResponseWriter, request *http.Request, requireIdempotency bool) (auth.Session, []byte, string, bool) {
+func (routes ubuntuUpdateRoutes) writeRequest(writer http.ResponseWriter, request *http.Request) (auth.Session, []byte, bool) {
+	if !routes.browser.validSchemaRequest(request) ||
+		request.URL.RawQuery != "" || request.URL.ForceQuery ||
+		headerPresent(request, "Content-Encoding") ||
+		headerPresent(request, "Idempotency-Key") {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return auth.Session{}, nil, false
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, int64(routes.requestBytes))) // #nosec G115 -- bounded to MaxInt64.
+	if err != nil {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return auth.Session{}, nil, false
+	}
+	session, ok := routes.browser.authorizeRequest(writer, request)
+	return session, body, ok
+}
+
+func (routes ubuntuUpdateRoutes) writeIdempotentRequest(writer http.ResponseWriter, request *http.Request) (auth.Session, []byte, string, bool) {
 	if !routes.browser.validSchemaRequest(request) ||
 		request.URL.RawQuery != "" || request.URL.ForceQuery ||
 		headerPresent(request, "Content-Encoding") {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return auth.Session{}, nil, "", false
 	}
-	var idempotencyKey string
-	if requireIdempotency {
-		key, ok := validUbuntuIdempotencyKey(request)
-		if !ok {
-			writeFailure(writer, FailureSet{Schema: errInvalidRequest, Parameter: "Idempotency-Key"})
-			return auth.Session{}, nil, "", false
-		}
-		idempotencyKey = key
-	} else if headerPresent(request, "Idempotency-Key") {
-		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+	idempotencyKey, ok := validUbuntuIdempotencyKey(request)
+	if !ok {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest, Parameter: "Idempotency-Key"})
 		return auth.Session{}, nil, "", false
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, int64(routes.requestBytes))) // #nosec G115 -- bounded to MaxInt64.
@@ -311,7 +321,7 @@ func (routes ubuntuUpdateRoutes) deviceOverview(writer http.ResponseWriter, requ
 }
 
 func (routes ubuntuUpdateRoutes) previewPlan(writer http.ResponseWriter, request *http.Request) {
-	session, body, _, ok := routes.writeRequest(writer, request, false)
+	session, body, ok := routes.writeRequest(writer, request)
 	if !ok {
 		return
 	}
@@ -329,7 +339,7 @@ func (routes ubuntuUpdateRoutes) previewPlan(writer http.ResponseWriter, request
 }
 
 func (routes ubuntuUpdateRoutes) createRequest(writer http.ResponseWriter, request *http.Request) {
-	session, body, idempotencyKey, ok := routes.writeRequest(writer, request, true)
+	session, body, idempotencyKey, ok := routes.writeIdempotentRequest(writer, request)
 	if !ok {
 		return
 	}
@@ -427,7 +437,7 @@ func (routes ubuntuUpdateRoutes) getRequest(writer http.ResponseWriter, request 
 }
 
 func (routes ubuntuUpdateRoutes) cancelRequest(writer http.ResponseWriter, request *http.Request) {
-	session, body, _, ok := routes.writeRequest(writer, request, false)
+	session, body, ok := routes.writeRequest(writer, request)
 	if !ok {
 		return
 	}

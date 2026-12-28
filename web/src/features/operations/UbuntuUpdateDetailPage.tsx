@@ -15,13 +15,14 @@ import {
   Timestamp,
 } from '../../components'
 import { actionClassName } from '../../components/action-class-name'
-import { consoleAPIErrorMessage } from '../../lib/console-api-error'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
 import { OperationsPermissionDenied } from './operation-view'
 import {
   createUbuntuUpdatesApiClient,
   isUbuntuRequestOpen,
+  rfc3339Timestamp,
+  ubuntuErrorMessage,
   ubuntuPackageOutcomeLabel,
   ubuntuReasonLabel,
   ubuntuRebootLabel,
@@ -111,7 +112,7 @@ export function UbuntuUpdateDetailPage({
       if (!mayRead || runId === '') return
       const seq = ++generation.current
       inFlight.current++
-      if (options?.poll !== true) setLoading(true)
+      if (options?.background !== true) setLoading(true)
       try {
         const next = await api.getRequest(runId, options)
         if (seq !== generation.current) return
@@ -119,7 +120,7 @@ export function UbuntuUpdateDetailPage({
         setError(null)
       } catch (err) {
         if (seq !== generation.current) return
-        setError(consoleAPIErrorMessage(err, 'load'))
+        setError(ubuntuErrorMessage(err, 'load'))
       } finally {
         inFlight.current--
         if (seq === generation.current) setLoading(false)
@@ -148,7 +149,7 @@ export function UbuntuUpdateDetailPage({
       setDetail(updated)
       setConfirmCancel(false)
     } catch (err) {
-      setCancelError(consoleAPIErrorMessage(err, 'save'))
+      setCancelError(ubuntuErrorMessage(err, 'save'))
     } finally {
       setCancelling(false)
     }
@@ -201,7 +202,7 @@ export function UbuntuUpdateDetailPage({
   return (
     <DetailPage
       title="Ubuntu security update"
-      subtitle={shown.deviceName}
+      description={shown.deviceName}
       actions={
         <div className="ui-panel__actions">
           {backLink}
@@ -255,16 +256,16 @@ export function UbuntuUpdateDetailPage({
             },
             {
               label: 'Requested at',
-              value: <Timestamp value={shown.createdAt} />,
+              value: <Timestamp value={rfc3339Timestamp(shown.createdAt)} />,
             },
             {
               label: 'Expires at',
-              value: <Timestamp value={shown.expiresAt} />,
+              value: <Timestamp value={rfc3339Timestamp(shown.expiresAt)} />,
             },
             {
               label: 'Delivered at',
               value: shown.deliveredAt ? (
-                <Timestamp value={shown.deliveredAt} />
+                <Timestamp value={rfc3339Timestamp(shown.deliveredAt)} />
               ) : (
                 'Not delivered'
               ),
@@ -384,13 +385,21 @@ export function UbuntuUpdateDetailPage({
                     {
                       label: 'Finished at',
                       value: (
-                        <Timestamp value={shown.transactionResult.finishedAt} />
+                        <Timestamp
+                          value={rfc3339Timestamp(
+                            shown.transactionResult.finishedAt,
+                          )}
+                        />
                       ),
                     },
                     {
                       label: 'Recorded by control plane',
                       value: (
-                        <Timestamp value={shown.transactionResult.receivedAt} />
+                        <Timestamp
+                          value={rfc3339Timestamp(
+                            shown.transactionResult.receivedAt,
+                          )}
+                        />
                       ),
                     },
                   ]}
@@ -410,7 +419,7 @@ export function UbuntuUpdateDetailPage({
                       render: (row) => row.architecture,
                     },
                     {
-                      key: 'expected',
+                      key: 'expectedCandidate',
                       header: 'Planned upgrade',
                       render: (row) => (
                         <span className="ui-machine-value">
@@ -484,7 +493,11 @@ export function UbuntuUpdateDetailPage({
                     {
                       label: 'Assessment observed',
                       value: shown.latestInventory.observedAt ? (
-                        <Timestamp value={shown.latestInventory.observedAt} />
+                        <Timestamp
+                          value={rfc3339Timestamp(
+                            shown.latestInventory.observedAt,
+                          )}
+                        />
                       ) : (
                         'Not reported'
                       ),
@@ -492,7 +505,11 @@ export function UbuntuUpdateDetailPage({
                     {
                       label: 'Device facts collected',
                       value: shown.latestInventory.collectedAt ? (
-                        <Timestamp value={shown.latestInventory.collectedAt} />
+                        <Timestamp
+                          value={rfc3339Timestamp(
+                            shown.latestInventory.collectedAt,
+                          )}
+                        />
                       ) : (
                         'Not reported'
                       ),

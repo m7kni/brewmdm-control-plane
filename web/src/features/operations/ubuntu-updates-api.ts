@@ -1,10 +1,15 @@
-import { ConsoleAPIError } from '../../lib/console-api-error'
+import {
+  ConsoleAPIError,
+  consoleAPIErrorMessage,
+  toConsoleAPIError,
+} from '../../lib/console-api-error'
 import {
   consolePollHeaders,
   type ConsoleReadOptions,
 } from '../../lib/console-poll'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
 import { reportUnauthenticated } from '../../lib/session-signal'
+import type { TimestampValue } from '../../components'
 
 export type UbuntuSwitchState =
   'enabled' | 'disabled-not-granted' | 'disabled-stop-file'
@@ -251,11 +256,12 @@ export function createUbuntuUpdatesApiClient(
     const method = options.method ?? 'GET'
     const headers: Record<string, string> = {
       Accept: 'application/json',
-      ...(method === 'GET' ? consolePollHeaders(options.read) : {}),
+      ...(method === 'GET' ? consolePollHeaders(options.read?.background) : {}),
     }
     if (method === 'POST') {
       headers['Content-Type'] = 'application/json'
-      const csrf = readCSRFCookie()
+      const csrf =
+        typeof document !== 'undefined' ? readCSRFCookie(document.cookie) : null
       if (csrf !== null) headers['X-CSRF-Token'] = csrf
       if (options.idempotencyKey !== undefined) {
         headers['Idempotency-Key'] = options.idempotencyKey
@@ -270,18 +276,21 @@ export function createUbuntuUpdatesApiClient(
         body:
           options.body === undefined ? undefined : JSON.stringify(options.body),
       })
-    } catch {
-      throw ConsoleAPIError.transportFailure()
+    } catch (error) {
+      throw (
+        ConsoleAPIError.fromTransportFailure(error) ??
+        ConsoleAPIError.invalidResponse()
+      )
+    }
+    if (!response.ok) {
+      if (response.status === 401) reportUnauthenticated()
+      throw await ConsoleAPIError.fromHTTPResponse(response)
     }
     let parsed: unknown = null
     try {
       parsed = await response.json()
     } catch {
       parsed = null
-    }
-    if (!response.ok) {
-      if (response.status === 401) reportUnauthenticated()
-      throw ConsoleAPIError.fromResponse(response.status, parsed)
     }
     if (parsed === null || typeof parsed !== 'object') {
       throw ConsoleAPIError.invalidResponse()
@@ -542,4 +551,16 @@ export function ubuntuPackageOutcomeLabel(status: string): string {
 
 export function isUbuntuRequestOpen(state: string): boolean {
   return state === 'waiting-for-host' || state === 'delivered'
+}
+
+export function rfc3339Timestamp(value: string): TimestampValue {
+  return { kind: 'rfc3339', value }
+}
+
+export function ubuntuErrorMessage(
+  error: unknown,
+  operation?: 'load' | 'save',
+): string {
+  const apiError = toConsoleAPIError(error) ?? ConsoleAPIError.invalidResponse()
+  return consoleAPIErrorMessage(apiError, operation)
 }

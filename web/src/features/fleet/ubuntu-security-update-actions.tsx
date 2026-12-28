@@ -9,9 +9,10 @@ import {
   Table,
   Timestamp,
 } from '../../components'
-import { consoleAPIErrorMessage } from '../../lib/console-api-error'
 import {
   createUbuntuUpdatesApiClient,
+  rfc3339Timestamp,
+  ubuntuErrorMessage,
   ubuntuPlanStatusLabel,
   ubuntuReasonLabel,
   ubuntuRebootLabel,
@@ -189,7 +190,7 @@ export function UbuntuSecurityUpdateActions({
       idempotencyKeyRef.current = generateIdempotencyKey()
       setPreview(plan)
     } catch (error) {
-      setActionError(consoleAPIErrorMessage(error, 'load'))
+      setActionError(ubuntuErrorMessage(error, 'load'))
     } finally {
       setPreviewBusy(false)
     }
@@ -215,7 +216,7 @@ export function UbuntuSecurityUpdateActions({
       setQueuedRunId(created.request.runId)
       await loadOverview()
     } catch (error) {
-      setActionError(consoleAPIErrorMessage(error, 'save'))
+      setActionError(ubuntuErrorMessage(error, 'save'))
     } finally {
       setConfirmBusy(false)
     }
@@ -340,7 +341,8 @@ export function UbuntuSecurityUpdateActions({
           <div className="ui-panel__actions">
             {assessment.observedAt ? (
               <p className="fleet-muted">
-                Observed <Timestamp value={assessment.observedAt} />
+                Observed{' '}
+                <Timestamp value={rfc3339Timestamp(assessment.observedAt)} />
               </p>
             ) : null}
             {mayCreate ? (
@@ -363,8 +365,9 @@ export function UbuntuSecurityUpdateActions({
               ...(mayCreate
                 ? [
                     {
-                      key: 'select',
+                      key: 'sha256' as const,
                       header: 'Select',
+                      label: 'Select',
                       render: (row: UbuntuUpdateCandidate) => {
                         const rowReady = row.planStatus === 'ready'
                         const checked = selectedKeys.has(pkgKey(row))
@@ -420,7 +423,7 @@ export function UbuntuSecurityUpdateActions({
                 ),
               },
               {
-                key: 'linked',
+                key: 'requiredUpgrades',
                 header: 'Linked upgrades',
                 render: (row) =>
                   row.requiredUpgrades.length === 0
@@ -451,7 +454,7 @@ export function UbuntuSecurityUpdateActions({
                 },
               },
               {
-                key: 'packages',
+                key: 'packageCount',
                 header: 'Packages',
                 render: (row) =>
                   row.linkedCount > 0
@@ -461,10 +464,12 @@ export function UbuntuSecurityUpdateActions({
               {
                 key: 'createdAt',
                 header: 'Requested',
-                render: (row) => <Timestamp value={row.createdAt} />,
+                render: (row) => (
+                  <Timestamp value={rfc3339Timestamp(row.createdAt)} />
+                ),
               },
               {
-                key: 'detail',
+                key: 'runId',
                 header: 'Details',
                 render: (row) => (
                   <Link to={`/activity/ubuntu-security-updates/${row.runId}`}>
@@ -521,7 +526,8 @@ export function UbuntuSecurityUpdateActions({
               an installation automatically.
             </p>
             <p className="fleet-muted">
-              Request expires <Timestamp value={preview.expiresAt} />. Current
+              Request expires{' '}
+              <Timestamp value={rfc3339Timestamp(preview.expiresAt)} />. Current
               reboot state: {ubuntuRebootLabel(preview.rebootRequired)}.
             </p>
 

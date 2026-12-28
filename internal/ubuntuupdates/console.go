@@ -1033,6 +1033,8 @@ func loadLatestInventoryTx(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, p
 	}
 	snapshot := &LatestInventorySnapshot{PendingPlannedPackages: []InventoryPackageUpdate{}}
 	hasData := false
+	var statusTimestamp time.Time
+	hasStatusAssessment := false
 
 	state, err := loadStoredDeviceState(ctx, tx, deviceID)
 	if err != nil {
@@ -1040,10 +1042,12 @@ func loadLatestInventoryTx(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, p
 	}
 	if state != nil {
 		hasData = true
+		hasStatusAssessment = true
 		statusAt := state.statusAt.UTC()
 		snapshot.StatusAt = &statusAt
 		snapshot.RebootRequired = state.rebootRequired
 		snapshot.AssessmentState = &state.assessmentState
+		statusTimestamp = statusAt
 		if state.observationID != nil {
 			obsStr := state.observationID.String()
 			snapshot.ObservationID = &obsStr
@@ -1051,6 +1055,7 @@ func loadLatestInventoryTx(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, p
 		if state.observedAt != nil {
 			t := state.observedAt.UTC()
 			snapshot.ObservedAt = &t
+			statusTimestamp = t
 		}
 		if state.indexExpiresAt != nil {
 			t := state.indexExpiresAt.UTC()
@@ -1085,35 +1090,43 @@ func loadLatestInventoryTx(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, p
 		hasData = true
 		collectedUTC := collectedAt.UTC()
 		snapshot.CollectedAt = &collectedUTC
-		if state == nil {
-			var facts struct {
-				UbuntuSecurityUpdates *struct {
-					State          string `json:"state"`
-					ObservedAt     string `json:"observedAt"`
-					IndexExpiresAt string `json:"indexExpiresAt"`
-					Updates        []struct {
-						Name         string `json:"name"`
-						Architecture string `json:"architecture"`
-						Installed    string `json:"installed"`
-						Candidate    string `json:"candidate"`
-						Eligibility  string `json:"eligibility"`
-					} `json:"updates"`
-				} `json:"ubuntuSecurityUpdates"`
+		var facts struct {
+			UbuntuSecurityUpdates *struct {
+				State          string `json:"state"`
+				ObservedAt     string `json:"observedAt"`
+				IndexExpiresAt string `json:"indexExpiresAt"`
+				Updates        []struct {
+					Name         string `json:"name"`
+					Architecture string `json:"architecture"`
+					Installed    string `json:"installed"`
+					Candidate    string `json:"candidate"`
+					Eligibility  string `json:"eligibility"`
+				} `json:"updates"`
+			} `json:"ubuntuSecurityUpdates"`
+		}
+		if json.Unmarshal(factsRaw, &facts) == nil && facts.UbuntuSecurityUpdates != nil {
+			u := facts.UbuntuSecurityUpdates
+			factsTimestamp := collectedUTC
+			var factsObservedAt *time.Time
+			if t, parseErr := time.Parse(time.RFC3339, u.ObservedAt); parseErr == nil {
+				utc := t.UTC()
+				factsObservedAt = &utc
+				factsTimestamp = utc
 			}
-			if json.Unmarshal(factsRaw, &facts) == nil && facts.UbuntuSecurityUpdates != nil {
-				u := facts.UbuntuSecurityUpdates
+			var factsIndexExpiresAt *time.Time
+			if t, parseErr := time.Parse(time.RFC3339, u.IndexExpiresAt); parseErr == nil {
+				utc := t.UTC()
+				factsIndexExpiresAt = &utc
+			}
+			if !hasStatusAssessment || factsTimestamp.After(statusTimestamp) {
 				snapshot.AssessmentState = &u.State
-				if t, parseErr := time.Parse(time.RFC3339, u.ObservedAt); parseErr == nil {
-					utc := t.UTC()
-					snapshot.ObservedAt = &utc
-				}
-				if t, parseErr := time.Parse(time.RFC3339, u.IndexExpiresAt); parseErr == nil {
-					utc := t.UTC()
-					snapshot.IndexExpiresAt = &utc
-				}
+				snapshot.ObservationID = nil
+				snapshot.ObservedAt = factsObservedAt
+				snapshot.IndexExpiresAt = factsIndexExpiresAt
+				pending := make([]InventoryPackageUpdate, 0)
 				for _, row := range u.Updates {
 					if plannedKeys[packageKey(row.Name, row.Architecture)] {
-						snapshot.PendingPlannedPackages = append(snapshot.PendingPlannedPackages, InventoryPackageUpdate{
+						pending = append(pending, InventoryPackageUpdate{
 							Name:         row.Name,
 							Architecture: row.Architecture,
 							Installed:    row.Installed,
@@ -1122,6 +1135,7 @@ func loadLatestInventoryTx(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, p
 						})
 					}
 				}
+				snapshot.PendingPlannedPackages = pending
 			}
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {

@@ -600,6 +600,47 @@ func TestUbuntuSecurityUpdatesFullLifecycleAndAudit(t *testing.T) {
 		detail.LatestInventory == nil || len(detail.LatestInventory.PendingPlannedPackages) != 2 {
 		t.Fatalf("expected separate transactionResult and latestInventory, got %+v", detail)
 	}
+
+	// 9. Newer device-facts assessment supersedes older updater status in LatestInventory.
+	newerObserved := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Second)
+	newerCollected := newerObserved.Add(30 * time.Second)
+	newerIndexExpires := newerObserved.Add(6 * time.Hour)
+	newerFacts, err := json.Marshal(map[string]any{
+		"hashRevision": "brewmdm.device-facts/v5",
+		"platform":     "linux",
+		"collectedAt":  newerCollected.Format(time.RFC3339),
+		"ubuntuSecurityUpdates": map[string]any{
+			"state":          "complete",
+			"observedAt":     newerObserved.Format(time.RFC3339),
+			"indexExpiresAt": newerIndexExpires.Format(time.RFC3339),
+			"updates":        []any{},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	factsDigest := sha256.Sum256(newerFacts)
+	if _, err := f.harness.MigrationPool().Exec(t.Context(), `INSERT INTO device_fact_observations
+		(id, device_id, collected_at, accepted_at, content_digest, facts)
+		VALUES ($1, $2, $3, $3, $4, $5)`,
+		uuid.New(), host.id, newerCollected, factsDigest[:], newerFacts); err != nil {
+		t.Fatal(err)
+	}
+	detailAfterRec := f.callConsole(f.owner, http.MethodGet, "/api/v1/ubuntu-security-updates/"+runID, nil, "")
+	if detailAfterRec.Code != http.StatusOK {
+		t.Fatalf("GET detail after newer facts = %d %s", detailAfterRec.Code, detailAfterRec.Body.String())
+	}
+	var detailAfter ubuntuupdates.RequestDetail
+	if err := json.Unmarshal(detailAfterRec.Body.Bytes(), &detailAfter); err != nil {
+		t.Fatal(err)
+	}
+	if detailAfter.LatestInventory == nil ||
+		len(detailAfter.LatestInventory.PendingPlannedPackages) != 0 ||
+		detailAfter.LatestInventory.ObservationID != nil ||
+		detailAfter.LatestInventory.ObservedAt == nil || !detailAfter.LatestInventory.ObservedAt.Equal(newerObserved) ||
+		detailAfter.TransactionResult == nil || detailAfter.TransactionResult.Outcome != "succeeded" {
+		t.Fatalf("expected newer device-facts assessment to supersede older updater status, got %+v", detailAfter.LatestInventory)
+	}
 }
 
 func TestUbuntuSecurityUpdatesCancelRevocationExpiryScopeAndAgentCredential(t *testing.T) {
