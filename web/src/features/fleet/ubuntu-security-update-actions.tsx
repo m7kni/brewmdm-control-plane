@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -7,7 +8,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { Link } from 'react-router'
-import { useCapabilities } from '../../auth/CapabilityContext'
+import { CapabilityContext } from '../../auth/CapabilityContext'
 import {
   Badge,
   Button,
@@ -133,9 +134,10 @@ function UbuntuSecurityUpdateActionsBody({
   readonly fallback: React.ReactNode
 }) {
   const api = useMemo(() => client ?? createUbuntuUpdatesApiClient(), [client])
-  const { hasCapability } = useCapabilities()
-  const mayCreate = hasCapability('operations.create')
-  const mayReadActivity = hasCapability('operations.read')
+  const capabilities = useContext(CapabilityContext)
+  const mayCreate = capabilities?.hasCapability('operations.create') ?? false
+  const mayReadActivity =
+    capabilities?.hasCapability('operations.read') ?? false
 
   const [overview, setOverview] = useState<UbuntuDeviceOverview | null>(null)
   const [loaded, setLoaded] = useState(false)

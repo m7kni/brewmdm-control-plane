@@ -1,3 +1,4 @@
+import { NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -7,6 +8,7 @@ import {
   DataEmptyState,
   DataErrorState,
   DataLoadingState,
+  Field,
   ListPage,
   Table,
   Timestamp,
@@ -121,12 +123,13 @@ export function UbuntuUpdatesPage({
 
   return (
     <ListPage
+      eyebrow="Activity"
       title="Ubuntu security updates"
       description="Authorised Ubuntu 24.04 LTS security update runs, reviewed package lists and APT execution outcomes."
+      actions={<Link to="/activity">Back to Operations</Link>}
       filters={
-        <label className="ui-field-inline">
-          <span>State</span>
-          <select
+        <Field id="ubuntu-updates-filter-state" label="State">
+          <NativeSelect
             aria-label="Filter by state"
             value={stateFilter}
             onChange={(event) => {
@@ -136,14 +139,14 @@ export function UbuntuUpdatesPage({
               setSearchParams(next, { replace: true })
             }}
           >
-            <option value="">All states</option>
+            <NativeSelectOption value="">All states</NativeSelectOption>
             {ubuntuRequestStateOptions.map((option) => (
-              <option key={option.value} value={option.value}>
+              <NativeSelectOption key={option.value} value={option.value}>
                 {option.label}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-        </label>
+          </NativeSelect>
+        </Field>
       }
       toolbarActions={
         <Button

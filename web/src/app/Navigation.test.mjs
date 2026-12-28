@@ -177,10 +177,10 @@ test('Activity marks only the destination for the matched route as current', () 
     ['/activity/exports', '/activity/exports'],
     ['/activity', '/activity'],
     ['/activity/operations/22222222-2222-4222-8222-222222222222', '/activity'],
-    ['/activity/ubuntu-security-updates', '/activity/ubuntu-security-updates'],
+    ['/activity/ubuntu-security-updates', '/activity'],
     [
       '/activity/ubuntu-security-updates/66666666-6666-4666-8666-666666666666',
-      '/activity/ubuntu-security-updates',
+      '/activity',
     ],
   ]) {
     const markup = renderToStaticMarkup(
@@ -202,7 +202,7 @@ test('Activity marks only the destination for the matched route as current', () 
     const links = [...markup.matchAll(/<a\b([^>]*)>/gu)]
     assert.deepEqual(
       links.map(([, attrs]) => attrs.match(/\bhref="([^"]+)"/u)?.[1]),
-      ['/activity', '/activity/ubuntu-security-updates', '/activity/exports'],
+      ['/activity', '/activity/exports'],
       pathname,
     )
     assert.deepEqual(
