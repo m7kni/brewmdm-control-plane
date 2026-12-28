@@ -224,7 +224,7 @@ before you choose **Register location**.
 2. In **Library > Apps**, choose **View details** for the app. Check the
    selected device under **Direct device assignment**.
 3. Review **Automatic updates** and choose **Assign to this device**. This
-   requests a device licence and a Required install. Check the result on
+   requests a licence and a Required install. Check the result on
    the device's **Apps and Books installs** panel.
 
 **Withdraw direct assignment** leaves group assignments in place. If the
@@ -237,31 +237,38 @@ to check and confirm removal separately.
 In **Library > Apps**, open **View details** for an app, select the groups
 and choose the install mode.
 For a new eligible **Required** assignment,
-**Allocate device licences for these groups** is selected.
+**Allocate licences for these groups** is selected.
 Clear it before saving if you want to use only licences
-already assigned to devices. An untouched choice turns off when you switch to
+already assigned to devices or people. An untouched choice turns off when you switch to
 **Optional**. Optional assignments can still allocate licences if you select the
 option yourself. Changing the mode does not replace an explicit or saved licence
 choice. Direct API calls do not get this console default.
 
-With allocation on, BrewMDM requests a licence for each eligible device,
-including devices that join the groups later. It retries failed licence requests
-within a bound. With allocation off, the assignment uses only licences already
-assigned to devices.
+With allocation on, BrewMDM requests licences for eligible devices, including
+those that join the groups later. It retries failed requests within a bound.
 
-An eligible device is an iPhone, iPad or Mac with a device enrolment (not a User
-Enrollment), a serial number no other enrolled device shares, and the right to
-install apps. The app must be device-assignable and revocable in Apple Business
+### Who gets the licence
+
+For a direct assignment or a group assignment with allocation on, the enrolment
+determines who holds the licence:
+
+- With Device Enrollment, an iPhone, iPad or Mac needs a serial number no other
+  enrolled device shares and the right to install apps. The device holds the licence.
+- With User Enrollment on a personal iPhone or iPad, BrewMDM registers the
+  enrolment's Managed Apple Account with the Apps and Books location. Once Apple
+  associates the account, BrewMDM requests a licence for the person. Devices
+  enrolled with that account share one licence for each app in that location.
+  You do not need to name a management app to license a Required app.
+
+The app must be device-assignable and revocable in Apple Business
 Manager or Apple School Manager, and Apple must list the device's platform for
 it: iOS for an iPhone or iPad, macOS for a Mac. An iPhone or iPad app that Apple
 lists only for iOS gets no licence on a Mac.
 
-A personal iPhone or iPad under User Enrollment gets one app only: the management
-app named in Settings, as **Required**, from a licence assigned to the person's
-Managed Apple Account.
-
-On each catalogue refresh the server learns the app's bundle identifier from
-Apple and waits for a confirmed device licence for either install mode.
+On each catalogue refresh the server looks up the app's bundle identifier with
+Apple and waits for a confirmed licence before installation. On a personal
+iPhone or iPad under User Enrollment, BrewMDM sends Required apps with the
+InstallApplication command. For Device Enrollment:
 
 - **Required** installs automatically on an eligible device. The server uses
   an `app.managed` declaration when the device supports it, and otherwise
@@ -399,16 +406,20 @@ local data. Check whether anyone needs to keep that data before withdrawing it.
 
 ### Withdraw a group assignment
 
-When a device leaves the assignment's groups, or the assignment is removed, a
-licence the assignment allocated is released and any other licence stays
-assigned. An app sent as a command stays installed, unless the assignment has
+When you withdraw an assignment, a device leaves its groups or an enrolment
+ends, BrewMDM releases a licence it allocated only if no remaining assignment
+needs it. A shared user licence stays assigned while another enrolled device
+on the same account still needs the app. Other licences stay assigned.
+
+On withdrawal, an app sent as a command stays installed unless the assignment has
 **Remove when unassigned** on. This is off for new assignments. Turning it
 on can delete local app data without another prompt when a group rule
 stops matching. To keep a command-installed app, clear the option and
 save before removing the group.
 
-**Remove when management is removed** applies to future install commands
-only. Every assignment covering the device must opt in.
+With Device Enrollment, **Remove when management is removed** applies to future
+install commands only. Every assignment covering the device must opt in. With
+User Enrollment, Apple always removes managed apps when enrolment ends.
 
 An app sent as a declaration
 loses its declaration, and Apple removes a declaratively managed app when its

@@ -77,7 +77,7 @@ export type AppsCatalogueWriteTransport = (
   status?: 200 | 202,
 ) => Promise<unknown>
 
-// Assignment is recorded intent. The counts are licence assignments per serial
+// Assignment is recorded intent. The counts are licence assignments per holder
 // from the Apps and Books ledger: deployed is a licence Apple confirmed, never
 // an observed installation.
 export const automaticUpdateChoices = [
@@ -176,7 +176,6 @@ const licenceAutomationStates = [
   'licence-outcome-unknown',
   'licence-conflict',
   'retry-exhausted',
-  'management-app-only',
   'managed-account-pending',
 ] as const
 const installStates = [

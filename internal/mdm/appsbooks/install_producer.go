@@ -98,13 +98,12 @@ const installLicenceHolderSQL = `COALESCE(i.serial_number,i.client_user_id::text
 
 // addUserInstallRowsSQL is addInstallRowsSQL for an iPhone or iPad under User
 // Enrolment, whose licence holder is the user registered for its Managed Apple
-// Account. Only the management app ($3) is installed there, and only as Required:
-// an Optional offer appears inside that app and needs the declaration route.
+// Account. Only Required apps take this command route. Optional offers need
+// a declaration and appear inside the management app.
 const addUserInstallRowsSQL = `WITH ` + coveredInstallsCTE + `
 INSERT INTO mdm_apps_books_installs(id,unit_id,adam_id,pricing_param,enrolment_id,client_user_id,install_mode)
 SELECT gen_random_uuid(),$1,c.adam_id,c.pricing_param,e.id,u.id,c.install_mode
 FROM covered c JOIN mdm_enrolments e ON e.id=c.enrolment_id JOIN mdm_devices d ON d.device_channel_id=e.device_channel_id
-JOIN mdm_apps_books_asset_bundles b ON b.adam_id=c.adam_id AND lower(b.bundle_identifier)=lower($3)
 JOIN mdm_apps_books_users u ON u.unit_id=$1 AND u.account=` + managedAccountSQL + `
 WHERE c.install_mode='Required' AND ` + userEnrolledMobileSQL + `
  AND NOT EXISTS (SELECT 1 FROM mdm_apps_books_installs i WHERE i.unit_id=$1 AND i.adam_id=c.adam_id AND i.pricing_param=c.pricing_param AND i.enrolment_id=e.id AND i.retired_at IS NULL)
@@ -307,14 +306,8 @@ func syncInstalls(ctx context.Context, tx pgx.Tx, unitID uuid.UUID) error {
 	if _, err := tx.Exec(ctx, addInstallRowsSQL, unitID, installRowsPerPass); err != nil {
 		return err
 	}
-	bundle, err := managementAppBundleID(ctx, tx)
-	if err != nil {
+	if _, err := tx.Exec(ctx, addUserInstallRowsSQL, unitID, installRowsPerPass); err != nil {
 		return err
-	}
-	if bundle != "" {
-		if _, err := tx.Exec(ctx, addUserInstallRowsSQL, unitID, installRowsPerPass, bundle); err != nil {
-			return err
-		}
 	}
 	if _, err := tx.Exec(ctx, failLicenceInstallsSQL, unitID); err != nil {
 		return err
@@ -322,7 +315,7 @@ func syncInstalls(ctx context.Context, tx pgx.Tx, unitID uuid.UUID) error {
 	if _, err := tx.Exec(ctx, resumeLicensedInstallsSQL, unitID); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, bindStoreRequestsSQL, unitID)
+	_, err := tx.Exec(ctx, bindStoreRequestsSQL, unitID)
 	return err
 }
 

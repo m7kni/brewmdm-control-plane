@@ -617,7 +617,7 @@ const openGroupAssignment = (page) =>
     })
     .click()
 const coverageName = 'Managed configuration coverage'
-const groupLicenceChoice = 'Allocate device licences for these groups'
+const groupLicenceChoice = 'Allocate licences for these groups'
 
 const cataloguePath = '/api/v1/mdm/apps-catalogue'
 

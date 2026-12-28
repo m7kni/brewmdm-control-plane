@@ -229,7 +229,7 @@ func addAppsAssignmentOpenAPI(document map[string]any) {
 		"ownership":        codeOwnershipMetadataSchema(), "ownedAssignmentId": map[string]any{"type": "string", "format": "uuid", "description": "Install assignment ID, present with ownership. Name it to suspend code ownership."},
 	})
 	counts := closedOpenAPIObject([]string{"deployed", "pending", "failed"}, map[string]any{
-		"deployed": map[string]any{"type": "integer", "minimum": 0, "description": "Serials whose licence Apple confirmed as assigned. No installation is observed."},
+		"deployed": map[string]any{"type": "integer", "minimum": 0, "description": "Licences Apple confirmed as assigned to a device or a Managed Apple Account. No installation is observed."},
 		"pending":  map[string]any{"type": "integer", "minimum": 0, "description": "Serials with a prepared or accepted request, or an uncertain outcome awaiting reconciliation."},
 		"failed":   map[string]any{"type": "integer", "minimum": 0, "description": "Serials whose newest request failed."},
 	})
@@ -237,7 +237,7 @@ func addAppsAssignmentOpenAPI(document map[string]any) {
 		"unitId": id, "adamId": adamText, "pricingParam": pricingText,
 		"groups":                 map[string]any{"type": "array", "items": group, "maxItems": limits.GroupsPerAsset},
 		"counts":                 counts,
-		"allocateDeviceLicences": map[string]any{"type": "boolean", "description": "Automatic device licence allocation for assigned groups was explicitly enabled. This is not an install outcome."},
+		"allocateDeviceLicences": map[string]any{"type": "boolean", "description": "Automatic licence allocation for assigned groups was explicitly enabled. This is not an install outcome."},
 	})
 	schemas["AppsAssignmentRead"] = closedOpenAPIObject([]string{"asOf", "items"}, map[string]any{
 		"asOf":  map[string]any{"type": "string", "format": "date-time"},
@@ -247,8 +247,8 @@ func addAppsAssignmentOpenAPI(document map[string]any) {
 		"unitId": id, "adamId": adamText, "pricingParam": pricingText,
 		"installMode":              assignmentMode,
 		"groupConfigurations":      map[string]any{"type": "array", "maxItems": limits.GroupsPerAsset, "items": edit, "description": "At most one edit per selected group. Saved atomically with group intent. Omitted choices are unchanged. Removing an install assignment does not withdraw independent Library coverage. Stale selections, unavailable assets and conflicting references return 409."},
-		"groupIds":                 map[string]any{"type": "array", "items": id, "maxItems": limits.GroupsPerAsset, "uniqueItems": true, "description": "The exact groups the asset is assigned to; empty withdraws it, including any managed device licences."},
-		"allocateDeviceLicences":   map[string]any{"type": "boolean", "description": "Manage device licences for the selected groups. Omission preserves existing intent. False stops allocating to groups and releases only licences allocated by the plan that no remaining licence assignment needs."},
+		"groupIds":                 map[string]any{"type": "array", "items": id, "maxItems": limits.GroupsPerAsset, "uniqueItems": true, "description": "The exact groups the asset is assigned to. An empty list withdraws group assignments and releases only licences the plan allocated that no remaining assignment needs."},
+		"allocateDeviceLicences":   map[string]any{"type": "boolean", "description": "Allocate licences for the selected groups by device or, on an iPhone or iPad under User Enrolment, by Managed Apple Account. Omission preserves existing intent. False stops allocating to groups and releases only licences allocated by the plan that no remaining licence assignment needs."},
 		"removeOnUnassignGroupIds": map[string]any{"type": "array", "items": id, "maxItems": limits.GroupsPerAsset, "uniqueItems": true, "description": "Exact opted-in subset of groupIds. Omission preserves saved choices; new groups default off. Enabling requires device.destructive. Only MDM roster exits or withdrawals with no other coverage and a current acknowledged command install qualify. An edit or on-demand evaluation that causes one must also be authorised for device.destructive. A scheduled evaluation of a group rule involves no person: the saved choice authorises the removal, which is audited without an actor. To withdraw without automatic removal, turn off the option in a separate edit first."},
 		"removeOnUnenrolGroupIds":  map[string]any{"type": "array", "items": id, "maxItems": limits.GroupsPerAsset, "uniqueItems": true, "description": "Exact opted-in subset of groupIds. Omission preserves existing intent; new assignments default off. Enabling requires device.destructive. Only affects future InstallApplication commands; any covering assignment left off takes precedence."},
 		"groupAutomaticUpdates": map[string]any{"type": "array", "maxItems": limits.GroupsPerAsset, "items": closedOpenAPIObject([]string{"groupId", "automaticUpdates"}, map[string]any{
@@ -258,7 +258,7 @@ func addAppsAssignmentOpenAPI(document map[string]any) {
 	read := map[string]any{
 		"summary":     "Read the groups each Apps and Books asset is assigned to, with ledger counts",
 		"parameters":  []any{map[string]any{"name": "includeConfiguration", "in": "query", "schema": map[string]any{"type": "boolean", "const": true}, "description": "Also return assignment IDs, current Library coverage and credential references for authorised groups. Requires operations.create as well as FleetRead. Omit for the ordinary view."}},
-		"description": "FleetRead reauthorized in one read-only repeatable-read snapshot. Counts are licence assignments per serial; deployed is an Apple-confirmed licence, never an installation.",
+		"description": "FleetRead reauthorized in one read-only repeatable-read snapshot. Counts are licence assignments per device serial or Managed Apple Account. Devices under User Enrolment share one licence per app and account in the same library. Deployed is an Apple-confirmed licence, never an installation.",
 		"security":    []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}},
 		"responses":   map[string]any{"200": map[string]any{"description": "Assignments", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/AppsAssignmentRead"}}}}},
 	}
@@ -344,7 +344,7 @@ func addAppsAssignmentDevicesOpenAPI(paths, schemas map[string]any, id, adam, pr
 		"licence":           map[string]any{"type": "string", "enum": []string{"assigned", "released", "uncertain", "unrecorded", "not-device-enrolment", "identity-unavailable", "identity-ambiguous"}},
 		"licenceAt":         nullableStamp,
 		"request":           map[string]any{"oneOf": []any{request, map[string]any{"type": "null"}}},
-		"licenceAutomation": map[string]any{"type": "string", "enum": []string{"queued", "pending", "assigned", "withdrawn", "device-ineligible", "install-right-missing", "asset-unavailable", "location-unavailable", "licence-outcome-unknown", "licence-conflict", "retry-exhausted", "management-app-only", "managed-account-pending"}, "description": "What the licence worker did last. management-app-only: on a User Enrolment, only the management app named in Settings can be licensed, to the person. managed-account-pending: Apple has not yet associated that person's Managed Apple Account with the Apps and Books library."},
+		"licenceAutomation": map[string]any{"type": "string", "enum": []string{"queued", "pending", "assigned", "withdrawn", "device-ineligible", "install-right-missing", "asset-unavailable", "location-unavailable", "licence-outcome-unknown", "licence-conflict", "retry-exhausted", "managed-account-pending"}, "description": "Current licence automation state. On User Enrolment, managed-account-pending means Apple has not yet associated the person's Managed Apple Account with the Apps and Books library."},
 		"removeOnUnassign":  map[string]any{"type": "boolean", "description": "Present only for a current direct assignment. True opts in to confirmed command-route removal; it never removes an app automatically."},
 		"removeOnUnenrol":   map[string]any{"type": "boolean", "description": "Present only for a current direct assignment. Saved intent for future InstallApplication commands, not a device outcome."},
 		"automaticUpdates":  appsAutomaticUpdatesOpenAPI("Present only for a current direct assignment. " + automaticUpdatesDelivery),

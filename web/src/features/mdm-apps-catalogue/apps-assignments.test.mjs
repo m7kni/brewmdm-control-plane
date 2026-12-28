@@ -458,12 +458,12 @@ test('device licensing sends explicit intent and keeps failures separate from Ap
     installedApps: { ...devices.installedApps, groups: new Map() },
   })
   assert.deepEqual(await client.readAssignmentDevices(asset, null), parsed())
-  for (const outcome of ['management-app-only', 'managed-account-pending']) {
+  devices.devices[0].licenceAutomation = 'managed-account-pending'
+  assert.deepEqual(await client.readAssignmentDevices(asset, null), parsed())
+  for (const outcome of ['management-app-only', 'installed']) {
     devices.devices[0].licenceAutomation = outcome
-    assert.deepEqual(await client.readAssignmentDevices(asset, null), parsed())
+    await assert.rejects(() => client.readAssignmentDevices(asset, null))
   }
-  devices.devices[0].licenceAutomation = 'installed'
-  await assert.rejects(() => client.readAssignmentDevices(asset, null))
 })
 
 test('managed app removals preserve device outcomes and require a blocker for a refusal', async () => {
@@ -884,7 +884,11 @@ test('the detail edits the assignment and never claims an installation', () => {
     }),
   )
   assert.match(markup, /3 deployed, 4 pending, 1 failed/u)
-  assert.match(markup, /an installation is not observed/u)
+  assert.match(markup, /licences per device or Managed Apple Account/u)
+  assert.match(
+    markup,
+    /Apple confirmed the licence assignment, not that the app is installed/u,
+  )
   assert.match(markup, /does not\s+grant a licence|does not grant a licence/u)
   assert.match(markup, /Install mode for selected groups/u)
   assert.match(markup, /value="optional">Optional/u)

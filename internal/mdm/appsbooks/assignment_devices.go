@@ -138,10 +138,9 @@ type AssignmentRequest struct {
 
 // Match the current direct and unique verified endpoint membership paths also
 // used for managed-app removal. UNION deduplicates overlaps before pagination.
-// The Apple ledger is keyed by licence holder (a serial or, on a User Enrolment
-// with the management app, $7, the registered user), not by enrolment or Apple
-// event ID. Never
-// attribute it to either current device when two active channels share a serial.
+// The Apple ledger is keyed by licence holder (a serial or, on a User Enrolment,
+// the registered user), not by enrolment or Apple event ID. Never attribute it
+// to either current device when two active channels share a serial.
 const assignmentMembersSQL = appconfig.AssignmentMembersSQL
 
 // assignmentCoverageCTE names the enrolments an asset's assignments reach. It
@@ -154,10 +153,12 @@ const assignmentCoverageCTE = `groups AS (
  UNION SELECT enrolment_id FROM mdm_apps_books_licence_targets WHERE (unit_id,adam_id,pricing_param)=($1,$2,$3)
 )`
 
+// Ignore the retired management-app restriction on targets the worker has
+// not yet revisited. The current licence plan supplies their queued state.
 const assignmentDevicesSQL = `WITH ` + assignmentCoverageCTE + `, page AS (
  SELECT e.id,d.device_channel_id,e.enrolment_type,d.authentication_generation,
   CASE WHEN e.enrolment_type='device' THEN d.serial_number ELSE u.id::text END AS holder,
-  ` + userEnrolledMobileSQL + ` AND EXISTS (SELECT 1 FROM mdm_apps_books_asset_bundles b WHERE b.adam_id=$2 AND lower(b.bundle_identifier)=lower($7)) AS user_licensed
+  ` + userEnrolledMobileSQL + ` AS user_licensed
  FROM members m JOIN mdm_enrolments e ON e.id=m.enrolment_id JOIN mdm_devices d ON d.device_channel_id=e.device_channel_id
  LEFT JOIN mdm_apps_books_users u ON u.unit_id=$1 AND e.enrolment_type='user-enrollment-device' AND u.account=` + managedAccountSQL + `
  WHERE e.id>$4 AND ($6::uuid IS NULL OR e.id=$6) AND e.enabled AND NOT e.checked_out AND e.user_channel_id IS NULL ORDER BY e.id LIMIT $5
@@ -173,7 +174,7 @@ const assignmentDevicesSQL = `WITH ` + assignmentCoverageCTE + `, page AS (
 SELECT p.id, CASE WHEN p.refusal IS NOT NULL THEN p.refusal WHEN l.uncertain THEN 'uncertain'
  WHEN l.assigned THEN 'assigned' WHEN l.confirmed_at IS NOT NULL THEN 'released' ELSE 'unrecorded' END,
  CASE WHEN NOT l.uncertain THEN l.confirmed_at END, j.operation, j.state, j.at,
- COALESCE(worker.outcome,CASE WHEN plan.enabled THEN 'queued' ELSE '' END), direct.remove_on_unassign, direct.remove_on_unenroll, direct.automatic_updates
+ COALESCE(NULLIF(worker.outcome,'management-app-only'),CASE WHEN plan.enabled THEN 'queued' ELSE '' END), direct.remove_on_unassign, direct.remove_on_unenroll, direct.automatic_updates
 FROM identities p
 LEFT JOIN mdm_apps_books_enrolment_assignments direct ON (direct.unit_id,direct.adam_id,direct.pricing_param,direct.enrolment_id)=($1,$2,$3,p.id) AND direct.removed_at IS NULL
 LEFT JOIN mdm_apps_books_licence_plans plan ON (plan.unit_id,plan.adam_id,plan.pricing_param)=($1,$2,$3)
@@ -240,11 +241,7 @@ func (s *CatalogueService) ReadAssignmentDevicePage(ctx context.Context, session
 }
 
 func (s *CatalogueService) readAssignmentDevicePage(ctx context.Context, tx pgx.Tx, unit uuid.UUID, asset Asset, after uuid.UUID, enrolment *uuid.UUID, out *AssignmentDeviceRead) error {
-	bundle, err := managementAppBundleID(ctx, tx)
-	if err != nil {
-		return err
-	}
-	rows, err := tx.Query(ctx, assignmentDevicesSQL, unit, asset.AdamID, asset.PricingParam, after, s.maxLibraries+1, enrolment, bundle)
+	rows, err := tx.Query(ctx, assignmentDevicesSQL, unit, asset.AdamID, asset.PricingParam, after, s.maxLibraries+1, enrolment)
 	if err != nil {
 		return err
 	}

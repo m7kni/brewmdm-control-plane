@@ -1385,7 +1385,6 @@ var handwritten = map[digest]Metadata{
 	{0x32f17aa29668bbf9, 0x9e2be4f390565533}: {Name: "brewfile.Service.History", Operation: "SELECT"},
 	{0x32f49c4cb3270f29, 0x427456180c65f196}: {Name: "endpoint.lockApprovedClaimForConsumptionProof", Operation: "SELECT"},
 	{0x33056e56cbfa393f, 0x919d7d6f4b3f8ab8}: {Name: "maintenancewindow.loadApplicable", Operation: "SELECT"},
-	{0x330957cdb439d8d4, 0xfb5e3d655888ed41}: {Name: "appsbooks.userLicenceHolder", Operation: "SELECT"},
 	{0x3312e9cd7c4b438a, 0x09792244659a727a}: {Name: "profiles.PostgresStore.persistValidatedIntentTx#5", Operation: "INSERT"},
 	{0x33167f565d9a6b7a, 0xca5e995424576922}: {Name: "appsbooks.lockRegistrationCandidate#2", Operation: "SELECT"},
 	{0x3318eecdf91b660c, 0x53f3938efd024afe}: {Name: "oidc.retireNamespace#5", Operation: "SELECT"},

@@ -213,7 +213,7 @@ export function recordedAsset(
 }
 
 const licenceNote =
-  'Counts are licences per device serial from the Apps and Books ledger. Deployed is a licence Apple confirmed as assigned; an installation is not observed.'
+  'Counts are licences per device or Managed Apple Account. Deployed means Apple confirmed the licence assignment, not that the app is installed.'
 
 const baseColumns: readonly TableColumn<AssetRow, AssetSortKey>[] = [
   {
@@ -797,10 +797,10 @@ export function AssetDetails({
       )}
       <p>
         Selecting groups does not grant a licence. If you choose to allocate
-        device licences, BrewMDM requests them and waits for Apple to confirm.
-        With allocation off, the assignment uses only existing device licences.
-        Required apps install automatically on eligible devices with a licence.
-        Optional apps need a management app for self-service.
+        licences, BrewMDM requests them and waits for Apple to confirm. With
+        allocation off, the assignment uses only existing licences. Required
+        apps install automatically on eligible devices with a licence. Optional
+        apps need a management app for self-service.
       </p>
       {found === null ? null : (
         <OwnedGroups
@@ -1153,12 +1153,13 @@ function AssetGroupLicenceEditor({
               }
               onChange={(event) => setAllocationChoice(event.target.checked)}
             />
-            Allocate device licences for these groups
+            Allocate licences for these groups
           </label>
           <p id={licenceHelp} className="m-0 text-sm text-ink-muted">
-            Requests a licence for each eligible device. When you withdraw the
-            assignment or a device leaves its scope, BrewMDM releases only
-            licences allocated by this assignment.
+            Requests a licence for each eligible device. On iPhone and iPad with
+            User Enrolment, devices with the same Managed Apple Account share
+            one licence for this app. BrewMDM releases licences it allocated
+            when no assignment needs them.
           </p>
         </div>
       ) : null}
