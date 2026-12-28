@@ -68,6 +68,10 @@ const managedCatalogueQueryV2 uint64 = 2
 // and is the version of their selection. Signed-package selections stay v1.
 const managedCatalogueQueryV3 uint64 = 3
 
+// managedCatalogueQueryV4 adds what the Mac has installed to each item of a
+// version 3 page. Selections keep their versions.
+const managedCatalogueQueryV4 uint64 = 4
+
 var agentManagedItemsQuerySchema = strictObject{fields: map[string]strictRule{
 	"schemaVersion": {kind: strictNumber}, "localUser": {kind: strictObjectKind, object: agentCatalogueLocalUserSchema},
 	"search": {kind: strictString}, "category": {kind: strictString}, "cursor": {kind: strictString},
@@ -88,12 +92,12 @@ func (routes agentManagedItemsRoutes) query(writer http.ResponseWriter, request 
 	localUser, userOK := decodeAgentCatalogueLocalUser(fields["localUser"])
 	search, _ := decodeJSONString(fields["search"])
 	version, versionOK := decodeAgentCatalogueInteger(fields["schemaVersion"])
-	versionOK = versionOK && version >= int64(catalogueprotocol.CatalogueV1FormatVersion) && version <= int64(managedCatalogueQueryV3)
+	versionOK = versionOK && version >= int64(catalogueprotocol.CatalogueV1FormatVersion) && version <= int64(managedCatalogueQueryV4)
 	if !versionOK || !userOK || uint64(len(search)) > catalogueprotocol.CatalogueV1ManagedSearchUTF8BytesMaximum {
 		agentSchemaFailure(writer)
 		return
 	}
-	query := pkgcatalogue.DeviceCatalogueQuery{SchemaVersion: uint64(version), LocalUser: pkgcatalogue.DeviceLocalUser{UID: localUser.UID, AuditSessionID: localUser.AuditSessionID}, Search: search} // #nosec G115 -- the version is 1 to 3.
+	query := pkgcatalogue.DeviceCatalogueQuery{SchemaVersion: uint64(version), LocalUser: pkgcatalogue.DeviceLocalUser{UID: localUser.UID, AuditSessionID: localUser.AuditSessionID}, Search: search} // #nosec G115 -- the version is 1 to 4.
 	// Version 1 has no category. A present one is a filter, never a browse, so an
 	// empty, blank or untrimmed value is refused here like any invalid member.
 	if raw, present := fields["category"]; present {
@@ -114,10 +118,10 @@ func (routes agentManagedItemsRoutes) query(writer http.ResponseWriter, request 
 		query.Cursor = &cursor
 	}
 	result, err := routes.service.DeviceSelfServiceCatalogue(request.Context(), digest, query)
-	if errors.Is(err, pkgcatalogue.ErrInvalid) && query.SchemaVersion == managedCatalogueQueryV3 && query.Cursor == nil {
-		// A Mac reads 400 on its first version 3 page as a server without version 3,
-		// and browses version 2 without App Store apps. This query is valid, so what
-		// the service refused is its own fault.
+	if errors.Is(err, pkgcatalogue.ErrInvalid) && query.SchemaVersion >= managedCatalogueQueryV3 && query.Cursor == nil {
+		// A Mac reads 400 on its first version 3 or 4 page as a server without that
+		// version, and browses the one before it with less to show. This query is
+		// valid, so what the service refused is its own fault.
 		err = pkgcatalogue.ErrObjectUnavailable
 	}
 	if err != nil {

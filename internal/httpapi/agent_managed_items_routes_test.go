@@ -183,12 +183,21 @@ func TestManagedCatalogueServesStoreItemsInVersion3Only(t *testing.T) {
 	}
 }
 
-// A Mac takes 400 on its first version 3 page for a server without version 3 and
-// then shows no App Store apps, without a word. So no failure behind a valid
+// A Mac takes 400 on its first version 3 or 4 page for a server without that
+// version and then shows less, without a word. So no failure behind a valid
 // first query may be a 400. A refused cursor stays one: the Mac starts again.
 func TestManagedCatalogueFirstVersion3PageIsNever400(t *testing.T) {
 	t.Parallel()
-	first := `{"schemaVersion":3,` + managedUserWire
+	for _, version := range []string{"3", "4"} {
+		t.Run("version "+version, func(t *testing.T) {
+			t.Parallel()
+			firstManagedPageIsNever400(t, `{"schemaVersion":`+version+`,`+managedUserWire)
+		})
+	}
+}
+
+func firstManagedPageIsNever400(t *testing.T, first string) {
+	t.Helper()
 	for name, body := range map[string]string{
 		"browse":           first + `}`,
 		"blank search":     first + `,"search":"  "}`,
@@ -205,8 +214,8 @@ func TestManagedCatalogueFirstVersion3PageIsNever400(t *testing.T) {
 	}
 	cursor := base64.RawURLEncoding.EncodeToString(make([]byte, base64.RawURLEncoding.DecodedLen(int(catalogueprotocol.CatalogueV1ManagedCursorUTF8Bytes))))
 	for name, body := range map[string]string{
-		"refused version 3 cursor": first + `,"cursor":"` + cursor + `"}`,
-		"version 2":                `{"schemaVersion":2,` + managedUserWire + `}`,
+		"refused cursor": first + `,"cursor":"` + cursor + `"}`,
+		"version 2":      `{"schemaVersion":2,` + managedUserWire + `}`,
 	} {
 		if response, _ := sendManagedItems(t, &agentManagedItemsFake{err: pkgcatalogue.ErrInvalid}, agentManagedItemsQueryPath, body, ""); response.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", name, response.Code)

@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -125,6 +126,11 @@ type StoreOffer struct {
 	DisplayName      string
 	RequestAvailable bool
 	Request          *StoreRequest
+	// Bundle is the app's verified bundle identifier. InstallState
+	// (observation.State*) and InstalledVersion are set by PlaceStoreOffersTx.
+	Bundle           string
+	InstallState     string
+	InstalledVersion string
 }
 
 // storeOffersSQL lists the assets that only optional assignments offer to
@@ -140,7 +146,7 @@ const storeOffersSQL = `WITH ` + enrolmentSourcesCTE + `, authored AS (
  SELECT unit_id,adam_id,pricing_param,(array_agg(group_assignment_id ORDER BY assigned_at,group_assignment_id))[1] AS offer
  FROM authored GROUP BY unit_id,adam_id,pricing_param HAVING bool_and(install_mode='optional')
 )
-SELECT o.unit_id,o.adam_id,o.pricing_param,o.offer,COALESCE(NULLIF(b.store_name,''),b.bundle_identifier),
+SELECT o.unit_id,o.adam_id,o.pricing_param,o.offer,COALESCE(NULLIF(b.store_name,''),b.bundle_identifier),b.bundle_identifier,
  NOT EXISTS (` + livePatcherTitleClaimsSQL + `
   AND claim.enrolment_id=$1 AND lower(item.target_bundle_identifier)=lower(b.bundle_identifier))
  AND (COALESCE(p.enabled,false) OR EXISTS (SELECT 1 FROM mdm_apps_books_assignments l
@@ -166,7 +172,7 @@ func StoreOffersTx(ctx context.Context, tx pgx.Tx, device, enrolment uuid.UUID, 
 	}
 	offers, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (StoreOffer, error) {
 		var out StoreOffer
-		err := row.Scan(&out.Unit, &out.Asset.AdamID, &out.Asset.PricingParam, &out.OfferID, &out.DisplayName, &out.RequestAvailable)
+		err := row.Scan(&out.Unit, &out.Asset.AdamID, &out.Asset.PricingParam, &out.OfferID, &out.DisplayName, &out.Bundle, &out.RequestAvailable)
 		out.ItemID = StoreItemID(out.Unit, out.Asset)
 		return out, err
 	})
@@ -213,6 +219,55 @@ func StoreOffersTx(ctx context.Context, tx pgx.Tx, device, enrolment uuid.UUID, 
 		}
 	}
 	return offers, nil
+}
+
+// storeAnswerFreshSQL reports, for each App Store identifier in $2, whether an
+// app list received at $3 may decide what enrolment $1 has of it: it is within
+// $4 seconds, and the Mac took no current install of the app after it.
+const storeAnswerFreshSQL = `SELECT asked.adam_id,$3::timestamptz>=GREATEST(clock_timestamp()-make_interval(secs=>$4::double precision),taken.at)
+FROM unnest($2::text[]) AS asked(adam_id) LEFT JOIN (
+ SELECT i.adam_id,max(GREATEST(i.declared_at,CASE WHEN q.state='acknowledged' THEN q.updated_at END)) AS at
+ FROM mdm_apps_books_installs i LEFT JOIN mdm_enrolment_queue q ON q.id=i.queue_id AND q.enrolment_id=i.enrolment_id
+ WHERE i.enrolment_id=$1 AND i.adam_id=ANY($2::text[]) AND i.retired_at IS NULL GROUP BY i.adam_id
+) taken ON taken.adam_id=asked.adam_id`
+
+// PlaceStoreOffersTx sets what the Mac has of each offer from its latest app
+// list, received at the given time, or the zero time when it has given none.
+// Nobody needs to ask for an app that is up to date, or whose version Apple does
+// not place, so neither can be requested. It is for display: a submission does
+// not depend on it.
+func PlaceStoreOffersTx(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, offers []StoreOffer, list observation.InstalledList, at time.Time, limits observation.Limits) error {
+	if len(offers) == 0 {
+		return nil
+	}
+	adams := make([]string, len(offers))
+	for index, offer := range offers {
+		adams[index] = offer.Asset.AdamID
+	}
+	rows, err := tx.Query(ctx, storeAnswerFreshSQL, enrolment, adams, at, limits.InventoryFreshness.Seconds())
+	if err != nil {
+		return err
+	}
+	fresh := make(map[string]bool, len(offers))
+	var adam string
+	var decides bool
+	if _, err := pgx.ForEachRow(rows, []any{&adam, &decides}, func() error {
+		fresh[adam] = decides
+		return nil
+	}); err != nil {
+		return err
+	}
+	for index := range offers {
+		offer := &offers[index]
+		offer.InstallState = observation.StateUnknown
+		if fresh[offer.Asset.AdamID] {
+			offer.InstallState, offer.InstalledVersion = list.ObserveStoreApp(offer.Bundle, limits.ObservedVersionBytes)
+		}
+		if offer.InstallState == observation.StateUpToDate || offer.InstallState == observation.StateInstalled {
+			offer.RequestAvailable = false
+		}
+	}
+	return nil
 }
 
 func storeKeys(offers []StoreOffer) []any {

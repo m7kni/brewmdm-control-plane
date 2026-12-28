@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -300,5 +301,26 @@ func TestManagedCatalogueExactRequestReceipt(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT count(*) FROM mdm_self_service_request_receipts WHERE device_id = $1`, device); n != 1 {
 		t.Fatalf("receipt count = %d, want one", n)
+	}
+}
+
+// Submission refuses an app that another delivery route holds on the Mac, so the
+// page must not say that it can be requested.
+func TestManagedCatalogueOffersNoRequestForAnAppAnotherRouteHolds(t *testing.T) {
+	t.Parallel()
+	f := newSelfServiceFixture(t)
+	enrolment := f.mac(t, 8191)
+	token, device := f.agentMac(t, enrolment)
+	offer := f.offer(t, f.groupOf(t, enrolment), pkgcatalogue.ApprovalRequired)
+	router := f.managedCatalogueRouter(t)
+	if item, body := readStaffManagedSelection(t, router, device, offer); !item.RequestAvailable {
+		t.Fatalf("before another route holds the app: %s", body)
+	}
+	f.seedManagedAppOwnership(t, enrolment, "com.example.tool")
+	if _, _, err := f.service.SubmitSelfServiceRequest(f.ctx, token, submission("held app", "install", offer)); !errors.Is(err, pkgcatalogue.ErrConflict) {
+		t.Fatalf("a request for a held app = %v; want ErrConflict", err)
+	}
+	if item, body := readStaffManagedSelection(t, router, device, offer); item.RequestAvailable {
+		t.Errorf("a held app is offered with a request that the server refuses: %s", body)
 	}
 }

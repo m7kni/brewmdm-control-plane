@@ -169,6 +169,52 @@ func managedCatalogueStoreItem(entry appsbooks.StoreOffer) (catalogueprotocol.Ma
 	return item, true
 }
 
+// managedInstallState checks a version 4 install state against its contract. A
+// version the wire cannot carry is left out, and the state still stands.
+func managedInstallState(value, version string, requestAvailable bool) (state catalogueprotocol.ManagedCatalogueInstallStateV4, installed *string, ok bool) {
+	state = catalogueprotocol.ManagedCatalogueInstallStateV4(value)
+	switch state {
+	case catalogueprotocol.ManagedCatalogueInstallStateV4NotInstalled, catalogueprotocol.ManagedCatalogueInstallStateV4Unknown:
+		return state, nil, version == ""
+	case catalogueprotocol.ManagedCatalogueInstallStateV4UpToDate, catalogueprotocol.ManagedCatalogueInstallStateV4Installed:
+		if requestAvailable {
+			return state, nil, false
+		}
+	case catalogueprotocol.ManagedCatalogueInstallStateV4UpdateAvailable:
+	default:
+		return state, nil, false
+	}
+	if managedText(version) {
+		installed = &version
+	}
+	return state, installed, true
+}
+
+func managedCatalogueItemV4(entry pkgcatalogue.DeviceOfferedItem) (catalogueprotocol.ManagedCatalogueItemV4, bool) {
+	base, ok := managedCatalogueItemV2(entry)
+	state, version, stateOK := managedInstallState(entry.InstallState, entry.InstalledVersion, entry.RequestAvailable)
+	if !ok || !stateOK {
+		return catalogueprotocol.ManagedCatalogueItemV4{}, false
+	}
+	return catalogueprotocol.ManagedCatalogueItemV4{
+		ItemID: base.ItemID, DisplayName: base.DisplayName, OfferID: base.OfferID, RevisionID: base.RevisionID, TargetVersion: base.TargetVersion,
+		Approval: base.Approval, InstallState: state, InstalledVersion: version, RequestAvailable: base.RequestAvailable, Request: base.Request,
+		Description: base.Description, Category: base.Category, IconPNG: base.IconPNG,
+	}, true
+}
+
+func managedCatalogueStoreItemV4(entry appsbooks.StoreOffer) (catalogueprotocol.ManagedCatalogueStoreItemV4, bool) {
+	base, ok := managedCatalogueStoreItem(entry)
+	state, version, stateOK := managedInstallState(entry.InstallState, entry.InstalledVersion, entry.RequestAvailable)
+	if !ok || !stateOK {
+		return catalogueprotocol.ManagedCatalogueStoreItemV4{}, false
+	}
+	return catalogueprotocol.ManagedCatalogueStoreItemV4{
+		ItemID: base.ItemID, DisplayName: base.DisplayName, OfferID: base.OfferID, AppStoreID: base.AppStoreID,
+		InstallState: state, InstalledVersion: version, RequestAvailable: base.RequestAvailable, Request: base.Request,
+	}, true
+}
+
 // managedCataloguePage projects the page into the queried version's wire
 // record. A version 1 page never carries a version 2 member.
 func managedCataloguePage(version uint64, page pkgcatalogue.DeviceSelfService) (any, uint64, bool) {
@@ -214,6 +260,25 @@ func managedCataloguePage(version uint64, page pkgcatalogue.DeviceSelfService) (
 			response.StoreItems = append(response.StoreItems, item)
 		}
 		return response, catalogueprotocol.CatalogueV1ManagedPageV3ResponseBytesMaximum, true
+	case managedCatalogueQueryV4:
+		response := catalogueprotocol.ManagedCatalogueQueryResponseV4{SchemaVersion: version,
+			Items:      make([]catalogueprotocol.ManagedCatalogueItemV4, 0, len(page.Items)),
+			StoreItems: make([]catalogueprotocol.ManagedCatalogueStoreItemV4, 0, len(page.StoreItems)), NextCursor: page.NextCursor}
+		for _, entry := range page.Items {
+			item, ok := managedCatalogueItemV4(entry)
+			if !ok {
+				return nil, 0, false
+			}
+			response.Items = append(response.Items, item)
+		}
+		for _, entry := range page.StoreItems {
+			item, ok := managedCatalogueStoreItemV4(entry)
+			if !ok {
+				return nil, 0, false
+			}
+			response.StoreItems = append(response.StoreItems, item)
+		}
+		return response, catalogueprotocol.CatalogueV1ManagedPageV4ResponseBytesMaximum, true
 	default:
 		return nil, 0, false
 	}
