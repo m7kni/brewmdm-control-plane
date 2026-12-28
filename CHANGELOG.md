@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.14](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.13...v0.1.14) (2026-12-27)
+
+
+### Bug Fixes
+
+* **api:** publish parameter descriptions and fixed values ([#329](https://github.com/m7kni/brewmdm-control-plane/issues/329)) ([447f76b](https://github.com/m7kni/brewmdm-control-plane/commit/447f76bc0dd4a0035c1bf78ce2ca58fe7c7d3ac4))
+* **authz:** centralise retired capability handling ([#330](https://github.com/m7kni/brewmdm-control-plane/issues/330)) ([54b182e](https://github.com/m7kni/brewmdm-control-plane/commit/54b182e11a80f95f5223189082c6c44c76b0e20f))
+* **deps:** use postal-mime 4.3.1 for inbound mail ([#349](https://github.com/m7kni/brewmdm-control-plane/issues/349)) ([4dd1603](https://github.com/m7kni/brewmdm-control-plane/commit/4dd1603a643fd42d02bb63a08452e90c4044c34b))
+* **mdm:** align recovery lock status with verification ([#326](https://github.com/m7kni/brewmdm-control-plane/issues/326)) ([37fb885](https://github.com/m7kni/brewmdm-control-plane/commit/37fb885bc03dcf0739a5d5d2ba36c121a29bfd71))
+* **mdm:** require Store licences and distinguish optional app offers ([#323](https://github.com/m7kni/brewmdm-control-plane/issues/323)) ([07fb6b1](https://github.com/m7kni/brewmdm-control-plane/commit/07fb6b1147fb5d93cffe9de41647131aead9e6ff))
+* **patcher:** explain missing app inventory during verification ([#346](https://github.com/m7kni/brewmdm-control-plane/issues/346)) ([8c43cc6](https://github.com/m7kni/brewmdm-control-plane/commit/8c43cc64c593be018fe751d3bb45c6f3f3bc88c3))
+* retire old lists and receipts and show script expiry ([#339](https://github.com/m7kni/brewmdm-control-plane/issues/339)) ([db771a6](https://github.com/m7kni/brewmdm-control-plane/commit/db771a6588128ae49e6598b32d1d5aea721c6c0c))
+
 ## [0.1.13](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.12...v0.1.13) (2026-12-27)
 
 
