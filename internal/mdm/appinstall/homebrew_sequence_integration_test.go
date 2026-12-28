@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/checkin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 	"github.com/micromdm/plist"
 )
@@ -364,6 +365,41 @@ func TestHeldPreparationOriginalReport(t *testing.T) {
 			}
 		})
 	}
+	t.Run("cannot borrow the original observation", func(t *testing.T) {
+		tx, err := f.h.ApplicationPool().Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(f.ctx) }()
+		document, err := statusfacts.ReadEnrolment(f.ctx, tx, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var item statusfacts.Item
+		for _, candidate := range document.Items {
+			if candidate.StatusItem == "package.list" {
+				item = candidate
+			}
+		}
+		var declaration, version string
+		var requested time.Time
+		if err := tx.QueryRow(f.ctx, `SELECT d.identifier,p.expected_version,p.requested_at FROM mdm_agent_package_deliveries p JOIN mdm_declarations d ON d.id=p.declaration_id WHERE p.enrolment_id=$1`, e).Scan(&declaration, &version, &requested); err != nil {
+			t.Fatal(err)
+		}
+		other, channel := uuid.New(), "other-"+uuid.NewString()
+		if _, err := tx.Exec(f.ctx, `INSERT INTO mdm_devices(device_channel_id,platform,model_family,operating_system,os_version,authentication_generation) VALUES($1,'macos','Mac','macOS','26.0',gen_random_uuid())`, channel); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(f.ctx, `INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,topic,push_magic,token_hex,enabled,token_update_tally,supervised) VALUES($1,$2,$2,'device','com.example.test','magic','aa',true,1,true)`, other, channel); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []uuid.UUID{e, other} {
+			entry, err := item.InstalledWithEmptyRemoval(f.ctx, tx, id, declaration, fixturePreparationIdentity, version, requested)
+			if err != nil || (entry != nil) != (id == e) {
+				t.Fatalf("same enrolment %t: entry %+v, %v", id == e, entry, err)
+			}
+		}
+	})
 	// A replay does not reproject or give the evidence a new timestamp.
 	send(installed, marker)
 	f.release(t, 1)
@@ -413,6 +449,11 @@ func TestHeldPreparationRejectsUnprovenReports(t *testing.T) {
 	check() // The conflicting receipt is still in the incremental list.
 	send(map[string]any{"identifier": "other", "_removed": true}, map[string]any{"identifier": ""})
 	check() // The retained installed row is not from this latest invalid report.
+	failed := map[string]any{"identifier": fixturePreparationIdentity, "declaration-identifier": installed["declaration-identifier"], "state": "failed"}
+	send(failed, marker)
+	send(installed, marker) // Content deduplication points back before the failure.
+	f.markPackageListInvalid(t)
+	check()
 }
 
 func TestHeldStepsAreReleasedInOrderOnceTheMacReportsTheStepBefore(t *testing.T) {

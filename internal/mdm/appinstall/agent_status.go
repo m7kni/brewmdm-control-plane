@@ -134,8 +134,19 @@ func readAgentPackageObservations(ctx context.Context, tx pgx.Tx, enrolment uuid
 		}
 		if item.State != "reported" && item.State != "partial" {
 			for i := range result {
-				if result[i].IntentCurrent {
-					result[i].Observation = "unavailable"
+				target := &result[i]
+				if !target.IntentCurrent {
+					continue
+				}
+				target.Observation = "unavailable"
+				if target.RequestedBundleIdentifier == productionAgentPackage+preparationSuffix {
+					reported, err := item.InstalledWithEmptyRemoval(ctx, tx, enrolment, target.DeclarationIdentifier, target.RequestedBundleIdentifier, target.DeclaredVersion, target.requestedAt)
+					if err != nil {
+						return err
+					}
+					if reported != nil {
+						target.observe(reported)
+					}
 				}
 			}
 			return nil
@@ -159,14 +170,18 @@ func readAgentPackageObservations(ctx context.Context, tx pgx.Tx, enrolment uuid
 			if reported == nil || reported.ObservedAt.After(now) {
 				continue
 			}
-			target.Observation = "observed"
-			target.PackageIdentifier = &reported.Identifier
-			target.PackageState = reported.State
-			target.ObservedAt = &reported.ObservedAt
-			target.ReportID = &reported.ReportID
-			target.InstalledVersion = reported.InstalledVersion()
+			target.observe(reported)
 		}
 		return nil
 	}
 	return nil
+}
+
+func (target *AgentPackageStatus) observe(reported *statusfacts.PackageObservation) {
+	target.Observation = "observed"
+	target.PackageIdentifier = &reported.Identifier
+	target.PackageState = reported.State
+	target.ObservedAt = &reported.ObservedAt
+	target.ReportID = &reported.ReportID
+	target.InstalledVersion = reported.InstalledVersion()
 }
