@@ -80,17 +80,8 @@ func (s *Service) Report(ctx context.Context, deviceID string, raw []byte) (Repo
 		if _, err := tx.Exec(ctx, `DELETE FROM device_homebrew_dependency_edge_current WHERE device_id=$1`, device); err != nil {
 			return err
 		}
-		for _, pkg := range document.Packages {
-			for _, family := range []struct {
-				name  string
-				edges []protocol.HomebrewFormulaIdentityV1
-			}{{"declared", pkg.DeclaredDependencies}, {"installed", pkg.InstalledDependencies}} {
-				for _, edge := range family.edges {
-					if _, err := tx.Exec(ctx, `INSERT INTO device_homebrew_dependency_edge_current (device_id,observation_id,family,dependent_tap_key,dependent_token,dependency_tap_key,dependency_token) VALUES ($1,$2,$3,$4,$5,$6,$7)`, device, observation, family.name, tap(pkg.Identity), pkg.Identity.Token, tap(edge), edge.Token); err != nil {
-						return err
-					}
-				}
-			}
+		if err := insertEdges(ctx, tx, device, observation, document); err != nil {
+			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO device_homebrew_dependency_edge_heads (device_id,observation_id,collected_at,accepted_at) VALUES ($1,$2,$3,$4) ON CONFLICT (device_id) DO UPDATE SET observation_id=EXCLUDED.observation_id,collected_at=EXCLUDED.collected_at,accepted_at=EXCLUDED.accepted_at`, device, observation, collected, now)
 		return err
@@ -102,6 +93,29 @@ func (s *Service) Report(ctx context.Context, deviceID string, raw []byte) (Repo
 		return ReportResult{}, ErrUnavailable
 	}
 	return result, nil
+}
+
+// insertEdges writes every edge of the report with one statement, so that the
+// time the device row stays locked does not include a round trip for each edge.
+func insertEdges(ctx context.Context, tx pgx.Tx, device, observation uuid.UUID, document Document) error {
+	var families, dependentTaps, dependents, dependencyTaps, dependencies []string
+	for _, pkg := range document.Packages {
+		for _, family := range []struct {
+			name  string
+			edges []protocol.HomebrewFormulaIdentityV1
+		}{{"declared", pkg.DeclaredDependencies}, {"installed", pkg.InstalledDependencies}} {
+			for _, edge := range family.edges {
+				families = append(families, family.name)
+				dependentTaps = append(dependentTaps, tap(pkg.Identity))
+				dependents = append(dependents, pkg.Identity.Token)
+				dependencyTaps = append(dependencyTaps, tap(edge))
+				dependencies = append(dependencies, edge.Token)
+			}
+		}
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO device_homebrew_dependency_edge_current (device_id,observation_id,family,dependent_tap_key,dependent_token,dependency_tap_key,dependency_token)
+SELECT $1::uuid,$2::uuid,edge.* FROM unnest($3::text[],$4::text[],$5::text[],$6::text[],$7::text[]) AS edge(family,dependent_tap_key,dependent_token,dependency_tap_key,dependency_token)`, device, observation, families, dependentTaps, dependents, dependencyTaps, dependencies)
+	return err
 }
 func tap(identity protocol.HomebrewFormulaIdentityV1) string {
 	if identity.Tap == nil {
