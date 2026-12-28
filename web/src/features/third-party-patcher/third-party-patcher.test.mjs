@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
 
 const server = await createServer({
@@ -16,6 +17,9 @@ const model = await server.ssrLoadModule(
 )
 const devicePanel = await server.ssrLoadModule(
   '/src/features/third-party-patcher/DeviceAppAutoPatchPanel.tsx',
+)
+const { CapabilityProvider } = await server.ssrLoadModule(
+  '/src/auth/CapabilityContext.tsx',
 )
 const { consoleRoutes, consoleRouteForPath } = await server.ssrLoadModule(
   '/src/app/route-manifest.ts',
@@ -1030,4 +1034,60 @@ test('a refusal carries its issues, and a malformed answer is refused', async ()
     { ...view, revisions: [{ revision: 'one' }] },
   ])
     await assert.rejects(client(200, broken).api.view(), ConsoleAPIError)
+})
+
+test('App Auto-Patch device panel hides the fleet-only settings link from scoped sessions', () => {
+  const renderPanel = (props) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'custom',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            ...props,
+          },
+          createElement(devicePanel.DeviceAppAutoPatchPanel, {
+            enrolmentId: '44444444-4444-4444-8444-444444444444',
+            api: { device: () => new Promise(() => {}) },
+          }),
+        ),
+      ),
+    )
+  const href = /href="\/settings\/third-party-patcher"/u
+  assert.match(
+    renderPanel({ capabilities: ['fleet.read', 'operations.read'] }),
+    href,
+  )
+  assert.doesNotMatch(renderPanel({ capabilities: ['fleet.read'] }), href)
+  assert.doesNotMatch(
+    renderPanel({
+      deviceGroupScoped: true,
+      capabilities: ['fleet.read', 'operations.read'],
+    }),
+    href,
+  )
+  assert.doesNotMatch(
+    renderPanel({
+      capabilities: ['fleet.read', 'operations.read'],
+      assignments: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          customRoleId: '22222222-2222-4222-8222-222222222222',
+          limited: false,
+          capabilities: ['fleet.read'],
+        },
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          customRoleId: '44444444-4444-4444-8444-444444444444',
+          limited: true,
+          capabilities: ['operations.read'],
+        },
+      ],
+    }),
+    href,
+  )
 })

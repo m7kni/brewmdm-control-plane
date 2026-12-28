@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { FactList, Panel, QueryBoundary, Timestamp } from '../../components'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
   definitionFilesText,
@@ -42,7 +42,7 @@ export function DeviceAppAutoPatchPanel({
   readonly enrolmentId: string
   readonly api?: DeviceApi
 }) {
-  const { hasCapability } = useCapabilities()
+  const capabilities = useCapabilities()
   const query = useConsoleQuery({
     key: `device-app-auto-patch-${enrolmentId}`,
     load: (signal) => api.device(enrolmentId, signal),
@@ -63,7 +63,7 @@ export function DeviceAppAutoPatchPanel({
         >
           {(mac) => <DeviceAppAutoPatchFacts mac={mac} />}
         </QueryBoundary>
-        {hasCapability('operations.read') ? (
+        {consoleLinkVisible('third-party-patcher', capabilities) ? (
           <p>
             <Link to={consoleHref('third-party-patcher')}>
               App Auto-Patch settings and assignments
