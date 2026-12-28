@@ -177,11 +177,11 @@ func readAgentPackageObservations(ctx context.Context, tx pgx.Tx, enrolment uuid
 	return nil
 }
 
-func (target *AgentPackageStatus) observe(reported *statusfacts.PackageObservation) {
-	target.Observation = "observed"
-	target.PackageIdentifier = &reported.Identifier
-	target.PackageState = reported.State
-	target.ObservedAt = &reported.ObservedAt
-	target.ReportID = &reported.ReportID
-	target.InstalledVersion = reported.InstalledVersion()
+func (item *AgentPackageStatus) observe(reported *statusfacts.PackageObservation) {
+	item.Observation = "observed"
+	item.PackageIdentifier = &reported.Identifier
+	item.PackageState = reported.State
+	item.ObservedAt = &reported.ObservedAt
+	item.ReportID = &reported.ReportID
+	item.InstalledVersion = reported.InstalledVersion()
 }
