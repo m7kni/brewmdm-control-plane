@@ -43,6 +43,7 @@ func TestDirectoryAssignmentsAtSessionRefreshAndHandoff(t *testing.T) {
 	_, view, err := store.RefreshBrowserSession(ctx, token, csrf)
 	check(view, err)
 
+	deliveryCtx := NewDeliveryFixture(t)(ctx)
 	checkTarget := func(id uuid.UUID, writable bool) {
 		t.Helper()
 		target := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}
@@ -65,7 +66,7 @@ func TestDirectoryAssignmentsAtSessionRefreshAndHandoff(t *testing.T) {
 		if !d.HasFleetWide(authz.FleetRead) || d.HasFleetWide(authz.OperationsCreate) || d.Has(authz.OperationsCreate) != writable || d.IsOwner() {
 			t.Fatalf("queue authority: %+v, want writable=%v", d, writable)
 		}
-		result, err := CheckDelivery(ctx, tx, Pending{UserID: person.user, RequestID: uuid.New(), Target: target, Operation: write}, time.Now().Add(time.Second))
+		result, err := CheckDelivery(deliveryCtx, tx, Pending{UserID: person.user, RequestID: uuid.New(), Target: target, Operation: write}, time.Time{})
 		if err != nil || writable && (result.Result != Allow || result.Evidence.Assignment.UUID != operator) || !writable && (result.Result != Close || result.Reason != "scope-ended") {
 			t.Fatalf("handoff: %+v, %v, want writable=%v", result, err, writable)
 		}
@@ -105,6 +106,7 @@ func TestDirectoryAdminSessionAndDeliveryUseTheAdministrativeAssignment(t *testi
 		authz.VettedCommandsManage, authz.NotificationsManage, authz.BrewfilesManage, authz.IdentityManage, authz.RemediationManage,
 		authz.AuditExport, authz.SBOMExport, authz.SBOMVerifierMetadata,
 	}
+	deliveryCtx := NewDeliveryFixture(t)(ctx)
 	check := func(active bool) {
 		t.Helper()
 		tx, err := h.ApplicationPool().Begin(ctx)
@@ -128,7 +130,7 @@ func TestDirectoryAdminSessionAndDeliveryUseTheAdministrativeAssignment(t *testi
 			t.Fatalf("enrolment approval active=%t: %v", active, err)
 		}
 		pending := Pending{UserID: person.user, RequestID: uuid.New(), Target: devicescope.Target{Kind: devicescope.TargetEndpoint, ID: endpoint}, Operation: OperationFor("device.revoke", authz.DeviceRevoke)}
-		result, err := CheckDelivery(ctx, tx, pending, time.Now().Add(time.Second))
+		result, err := CheckDelivery(deliveryCtx, tx, pending, time.Time{})
 		if err != nil || active && (result.Result != Allow || result.Evidence.Assignment.UUID != adminID) || !active && result.Result != Close {
 			t.Fatalf("handoff active=%t: %+v, %v", active, result, err)
 		}

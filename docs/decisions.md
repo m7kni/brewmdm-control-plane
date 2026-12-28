@@ -143,6 +143,35 @@ Decided 2026-12-10.
 
 See [BrewMDM capabilities compared](guide/capabilities/index.md).
 
+### Ubuntu security updates use a reviewed package list and a host switch
+
+This decision governs planned Ubuntu 24.04 LTS security update delivery. BrewMDM does not install
+these updates yet.
+
+The planned delivery installs updates only from a server-signed, reviewed
+list of packages from the signed `noble-security` pocket, including linked dependency upgrades
+shown to the caller before confirmation. Anyone who holds `operations.create` within the host's
+scope will be able to request an update, including agent credentials within their issuer's live rights, and
+authority will be checked again before delivery. A separate root job on the host will verify the signed
+request itself and run only the system package manager, taking no commands, sources or flags
+from the server. The host's own local switch will start off and must be enabled by a host
+administrator before any update can run; a root stop file will stop new runs immediately. BrewMDM
+will not reboot the host or roll back a package change, will report reboot-required state before and
+after, and will never retry an uncertain outcome automatically. The device signer, the Homebrew
+service account and the Mac agents gain no new rights.
+
+Why: many security updates require linked library upgrades, so refusing linked packages would
+block routine fixes, while requiring a reviewed list and an explicit local switch bounds root
+execution to verified Ubuntu security packages without widening Homebrew or signer privileges.
+
+Turned down: keeping Ubuntu security updates report-only, refusing linked dependency upgrades
+outright, reserving update requests for Owners and Admins alone, or granting root rights to the
+Homebrew service or device signer.
+
+Decided 2026-12-28.
+
+See [Check Ubuntu security updates](guide/fleet-assurance/index.md#check-ubuntu-security-updates).
+
 ## What BrewMDM does not build
 
 ### No Secure Enclave custody of BrewMDM's own keys

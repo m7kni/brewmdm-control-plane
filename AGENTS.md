@@ -58,10 +58,14 @@ The limits below apply whatever the task:
   output, device-detail badge). Name a vendor BrewMDM integrates with (Intune/Graph) plainly.
 - The root helper signs and does nothing else: no command execution, no Homebrew mutation. Homebrew never runs
   as root: remote Homebrew operations go through the containment coordinator, on the service account.
-- Approved admin scripts will run as root by default, through a separate root job that verifies the server's
-  signed work itself and trusts nothing the service account can write. It is not
-  built yet: until it ships, scripts run as the service account and public security claims stay as they are.
-  Add no other path to root and no other mach service.
+- Approved admin scripts on macOS run as root by default through the separate `brewmdm-script-runner` root
+  job (`Launchd/uk.brewmdm.scripts.plist` in `brewmdm-macos-agent`), which verifies the server's signed work
+  itself and trusts nothing the service account can write. Linux devices receive no managed scripts.
+- On Ubuntu hosts, a separate root job is permitted solely for server-signed, reviewed Ubuntu security update
+  lists (decided 28 December 2026). It runs only the system package manager where the host's administrator has
+  switched it on locally (off by default) and takes no commands, sources or flags from the server. The signing
+  helper, the Homebrew service account (`brewmdm-formula`) and the Mac agents gain no new rights. Add no other
+  path to root and no other Mach service.
 - Never attempt Secure Enclave custody of BrewMDM's own keys (`HardwareBound` or `Attest` in an ACME payload is fine).
 - The companion executes nothing, and cask install stays fail-closed.
 - Apple developer account, signing configuration and key custody: touch nothing.
