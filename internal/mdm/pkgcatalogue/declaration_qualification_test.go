@@ -134,9 +134,9 @@ func TestCatalogueOptionalPackageProgressNeedsExactRevisionAndFreshApp(t *testin
 		InstallerVersion: "17", AppVersion: "1.2.4", PublishedAt: published,
 	}
 	app := pkgcatalogue.Observation{State: "reported", Version: &intent.AppVersion, ObservedAt: &inventoryAt}
-	status := func(body string, at time.Time) statusfacts.Item {
+	project := func(body string, at time.Time, full bool) statusfacts.Item {
 		t.Helper()
-		facts, err := statusfacts.Apply(statusfacts.Unreported(), []statusfacts.ItemValue{{Name: "package.list", Value: json.RawMessage(body)}}, true, uuid.New(), at, []string{"package.list"})
+		facts, err := statusfacts.Apply(statusfacts.Unreported(), []statusfacts.ItemValue{{Name: "package.list", Value: json.RawMessage(body)}}, full, uuid.New(), at, []string{"package.list"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -148,6 +148,7 @@ func TestCatalogueOptionalPackageProgressNeedsExactRevisionAndFreshApp(t *testin
 		t.Fatal("fixture contains no package status item")
 		return statusfacts.Item{}
 	}
+	status := func(body string, at time.Time) statusfacts.Item { return project(body, at, true) }
 	const offered = `[{"identifier":"com.example.tool.pkg","declaration-identifier":"example.catalogue.revision-a","state":"optional"}]`
 	const installing = `[{"identifier":"com.example.tool.pkg","declaration-identifier":"example.catalogue.revision-a","state":"installing","version":"17"}]`
 	const failed = `[{"identifier":"com.example.tool.pkg","declaration-identifier":"example.catalogue.revision-a","state":"failed","version":"17"}]`
@@ -167,6 +168,10 @@ func TestCatalogueOptionalPackageProgressNeedsExactRevisionAndFreshApp(t *testin
 	}
 	if got := intent.Observe(intent.Enrolment, intent.Generation, status(installed, packageAt), app, inventoryAt, limits); got.Revision != intent.Revision || got.PackageState != "installed" || !got.AppVersionObserved {
 		t.Fatalf("same-revision status plus later inventory should confirm the app version: %+v", got)
+	}
+	increment := installed[:len(installed)-1] + `,{"identifier":"","_removed":true}]`
+	if got := intent.Observe(intent.Enrolment, intent.Generation, project(increment, packageAt, false), app, inventoryAt, limits); got.PackageState != "installed" || !got.AppVersionObserved {
+		t.Fatalf("empty removal hid the installed catalogue revision: %+v", got)
 	}
 	// An installed receipt and fresh inventory must each match their own
 	// version. Matching either one alone does not confirm this publication.

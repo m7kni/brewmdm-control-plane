@@ -5,18 +5,18 @@ go 1.27.5
 require (
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3
-	github.com/aws/smithy-go v1.32.1
+	github.com/aws/smithy-go v1.33.0
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/coder/websocket v1.8.17
 	github.com/coreos/go-oidc/v3 v3.22.0
-	github.com/dlclark/regexp2/v2 v2.16.2
+	github.com/dlclark/regexp2/v2 v2.18.0
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-logr/logr v1.4.4
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.14.1
-	github.com/m7kni/brewmdm-protocol/go v0.0.0-20261227224635-e859b8c0dbb0
+	github.com/m7kni/brewmdm-protocol/go v0.0.0-20261228005513-ee075a2b2a23
 	github.com/micromdm/nanomdm v0.9.0
 	github.com/micromdm/plist v0.4.0
 	github.com/moby/moby/api v1.57.1

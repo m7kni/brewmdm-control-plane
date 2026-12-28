@@ -199,6 +199,10 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 	if echoed, err := json.Marshal(chosen.Settings); err != nil || string(echoed) != chosenSettings || chosen.Preferences.SHA256 == got.Preferences.SHA256 || chosen.ContentSHA256 == got.ContentSHA256 {
 		t.Fatalf("the chosen settings are not a new review of themselves: %s, %+v", echoed, chosen)
 	}
+	off := decodePatcherHTTP[thirdpartypatcher.AppAutoPatchPreview](t, post(previewPath, withSettings(`{"updateWithoutLogin":false}`), ""), http.StatusOK)
+	if off.Preferences.SHA256 != got.Preferences.SHA256 || off.ContentSHA256 != got.ContentSHA256 {
+		t.Fatal("leaving the scheduler off invalidated an existing review")
+	}
 	agent := decodePatcherHTTP[thirdpartypatcher.AppAutoPatchPreview](t, post(previewPath, withGroup(group.String()), admitted.Secret), http.StatusOK)
 	checkTargets(agent.Scope)
 	for _, invalid := range []struct {
@@ -216,6 +220,7 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 		{withSettings(`{"deadlineDays":7}`), "invalid-settings", http.StatusUnprocessableEntity},
 		{withSettings(`{"deadlineDays":1.5}`), "invalid-request", http.StatusBadRequest},
 		{withSettings(`{"notifications":"off"}`), "invalid-request", http.StatusBadRequest},
+		{withSettings(`{"updateWithoutLogin":"on"}`), "invalid-request", http.StatusBadRequest},
 		{withSettings(`{"deadlineTimeOfDay":"15:00"}`), "invalid-request", http.StatusBadRequest},
 		{withGroup("all"), "invalid-request", http.StatusBadRequest},
 		{withGroup(uuid.NewString()), "not-found", http.StatusNotFound},
@@ -572,6 +577,24 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 				t.Fatalf("deliverable consent was not reported: %+v", current)
 			}
 			write(withdraw(target, consent), 200)
+
+			// The scheduler belongs to this review, including its ignore-all
+			// profile. Replaying an earlier review must not opt a Mac in.
+			optIn := strings.TrimSuffix(audio, "}") + `,"settings":{"updateWithoutLogin":true}}`
+			background := decodePatcherHTTP[thirdpartypatcher.AppAutoPatchPreview](t, post(previewPath, optIn, admitted.Secret), 200)
+			if background.Preferences.SHA256 == preview.Preferences.SHA256 || background.TitlePreferencesSHA256 == preview.TitlePreferencesSHA256 || background.ContentSHA256 == preview.ContentSHA256 {
+				t.Fatal("the scheduler did not change both profiles and the review")
+			}
+			scheduled := write(`{`+target+`,"effect":"include","review":`+optIn+`,"contentSha256":"`+background.ContentSHA256+`"}`, 200)
+			needsReview(false)
+			current := decodePatcherHTTP[thirdpartypatcher.AssignmentSnapshot](t, settingRequest(http.MethodGet, path, "", "", &owner), 200)
+			if len(current.Assignments) != 1 || !current.Assignments[0].DeliveryReady {
+				t.Fatalf("missing scheduler assignment: %+v", current.Assignments)
+			}
+			if settings, err := json.Marshal(current.Assignments[0].Settings); err != nil || string(settings) != `{"updateWithoutLogin":true}` {
+				t.Fatalf("lost the scheduler setting on replay: %s, %v", settings, err)
+			}
+			write(withdraw(target, scheduled), 200)
 
 			// A mixed-case bundle must survive preview, publication and replay.
 			browser := uuid.NewString()

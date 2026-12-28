@@ -88,7 +88,8 @@ func (r *settingsReview) shows(t *testing.T, want thirdpartypatcher.AppAutoPatch
 	same := func(a, b *int) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
 	notices := got.Settings.Notifications == nil && want.Notifications == nil ||
 		got.Settings.Notifications != nil && want.Notifications != nil && *got.Settings.Notifications == *want.Notifications
-	if got.ID != r.current || got.NeedsReview || !same(got.Settings.DeferralMinutes, want.DeferralMinutes) || !same(got.Settings.DeadlineDays, want.DeadlineDays) || !notices {
+	if got.ID != r.current || got.NeedsReview || !same(got.Settings.DeferralMinutes, want.DeferralMinutes) || !same(got.Settings.DeadlineDays, want.DeadlineDays) || !notices ||
+		got.Settings.UpdateWithoutLogin != want.UpdateWithoutLogin {
 		t.Fatalf("assignment = %+v with settings %+v, want %+v without a new review", got, got.Settings, want)
 	}
 	return got
@@ -106,7 +107,7 @@ func TestDefinitionSettingsReachThePublishedPreferences(t *testing.T) {
 	}
 	plain := r.shows(t, thirdpartypatcher.AppAutoPatchSettings{})
 	deferral, deadline, notices := 1440, 3, false
-	chosen := thirdpartypatcher.AppAutoPatchSettings{DeferralMinutes: &deferral, DeadlineDays: &deadline, Notifications: &notices}
+	chosen := thirdpartypatcher.AppAutoPatchSettings{DeferralMinutes: &deferral, DeadlineDays: &deadline, Notifications: &notices, UpdateWithoutLogin: true}
 	if err := r.assign(t, chosen); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +130,10 @@ func TestDefinitionSettingsReachThePublishedPreferences(t *testing.T) {
 				t.Errorf("%s preferences: payload %d = %v, want %s", name, i, got, want)
 			}
 		}
-		for key, want := range map[string]any{"DeferralTimerMenu": "60,120,240,1440", "DeadlineDaysHard": uint64(3), "DaysUntilReset": uint64(7), "UpdatesAvailableNotificationsEnabled": false} {
+		for key, want := range map[string]any{
+			"DeferralTimerMenu": "60,120,240,1440", "DeadlineDaysHard": uint64(3), "DaysUntilReset": uint64(7), "UpdatesAvailableNotificationsEnabled": false,
+			"BackgroundPatchClosedAppsScheduler": "helperDaemon", "BackgroundPatchClosedAppsEnabled": name == "title",
+		} {
 			if got := profile.PayloadContent[0][key]; got != want {
 				t.Errorf("%s preferences: %s = %#v, want %#v", name, key, got, want)
 			}

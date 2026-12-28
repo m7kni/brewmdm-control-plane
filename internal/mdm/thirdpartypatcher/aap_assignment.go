@@ -216,7 +216,7 @@ func (s *Service) ChangeAssignment(ctx context.Context, session auth.Session, in
 			// of its preferences. Consent without one could not be replayed, and a
 			// publication without definitions is never sent.
 			if (!published || definitions == nil) && p.Settings != (AppAutoPatchSettings{}) {
-				message := "Select the reviewed title, and approve its definitions package and the App Auto-Patch installer, before you assign changed deferral, deadline or notification settings."
+				message := "Select a reviewed title and approve its definitions package and the App Auto-Patch installer before you assign these settings."
 				if labels != nil && !published {
 					why, err := installerMismatch(ctx, tx)
 					if err != nil {

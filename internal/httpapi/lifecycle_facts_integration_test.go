@@ -393,14 +393,26 @@ func assertServedDeviceFactsOpenAPI(t *testing.T, router http.Handler) {
 	report := post.RequestBody.Content["application/json"].Schema
 	current := get.Responses["200"].Content["application/json"].Schema.Properties["facts"]
 	for _, union := range []schema{report, current} {
-		if len(union.OneOf) != 4 {
-			t.Fatalf("expected four served alternatives, got %+v", union.OneOf)
+		if len(union.OneOf) != 6 {
+			t.Fatalf("expected six served alternatives, got %+v", union.OneOf)
 		}
-		for _, name := range []string{"DeviceFactsV1", "DeviceFactsV2", "MacOSDeviceFactsV3", "MacOSDeviceFactsV4"} {
+		for _, name := range []string{"DeviceFactsV1", "DeviceFactsV2", "MacOSDeviceFactsV3", "MacOSDeviceFactsV4", "LinuxDeviceFactsV3", "LinuxDeviceFactsV5"} {
 			if !slices.ContainsFunc(union.OneOf, func(s schema) bool { return s.Ref == "#/components/schemas/"+name }) {
 				t.Fatalf("served facts union omits %s", name)
 			}
 		}
+	}
+	var linux, ubuntu schema
+	decode(document.Components.Schemas["LinuxDeviceFactsV3"], &linux)
+	decode(document.Components.Schemas["LinuxDeviceFactsV5"], &ubuntu)
+	if linux.Properties["platform"].Const != "linux" || linux.Properties["hashRevision"].Const != "brewmdm.device-facts/v3" || linux.AdditionalProperties == nil || *linux.AdditionalProperties || linux.Properties["ubuntuSecurityUpdates"].OneOf != nil {
+		t.Fatal("Linux v3 must remain closed without an assessment")
+	}
+	system := ubuntu.Properties["operatingSystem"].Properties
+	assessment := ubuntu.Properties["ubuntuSecurityUpdates"].OneOf
+	if ubuntu.Properties["platform"].Const != "linux" || ubuntu.Properties["hashRevision"].Const != "brewmdm.device-facts/v5" || system["distributionId"].Const != "ubuntu" || system["version"].Const != "24.04" || !slices.Contains(ubuntu.Required, "ubuntuSecurityUpdates") ||
+		len(assessment) != 2 || !slices.Equal(assessment[0].Required, []string{"state"}) || !slices.Equal(assessment[1].Required, []string{"state", "observedAt", "indexExpiresAt", "updates"}) {
+		t.Fatal("v5 must require either an unavailable or stale state or a complete Ubuntu assessment")
 	}
 	var mac schema
 	decode(document.Components.Schemas["MacOSDeviceFactsV3"], &mac)

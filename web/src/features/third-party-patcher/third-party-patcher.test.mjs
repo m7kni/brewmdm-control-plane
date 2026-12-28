@@ -481,6 +481,7 @@ test('the App Auto-Patch settings are sent, echoed and recorded as they were cho
     deferralMinutes: 1440,
     deadlineDays: 3,
     notifications: false,
+    updateWithoutLogin: true,
   }
   const response = {
     release: '4.1.0-160',
@@ -520,6 +521,9 @@ test('the App Auto-Patch settings are sent, echoed and recorded as they were cho
     {},
     { ...settings, deferralMinutes: 60 },
     { ...settings, notifications: true },
+    { ...settings, updateWithoutLogin: false },
+    { ...settings, updateWithoutLogin: undefined },
+    { ...settings, updateWithoutLogin: 'on' },
     { ...settings, deadlineDays: 7 },
   ])
     await assert.rejects(

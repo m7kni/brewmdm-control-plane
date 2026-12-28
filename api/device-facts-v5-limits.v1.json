@@ -1,0 +1,11 @@
+{
+  "outerIngressBytes": 2097152,
+  "nestingDepth": 5,
+  "aggregateJsonNodes": 16384,
+  "maximumUpdates": 1024,
+  "packageNameUtf8Bytes": 255,
+  "packageArchitectureUtf8Bytes": 64,
+  "packageVersionUtf8Bytes": 512,
+  "maximumAssessmentAgeSeconds": 7200,
+  "maximumIndexLifetimeSeconds": 172800
+}

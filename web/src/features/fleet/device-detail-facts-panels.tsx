@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import ubuntuLimits from '../../../../api/device-facts-v5-limits.v1.json' with { type: 'json' }
 import {
   OwnerApiError,
   type DeviceFacts,
   type DevicePlatform,
-  type LinuxDeviceFactsRecordV3,
+  type LinuxDeviceFactsRecord,
   type MacDeviceFactsRecord,
   type MDMDeviceRead,
+  type UbuntuSecurityUpdates,
 } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
@@ -17,6 +25,7 @@ import {
   DataLoadingState,
   Panel,
   PartialFailureState,
+  Table,
   Timestamp,
 } from '../../components'
 import {
@@ -110,7 +119,10 @@ export function DeviceFactsPanel({
     void load()
     return invalidateRequests
   }, [invalidateRequests, load])
-  if (state === 'loading' && facts === null)
+  if (
+    (state === 'loading' && facts === null) ||
+    (facts !== null && facts.deviceId !== deviceId)
+  )
     return <DataLoadingState label="Loading device facts" rows={3} />
   if (state === 'failed' && facts === null)
     return (
@@ -120,12 +132,34 @@ export function DeviceFactsPanel({
       />
     )
   if (platform === 'linux') {
+    const value = linuxRecord(facts)
+    const supported =
+      value?.operatingSystem.distributionId === 'ubuntu' &&
+      value.operatingSystem.version === '24.04'
     const panel = (
-      <LinuxDeviceFactsPanel
-        facts={facts}
-        refreshing={state === 'loading'}
-        onRefresh={() => void load()}
-      />
+      <>
+        <LinuxDeviceFactsPanel
+          value={value}
+          refreshing={state === 'loading'}
+          onRefresh={() => void load()}
+        />
+        {!supported ? null : state === 'loading' ? (
+          <DataLoadingState
+            label="Refreshing Ubuntu security updates"
+            rows={1}
+          />
+        ) : (
+          <UbuntuSecurityUpdatesPanel
+            report={
+              state === 'failed'
+                ? { state: 'unavailable' }
+                : value?.hashRevision === 'brewmdm.device-facts/v5'
+                  ? value.ubuntuSecurityUpdates
+                  : null
+            }
+          />
+        )}
+      </>
     )
     if (state !== 'failed') return panel
     return (
@@ -773,9 +807,7 @@ const linuxSecurityLabels: Readonly<Record<string, string>> = {
   unknown: 'Unknown',
 }
 
-function linuxRecord(
-  facts: DeviceFacts | null,
-): LinuxDeviceFactsRecordV3 | null {
+function linuxRecord(facts: DeviceFacts | null): LinuxDeviceFactsRecord | null {
   const value = facts?.facts
   return value !== undefined &&
     'platform' in value &&
@@ -785,15 +817,14 @@ function linuxRecord(
 }
 
 function LinuxDeviceFactsPanel({
-  facts,
+  value,
   refreshing,
   onRefresh,
 }: {
-  readonly facts: DeviceFacts | null
+  readonly value: LinuxDeviceFactsRecord | null
   readonly refreshing: boolean
   readonly onRefresh: () => void
 }) {
-  const value = linuxRecord(facts)
   return (
     <Panel>
       <header className="ui-panel__header">
@@ -899,5 +930,113 @@ function LinuxDeviceFactsPanel({
         <SummaryItem label="Apple security posture" value="Not applicable" />
       </dl>
     </Panel>
+  )
+}
+
+function UbuntuSecurityUpdatesPanel({
+  report,
+}: {
+  readonly report: UbuntuSecurityUpdates | null
+}) {
+  return (
+    <section aria-label="Ubuntu security updates">
+      <Panel as="div">
+        <header className="ui-panel__header">
+          <h2 className="ui-panel__title">Ubuntu security updates</h2>
+        </header>
+        {report?.state === 'complete' ? (
+          <UbuntuUpdateObservation report={report} />
+        ) : (
+          <p className="fleet-muted">
+            {report === null
+              ? 'Not reported'
+              : report.state === 'stale'
+                ? 'Stale'
+                : 'Unavailable'}
+          </p>
+        )}
+      </Panel>
+    </section>
+  )
+}
+
+const eligibilityLabels = {
+  eligible: 'Eligible',
+  held: 'Held',
+  blocked: 'Blocked',
+}
+
+function UbuntuUpdateObservation({
+  report,
+}: {
+  readonly report: Extract<UbuntuSecurityUpdates, { state: 'complete' }>
+}) {
+  // Index expiry is exclusive. The observation is still valid at the age limit.
+  const staleAt = Math.min(
+    Date.parse(report.indexExpiresAt),
+    Date.parse(report.observedAt) +
+      ubuntuLimits.maximumAssessmentAgeSeconds * 1000 +
+      1,
+  )
+  const subscribe = useCallback(
+    (check: () => void) => {
+      const remaining = staleAt - Date.now()
+      if (remaining <= 0) return () => {}
+      const timer = window.setTimeout(check, remaining)
+      document.addEventListener('visibilitychange', check)
+      return () => {
+        window.clearTimeout(timer)
+        document.removeEventListener('visibilitychange', check)
+      }
+    },
+    [staleAt],
+  )
+  const expired = () => Date.now() >= staleAt
+  const stale = useSyncExternalStore(subscribe, expired, expired)
+  return (
+    <>
+      <p className="fleet-muted">
+        Observed{' '}
+        <time className="ui-machine-value" dateTime={report.observedAt}>
+          {report.observedAt.replace('T', ' ').replace('Z', ' UTC')}
+        </time>
+      </p>
+      {stale ? (
+        <p>Stale</p>
+      ) : report.updates.length === 0 ? (
+        <p>No updates</p>
+      ) : (
+        <Table
+          caption="Security updates for installed Ubuntu packages"
+          columns={[
+            { key: 'name', header: 'Package', render: (row) => row.name },
+            {
+              key: 'architecture',
+              header: 'Package architecture',
+              render: (row) => row.architecture,
+            },
+            {
+              key: 'installed',
+              header: 'Installed version',
+              render: (row) => row.installed,
+            },
+            {
+              key: 'candidate',
+              header: 'Candidate version',
+              render: (row) => row.candidate,
+            },
+            {
+              key: 'eligibility',
+              header: 'Eligibility',
+              render: (row) => eligibilityLabels[row.eligibility],
+            },
+          ]}
+          rows={report.updates}
+          rowKey={(row) => `${row.name}:${row.architecture}`}
+          layout="cards"
+          density="dense"
+        />
+      )}
+    </>
   )
 }

@@ -164,9 +164,10 @@ func addThirdPartyPatcherOpenAPI(document map[string]any) {
 		panic(err)
 	}
 	schemas["AppAutoPatchSettingsV1"] = closedOpenAPIObject([]string{}, map[string]any{
-		"deferralMinutes": map[string]any{"type": "integer", "minimum": 1, "maximum": limits.DeferralMinutes, "description": "The longest deferral a user can choose. The menu offers this length and the default lengths (60, 120 and 240 minutes) below it. Absent keeps App Auto-Patch's default menu."},
-		"deadlineDays":    map[string]any{"type": "integer", "minimum": 1, "maximum": limits.DeadlineDays, "description": "Days into the patch cycle after which updates install whatever the user chose. Setting it makes patch cycles weekly. Absent sets no deadline."},
-		"notifications":   map[string]any{"type": "boolean", "description": "Whether App Auto-Patch announces available updates and background passes. Absent keeps its default, which is to announce them."},
+		"deferralMinutes":    map[string]any{"type": "integer", "minimum": 1, "maximum": limits.DeferralMinutes, "description": "The longest deferral a user can choose. The menu offers this length and the default lengths (60, 120 and 240 minutes) below it. Absent keeps App Auto-Patch's default menu."},
+		"deadlineDays":       map[string]any{"type": "integer", "minimum": 1, "maximum": limits.DeadlineDays, "description": "Days into the patch cycle after which updates install whatever the user chose. Setting it makes patch cycles weekly. Absent sets no deadline."},
+		"notifications":      map[string]any{"type": "boolean", "description": "Whether App Auto-Patch announces available updates and background passes. Absent keeps its default, which is to announce them."},
+		"updateWithoutLogin": map[string]any{"type": "boolean", "default": false, "description": "Let App Auto-Patch's helper update closed apps even when nobody is signed in. False or absent keeps scheduling in the app."},
 	})
 	schemas["AppAutoPatchPreviewV1"] = closedOpenAPIObject([]string{"release", "installerSha256", "contentSha256", "ignoreExternalDrives", "settings", "preferences", "scope", "titles", "replacementNotice", "approvals", "titlePreferencesSha256"}, map[string]any{
 		"approvals":              list(map[string]any{"type": "string", "description": "What the profile also approves on the Mac, in plain words. The approvals arrive with the preferences, before App Auto-Patch, and are removed with them. Show them before recording an assignment."}),

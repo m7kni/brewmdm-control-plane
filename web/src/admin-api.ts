@@ -18,6 +18,7 @@ import { parseGroupSettingOverlaps, parseMDMConfiguration, type GroupSettingOver
 import { isCorrelationAuthor, type CorrelationAuthor } from './features/mdm-package-catalogue/correlation-author.ts'
 
 import { parseFleetTrendRead, type FleetTrendRead } from './features/dashboard/fleet-trends-api.ts'
+import ubuntuLimits from '../../api/device-facts-v5-limits.v1.json' with { type: 'json' }
 
 export type DeviceAuthorityStatus = 'active' | 'revoked'
 export type DeviceLiveness = 'current' | 'stale' | 'never-seen'
@@ -115,10 +116,11 @@ export interface DeviceFacts {
   readonly observationId: string
   readonly collectedAt: string
   readonly acceptedAt: string
-  readonly facts: MacDeviceFactsRecord | LinuxDeviceFactsRecordV3
+  readonly facts: MacDeviceFactsRecord | LinuxDeviceFactsRecord
 }
 
 export type MacDeviceFactsRecord = DeviceFactsRecordV1 | DeviceFactsRecordV2 | MacOSDeviceFactsRecordV3 | MacOSDeviceFactsRecordV4
+export type LinuxDeviceFactsRecord = LinuxDeviceFactsRecordV3 | LinuxDeviceFactsRecordV5
 
 export interface LinuxDeviceFactsRecordV3 {
   readonly hashRevision: 'brewmdm.device-facts/v3'
@@ -135,6 +137,28 @@ export interface LinuxDeviceFactsRecordV3 {
     readonly appArmor: 'enabled' | 'not-active' | 'unknown'
     readonly rootVolumeEncryption: 'dm-crypt' | 'none' | 'unknown'
   }
+}
+
+export interface LinuxDeviceFactsRecordV5 extends Omit<LinuxDeviceFactsRecordV3, 'hashRevision'> {
+  readonly hashRevision: 'brewmdm.device-facts/v5'
+  readonly ubuntuSecurityUpdates: UbuntuSecurityUpdates
+}
+
+export type UbuntuSecurityUpdates =
+  | { readonly state: 'stale' | 'unavailable' }
+  | {
+      readonly state: 'complete'
+      readonly observedAt: string
+      readonly indexExpiresAt: string
+      readonly updates: readonly UbuntuPackageUpdate[]
+    }
+
+export interface UbuntuPackageUpdate {
+  readonly name: string
+  readonly architecture: string
+  readonly installed: string
+  readonly candidate: string
+  readonly eligibility: 'eligible' | 'held' | 'blocked'
 }
 
 // On a Mac, where supported, an omitted Homebrew prefix observation pair means it
@@ -2839,17 +2863,17 @@ function packageQuery(path: string, kind: PackageKind, identity: string, control
 
 function parseDeviceFacts(value: unknown, expectedDeviceId: string): DeviceFacts {
   const record = exactResponseRecord(value, ['deviceId', 'observationId', 'collectedAt', 'acceptedAt', 'facts'])
+  if (record.deviceId !== expectedDeviceId || !isCanonicalUUID(record.observationId) || !isTimestamp(record.collectedAt) || !isTimestamp(record.acceptedAt)) throw ConsoleAPIError.invalidResponse()
   const rawFacts = record.facts
   const revision = rawFacts !== null && typeof rawFacts === 'object' && !Array.isArray(rawFacts) ? (rawFacts as Record<string, unknown>).hashRevision : undefined
+  const isV5 = revision === 'brewmdm.device-facts/v5'
+  if (isV5 || (revision === 'brewmdm.device-facts/v3' && (rawFacts as Record<string, unknown>).platform === 'linux')) {
+    validateLinuxDeviceFacts(rawFacts, isV5, record.collectedAt)
+    return record as unknown as DeviceFacts
+  }
   const isV4 = revision === 'brewmdm.device-facts/v4'
   const hasPlatform = revision === 'brewmdm.device-facts/v3' || isV4
   if (!hasPlatform && revision !== 'brewmdm.device-facts/v1' && revision !== 'brewmdm.device-facts/v2') throw ConsoleAPIError.invalidResponse()
-  // v4 is a Mac-only revision, so only v3 has a Linux branch.
-  if (revision === 'brewmdm.device-facts/v3' && (rawFacts as Record<string, unknown>).platform === 'linux') {
-    validateLinuxDeviceFacts(rawFacts)
-    if (record.deviceId !== expectedDeviceId || !isCanonicalUUID(record.observationId) || !isTimestamp(record.collectedAt) || !isTimestamp(record.acceptedAt)) throw ConsoleAPIError.invalidResponse()
-    return record as unknown as DeviceFacts
-  }
   const required = ['hashRevision', 'collectedAt', 'operatingSystem', 'hardware', 'runtime', 'security']
   if (hasPlatform) required.push('platform')
   if (isV4) required.push('commandLineTools')
@@ -2862,8 +2886,7 @@ function parseDeviceFacts(value: unknown, expectedDeviceId: string): DeviceFacts
   const hardware = exactResponseRecord(facts.hardware, ['modelIdentifier', 'marketingName', 'architecture', 'chip', 'physicalMemoryBytes', 'storageCapacityBytes', 'storageFreeBytes', 'serialNumber'])
   const runtime = exactResponseRecord(facts.runtime, ['uptimeSeconds', 'lastBootAt', 'locale', 'timeZone'])
   const security = responseRecord(facts.security, ['systemIntegrityProtectionEnabled', 'fileVaultEnabled', 'gatekeeperEnabled', 'firewallEnabled', 'secureBoot', 'xprotectVersion'], ['daemonPrivacyGrants'])
-  if (record.deviceId !== expectedDeviceId || !isCanonicalUUID(record.observationId) || !isTimestamp(record.collectedAt) || !isTimestamp(record.acceptedAt) ||
-      facts.hashRevision !== revision || !isTimestamp(facts.collectedAt) || operatingSystem.name !== 'macOS' || typeof operatingSystem.version !== 'string' || operatingSystem.version === '' || typeof operatingSystem.build !== 'string' || operatingSystem.build === '' ||
+  if (facts.hashRevision !== revision || !isTimestamp(facts.collectedAt) || operatingSystem.name !== 'macOS' || typeof operatingSystem.version !== 'string' || operatingSystem.version === '' || typeof operatingSystem.build !== 'string' || operatingSystem.build === '' ||
       !isNullableString(hardware.modelIdentifier) || !isNullableString(hardware.marketingName) || (hardware.architecture !== 'arm64' && hardware.architecture !== 'x86_64') || !isNullableString(hardware.chip) || !isNullableCount(hardware.physicalMemoryBytes) || !isNullableCount(hardware.storageCapacityBytes) || !isNullableCount(hardware.storageFreeBytes) || !isNullableString(hardware.serialNumber) ||
       !isNullableCount(runtime.uptimeSeconds) || !isNullableTimestamp(runtime.lastBootAt) || !isNullableString(runtime.locale) || !isNullableString(runtime.timeZone) ||
       !isNullableBoolean(security.systemIntegrityProtectionEnabled) || !isNullableBoolean(security.fileVaultEnabled) || !isNullableBoolean(security.gatekeeperEnabled) || !isNullableBoolean(security.firewallEnabled) || (security.secureBoot !== null && security.secureBoot !== 'full' && security.secureBoot !== 'medium' && security.secureBoot !== 'none') || !isNullableString(security.xprotectVersion) ||
@@ -2880,16 +2903,56 @@ const linuxSecurityStates = {
   rootVolumeEncryption: ['dm-crypt', 'none', 'unknown'],
 } as const
 
-function validateLinuxDeviceFacts(value: unknown): void {
-  const facts = exactResponseRecord(value, ['hashRevision', 'platform', 'collectedAt', 'operatingSystem', 'hardware', 'runtime', 'security'])
+function validateLinuxDeviceFacts(value: unknown, isV5: boolean, collectedAt: string): void {
+  const facts = exactResponseRecord(value, ['hashRevision', 'platform', 'collectedAt', 'operatingSystem', 'hardware', 'runtime', 'security', ...(isV5 ? ['ubuntuSecurityUpdates'] : [])])
   const operatingSystem = exactResponseRecord(facts.operatingSystem, ['name', 'distributionId', 'version', 'kernelRelease'])
   const hardware = exactResponseRecord(facts.hardware, ['modelIdentifier', 'marketingName', 'architecture', 'chip', 'physicalMemoryBytes', 'storageCapacityBytes', 'storageFreeBytes', 'serialNumber'])
   const runtime = exactResponseRecord(facts.runtime, ['uptimeSeconds', 'lastBootAt', 'locale', 'timeZone'])
   const security = exactResponseRecord(facts.security, Object.keys(linuxSecurityStates))
-  if (!isTimestamp(facts.collectedAt) || operatingSystem.name !== 'Linux' || !isNullableString(operatingSystem.distributionId) || !isNullableString(operatingSystem.version) || typeof operatingSystem.kernelRelease !== 'string' || operatingSystem.kernelRelease === '' ||
+  if (facts.platform !== 'linux' || !isTimestamp(facts.collectedAt) || operatingSystem.name !== 'Linux' || !isNullableString(operatingSystem.distributionId) || !isNullableString(operatingSystem.version) || typeof operatingSystem.kernelRelease !== 'string' || operatingSystem.kernelRelease === '' ||
       !isNullableString(hardware.modelIdentifier) || hardware.marketingName !== null || (hardware.architecture !== 'arm64' && hardware.architecture !== 'x86_64') || !isNullableString(hardware.chip) || !isNullableCount(hardware.physicalMemoryBytes) || !isNullableCount(hardware.storageCapacityBytes) || !isNullableCount(hardware.storageFreeBytes) || hardware.serialNumber !== null ||
       !isNullableCount(runtime.uptimeSeconds) || !isNullableTimestamp(runtime.lastBootAt) || !isNullableString(runtime.locale) || !isNullableString(runtime.timeZone) ||
       Object.entries(linuxSecurityStates).some(([name, states]) => !(states as readonly unknown[]).includes(security[name]))) throw ConsoleAPIError.invalidResponse()
+  if (isV5) {
+    if (operatingSystem.distributionId !== 'ubuntu' || operatingSystem.version !== '24.04' ||
+        facts.collectedAt !== collectedAt || !isUbuntuTimestamp(facts.collectedAt)) throw ConsoleAPIError.invalidResponse()
+    validateUbuntuSecurityUpdates(facts.ubuntuSecurityUpdates, collectedAt)
+  }
+}
+
+function isUbuntuTimestamp(value: unknown): value is string {
+  return isUTCTimestamp(value) && !value.startsWith('0000') && !value.includes('.')
+}
+
+function isUbuntuPackageVersion(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= ubuntuLimits.packageVersionUtf8Bytes && /^[A-Za-z0-9.+:~-]+$/u.test(value)
+}
+
+function validateUbuntuSecurityUpdates(value: unknown, collectedAt: string): void {
+  if (value !== null && typeof value === 'object' && 'state' in value && (value.state === 'unavailable' || value.state === 'stale')) {
+    exactResponseRecord(value, ['state'])
+    return
+  }
+  const report = exactResponseRecord(value, ['state', 'observedAt', 'indexExpiresAt', 'updates'])
+  if (report.state !== 'complete' || !isUbuntuTimestamp(report.observedAt) || !isUbuntuTimestamp(report.indexExpiresAt) ||
+      !Array.isArray(report.updates) || report.updates.length > ubuntuLimits.maximumUpdates) throw ConsoleAPIError.invalidResponse()
+  const observed = Date.parse(report.observedAt)
+  const collected = Date.parse(collectedAt)
+  const expires = Date.parse(report.indexExpiresAt)
+  if (observed > collected || collected - observed > ubuntuLimits.maximumAssessmentAgeSeconds * 1000 ||
+      collected >= expires || expires - observed > ubuntuLimits.maximumIndexLifetimeSeconds * 1000) throw ConsoleAPIError.invalidResponse()
+  const identities = new Set<string>()
+  for (const update of report.updates) {
+    const row = exactResponseRecord(update, ['name', 'architecture', 'installed', 'candidate', 'eligibility'])
+    // These fields accept only ASCII, so string lengths are also UTF-8 byte lengths.
+    if (typeof row.name !== 'string' || row.name.length > ubuntuLimits.packageNameUtf8Bytes || !/^[a-z0-9][a-z0-9+.-]+$/u.test(row.name) ||
+        typeof row.architecture !== 'string' || row.architecture.length > ubuntuLimits.packageArchitectureUtf8Bytes || !/^[a-z0-9-]+$/u.test(row.architecture) ||
+        !isUbuntuPackageVersion(row.installed) || !isUbuntuPackageVersion(row.candidate) || row.installed === row.candidate ||
+        (row.eligibility !== 'eligible' && row.eligibility !== 'held' && row.eligibility !== 'blocked')) throw ConsoleAPIError.invalidResponse()
+    const identity = row.name + ':' + row.architecture
+    if (identities.has(identity)) throw ConsoleAPIError.invalidResponse()
+    identities.add(identity)
+  }
 }
 
 const commandLineToolsPath = '/Library/Developer/CommandLineTools'

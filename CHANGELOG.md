@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.15](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.14...v0.1.15) (2026-12-28)
+
+
+### Features
+
+* show Ubuntu security updates in device inventory ([#362](https://github.com/m7kni/brewmdm-control-plane/issues/362)) ([43a5b89](https://github.com/m7kni/brewmdm-control-plane/commit/43a5b894733a5c7a3e6688a66770346046399261))
+
+
+### Bug Fixes
+
+* **apps:** license assigned apps to people on User Enrolment ([#345](https://github.com/m7kni/brewmdm-control-plane/issues/345)) ([cbb0b06](https://github.com/m7kni/brewmdm-control-plane/commit/cbb0b06c0ce3ab4cd3e59ad422ff0fb586d36cf5))
+* **deps:** update dependency @m7kni/tokens to v3.0.3 ([#354](https://github.com/m7kni/brewmdm-control-plane/issues/354)) ([ec4012b](https://github.com/m7kni/brewmdm-control-plane/commit/ec4012b228fcb23f86ad7526f39fd6ceb113bfa5))
+* **deps:** update module github.com/aws/smithy-go to v1.33.0 ([#361](https://github.com/m7kni/brewmdm-control-plane/issues/361)) ([8e863cb](https://github.com/m7kni/brewmdm-control-plane/commit/8e863cb4eafc5695f3906aa083e131807ee44f77))
+* **deps:** update module github.com/dlclark/regexp2/v2 to v2.18.0 ([#368](https://github.com/m7kni/brewmdm-control-plane/issues/368)) ([9c02ae4](https://github.com/m7kni/brewmdm-control-plane/commit/9c02ae49e0b4d386703b5b4791742baa35cc7824))
+* **deps:** update module github.com/jackc/pgx/v5 to v5.14.1 ([#356](https://github.com/m7kni/brewmdm-control-plane/issues/356)) ([3184cb2](https://github.com/m7kni/brewmdm-control-plane/commit/3184cb24e157f6462d5221921fed8136843eb42b))
+* **deps:** update the console UI library to 3.2.3 ([#364](https://github.com/m7kni/brewmdm-control-plane/issues/364)) ([3afada4](https://github.com/m7kni/brewmdm-control-plane/commit/3afada45856209c8819ef22f27e79ed3e38af1f6))
+* keep installed packages alongside an empty removal ([#363](https://github.com/m7kni/brewmdm-control-plane/issues/363)) ([fe1e1f6](https://github.com/m7kni/brewmdm-control-plane/commit/fe1e1f69dbbd576ae79db74e1b6839eb903a1c5b))
+
 ## [0.1.14](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.13...v0.1.14) (2026-12-27)
 
 

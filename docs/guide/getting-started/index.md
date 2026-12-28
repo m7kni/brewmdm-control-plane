@@ -147,7 +147,7 @@ For Macs with the agent, [manage Homebrew on Macs and Linux devices](../homebrew
 
 ## 8. Watch the fleet
 
-For Linux, check **Last seen** and the latest inventory on the device record. Apple MDM posture checks and declarations do not apply.
+For Linux, check **Last seen** and the latest inventory on the device record. On Ubuntu 24.04, you can also [check reported security updates](../fleet-assurance/index.md#check-ubuntu-security-updates). Apple MDM posture checks and declarations do not apply.
 
 Use **Compliance** to find the devices that need attention. A posture verdict, a Homebrew policy deviation and declaration drift answer different questions about one device. **Unknown** means the evidence does not support a verdict, and **Stale** means it is too old. Neither is a pass.
 

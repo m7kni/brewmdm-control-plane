@@ -281,6 +281,17 @@ func applyList(d Definition, old Item, raw json.RawMessage, full bool, report st
 	} else {
 		seen := map[string]bool{}
 		for _, element := range incoming {
+			// macOS 27.3 can pair an installed package with an empty removal.
+			// It names no receipt. Ignore only that exact incremental marker,
+			// once, and never let it revive invalid history on its own.
+			if !full && d.Name == "package.list" && len(element) == 2 && !seen[""] &&
+				string(element["identifier"]) == `""` && string(element["_removed"]) == "true" {
+				seen[""] = true
+				if len(incoming) == 1 && old.State == "invalid" {
+					state = "invalid"
+				}
+				continue
+			}
 			var identifier string
 			if json.Unmarshal(element["identifier"], &identifier) != nil || identifier == "" || seen[identifier] {
 				state = "invalid"

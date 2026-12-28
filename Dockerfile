@@ -16,6 +16,7 @@ COPY api/endpoint-log-stream-limits.v1.json /src/api/endpoint-log-stream-limits.
 COPY api/posture-limits.v1.json /src/api/posture-limits.v1.json
 COPY api/fleet-config-limits.v1.json /src/api/fleet-config-limits.v1.json
 COPY api/mdm-settings-limits.v1.json /src/api/mdm-settings-limits.v1.json
+COPY api/device-facts-v5-limits.v1.json /src/api/device-facts-v5-limits.v1.json
 COPY internal/mdm/ade/ade-onboarding-limits.v1.json /src/internal/mdm/ade/ade-onboarding-limits.v1.json
 COPY internal/mdm/enrolmentlife/link-limits.v1.json /src/internal/mdm/enrolmentlife/link-limits.v1.json
 COPY internal/mdm/enrolmentlife/profile-limits.v1.json /src/internal/mdm/enrolmentlife/profile-limits.v1.json

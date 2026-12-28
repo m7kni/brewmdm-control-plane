@@ -524,6 +524,7 @@ test(
         deferralMinutes: 1440,
         deadlineDays: 3,
         notifications: false,
+        updateWithoutLogin: true,
       }
       const contentDigest = valueFor(appAutoPatch, 'Content SHA-256')
       const preferencesDigest = valueFor(appAutoPatch, 'Preferences SHA-256')
@@ -598,6 +599,13 @@ test(
         name: 'Generate preview',
       })
       const longest = appAutoPatch.getByLabel('Longest deferral (minutes)')
+      const withoutLogin = appAutoPatch.getByLabel(
+        'Update closed apps when nobody is signed in',
+      )
+      await expect(withoutLogin).toHaveValue('off')
+      await expect(valueFor(appAutoPatch, 'Closed app updates')).toHaveText(
+        'While App Auto-Patch is running',
+      )
       const installBy = appAutoPatch.getByLabel('Install deadline (days)')
       await longest.fill('10081')
       await expect(
@@ -611,6 +619,7 @@ test(
       await appAutoPatch
         .getByLabel('App Auto-Patch notifications')
         .selectOption('off')
+      await withoutLogin.selectOption('on')
       const targetGroup = appAutoPatch.getByLabel('Proposed device group')
       await targetGroup.selectOption(groupId)
       await expect(
@@ -638,6 +647,9 @@ test(
         '3 days into a weekly cycle',
       )
       await expect(valueFor(appAutoPatch, 'Notifications')).toHaveText('Hidden')
+      await expect(valueFor(appAutoPatch, 'Closed app updates')).toHaveText(
+        'Even when nobody is signed in',
+      )
       expect(saved).toBe(false)
       expect(published).toBe(false)
       await expectTimingUnobserved()
@@ -730,6 +742,9 @@ test(
       const currentAssignments = appAutoPatch.getByRole('table', {
         name: 'Current assignments',
       })
+      await expect(currentAssignments).toContainText(
+        'Updates closed apps even when nobody is signed in.',
+      )
       await expect(
         currentAssignments.getByRole('link', {
           name: 'Named Direct Mac',
@@ -831,6 +846,7 @@ test(
       await appAutoPatch
         .getByLabel('App Auto-Patch notifications')
         .selectOption('')
+      await withoutLogin.selectOption('off')
       const findTitle = appAutoPatch.getByRole('searchbox', {
         name: 'Find catalogue titles',
       })
