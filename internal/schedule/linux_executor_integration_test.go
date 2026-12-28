@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/command/commandtest"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -32,7 +33,8 @@ func TestLinuxFormulaScheduleCannotUseDirectAuthority(t *testing.T) {
 		t.Errorf("schedule creation = %v, want Linux conflict", err)
 	}
 	forceScheduleDue(ctx, t, h, pending.ID)
-	if ok, err := service.RunNextDue(ctx); err != nil || !ok {
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if ok, err := service.RunNextDue(dispatchCtx); err != nil || !ok {
 		t.Fatalf("due schedule = %t, %v", ok, err)
 	}
 	assertTerminalSchedule(ctx, t, h, pending.ID, "failed", "materialization-conflict")
