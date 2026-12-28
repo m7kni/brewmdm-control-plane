@@ -230,6 +230,14 @@ export const contextualHelpByRouteId: Partial<
     label: 'Remote operations troubleshooting',
     href: controlPlaneDocHref('guide/troubleshooting/remote-operations/'),
   },
+  'ubuntu-updates': {
+    label: 'Remote operations troubleshooting',
+    href: controlPlaneDocHref('guide/troubleshooting/remote-operations/'),
+  },
+  'ubuntu-update-detail': {
+    label: 'Remote operations troubleshooting',
+    href: controlPlaneDocHref('guide/troubleshooting/remote-operations/'),
+  },
   'audit-export': {
     label: 'Audit log stream',
     href: controlPlaneDocHref('audit-log-stream/'),

@@ -15,13 +15,13 @@ these credentials.
 | Area | Operations |
 | --- | --- |
 | [access](access.md) | 15 |
-| [agent](agent.md) | 65 |
+| [agent](agent.md) | 68 |
 | [audit-events](audit-events.md) | 11 |
 | [brewfiles](brewfiles.md) | 8 |
 | [catalogue](catalogue.md) | 12 |
 | [device-enrollment](device-enrollment.md) | 6 |
 | [device-groups](device-groups.md) | 19 |
-| [devices](devices.md) | 42 |
+| [devices](devices.md) | 45 |
 | [endpoint-update](endpoint-update.md) | 7 |
 | [fleet-config](fleet-config.md) | 13 |
 | [inventory](inventory.md) | 6 |
@@ -39,7 +39,7 @@ these credentials.
 | [mdm-profile-editors](mdm-profile-editors.md) | 15 |
 | [mdm-profiles](mdm-profiles.md) | 11 |
 | [notifications](notifications.md) | 12 |
-| [other](other.md) | 122 |
+| [other](other.md) | 125 |
 | [policy](policy.md) | 12 |
 | [posture](posture.md) | 21 |
 | [remediation](remediation.md) | 7 |

@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 45
     env:
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      PROTOCOL_REF: ee075a2b2a23df710dc88ac3f4813a5033c02d8d
+      PROTOCOL_REF: 4d56f233acaa0124aa5ae044938b71155c57920d
       # Match the unpublished OCI rehearsal. Minimum provenance omits build argument values.
       IMAGE_PROVENANCE: mode=min
       IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430

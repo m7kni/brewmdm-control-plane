@@ -437,6 +437,26 @@ Record the managed taps a Mac trusts under its current policy
 - Request body: `application/json` with `deviceId` (required), `instanceId` (required), `observedAt` (required), `policyIdentity` (required), `protocolVersion` (required), `schemaId` (required), `state` (required), `appliedTaps`.
 - Responses: 200 Committed or replayed; 400 Invalid report; 401 Unauthorized; 409 The policy or a newer report has replaced this one; 503 Service unavailable.
 
+## `POST /agent/v1/ubuntu-security-updates/results`
+
+Record idempotent APT execution evidence matched to a persisted signed Ubuntu security update request
+
+- Request body: `application/json`.
+- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 409 Conflict; 422 Unprocessable Entity; 503 Service Unavailable.
+
+## `PUT /agent/v1/ubuntu-security-updates/status`
+
+Report Ubuntu security update runner readiness, local switch state and verified noble-security assessment
+
+- Request body: `application/json`.
+- Responses: 204 No Content; 400 Bad Request; 401 Unauthorized; 409 Conflict; 422 Unprocessable Entity; 503 Service Unavailable.
+
+## `GET /agent/v1/ubuntu-security-updates/work`
+
+Poll for one signed Ubuntu 24.04 security update envelope for the authenticated Linux device
+
+- Responses: 200 OK; 204 No Content; 400 Bad Request; 401 Unauthorized; 409 Conflict; 422 Unprocessable Entity; 503 Service Unavailable.
+
 ## `POST /agent/v1/upgrade-safety/status`
 
 Report the authenticated endpoint's upgrade-safety deferral status

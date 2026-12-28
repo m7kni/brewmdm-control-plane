@@ -128,6 +128,7 @@ var scopedLists = map[string]bool{
 	"GET /api/v1/operations":                                                                     true,
 	"GET /api/v1/operation-campaigns":                                                            true,
 	"GET /api/v1/operation-schedules":                                                            true,
+	"GET /api/v1/ubuntu-security-updates":                                                        true,
 }
 
 // scopedStoredTargetRoutes resolve stored operations, campaigns, schedules,
@@ -140,6 +141,8 @@ var scopedStoredTargetRoutes = map[string]bool{
 	"POST /api/v1/scripts/{scriptId}/scheduled-runs/{requestId}/cancel":             true,
 	"GET /api/v1/operations/{operationId}":                                          true,
 	"POST /api/v1/operations/{operationId}/cancel":                                  true,
+	"GET /api/v1/ubuntu-security-updates/{runId}":                                   true,
+	"POST /api/v1/ubuntu-security-updates/{runId}/cancel":                           true,
 	"GET /api/v1/operation-campaigns/{campaignId}":                                  true,
 	"POST /api/v1/operation-campaigns/{campaignId}/cancel":                          true,
 	"POST /api/v1/operation-campaigns/{campaignId}/promote":                         true,

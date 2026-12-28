@@ -1299,6 +1299,48 @@ List taps observed in the current fleet inventory
     - `X-CSRF-Token` (header)
 - Responses: 200 Observed taps; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
+## `GET /api/v1/ubuntu-security-updates`
+
+List authorised Ubuntu security update requests within the caller's device scope
+
+- Agent credential: `operations.read`.
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `beforeRunId` (query). Run ID of the previous page's last row; requires before
+    - `before` (query). Created timestamp of the previous page's last row; requires beforeRunId
+    - `deviceId` (query). Filter to one device ID
+    - `limit` (query). Maximum rows in this page
+    - `state` (query). Filter to one closed request lifecycle state
+- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+
+## `GET /api/v1/ubuntu-security-updates/{runId}`
+
+Read one Ubuntu security update request, showing its APT transaction outcome separately from latest host inventory
+
+- Agent credential: `operations.read`.
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `runId` (path, required)
+- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+
+## `POST /api/v1/ubuntu-security-updates/{runId}/cancel`
+
+Cancel a queued Ubuntu security update request before delivery to the host
+
+- Agent credential: `operations.cancel`.
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `runId` (path, required)
+- Request body: `application/json`.
+- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+
 ## `GET /api/v1/vetted-commands`
 
 List saved compliance checks and their two most recent runs

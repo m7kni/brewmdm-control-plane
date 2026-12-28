@@ -494,6 +494,126 @@ export function consoleAnswer(path, url) {
       },
     }
   if (
+    path === '/api/v1/ubuntu-security-updates' ||
+    path ===
+      '/api/v1/ubuntu-security-updates/66666666-6666-4666-8666-666666666666'
+  ) {
+    const run = {
+      runId: '66666666-6666-4666-8666-666666666666',
+      deviceId: device.id,
+      deviceName: device.name,
+      observationId: '77777777-7777-4777-8777-777777777777',
+      state: 'succeeded',
+      closedReason: null,
+      refusalReason: null,
+      requestedCount: 1,
+      linkedCount: 1,
+      packageCount: 2,
+      requestedByUserId: userId,
+      requestedByDisplayName: 'Fixture operator',
+      viaAgentCredential: false,
+      createdAt: activationAt,
+      expiresAt: '2099-12-10T12:00:00.000Z',
+      deliveredAt: activationAt,
+      finishedAt: activationAt,
+      rebootRequiredBefore: false,
+      rebootRequiredAfter: false,
+      dpkgExitCode: 0,
+      canCancel: false,
+    }
+    if (path === '/api/v1/ubuntu-security-updates') {
+      return { items: [run], nextCursor: null }
+    }
+    return {
+      ...run,
+      indexExpiresAt: '2099-12-10T12:00:00.000Z',
+      signingKeyEpoch: 1,
+      issuedAt: activationAt,
+      packages: [
+        {
+          name: 'jq',
+          architecture: 'amd64',
+          installed: '1.7.1-3build1',
+          candidate: '1.7.1-3ubuntu0.24.04.1',
+          component: 'universe',
+          sha256: 'a'.repeat(64),
+          selection: 'requested',
+        },
+        {
+          name: 'libjq1',
+          architecture: 'amd64',
+          installed: '1.7.1-3build1',
+          candidate: '1.7.1-3ubuntu0.24.04.1',
+          component: 'universe',
+          sha256: 'b'.repeat(64),
+          selection: 'linked',
+        },
+      ],
+      transactionResult: {
+        outcome: 'succeeded',
+        refusalReason: null,
+        startedAt: activationAt,
+        finishedAt: activationAt,
+        rebootRequiredBefore: false,
+        rebootRequiredAfter: false,
+        dpkgExitCode: 0,
+        packages: [
+          {
+            name: 'jq',
+            architecture: 'amd64',
+            expectedInstalled: '1.7.1-3build1',
+            expectedCandidate: '1.7.1-3ubuntu0.24.04.1',
+            observedBefore: '1.7.1-3build1',
+            observedAfter: '1.7.1-3ubuntu0.24.04.1',
+            status: 'upgraded',
+          },
+          {
+            name: 'libjq1',
+            architecture: 'amd64',
+            expectedInstalled: '1.7.1-3build1',
+            expectedCandidate: '1.7.1-3ubuntu0.24.04.1',
+            observedBefore: '1.7.1-3build1',
+            observedAfter: '1.7.1-3ubuntu0.24.04.1',
+            status: 'upgraded',
+          },
+        ],
+        receivedAt: activationAt,
+      },
+      latestInventory: {
+        collectedAt: activationAt,
+        assessmentState: 'complete',
+        observationId: '77777777-7777-4777-8777-777777777777',
+        observedAt: activationAt,
+        indexExpiresAt: '2099-12-10T12:00:00.000Z',
+        rebootRequired: false,
+        statusAt: activationAt,
+        pendingPlannedPackages: [],
+      },
+    }
+  }
+  if (path === `/api/v1/devices/${device.id}/ubuntu-security-updates`) {
+    return {
+      deviceId: device.id,
+      deviceName: device.name,
+      platform: 'macos',
+      reported: false,
+      runnerVersion: null,
+      switchState: null,
+      trustState: null,
+      keyEpoch: null,
+      keyFingerprint: null,
+      keyEligible: false,
+      keyHoldReason: null,
+      lastRefusal: null,
+      rebootRequired: null,
+      statusAt: null,
+      lastPolledAt: null,
+      assessment: null,
+      activeRequest: null,
+      recentRequests: [],
+    }
+  }
+  if (
     path === '/api/v1/operations' ||
     path === '/api/v1/operations/22222222-2222-4222-8222-222222222222'
   ) {

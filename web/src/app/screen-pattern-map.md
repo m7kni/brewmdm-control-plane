@@ -72,6 +72,8 @@ compares the first two columns with the manifest. The third column is the page a
 | `operations` | Activity | 3 |
 | `operation-detail` | Activity | 8 |
 | `campaign-detail` | Activity | 8 |
+| `ubuntu-updates` | Activity | 3 |
+| `ubuntu-update-detail` | Activity | 8 |
 | `commands` | Activity | 3 |
 | `command-analytics` | Activity | 2 |
 | `releases` | Activity | 3 |

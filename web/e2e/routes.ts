@@ -31,6 +31,8 @@ export const consoleRoutes = [
   '/activity',
   '/activity/operations/22222222-2222-4222-8222-222222222222',
   '/activity/campaigns/33333333-3333-4333-8333-333333333333',
+  '/activity/ubuntu-security-updates',
+  '/activity/ubuntu-security-updates/66666666-6666-4666-8666-666666666666',
   '/activity/releases',
   '/activity/releases/55555555-5555-4555-8555-555555555555',
   '/software/admission',
@@ -181,6 +183,11 @@ export const consoleRouteHeadings: ReadonlyMap<string, string> = new Map<
   [
     '/activity/campaigns/33333333-3333-4333-8333-333333333333',
     'Campaign detail',
+  ],
+  ['/activity/ubuntu-security-updates', 'Ubuntu security updates'],
+  [
+    '/activity/ubuntu-security-updates/66666666-6666-4666-8666-666666666666',
+    'Ubuntu security update',
   ],
   ['/activity/releases', 'Agent releases'],
   [`/activity/releases/${releaseId}`, '1.2.3'],

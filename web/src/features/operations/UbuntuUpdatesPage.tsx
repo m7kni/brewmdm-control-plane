@@ -1,0 +1,261 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { useCapabilities } from '../../auth/CapabilityContext'
+import {
+  Badge,
+  Button,
+  DataEmptyState,
+  DataErrorState,
+  DataLoadingState,
+  ListPage,
+  Table,
+  Timestamp,
+} from '../../components'
+import type { ConsoleReadOptions } from '../../lib/console-poll'
+import { useConsolePoll } from '../../lib/use-console-poll'
+import { OperationsPermissionDenied } from './operation-view'
+import {
+  createUbuntuUpdatesApiClient,
+  isUbuntuRequestOpen,
+  ubuntuReasonLabel,
+  ubuntuRebootLabel,
+  ubuntuRequestStateOptions,
+  ubuntuStatePresentation,
+  type UbuntuListCursor,
+  type UbuntuRequestSummary,
+  type UbuntuUpdatesApiClient,
+} from './ubuntu-updates-api'
+import './operations.css'
+
+export function UbuntuUpdatesPage({
+  client,
+}: {
+  readonly client?: UbuntuUpdatesApiClient
+}) {
+  const api = useMemo(() => client ?? createUbuntuUpdatesApiClient(), [client])
+  const { hasCapability } = useCapabilities()
+  const mayRead = hasCapability('operations.read')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const stateFilter = searchParams.get('state') ?? ''
+
+  const [items, setItems] = useState<readonly UbuntuRequestSummary[]>([])
+  const [nextCursor, setNextCursor] = useState<UbuntuListCursor | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState(false)
+  const generation = useRef(0)
+  const inFlight = useRef(0)
+
+  const loadFirstPage = useCallback(
+    async (options?: ConsoleReadOptions) => {
+      if (!mayRead) return
+      const seq = ++generation.current
+      inFlight.current++
+      if (options?.poll !== true) setLoading(true)
+      try {
+        const result = await api.listRequests(
+          stateFilter === '' ? {} : { state: stateFilter },
+          options,
+        )
+        if (seq !== generation.current) return
+        setItems(result.items)
+        setNextCursor(result.nextCursor)
+        setError(false)
+      } catch {
+        if (seq !== generation.current) return
+        setError(true)
+      } finally {
+        inFlight.current--
+        if (seq === generation.current) setLoading(false)
+      }
+    },
+    [api, mayRead, stateFilter],
+  )
+
+  useEffect(() => {
+    void loadFirstPage()
+  }, [loadFirstPage])
+
+  const hasOpen = items.some((row) => isUbuntuRequestOpen(row.state))
+  useConsolePoll(
+    (options) => (inFlight.current === 0 ? loadFirstPage(options) : undefined),
+    mayRead && hasOpen,
+  )
+
+  const handleLoadMore = async () => {
+    if (!nextCursor || loadingMore) return
+    setLoadingMore(true)
+    try {
+      const result = await api.listRequests({
+        ...(stateFilter === '' ? {} : { state: stateFilter }),
+        before: nextCursor.before,
+        beforeRunId: nextCursor.beforeRunId,
+      })
+      setItems((prev) => [...prev, ...result.items])
+      setNextCursor(result.nextCursor)
+    } catch {
+      setError(true)
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  if (!mayRead) {
+    return <OperationsPermissionDenied title="Ubuntu security updates" />
+  }
+
+  return (
+    <ListPage
+      title="Ubuntu security updates"
+      subtitle="Authorised Ubuntu 24.04 LTS security update runs, reviewed package lists and APT execution outcomes."
+      filters={
+        <label className="ui-field-inline">
+          <span>State</span>
+          <select
+            aria-label="Filter by state"
+            value={stateFilter}
+            onChange={(event) => {
+              const next = new URLSearchParams(searchParams)
+              if (event.target.value === '') next.delete('state')
+              else next.set('state', event.target.value)
+              setSearchParams(next, { replace: true })
+            }}
+          >
+            <option value="">All states</option>
+            {ubuntuRequestStateOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      }
+      toolbarActions={
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void loadFirstPage()}
+        >
+          Refresh
+        </Button>
+      }
+    >
+      {loading && items.length === 0 ? (
+        <DataLoadingState label="Loading Ubuntu security updates" rows={4} />
+      ) : error && items.length === 0 ? (
+        <DataErrorState
+          subject="Ubuntu security updates"
+          unchanged="No security update requests were changed."
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadFirstPage()}
+            >
+              Try again
+            </Button>
+          }
+        />
+      ) : items.length === 0 ? (
+        <DataEmptyState
+          kind="no-data"
+          subject="Ubuntu security updates"
+          description="No authorised Ubuntu security update runs match this view. Open an Ubuntu 24.04 device in Devices to review eligible security updates."
+        />
+      ) : (
+        <>
+          <Table
+            caption="Authorised Ubuntu 24.04 security update requests"
+            columns={[
+              {
+                key: 'device',
+                header: 'Device',
+                render: (row) => (
+                  <Link to={`/devices/${row.deviceId}`}>{row.deviceName}</Link>
+                ),
+              },
+              {
+                key: 'state',
+                header: 'State',
+                render: (row) => {
+                  const pres = ubuntuStatePresentation(row.state)
+                  const reason =
+                    ubuntuReasonLabel(row.refusalReason) ??
+                    ubuntuReasonLabel(row.closedReason)
+                  return (
+                    <>
+                      <Badge tone={pres.tone}>{pres.label}</Badge>
+                      {reason ? (
+                        <div className="fleet-muted">{reason}</div>
+                      ) : null}
+                    </>
+                  )
+                },
+              },
+              {
+                key: 'packages',
+                header: 'Reviewed packages',
+                render: (row) =>
+                  row.linkedCount > 0
+                    ? `${row.requestedCount} requested, ${row.linkedCount} linked`
+                    : `${row.packageCount} requested`,
+              },
+              {
+                key: 'requester',
+                header: 'Requested by',
+                render: (row) => (
+                  <>
+                    <span>
+                      {row.requestedByDisplayName ?? row.requestedByUserId}
+                    </span>
+                    {row.viaAgentCredential ? (
+                      <div className="fleet-muted">Agent credential</div>
+                    ) : null}
+                  </>
+                ),
+              },
+              {
+                key: 'reboot',
+                header: 'Reboot after',
+                render: (row) =>
+                  row.finishedAt === null
+                    ? 'Pending'
+                    : ubuntuRebootLabel(row.rebootRequiredAfter),
+              },
+              {
+                key: 'createdAt',
+                header: 'Requested',
+                render: (row) => <Timestamp value={row.createdAt} />,
+              },
+              {
+                key: 'run',
+                header: 'Run',
+                render: (row) => (
+                  <Link to={`/activity/ubuntu-security-updates/${row.runId}`}>
+                    View details
+                  </Link>
+                ),
+              },
+            ]}
+            rows={items}
+            rowKey={(row) => row.runId}
+            layout="cards"
+            density="dense"
+          />
+          {nextCursor !== null ? (
+            <div className="ui-panel__actions">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loadingMore}
+                onClick={() => void handleLoadMore()}
+              >
+                {loadingMore ? 'Loading...' : 'Load more'}
+              </Button>
+            </div>
+          ) : null}
+        </>
+      )}
+    </ListPage>
+  )
+}
