@@ -346,6 +346,17 @@ func TestHeldPreparationOriginalReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]string{
+		"ambiguous original": `UPDATE mdm_declaration_status_reports SET report=report || '{"fullreport":true}'::jsonb
+ WHERE enrolment_id=$1 AND report #>> '{StatusItems,package,list,0,state}'='installed'`,
+		"two package lists": `UPDATE mdm_declaration_status_reports SET report=jsonb_set(report,'{StatusItems,package.list}','[]')
+ WHERE enrolment_id=$1 AND report #>> '{StatusItems,package,list,0,state}'='installed'`,
+		"ambiguous history": `UPDATE mdm_declaration_status_reports SET report=report || '{"statusitems":{}}'::jsonb
+ WHERE enrolment_id=$1 AND report #> '{StatusItems,package,list}'='[]'::jsonb`,
+		"ambiguous error item": `UPDATE mdm_declaration_status_reports SET report=jsonb_set(report,'{Errors}',
+ '[{"StatusItem":"device.model.identifier","statusitem":"package.list"}]')
+ WHERE enrolment_id=$1 AND report #> '{StatusItems,package,list}'='[]'::jsonb`,
+		"missing errors": `UPDATE mdm_declaration_status_reports SET report=report-'Errors'
+ WHERE enrolment_id=$1 AND report #> '{StatusItems,package,list}'='[]'::jsonb`,
 		"stale first receipt": `UPDATE mdm_declaration_status_reports SET received_at=received_at-interval '1 day' WHERE enrolment_id=$1`,
 		"earlier generation":  `UPDATE mdm_enrolment_device_facts SET authentication_generation=gen_random_uuid() WHERE enrolment_id=$1`,
 		"superseded delivery": `UPDATE mdm_agent_package_deliveries SET superseded_at=clock_timestamp() WHERE enrolment_id=$1`,
@@ -360,8 +371,11 @@ func TestHeldPreparationOriginalReport(t *testing.T) {
 				t.Fatalf("change evidence: %v, %v", tag, err)
 			}
 			rows, _, err := appinstall.ReadAgentPackages(f.ctx, tx, e, 10)
-			if err != nil || len(rows) != 1 || rows[0].InstalledVersion != nil {
-				t.Fatalf("unproven installation: %+v, %v", rows, err)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("read preparation delivery: %d rows, %v", len(rows), err)
+			}
+			if rows[0].InstalledVersion != nil {
+				t.Fatal("accepted unproven preparation installation")
 			}
 		})
 	}
