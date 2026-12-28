@@ -1,8 +1,12 @@
 package statusfacts
 
 import (
+	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // PackageObservation is one entry in the server's typed package.list projection.
@@ -40,6 +44,54 @@ func (item Item) PackageList() (PackageList, error) {
 		return nil, err
 	}
 	return packages, nil
+}
+
+// InstalledWithEmptyRemoval verifies one installation from an invalid list
+// read by ReadEnrolmentWithAvailability. Never search backwards: the list,
+// retained entry and current raw fact must all name the same observation.
+// A later error can leave an older installed entry inside an invalid list.
+func (item Item) InstalledWithEmptyRemoval(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, declaration, identifier, version string, publishedAt time.Time) (*PackageObservation, error) {
+	if item.StatusItem != "package.list" || item.State != "invalid" || item.ReportID == nil || item.ObservedAt == nil {
+		return nil, nil
+	}
+	var retained PackageList
+	if err := json.Unmarshal(item.Value, &retained); err != nil {
+		return nil, err
+	}
+	entry := retained.ForDeclaration(declaration, publishedAt)
+	if entry == nil || entry.Identifier != identifier || entry.InstalledVersion() == nil || *entry.Version != version ||
+		entry.ReportID != *item.ReportID || !entry.ObservedAt.Equal(*item.ObservedAt) {
+		return nil, nil
+	}
+	// The canonical report is content-deduplicated. Its first receipt, not
+	// just a later application of those bytes, must postdate publication.
+	// Match precisely the two-element incremental patch, in either order.
+	var verified bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (
+ SELECT 1 FROM mdm_declaration_status_facts fact
+ JOIN mdm_declaration_status_reports r ON r.id=fact.report_id AND r.enrolment_id=fact.enrolment_id
+ CROSS JOIN LATERAL (SELECT COALESCE(r.report #> '{StatusItems,package,list}', r.report #> '{StatusItems,package.list}') AS patch,
+   '{"identifier":"","_removed":true}'::jsonb AS marker) source
+ WHERE fact.enrolment_id=$1 AND fact.report_id=$2 AND fact.observed_at=$3 AND fact.observed_at<=clock_timestamp()
+ AND fact.status_item='package.list' AND fact.path='package.list[' || $4::text || ']'
+ AND `+CurrentGenerationFactPredicate("fact")+`
+ AND r.received_at>$5 AND r.received_at<=fact.observed_at
+ AND NOT EXISTS (
+   SELECT 1 FROM mdm_declaration_status_reports newer
+   WHERE newer.enrolment_id=r.enrolment_id AND newer.authentication_generation=r.authentication_generation
+   AND newer.id<>r.id AND newer.received_at>=r.received_at
+   AND (newer.report='{}'::jsonb OR newer.report->'FullReport'='true'::jsonb
+     OR newer.report->'StatusItems' ?| ARRAY['package','package.list']
+     OR newer.report->'Errors' @> '[{"StatusItem":"package.list"}]'::jsonb))
+ AND r.report->'Errors'='[]'::jsonb AND COALESCE(r.report->'FullReport','false'::jsonb)='false'::jsonb
+ AND source.patch IN (jsonb_build_array(fact.value,source.marker),jsonb_build_array(source.marker,fact.value))
+ AND fact.value-'name'=jsonb_build_object('identifier',$4::text,'declaration-identifier',$6::text,'version',$7::text,'state','installed')
+ AND (NOT (fact.value ? 'name') OR jsonb_typeof(fact.value->'name')='string')
+ )`, enrolment, entry.ReportID, entry.ObservedAt, identifier, publishedAt, declaration, version).Scan(&verified)
+	if err != nil || !verified {
+		return nil, err
+	}
+	return entry, nil
 }
 
 // ForDeclaration returns the unique package observation attributed to the

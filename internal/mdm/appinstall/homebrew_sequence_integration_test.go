@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/checkin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 	"github.com/micromdm/plist"
 )
@@ -264,8 +265,8 @@ func (v packageSigner) VerifyRequest(*http.Request, []byte) (*x509.Certificate, 
 	return v.certificate, nil
 }
 
-func TestIncrementalPreparationCheckinReleasesHomebrew(t *testing.T) {
-	t.Parallel()
+func startHeldSequence(t *testing.T) (agentFixture, func(...map[string]any), map[string]any) {
+	t.Helper()
 	f := newAgentFixture(t)
 	f.joinRollout(t)
 	f.recordHomebrewPin(t, fixtureHomebrewPin())
@@ -306,12 +307,153 @@ func TestIncrementalPreparationCheckinReleasesHomebrew(t *testing.T) {
 	f.release(t, 0)
 	installed := installedPackage(appinstall.AgentDelivery{ID: prepID}, fixturePreparationIdentity, "2.4.0-wave.10.abcdef1-production")
 	installed["name"] = fixturePreparationIdentity
+	return f, send, installed
+}
+
+func TestIncrementalPreparationCheckinReleasesHomebrew(t *testing.T) {
+	t.Parallel()
+	f, send, installed := startHeldSequence(t)
 	send(installed, map[string]any{"identifier": "", "_removed": true})
 	f.release(t, 1)
 	steps := f.sequence(t)
 	wantStep(t, steps, appinstall.StepPreparation, appinstall.SequenceInstalled, "")
 	wantStep(t, steps, appinstall.StepHomebrew, appinstall.SequenceSent, "")
 	wantStep(t, steps, appinstall.StepAgent, appinstall.SequenceHeld, appinstall.SequenceWaitingForHomebrew)
+}
+
+// The old reader kept the installed row and all its provenance, but marked
+// the list invalid. Change only that verdict after an authenticated check-in.
+func (f agentFixture) markPackageListInvalid(t *testing.T) {
+	t.Helper()
+	tag, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE mdm_enrolment_device_facts p SET device_facts=jsonb_set(device_facts,'{items}',
+ (SELECT jsonb_agg(CASE WHEN item->>'statusItem'='package.list' THEN jsonb_set(item,'{state}','"invalid"') ELSE item END ORDER BY n)
+ FROM jsonb_array_elements(p.device_facts->'items') WITH ORDINALITY AS items(item,n))) WHERE enrolment_id=$1`, uuid.MustParse(f.input.EnrolmentID))
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("restore earlier package verdict: %v, %v", tag, err)
+	}
+}
+
+func TestHeldPreparationOriginalReport(t *testing.T) {
+	t.Parallel()
+	f, send, installed := startHeldSequence(t)
+	marker := map[string]any{"identifier": "", "_removed": true}
+	send(installed, marker)
+	f.markPackageListInvalid(t)
+	e := uuid.MustParse(f.input.EnrolmentID)
+	var original time.Time
+	var report uuid.UUID
+	if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT (item->>'observedAt')::timestamptz,(item->>'reportId')::uuid FROM mdm_enrolment_device_facts p, jsonb_array_elements(p.device_facts->'items') item WHERE enrolment_id=$1 AND item->>'statusItem'='package.list' AND item->>'state'='invalid'`, e).Scan(&original, &report); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]string{
+		"stale first receipt": `UPDATE mdm_declaration_status_reports SET received_at=received_at-interval '1 day' WHERE enrolment_id=$1`,
+		"earlier generation":  `UPDATE mdm_enrolment_device_facts SET authentication_generation=gen_random_uuid() WHERE enrolment_id=$1`,
+		"superseded delivery": `UPDATE mdm_agent_package_deliveries SET superseded_at=clock_timestamp() WHERE enrolment_id=$1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			tx, err := f.h.MigrationPool().Begin(f.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(f.ctx) }()
+			if tag, err := tx.Exec(f.ctx, change, e); err != nil || tag.RowsAffected() == 0 {
+				t.Fatalf("change evidence: %v, %v", tag, err)
+			}
+			rows, _, err := appinstall.ReadAgentPackages(f.ctx, tx, e, 10)
+			if err != nil || len(rows) != 1 || rows[0].InstalledVersion != nil {
+				t.Fatalf("unproven installation: %+v, %v", rows, err)
+			}
+		})
+	}
+	t.Run("cannot borrow the original observation", func(t *testing.T) {
+		tx, err := f.h.ApplicationPool().Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(f.ctx) }()
+		document, err := statusfacts.ReadEnrolment(f.ctx, tx, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var item statusfacts.Item
+		for _, candidate := range document.Items {
+			if candidate.StatusItem == "package.list" {
+				item = candidate
+			}
+		}
+		var declaration, version string
+		var requested time.Time
+		if err := tx.QueryRow(f.ctx, `SELECT d.identifier,p.expected_version,p.requested_at FROM mdm_agent_package_deliveries p JOIN mdm_declarations d ON d.id=p.declaration_id WHERE p.enrolment_id=$1`, e).Scan(&declaration, &version, &requested); err != nil {
+			t.Fatal(err)
+		}
+		other, channel := uuid.New(), "other-"+uuid.NewString()
+		if _, err := tx.Exec(f.ctx, `INSERT INTO mdm_devices(device_channel_id,platform,model_family,operating_system,os_version,authentication_generation) VALUES($1,'macos','Mac','macOS','26.0',gen_random_uuid())`, channel); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(f.ctx, `INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,topic,push_magic,token_hex,enabled,token_update_tally,supervised) VALUES($1,$2,$2,'device','com.example.test','magic','aa',true,1,true)`, other, channel); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []uuid.UUID{e, other} {
+			entry, err := item.InstalledWithEmptyRemoval(f.ctx, tx, id, declaration, fixturePreparationIdentity, version, requested)
+			if err != nil || (entry != nil) != (id == e) {
+				t.Fatalf("same enrolment %t: entry %+v, %v", id == e, entry, err)
+			}
+		}
+	})
+	// A replay does not reproject or give the evidence a new timestamp.
+	send(installed, marker)
+	f.release(t, 1)
+	f.release(t, 0)
+	steps := f.sequence(t)
+	wantStep(t, steps, appinstall.StepPreparation, appinstall.SequenceInstalled, "")
+	wantStep(t, steps, appinstall.StepHomebrew, appinstall.SequenceSent, "")
+	wantStep(t, steps, appinstall.StepAgent, appinstall.SequenceHeld, appinstall.SequenceWaitingForHomebrew)
+	if got := steps[appinstall.StepPreparation].ObservedAt; got == nil || !got.Equal(original) {
+		t.Fatalf("preparation observation = %v, want original %v", got, original)
+	}
+	if f.declaredDeliveries(t, fixturePreparationIdentity) != 1 || f.declaredDeliveries(t, "sh.brew.homebrew") != 1 {
+		t.Fatal("repeated preparation or Homebrew")
+	}
+	var unchanged bool
+	if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT device_facts->'items' @> jsonb_build_array(jsonb_build_object('statusItem','package.list','state','invalid','reportId',$2::uuid)) FROM mdm_enrolment_device_facts WHERE enrolment_id=$1`, e, report).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatalf("original invalid report changed: %v", err)
+	}
+}
+
+func TestHeldPreparationRejectsUnprovenReports(t *testing.T) {
+	t.Parallel()
+	f, send, installed := startHeldSequence(t)
+	marker := map[string]any{"identifier": "", "_removed": true}
+	check := func() {
+		t.Helper()
+		f.release(t, 0)
+		steps := f.sequence(t)
+		wantStep(t, steps, appinstall.StepHomebrew, appinstall.SequenceHeld, appinstall.SequenceWaitingForPreparation)
+		wantStep(t, steps, appinstall.StepAgent, appinstall.SequenceHeld, appinstall.SequenceWaitingForHomebrew)
+	}
+	for key, value := range map[string]string{"state": "failed", "version": "wrong", "declaration-identifier": "replaced"} {
+		before := installed[key]
+		installed[key] = value
+		send(installed, marker)
+		f.markPackageListInvalid(t)
+		check()
+		installed[key] = before
+	}
+	send(installed, map[string]any{"identifier": "", "_removed": true, "state": "failed"})
+	check()
+	send(installed, marker, map[string]any{"identifier": "other", "declaration-identifier": installed["declaration-identifier"], "state": "failed"})
+	f.markPackageListInvalid(t)
+	check()
+	send(installed, marker)
+	f.markPackageListInvalid(t)
+	check() // The conflicting receipt is still in the incremental list.
+	send(map[string]any{"identifier": "other", "_removed": true}, map[string]any{"identifier": ""})
+	check() // The retained installed row is not from this latest invalid report.
+	failed := map[string]any{"identifier": fixturePreparationIdentity, "declaration-identifier": installed["declaration-identifier"], "state": "failed"}
+	send(failed, marker)
+	send(installed, marker) // Content deduplication points back before the failure.
+	f.markPackageListInvalid(t)
+	check()
 }
 
 func TestHeldStepsAreReleasedInOrderOnceTheMacReportsTheStepBefore(t *testing.T) {
