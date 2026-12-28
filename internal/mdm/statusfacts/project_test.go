@@ -263,6 +263,10 @@ func TestTypedRecordsValidatePrimarySchemaAndPreserveListProvenance(t *testing.T
 	if field := item(fullError, "package.list"); field.State != "invalid" || !bytes.Equal(field.Value, item(patched, "package.list").Value) {
 		t.Fatal("full item error discarded list history/provenance")
 	}
+	markerOnly := apply(fullError, "package.list", "["+emptyRemoval+"]", false, secondID, at.Add(3*time.Minute))
+	if field := item(markerOnly, "package.list"); field.State != "invalid" || !bytes.Equal(field.Value, item(fullError, "package.list").Value) {
+		t.Fatalf("an empty removal alone changed invalid package history: %+v", field)
+	}
 	partialRepair := apply(fullError, "package.list", `[{"identifier":"A","version":"3"}]`, false, secondID, at.Add(3*time.Minute))
 	if item(partialRepair, "package.list").State != "partial" {
 		t.Fatal("error recovery invented list completeness")
