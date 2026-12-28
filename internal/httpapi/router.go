@@ -94,7 +94,7 @@ func addDeviceFactsOpenAPI(document map[string]any) {
 	factsV2Properties["homebrewPrefixObservations"] = closedOpenAPIObject([]string{"optHomebrew", "usrLocal"}, map[string]any{"optHomebrew": prefixState, "usrLocal": prefixState})
 	legacyRequired := factsV1["required"].([]string)
 	schemas["DeviceFactsV2"] = closedOpenAPIObject(legacyRequired, factsV2Properties)
-	// Only the macOS branch of the protocol's v3 union is served here.
+	addLinuxDeviceFactsSchemas(schemas, factsV1)
 	factsV3MacOSProperties := maps.Clone(factsV2Properties)
 	factsV3MacOSProperties["hashRevision"] = map[string]any{"const": "brewmdm.device-facts/v3"}
 	factsV3MacOSProperties["platform"] = map[string]any{"const": string(protocol.DeviceFactsPlatformV3MacOS)}
@@ -120,6 +120,8 @@ func addDeviceFactsOpenAPI(document map[string]any) {
 		{"$ref": "#/components/schemas/DeviceFactsV2"},
 		{"$ref": "#/components/schemas/MacOSDeviceFactsV3"},
 		{"$ref": "#/components/schemas/MacOSDeviceFactsV4"},
+		{"$ref": "#/components/schemas/LinuxDeviceFactsV3"},
+		{"$ref": "#/components/schemas/LinuxDeviceFactsV5"},
 	}}
 	responses := func(statuses ...string) map[string]any {
 		result := map[string]any{}

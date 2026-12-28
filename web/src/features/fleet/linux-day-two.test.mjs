@@ -4,6 +4,7 @@ import { createServer } from 'vite'
 import { browserLaunchOptions } from '../../../e2e/fixtures/browser-network-isolation.ts'
 import { consoleAnswer } from '../../../test/fixtures/console-walk-api.mjs'
 import roles from '../../../e2e/fixtures/role-capabilities.json' with { type: 'json' }
+import ubuntuFacts from './ubuntu-device-facts.fixture.json' with { type: 'json' }
 
 test(
   'a Linux fleet keeps retirement and membership without offering Apple actions',
@@ -18,6 +19,7 @@ test(
     const browser = await chromium.launch(browserLaunchOptions())
     t.after(() => browser.close())
     const page = await browser.newPage({ serviceWorkers: 'block' })
+    await page.clock.install({ time: new Date('2026-11-30T12:01:00Z') })
     const session = {
       authenticated: true,
       userId: '33333333-3333-4333-8333-333333333333',
@@ -45,6 +47,8 @@ test(
     const group = '11111111-1111-4111-8111-111111111111'
     let mixed = false
     let externalRead = false
+    const { ubuntuSecurityUpdates: assessment, ...baseFacts } = ubuntuFacts
+    let facts = { ...baseFacts, hashRevision: 'brewmdm.device-facts/v3' }
     let platformFilter
     await page.route('**/*', (r) => {
       const url = new URL(r.request().url())
@@ -65,6 +69,14 @@ test(
       const id = device.id
       const empty = { deviceId: id, items: [], nextCursor: null }
       const prefix = '/api/v1/devices/' + id
+      if (path === prefix + '/facts')
+        json = {
+          deviceId: id,
+          observationId: '22222222-2222-4222-8222-222222222222',
+          collectedAt: facts.collectedAt,
+          acceptedAt: '2026-11-30T12:00:01Z',
+          facts,
+        }
       if (path === prefix + '/custodians')
         json = {
           ...empty,
@@ -164,6 +176,117 @@ test(
     await expect(main).not.toContainText('Apple Business')
     await expect(main).not.toContainText('External metadata')
     expect(externalRead).toBe(false)
+
+    await main
+      .getByRole('navigation', { name: 'Device record tabs' })
+      .getByRole('link', { name: 'Inventory', exact: true })
+      .click()
+    const updates = main.getByRole('region', {
+      name: 'Ubuntu security updates',
+      exact: true,
+    })
+    const refresh = async (next) => {
+      facts = next
+      const button = main.getByRole('button', { name: 'Refresh facts' })
+      await button.click()
+      await expect(button).toBeEnabled()
+    }
+    await expect(updates).toContainText('Not reported')
+    await expect(updates).not.toContainText('No updates')
+
+    await refresh(ubuntuFacts)
+    await expect(updates.locator('time')).toHaveAttribute(
+      'datetime',
+      '2026-11-30T11:58:30Z',
+    )
+    await expect(updates.locator('time')).toHaveText('2026-11-30 11:58:30 UTC')
+    await expect(main.getByText('ubuntu', { exact: true })).toBeVisible()
+    await expect(main.getByText('24.04', { exact: true })).toBeVisible()
+    await expect(main.getByText('x86_64', { exact: true })).toBeVisible()
+    await expect(updates.locator('tbody td')).toHaveText([
+      'tree',
+      'amd64',
+      '1:2.0-1',
+      '1:2.0-1ubuntu1',
+      'Eligible',
+      'tree',
+      'i386',
+      '1:1.9~rc1',
+      '1:2.0-1ubuntu1',
+      'Held',
+      'example-data',
+      'all',
+      '2.1',
+      '2.1+1',
+      'Blocked',
+    ])
+    await expect(updates).not.toContainText('Homebrew')
+    await expect(updates.getByRole('button')).toHaveCount(0)
+
+    // The enrolled device also has a formula named tree. Its versions belong
+    // to the Software tab, independently of both Debian architectures.
+    const tabs = main.getByRole('navigation', { name: 'Device record tabs' })
+    await tabs.getByRole('link', { name: 'Software', exact: true }).click()
+    const formulae = main.getByRole('table', { name: 'Homebrew inventory' })
+    await expect(formulae).toContainText('homebrew/core/tree')
+    await expect(formulae).toContainText('2.0.0')
+    await expect(formulae).not.toContainText('1:2.0-1ubuntu1')
+    await expect(updates).toHaveCount(0)
+    await tabs.getByRole('link', { name: 'Inventory', exact: true }).click()
+    await expect(updates).toContainText('1:2.0-1ubuntu1')
+    await expect(updates).not.toContainText('2.0.0')
+    await expect(updates).not.toContainText('homebrew/core/tree')
+
+    // An open Inventory tab must retire both positive and empty results.
+    await page.clock.fastForward('00:30:00')
+    await expect(updates).toContainText('Stale')
+    await expect(updates.locator('table')).toHaveCount(0)
+    const emptyReport = {
+      ...baseFacts,
+      ubuntuSecurityUpdates: {
+        ...assessment,
+        indexExpiresAt: '2026-12-01T12:00:00Z',
+        updates: [],
+      },
+    }
+    await refresh(emptyReport)
+    await expect(updates).toContainText('No updates')
+    await refresh({
+      ...baseFacts,
+      ubuntuSecurityUpdates: { state: 'complete', updates: [] },
+    })
+    await expect(main).toContainText('Refresh is partial')
+    await expect(updates).toContainText('Unavailable')
+    await expect(updates).not.toContainText('No updates')
+    await refresh(emptyReport)
+    await expect(updates).toContainText('No updates')
+    await page.clock.fastForward('03:00:00')
+    await expect(updates).toContainText('Stale')
+    await expect(updates).not.toContainText('No updates')
+    await refresh({
+      ...baseFacts,
+      ubuntuSecurityUpdates: { state: 'unavailable' },
+    })
+    await expect(main).not.toContainText('Refresh is partial')
+    await expect(updates).toContainText('Unavailable')
+    await expect(updates).not.toContainText('No updates')
+    await refresh({ ...baseFacts, ubuntuSecurityUpdates: { state: 'stale' } })
+    await expect(updates).toContainText('Stale')
+    await expect(updates.locator('time')).toHaveCount(0)
+    await expect(updates).not.toContainText('No updates')
+
+    await refresh({
+      ...baseFacts,
+      hashRevision: 'brewmdm.device-facts/v3',
+      operatingSystem: {
+        ...baseFacts.operatingSystem,
+        distributionId: 'fedora',
+        version: '45',
+      },
+    })
+    await expect(main.getByText('fedora', { exact: true })).toBeVisible()
+    await expect(updates).toHaveCount(0)
+
     await page.goto(origin + '/devices/groups')
     await expect(main).toContainText(
       'Group diagnostics and MDM assignments do not apply to Linux devices.',

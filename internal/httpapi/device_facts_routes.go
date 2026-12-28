@@ -29,7 +29,7 @@ type DeviceFactsRoutesConfig struct {
 }
 
 func MountDeviceFactsRoutes(router chi.Router, config DeviceFactsRoutesConfig) error {
-	if router == nil || config.Authority == nil || config.Sessions == nil || config.Service == nil || !validHTTPSOrigin(config.ExpectedOrigin) || protocol.DeviceFactsV1OuterIngressBytes >= uint64(math.MaxInt64) {
+	if router == nil || config.Authority == nil || config.Sessions == nil || config.Service == nil || !validHTTPSOrigin(config.ExpectedOrigin) || protocol.DeviceFactsV5OuterIngressBytes >= uint64(math.MaxInt64) {
 		return errors.New("complete device facts route dependencies are required")
 	}
 	routes := deviceFactsRoutes{config: config, browser: ownerEnrollmentRoutes{sessions: config.Sessions, expectedOrigin: config.ExpectedOrigin}}
@@ -63,7 +63,9 @@ func (routes deviceFactsRoutes) report(writer http.ResponseWriter, request *http
 		return
 	}
 	SetTrustedRequestDevice(request.Context(), deviceID)
-	maximum := int64(protocol.DeviceFactsV1OuterIngressBytes)
+	// Only v5 may use the larger envelope. The strict record decoder applies
+	// the original limit to earlier revisions before storing a report.
+	maximum := int64(protocol.DeviceFactsV5OuterIngressBytes)
 	raw, err := io.ReadAll(io.LimitReader(request.Body, maximum+1))
 	if err != nil {
 		writeFailure(writer, FailureSet{Dependency: devicefacts.ErrUnavailable})
@@ -76,6 +78,8 @@ func (routes deviceFactsRoutes) report(writer http.ResponseWriter, request *http
 	result, err := routes.config.Service.Report(request.Context(), endpoint.SessionTokenDigest(digest), raw)
 	if err != nil {
 		switch {
+		case errors.Is(err, devicefacts.ErrTooLarge):
+			writeNoStoreJSON(writer, http.StatusRequestEntityTooLarge, map[string]string{"error": "request-too-large"})
 		case errors.Is(err, devicefacts.ErrInvalidInput):
 			agentSchemaFailure(writer)
 		case errors.Is(err, devicefacts.ErrCollectedAtInFuture):

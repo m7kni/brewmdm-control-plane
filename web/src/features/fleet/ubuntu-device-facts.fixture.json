@@ -1,0 +1,62 @@
+{
+  "hashRevision": "brewmdm.device-facts/v5",
+  "platform": "linux",
+  "collectedAt": "2026-11-30T12:00:00Z",
+  "operatingSystem": {
+    "name": "Linux",
+    "distributionId": "ubuntu",
+    "version": "24.04",
+    "kernelRelease": "6.8.0-generic"
+  },
+  "hardware": {
+    "modelIdentifier": null,
+    "marketingName": null,
+    "architecture": "x86_64",
+    "chip": null,
+    "physicalMemoryBytes": null,
+    "storageCapacityBytes": null,
+    "storageFreeBytes": null,
+    "serialNumber": null
+  },
+  "runtime": {
+    "uptimeSeconds": 3600,
+    "lastBootAt": "2026-11-30T11:00:00Z",
+    "locale": "en_GB",
+    "timeZone": "Europe/London"
+  },
+  "security": {
+    "uefiSecureBoot": "unknown",
+    "kernelLockdown": "none",
+    "selinux": "not-active",
+    "appArmor": "enabled",
+    "rootVolumeEncryption": "unknown"
+  },
+  "ubuntuSecurityUpdates": {
+    "state": "complete",
+    "observedAt": "2026-11-30T11:58:30Z",
+    "indexExpiresAt": "2026-11-30T12:15:00Z",
+    "updates": [
+      {
+        "name": "tree",
+        "architecture": "amd64",
+        "installed": "1:2.0-1",
+        "candidate": "1:2.0-1ubuntu1",
+        "eligibility": "eligible"
+      },
+      {
+        "name": "tree",
+        "architecture": "i386",
+        "installed": "1:1.9~rc1",
+        "candidate": "1:2.0-1ubuntu1",
+        "eligibility": "held"
+      },
+      {
+        "name": "example-data",
+        "architecture": "all",
+        "installed": "2.1",
+        "candidate": "2.1+1",
+        "eligibility": "blocked"
+      }
+    ]
+  }
+}

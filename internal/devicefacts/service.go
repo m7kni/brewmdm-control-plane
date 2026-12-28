@@ -24,6 +24,7 @@ import (
 
 var (
 	ErrInvalidInput = errors.New("device facts input is invalid")
+	ErrTooLarge     = devicefactsrecord.ErrTooLarge
 	ErrUnauthorized = errors.New("device facts authority is unavailable")
 	ErrConflict     = errors.New("device facts observation conflicts")
 	ErrNotFound     = errors.New("device facts are not available")
@@ -76,6 +77,9 @@ func (service *Service) Report(ctx context.Context, token endpoint.SessionTokenD
 	// Exactly one strict decoder, selected by the exact revision, runs over
 	// the original bytes; their digest stays the content identity.
 	facts, err := devicefactsrecord.Decode(raw)
+	if errors.Is(err, devicefactsrecord.ErrTooLarge) {
+		return ReportResult{}, ErrTooLarge
+	}
 	if err != nil {
 		return ReportResult{}, ErrInvalidInput
 	}
