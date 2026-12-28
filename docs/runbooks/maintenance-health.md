@@ -48,8 +48,9 @@ recorded failure, while `run-interrupted` marks an admitted run without a
 completion whose next due time has arrived. Read back a later completed run
 without a failure before treating sync as recovered.
 
-Retention maintenance keeps this receipt and health projection for every
-successful sweep, including a no-op. A no-op does not emit
+Retention maintenance records this receipt and health projection for every
+successful sweep, including a no-op. See the [retention policy](../retention-policy.md)
+for how long maintenance records are kept. A no-op does not emit
 `retention.maintenance.completed`: that audit event is reserved for a batch
 that physically removes or redacts at least one row. This keeps the audit log
 focused on security-relevant retention work without losing sweep liveness.

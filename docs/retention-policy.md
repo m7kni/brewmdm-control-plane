@@ -13,7 +13,7 @@ The raw inventory evidence window also covers the status reports a device sends 
 
 The raw inventory evidence window also covers Homebrew availability lists, measured from activation. BrewMDM keeps the active list, the most recently activated complete list and any list named in a disagreement, even a resolved one. It leaves incomplete lists alone. Large lists can take more than one retention run to clear.
 
-BrewMDM keeps completed maintenance runs and quota and retention receipts for 90 days after completion. The retention job clears older records in batches. It keeps unfinished runs, runs still referenced by a scheduler cursor or receipt, and the latest completion and latest failure for each job. This lets interrupted work resume and keeps maintenance health available even after a long pause. A run’s policy snapshot expires with the run. The audit log window does not change.
+BrewMDM keeps completed maintenance runs and quota and retention receipts for 90 days after completion. Each completed retention run clears up to 10000 eligible records from each of the three tables. It keeps unfinished runs, runs still referenced by a scheduler cursor or receipt, and the latest completion and latest failure for each job. It also keeps external device metadata runs linked to a sync record and retention runs while a receipt could belong to them. This lets interrupted work resume and keeps maintenance health available even after a long pause. A run’s policy snapshot expires with the run. The audit log window does not change.
 
 Migration waves are outside these windows. A closed wave keeps its serial numbers and notes until someone removes the rows from the wave; closing it deletes nothing.
 
