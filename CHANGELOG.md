@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.18](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.17...v0.1.18) (2026-12-28)
+
+
+### Features
+
+* add control plane support for authorised Ubuntu security updates ([#397](https://github.com/m7kni/brewmdm-control-plane/issues/397)) ([390eb47](https://github.com/m7kni/brewmdm-control-plane/commit/390eb4707310892a2e58510ca14c793022440dbb))
+
 ## [0.1.17](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.16...v0.1.17) (2026-12-28)
 
 
