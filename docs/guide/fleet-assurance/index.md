@@ -17,6 +17,8 @@ Owners and Admins can open **Devices > All devices > Suggested links** and selec
 2. For a posture result, open **Compliance > Device posture** or the **Compliance** tab on the device record. Read the individual rule, its reason and any exception before acting. **Unknown** means the evidence does not support a verdict; **Stale** means the evidence is too old to rely on. Neither is a pass. An unavailable source on the Overview is not a count of zero.
 3. Use **Check policies** from **Device posture** to see which checks apply to a group. Devices without a group policy use their platform's default checks. An exception sets aside a rule until it expires; it does not change the device or supply missing evidence. After a change, look for a new observation rather than treating a saved policy or a command acknowledgement as proof.
 
+If your access is limited to device groups, use the device record's **Compliance** tab. It shows the rule and exception details, but does not link to fleet posture rules or group exceptions. Device exceptions remain linked on the device record.
+
 ## Run a script when a Mac fails a check
 
 An Owner or Admin can attach an optional remediation script to a macOS check policy. First
@@ -149,7 +151,7 @@ The console health banner and outbound subscriptions serve different purposes. A
 
 Use **Signed webhook** for a generic HTTPS receiver. The console also offers email and chat destinations; they do not use the generic receiver's payload contract. Destination secrets are write-only. A browser session must step up in place to save a sealed webhook destination or its replacement. Keep destination URLs and signing keys out of tickets, logs and screenshots. **Send test delivery** sends a real message to the saved destination.
 
-Open a notification's console link to see its event type, time, record ID and any subject or related record. For an MDM command outcome, the panel shows the command UUID and links to the enrolment when those are available. Select **Show subscribed destinations** to filter the destination table by that event type. If the event is unavailable, check the link or try again later. A test delivery link opens a test ID and lets you check destination status or send another test; see the [webhook contract](../../api/notification-webhook-payload-v2.md#body) for the test payload.
+Open a notification's console link to see its event type, time, record ID and any subject or related record. The panel links to a referenced record when your session can open its destination; otherwise it shows the record type and a copyable ID. Opening a linked record still checks your access to that record. For an MDM command outcome, the panel shows the command UUID and links to the enrolment when it is available and your session can open it. Select **Show subscribed destinations** to filter the destination table by that event type. If the event is unavailable, check the link or try again later. A test delivery link opens a test ID and lets you check destination status or send another test; see the [webhook contract](../../api/notification-webhook-payload-v2.md#body) for the test payload.
 
 If a sink is paused, check its delivery health and correct the destination before selecting **Resume deliveries**. Resuming applies to future events; it does not replay skipped ones. A delivery failure says the notification could not be delivered, not that the underlying device action failed.
 

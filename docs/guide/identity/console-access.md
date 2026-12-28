@@ -92,7 +92,10 @@ on every page. Group selectors and group summaries show only permitted groups
 and their current members, while creating, changing or deleting group rules and
 rosters stays fleet-wide. Navigation reflects the person's effective access for
 each feature, not the scope of any one role. Links to fleet-wide pages and
-settings require the corresponding fleet-wide access. A group-limited reader
+settings require the corresponding fleet-wide access. Links from device panels
+and empty results to other pages also depend on access to their destinations.
+For example, group-limited readers do not see links to fleet posture, OS updates,
+App Auto-Patch settings or the package inventory from those views. A group-limited reader
 with `endpoint.update.read` or `diagnostics.manage` can still open Diagnostics
 from Devices. The former permits scoped lookups; the latter permits scoped
 overrides. For token limits, see
