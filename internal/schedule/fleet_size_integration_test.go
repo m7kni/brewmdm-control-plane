@@ -301,7 +301,7 @@ func TestFleetScheduleThatMayNotStartStartsNothing(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
 		name, state, reason string
-		runs                bool
+		runs, checksAccess  bool
 		change              func(context.Context, *testing.T, *testdb.Harness, *Service, auth.Session, Schedule)
 	}{
 		{name: "cancelled", state: "cancelled", reason: "cancelled", change: func(ctx context.Context, t *testing.T, harness *testdb.Harness, service *Service, owner auth.Session, created Schedule) {
@@ -319,7 +319,7 @@ func TestFleetScheduleThatMayNotStartStartsNothing(t *testing.T) {
 		}},
 		// The first operation is written while the window is open, and the second
 		// finds it closed.
-		{name: "window closes between two operations", state: "expired", reason: "window-expired", runs: true, change: func(ctx context.Context, t *testing.T, harness *testdb.Harness, _ *Service, _ auth.Session, created Schedule) {
+		{name: "window closes between two operations", state: "expired", reason: "window-expired", runs: true, checksAccess: true, change: func(ctx context.Context, t *testing.T, harness *testdb.Harness, _ *Service, _ auth.Session, created Schedule) {
 			if _, err := harness.MigrationPool().Exec(ctx, `CREATE FUNCTION public.outlast_the_window() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $body$
 				BEGIN
 					PERFORM pg_sleep(GREATEST(0,EXTRACT(epoch FROM max(not_after)-clock_timestamp())+0.05)) FROM public.operation_schedules;
@@ -335,7 +335,7 @@ func TestFleetScheduleThatMayNotStartStartsNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		{name: "creator lost the right", state: "failed", reason: "creator-authority-unavailable", runs: true, change: func(ctx context.Context, t *testing.T, harness *testdb.Harness, _ *Service, owner auth.Session, _ Schedule) {
+		{name: "creator lost the right", state: "failed", reason: "creator-authority-unavailable", runs: true, checksAccess: true, change: func(ctx context.Context, t *testing.T, harness *testdb.Harness, _ *Service, owner auth.Session, _ Schedule) {
 			if _, err := harness.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, owner.UserID); err != nil {
 				t.Fatal(err)
 			}
@@ -348,7 +348,11 @@ func TestFleetScheduleThatMayNotStartStartsNothing(t *testing.T) {
 			harness := startScheduleSchema(t)
 			service, owner, created, _ := dueFleetSchedule(ctx, t, harness)
 			test.change(ctx, t, harness, service, owner, created)
-			if worked, err := service.RunNextDue(ctx); err != nil || worked != test.runs {
+			dispatchCtx := ctx
+			if test.checksAccess {
+				dispatchCtx = auth.NewDeliveryFixture(t)(ctx)
+			}
+			if worked, err := service.RunNextDue(dispatchCtx); err != nil || worked != test.runs {
 				t.Fatalf("RunNextDue() = (%t, %v), want %t", worked, err, test.runs)
 			}
 			assertTerminalSchedule(ctx, t, harness, created.ID, test.state, test.reason)
@@ -369,7 +373,8 @@ func TestFleetScheduleStaysDueWhenItsCampaignCannotBeWritten(t *testing.T) {
 	if _, err := harness.MigrationPool().Exec(ctx, `ALTER TABLE operation_campaign_children ADD CONSTRAINT refuse_second CHECK (batch_number < 2)`); err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := service.RunNextDue(ctx); err == nil || worked {
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := service.RunNextDue(dispatchCtx); err == nil || worked {
 		t.Fatalf("RunNextDue() = (%t, %v), want a failure to retry", worked, err)
 	}
 	if campaigns, operations, targets := startedByFleet(ctx, t, harness); campaigns != 0 || operations != 0 || targets != 0 {
@@ -378,7 +383,7 @@ func TestFleetScheduleStaysDueWhenItsCampaignCannotBeWritten(t *testing.T) {
 	if _, err := harness.MigrationPool().Exec(ctx, `ALTER TABLE operation_campaign_children DROP CONSTRAINT refuse_second`); err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("the retry = (%t, %v), want work", worked, err)
 	}
 	if shown, err := loadScheduleByID(ctx, harness, created.ID); err != nil || shown.State != "materialized" {

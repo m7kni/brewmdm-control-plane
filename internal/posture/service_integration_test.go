@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
@@ -556,9 +557,16 @@ func TestPostureFleetPagesListEachDeviceOnce(t *testing.T) {
 	want := []string{}
 	for seeded := range 5 {
 		if seeded >= 3 { // Three, four and five devices.
-			counted := 0
-			if _, err := p.service.VisitFleet(ctx, p.reader, func(Device) error { counted++; return nil }); err != nil || counted != seeded {
-				t.Fatalf("the visit saw %d of %d devices: %v", counted, seeded, err)
+			var visited []string
+			if _, err := p.service.VisitFleet(ctx, p.reader, func(device Device) error {
+				visited = append(visited, device.EnrolmentID)
+				return nil
+			}); err != nil {
+				t.Fatalf("the visit across %d devices failed: %v", seeded, err)
+			}
+			slices.Sort(want)
+			if !slices.Equal(visited, want) {
+				t.Fatalf("the visit lists %v, want %v", visited, want)
 			}
 			for limit, size := range map[uint64]int{0: 2, 1: 1, 2: 2} {
 				listed, query := []string{}, FleetQuery{Limit: limit}
@@ -589,6 +597,74 @@ func TestPostureFleetPagesListEachDeviceOnce(t *testing.T) {
 		}
 		want = append(want, p.device(deviceSeed{platform: "macos", family: "Mac", lastSeen: time.Hour, factAge: time.Hour, facts: goodMacFacts("true")}).String())
 	}
+	slices.Sort(want)
+	selected := want[:2]
+	view, err := p.service.FleetPage(ctx, p.reader, FleetQuery{Selection: &FleetSelection{Enrolments: []uuid.UUID{uuid.MustParse(selected[0]), uuid.MustParse(selected[1])}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotSelected []string
+	for _, device := range view.Devices {
+		gotSelected = append(gotSelected, device.EnrolmentID)
+	}
+	if !slices.Equal(gotSelected, selected) || view.Counts == nil || *view.Counts != (Counts{Unknown: len(selected)}) || !view.Complete {
+		t.Fatalf("selected fleet page = %v (%+v, complete %v), want %v", gotSelected, view.Counts, view.Complete, selected)
+	}
+	scoped := p.scopedOperator()
+	var assignmentID, groupID uuid.UUID
+	if err := p.h.ApplicationPool().QueryRow(ctx, `SELECT a.id, g.group_id FROM access_assignments a JOIN access_assignment_groups g ON g.assignment_id = a.id WHERE a.user_id = $1`, scoped.UserID).Scan(&assignmentID, &groupID); err != nil {
+		t.Fatal(err)
+	}
+	visible := want[:4]
+	for _, id := range visible {
+		p.exec(`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2)`, groupID, uuid.MustParse(id))
+	}
+	scope := &accessScope{userID: uuid.MustParse(scoped.UserID), qualified: []uuid.UUID{assignmentID}}
+	stopErr := errors.New("stop visit")
+	checkVisits := func(name string, expected []string, run func(context.Context, pgx.Tx, time.Time, switchSet, Limits, func(Device) error) error) {
+		t.Helper()
+		var got, stopped []string
+		var gotErr, gotStopErr error
+		if err := p.service.read(ctx, p.reader, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
+			switches, err := readSwitches(ctx, tx)
+			if err != nil {
+				return err
+			}
+			limits, err := readLimits(ctx, tx)
+			if err != nil {
+				return err
+			}
+			gotErr = run(ctx, tx, now, switches, limits, func(device Device) error {
+				got = append(got, device.EnrolmentID)
+				return nil
+			})
+			if gotErr != nil {
+				return nil
+			}
+			gotStopErr = run(ctx, tx, now, switches, limits, func(device Device) error {
+				stopped = append(stopped, device.EnrolmentID)
+				if len(stopped) == 3 {
+					return stopErr
+				}
+				return nil
+			})
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if gotErr != nil || !slices.Equal(got, expected) {
+			t.Fatalf("%s visited %v (%v), want %v", name, got, gotErr, expected)
+		}
+		if !errors.Is(gotStopErr, stopErr) || gotStopErr.Error() != stopErr.Error() || !slices.Equal(stopped, expected[:3]) {
+			t.Fatalf("%s stop visited %v (%v), want %v and %v", name, stopped, gotStopErr, expected[:3], stopErr)
+		}
+	}
+	checkVisits("matching", want, func(ctx context.Context, tx pgx.Tx, now time.Time, switches switchSet, limits Limits, visit func(Device) error) error {
+		return p.service.visitMatchingEnrolments(ctx, tx, now, switches, limits, nil, visit)
+	})
+	checkVisits("scoped", visible, func(ctx context.Context, tx pgx.Tx, now time.Time, switches switchSet, limits Limits, visit func(Device) error) error {
+		return p.service.visitEnrolmentsForScope(ctx, tx, now, switches, limits, scope, visit)
+	})
 	for _, query := range []FleetQuery{{Limit: 3}, {Cursor: "NOT-A-UUID"}} {
 		if _, err := p.service.FleetPage(ctx, p.reader, query); !errors.Is(err, ErrInvalidInput) {
 			t.Fatalf("%+v: %v", query, err)

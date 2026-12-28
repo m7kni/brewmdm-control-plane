@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -24,7 +25,8 @@ func TestTwoNodesMaterialiseADueScheduleOnce(t *testing.T) {
 	seedScheduleEffectivePolicy(ctx, t, harness, owner.UserID, endpointID)
 	forceScheduleDue(ctx, t, harness, created.ID)
 
-	worked := testdb.RaceTwoNodes(ctx, t, harness, harness.ApplicationPool(), "operations", func(ctx context.Context, _ int, pool *pgxpool.Pool) (bool, error) {
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	worked := testdb.RaceTwoNodes(dispatchCtx, t, harness, harness.ApplicationPool(), "operations", func(ctx context.Context, _ int, pool *pgxpool.Pool) (bool, error) {
 		service, err := NewService(pool, command.NewStore(pool), groups.NewService(pool, groups.Limits{
 			PageItems: 8, CursorUTF8Bytes: 1024, ResponseBytes: 4096,
 			NameUTF8Bytes: 128, DescriptionUTF8Bytes: 1024, MaximumTargets: 8,

@@ -94,7 +94,8 @@ func TestRunNextDueMaterializesWithOpeningAuthorityAndWindowExpiry(t *testing.T)
 	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE operation_schedules SET not_before=clock_timestamp()-interval '1 second' WHERE id=$1`, created.ID); err != nil {
 		t.Fatalf("open schedule window: %v", err)
 	}
-	worked, err := service.RunNextDue(ctx)
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	worked, err := service.RunNextDue(dispatchCtx)
 	if err != nil || !worked {
 		t.Fatalf("RunNextDue() = (%t, %v), want materialized work", worked, err)
 	}
@@ -120,7 +121,7 @@ func TestRunNextDueMaterializesWithOpeningAuthorityAndWindowExpiry(t *testing.T)
 	}
 	assertScheduleAuditCount(ctx, t, harness, "operation.schedule.created", created.ID, 1)
 	assertScheduleAuditCount(ctx, t, harness, "operation.schedule.materialized", created.ID, 1)
-	if worked, err := service.RunNextDue(ctx); err != nil || worked {
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || worked {
 		t.Fatalf("RunNextDue() replay = (%t, %v), want no duplicate work", worked, err)
 	}
 }
@@ -145,7 +146,8 @@ func TestCaskUpgradeSchedulePersistsPolicyIntoRequestAndSignedOffer(t *testing.T
 	}
 	seedScheduleEffectivePolicy(ctx, t, harness, session.UserID, endpointID)
 	forceScheduleDue(ctx, t, harness, created.ID)
-	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+	deliveryCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := service.RunNextDue(deliveryCtx); err != nil || !worked {
 		t.Fatalf("RunNextDue() = (%t, %v), want materialization", worked, err)
 	}
 	materialized, err := loadScheduleByID(ctx, harness, created.ID)
@@ -160,7 +162,7 @@ func TestCaskUpgradeSchedulePersistsPolicyIntoRequestAndSignedOffer(t *testing.T
 	if err != nil || request.CaskUpgradePolicy == nil || *request.CaskUpgradePolicy != policy {
 		t.Fatalf("materialized request = (%#v, %v), want policy %q", request, err, policy)
 	}
-	offer, err := command.NewStore(harness.ApplicationPool()).NextOffer(ctx, command.DeviceBinding{EndpointID: endpointID, KeyID: keyID, SessionID: seedScheduleDeviceSession(ctx, t, harness, endpointID, keyID)})
+	offer, err := command.NewStore(harness.ApplicationPool()).NextOffer(deliveryCtx, command.DeviceBinding{EndpointID: endpointID, KeyID: keyID, SessionID: seedScheduleDeviceSession(ctx, t, harness, endpointID, keyID)})
 	if err != nil || offer.CaskUpgradePolicy == nil || *offer.CaskUpgradePolicy != policy || !protocol.VerifyOperationOfferDigestV1(offer) {
 		t.Fatalf("signed offer = (%#v, %v), want policy %q and a valid digest", offer, err, policy)
 	}
@@ -256,7 +258,8 @@ func TestRunNextDueDefersVisiblyUntilMaintenanceWindowOpensAndOverrideIsAudited(
 	if err != nil {
 		t.Fatalf("create maintenance window: %v", err)
 	}
-	worked, err := service.RunNextDue(ctx)
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	worked, err := service.RunNextDue(dispatchCtx)
 	if err != nil || !worked {
 		t.Fatalf("RunNextDue() = (%t, %v), want deferral work", worked, err)
 	}
@@ -276,7 +279,7 @@ func TestRunNextDueDefersVisiblyUntilMaintenanceWindowOpensAndOverrideIsAudited(
 	seedScheduleEndpointAuthority(ctx, t, harness, endpointID)
 	seedScheduleEffectivePolicy(ctx, t, harness, session.UserID, endpointID)
 	forceScheduleDue(ctx, t, harness, created.ID)
-	worked, err = service.RunNextDue(ctx)
+	worked, err = service.RunNextDue(dispatchCtx)
 	if err != nil || !worked {
 		t.Fatalf("RunNextDue(override) = (%t, %v), want materialization", worked, err)
 	}
@@ -320,7 +323,8 @@ func TestRunNextDueSkipsDeferredCreatorWithoutMovingWindow(t *testing.T) {
 	if _, err := writer.Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, first.CreatorUserID); err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := s.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("dispatch behind deferred creator = (%t, %v), want unrelated materialisation", worked, err)
 	}
 	assertScheduleOperationEffects(ctx, t, h, second.ID, 1, 1)
@@ -332,7 +336,7 @@ func TestRunNextDueSkipsDeferredCreatorWithoutMovingWindow(t *testing.T) {
 	if err := writer.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+	if worked, err := s.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("dispatch after downgrade = (%t, %v), want terminal refusal", worked, err)
 	}
 	assertTerminalSchedule(ctx, t, h, first.ID, "failed", "creator-authority-unavailable")
@@ -371,14 +375,15 @@ func TestScheduleHandoffDefersBeforeSavedChecks(t *testing.T) {
 	if _, err := other.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR SHARE`, owner.UserID); err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := s.RunNextDue(ctx); err != nil || worked {
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := s.RunNextDue(dispatchCtx); err != nil || worked {
 		t.Fatalf("contended saved-check dispatch = (%t, %v), want pending deferral", worked, err)
 	}
 	assertScheduleOperationEffects(ctx, t, h, created.ID, 0, 0)
 	if err := other.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+	if worked, err := s.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("dispatch after release = (%t, %v), want materialisation", worked, err)
 	}
 	assertScheduleOperationEffects(ctx, t, h, created.ID, 1, 1)
@@ -399,14 +404,15 @@ func TestRunNextDueMaterializesAssociatedSavedChecksAtTheSameDueEvent(t *testing
 		t.Fatalf("SetSavedCheckMaterializer: %v", err)
 	}
 	forceScheduleDue(ctx, t, harness, created.ID)
-	worked, err := service.RunNextDue(ctx)
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	worked, err := service.RunNextDue(dispatchCtx)
 	if err != nil || !worked {
 		t.Fatalf("RunNextDue()=(%t,%v)", worked, err)
 	}
 	if materializer.calls != 1 || materializer.scheduleID != created.ID || materializer.actorUserID != session.UserID {
 		t.Fatalf("saved-check materialization=%#v", materializer)
 	}
-	if worked, err := service.RunNextDue(ctx); err != nil || worked || materializer.calls != 1 {
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || worked || materializer.calls != 1 {
 		t.Fatalf("RunNextDue replay=(%t,%v), calls=%d", worked, err, materializer.calls)
 	}
 }
@@ -446,7 +452,8 @@ func TestAuditFailureRollsBackScheduleMaterialization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewService(failing audit) error = %v", err)
 	}
-	worked, err := failing.RunNextDue(ctx)
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	worked, err := failing.RunNextDue(dispatchCtx)
 	if !errors.Is(err, ErrUnavailable) || worked {
 		t.Fatalf("RunNextDue(audit failure) = (%t, %v), want unavailable rollback", worked, err)
 	}
@@ -470,7 +477,8 @@ func TestRunNextDueFailsTerminallyWhenCreatorLosesAuthority(t *testing.T) {
 		t.Fatalf("downgrade schedule creator: %v", err)
 	}
 	forceScheduleDue(ctx, t, harness, created.ID)
-	worked, err := service.RunNextDue(ctx)
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	worked, err := service.RunNextDue(dispatchCtx)
 	if err != nil || !worked {
 		t.Fatalf("RunNextDue() = (%t, %v), want terminal work", worked, err)
 	}
@@ -489,7 +497,8 @@ func TestRunNextDueFailsInvalidMaterializationAtomically(t *testing.T) {
 	created := createPendingSchedule(ctx, t, service, session, endpointID, "invalid-current-target")
 	seedScheduleEffectivePolicy(ctx, t, harness, session.UserID, endpointID)
 	forceScheduleDue(ctx, t, harness, created.ID)
-	worked, err := service.RunNextDue(ctx)
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	worked, err := service.RunNextDue(dispatchCtx)
 	if err != nil || !worked {
 		t.Fatalf("RunNextDue() = (%t, %v), want terminal work", worked, err)
 	}
@@ -524,7 +533,8 @@ func TestRunNextDueLeavesTransientFailureRetryable(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = harness.MigrationPool().Exec(context.Background(), `GRANT SELECT ON users TO brewmdm_app`)
 	})
-	worked, err := service.RunNextDue(ctx)
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	worked, err := service.RunNextDue(dispatchCtx)
 	if !errors.Is(err, ErrUnavailable) || worked {
 		t.Fatalf("RunNextDue() transient result = (%t, %v), want retryable unavailable", worked, err)
 	}
@@ -640,8 +650,12 @@ func TestRunNextDueExpiresWhenWindowClosesWhileMaterializationWaitsForQuota(t *t
 		worked bool
 		err    error
 	}
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
 	result := make(chan runResult, 1)
-	go func() { worked, runErr := service.RunNextDue(ctx); result <- runResult{worked: worked, err: runErr} }()
+	go func() {
+		worked, runErr := service.RunNextDue(dispatchCtx)
+		result <- runResult{worked: worked, err: runErr}
+	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var waiting bool
@@ -761,7 +775,8 @@ func TestRunNextDueReusesDurableOperationReceiptExactly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed durable operation receipt: %v", err)
 	}
-	worked, err := service.RunNextDue(ctx)
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	worked, err := service.RunNextDue(dispatchCtx)
 	if err != nil || !worked {
 		t.Fatalf("RunNextDue() = (%t, %v), want receipt replay", worked, err)
 	}
@@ -793,7 +808,8 @@ func TestMaterializedScheduleProvenanceSurvivesOperationRetention(t *testing.T) 
 	seedScheduleEndpointAuthority(ctx, t, harness, endpointID)
 	seedScheduleEffectivePolicy(ctx, t, harness, session.UserID, endpointID)
 	forceScheduleDue(ctx, t, harness, created.ID)
-	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("RunNextDue() = (%t, %v)", worked, err)
 	}
 	materialized, err := loadScheduleByID(ctx, harness, created.ID)
@@ -1167,7 +1183,8 @@ func TestScheduleHandoffProjectsCurrentSkippedMembers(t *testing.T) {
 	seedScheduleEndpointAuthority(ctx, t, h, mac)
 	seedScheduleEffectivePolicy(ctx, t, h, owner.UserID, mac)
 	forceScheduleDue(ctx, t, h, created.ID)
-	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := s.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("dispatch = (%t, %v)", worked, err)
 	}
 	rollout, err := s.campaigns.CreateResolved(ctx, campaign.CreateInput{
@@ -1813,8 +1830,9 @@ func TestRunNextDueDefersOnGroupLockAndRefusesAfterMove(t *testing.T) {
 		t.Fatalf("LockGroupWriter: %v", err)
 	}
 
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
 	start := time.Now()
-	worked, err := service.RunNextDue(ctx)
+	worked, err := service.RunNextDue(dispatchCtx)
 	elapsed := time.Since(start)
 	if err != nil || worked {
 		t.Fatalf("RunNextDue under group lock = (%t, %v), want (false, nil)", worked, err)
@@ -1846,7 +1864,7 @@ func TestRunNextDueDefersOnGroupLockAndRefusesAfterMove(t *testing.T) {
 	}
 
 	// Next check-in refuses the former requester and closes permanently.
-	worked, err = service.RunNextDue(ctx)
+	worked, err = service.RunNextDue(dispatchCtx)
 	if err != nil || !worked {
 		t.Fatalf("RunNextDue after move = (%t, %v), want (true, nil)", worked, err)
 	}
@@ -1869,7 +1887,7 @@ func TestRunNextDueDefersOnGroupLockAndRefusesAfterMove(t *testing.T) {
 	if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,4,$2)`, groupA, ep1); err != nil {
 		t.Fatalf("re-add ep1: %v", err)
 	}
-	if worked, err := service.RunNextDue(ctx); err != nil || worked {
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || worked {
 		t.Fatalf("RunNextDue after restore = (%t, %v), want (false, nil)", worked, err)
 	}
 
@@ -1896,11 +1914,11 @@ func TestRunNextDueDefersOnGroupLockAndRefusesAfterMove(t *testing.T) {
 	if err := secrettarget.LockGroupWriter(ctx, holdTx); err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := service.RunNextDue(ctx); err != nil || worked {
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || worked {
 		t.Fatalf("second RunNextDue under lock = (%t, %v), want deferred", worked, err)
 	}
 	_ = holdTx.Rollback(ctx)
-	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("second RunNextDue after unlock = (%t, %v), want materialized", worked, err)
 	}
 	mat, err := loadScheduleByID(ctx, harness, second.ID)

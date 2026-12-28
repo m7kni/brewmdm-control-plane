@@ -1311,32 +1311,7 @@ func (service *Service) visitEnrolmentsForScope(ctx context.Context, tx pgx.Tx, 
 		policyPlatforms(), scope.userID, scope.qualified); err != nil {
 		return err
 	}
-	fetch := `FETCH FORWARD ` + strconv.FormatUint(service.limits.FleetDevices, 10) + ` FROM posture_enrolments`
-	for {
-		rows, err := tx.Query(ctx, fetch)
-		if err != nil {
-			return err
-		}
-		page, err := scanDevices(rows)
-		if err != nil {
-			return err
-		}
-		if len(page) > 0 {
-			devices, err := service.evaluate(ctx, tx, now, page, switches, limits)
-			if err != nil {
-				return err
-			}
-			for _, device := range devices {
-				if err := visit(device); err != nil {
-					return err
-				}
-			}
-		}
-		if uint64(len(page)) < service.limits.FleetDevices {
-			_, err = tx.Exec(ctx, `CLOSE posture_enrolments`)
-			return err
-		}
-	}
+	return service.visitEnrolmentCursor(ctx, tx, now, switches, limits, visit)
 }
 
 func (service *Service) visitMatchingEnrolments(ctx context.Context, tx pgx.Tx, now time.Time, switches switchSet, limits Limits, selection *FleetSelection, visit func(Device) error) error {
@@ -1351,6 +1326,10 @@ func (service *Service) visitMatchingEnrolments(ctx context.Context, tx pgx.Tx, 
 	if err != nil {
 		return err
 	}
+	return service.visitEnrolmentCursor(ctx, tx, now, switches, limits, visit)
+}
+
+func (service *Service) visitEnrolmentCursor(ctx context.Context, tx pgx.Tx, now time.Time, switches switchSet, limits Limits, visit func(Device) error) error {
 	fetch := `FETCH FORWARD ` + strconv.FormatUint(service.limits.FleetDevices, 10) + ` FROM posture_enrolments`
 	for {
 		rows, err := tx.Query(ctx, fetch)
