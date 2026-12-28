@@ -1049,12 +1049,6 @@ test('RequestsPage empty states guard fleet and policy links independently', asy
       return Response.json({ items: [], nextCursor: null })
     return new Response(null, { status: 404 })
   })
-  t.after(() => {
-    if (previousWindow === undefined) delete globalThis.window
-    else globalThis.window = previousWindow
-    if (previousDocument === undefined) delete globalThis.document
-    else globalThis.document = previousDocument
-  })
 
   const renderFor = async (capabilities) => {
     const render = mountRequestsPage(t, {
@@ -1085,49 +1079,61 @@ test('RequestsPage empty states guard fleet and policy links independently', asy
     )
   }
 
-  const limited = await renderFor(['catalogue.requests.read'])
-  assert.match(limited, /No requests yet/)
-  assert.match(limited, /No catalogue entries/)
-  assert.doesNotMatch(
-    limited,
-    /href="\/devices"|View Macs for software requests/,
-  )
-  assert.doesNotMatch(
-    limited,
-    /href="\/software\/admission"|Review active policy/,
-  )
+  try {
+    const limited = await renderFor(['catalogue.requests.read'])
+    assert.match(limited, /No requests yet/)
+    assert.match(limited, /No catalogue entries/)
+    assert.doesNotMatch(
+      limited,
+      /href="\/devices"|View Macs for software requests/,
+    )
+    assert.doesNotMatch(
+      limited,
+      /href="\/software\/admission"|Review active policy/,
+    )
 
-  const withFleet = await renderFor(['catalogue.requests.read', 'fleet.read'])
-  assert.match(
-    withFleet,
-    /href="\/devices"[^>]*>View Macs for software requests<\/a>/,
-  )
-  assert.doesNotMatch(
-    withFleet,
-    /href="\/software\/admission"|Review active policy/,
-  )
+    const withFleet = await renderFor(['catalogue.requests.read', 'fleet.read'])
+    assert.match(
+      withFleet,
+      /href="\/devices"[^>]*>View Macs for software requests<\/a>/,
+    )
+    assert.doesNotMatch(
+      withFleet,
+      /href="\/software\/admission"|Review active policy/,
+    )
 
-  const withPolicy = await renderFor(['catalogue.requests.read', 'policy.read'])
-  assert.doesNotMatch(
-    withPolicy,
-    /href="\/devices"|View Macs for software requests/,
-  )
-  assert.match(
-    withPolicy,
-    /href="\/software\/admission"[^>]*>Review active policy<\/a>/,
-  )
+    const withPolicy = await renderFor([
+      'catalogue.requests.read',
+      'policy.read',
+    ])
+    assert.doesNotMatch(
+      withPolicy,
+      /href="\/devices"|View Macs for software requests/,
+    )
+    assert.match(
+      withPolicy,
+      /href="\/software\/admission"[^>]*>Review active policy<\/a>/,
+    )
 
-  const withBoth = await renderFor([
-    'catalogue.requests.read',
-    'fleet.read',
-    'policy.read',
-  ])
-  assert.match(
-    withBoth,
-    /href="\/devices"[^>]*>View Macs for software requests<\/a>/,
-  )
-  assert.match(
-    withBoth,
-    /href="\/software\/admission"[^>]*>Review active policy<\/a>/,
-  )
+    const withBoth = await renderFor([
+      'catalogue.requests.read',
+      'fleet.read',
+      'policy.read',
+    ])
+    assert.match(
+      withBoth,
+      /href="\/devices"[^>]*>View Macs for software requests<\/a>/,
+    )
+    assert.match(
+      withBoth,
+      /href="\/software\/admission"[^>]*>Review active policy<\/a>/,
+    )
+  } finally {
+    t.after(() => {
+      if (previousWindow === undefined) delete globalThis.window
+      else globalThis.window = previousWindow
+      if (previousDocument === undefined) delete globalThis.document
+      else globalThis.document = previousDocument
+    })
+  }
 })

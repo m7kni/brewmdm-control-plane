@@ -28,6 +28,7 @@ import {
   consoleAPIErrorMessage,
   toConsoleAPIError,
 } from '../../lib/console-api-error'
+import { consoleLinkVisible } from '../../lib/console-links'
 import {
   createOperationsApiClient,
   operationListFiltersFromSearchParams,
@@ -118,7 +119,8 @@ export function OperationsPage() {
 }
 
 function OperationLists() {
-  const { hasCapability, hasFleetCapability } = useCapabilities()
+  const capabilities = useCapabilities()
+  const { hasCapability, hasFleetCapability } = capabilities
   const api = useMemo(() => createOperationsApiClient(), [])
   const adminApi = useMemo(() => createOwnerApiClient(), [])
   const mayRead = hasCapability('operations.read')
@@ -475,14 +477,14 @@ function OperationLists() {
           >
             New operation
           </PublishedButton>
-        ) : (
+        ) : consoleLinkVisible('fleet', capabilities) ? (
           <Link
             to="/devices"
             className={cn(buttonVariants({ variant: 'outline' }))}
           >
             Review devices
           </Link>
-        )
+        ) : undefined
       }
     />
   )

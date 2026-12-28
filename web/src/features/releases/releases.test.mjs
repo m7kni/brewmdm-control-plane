@@ -814,12 +814,6 @@ test('ReleasesPage empty state omits the devices link without fleet.read', async
     cookie: '__Host-brewmdm-csrf=csrf-token',
   })
   globalThis.window = { setInterval: () => 1, clearInterval() {} }
-  t.after(() => {
-    if (previousWindow === undefined) delete globalThis.window
-    else globalThis.window = previousWindow
-    if (previousDocument === undefined) delete globalThis.document
-    else globalThis.document = previousDocument
-  })
 
   const api = {
     listReleases: async () => ({ items: [], nextCursor: null }),
@@ -849,14 +843,23 @@ test('ReleasesPage empty state omits the devices link without fleet.read', async
     )
   }
 
-  const limited = await renderFor(['endpoint.update.read'])
-  assert.match(limited, /No releases yet/)
-  assert.doesNotMatch(limited, /href="\/devices"|View Macs for agent rollout/)
+  try {
+    const limited = await renderFor(['endpoint.update.read'])
+    assert.match(limited, /No releases yet/)
+    assert.doesNotMatch(limited, /href="\/devices"|View Macs for agent rollout/)
 
-  const authorised = await renderFor(['endpoint.update.read', 'fleet.read'])
-  assert.match(authorised, /No releases yet/)
-  assert.match(
-    authorised,
-    /href="\/devices"[^>]*>View Macs for agent rollout<\/a>/,
-  )
+    const authorised = await renderFor(['endpoint.update.read', 'fleet.read'])
+    assert.match(authorised, /No releases yet/)
+    assert.match(
+      authorised,
+      /href="\/devices"[^>]*>View Macs for agent rollout<\/a>/,
+    )
+  } finally {
+    t.after(() => {
+      if (previousWindow === undefined) delete globalThis.window
+      else globalThis.window = previousWindow
+      if (previousDocument === undefined) delete globalThis.document
+      else globalThis.document = previousDocument
+    })
+  }
 })

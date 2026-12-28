@@ -21,6 +21,7 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { consoleLinkVisible } from '../../lib/console-links'
 import { mergeReleasePageItems } from './release-page-state'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { mergePolledFirstPage } from '../../lib/poll-refresh'
@@ -52,8 +53,8 @@ export function ReleasesPage({
 }: {
   readonly api?: ReleasesApiClient
 }) {
-  const { hasCapability } = useCapabilities()
-  const mayRead = hasCapability('endpoint.update.read')
+  const capabilities = useCapabilities()
+  const mayRead = capabilities.hasCapability('endpoint.update.read')
   const [parameters, setParameters] = useSearchParams()
   const queryKey = parameters.toString()
   const filters = useMemo(
@@ -300,9 +301,11 @@ export function ReleasesPage({
               title="No releases yet"
               description="A signed agent release will appear here when it is ingested."
               action={
-                <Button href="/devices" variant="secondary">
-                  View Macs for agent rollout
-                </Button>
+                consoleLinkVisible('fleet', capabilities) ? (
+                  <Button href="/devices" variant="secondary">
+                    View Macs for agent rollout
+                  </Button>
+                ) : undefined
               }
             />
           ),

@@ -2868,12 +2868,6 @@ test('OperationsPage empty state omits the devices link without fleet.read', asy
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ schemaVersion: 1, items: [], nextCursor: null }),
   )
-  t.after(() => {
-    if (previousWindow === undefined) delete globalThis.window
-    else globalThis.window = previousWindow
-    if (previousDocument === undefined) delete globalThis.document
-    else globalThis.document = previousDocument
-  })
 
   const renderFor = async (capabilities) => {
     const outer = mountOperationsComponent(
@@ -2908,11 +2902,20 @@ test('OperationsPage empty state omits the devices link without fleet.read', asy
     )
   }
 
-  const limited = await renderFor(['operations.read'])
-  assert.match(limited, /No operations yet/)
-  assert.doesNotMatch(limited, /href="\/devices"|Review devices/)
+  try {
+    const limited = await renderFor(['operations.read'])
+    assert.match(limited, /No operations yet/)
+    assert.doesNotMatch(limited, /href="\/devices"|Review devices/)
 
-  const authorised = await renderFor(['operations.read', 'fleet.read'])
-  assert.match(authorised, /No operations yet/)
-  assert.match(authorised, /href="\/devices"[^>]*>Review devices<\/a>/)
+    const authorised = await renderFor(['operations.read', 'fleet.read'])
+    assert.match(authorised, /No operations yet/)
+    assert.match(authorised, /href="\/devices"[^>]*>Review devices<\/a>/)
+  } finally {
+    t.after(() => {
+      if (previousWindow === undefined) delete globalThis.window
+      else globalThis.window = previousWindow
+      if (previousDocument === undefined) delete globalThis.document
+      else globalThis.document = previousDocument
+    })
+  }
 })
