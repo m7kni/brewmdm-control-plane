@@ -62,3 +62,22 @@ test('a failed preview says what to do about a tap the Mac has not added', () =>
   )
   assert.equal(outcomeHint('executed-contained'), null)
 })
+
+test('a refused app cask on a Mac points at who installed the app, and other hints stay', () => {
+  const outcome = 'prediction-unavailable-or-ambiguous'
+  const cask = outcomeHint(outcome, 'macos', 'cask')
+  assert.match(
+    cask,
+    /may not belong to the managed Homebrew account.*unchanged.*own updater.*device management/,
+  )
+  assert.doesNotMatch(cask, /tap|formula/i)
+  assert.equal(
+    outcomeHint(outcome, 'macos', 'formula'),
+    'Homebrew could not preview the change. One cause is a formula from a tap this Mac has not added: allow the tap in policy or list it in a published Brewfile for this Mac, then try again.',
+  )
+  assert.equal(
+    outcomeHint(outcome, 'linux', 'formula'),
+    'Homebrew could not preview the change. Check the formula and its tap in the Linux inventory and effective policy.',
+  )
+  assert.equal(outcomeHint('executed-contained', 'macos', 'cask'), null)
+})
