@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.21](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.20...v0.1.21) (2026-12-28)
+
+
+### Features
+
+* **catalogue:** serve managed catalogue v4 with install state ([#416](https://github.com/m7kni/brewmdm-control-plane/issues/416)) ([ac6ccdc](https://github.com/m7kni/brewmdm-control-plane/commit/ac6ccdc3c14348d437d49ba184fb4fbdd3d74b0a))
+
+
+### Bug Fixes
+
+* **inventory:** insert dependency edges with one statement ([#414](https://github.com/m7kni/brewmdm-control-plane/issues/414)) ([ce59a29](https://github.com/m7kni/brewmdm-control-plane/commit/ce59a29d1bc94c8606d85b45616f629df8c32c86))
+* **push:** stop logging superseded dispatch claims as failed transactions ([#418](https://github.com/m7kni/brewmdm-control-plane/issues/418)) ([cfec2d1](https://github.com/m7kni/brewmdm-control-plane/commit/cfec2d141ea68e84a4868d642b7bf35ac2ac806b))
+* stop logging refusals and raced passes as failed transactions ([#413](https://github.com/m7kni/brewmdm-control-plane/issues/413)) ([ef4758e](https://github.com/m7kni/brewmdm-control-plane/commit/ef4758ee6b02af554c94c4856d63c7005e034ae6))
+
 ## [0.1.20](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.19...v0.1.20) (2026-12-28)
 
 
