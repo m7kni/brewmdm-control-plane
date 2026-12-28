@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 	"github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -58,6 +60,7 @@ func (f *scriptRequesterFixture) dbNow(t *testing.T) time.Time {
 func TestScheduledScriptRunTimingAndExpiry(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
+	f.pollContext = auth.NewDeliveryFixture(t)
 	mac := f.newMac(t)
 	operator := f.people.person(authz.Operator)
 
@@ -164,6 +167,7 @@ func TestScheduledScriptRunTimingAndExpiry(t *testing.T) {
 func TestScheduledScriptRunModifiedAuthorityBeforeStart(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
+	f.pollContext = auth.NewDeliveryFixture(t)
 	elsewhere := f.people.group(f.admin, "Other Macs")
 
 	// Unapproved scripts accept a personal scripts.manage approval only for
@@ -323,6 +327,100 @@ func TestScheduledScriptRunModifiedAuthorityBeforeStart(t *testing.T) {
 				t.Fatalf("closed_reason = %q (%v), want %q", reason, err, tc.wantReason)
 			}
 		})
+	}
+
+	// The machine's speed must not decide whether the first due fetch closes it.
+	t.Run("selected token group emptied, slow check", func(t *testing.T) {
+		mac, id := f.dueAfterGroupEmptied(t)
+		f.duringSlowAuthorityCheck(t, func() {
+			f.send(t, http.MethodGet, agentScriptWorkPath, mac.token, nil, http.StatusNoContent)
+		})
+		f.wantOpen(t, "closed after starts_at", mac, 0)
+		f.wantClosed(t, id, "scope-ended")
+	})
+}
+
+// Every authority check has a short time limit in production. A check that runs
+// out of time delivers nothing and leaves the request open, so the Mac's next
+// fetch is what closes it.
+func TestScheduledScriptRunSlowCheckClosesAtNextFetch(t *testing.T) {
+	t.Parallel()
+	f := newScriptRequesterFixture(t)
+	mac, id := f.dueAfterGroupEmptied(t)
+
+	f.duringSlowAuthorityCheck(t, func() {
+		f.send(t, http.MethodGet, agentScriptWorkPath, mac.token, nil, http.StatusNoContent)
+	})
+	f.wantOpen(t, "after a check that ran out of time", mac, 1)
+
+	f.pollContext = auth.NewDeliveryFixture(t)
+	f.send(t, http.MethodGet, agentScriptWorkPath, mac.token, nil, http.StatusNoContent)
+	f.wantClosed(t, id, "scope-ended")
+}
+
+// dueAfterGroupEmptied schedules a run with a token limited to one group, takes
+// the Mac out of that group and makes the run due.
+func (f *scriptRequesterFixture) dueAfterGroupEmptied(t *testing.T) (workMac, string) {
+	t.Helper()
+	mac := f.newMac(t)
+	group := f.people.group(f.admin, "Emptied-"+mac.id[:8], mac.id)
+	caller := f.selectedScriptCaller(t, f.admin, true, group)
+	id := f.schedule(t, caller, f.script, f.dbNow(t).Add(2*time.Hour).Truncate(time.Second), mac)[0].ID
+	f.emptyScriptGroup(t, group)
+	start := f.dbNow(t).Add(-time.Minute).Truncate(time.Second)
+	f.exec(t, `UPDATE managed_script_run_requests SET requested_at=$2, starts_at=$3, expires_at=$4 WHERE id=$1`,
+		id, start.Add(-time.Hour), start, start.Add(time.Duration(managedscript.Limits().RunNowWindowSeconds)*time.Second))
+	return mac, id
+}
+
+func (f *scriptRequesterFixture) wantClosed(t *testing.T, id, want string) {
+	t.Helper()
+	var reason string
+	if err := f.h.ApplicationPool().QueryRow(t.Context(), `SELECT COALESCE(closed_reason,'') FROM managed_script_run_requests WHERE id=$1`, id).Scan(&reason); err != nil || reason != want {
+		t.Fatalf("closed_reason = %q (%v), want %q", reason, err, want)
+	}
+}
+
+// duringSlowAuthorityCheck makes the token check inside fetch wait on a table
+// lock for longer than the production limit, whatever the speed of the machine.
+// It fails if fetch never waited.
+func (f *scriptRequesterFixture) duringSlowAuthorityCheck(t *testing.T, fetch func()) {
+	t.Helper()
+	const stall = 250 * time.Millisecond // Over the 100 ms production limit, well under the fixture's 2 s.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	holder, err := f.h.AdminPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holder.Exec(ctx, `LOCK TABLE access_token_groups IN ACCESS EXCLUSIVE MODE`); err != nil {
+		_ = holder.Rollback(context.WithoutCancel(ctx))
+		t.Fatal(err)
+	}
+	released := make(chan error, 1)
+	go func() {
+		// Always release the lock, so a failure here cannot leave fetch waiting.
+		defer func() { _ = holder.Rollback(context.WithoutCancel(ctx)) }()
+		for waiting := false; !waiting; {
+			if err := holder.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted
+				AND relation='access_token_groups'::regclass
+				AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))`).Scan(&waiting); err != nil {
+				released <- err
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(stall)
+		released <- holder.Rollback(ctx)
+	}()
+	fetch()
+	select {
+	case err = <-released:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	if err != nil {
+		t.Fatalf("the fetch did not wait on the token check: %v", err)
 	}
 }
 
@@ -487,6 +585,7 @@ func TestScheduledScriptRunReadAndCancelAndFetchRace(t *testing.T) {
 func TestScriptRunEqualExpiryIsolation(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
+	f.pollContext = auth.NewDeliveryFixture(t)
 	mac := f.newMac(t)
 	mac2 := f.newMac(t)
 	office := f.people.group(f.admin, "Isolation Office", mac.id, mac2.id)
