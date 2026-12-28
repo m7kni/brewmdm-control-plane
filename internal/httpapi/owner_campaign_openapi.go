@@ -14,10 +14,17 @@ func addOwnerCampaignOpenAPI(document map[string]any) {
 	positive := map[string]any{"type": "integer", "minimum": 1}
 	packageKind := map[string]any{"type": "string", "enum": []string{"formula", "cask"}}
 	commandKind := map[string]any{"type": "string", "enum": []string{"homebrew-install", "homebrew-upgrade", "homebrew-uninstall"}}
-	state := map[string]any{"type": "string", "enum": []string{"active", "awaiting-promotion", "halted", "completed", "cancelled"}}
+	caskUpgradePolicy := map[string]any{"type": "string", "enum": []string{"skip-self-updating", "include-self-updating"}}
+	state := map[string]any{"type": "string", "enum": []string{"active", "awaiting-promotion", "halted", "stopping", "completed", "cancelled"}}
 	packageReference := closedOpenAPIObject([]string{"kind", "identity"}, map[string]any{"kind": packageKind, "identity": map[string]any{"type": "string"}})
-	command := closedOpenAPIObject([]string{"kind", "target"}, map[string]any{"kind": commandKind, "target": packageReference})
-	createdCommand := closedOpenAPIObject([]string{"kind", "target"}, map[string]any{"kind": commandKind, "target": packageReference, "caskUpgradePolicy": map[string]any{"type": "string", "enum": []string{"skip-self-updating", "include-self-updating"}}})
+	formulaReference := closedOpenAPIObject([]string{"kind", "identity"}, map[string]any{"kind": map[string]any{"const": "formula"}, "identity": map[string]any{"type": "string"}})
+	caskReference := closedOpenAPIObject([]string{"kind", "identity"}, map[string]any{"kind": map[string]any{"const": "cask"}, "identity": map[string]any{"type": "string"}})
+	command := map[string]any{"oneOf": []any{
+		closedOpenAPIObject([]string{"kind", "target"}, map[string]any{"kind": commandKind, "target": formulaReference}),
+		closedOpenAPIObject([]string{"kind", "target"}, map[string]any{"kind": map[string]any{"const": "homebrew-uninstall"}, "target": caskReference}),
+		closedOpenAPIObject([]string{"kind", "target", "caskUpgradePolicy"}, map[string]any{"kind": map[string]any{"const": "homebrew-upgrade"}, "target": caskReference, "caskUpgradePolicy": caskUpgradePolicy}),
+	}}
+	createdCommand := closedOpenAPIObject([]string{"kind", "target"}, map[string]any{"kind": commandKind, "target": packageReference, "caskUpgradePolicy": caskUpgradePolicy})
 	groupSelector := closedOpenAPIObject([]string{"groupId", "revision"}, map[string]any{"groupId": uuid, "revision": positive})
 	groupProvenance := closedOpenAPIObject([]string{"groupId", "revision", "name", "membershipDigest"}, map[string]any{
 		"groupId": uuid, "revision": positive, "name": map[string]any{"type": "string"}, "membershipDigest": map[string]any{"type": "string"}, "skippedTargets": skippedTargetsSchema(),
@@ -92,12 +99,19 @@ func addOwnerCampaignOpenAPI(document map[string]any) {
 	readResponses["404"] = map[string]any{"description": "Not found"}
 	addOpenAPIErrorSchemas(read, map[string]string{"400": "invalid-request", "401": "unauthorized", "403": "forbidden", "404": "not-found", "503": "unavailable"})
 	paths["/api/v1/operation-campaigns/{campaignId}"] = map[string]any{"get": read}
-	for _, action := range []string{"promote", "cancel"} {
-		mutation := waveSixBrowserOperation(action+" one operation campaign", ref("OwnerOperationCampaignMutationV1"), ref("OwnerOperationCampaignEnvelopeV1"), "200")
+	for _, item := range []struct{ action, summary, description string }{
+		{"promote", "promote one operation campaign", ""},
+		{"cancel", "cancel one operation campaign", "All-or-nothing cancellation. Refuses with 409 if any target is already running; use stop-remaining to cancel waiting devices while running devices finish."},
+		{"stop-remaining", "stop remaining batches of one operation campaign", "Cancels every queued, offered, or acknowledged target and prevents later stages from starting while leaving devices already running to finish."},
+	} {
+		mutation := waveSixBrowserOperation(item.summary, ref("OwnerOperationCampaignMutationV1"), ref("OwnerOperationCampaignEnvelopeV1"), "200")
+		if item.description != "" {
+			mutation["description"] = item.description
+		}
 		mutation["parameters"] = []map[string]any{campaignID, idempotency}
 		mutation["responses"].(map[string]any)["404"] = map[string]any{"description": "Not found"}
 		addOpenAPIErrorSchemas(mutation, map[string]string{"400": "invalid-request", "401": "unauthorized", "403": "forbidden", "404": "not-found", "409": "invalid-state", "503": "unavailable"})
-		paths["/api/v1/operation-campaigns/{campaignId}/"+action] = map[string]any{"post": mutation}
+		paths["/api/v1/operation-campaigns/{campaignId}/"+item.action] = map[string]any{"post": mutation}
 	}
 	addBrowserSessionPaths(document, paths)
 }

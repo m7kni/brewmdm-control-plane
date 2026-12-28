@@ -29,7 +29,10 @@ import {
   operationLabel,
   operationMeterCounts,
 } from './operation-view'
-import { operationStatePresentation } from './operation-presentation'
+import {
+  caskUpgradePolicyLabel,
+  operationStatePresentation,
+} from './operation-presentation'
 import { listFailure } from './list-query-state'
 import './operations.css'
 
@@ -51,6 +54,8 @@ export function CampaignDetailPage({
   const [message, setMessage] = useState('')
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [confirmStopRemaining, setConfirmStopRemaining] = useState(false)
+  const [stoppingRemaining, setStoppingRemaining] = useState(false)
 
   // Only the newest answer is shown: a read that a later read or a cancel
   // overtook is dropped.
@@ -89,6 +94,8 @@ export function CampaignDetailPage({
   // Another route can reuse this component, so never show the last campaign.
   const shown = campaign?.campaignId === campaignId ? campaign : null
   const finished = shown?.state === 'completed' || shown?.state === 'cancelled'
+  const mutating = cancelling || stoppingRemaining
+  const canAct = shown !== null && !finished && shown.state !== 'stopping'
 
   useConsolePoll(
     (options) => (readsInFlight.current === 0 ? load(options) : undefined),
@@ -154,6 +161,27 @@ export function CampaignDetailPage({
     }
   }
 
+  async function stopRemaining() {
+    setStoppingRemaining(true)
+    setMessage('')
+    try {
+      const stopped = await api.stopRemainingCampaignBatches(campaignId)
+      requestGeneration.current++
+      setCampaign(stopped)
+      setFailure(null)
+      setMessage(
+        stopped.state === 'stopping'
+          ? 'Remaining batches were stopped. Devices already upgrading will finish and no new batch will start.'
+          : 'Remaining batches were stopped and the campaign has ended.',
+      )
+    } catch (error) {
+      setMessage(campaignStopRemainingFailure(error))
+    } finally {
+      setStoppingRemaining(false)
+      setConfirmStopRemaining(false)
+    }
+  }
+
   return (
     <>
       <DetailPage
@@ -172,16 +200,26 @@ export function CampaignDetailPage({
             >
               Refresh
             </Button>
-            {finished ? null : (
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={!mayCancel || cancelling}
-                onClick={() => setConfirmCancel(true)}
-              >
-                Cancel campaign
-              </Button>
-            )}
+            {canAct ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!mayCancel || mutating}
+                  onClick={() => setConfirmStopRemaining(true)}
+                >
+                  Stop remaining batches
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={!mayCancel || mutating}
+                  onClick={() => setConfirmCancel(true)}
+                >
+                  Cancel campaign
+                </Button>
+              </>
+            ) : null}
           </>
         }
       >
@@ -209,19 +247,36 @@ export function CampaignDetailPage({
         title="Cancel campaign"
         actionLabel={cancelling ? 'Cancelling…' : 'Cancel campaign'}
         object={{ kind: 'Campaign', name: shown.campaignId }}
-        blastRadius={`Every one of the ${deviceCountText(shown.targetTotal)} that has not started.`}
+        blastRadius={`All ${deviceCountText(shown.targetTotal)} in this campaign if none have started yet.`}
         impact={{
           kind: 'fleet-change',
           description:
-            'Devices already in progress remain governed by their current state.',
+            'All-or-nothing cancellation. Refused if any device is already running. To cancel waiting devices while running devices finish, use Stop remaining batches instead.',
         }}
         busy={cancelling}
         onCancel={() => setConfirmCancel(false)}
         onConfirm={() => void cancel()}
       />
+      <ConfirmWithBlastRadius
+        open={confirmStopRemaining}
+        title="Stop remaining batches"
+        actionLabel={stoppingRemaining ? 'Stopping…' : 'Stop remaining batches'}
+        object={{ kind: 'Campaign', name: shown.campaignId }}
+        blastRadius={`Every waiting device out of ${deviceCountText(shown.targetTotal)} and any later stages.`}
+        impact={{
+          kind: 'fleet-change',
+          description:
+            'Devices already upgrading finish. Waiting devices are cancelled and no new batch starts.',
+        }}
+        busy={stoppingRemaining}
+        onCancel={() => setConfirmStopRemaining(false)}
+        onConfirm={() => void stopRemaining()}
+      />
     </>
   )
 }
+
+const eligibleDevicePreviewLimit = 50
 
 export function CampaignProgress({
   campaign,
@@ -236,6 +291,8 @@ export function CampaignProgress({
   const meter = operationMeterCounts(counts)
   const skipped = skippedTargetsNotice(campaign.targetGroup?.skippedTargets)
   const leftOut = leftOutText(campaign.leftOut)
+  const shownTargets = campaign.targets.slice(0, eligibleDevicePreviewLimit)
+  const hiddenTargets = campaign.targets.length - shownTargets.length
   return (
     <div className="operations-page__target-summary">
       <p>
@@ -245,8 +302,18 @@ export function CampaignProgress({
         {campaign.targetGroup === undefined
           ? ''
           : ` from the group ${campaign.targetGroup.name}`}
-        . State: {campaignStateText[campaign.state]}.
+        .{' '}
+        {'caskUpgradePolicy' in campaign.operation
+          ? `Cask upgrade mode: ${caskUpgradePolicyLabel(campaign.operation.caskUpgradePolicy)}. `
+          : ''}
+        State: {campaignStateText[campaign.state]}.
       </p>
+      {campaign.state === 'stopping' ? (
+        <p className="operations-page__status" role="status">
+          Remaining batches were stopped. Devices already running will finish
+          and no new batch will start.
+        </p>
+      ) : null}
       <SegmentedMeter
         label="Campaign progress"
         {...meter}
@@ -261,6 +328,30 @@ export function CampaignProgress({
       </p>
       {skipped === '' ? null : <p>{skipped}</p>}
       {leftOut === null ? null : <p>{leftOut}</p>}
+      {shownTargets.length === 0 ? null : (
+        <details>
+          <summary>
+            Eligible devices ({deviceCountText(campaign.targetTotal)})
+          </summary>
+          <ul>
+            {shownTargets.map((target) => (
+              <li key={target.endpointId}>
+                <Link to={`/devices/${encodeURIComponent(target.endpointId)}`}>
+                  <code>{target.endpointId}</code>
+                </Link>{' '}
+                (stage {target.stageNumber})
+              </li>
+            ))}
+          </ul>
+          {hiddenTargets > 0 ? (
+            <p>
+              Showing the first {shownTargets.length.toLocaleString('en-GB')} of{' '}
+              {campaign.targets.length.toLocaleString('en-GB')} eligible
+              devices. Open each batch below for full device outcomes.
+            </p>
+          ) : null}
+        </details>
+      )}
       <h2>Batches</h2>
       <label>
         <input
@@ -311,6 +402,7 @@ export const campaignStateText: Record<CampaignV1['state'], string> = {
   active: 'Active',
   'awaiting-promotion': 'Waiting for the next stage',
   halted: 'Halted',
+  stopping: 'Stopping remaining batches',
   completed: 'Completed',
   cancelled: 'Cancelled',
 }
@@ -323,6 +415,14 @@ function campaignCancelFailure(error: unknown): string {
   if (!(error instanceof ConsoleAPIError))
     return 'The campaign was not cancelled. Unexpected client failure.'
   if (error.cause.kind === 'http-status' && error.cause.status === 409)
-    return 'This campaign can no longer be cancelled because its state changed.'
+    return 'This campaign could not be cancelled because its state changed or a device is already running. Use Stop remaining batches to stop waiting devices while running devices finish.'
   return `The campaign was not cancelled. ${consoleAPIErrorMessage(error)}`
+}
+
+function campaignStopRemainingFailure(error: unknown): string {
+  if (!(error instanceof ConsoleAPIError))
+    return 'Remaining batches were not stopped. Unexpected client failure.'
+  if (error.cause.kind === 'http-status' && error.cause.status === 409)
+    return 'Remaining batches could not be stopped because the campaign state changed.'
+  return `Remaining batches were not stopped. ${consoleAPIErrorMessage(error)}`
 }

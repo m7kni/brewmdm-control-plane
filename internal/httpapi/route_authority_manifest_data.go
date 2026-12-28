@@ -646,6 +646,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/operation-campaigns/{campaignId}":                                            needs(authz.OperationsRead),
 	"POST /api/v1/operation-campaigns/{campaignId}/cancel":                                    needs(authz.OperationsCancel),
 	"POST /api/v1/operation-campaigns/{campaignId}/promote":                                   needs(authz.OperationsCreate),
+	"POST /api/v1/operation-campaigns/{campaignId}/stop-remaining":                            needs(authz.OperationsCancel),
 	"GET /api/v1/operation-schedules":                                                         needs(authz.OperationsRead),
 	"POST /api/v1/operation-schedules":                                                        needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for an install that adds a new tap
 	"GET /api/v1/operation-schedules/{scheduleId}":                                            needs(authz.OperationsRead),

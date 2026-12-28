@@ -39,7 +39,8 @@ these credentials.
 | [mdm-profile-editors](mdm-profile-editors.md) | 15 |
 | [mdm-profiles](mdm-profiles.md) | 11 |
 | [notifications](notifications.md) | 12 |
-| [other](other.md) | 122 |
+| [operation-campaigns](operation-campaigns.md) | 6 |
+| [other](other.md) | 117 |
 | [policy](policy.md) | 12 |
 | [posture](posture.md) | 21 |
 | [remediation](remediation.md) | 7 |

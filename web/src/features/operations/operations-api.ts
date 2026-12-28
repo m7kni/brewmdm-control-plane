@@ -324,10 +324,25 @@ export interface OperationsApiClient {
     campaignId: string,
     idempotencyKey?: string,
   ): Promise<CampaignV1>
+  stopRemainingCampaignBatches(
+    campaignId: string,
+    idempotencyKey?: string,
+  ): Promise<CampaignV1>
 }
 
 export type CampaignState =
-  'active' | 'awaiting-promotion' | 'halted' | 'completed' | 'cancelled'
+  | 'active'
+  | 'awaiting-promotion'
+  | 'halted'
+  | 'stopping'
+  | 'completed'
+  | 'cancelled'
+
+export interface CampaignTargetV1 {
+  readonly endpointId: string
+  readonly ordinal: number
+  readonly stageNumber: number
+}
 
 /** One action sent to more devices than one operation can name. */
 export interface CampaignV1 {
@@ -336,6 +351,7 @@ export interface CampaignV1 {
   readonly state: CampaignState
   readonly operation: HomebrewOperationV1
   readonly targetTotal: number
+  readonly targets: readonly CampaignTargetV1[]
   /** One operation for each batch of devices; they hold the device outcomes. */
   readonly children: readonly {
     readonly operationId: string
@@ -561,6 +577,19 @@ export function createOperationsApiClient(
         campaignId,
       )
     },
+    async stopRemainingCampaignBatches(campaignId, requestIdempotencyKey) {
+      return parseCampaign(
+        await request<unknown>(
+          `/api/v1/operation-campaigns/${encodeURIComponent(campaignId)}/stop-remaining`,
+          {
+            method: 'POST',
+            body: {},
+            idempotencyKey: requestIdempotencyKey,
+          },
+        ),
+        campaignId,
+      )
+    },
   }
 }
 
@@ -623,12 +652,31 @@ function parseCampaign(
       targetCounts: parseTargetCounts(child.targetCounts),
     }
   })
+  const targets: CampaignTargetV1[] = []
+  for (const raw of item.targets) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw))
+      throw ConsoleAPIError.invalidResponse()
+    const entry = raw as Record<string, unknown>
+    if (entry.endpointId === undefined) continue
+    if (
+      !canonicalUUID(entry.endpointId) ||
+      !safeCount(entry.ordinal) ||
+      !positiveSafeCount(entry.stageNumber)
+    )
+      throw ConsoleAPIError.invalidResponse()
+    targets.push({
+      endpointId: entry.endpointId,
+      ordinal: entry.ordinal,
+      stageNumber: entry.stageNumber,
+    })
+  }
   return {
     schemaVersion: 1,
     campaignId: item.campaignId,
     state: item.state,
     operation: parseHomebrewOperation(item.operation),
     targetTotal: item.targets.length,
+    targets,
     children,
     targetCounts: { ...parseTargetCounts(counts), pending },
     ...(item.targetGroup === undefined
@@ -647,6 +695,7 @@ function isCampaignState(value: unknown): value is CampaignState {
     value === 'active' ||
     value === 'awaiting-promotion' ||
     value === 'halted' ||
+    value === 'stopping' ||
     value === 'completed' ||
     value === 'cancelled'
   )

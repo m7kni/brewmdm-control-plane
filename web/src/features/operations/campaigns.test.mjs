@@ -39,7 +39,7 @@ after(async () => {
 const campaignId = '33333333-3333-4333-8333-333333333333'
 const batchId = '44444444-4444-4444-8444-444444444444'
 
-function campaignResponse(devices) {
+function campaignResponse(devices, overrides = {}) {
   return {
     campaign: {
       schemaVersion: 1,
@@ -51,7 +51,11 @@ function campaignResponse(devices) {
       },
       currentStage: 1,
       stages: [],
-      targets: Array.from({ length: devices }, (_, ordinal) => ({ ordinal })),
+      targets: Array.from({ length: devices }, (_, ordinal) => ({
+        endpointId: `00000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`,
+        ordinal,
+        stageNumber: 1,
+      })),
       children: [
         {
           stageNumber: 1,
@@ -85,6 +89,7 @@ function campaignResponse(devices) {
       },
       createdAt: 1,
       updatedAt: 2,
+      ...overrides,
     },
   }
 }
@@ -122,22 +127,34 @@ test('many devices are sent as one campaign with a single full stage', async () 
   )
   assert.deepEqual(created.children, campaignResponse(5000).campaign.children)
   await client.getCampaign(campaignId)
+  await client.stopRemainingCampaignBatches(campaignId)
   await client.cancelCampaign(campaignId)
   assert.deepEqual(
     sent.map(([method, path]) => [method, path]),
     [
       ['POST', '/api/v1/operation-campaigns'],
       ['GET', `/api/v1/operation-campaigns/${campaignId}`],
+      ['POST', `/api/v1/operation-campaigns/${campaignId}/stop-remaining`],
       ['POST', `/api/v1/operation-campaigns/${campaignId}/cancel`],
     ],
   )
   assert.equal(JSON.parse(sent[0][2]).targetEndpointIds.length, 5000)
 })
 
-test('the campaign page shows progress and each batch', async () => {
+test('the campaign page shows progress, eligible devices, cask mode, stopping state, and each batch', async () => {
   const client = createOperationsApiClient({
     cookies: () => '__Host-brewmdm-csrf=fixture',
-    fetch: async () => Response.json(campaignResponse(300)),
+    fetch: async () =>
+      Response.json(
+        campaignResponse(300, {
+          state: 'stopping',
+          operation: {
+            kind: 'homebrew-upgrade',
+            target: { kind: 'cask', identity: 'homebrew/cask/example' },
+            caskUpgradePolicy: 'include-self-updating',
+          },
+        }),
+      ),
   })
   const markup = renderToStaticMarkup(
     createElement(
@@ -149,6 +166,12 @@ test('the campaign page shows progress and each batch', async () => {
     ),
   )
   assert.match(markup, /on 300 devices/)
+  assert.match(markup, /Cask upgrade mode: Include self-updating applications/)
+  assert.match(markup, /State: Stopping remaining batches/)
+  assert.match(markup, /Eligible devices \(300 devices\)/)
+  assert.ok(
+    markup.includes('href="/devices/00000000-0000-4000-8000-000000000000"'),
+  )
   assert.match(markup, /2 succeeded/)
   assert.match(markup, /298 waiting/)
   assert.ok(markup.includes(`href="/activity/operations/${batchId}"`))

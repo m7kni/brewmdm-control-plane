@@ -254,18 +254,21 @@ export function campaignPresentation(
 export const newTapHint =
   'A full name, such as owner/tap/package, installs only from a tap that is already set up. An Owner or Admin can add a tap.'
 
+export function caskUpgradePolicyLabel(policy: CaskUpgradePolicy): string {
+  return policy === 'include-self-updating'
+    ? 'Include self-updating applications'
+    : 'Skip self-updating applications'
+}
+
 /** A refusal of one action on many devices may be their number. */
 export function tooManyDevicesRefusal(
   error: unknown,
   deviceCount: number,
-  caskUpgrade = false,
 ): string | null {
   return error instanceof ConsoleAPIError &&
     error.cause.kind === 'http-status' &&
     (error.cause.status === 400 || error.cause.status === 413)
-    ? caskUpgrade
-      ? `Nothing was started. A cask upgrade can run on at most ${singleOperationDeviceLimit} devices at once. Check the package identity, or choose a smaller group.`
-      : `Nothing was started. The server did not accept one action on ${deviceCount.toLocaleString('en-GB')} devices. Check the package identity, or select fewer devices.`
+    ? `Nothing was started. The server did not accept one action on ${deviceCount.toLocaleString('en-GB')} devices. Check the package identity, or select fewer devices.`
     : null
 }
 
