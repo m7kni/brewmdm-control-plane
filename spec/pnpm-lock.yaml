@@ -182,7 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@informalsystems/quint@0.35.1>tar': 8.2.2
+  '@informalsystems/quint@0.35.1>tar': 8.2.3
 
 patchedDependencies:
   '@informalsystems/quint@0.35.1': 78df147b19828c98cddc3bc845454502ef84e428eb531333e23c07ba130793fc
@@ -423,8 +423,8 @@ packages:
     resolution: {integrity: sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==}
     engines: {node: '>=8'}
 
-  tar@8.2.2:
-    resolution: {integrity: sha512-SD0n5qq4mQyn/g6I2TpxzUPzMiCquZOH2E6dRmJ/E9PfV6XFz9Al2lKnGjFIBEVG69k8xnkBCmw+RmD1y7M90w==}
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   undici-types@8.9.0:
@@ -502,7 +502,7 @@ snapshots:
       lodash.clonedeep: 4.5.0
       protobufjs: 7.6.6
       seedrandom: 3.0.5
-      tar: 8.2.2
+      tar: 8.2.3
       yargs: 17.7.3
 
   '@js-sdsl/ordered-map@4.4.2': {}
@@ -699,7 +699,7 @@ snapshots:
     dependencies:
       has-flag: 4.0.0
 
-  tar@8.2.2: {}
+  tar@8.2.3: {}
 
   undici-types@8.9.0: {}
 
