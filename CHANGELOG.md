@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.19](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.18...v0.1.19) (2026-12-28)
+
+
+### Bug Fixes
+
+* **web:** guard cross-domain links for limited roles ([#400](https://github.com/m7kni/brewmdm-control-plane/issues/400)) ([54cb5e2](https://github.com/m7kni/brewmdm-control-plane/commit/54cb5e24c8acd92ca742ae368dff13d4a9555dd4))
+* **web:** guard remaining scoped-view fleet links ([#399](https://github.com/m7kni/brewmdm-control-plane/issues/399)) ([4e66505](https://github.com/m7kni/brewmdm-control-plane/commit/4e665055dbbd1a89c3263e15104b70b529352fb8))
+
 ## [0.1.18](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.17...v0.1.18) (2026-12-28)
 
 
