@@ -268,7 +268,8 @@ lists only for iOS gets no licence on a Mac.
 On each catalogue refresh the server looks up the app's bundle identifier with
 Apple and waits for a confirmed licence before installation. On a personal
 iPhone or iPad under User Enrollment, BrewMDM sends Required apps with the
-InstallApplication command. For Device Enrollment:
+InstallApplication command. Optional catalogue offers are not published to
+devices under User Enrollment. For Device Enrollment:
 
 - **Required** installs automatically on an eligible device. The server uses
   an `app.managed` declaration when the device supports it, and otherwise
@@ -427,9 +428,9 @@ declaration is removed. That is also how you remove such an app: uninstalling
 from **Library > Apps** refuses while an assignment of the app covers the device,
 and names the group to change. An assignment, declaration or licence change for a
 different app does not block an uninstall once Apple has confirmed that app's
-bundle identifier. A licence Apple confirms as
-assigned is still not an installation observation. Do not use the licence count
-as a device inventory count.
+bundle identifier. The licence count is per device or Managed Apple Account.
+A licence Apple confirms as assigned is still not an installation observation.
+Do not use the licence count as a device inventory count.
 
 ### Uninstall a managed app
 
