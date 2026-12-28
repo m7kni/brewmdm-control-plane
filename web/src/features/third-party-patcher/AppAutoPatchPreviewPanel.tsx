@@ -47,6 +47,7 @@ export function AppAutoPatchPreviewPanel({
   const [deferral, setDeferral] = useState('')
   const [deadline, setDeadline] = useState('')
   const [notices, setNotices] = useState('')
+  const [updateWithoutLogin, setUpdateWithoutLogin] = useState(false)
   const deferralError = rangeError(deferral, 'deferralMinutes', 'minutes')
   const deadlineError = rangeError(deadline, 'deadlineDays', 'days')
   const [result, setPreview] = useState<AppAutoPatchPreview | null>(null)
@@ -69,6 +70,7 @@ export function AppAutoPatchPreviewPanel({
       ...(deferral === '' ? {} : { deferralMinutes: Number(deferral) }),
       ...(deadline === '' ? {} : { deadlineDays: Number(deadline) }),
       ...(notices === '' ? {} : { notifications: notices === 'on' }),
+      ...(updateWithoutLogin ? { updateWithoutLogin: true } : {}),
     }
     setPending(true)
     setFailure('')
@@ -228,6 +230,23 @@ export function AppAutoPatchPreviewPanel({
               <option value="off">Hide</option>
             </NativeSelect>
           </Field>
+          <Field
+            id="app-auto-patch-update-without-login"
+            label="Update closed apps when nobody is signed in"
+            hint="App Auto-Patch's helper can check for updates at the login window. With this off, the App Auto-Patch app must be running."
+          >
+            <NativeSelect
+              value={updateWithoutLogin ? 'on' : 'off'}
+              disabled={pending}
+              onChange={(event) => {
+                setUpdateWithoutLogin(event.currentTarget.value === 'on')
+                changed()
+              }}
+            >
+              <option value="off">Off</option>
+              <option value="on">On</option>
+            </NativeSelect>
+          </Field>
           <div>
             <Button
               variant="secondary"
@@ -306,6 +325,13 @@ export function AppAutoPatchPreviewPanel({
                       : preview.settings.notifications
                         ? 'Shown'
                         : 'Hidden',
+                },
+                {
+                  key: 'updateWithoutLogin',
+                  label: 'Closed app updates',
+                  value: preview.settings.updateWithoutLogin
+                    ? 'Even when nobody is signed in'
+                    : 'While App Auto-Patch is running',
                 },
                 {
                   key: 'titles',

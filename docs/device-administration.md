@@ -440,6 +440,12 @@ assignment without one sends nothing to a Mac.
 ### Choose update settings
 
 **Ignore apps on external drives** starts off. Turn it on to limit discovery to the boot volume.
+
+**Update closed apps when nobody is signed in** starts off. By default, App Auto-Patch must be running to check for
+updates in the background. Turn this on to let its [helper](https://appautopatch.app/reference/preferences/#backgroundpatchclosedappsscheduler)
+run those checks even at the login window. BrewMDM enables them only when the reviewed titles are active. The helper
+updates installed apps that are closed. It keeps the usual four-hour interval, so an update can take time to start.
+
 Leave the following settings empty to keep App Auto-Patch's defaults.
 
 - **Longest deferral** is the longest time a user can put an update off at once. The menu also offers 60, 120 and 240

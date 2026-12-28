@@ -113,6 +113,7 @@ export interface AppAutoPatchSettings {
   /** Days into a weekly patch cycle after which updates install. */
   readonly deadlineDays?: number
   readonly notifications?: boolean
+  readonly updateWithoutLogin?: boolean
 }
 
 export const appAutoPatchBounds = {
@@ -135,6 +136,9 @@ export function appAutoPatchSettingsText(
     notifications === undefined
       ? ''
       : `Notifications ${notifications ? 'shown' : 'hidden'}.`,
+    settings.updateWithoutLogin
+      ? 'Updates closed apps even when nobody is signed in.'
+      : '',
   ]
     .filter((part) => part !== '')
     .join(' ')
@@ -156,6 +160,9 @@ function parseAppAutoPatchSettings(value: unknown): AppAutoPatchSettings {
     ...(settings.notifications === undefined
       ? {}
       : { notifications: flag(settings.notifications) }),
+    ...(settings.updateWithoutLogin === undefined
+      ? {}
+      : { updateWithoutLogin: flag(settings.updateWithoutLogin) }),
   }
 }
 
@@ -495,6 +502,8 @@ export function createThirdPartyPatcherApi(
         reviewed.deferralMinutes !== settings.deferralMinutes ||
         reviewed.deadlineDays !== settings.deadlineDays ||
         reviewed.notifications !== settings.notifications ||
+        (reviewed.updateWithoutLogin ?? false) !==
+          (settings.updateWithoutLogin ?? false) ||
         domain !== 'xyz.techitout.appAutoPatch' ||
         !/^[0-9a-f]{64}$/.test(sha256) ||
         !/^[0-9a-f]{64}$/.test(installerSha256) ||

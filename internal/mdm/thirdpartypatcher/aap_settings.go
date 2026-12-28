@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// AppAutoPatchSettings are the choices an Owner or Admin makes for the user's
-// side of patching. An absent one writes no key: App Auto-Patch then keeps its
-// own default, and the preferences keep the bytes that were reviewed before.
+// AppAutoPatchSettings are the choices an Owner or Admin makes for patching.
+// An absent choice writes no key. App Auto-Patch then keeps its own default
+// and the preferences keep the bytes that were reviewed before.
 // Names, types and defaults are those of the 4.1.0 reference:
 // https://appautopatch.app/reference/preferences/
 type AppAutoPatchSettings struct {
@@ -19,6 +19,8 @@ type AppAutoPatchSettings struct {
 	DeadlineDays *int `json:"deadlineDays,omitempty"`
 	// Notifications turns the update and background pass notices on or off.
 	Notifications *bool `json:"notifications,omitempty"`
+	// UpdateWithoutLogin lets App Auto-Patch's helper schedule closed app updates.
+	UpdateWithoutLogin bool `json:"updateWithoutLogin,omitempty"`
 }
 
 // appAutoPatchDeferral is the upstream DeferralTimerDefault, and
