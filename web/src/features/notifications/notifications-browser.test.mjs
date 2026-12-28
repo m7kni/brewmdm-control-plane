@@ -41,7 +41,7 @@ const subscriptions = [
   },
 ]
 
-function withNotifications(run) {
+function withNotifications(run, capabilities = ['notifications.manage']) {
   return async () => {
     const server = await preview({
       preview: { host: '127.0.0.1', port: 0, strictPort: true },
@@ -79,7 +79,7 @@ function withNotifications(run) {
               role: 'owner',
               ownerAuthority: true,
               scope: 'general',
-              capabilities: ['notifications.manage'],
+              capabilities,
               idleExpiresAt: '2099-01-01T01:00:00Z',
               absoluteExpiresAt: '2099-01-01T02:00:00Z',
             },
@@ -112,126 +112,132 @@ function withNotifications(run) {
 test(
   'Notifications opens linked records and distinguishes test deliveries',
   { timeout: 40_000 },
-  withNotifications(async (page, settings) => {
-    const id = '77777777-7777-4777-8777-777777777777'
-    const unknown = '66666666-6666-4666-8666-666666666666'
-    const operation = '88888888-8888-4888-8888-888888888888'
-    const device = '99999999-9999-4999-8999-999999999999'
-    const endpoint = '/api/v1/notifications/event-records/'
-    const reads = []
-    await page.route('**/notifications/event-records/**', (route) => {
-      const request = route.request()
-      const url = new URL(request.url())
-      reads.push([
-        request.method(),
-        url.pathname + url.search,
-        request.postData(),
-      ])
-      if (url.pathname !== endpoint + id) return route.fulfill({ status: 400 })
-      return route.fulfill({
-        json: {
-          id,
-          eventType: event.eventType,
-          occurredAt: healthy.createdAt,
-          subject: { kind: 'operation', id: operation },
-          related: { kind: 'device', id: device },
-          consoleUrl: settings + '?recordId=' + id,
-        },
+  withNotifications(
+    async (page, settings) => {
+      const id = '77777777-7777-4777-8777-777777777777'
+      const unknown = '66666666-6666-4666-8666-666666666666'
+      const operation = '88888888-8888-4888-8888-888888888888'
+      const device = '99999999-9999-4999-8999-999999999999'
+      const endpoint = '/api/v1/notifications/event-records/'
+      const reads = []
+      await page.route('**/notifications/event-records/**', (route) => {
+        const request = route.request()
+        const url = new URL(request.url())
+        reads.push([
+          request.method(),
+          url.pathname + url.search,
+          request.postData(),
+        ])
+        if (url.pathname !== endpoint + id)
+          return route.fulfill({ status: 400 })
+        return route.fulfill({
+          json: {
+            id,
+            eventType: event.eventType,
+            occurredAt: healthy.createdAt,
+            subject: { kind: 'operation', id: operation },
+            related: { kind: 'device', id: device },
+            consoleUrl: settings + '?recordId=' + id,
+          },
+        })
       })
-    })
-    const table = page.getByRole('table', {
-      name: 'Configured notification destinations',
-    })
-    const dismiss = (region) =>
-      region.getByRole('button', { name: 'Dismiss', exact: true }).click()
-    await page.goto(settings + '?keep=yes&recordId=' + id)
-    await expect(table).toBeVisible()
-    const panel = page.getByRole('region', {
-      name: 'Notification event',
-      exact: true,
-    })
-    await expect(panel).toContainText(id)
-    await expect(panel).toContainText(event.displayName)
-    await expect(panel).toContainText(event.eventType)
-    await expect(
-      panel.getByRole('link', { name: /operation/i }),
-    ).toHaveAttribute('href', '/activity/operations/' + operation)
-    await expect(panel.getByRole('link', { name: /device/i })).toHaveAttribute(
-      'href',
-      '/devices/' + device,
-    )
-    await panel
-      .getByRole('button', { name: 'Show subscribed destinations' })
-      .click()
-    await expect(table).not.toContainText(healthy.destination)
-    await expect(table).toContainText(paused.destination)
-    await dismiss(panel)
-    await expect(page).toHaveURL(settings + '?keep=yes')
-    await expect(panel).toHaveCount(0)
-    await page.goto(settings + '?recordId=' + unknown)
-    await expect(panel.getByRole('alert')).toContainText(/event/i)
-    await expect(table).toContainText(healthy.destination)
-    await dismiss(panel)
-    await expect(page).toHaveURL(settings)
-    await expect(panel).toHaveCount(0)
-    await page.goto(settings + '?testId=' + operation)
-    const testPanel = page.getByRole('region', {
-      name: 'Test delivery',
-      exact: true,
-    })
-    await expect(testPanel).toContainText(operation)
-    await expect(table).toBeVisible()
-    await dismiss(testPanel)
-    await expect(page).toHaveURL(settings)
-    await expect(testPanel).toHaveCount(0)
-    await expect(reads).toEqual([
-      ['GET', endpoint + id, null],
-      ['GET', endpoint + unknown, null],
-    ])
-  }),
+      const table = page.getByRole('table', {
+        name: 'Configured notification destinations',
+      })
+      const dismiss = (region) =>
+        region.getByRole('button', { name: 'Dismiss', exact: true }).click()
+      await page.goto(settings + '?keep=yes&recordId=' + id)
+      await expect(table).toBeVisible()
+      const panel = page.getByRole('region', {
+        name: 'Notification event',
+        exact: true,
+      })
+      await expect(panel).toContainText(id)
+      await expect(panel).toContainText(event.displayName)
+      await expect(panel).toContainText(event.eventType)
+      await expect(
+        panel.getByRole('link', { name: /operation/i }),
+      ).toHaveAttribute('href', '/activity/operations/' + operation)
+      await expect(
+        panel.getByRole('link', { name: /device/i }),
+      ).toHaveAttribute('href', '/devices/' + device)
+      await panel
+        .getByRole('button', { name: 'Show subscribed destinations' })
+        .click()
+      await expect(table).not.toContainText(healthy.destination)
+      await expect(table).toContainText(paused.destination)
+      await dismiss(panel)
+      await expect(page).toHaveURL(settings + '?keep=yes')
+      await expect(panel).toHaveCount(0)
+      await page.goto(settings + '?recordId=' + unknown)
+      await expect(panel.getByRole('alert')).toContainText(/event/i)
+      await expect(table).toContainText(healthy.destination)
+      await dismiss(panel)
+      await expect(page).toHaveURL(settings)
+      await expect(panel).toHaveCount(0)
+      await page.goto(settings + '?testId=' + operation)
+      const testPanel = page.getByRole('region', {
+        name: 'Test delivery',
+        exact: true,
+      })
+      await expect(testPanel).toContainText(operation)
+      await expect(table).toBeVisible()
+      await dismiss(testPanel)
+      await expect(page).toHaveURL(settings)
+      await expect(testPanel).toHaveCount(0)
+      await expect(reads).toEqual([
+        ['GET', endpoint + id, null],
+        ['GET', endpoint + unknown, null],
+      ])
+    },
+    ['notifications.manage', 'operations.read', 'fleet.read'],
+  ),
 )
 
 test(
   'Notifications links MDM command outcomes to their enrolment instead of an operation',
   { timeout: 40_000 },
-  withNotifications(async (page, settings) => {
-    const command = '88888888-8888-4888-8888-888888888888'
-    const enrolment = '99999999-9999-4999-8999-999999999999'
-    const panel = page.getByRole('region', {
-      name: 'Notification event',
-      exact: true,
-    })
-    for (const [id, eventType] of [
-      ['77777777-7777-4777-8777-777777777777', 'mdm.command.completed'],
-      ['66666666-6666-4666-8666-666666666666', 'mdm.command.failed'],
-    ]) {
-      const consoleUrl = settings + '?recordId=' + id
-      await page.route('**/notifications/event-records/' + id, (route) =>
-        route.fulfill({
-          json: {
-            id,
-            eventType,
-            consoleUrl,
-            occurredAt: healthy.createdAt,
-            subject: { kind: 'operation', id: command },
-            related: { kind: 'enrolment', id: enrolment },
-          },
-        }),
-      )
-      await page.goto(consoleUrl)
-      await expect(panel).toContainText(eventType)
-      await expect(panel).toContainText(command)
-      await expect(
-        panel.locator('a[href^="/activity/operations/"]'),
-      ).toHaveCount(0)
-      await expect(
-        panel.getByRole('link', { name: /enrolment/i }),
-      ).toHaveAttribute('href', '/devices/enrolments/' + enrolment)
-      await expect(
-        panel.getByRole('button', { name: 'Copy MDM command UUID' }),
-      ).toBeVisible()
-    }
-  }),
+  withNotifications(
+    async (page, settings) => {
+      const command = '88888888-8888-4888-8888-888888888888'
+      const enrolment = '99999999-9999-4999-8999-999999999999'
+      const panel = page.getByRole('region', {
+        name: 'Notification event',
+        exact: true,
+      })
+      for (const [id, eventType] of [
+        ['77777777-7777-4777-8777-777777777777', 'mdm.command.completed'],
+        ['66666666-6666-4666-8666-666666666666', 'mdm.command.failed'],
+      ]) {
+        const consoleUrl = settings + '?recordId=' + id
+        await page.route('**/notifications/event-records/' + id, (route) =>
+          route.fulfill({
+            json: {
+              id,
+              eventType,
+              consoleUrl,
+              occurredAt: healthy.createdAt,
+              subject: { kind: 'operation', id: command },
+              related: { kind: 'enrolment', id: enrolment },
+            },
+          }),
+        )
+        await page.goto(consoleUrl)
+        await expect(panel).toContainText(eventType)
+        await expect(panel).toContainText(command)
+        await expect(
+          panel.locator('a[href^="/activity/operations/"]'),
+        ).toHaveCount(0)
+        await expect(
+          panel.getByRole('link', { name: /enrolment/i }),
+        ).toHaveAttribute('href', '/devices/enrolments/' + enrolment)
+        await expect(
+          panel.getByRole('button', { name: 'Copy MDM command UUID' }),
+        ).toBeVisible()
+      }
+    },
+    ['notifications.manage', 'fleet.read'],
+  ),
 )
 
 test(

@@ -32,7 +32,7 @@ import {
   type TableColumn,
 } from '../../components'
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { FilterBar } from '../../components/filter-bar'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { createOwnerApiClient } from '../../admin-api'
@@ -96,8 +96,9 @@ function useFilterDraft<
 }
 
 export function RequestsPage() {
+  const capabilities = useCapabilities()
   const { role, administrativeAuthority, hasCapability, deviceGroupScoped } =
-    useCapabilities()
+    capabilities
   const api = useMemo(() => createCatalogueRequestsApiClient(), [])
   const mayRead =
     !deviceGroupScoped && hasCapability('catalogue.requests.read', 'fleet')
@@ -886,9 +887,11 @@ export function RequestsPage() {
                 title="No requests yet"
                 description="Requests for software outside active policy will appear here."
                 action={
-                  <Button href="/devices" variant="secondary">
-                    View Macs for software requests
-                  </Button>
+                  consoleLinkVisible('fleet', capabilities) ? (
+                    <Button href="/devices" variant="secondary">
+                      View Macs for software requests
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (
@@ -1014,9 +1017,11 @@ export function RequestsPage() {
                 title="No catalogue entries"
                 description="This console does not stand in for a managed device or create device inventory metadata."
                 action={
-                  <Button href="/software/admission" variant="secondary">
-                    Review active policy
-                  </Button>
+                  consoleLinkVisible('policy', capabilities) ? (
+                    <Button href="/software/admission" variant="secondary">
+                      Review active policy
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (

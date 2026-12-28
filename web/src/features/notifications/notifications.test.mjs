@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createElement } from 'react'
+import { setImmediate } from 'node:timers/promises'
+import React, { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import {
+  MemoryRouter,
+  UNSAFE_LocationContext,
+  UNSAFE_NavigationContext,
+} from 'react-router'
 import { createServer } from 'vite'
 
 const server = await createServer({
@@ -20,6 +26,12 @@ const {
 )
 const { listNotificationSinks } = await server.ssrLoadModule(
   '/src/features/notifications/notifications-api.ts',
+)
+const { NotificationLinkPanel } = await server.ssrLoadModule(
+  '/src/features/notifications/NotificationLinkPanel.tsx',
+)
+const { CapabilityContext, CapabilityProvider } = await server.ssrLoadModule(
+  '/src/auth/CapabilityContext.tsx',
 )
 
 test.after(async () => {
@@ -352,4 +364,308 @@ test('a scoped destination sends all events and groups together and reads back s
     globalThis.document = document
     globalThis.fetch = fetch
   }
+})
+
+function findElementByProp(node, predicate) {
+  if (node === null || node === undefined || typeof node !== 'object')
+    return undefined
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElementByProp(child, predicate)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  if (predicate(node)) return node
+  return findElementByProp(node.props?.children, predicate)
+}
+
+function mountHookComponent(
+  t,
+  Component,
+  props,
+  { capabilities, deviceGroupScoped = false, search = '' },
+) {
+  const slots = []
+  const effects = []
+  const internals =
+    React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
+  const authority = {
+    role: 'custom',
+    ownerAuthority: false,
+    administrativeAuthority: false,
+    deviceGroupScoped,
+    capabilities,
+    hasCapability: (capability, scope) =>
+      (scope !== 'fleet' || !deviceGroupScoped) &&
+      capabilities.includes(capability),
+    sessionIdentity: {},
+  }
+  const locationContext = {
+    location: {
+      pathname: '/settings/notifications',
+      search,
+      hash: '',
+      key: 'notifications-test',
+      state: null,
+    },
+    navigationType: 'POP',
+  }
+  const navigationContext = {
+    basename: '/',
+    navigator: {
+      createHref: ({
+        pathname = '/settings/notifications',
+        search: next = '',
+      }) => `${pathname}${next}`,
+      push() {},
+      replace() {},
+      go() {},
+    },
+  }
+  const sameDeps = (a, b) =>
+    a !== undefined &&
+    b !== undefined &&
+    a.length === b.length &&
+    a.every((value, index) => Object.is(value, b[index]))
+  const render = () => {
+    let hookIndex = 0
+    const pendingEffects = []
+    const previous = internals.H
+    internals.H = {
+      useState(initial) {
+        const index = hookIndex++
+        if (!(index in slots))
+          slots[index] = typeof initial === 'function' ? initial() : initial
+        return [
+          slots[index],
+          (next) => {
+            slots[index] =
+              typeof next === 'function' ? next(slots[index]) : next
+          },
+        ]
+      },
+      useRef(initial) {
+        const index = hookIndex++
+        if (!(index in slots)) slots[index] = { current: initial }
+        return slots[index]
+      },
+      useMemo(factory, dependencies) {
+        const index = hookIndex++
+        const prev = slots[index]
+        if (prev && sameDeps(prev.dependencies, dependencies)) return prev.value
+        const value = factory()
+        slots[index] = { value, dependencies }
+        return value
+      },
+      useCallback(callback, dependencies) {
+        const index = hookIndex++
+        const prev = slots[index]
+        if (prev && sameDeps(prev.dependencies, dependencies))
+          return prev.callback
+        slots[index] = { callback, dependencies }
+        return callback
+      },
+      useContext(context) {
+        if (context === CapabilityContext) return authority
+        if (context === UNSAFE_LocationContext) return locationContext
+        if (context === UNSAFE_NavigationContext) return navigationContext
+        return context._currentValue
+      },
+      useId() {
+        return 'test-notifications'
+      },
+      useLayoutEffect(effect, dependencies) {
+        this.useEffect(effect, dependencies)
+      },
+      useEffect(effect, dependencies) {
+        const index = hookIndex++
+        const prev = effects[index]
+        effects[index] = { dependencies, cleanup: prev?.cleanup }
+        if (!prev || !sameDeps(prev.dependencies, dependencies))
+          pendingEffects.push({ effect, index, prev })
+      },
+    }
+    let output
+    try {
+      output = Component(props)
+    } finally {
+      internals.H = previous
+    }
+    for (const pending of pendingEffects) {
+      pending.prev?.cleanup?.()
+      const cleanup = pending.effect()
+      effects[pending.index].cleanup =
+        typeof cleanup === 'function' ? cleanup : undefined
+    }
+    return output
+  }
+  t.after(() => {
+    for (const entry of effects) entry?.cleanup?.()
+  })
+  return render
+}
+
+test('NotificationLinkPanel guards cross-domain links by capability and device-group scope', async (t) => {
+  const previousDocument = globalThis.document
+  const previousWindow = globalThis.window
+  const recordId = '77777777-7777-4777-8777-777777777777'
+  const deviceId = '11111111-1111-4111-8111-111111111111'
+  const enrolmentId = '22222222-2222-4222-8222-222222222222'
+  const operationId = '33333333-3333-4333-8333-333333333333'
+  const groupId = '44444444-4444-4444-8444-444444444444'
+  globalThis.document = Object.assign(new EventTarget(), {
+    cookie: '__Host-brewmdm-csrf=test-csrf',
+  })
+  globalThis.window = { setInterval: () => 1, clearInterval() {} }
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+  })
+
+  const renderRecord = async ({
+    capabilities,
+    deviceGroupScoped = false,
+    eventType = 'operation.failed',
+    subject,
+    related,
+  }) => {
+    t.mock.method(globalThis, 'fetch', async () =>
+      Response.json({
+        id: recordId,
+        eventType,
+        occurredAt: '2026-08-25T08:00:00Z',
+        consoleUrl: `/settings/notifications?recordId=${recordId}`,
+        subject,
+        related,
+      }),
+    )
+    const props = {
+      eventNames: new Map([[eventType, 'Notification event']]),
+      onFilter() {},
+    }
+    const renderOuter = mountHookComponent(t, NotificationLinkPanel, props, {
+      capabilities,
+      deviceGroupScoped,
+      search: `?recordId=${recordId}`,
+    })
+    const linked = findElementByProp(
+      renderOuter(),
+      (element) => element.props?.id === recordId,
+    )
+    assert.ok(linked, 'expected LinkedEvent element for recordId')
+    const renderLinked = mountHookComponent(t, linked.type, linked.props, {
+      capabilities,
+      deviceGroupScoped,
+      search: `?recordId=${recordId}`,
+    })
+    renderLinked()
+    await setImmediate()
+    await setImmediate()
+    await setImmediate()
+    const tree = renderLinked()
+    return renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'custom',
+            ownerAuthority: false,
+            deviceGroupScoped,
+            sessionIdentity: {},
+            capabilities,
+          },
+          tree,
+        ),
+      ),
+    )
+  }
+
+  const cases = [
+    {
+      kind: 'device',
+      id: deviceId,
+      href: `/devices/${deviceId}`,
+      label: 'Device',
+      copy: 'Copy device ID',
+      capability: 'fleet.read',
+      scopedAllowed: true,
+    },
+    {
+      kind: 'enrolment',
+      id: enrolmentId,
+      href: `/devices/enrolments/${enrolmentId}`,
+      label: 'Enrolment',
+      copy: 'Copy enrolment ID',
+      capability: 'fleet.read',
+      scopedAllowed: true,
+    },
+    {
+      kind: 'operation',
+      id: operationId,
+      href: `/activity/operations/${operationId}`,
+      label: 'Operation',
+      copy: 'Copy operation ID',
+      capability: 'operations.read',
+      scopedAllowed: true,
+    },
+    {
+      kind: 'group',
+      id: groupId,
+      href: `/devices/groups/${groupId}`,
+      label: 'Group',
+      copy: 'Copy group ID',
+      capability: 'device-groups.read',
+      scopedAllowed: false,
+    },
+  ]
+
+  for (const item of cases) {
+    const limited = await renderRecord({
+      capabilities: ['notifications.manage'],
+      subject: { kind: item.kind, id: item.id },
+      related: null,
+    })
+    assert.doesNotMatch(limited, new RegExp(`href="${item.href}"`), item.kind)
+    assert.match(limited, new RegExp(`${item.label}\\s`), item.kind)
+    assert.match(limited, new RegExp(item.id), item.kind)
+    assert.match(limited, new RegExp(item.copy), item.kind)
+
+    const authorised = await renderRecord({
+      capabilities: ['notifications.manage', item.capability],
+      subject: { kind: item.kind, id: item.id },
+      related: null,
+    })
+    assert.match(authorised, new RegExp(`href="${item.href}"`), item.kind)
+
+    const scoped = await renderRecord({
+      capabilities: ['notifications.manage', item.capability],
+      deviceGroupScoped: true,
+      subject: { kind: item.kind, id: item.id },
+      related: null,
+    })
+    if (item.scopedAllowed)
+      assert.match(scoped, new RegExp(`href="${item.href}"`), item.kind)
+    else {
+      assert.doesNotMatch(scoped, new RegExp(`href="${item.href}"`), item.kind)
+      assert.match(scoped, new RegExp(item.copy), item.kind)
+    }
+  }
+
+  const commandOutcome = await renderRecord({
+    capabilities: ['notifications.manage', 'operations.read', 'fleet.read'],
+    eventType: 'mdm.command.failed',
+    subject: { kind: 'operation', id: operationId },
+    related: { kind: 'enrolment', id: enrolmentId },
+  })
+  assert.doesNotMatch(commandOutcome, /href="\/activity\/operations\//)
+  assert.match(commandOutcome, /Copy MDM command UUID/)
+  assert.match(
+    commandOutcome,
+    new RegExp(`href="/devices/enrolments/${enrolmentId}"`),
+  )
 })

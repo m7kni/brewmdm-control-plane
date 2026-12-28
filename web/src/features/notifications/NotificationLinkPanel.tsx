@@ -1,5 +1,9 @@
 import { Link, useSearchParams } from 'react-router'
 import {
+  useCapabilities,
+  type CapabilityContextValue,
+} from '../../auth/CapabilityContext'
+import {
   Button,
   FactList,
   IdentifierCopy,
@@ -7,23 +11,50 @@ import {
   Timestamp,
   validateUUIDIdentifier,
 } from '../../components'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
   readNotificationRecord,
   type NotificationReference,
 } from './notifications-api'
 
-const paths = {
-  device: '/devices/',
-  enrolment: '/devices/enrolments/',
-  operation: '/activity/operations/',
-  group: '/devices/groups/',
+const referenceLabels = {
+  device: 'Device',
+  enrolment: 'Enrolment',
+  operation: 'Operation',
+  group: 'Group',
+} as const satisfies Record<NotificationReference['kind'], string>
+
+function referenceDestination(ref: NotificationReference) {
+  switch (ref.kind) {
+    case 'device':
+      return {
+        routeId: 'fleet-device' as const,
+        href: consoleHref('fleet-device', { deviceId: ref.id }),
+      }
+    case 'enrolment':
+      return {
+        routeId: 'mdm-enrolment-detail' as const,
+        href: consoleHref('mdm-enrolment-detail', { enrolmentId: ref.id }),
+      }
+    case 'operation':
+      return {
+        routeId: 'operation-detail' as const,
+        href: consoleHref('operation-detail', { operationId: ref.id }),
+      }
+    case 'group':
+      return {
+        routeId: 'fleet-group-detail' as const,
+        href: consoleHref('fleet-group-detail', { groupId: ref.id }),
+      }
+  }
 }
 
 function referenceFact(
   label: string,
   ref: NotificationReference,
   eventType: string,
+  session: Pick<CapabilityContextValue, 'hasCapability' | 'deviceGroupScoped'>,
 ) {
   // For MDM outcomes the wire kind is operation, but the ID is a CommandUUID.
   if (
@@ -36,10 +67,22 @@ function referenceFact(
       value: <IdentifierCopy label="MDM command UUID" value={ref.id} />,
     }
   }
+  const destination = referenceDestination(ref)
+  if (!consoleLinkVisible(destination.routeId, session)) {
+    return {
+      label,
+      value: (
+        <>
+          {referenceLabels[ref.kind]}{' '}
+          <IdentifierCopy label={`${ref.kind} ID`} value={ref.id} />
+        </>
+      ),
+    }
+  }
   return {
     label,
     value: (
-      <Link to={paths[ref.kind] + ref.id}>
+      <Link to={destination.href}>
         View {ref.kind} {ref.id}
       </Link>
     ),
@@ -56,6 +99,7 @@ function LinkedEvent({
   eventNames,
   onFilter,
 }: PanelOptions & { id: string }) {
+  const session = useCapabilities()
   const { state } = useConsoleQuery({
     key: `notification-record:${id}`,
     load: (signal) => readNotificationRecord(id, signal),
@@ -83,8 +127,12 @@ function LinkedEvent({
             label: 'Record ID',
             value: <IdentifierCopy label="record ID" value={id} />,
           },
-          ...(subject ? [referenceFact('Subject', subject, eventType)] : []),
-          ...(related ? [referenceFact('Related', related, eventType)] : []),
+          ...(subject
+            ? [referenceFact('Subject', subject, eventType, session)]
+            : []),
+          ...(related
+            ? [referenceFact('Related', related, eventType, session)]
+            : []),
         ]}
       />
       <Button variant="secondary" onClick={() => onFilter(eventType)}>
