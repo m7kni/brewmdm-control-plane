@@ -78,6 +78,7 @@ func RunShard(t *testing.T, shard int) {
 
 	owned := 0
 	var previousTarget appschema.Source
+	var previousClone func(testing.TB) *testdb.Harness
 	for index := range current.Steps {
 		if ShardOf(index) != shard {
 			continue
@@ -85,16 +86,21 @@ func RunShard(t *testing.T, shard int) {
 		owned++
 		stepID := current.Steps[index].ID
 		fromDigest := current.Steps[index].FromDigest
-		baseline := previousTarget
-		if index == 0 || ShardOf(index-1) != shard {
+		baseline, cloneBaseline := previousTarget, previousClone
+		if cloneBaseline == nil {
 			baseline = SnapshotSource(t, current, index)
+			cloneBaseline = testdb.NewSchemaCloner(t, baseline, 2) // immediate and final
 		}
 		immediateTarget := current
 		if index+1 < len(current.Steps) {
 			immediateTarget = SnapshotSource(t, current, index+1)
 		}
-		previousTarget = immediateTarget
-		shared := index+1 < len(current.Steps) && ShardOf(index+1) == shard
+		var cloneTarget func(testing.TB) *testdb.Harness
+		if index+1 < len(current.Steps) && ShardOf(index+1) == shard {
+			// This fresh control and both walks of the next step, in any order.
+			cloneTarget = testdb.NewSchemaCloner(t, immediateTarget, 3)
+		}
+		previousTarget, previousClone = immediateTarget, cloneTarget
 
 		t.Run("immediate_"+stepID, func(t *testing.T) {
 			t.Parallel()
@@ -104,16 +110,22 @@ func RunShard(t *testing.T, shard int) {
 			// Both paths apply the exact target to an empty database. Only
 			// keep a template when another proof will also clone it. The
 			// control never comes from a database that ran an upgrade.
-			var fresh *testdb.Harness
-			if shared {
-				fresh = testdb.StartWithSchema(t, immediateTarget)
-			} else {
-				fresh = testdb.StartEmpty(t)
-				Apply(ctx, t, fresh, immediateTarget)
+			var want []byte
+			t.Run("fresh", func(t *testing.T) {
+				var fresh *testdb.Harness
+				if cloneTarget != nil {
+					fresh = cloneTarget(t)
+				} else {
+					fresh = testdb.StartEmpty(t)
+					Apply(ctx, t, fresh, immediateTarget)
+				}
+				want = CatalogFingerprint(ctx, t, fresh)
+			})
+			if want == nil {
+				t.Fatal("missing fresh control fingerprint")
 			}
-			want := CatalogFingerprint(ctx, t, fresh)
 
-			upgrade := testdb.StartWithSchema(t, baseline)
+			upgrade := cloneBaseline(t)
 			fixture := seedUpgradeCustody(ctx, t, upgrade, baseline, immediateTarget)
 			Apply(ctx, t, upgrade, immediateTarget)
 			AssertCustodyAndBindings(ctx, t, upgrade, fixture)
@@ -127,7 +139,7 @@ func RunShard(t *testing.T, shard int) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			upgrade := testdb.StartWithSchema(t, baseline)
+			upgrade := cloneBaseline(t)
 			fixture := seedUpgradeCustody(ctx, t, upgrade, baseline, current)
 			Apply(ctx, t, upgrade, current)
 			AssertCustodyAndBindings(ctx, t, upgrade, fixture)

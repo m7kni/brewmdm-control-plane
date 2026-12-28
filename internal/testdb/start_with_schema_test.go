@@ -170,7 +170,7 @@ func TestFingerprintTemplateLifetime(t *testing.T) {
 	observer := testdb.StartEmpty(t)
 	before := templateDatabases(ctx, t, observer)
 	source := minimalSource(t)
-	clone := func(t testing.TB) *testdb.Harness { return testdb.StartWithSchema(t, source) }
+	clone := testdb.NewSchemaCloner(t, source, 3)
 	identity := func(t *testing.T, h *testdb.Harness) string {
 		t.Helper()
 		var id string
@@ -198,6 +198,23 @@ func TestFingerprintTemplateLifetime(t *testing.T) {
 	}
 	if len(pending) != len(before)+1 {
 		t.Fatalf("expected one pending template: before=%v pending=%v", before, pending)
+	}
+}
+
+func TestSchemaClonerCleansUpUnusedQuota(t *testing.T) {
+	source := minimalSource(t)
+	cached := testdb.StartWithSchema(t, source)
+	before := templateDatabases(t.Context(), t, cached)
+	t.Run("partial", func(t *testing.T) {
+		clone := testdb.NewSchemaCloner(t, source, 2)
+		first := clone(t)
+		if got := templateDatabases(t.Context(), t, first); len(got) != len(before)+1 {
+			t.Fatalf("expected a private template alongside the cached one: %v", got)
+		}
+	})
+	again := testdb.StartWithSchema(t, source)
+	if got := templateDatabases(t.Context(), t, again); !slices.Equal(got, before) {
+		t.Fatalf("owner cleanup changed the cached templates: before=%v after=%v", before, got)
 	}
 }
 

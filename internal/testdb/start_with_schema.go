@@ -18,8 +18,8 @@ import (
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 )
 
-// templates holds the binary's maintenance pool and every template database it
-// has built, keyed by templateKey. Per-template locks allow distinct schema
+// templates holds the binary's maintenance pool and reusable templates,
+// keyed by templateKey. Per-template locks allow distinct schema
 // templates to build and clone concurrently while still serialising CREATE
 // DATABASE calls that read the same source template (avoiding SQLSTATE 55006).
 var templates struct {
@@ -37,9 +37,13 @@ type template struct {
 	once    sync.Once
 	err     error
 	cloneMu sync.Mutex
+
+	// Only scoped templates have an owner and a fixed clone count.
+	owner     testing.TB
+	remaining int // guarded by cloneMu
 }
 
-// cloneCounter names clones. One container belongs to one binary, so a
+// cloneCounter names clones and scoped templates. One container belongs to one binary, so a
 // process-local counter cannot collide.
 var cloneCounter atomic.Uint64
 
@@ -99,6 +103,30 @@ func StartEmpty(t testing.TB) *Harness {
 // forward from an older source stays on Start.
 func StartWithSchema(t testing.TB, source appschema.Source) *Harness {
 	t.Helper()
+	return startWithSchema(t, source, nil)
+}
+
+// NewSchemaCloner shares a private template across count calls, including
+// parallel subtests of owner. The last clone releases the template, not the
+// clones. Owner cleanup covers filtered or failed subtests.
+func NewSchemaCloner(owner testing.TB, source appschema.Source, count int) func(testing.TB) *Harness {
+	owner.Helper()
+	if count < 1 {
+		owner.Fatal("schema cloner needs at least one consumer")
+	}
+	tpl := &template{
+		name:      "brewmdm_t_scoped_" + strconv.FormatUint(cloneCounter.Add(1), 10),
+		owner:     owner,
+		remaining: count,
+	}
+	return func(t testing.TB) *Harness {
+		t.Helper()
+		return startWithSchema(t, source, tpl)
+	}
+}
+
+func startWithSchema(t testing.TB, source appschema.Source, tpl *template) *Harness {
+	t.Helper()
 	if !mainInstalled.Load() {
 		t.Fatalf("testdb.StartWithSchema without testdb.Main: add `func TestMain(m *testing.M) { testdb.Main(m) }` to this package's tests so its PostgreSQL container stops when the binary exits")
 	}
@@ -121,7 +149,20 @@ func StartWithSchema(t testing.TB, source appschema.Source) *Harness {
 		latchClusterFault(t, pingErr)
 	}
 
-	tpl := templateFor(ctx, maintenance, shared, source)
+	if tpl == nil {
+		tpl = templateFor(source)
+	}
+	tpl.once.Do(func() {
+		tpl.err = buildTemplate(ctx, maintenance, shared, tpl.name, source)
+		if tpl.owner != nil && tpl.err == nil {
+			tpl.owner.Cleanup(func() {
+				// All subtests have finished, even if not all ran.
+				if tpl.remaining > 0 {
+					dropTemplate(tpl.owner, maintenance, tpl.name)
+				}
+			})
+		}
+	})
 	if tpl.err != nil {
 		t.Fatalf("build PostgreSQL template database for schema %s: %v", source.HexDigest(), tpl.err)
 	}
@@ -129,12 +170,36 @@ func StartWithSchema(t testing.TB, source appschema.Source) *Harness {
 	// recycled only at checkpoints. Holding tpl.cloneMu across CREATE DATABASE
 	// avoids PostgreSQL SQLSTATE 55006 when parallel tests clone the same template.
 	tpl.cloneMu.Lock()
+	if tpl.owner != nil && tpl.remaining == 0 {
+		tpl.cloneMu.Unlock()
+		t.Fatalf("schema template %s has no remaining clones", tpl.name)
+	}
 	_, cloneErr := maintenance.Exec(ctx, "CREATE DATABASE "+quotedClone+" TEMPLATE "+pgx.Identifier{tpl.name}.Sanitize()+" STRATEGY FILE_COPY")
+	if tpl.owner != nil && cloneErr == nil {
+		tpl.remaining--
+		if tpl.remaining == 0 {
+			dropTemplate(t, maintenance, tpl.name)
+		}
+	}
 	tpl.cloneMu.Unlock()
 	if cloneErr != nil {
 		t.Fatalf("clone PostgreSQL template database %s: %v", tpl.name, cloneErr)
 	}
 	return finishCloneHarness(ctx, t, maintenance, shared, clone)
+}
+
+func dropTemplate(t testing.TB, maintenance *pgxpool.Pool, name string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	quoted := pgx.Identifier{name}.Sanitize()
+	if _, err := maintenance.Exec(ctx, "ALTER DATABASE "+quoted+" WITH IS_TEMPLATE false"); err != nil {
+		t.Errorf("clear PostgreSQL template flag for %s: %v", name, err)
+		return
+	}
+	if _, err := maintenance.Exec(ctx, "DROP DATABASE "+quoted); err != nil {
+		t.Errorf("drop PostgreSQL template database %s: %v", name, err)
+	}
 }
 
 func finishCloneHarness(ctx context.Context, t testing.TB, maintenance *pgxpool.Pool, shared *cluster, clone string) *Harness {
@@ -202,10 +267,8 @@ func closeMaintenancePool() {
 	}
 }
 
-// templateFor returns the template holding source, building it on first use.
-// Distinct schema templates build concurrently; concurrent callers for the same
-// template wait on built.once.
-func templateFor(ctx context.Context, maintenance *pgxpool.Pool, shared *cluster, source appschema.Source) *template {
+// templateFor returns the binary-wide cache entry for source.
+func templateFor(source appschema.Source) *template {
 	key := templateKey(source)
 	templates.Lock()
 	if templates.built == nil {
@@ -217,9 +280,6 @@ func templateFor(ctx context.Context, maintenance *pgxpool.Pool, shared *cluster
 		templates.built[key] = built
 	}
 	templates.Unlock()
-	built.once.Do(func() {
-		built.err = buildTemplate(ctx, maintenance, shared, built.name, source)
-	})
 	return built
 }
 
