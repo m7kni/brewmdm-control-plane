@@ -6,6 +6,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appsbooks"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 	catalogueprotocol "github.com/m7kni/brewmdm-protocol/go/catalogue"
 )
 
@@ -268,6 +269,33 @@ func addAgentManagedItemsOpenAPI(document map[string]any) {
 		"items":      map[string]any{"type": "array", "maxItems": catalogueprotocol.CatalogueV1ManagedPageSizeMaximum, "items": ref("AgentManagedItemV2")},
 		"storeItems": map[string]any{"type": "array", "maxItems": catalogueprotocol.CatalogueV1ManagedPageSizeMaximum, "items": ref("AgentStoreItemV3"), "description": "Licensed App Store apps that a group assignment makes optional. Both arrays share one page bound and one ascending itemId order."},
 	})
+	// Managed catalogue v4 (#406): the v3 page plus what the Mac has installed.
+	// Selections keep their versions.
+	schemaVersionV4 := map[string]any{"const": managedCatalogueQueryV4}
+	withInstallState := func(base string) map[string]any {
+		older := schemas[base].(map[string]any)
+		properties := map[string]any{
+			"installState": map[string]any{"type": "string", "enum": []string{observation.StateNotInstalled, observation.StateUpToDate, observation.StateUpdateAvailable, observation.StateInstalled, observation.StateUnknown},
+				"description": "What the Mac's latest app inventory says of the app. up-to-date is the offered version or a newer one, installed is a version that cannot be compared, and unknown means that no recent inventory answers. requestAvailable is false for up-to-date and installed."},
+			"installedVersion": presentationText(catalogueprotocol.CatalogueV1ManagedTextUTF8BytesMaximum, "The version the Mac reports. Present only when known, and never for not-installed or unknown."),
+		}
+		for name, schema := range older["properties"].(map[string]any) {
+			properties[name] = schema
+		}
+		return closedOpenAPIObject(append([]string{"installState"}, older["required"].([]string)...), properties)
+	}
+	schemas["AgentManagedItemV4"] = withInstallState("AgentManagedItemV2")
+	schemas["AgentStoreItemV4"] = withInstallState("AgentStoreItemV3")
+	schemas["AgentManagedItemsQueryV4"] = closedOpenAPIObject([]string{"schemaVersion", "localUser"}, map[string]any{
+		"schemaVersion": schemaVersionV4, "localUser": localUser, "cursor": cursor,
+		"search":   schemas["AgentManagedItemsQueryV1"].(map[string]any)["properties"].(map[string]any)["search"],
+		"category": schemas["AgentManagedItemsQueryV2"].(map[string]any)["properties"].(map[string]any)["category"],
+	})
+	schemas["AgentManagedItemsV4"] = closedOpenAPIObject([]string{"schemaVersion", "items", "storeItems", "nextCursor"}, map[string]any{
+		"schemaVersion": schemaVersionV4, "nextCursor": nullable(cursor),
+		"items":      map[string]any{"type": "array", "maxItems": catalogueprotocol.CatalogueV1ManagedPageSizeMaximum, "items": ref("AgentManagedItemV4")},
+		"storeItems": map[string]any{"type": "array", "maxItems": catalogueprotocol.CatalogueV1ManagedPageSizeMaximum, "items": ref("AgentStoreItemV4"), "description": "Licensed App Store apps that a group assignment makes optional. Both arrays share one page bound and one ascending itemId order."},
+	})
 	schemas["AgentStoreItemRequestCreateV3"] = closedOpenAPIObject([]string{"schemaVersion", "source", "itemId", "offerId", "localUser"}, map[string]any{
 		"schemaVersion": schemaVersionV3, "source": storeSource, "itemId": uuidSchema, "offerId": uuidSchema, "localUser": localUser,
 	})
@@ -279,7 +307,7 @@ func addAgentManagedItemsOpenAPI(document map[string]any) {
 		}
 		return map[string]any{"oneOf": out}
 	}
-	paths[agentManagedItemsQueryPath] = map[string]any{"post": waveSixAgentOperation(fmt.Sprintf("Read the managed items an administrator offers this Mac in self-service, and the local user's latest request for each. A schemaVersion 1 query gets a version 1 page and a schemaVersion 2 query a version 2 page, which adds each item's description, category and icon and accepts a category filter. A schemaVersion 3 query gets a version 3 page, which also lists licensed App Store apps in storeItems. A cursor continues only a query of its own version. Items are in ascending UUID order. Follow nextCursor until null. Each encoded JSON page is at most %d bytes in version 1, %d bytes in version 2 and %d bytes in version 3.", catalogueprotocol.CatalogueV1ManagedPageResponseBytesMaximum, catalogueprotocol.CatalogueV1ManagedPageV2ResponseBytesMaximum, catalogueprotocol.CatalogueV1ManagedPageV3ResponseBytesMaximum), anyVersion("AgentManagedItemsQueryV1", "AgentManagedItemsQueryV2", "AgentManagedItemsQueryV3"), anyVersion("AgentManagedItemsV1", "AgentManagedItemsV2", "AgentManagedItemsV3"), "200")}
+	paths[agentManagedItemsQueryPath] = map[string]any{"post": waveSixAgentOperation(fmt.Sprintf("Read the managed items an administrator offers this Mac in self-service, and the local user's latest request for each. A schemaVersion 1 query gets a version 1 page and a schemaVersion 2 query a version 2 page, which adds each item's description, category and icon and accepts a category filter. A schemaVersion 3 query gets a version 3 page, which also lists licensed App Store apps in storeItems. A schemaVersion 4 query gets a version 4 page, which adds installState and, when known, installedVersion to each item from the Mac's latest app inventory. A cursor continues only a query of its own version. Items are in ascending UUID order. Follow nextCursor until null. Each encoded JSON page is at most %d bytes in version 1, %d bytes in version 2, %d bytes in version 3 and %d bytes in version 4.", catalogueprotocol.CatalogueV1ManagedPageResponseBytesMaximum, catalogueprotocol.CatalogueV1ManagedPageV2ResponseBytesMaximum, catalogueprotocol.CatalogueV1ManagedPageV3ResponseBytesMaximum, catalogueprotocol.CatalogueV1ManagedPageV4ResponseBytesMaximum), anyVersion("AgentManagedItemsQueryV1", "AgentManagedItemsQueryV2", "AgentManagedItemsQueryV3", "AgentManagedItemsQueryV4"), anyVersion("AgentManagedItemsV1", "AgentManagedItemsV2", "AgentManagedItemsV3", "AgentManagedItemsV4"), "200")}
 	create := waveSixAgentOperation("Submit the itemId, offerId and revisionId displayed from the catalogue query (Idempotency-Key required). The server queues any MDM delivery; the daemon executes nothing. Without a fresh inventory answer from the Mac a request that needs no approval is recorded as awaiting-inventory and the Mac is asked; the same local user's next submission for that selection, with a new Idempotency-Key, decides the delivery. A licensed App Store app takes a schemaVersion 3 selection with no revisionId; the Apps and Books licence and install follow from the assignment that offers it. 200 replays a submission or returns an open request for the same selection.", anyVersion("AgentManagedItemRequestCreateV1", "AgentStoreItemRequestCreateV3"), anyVersion("AgentManagedItemRequestCreatedV1", "AgentStoreItemRequestCreatedV3"), "201")
 	create["responses"].(map[string]any)["200"] = map[string]any{"description": "Replayed or open request", "headers": noStoreOpenAPIHeader(), "content": map[string]any{"application/json": map[string]any{"schema": anyVersion("AgentManagedItemRequestCreatedV1", "AgentStoreItemRequestCreatedV3")}}}
 	create["responses"].(map[string]any)["429"] = map[string]any{"description": "The local user's request quota is spent"}

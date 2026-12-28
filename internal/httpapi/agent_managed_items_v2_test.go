@@ -37,8 +37,13 @@ type managedCatalogueV2Vector struct {
 // the dependency-edge conformance test.
 func readManagedCatalogueV2Vector(t *testing.T) managedCatalogueV2Vector {
 	t.Helper()
+	return readManagedCatalogueVector(t, "managed-catalogue-v2.json")
+}
+
+func readManagedCatalogueVector(t *testing.T, file string) managedCatalogueV2Vector {
+	t.Helper()
 	root := repotest.Root(t)
-	name := filepath.Join("vectors", "managed-catalogue-v2.json")
+	name := filepath.Join("vectors", file)
 	candidates := []string{
 		filepath.Join(root, ".private-dependencies", "protocol", name),
 		filepath.Join(root, "..", "brewmdm-protocol", name),
@@ -55,7 +60,7 @@ func readManagedCatalogueV2Vector(t *testing.T) managedCatalogueV2Vector {
 		}
 		return vector
 	}
-	t.Fatalf("read protocol managed-catalogue v2 vector from %v", candidates)
+	t.Fatalf("read protocol managed-catalogue vector from %v", candidates)
 	return managedCatalogueV2Vector{}
 }
 
@@ -243,7 +248,7 @@ func TestManagedCatalogueV2ItemCasesFollowTheProtocolVector(t *testing.T) {
 }
 
 // A server never mixes versions: a v1 query gets a v1 page without
-// presentation and cannot filter by category; only 1 and 2 are versions.
+// presentation and cannot filter by category; only 1 to 4 are versions.
 func TestManagedCatalogueQueryVersionsNeverMix(t *testing.T) {
 	t.Parallel()
 	item, offer, revision := uuid.New(), uuid.New(), uuid.New()
@@ -272,7 +277,7 @@ func TestManagedCatalogueQueryVersionsNeverMix(t *testing.T) {
 	for name, body := range map[string]string{
 		"a v1 category":     `{"schemaVersion":1,` + managedUserWire + `,"category":"Design"}`,
 		"version 0":         `{"schemaVersion":0,` + managedUserWire + `}`,
-		"version 4":         `{"schemaVersion":4,` + managedUserWire + `}`,
+		"version 5":         `{"schemaVersion":5,` + managedUserWire + `}`,
 		"a version string":  `{"schemaVersion":"2",` + managedUserWire + `}`,
 		"a fractional":      `{"schemaVersion":2.5,` + managedUserWire + `}`,
 		"duplicate version": `{"schemaVersion":1,"schemaVersion":2,` + managedUserWire + `}`,

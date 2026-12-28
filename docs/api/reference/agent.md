@@ -81,7 +81,7 @@ Report effective Brew configuration
 
 ## `POST /agent/v1/catalogue/managed-items/query`
 
-Read the managed items an administrator offers this Mac in self-service, and the local user's latest request for each. A schemaVersion 1 query gets a version 1 page and a schemaVersion 2 query a version 2 page, which adds each item's description, category and icon and accepts a category filter. A schemaVersion 3 query gets a version 3 page, which also lists licensed App Store apps in storeItems. A cursor continues only a query of its own version. Items are in ascending UUID order. Follow nextCursor until null. Each encoded JSON page is at most 2097152 bytes in version 1, 4194304 bytes in version 2 and 4194304 bytes in version 3.
+Read the managed items an administrator offers this Mac in self-service, and the local user's latest request for each. A schemaVersion 1 query gets a version 1 page and a schemaVersion 2 query a version 2 page, which adds each item's description, category and icon and accepts a category filter. A schemaVersion 3 query gets a version 3 page, which also lists licensed App Store apps in storeItems. A schemaVersion 4 query gets a version 4 page, which adds installState and, when known, installedVersion to each item from the Mac's latest app inventory. A cursor continues only a query of its own version. Items are in ascending UUID order. Follow nextCursor until null. Each encoded JSON page is at most 2097152 bytes in version 1, 4194304 bytes in version 2, 4194304 bytes in version 3 and 4194304 bytes in version 4.
 
 - Request body: `application/json`.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 409 Conflict; 503 Unavailable.

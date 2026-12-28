@@ -112,6 +112,45 @@ func TestLicensedStoreRequestsOverHTTP(t *testing.T) {
 	if got := list(deviceID, ""); !got.StoreItems[0].RequestAvailable {
 		t.Fatal("a licensable app cannot be requested")
 	}
+
+	// #406: version 4 says what the Mac has of the app. Version 3 is unchanged.
+	placed := func(name, state, version string, available bool) {
+		t.Helper()
+		var page catalogueprotocol.ManagedCatalogueQueryResponseV4
+		if err := json.Unmarshal(send(deviceID, "query", `{"schemaVersion":4,`+user+`}`, "", http.StatusOK), &page); err != nil || len(page.StoreItems) != 1 {
+			t.Fatalf("%s: version 4 page = %+v %v", name, page, err)
+		}
+		got, reported := page.StoreItems[0], ""
+		if got.InstalledVersion != nil {
+			reported = *got.InstalledVersion
+		}
+		if string(got.InstallState) != state || reported != version || got.RequestAvailable != available {
+			t.Errorf("%s = %s %q available %t; want %s %q %t", name, got.InstallState, reported, got.RequestAvailable, state, version, available)
+		}
+		if v3 := list(deviceID, "").StoreItems[0]; !v3.RequestAvailable {
+			t.Errorf("%s changed the version 3 page", name)
+		}
+	}
+	storeApp := func(update any) map[string]any {
+		out := map[string]any{"Identifier": "com.example.store", "ShortVersion": "3.4", "Version": "340", "Installing": false}
+		if update != nil {
+			out["HasUpdateAvailable"] = update
+		}
+		return out
+	}
+	placed("absent", "not-installed", "", true)
+	f.reported(t, enrolment, apps(storeApp(true)))
+	placed("an update", "update-available", "3.4", true)
+	f.reported(t, enrolment, apps(storeApp(nil)))
+	placed("no update key", "installed", "3.4", false)
+	f.reported(t, enrolment, apps(storeApp(false)))
+	placed("no update", "up-to-date", "3.4", false)
+	// The Mac was told to install the app after it gave that list.
+	f.exec(t, `INSERT INTO mdm_apps_books_installs(id,unit_id,adam_id,pricing_param,enrolment_id,serial_number,declared_at) VALUES($1,$2,'1234567890','STDQ',$3,'fixture-serial',clock_timestamp())`, uuid.New(), unit, enrolment)
+	placed("an install after the answer", "unknown", "", true)
+	f.exec(t, `DELETE FROM mdm_apps_books_installs WHERE enrolment_id=$1`, enrolment)
+	f.reported(t, enrolment, apps())
+
 	send(deviceID, "requests", selection(uuid.NewString(), assignment.String(), user), "fixture-unknown-item", http.StatusNotFound)
 	send(deviceID, "requests", selection(item, uuid.NewString(), user), "fixture-other-offer", http.StatusConflict)
 	send(otherDevice, "requests", selection(item, assignment.String(), user), "fixture-other-device", http.StatusNotFound)
@@ -169,6 +208,12 @@ func TestLicensedStoreRequestsOverHTTP(t *testing.T) {
 	}
 	if _, err := f.service.ReadStoreRequests(f.ctx, auth.Session{UserID: f.auditor.UserID}, pkgcatalogue.SelfServiceRequestScope{}, ""); !errors.Is(err, pkgcatalogue.ErrForbidden) {
 		t.Errorf("a reader with no session = %v", err)
+	}
+
+	f.ageAnswers(t, enrolment)
+	var stale catalogueprotocol.ManagedCatalogueQueryResponseV4
+	if err := json.Unmarshal(send(deviceID, "query", `{"schemaVersion":4,`+user+`}`, "", http.StatusOK), &stale); err != nil || len(stale.StoreItems) != 1 || stale.StoreItems[0].InstallState != catalogueprotocol.ManagedCatalogueInstallStateV4Unknown {
+		t.Errorf("a stale answer = %+v %v, want unknown", stale.StoreItems, err)
 	}
 
 	// Withdrawing the offer ends an undelivered request and lists nothing.

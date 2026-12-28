@@ -334,38 +334,74 @@ func observe(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, item catalogue
 }
 
 func observeAssignment(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, item catalogueItem, limits Limits, scheduled bool) (Observation, error) {
-	out := Observation{State: "unknown"}
+	if !scheduled {
+		answer, err := readInventoryAnswer(ctx, tx, enrolment)
+		if err != nil {
+			return Observation{}, err
+		}
+		return answer.observe(ctx, tx, enrolment, item, limits)
+	}
 	var raw []byte
-	var at time.Time
-	var err error
-	if scheduled {
-		err = tx.QueryRow(ctx, `SELECT CASE WHEN octet_length(proof.raw_payload)<=$2 THEN proof.raw_payload END,
+	var answer inventoryAnswer
+	var queue uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT CASE WHEN octet_length(proof.raw_payload)<=$2 THEN proof.raw_payload END,
  proof.received_at, proof.queue_id, q.sent_at`+observation.CurrentStandingInventory+`
  WHERE proof.enrolment_id=$1 ORDER BY proof.received_at DESC, proof.queue_id DESC LIMIT 1`,
-			enrolment, limits.SweepInventoryBytes).Scan(&raw, &at, &out.inventoryQueue, &out.askedAt)
-	} else {
-		err = tx.QueryRow(ctx, `SELECT raw_payload, received_at, sent_at FROM `+latestInventoryAnswer, enrolment).Scan(&raw, &at, &out.askedAt)
-	}
+		enrolment, limits.SweepInventoryBytes).Scan(&raw, &answer.at, &queue, &answer.askedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return out, nil
+		return Observation{State: "unknown"}, nil
 	}
 	if err != nil {
 		return Observation{}, err
 	}
-	at = at.UTC()
-	out.ObservedAt = &at
-	if scheduled {
-		out.complete = raw != nil
-		if !out.complete {
-			return out, nil
-		}
+	if raw == nil {
+		at := answer.at.UTC()
+		return Observation{State: "unknown", ObservedAt: &at, inventoryQueue: queue, askedAt: answer.askedAt}, nil
 	}
-	var version string
+	answer.list = observation.ReadInstalledList(raw)
+	out, err := answer.observe(ctx, tx, enrolment, item, limits)
+	if err != nil {
+		return Observation{}, err
+	}
+	out.complete, out.inventoryQueue = true, queue
+	return out, nil
+}
+
+// inventoryAnswer is one decoded app list of a Mac, for a caller that asks it
+// about several items. The zero value is a Mac that has given none.
+type inventoryAnswer struct {
+	list    observation.InstalledList
+	at      time.Time
+	askedAt *time.Time
+}
+
+func readInventoryAnswer(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID) (inventoryAnswer, error) {
+	var raw []byte
+	var answer inventoryAnswer
+	err := tx.QueryRow(ctx, `SELECT raw_payload, received_at, sent_at FROM `+latestInventoryAnswer, enrolment).Scan(&raw, &answer.at, &answer.askedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return inventoryAnswer{}, nil
+	}
+	if err != nil {
+		return inventoryAnswer{}, err
+	}
+	answer.list = observation.ReadInstalledList(raw)
+	return answer, nil
+}
+
+// observe reads one item of the answer.
+func (answer inventoryAnswer) observe(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, item catalogueItem, limits Limits) (Observation, error) {
+	if answer.at.IsZero() {
+		return Observation{State: "unknown"}, nil
+	}
+	at := answer.at.UTC()
+	out := Observation{ObservedAt: &at, askedAt: answer.askedAt}
 	known, err := item.macReleasesTx(ctx, tx, "", enrolment, at)
 	if err != nil {
 		return Observation{}, err
 	}
-	out.State, version, out.ambiguous = observation.ObserveAssignmentApplication(raw, item.bundle, item.versionField, limits.ObservedVersionBytes, known...)
+	var version string
+	out.State, version, out.ambiguous = answer.list.Observe(item.bundle, item.versionField, limits.ObservedVersionBytes, known...)
 	if out.State == "reported" {
 		out.Version, out.builds = &version, observation.SharedBuilds(version, known)
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appsbooks"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	catalogueprotocol "github.com/m7kni/brewmdm-protocol/go/catalogue"
 )
@@ -41,6 +42,7 @@ const (
 	managedCatalogueV1 uint64 = 1
 	managedCatalogueV2 uint64 = 2
 	managedCatalogueV3 uint64 = 3
+	managedCatalogueV4 uint64 = 4
 )
 
 const managedCursorPayloadBytes = 1 + len(uuid.UUID{}) // schema version byte and last emitted item UUID.
@@ -86,7 +88,7 @@ func (s *Service) decodeManagedCursor(cursor string, scope managedCursorScope) (
 func (s *Service) DeviceSelfServiceCatalogue(ctx context.Context, token endpoint.SessionTokenDigest, query DeviceCatalogueQuery) (DeviceSelfService, error) {
 	// Version 1 has no category; a later category follows the stored rules
 	// exactly, so an untrimmed or empty-looking value is invalid, not a browse.
-	versionOK := query.SchemaVersion >= managedCatalogueV1 && query.SchemaVersion <= managedCatalogueV3
+	versionOK := query.SchemaVersion >= managedCatalogueV1 && query.SchemaVersion <= managedCatalogueV4
 	categoryOK := query.Category == "" || (query.SchemaVersion >= managedCatalogueV2 &&
 		ValidPresentationText(query.Category, int(catalogueprotocol.CatalogueV1ManagedCategoryUTF8BytesMaximum), false))
 	if s == nil || ctx == nil || len(token) == 0 || !validDeviceLocalUser(query.LocalUser) || !utf8.ValidString(query.Search) ||
@@ -105,7 +107,7 @@ func (s *Service) DeviceSelfServiceCatalogue(ctx context.Context, token endpoint
 		if err != nil {
 			return err
 		}
-		scope := managedCursorScope{version: byte(query.SchemaVersion), device: deviceID, enrolment: enrolment, user: page.user, search: page.search, category: page.category} // #nosec G115 -- the version is 1 to 3, checked above.
+		scope := managedCursorScope{version: byte(query.SchemaVersion), device: deviceID, enrolment: enrolment, user: page.user, search: page.search, category: page.category} // #nosec G115 -- the version is 1 to 4, checked above.
 		if query.Cursor != nil {
 			page.after, err = s.decodeManagedCursor(*query.Cursor, scope)
 			if err != nil {
@@ -120,7 +122,7 @@ func (s *Service) DeviceSelfServiceCatalogue(ctx context.Context, token endpoint
 		if err != nil {
 			return err
 		}
-		if query.SchemaVersion == managedCatalogueV3 {
+		if query.SchemaVersion >= managedCatalogueV3 {
 			if out.StoreItems, err = storePage(ctx, tx, deviceID, enrolment, page); err != nil {
 				return err
 			}
@@ -129,10 +131,30 @@ func (s *Service) DeviceSelfServiceCatalogue(ctx context.Context, token endpoint
 			cursor := s.encodeManagedCursor(last, scope)
 			out.NextCursor = &cursor
 		}
+		limits, err := LimitsV1()
+		if err != nil {
+			return err
+		}
+		// The page reads and decodes the Mac's app list once for all its rows.
+		var answer inventoryAnswer
+		placing := query.SchemaVersion >= managedCatalogueV4 && len(offers)+len(out.StoreItems) != 0
+		if placing {
+			if answer, err = readInventoryAnswer(ctx, tx, enrolment); err != nil {
+				return err
+			}
+			if err := appsbooks.PlaceStoreOffersTx(ctx, tx, enrolment, out.StoreItems, answer.list, answer.at, limits); err != nil {
+				return err
+			}
+		}
 		for _, offer := range offers {
 			entry, err := s.readDeviceOfferedItem(ctx, tx, scope, offer)
 			if err != nil {
 				return err
+			}
+			if placing {
+				if err := answer.place(ctx, tx, enrolment, offer, limits, &entry); err != nil {
+					return err
+				}
 			}
 			out.Items = append(out.Items, entry)
 		}
@@ -219,6 +241,22 @@ func (s *Service) readDeviceOfferedItem(ctx context.Context, tx pgx.Tx, scope ma
 	}
 	entry.RequestAvailable, err = s.deviceRequestAvailable(ctx, tx, scope.enrolment, offer)
 	return entry, err
+}
+
+// place sets what the Mac has of the offered package. A request for what is
+// already up to date does nothing, and submission refuses a version that it
+// cannot read or compare, so neither can be asked for.
+func (answer inventoryAnswer) place(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, offer deviceOffer, limits Limits, entry *DeviceOfferedItem) error {
+	item := catalogueItem{id: offer.item, bundle: offer.bundle, versionField: offer.versionKey}
+	placed, err := placeInstalled(ctx, tx, item, enrolment, offer.version, limits, func() (Observation, error) {
+		return answer.observe(ctx, tx, enrolment, item, limits)
+	})
+	if err != nil {
+		return err
+	}
+	entry.InstallState, entry.InstalledVersion = placed.state, placed.version
+	entry.RequestAvailable = entry.RequestAvailable && placed.refusal == nil && placed.state != observation.StateUpToDate
+	return nil
 }
 
 // deviceRequestAvailable reports whether the visible offer has a self-service

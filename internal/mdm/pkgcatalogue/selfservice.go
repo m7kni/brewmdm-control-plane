@@ -216,13 +216,14 @@ type DeviceLocalUser struct {
 // DeviceCatalogueQuery names the local user and the optional continuation of
 // their literal title search. Only an absent cursor starts a new browse.
 type DeviceCatalogueQuery struct {
-	// SchemaVersion is the managed catalogue version the page answers, 1 to 3.
-	// Only version 3 lists licensed App Store items.
+	// SchemaVersion is the managed catalogue version the page answers, 1 to 4.
+	// Versions 3 and 4 list licensed App Store items. Only version 4 says what
+	// the Mac has installed.
 	// A cursor continues only a query of the same version.
 	SchemaVersion uint64
 	LocalUser     DeviceLocalUser
 	Search        string
-	// Category narrows a version 2 or 3 browse to items the operator filed under
+	// Category narrows a version 2 or later browse to items the operator filed under
 	// exactly that category, compared by code point with no case folding.
 	// Empty means every category.
 	Category string
@@ -241,6 +242,10 @@ type DeviceOfferedItem struct {
 	Approval         string
 	RequestAvailable bool
 	Request          *SelfServiceRequest
+	// InstallState (observation.State*) and InstalledVersion are set only for a
+	// version 4 page. The version is empty when it is not known.
+	InstallState     string
+	InstalledVersion string
 	// Presentation is the operator's optional display data for the item. The
 	// agent route decides which of these the companion wire can carry.
 	Description string
@@ -251,7 +256,7 @@ type DeviceOfferedItem struct {
 // DeviceSelfService is a page of what the asking Mac may request.
 type DeviceSelfService struct {
 	Items []DeviceOfferedItem
-	// StoreItems is set only for a version 3 page. The page bound and the cursor
+	// StoreItems is set only from version 3. The page bound and the cursor
 	// cover both lists, merged in item order.
 	StoreItems []appsbooks.StoreOffer
 	NextCursor *string
@@ -987,30 +992,55 @@ func deliverable(ctx context.Context, tx pgx.Tx, item catalogueItem, enrolment, 
 	if err := requireSelfServiceRoute(ctx, tx, item.id, item.bundle, enrolment, revision); err != nil {
 		return false, err
 	}
+	placed, err := placeInstalled(ctx, tx, item, enrolment, version, limits, func() (Observation, error) {
+		return observe(ctx, tx, enrolment, item, limits)
+	})
+	if err != nil {
+		return false, err
+	}
+	return placed.stale, placed.refusal
+}
+
+// installedPlace is what the Mac has of an item against an offered version.
+type installedPlace struct {
+	state   string // observation.State*
+	version string // as reported, when it can be shown
+	stale   bool   // no fresh answer decides, so a delivery waits for one
+	refusal error  // why a delivery may not replace what the Mac has
+}
+
+// placeInstalled is the one reading of the Mac's inventory for self-service.
+// Submission takes its refusal and the agent's page its state, so they cannot
+// disagree. read gives the latest answer about the item.
+func placeInstalled(ctx context.Context, tx pgx.Tx, item catalogueItem, enrolment uuid.UUID, version string, limits Limits, read func() (Observation, error)) (installedPlace, error) {
 	// Freshness first: an answer that lands between the two reads is newer.
 	fresh, err := inventoryFresh(ctx, tx, enrolment, item.bundle, limits)
 	if err != nil {
-		return false, err
+		return installedPlace{}, err
 	}
 	if !fresh {
-		return true, nil
+		return installedPlace{state: observation.StateUnknown, stale: true}, nil
 	}
-	observed, err := observe(ctx, tx, enrolment, item, limits)
+	observed, err := read()
 	if err != nil {
-		return false, err
+		return installedPlace{}, err
 	}
 	switch observed.State {
 	case "absent":
-		return false, nil
+		return installedPlace{state: observation.StateNotInstalled}, nil
 	case "reported":
+		out := installedPlace{state: observation.StateInstalled, version: observation.DisplayVersion(*observed.Version), refusal: errVersionUnreadable}
 		switch observed.compare(version, limits, observation.CompareVersions) {
-		case 0, -1, observation.MayBeOlder:
-			return false, nil
+		case 0:
+			out.state, out.refusal = observation.StateUpToDate, nil
 		case 1:
-			return false, errNewerOnMac
+			out.state, out.refusal = observation.StateUpToDate, errNewerOnMac
+		case -1, observation.MayBeOlder:
+			out.state, out.refusal = observation.StateUpdateAvailable, nil
 		}
+		return out, nil
 	}
-	return false, errVersionUnreadable
+	return installedPlace{state: observation.StateUnknown, refusal: errVersionUnreadable}, nil
 }
 
 // inventoryFresh reports whether the enrolment's latest inventory answer may
