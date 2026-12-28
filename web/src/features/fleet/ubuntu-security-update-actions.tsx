@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { Link } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -11,7 +18,9 @@ import {
 } from '../../components'
 import {
   createUbuntuUpdatesApiClient,
+  isUbuntuAssessmentStale,
   rfc3339Timestamp,
+  ubuntuAssessmentStaleAt,
   ubuntuErrorMessage,
   ubuntuPlanStatusLabel,
   ubuntuReasonLabel,
@@ -104,6 +113,25 @@ export function UbuntuSecurityUpdateActions({
   readonly client?: UbuntuUpdatesApiClient
   readonly fallback: React.ReactNode
 }) {
+  return (
+    <UbuntuSecurityUpdateActionsBody
+      key={deviceId}
+      deviceId={deviceId}
+      client={client}
+      fallback={fallback}
+    />
+  )
+}
+
+function UbuntuSecurityUpdateActionsBody({
+  deviceId,
+  client,
+  fallback,
+}: {
+  readonly deviceId: string
+  readonly client?: UbuntuUpdatesApiClient
+  readonly fallback: React.ReactNode
+}) {
   const api = useMemo(() => client ?? createUbuntuUpdatesApiClient(), [client])
   const { hasCapability } = useCapabilities()
   const mayCreate = hasCapability('operations.create')
@@ -122,36 +150,60 @@ export function UbuntuSecurityUpdateActions({
   const idempotencyKeyRef = useRef<string | null>(null)
   const generation = useRef(0)
 
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(() => {
     const seq = ++generation.current
-    try {
-      const next = await api.getDeviceOverview(deviceId)
-      if (seq !== generation.current) return
-      setOverview(next)
-      setSelectedKeys(new Set())
-    } catch {
-      if (seq !== generation.current) return
-      setOverview(null)
-    } finally {
-      if (seq === generation.current) setLoaded(true)
-    }
+    return api
+      .getDeviceOverview(deviceId)
+      .then(
+        (next) => {
+          if (seq !== generation.current) return
+          setOverview(next)
+          setSelectedKeys(new Set())
+        },
+        () => {
+          if (seq !== generation.current) return
+          setOverview(null)
+        },
+      )
+      .finally(() => {
+        if (seq === generation.current) setLoaded(true)
+      })
   }, [api, deviceId])
 
   useEffect(() => {
-    setLoaded(false)
-    setOverview(null)
-    setSelectedKeys(new Set())
-    setPreview(null)
-    setActionError(null)
-    setQueuedRunId(null)
     void loadOverview()
   }, [loadOverview])
+
+  const assessment = overview?.assessment ?? null
+  const staleAt =
+    assessment?.state === 'complete'
+      ? ubuntuAssessmentStaleAt(assessment)
+      : null
+  const subscribeFreshness = useCallback(
+    (check: () => void) => {
+      if (staleAt === null) return () => {}
+      const remaining = staleAt - Date.now()
+      if (remaining <= 0) return () => {}
+      const timer = window.setTimeout(check, remaining)
+      document.addEventListener('visibilitychange', check)
+      return () => {
+        window.clearTimeout(timer)
+        document.removeEventListener('visibilitychange', check)
+      }
+    },
+    [staleAt],
+  )
+  const checkStale = () => isUbuntuAssessmentStale(assessment)
+  const assessmentStale = useSyncExternalStore(
+    subscribeFreshness,
+    checkStale,
+    checkStale,
+  )
 
   if (!loaded || overview === null || !overview.reported) {
     return <>{fallback}</>
   }
 
-  const assessment = overview.assessment
   const hostReady =
     overview.switchState === 'enabled' &&
     overview.trustState === 'ready' &&
@@ -161,7 +213,7 @@ export function UbuntuSecurityUpdateActions({
     hostReady &&
     overview.activeRequest === null &&
     assessment?.state === 'complete' &&
-    !assessment.expired
+    !assessmentStale
 
   const updates = assessment?.updates ?? []
   const selectedRefs: UbuntuPackageRef[] = updates
@@ -190,7 +242,7 @@ export function UbuntuSecurityUpdateActions({
       idempotencyKeyRef.current = generateIdempotencyKey()
       setPreview(plan)
     } catch (error) {
-      setActionError(ubuntuErrorMessage(error, 'load'))
+      setActionError(ubuntuErrorMessage(error, 'read'))
     } finally {
       setPreviewBusy(false)
     }
@@ -216,7 +268,7 @@ export function UbuntuSecurityUpdateActions({
       setQueuedRunId(created.request.runId)
       await loadOverview()
     } catch (error) {
-      setActionError(ubuntuErrorMessage(error, 'save'))
+      setActionError(ubuntuErrorMessage(error, 'write'))
     } finally {
       setConfirmBusy(false)
     }
@@ -329,10 +381,10 @@ export function UbuntuSecurityUpdateActions({
         <p className="fleet-muted">
           {assessment.state === 'stale' ? 'Stale' : 'Unavailable'}
         </p>
-      ) : assessment.expired ? (
+      ) : assessmentStale ? (
         <p className="fleet-muted">
-          Stale - the signed noble-security package index has expired. Wait for
-          the host to report a fresh assessment.
+          Stale - the signed noble-security assessment has expired. Wait for the
+          host to report a fresh assessment.
         </p>
       ) : updates.length === 0 ? (
         <p>No security updates pending.</p>

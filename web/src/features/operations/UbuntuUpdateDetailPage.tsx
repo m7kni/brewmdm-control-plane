@@ -99,8 +99,10 @@ export function UbuntuUpdateDetailPage({
   const mayCancel = hasCapability('operations.cancel')
 
   const [detail, setDetail] = useState<UbuntuRequestDetail | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [errorState, setErrorState] = useState<{
+    readonly runId: string
+    readonly message: string
+  } | null>(null)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
@@ -108,23 +110,30 @@ export function UbuntuUpdateDetailPage({
   const inFlight = useRef(0)
 
   const load = useCallback(
-    async (options?: ConsoleReadOptions) => {
-      if (!mayRead || runId === '') return
+    (options?: ConsoleReadOptions) => {
+      if (!mayRead || runId === '') return Promise.resolve()
       const seq = ++generation.current
+      const targetRunId = runId
       inFlight.current++
-      if (options?.background !== true) setLoading(true)
-      try {
-        const next = await api.getRequest(runId, options)
-        if (seq !== generation.current) return
-        setDetail(next)
-        setError(null)
-      } catch (err) {
-        if (seq !== generation.current) return
-        setError(ubuntuErrorMessage(err, 'load'))
-      } finally {
-        inFlight.current--
-        if (seq === generation.current) setLoading(false)
-      }
+      return api
+        .getRequest(targetRunId, options)
+        .then(
+          (next) => {
+            if (seq !== generation.current) return
+            setDetail(next)
+            setErrorState(null)
+          },
+          (err: unknown) => {
+            if (seq !== generation.current) return
+            setErrorState({
+              runId: targetRunId,
+              message: ubuntuErrorMessage(err, 'read'),
+            })
+          },
+        )
+        .finally(() => {
+          inFlight.current--
+        })
     },
     [api, mayRead, runId],
   )
@@ -134,6 +143,7 @@ export function UbuntuUpdateDetailPage({
   }, [load])
 
   const shown = detail?.runId === runId ? detail : null
+  const currentError = errorState?.runId === runId ? errorState.message : null
   const isOpen = shown !== null && isUbuntuRequestOpen(shown.state)
   useConsolePoll(
     (options) => (inFlight.current === 0 ? load(options) : undefined),
@@ -149,7 +159,7 @@ export function UbuntuUpdateDetailPage({
       setDetail(updated)
       setConfirmCancel(false)
     } catch (err) {
-      setCancelError(ubuntuErrorMessage(err, 'save'))
+      setCancelError(ubuntuErrorMessage(err, 'write'))
     } finally {
       setCancelling(false)
     }
@@ -172,12 +182,12 @@ export function UbuntuUpdateDetailPage({
   if (shown === null) {
     return (
       <DetailPage title="Ubuntu security update" actions={backLink}>
-        {loading ? (
+        {currentError === null ? (
           <DataLoadingState label="Loading Ubuntu security update" rows={4} />
         ) : (
           <DataErrorState
             subject="Ubuntu security update"
-            unchanged={error ?? 'This run could not be loaded.'}
+            unchanged={currentError}
             action={
               <Button variant="outline" size="sm" onClick={() => void load()}>
                 Try again

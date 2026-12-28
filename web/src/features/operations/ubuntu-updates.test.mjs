@@ -123,3 +123,47 @@ test('API client sends Idempotency-Key on create and query parameters on list', 
   assert.equal(calls[1].init.method, 'POST')
   assert.equal(calls[1].init.headers['Idempotency-Key'], 'idem-key-1234')
 })
+
+test('assessment freshness enforces both 7200s observation age and indexExpiresAt', () => {
+  const observedAt = '2026-12-28T10:00:00Z'
+  const observedMs = Date.parse(observedAt)
+  const futureIndex = '2026-12-29T10:00:00Z'
+  const assessment = {
+    state: 'complete',
+    expired: false,
+    observedAt,
+    indexExpiresAt: futureIndex,
+  }
+
+  // Exactly at the 7200s observation age bound: still valid.
+  assert.equal(
+    apiMod.isUbuntuAssessmentStale(assessment, observedMs + 7200 * 1000),
+    false,
+  )
+  // 1ms past the 7200s observation age bound: stale even when assessment.expired is false and indexExpiresAt is in the future.
+  assert.equal(
+    apiMod.isUbuntuAssessmentStale(assessment, observedMs + 7200 * 1000 + 1),
+    true,
+  )
+  // Index expiry is exclusive even when observation is recent.
+  const shortIndex = {
+    state: 'complete',
+    expired: false,
+    observedAt,
+    indexExpiresAt: '2026-12-28T10:30:00Z',
+  }
+  assert.equal(
+    apiMod.isUbuntuAssessmentStale(
+      shortIndex,
+      Date.parse('2026-12-28T10:30:00Z') - 1,
+    ),
+    false,
+  )
+  assert.equal(
+    apiMod.isUbuntuAssessmentStale(
+      shortIndex,
+      Date.parse('2026-12-28T10:30:00Z'),
+    ),
+    true,
+  )
+})

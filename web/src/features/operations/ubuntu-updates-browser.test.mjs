@@ -12,6 +12,7 @@ const queuedRunId = '66666666-6666-4666-8666-666666666666'
 const refusedRunId = '55555555-5555-4555-8555-555555555555'
 const userId = '33333333-3333-4333-8333-333333333333'
 const ts = '2026-12-28T10:00:00Z'
+const freshObserved = new Date(Date.now() - 60_000).toISOString()
 const future = '2099-12-28T10:00:00Z'
 
 const planPackages = [
@@ -168,6 +169,22 @@ test(
       },
     }
 
+    const deviceList = consoleAnswer('/api/v1/devices', new URL(origin))
+    const baseDevice = deviceList.items[0]
+    const linuxDevice = {
+      ...baseDevice,
+      id: deviceId,
+      name: 'Ubuntu prod 01',
+      deviceName: 'Ubuntu prod 01',
+      platform: 'linux',
+      facts: null,
+      mdmEnrolment: null,
+      ddmFacts: null,
+      runtimeSurfaceStatus: null,
+      livenessEvaluation: deviceList.livenessEvaluation,
+      linuxFormulaExecutor: true,
+    }
+
     await page.route('**/*', (route) => {
       const req = route.request()
       const url = new URL(req.url())
@@ -198,29 +215,15 @@ test(
         })
       }
       if (url.pathname === `/api/v1/devices/${deviceId}`) {
-        return route.fulfill({
-          json: {
-            device: {
-              id: deviceId,
-              name: 'Ubuntu prod 01',
-              platform: 'linux',
-              authorityStatus: 'active',
-              homebrewPrefix: '/home/linuxbrew/.linuxbrew',
-              linuxFormulaExecutor: true,
-              createdAt: ts,
-              lastSeenAt: ts,
-              updateRing: null,
-              policyAssignmentState: 'none',
-            },
-          },
-        })
+        return route.fulfill({ json: linuxDevice })
       }
       if (url.pathname === `/api/v1/devices/${deviceId}/facts`) {
         return route.fulfill({
           json: {
             deviceId,
-            collectedAt: ts,
-            acceptedAt: ts,
+            observationId,
+            collectedAt: ubuntuFacts.collectedAt,
+            acceptedAt: '2026-11-30T12:00:01Z',
             facts: ubuntuFacts,
           },
         })
@@ -250,8 +253,8 @@ test(
             assessment: {
               state: 'complete',
               observationId,
-              observedAt: ts,
-              indexDate: ts,
+              observedAt: freshObserved,
+              indexDate: freshObserved,
               indexExpiresAt: future,
               expired: false,
               updates: [
@@ -343,8 +346,13 @@ test(
         : route.fulfill({ json: fallback })
     })
 
-    // 1. Navigate to Ubuntu device detail -> select jq -> review plan dialog separates Requested & Linked -> confirm queue.
-    await page.goto(`${origin}/devices/${deviceId}`)
+    // 1. Navigate to Ubuntu device detail Inventory tab -> select jq -> review plan dialog separates Requested & Linked -> confirm queue.
+    await page.goto(`${origin}/devices/${deviceId}?tab=inventory`)
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Device record tabs' })
+        .getByRole('link', { name: 'Inventory', exact: true }),
+    ).toBeVisible()
     const section = page.locator(
       'section[aria-label="Ubuntu security updates"]',
     )
@@ -426,5 +434,235 @@ test(
     await expect(
       page.getByRole('button', { name: 'Cancel request' }),
     ).toHaveCount(0)
+  },
+)
+
+test(
+  'Ubuntu updates panel marks aged observations stale and Activity discards stale Load more responses after filter change',
+  { timeout: 120_000 },
+  async (t) => {
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0, ws: false },
+    })
+    t.after(() => server.close())
+    await server.listen()
+    const browser = await chromium.launch(browserLaunchOptions())
+    t.after(() => browser.close())
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+
+    let releaseDelayedPage2 = null
+    const delayedPage2Arrived = new Promise((resolve) => {
+      releaseDelayedPage2 = resolve
+    })
+    let fulfillDelayedPage2 = null
+
+    const page1All = {
+      runId: '11111111-1111-4111-8111-111111111111',
+      deviceId,
+      deviceName: 'Ubuntu page 1',
+      observationId,
+      state: 'succeeded',
+      closedReason: null,
+      refusalReason: null,
+      requestedCount: 1,
+      linkedCount: 0,
+      packageCount: 1,
+      requestedByUserId: userId,
+      requestedByDisplayName: 'Fixture operator',
+      viaAgentCredential: false,
+      createdAt: ts,
+      expiresAt: future,
+      deliveredAt: ts,
+      finishedAt: ts,
+      rebootRequiredBefore: false,
+      rebootRequiredAfter: false,
+      dpkgExitCode: 0,
+      canCancel: false,
+    }
+    const page2Stale = {
+      ...page1All,
+      runId: '22222222-2222-4222-8222-222222222222',
+      deviceName: 'Stale page 2 host',
+      state: 'succeeded',
+    }
+    const filteredRefused = {
+      ...page1All,
+      runId: refusedRunId,
+      deviceName: 'Filtered refused host',
+      state: 'refused',
+      refusalReason: 'package-lock-busy',
+    }
+
+    const deviceList = consoleAnswer('/api/v1/devices', new URL(origin))
+    const baseDevice = deviceList.items[0]
+    const agedLinuxDevice = {
+      ...baseDevice,
+      id: deviceId,
+      name: 'Ubuntu aged 01',
+      deviceName: 'Ubuntu aged 01',
+      platform: 'linux',
+      facts: null,
+      mdmEnrolment: null,
+      ddmFacts: null,
+      runtimeSurfaceStatus: null,
+      livenessEvaluation: deviceList.livenessEvaluation,
+      linuxFormulaExecutor: true,
+    }
+
+    await page.route('**/*', async (route) => {
+      const req = route.request()
+      const url = new URL(req.url())
+      if (url.origin !== origin) return route.abort()
+      if (!url.pathname.startsWith('/api/')) return route.continue()
+      if (url.pathname === '/api/v1/session') {
+        return route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=synthetic-csrf; Path=/; Secure; SameSite=Strict',
+          },
+          json: {
+            authenticated: true,
+            userId,
+            displayName: 'Fixture operator',
+            role: 'owner',
+            ownerAuthority: true,
+            scope: 'general',
+            capabilities: [
+              'fleet.read',
+              'operations.read',
+              'operations.create',
+              'operations.cancel',
+            ],
+            idleExpiresAt: future,
+            absoluteExpiresAt: future,
+          },
+        })
+      }
+      if (url.pathname === `/api/v1/devices/${deviceId}`) {
+        return route.fulfill({ json: agedLinuxDevice })
+      }
+      if (url.pathname === `/api/v1/devices/${deviceId}/facts`) {
+        return route.fulfill({
+          json: {
+            deviceId,
+            observationId,
+            collectedAt: ubuntuFacts.collectedAt,
+            acceptedAt: '2026-11-30T12:00:01Z',
+            facts: ubuntuFacts,
+          },
+        })
+      }
+      if (
+        url.pathname ===
+          `/api/v1/devices/${deviceId}/ubuntu-security-updates` &&
+        req.method() === 'GET'
+      ) {
+        const agedObserved = new Date(Date.now() - 8000 * 1000).toISOString()
+        return route.fulfill({
+          json: {
+            deviceId,
+            deviceName: 'Ubuntu aged 01',
+            platform: 'linux',
+            reported: true,
+            runnerVersion: '1.0.0',
+            switchState: 'enabled',
+            trustState: 'ready',
+            keyEpoch: 1,
+            keyFingerprint: 'k'.repeat(43),
+            keyEligible: true,
+            keyHoldReason: null,
+            lastRefusal: null,
+            rebootRequired: false,
+            statusAt: agedObserved,
+            lastPolledAt: agedObserved,
+            assessment: {
+              state: 'complete',
+              observationId,
+              observedAt: agedObserved,
+              indexDate: agedObserved,
+              indexExpiresAt: future,
+              expired: false,
+              updates: [
+                {
+                  name: 'jq',
+                  architecture: 'amd64',
+                  installed: '1.7.1-3build1',
+                  candidate: '1.7.1-3ubuntu0.24.04.1',
+                  component: 'universe',
+                  sha256: 'a'.repeat(64),
+                  eligibility: 'eligible',
+                  planStatus: 'ready',
+                  requiredUpgrades: [],
+                },
+              ],
+            },
+            activeRequest: null,
+            recentRequests: [],
+          },
+        })
+      }
+      if (url.pathname === '/api/v1/ubuntu-security-updates') {
+        const state = url.searchParams.get('state')
+        const before = url.searchParams.get('before')
+        if (state === 'refused') {
+          return route.fulfill({
+            json: { items: [filteredRefused], nextCursor: null },
+          })
+        }
+        if (before) {
+          releaseDelayedPage2()
+          await new Promise((resolve) => {
+            fulfillDelayedPage2 = resolve
+          })
+          return route.fulfill({
+            json: {
+              items: [page2Stale],
+              nextCursor: {
+                before: ts,
+                beforeRunId: page2Stale.runId,
+              },
+            },
+          })
+        }
+        return route.fulfill({
+          json: {
+            items: [page1All],
+            nextCursor: { before: ts, beforeRunId: page1All.runId },
+          },
+        })
+      }
+      const fallback = consoleAnswer(url.pathname, url)
+      return fallback === undefined
+        ? route.fulfill({ json: { items: [], nextCursor: null } })
+        : route.fulfill({ json: fallback })
+    })
+
+    // 1. Aged observation (> 7200s) is marked Stale even though expired: false and indexExpiresAt is in the future.
+    await page.goto(`${origin}/devices/${deviceId}?tab=inventory`)
+    const section = page.locator(
+      'section[aria-label="Ubuntu security updates"]',
+    )
+    await expect(section).toContainText('Stale')
+    await expect(
+      section.getByRole('checkbox', { name: 'Select jq (amd64)' }),
+    ).toHaveCount(0)
+
+    // 2. Activity Load more response arriving after a filter change is discarded.
+    await page.goto(`${origin}/activity/ubuntu-security-updates`)
+    await expect(page.locator('main')).toContainText('Ubuntu page 1')
+    await page.getByRole('button', { name: 'Load more' }).click()
+    await delayedPage2Arrived
+
+    await page
+      .getByRole('combobox', { name: 'Filter by state' })
+      .selectOption('refused')
+    await expect(page.locator('main')).toContainText('Filtered refused host')
+
+    fulfillDelayedPage2()
+    await page.waitForTimeout(100)
+    await expect(page.locator('main')).toContainText('Filtered refused host')
+    await expect(page.locator('main')).not.toContainText('Stale page 2 host')
+    await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0)
   },
 )

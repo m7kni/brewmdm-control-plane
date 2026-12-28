@@ -41,34 +41,37 @@ export function UbuntuUpdatesPage({
 
   const [items, setItems] = useState<readonly UbuntuRequestSummary[]>([])
   const [nextCursor, setNextCursor] = useState<UbuntuListCursor | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loadedFilter, setLoadedFilter] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [error, setError] = useState(false)
+  const [errorFilter, setErrorFilter] = useState<string | null>(null)
   const generation = useRef(0)
   const inFlight = useRef(0)
 
   const loadFirstPage = useCallback(
-    async (options?: ConsoleReadOptions) => {
-      if (!mayRead) return
+    (options?: ConsoleReadOptions) => {
+      if (!mayRead) return Promise.resolve()
       const seq = ++generation.current
+      const filter = stateFilter
       inFlight.current++
-      if (options?.background !== true) setLoading(true)
-      try {
-        const result = await api.listRequests(
-          stateFilter === '' ? {} : { state: stateFilter },
-          options,
+      return api
+        .listRequests(filter === '' ? {} : { state: filter }, options)
+        .then(
+          (result) => {
+            if (seq !== generation.current) return
+            setItems(result.items)
+            setNextCursor(result.nextCursor)
+            setLoadedFilter(filter)
+            setErrorFilter(null)
+          },
+          () => {
+            if (seq !== generation.current) return
+            setErrorFilter(filter)
+          },
         )
-        if (seq !== generation.current) return
-        setItems(result.items)
-        setNextCursor(result.nextCursor)
-        setError(false)
-      } catch {
-        if (seq !== generation.current) return
-        setError(true)
-      } finally {
-        inFlight.current--
-        if (seq === generation.current) setLoading(false)
-      }
+        .finally(() => {
+          inFlight.current--
+          if (seq === generation.current) setLoadingMore(false)
+        })
     },
     [api, mayRead, stateFilter],
   )
@@ -77,27 +80,38 @@ export function UbuntuUpdatesPage({
     void loadFirstPage()
   }, [loadFirstPage])
 
-  const hasOpen = items.some((row) => isUbuntuRequestOpen(row.state))
+  const hasCurrentData = loadedFilter === stateFilter
+  const visibleItems = hasCurrentData ? items : []
+  const visibleCursor = hasCurrentData ? nextCursor : null
+  const hasCurrentError = errorFilter === stateFilter
+  const loading = !hasCurrentData && !hasCurrentError
+
+  const hasOpen = visibleItems.some((row) => isUbuntuRequestOpen(row.state))
   useConsolePoll(
     (options) => (inFlight.current === 0 ? loadFirstPage(options) : undefined),
     mayRead && hasOpen,
   )
 
   const handleLoadMore = async () => {
-    if (!nextCursor || loadingMore) return
+    if (!visibleCursor || loadingMore) return
+    const requestGeneration = generation.current
+    const filter = stateFilter
+    const cursor = visibleCursor
     setLoadingMore(true)
     try {
       const result = await api.listRequests({
-        ...(stateFilter === '' ? {} : { state: stateFilter }),
-        before: nextCursor.before,
-        beforeRunId: nextCursor.beforeRunId,
+        ...(filter === '' ? {} : { state: filter }),
+        before: cursor.before,
+        beforeRunId: cursor.beforeRunId,
       })
+      if (requestGeneration !== generation.current) return
       setItems((prev) => [...prev, ...result.items])
       setNextCursor(result.nextCursor)
     } catch {
-      setError(true)
+      if (requestGeneration !== generation.current) return
+      setErrorFilter(filter)
     } finally {
-      setLoadingMore(false)
+      if (requestGeneration === generation.current) setLoadingMore(false)
     }
   }
 
@@ -141,9 +155,9 @@ export function UbuntuUpdatesPage({
         </Button>
       }
     >
-      {loading && items.length === 0 ? (
+      {loading ? (
         <DataLoadingState label="Loading Ubuntu security updates" rows={4} />
-      ) : error && items.length === 0 ? (
+      ) : hasCurrentError && visibleItems.length === 0 ? (
         <DataErrorState
           subject="Ubuntu security updates"
           unchanged="No security update requests were changed."
@@ -157,7 +171,7 @@ export function UbuntuUpdatesPage({
             </Button>
           }
         />
-      ) : items.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <DataEmptyState
           kind="no-data"
           subject="Ubuntu security updates"
@@ -240,12 +254,12 @@ export function UbuntuUpdatesPage({
                 ),
               },
             ]}
-            rows={items}
+            rows={visibleItems}
             rowKey={(row) => row.runId}
             layout="cards"
             density="dense"
           />
-          {nextCursor !== null ? (
+          {visibleCursor !== null ? (
             <div className="ui-panel__actions">
               <Button
                 variant="outline"

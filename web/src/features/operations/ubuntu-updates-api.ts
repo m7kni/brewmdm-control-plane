@@ -1,7 +1,9 @@
+import ubuntuLimits from '../../../../api/device-facts-v5-limits.v1.json' with { type: 'json' }
 import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
   toConsoleAPIError,
+  type ConsoleOperation,
 } from '../../lib/console-api-error'
 import {
   consolePollHeaders,
@@ -549,6 +551,43 @@ export function ubuntuPackageOutcomeLabel(status: string): string {
   }
 }
 
+export function ubuntuAssessmentStaleAt(
+  assessment:
+    | Pick<UbuntuAssessmentView, 'observedAt' | 'indexExpiresAt'>
+    | null
+    | undefined,
+): number | null {
+  if (!assessment?.observedAt || !assessment.indexExpiresAt) return null
+  const observedMs = Date.parse(assessment.observedAt)
+  const indexExpiresMs = Date.parse(assessment.indexExpiresAt)
+  if (!Number.isFinite(observedMs) || !Number.isFinite(indexExpiresMs)) {
+    return null
+  }
+  // Index expiry is exclusive. The observation is still valid at the age limit.
+  return Math.min(
+    indexExpiresMs,
+    observedMs + ubuntuLimits.maximumAssessmentAgeSeconds * 1000 + 1,
+  )
+}
+
+export function isUbuntuAssessmentStale(
+  assessment:
+    | Pick<
+        UbuntuAssessmentView,
+        'state' | 'expired' | 'observedAt' | 'indexExpiresAt'
+      >
+    | null
+    | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!assessment) return false
+  if (assessment.state === 'stale') return true
+  if (assessment.state !== 'complete') return false
+  if (assessment.expired) return true
+  const staleAt = ubuntuAssessmentStaleAt(assessment)
+  return staleAt === null || nowMs >= staleAt
+}
+
 export function isUbuntuRequestOpen(state: string): boolean {
   return state === 'waiting-for-host' || state === 'delivered'
 }
@@ -559,7 +598,7 @@ export function rfc3339Timestamp(value: string): TimestampValue {
 
 export function ubuntuErrorMessage(
   error: unknown,
-  operation?: 'load' | 'save',
+  operation?: ConsoleOperation,
 ): string {
   const apiError = toConsoleAPIError(error) ?? ConsoleAPIError.invalidResponse()
   return consoleAPIErrorMessage(apiError, operation)
