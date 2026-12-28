@@ -54,6 +54,7 @@ import {
   canCancelOperationSummary,
   canRetryOperation,
   canRetryOperationTarget,
+  caskUpgradePolicyLabel,
   newTapHint,
   newTapRefusal,
   operationErrorMessage,
@@ -642,12 +643,9 @@ export function OperationCreatePanel({
       ? targetEndpointIds.length
       : (groupSizes?.get(selectedGroupID) ?? 0)
   const many = deviceCount > singleOperationDeviceLimit
-  // A campaign cannot carry the cask upgrade's self-updating choice.
   const caskUpgrade =
     packageKind === 'cask' && operationKind === 'homebrew-upgrade'
-  const tooManyForCaskUpgrade =
-    many && caskUpgrade && targetMode === 'endpoints'
-  const mayBecomeCampaign = many && !caskUpgrade
+  const mayBecomeCampaign = many
   const confirmAction = `${operationLabel(operationKind)} ${
     targetMode === 'endpoints'
       ? `on ${deviceCount.toLocaleString('en-GB')} devices`
@@ -659,7 +657,6 @@ export function OperationCreatePanel({
     !busy &&
     !submitting &&
     !selectingAll &&
-    !tooManyForCaskUpgrade &&
     packageIdentity.trim() !== '' &&
     (packageKind !== 'cask' ||
       operationKind !== 'homebrew-upgrade' ||
@@ -734,9 +731,7 @@ export function OperationCreatePanel({
       setMessage(
         allLeftOutText(error) ??
           newTapRefusal(error, operationKind, packageIdentity) ??
-          (many
-            ? tooManyDevicesRefusal(error, deviceCount, caskUpgrade)
-            : null) ??
+          (many ? tooManyDevicesRefusal(error, deviceCount) : null) ??
           operationErrorMessage(error, 'create'),
       )
     } finally {
@@ -878,12 +873,6 @@ export function OperationCreatePanel({
           Selecting every device. Wait before you create.
         </p>
       ) : null}
-      {tooManyForCaskUpgrade ? (
-        <p className="operations-page__status" role="alert">
-          A cask upgrade can be sent to at most {singleOperationDeviceLimit}{' '}
-          devices at once. Select fewer devices.
-        </p>
-      ) : null}
       <div className="operations-page__form-actions">
         <PublishedButton type="submit" disabled={!canSubmit}>
           {submitting ? 'Creating operation…' : 'Create operation'}
@@ -935,10 +924,15 @@ export function OperationCreatePanel({
         }
         impact={{
           kind: 'fleet-change',
-          description:
+          description: `${
+            caskUpgrade && caskUpgradePolicy !== undefined
+              ? `Selected cask upgrade mode (${caskUpgradePolicyLabel(caskUpgradePolicy)}) applies to every batch. `
+              : ''
+          }${
             targetMode === 'endpoints'
-              ? `This is more than ${singleOperationDeviceLimit} devices, so it is sent as one campaign, in batches. You can cancel it from the campaign page.`
-              : `If more than ${singleOperationDeviceLimit} members can run it, it is sent as one campaign, in batches. You can cancel it afterwards.`,
+              ? `This is more than ${singleOperationDeviceLimit} devices, so it is sent as one campaign, in batches. From the campaign page, you can cancel before any device starts, or stop remaining batches while running devices finish.`
+              : `If more than ${singleOperationDeviceLimit} eligible members can run it, it is sent as one campaign, in batches. From the campaign page, you can cancel before any device starts, or stop remaining batches while running devices finish.`
+          }`,
         }}
         portal
         busy={submitting}

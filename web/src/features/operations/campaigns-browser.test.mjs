@@ -44,7 +44,9 @@ async function openConsole(
   )
   const writes = []
   const held = { reads: null, devices: null }
-  const campaignAnswer = (state, targets = 1) => {
+  let lastCampaignOperation = null
+  let lastCampaignTargetCount = 1
+  const campaignAnswer = (state, targets = lastCampaignTargetCount) => {
     const { campaign } = consoleAnswer(
       `/api/v1/operation-campaigns/${campaignId}`,
       new URL(origin),
@@ -53,7 +55,14 @@ async function openConsole(
       campaign: {
         ...campaign,
         state,
-        targets: Array.from({ length: targets }, () => ({})),
+        ...(lastCampaignOperation === null
+          ? {}
+          : { operation: lastCampaignOperation }),
+        targets: Array.from({ length: targets }, (_, ordinal) => ({
+          endpointId: `00000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`,
+          ordinal,
+          stageNumber: 1,
+        })),
       },
     }
   }
@@ -128,9 +137,13 @@ async function openConsole(
             })
       if (url.pathname.endsWith('/cancel'))
         return route.fulfill({ json: campaignAnswer('cancelled') })
+      if (url.pathname.endsWith('/stop-remaining'))
+        return route.fulfill({ json: campaignAnswer('stopping') })
+      lastCampaignOperation = body.operation ?? null
+      lastCampaignTargetCount = (body.targetEndpointIds?.length ?? members) || 1
       return route.fulfill({
         status: 201,
-        json: campaignAnswer('active', body.targetEndpointIds?.length),
+        json: campaignAnswer('active', lastCampaignTargetCount),
       })
     }
     if (url.pathname === `/api/v1/operation-campaigns/${campaignId}`) {
@@ -222,19 +235,38 @@ test(
 )
 
 // 260 members of which the server may leave some out: only it knows how many
-// can run the action.
+// can run the action. The operator confirms the selected cask upgrade mode first;
+// cancelling confirmation queues no work (#337).
 test(
-  'a large group whose eligible devices fit one operation is not refused a cask upgrade',
+  'a large group cask upgrade confirms the selected mode, queues nothing if rejected, and fits one operation when eligible',
   { timeout: 300_000 },
   async (t) => {
     const { page, origin, writes } = await openConsole(t, { members: 260 })
     const dialog = await newOperation(page, origin)
     await dialog.getByLabel('Package kind').selectOption('cask')
+    await expect(
+      dialog
+        .getByLabel('Operation')
+        .getByRole('option', { name: 'Install', exact: true }),
+    ).toHaveCount(0)
     await dialog
       .getByLabel('Self-updating applications')
       .selectOption('skip-self-updating')
     await chooseGroup(dialog)
     await dialog.getByRole('button', { name: 'Create operation' }).click()
+    const confirm = page.getByRole('dialog', {
+      name: 'Upgrade for 260 group members',
+    })
+    await expect(confirm).toContainText('Skip self-updating applications')
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+    assert.deepEqual(writes, [])
+    await dialog.getByRole('button', { name: 'Create operation' }).click()
+    await confirm
+      .getByRole('button', {
+        name: 'Upgrade for 260 group members',
+        exact: true,
+      })
+      .click()
     await expect(
       page.getByRole('link', { name: 'View operation outcomes' }),
     ).toBeVisible()
@@ -242,6 +274,98 @@ test(
       writes.map(({ path }) => path),
       ['/api/v1/operations'],
     )
+    assert.equal(
+      writes[0].body.operation.caskUpgradePolicy,
+      'skip-self-updating',
+    )
+  },
+)
+
+test(
+  'a confirmed cask upgrade above 256 devices creates a campaign with the chosen mode, shows eligible devices, and stops remaining batches',
+  { timeout: 300_000 },
+  async (t) => {
+    const { page, origin, writes } = await openConsole(t, { deviceCount: 260 })
+    const dialog = await newOperation(page, origin)
+    await dialog.getByLabel('Package kind').selectOption('cask')
+    await dialog.getByRole('button', { name: 'Select all devices' }).click()
+    await expect(dialog.getByText('Selected: 260 devices.')).toBeVisible()
+    // Without choosing a cask upgrade mode, submission stays disabled and queues nothing.
+    await expect(
+      dialog.getByRole('button', { name: 'Create operation' }),
+    ).toBeDisabled()
+    await dialog
+      .getByLabel('Self-updating applications')
+      .selectOption('include-self-updating')
+    await dialog.getByRole('button', { name: 'Create operation' }).click()
+    const confirm = page.getByRole('dialog', {
+      name: 'Upgrade on 260 devices',
+    })
+    await expect(confirm).toContainText(
+      'Selected cask upgrade mode (Include self-updating applications) applies to every batch.',
+    )
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+    assert.deepEqual(writes, [])
+    await dialog.getByRole('button', { name: 'Create operation' }).click()
+    await confirm
+      .getByRole('button', { name: 'Upgrade on 260 devices', exact: true })
+      .click()
+    await expect(
+      page.getByRole('link', { name: 'View campaign progress' }),
+    ).toBeVisible()
+    assert.equal(writes.length, 1)
+    assert.equal(writes[0].path, '/api/v1/operation-campaigns')
+    assert.equal(
+      writes[0].body.operation.caskUpgradePolicy,
+      'include-self-updating',
+    )
+
+    await page.getByRole('link', { name: 'View campaign progress' }).click()
+    await expect(page).toHaveURL(`${origin}/activity/campaigns/${campaignId}`)
+    await expect(
+      page.getByText('Cask upgrade mode: Include self-updating applications.'),
+    ).toBeVisible()
+    await page.getByText('Eligible devices (260 devices)').click()
+    await expect(
+      page.getByRole('link', {
+        name: '00000000-0000-4000-8000-000000000000',
+      }),
+    ).toBeVisible()
+
+    // Ordinary cancel explains all-or-nothing behaviour and points to Stop remaining batches.
+    await page.getByRole('button', { name: 'Cancel campaign' }).click()
+    const cancelDialog = page.getByRole('dialog', { name: 'Cancel campaign' })
+    await expect(cancelDialog).toContainText(
+      'Refused if any device is already running.',
+    )
+    await cancelDialog
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .click()
+
+    // Separate Stop remaining batches action explains running devices finish and posts /stop-remaining.
+    await page.getByRole('button', { name: 'Stop remaining batches' }).click()
+    const stopDialog = page.getByRole('dialog', {
+      name: 'Stop remaining batches',
+    })
+    await expect(stopDialog).toContainText(
+      'Devices already upgrading finish. Waiting devices are cancelled and no new batch starts.',
+    )
+    await stopDialog
+      .getByRole('button', { name: 'Stop remaining batches', exact: true })
+      .click()
+    await expect(
+      page.getByText('State: Stopping remaining batches.'),
+    ).toBeVisible()
+    assert.equal(
+      writes[1].path,
+      `/api/v1/operation-campaigns/${campaignId}/stop-remaining`,
+    )
+    await expect(
+      page.getByRole('button', { name: 'Stop remaining batches' }),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: 'Cancel campaign' }),
+    ).toHaveCount(0)
   },
 )
 

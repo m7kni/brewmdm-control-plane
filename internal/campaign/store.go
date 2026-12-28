@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
@@ -432,7 +433,7 @@ func (store *Store) Cancel(ctx context.Context, input MutationInput) (View, erro
 		} else if err != nil {
 			return ErrUnavailable
 		}
-		if candidateState == "completed" || candidateState == "cancelled" {
+		if candidateState == "completed" || candidateState == "cancelled" || candidateState == "stopping" {
 			return ErrConflict
 		}
 		if _, err := lockCampaignTargetEndpoints(ctx, tx, campaignID); err != nil {
@@ -446,7 +447,7 @@ func (store *Store) Cancel(ctx context.Context, input MutationInput) (View, erro
 		} else if err != nil || currentStage <= 0 {
 			return ErrUnavailable
 		}
-		if state == "completed" || state == "cancelled" {
+		if state == "completed" || state == "cancelled" || state == "stopping" {
 			return ErrConflict
 		}
 		rows, err := tx.Query(ctx, `SELECT operation_id FROM operation_campaign_children
@@ -487,6 +488,140 @@ func (store *Store) Cancel(ctx context.Context, input MutationInput) (View, erro
 			(idempotency_digest,request_fingerprint,action,campaign_id,resulting_state,resulting_stage,created_at)
 			VALUES($1,$2,'cancel',$3,'cancelled',$4,$5)`, input.IdempotencyDigest, input.RequestFingerprint,
 			campaignID, currentStage, now); err != nil {
+			return ErrUnavailable
+		}
+		result, err = loadViewTx(ctx, tx, campaignID, project)
+		if err != nil {
+			return err
+		}
+		if err := auth.RecordAgentResource(ctx, tx, campaignID.String()); err != nil {
+			return ErrUnavailable
+		}
+		return nil
+	})
+	if err != nil {
+		return View{}, err
+	}
+	return result, nil
+}
+
+// StopRemaining cancels every queued, offered, or acknowledged target across
+// the campaign's batches and prevents any later stage from starting, while
+// leaving devices already running to finish. Once no running devices remain
+// (immediately or when the last running device reaches a terminal state), the
+// campaign settles to cancelled.
+func (store *Store) StopRemaining(ctx context.Context, input MutationInput) (View, error) {
+	ownerID, sessionID, campaignID, err := store.validateMutation(ctx, input)
+	if err != nil {
+		return View{}, err
+	}
+	var result View
+	err = storepkg.WithTx(ctx, store.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
+		now, err := storepkg.DatabaseNow(ctx, tx)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if err := command.RequireOperationWriteAuthority(ctx, tx, input.Agent, ownerID, sessionID, now, authz.OperationsCancel); err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(encode($1::bytea,'hex'),0))`, input.IdempotencyDigest); err != nil {
+			return ErrUnavailable
+		}
+		replayed, found, err := loadMutationReceipt(ctx, tx, input, "stop-remaining", campaignID)
+		if err != nil {
+			return err
+		}
+		project, err := requireStoredCampaignScope(ctx, tx, input.Agent, ownerID, sessionID, now, campaignID, auth.OperationFor("operation-campaigns.stop-remaining", authz.OperationsCancel))
+		if err != nil {
+			return err
+		}
+		if found {
+			result, err = loadViewTx(ctx, tx, replayed, project)
+			result.Replayed = err == nil
+			return err
+		}
+		var candidateState string
+		if err := tx.QueryRow(ctx, `SELECT state FROM operation_campaigns WHERE id=$1`, campaignID).Scan(&candidateState); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return ErrUnavailable
+		}
+		if candidateState != "active" && candidateState != "awaiting-promotion" && candidateState != "halted" {
+			return ErrConflict
+		}
+		if _, err := lockCampaignTargetEndpoints(ctx, tx, campaignID); err != nil {
+			return err
+		}
+		var state string
+		var currentStage int64
+		if err := tx.QueryRow(ctx, `SELECT state,current_stage FROM operation_campaigns
+			WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &currentStage); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil || currentStage <= 0 {
+			return ErrUnavailable
+		}
+		if state != "active" && state != "awaiting-promotion" && state != "halted" {
+			return ErrConflict
+		}
+		rows, err := tx.Query(ctx, `SELECT operation_id FROM operation_campaign_children
+			WHERE campaign_id=$1 ORDER BY operation_id`, campaignID)
+		if err != nil {
+			return ErrUnavailable
+		}
+		var children []uuid.UUID
+		for rows.Next() {
+			var operationID uuid.UUID
+			if rows.Scan(&operationID) != nil {
+				rows.Close()
+				return ErrUnavailable
+			}
+			children = append(children, operationID)
+		}
+		rows.Close()
+		if rows.Err() != nil || len(children) == 0 {
+			return ErrUnavailable
+		}
+		// Move the campaign into stopping before cancelling targets so the
+		// reconciliation trigger updates open_targets without prematurely
+		// completing or halting the stage. When the last open target is
+		// cancelled (if none are running), the trigger settles it to cancelled.
+		commandTag, err := tx.Exec(ctx, `UPDATE operation_campaigns SET state='stopping',updated_at=$2
+			WHERE id=$1 AND state IN ('active','awaiting-promotion','halted')`, campaignID, now)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if commandTag.RowsAffected() != 1 {
+			return ErrConflict
+		}
+		totalRunning := 0
+		for _, operationID := range children {
+			running, _, err := store.commands.CancelNonRunningAuthorizedInTx(ctx, tx, now, ownerID, operationID)
+			if err != nil {
+				return classifyCommandError(err)
+			}
+			totalRunning += running
+		}
+		resultingState := "stopping"
+		if totalRunning == 0 {
+			if _, err := tx.Exec(ctx, `UPDATE operation_campaigns SET state='cancelled',updated_at=$2
+				WHERE id=$1 AND state='stopping'`, campaignID, now); err != nil {
+				return ErrUnavailable
+			}
+			resultingState = "cancelled"
+		}
+		if err := audit.NewPostgresAppender().AppendOperationCampaignRemainingStopped(ctx, tx, ownerID, campaignID, now); err != nil {
+			return ErrUnavailable
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO operation_campaign_mutation_receipts
+			(idempotency_digest,request_fingerprint,action,campaign_id,resulting_state,resulting_stage,created_at)
+			VALUES($1,$2,'stop-remaining',$3,$4,$5,$6)`, input.IdempotencyDigest, input.RequestFingerprint,
+			campaignID, resultingState, currentStage, now); err != nil {
 			return ErrUnavailable
 		}
 		result, err = loadViewTx(ctx, tx, campaignID, project)
@@ -551,6 +686,9 @@ func loadMutationReceipt(ctx context.Context, tx pgx.Tx, input MutationInput, ac
 func (store *Store) create(ctx context.Context, input CreateInput, resolver TargetSelectionResolver) (View, error) {
 	if !store.valid() || ctx == nil || uint64(len(input.IdempotencyDigest)) != protocol.OperationCommandDigestBytes ||
 		uint64(len(input.RequestFingerprint)) != protocol.OperationCommandDigestBytes {
+		return View{}, ErrInvalid
+	}
+	if _, _, ok := campaignProtocolTarget(campaignCommandKind(input.Operation), string(input.Target.Kind), input.Target.Identity, input.CaskUpgradePolicy); !ok {
 		return View{}, ErrInvalid
 	}
 	ownerID, err := campaignUUID(input.OwnerUserID)
@@ -906,8 +1044,8 @@ func loadViewTx(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, project ta
 		return View{}, ErrUnavailable
 	}
 	// Later stages have no operation rows to cancel. Their targets can
-	// never be promoted once the campaign ends, so none are still waiting.
-	if result.State == "cancelled" {
+	// never be promoted once the campaign stops or ends, so none are still waiting.
+	if result.State == "cancelled" || result.State == "stopping" {
 		result.Counts.Cancelled += result.Counts.Pending
 		result.Counts.Pending = 0
 	}
@@ -1107,7 +1245,7 @@ ORDER BY child.stage_number, child.batch_number`, campaignID, permittedIDs)
 	if childRows.Err() != nil {
 		return ErrUnavailable
 	}
-	if view.State == "cancelled" {
+	if view.State == "cancelled" || view.State == "stopping" {
 		view.Counts.Cancelled += view.Counts.Pending
 		view.Counts.Pending = 0
 	}

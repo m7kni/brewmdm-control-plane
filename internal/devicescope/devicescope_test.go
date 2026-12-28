@@ -373,6 +373,7 @@ func TestStoredOperationCampaignAndScheduleRoutesNarrowToService(t *testing.T) {
 		"GET /api/v1/operation-campaigns/{campaignId}",
 		"POST /api/v1/operation-campaigns/{campaignId}/cancel",
 		"POST /api/v1/operation-campaigns/{campaignId}/promote",
+		"POST /api/v1/operation-campaigns/{campaignId}/stop-remaining",
 		"GET /api/v1/operation-schedules",
 		"GET /api/v1/operation-schedules/{scheduleId}",
 		"POST /api/v1/operation-schedules/{scheduleId}/cancel",

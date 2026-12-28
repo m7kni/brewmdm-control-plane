@@ -149,36 +149,52 @@ func requireStoredOperationCancelScope(ctx context.Context, tx pgx.Tx, agent *au
 // operation after its caller has established actor authority in tx. A running
 // target rejects the whole transaction; already terminal targets are retained.
 func (service *Store) CancelAuthorizedInTx(ctx context.Context, tx pgx.Tx, now time.Time, ownerID, operationID uuid.UUID) (bool, error) {
+	_, cancelled, err := service.cancelAuthorizedInTx(ctx, tx, now, ownerID, operationID, true)
+	return cancelled > 0, err
+}
+
+// CancelNonRunningAuthorizedInTx cancels every queued, offered, or acknowledged
+// target for one operation after its caller has established actor authority in
+// tx, while leaving running and already terminal targets untouched. It returns
+// the count of targets still running and the count cancelled.
+func (service *Store) CancelNonRunningAuthorizedInTx(ctx context.Context, tx pgx.Tx, now time.Time, ownerID, operationID uuid.UUID) (int, int, error) {
+	return service.cancelAuthorizedInTx(ctx, tx, now, ownerID, operationID, false)
+}
+
+func (service *Store) cancelAuthorizedInTx(ctx context.Context, tx pgx.Tx, now time.Time, ownerID, operationID uuid.UUID, refuseRunning bool) (int, int, error) {
 	if service == nil || service.appender == nil || ctx == nil || tx == nil || now.IsZero() || ownerID == uuid.Nil || operationID == uuid.Nil {
-		return false, ErrInvalid
+		return 0, 0, ErrInvalid
 	}
 	rows, err := tx.Query(ctx, `SELECT endpoint_id FROM operation_targets WHERE operation_id=$1 ORDER BY endpoint_id`, operationID)
 	if err != nil {
-		return false, ErrUnavailable
+		return 0, 0, ErrUnavailable
 	}
 	endpoints, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
-		return false, ErrUnavailable
+		return 0, 0, ErrUnavailable
 	}
 	if len(endpoints) == 0 {
-		return false, ErrNotFound
+		return 0, 0, ErrNotFound
 	}
 	if _, err := tx.Exec(ctx, `SELECT id FROM managed_endpoints WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, endpoints); err != nil {
-		return false, ErrUnavailable
+		return 0, 0, ErrUnavailable
 	}
 	rows, err = tx.Query(ctx, `SELECT endpoint_id,state,current_delivery_attempt_id FROM operation_targets
 		WHERE operation_id=$1 AND endpoint_id=ANY($2::uuid[]) ORDER BY endpoint_id FOR UPDATE`, operationID, endpoints)
 	if err != nil {
-		return false, ErrUnavailable
+		return 0, 0, ErrUnavailable
 	}
 	var endpointID uuid.UUID
 	var state TargetState
 	var attempt *uuid.UUID
 	var open, attempts []uuid.UUID
-	found, running := 0, false
+	found, running := 0, 0
 	if _, err := pgx.ForEachRow(rows, []any{&endpointID, &state, &attempt}, func() error {
 		found++
-		running = running || state == TargetRunning
+		if state == TargetRunning {
+			running++
+			return nil
+		}
 		if terminalTargetState(state) {
 			return nil
 		}
@@ -188,44 +204,46 @@ func (service *Store) CancelAuthorizedInTx(ctx context.Context, tx pgx.Tx, now t
 		}
 		return nil
 	}); err != nil || found != len(endpoints) {
-		return false, ErrUnavailable
+		return 0, 0, ErrUnavailable
 	}
-	if running {
-		return false, ErrConflict
+	if refuseRunning && running > 0 {
+		return 0, 0, ErrConflict
 	}
 	if len(open) == 0 {
-		return false, nil
+		return running, 0, nil
 	}
 	if len(attempts) > 0 {
 		if _, err := tx.Exec(ctx, `UPDATE operation_delivery_attempts SET state='cancelled',terminal_at=$2,terminal_disposition='cancelled'
 			WHERE id=ANY($1::uuid[]) AND state IN ('offered','acknowledged')`, attempts, now); err != nil {
-			return false, ErrUnavailable
+			return 0, 0, ErrUnavailable
 		}
 	}
 	cancelled, err := tx.Exec(ctx, `UPDATE operation_targets SET state='cancelled',terminal_at=$3,terminal_disposition='cancelled'
 		WHERE operation_id=$1 AND endpoint_id=ANY($2::uuid[]) AND state IN ('queued','offered','acknowledged')`, operationID, open, now)
 	if err != nil {
-		return false, ErrUnavailable
+		return 0, 0, ErrUnavailable
 	}
 	if cancelled.RowsAffected() != int64(len(open)) {
-		return false, ErrConflict
+		return 0, 0, ErrConflict
 	}
 	entries := make([]audit.Entry, 0, len(open))
 	for _, endpointID := range open {
 		entry, err := audit.NewOperationTargetTerminal(audit.Server(), operationID.String(), endpointID.String(), audit.OperationTargetCancelled, audit.OperationTerminalCancelled, now)
 		if err != nil {
-			return false, ErrUnavailable
+			return 0, 0, ErrUnavailable
 		}
 		entries = append(entries, entry)
 	}
 	if err := service.appendSet(ctx, tx, entries); err != nil {
-		return false, ErrUnavailable
+		return 0, 0, ErrUnavailable
 	}
-	entry, err := audit.NewOperationCancelled(ownerID.String(), operationID.String(), now)
-	if err != nil || service.appender.Append(ctx, tx, entry) != nil {
-		return false, ErrUnavailable
+	if running == 0 {
+		entry, err := audit.NewOperationCancelled(ownerID.String(), operationID.String(), now)
+		if err != nil || service.appender.Append(ctx, tx, entry) != nil {
+			return 0, 0, ErrUnavailable
+		}
 	}
-	return true, nil
+	return running, len(open), nil
 }
 
 // appendSet records many entries of one kind. An appender that has no set form

@@ -85,12 +85,16 @@ group revision**. Check the selection and choose **Create operation**.
 
 For more than 256 devices, check the count and confirm the action. BrewMDM
 splits the work into batches in one campaign. For a saved group, only members
-that can run the action count towards the limit. A cask upgrade cannot run as
-a campaign. Choose at most 256 eligible devices for each cask upgrade.
+that can run the action count towards the limit. A confirmed cask upgrade
+carries the chosen self-updating policy into every batch; cask installation
+remains unavailable.
 
 Follow **View campaign progress** or, for a single operation, **View operation
 outcomes**. To find a rollout later, open **Activity > Operations** and choose
 **Campaigns**. You can also follow **Campaign-managed** on a batch operation.
+From the campaign page, **Cancel campaign** cancels the whole campaign only
+before any device starts; **Stop remaining batches** cancels waiting devices
+and future stages while letting devices already running finish.
 
 Under **Batches**, choose **Failed only** to show batches with at least one
 failed device. An active batch can already have failures. Follow the stage

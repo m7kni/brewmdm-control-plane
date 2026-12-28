@@ -143,6 +143,7 @@ var scopedStoredTargetRoutes = map[string]bool{
 	"GET /api/v1/operation-campaigns/{campaignId}":                                  true,
 	"POST /api/v1/operation-campaigns/{campaignId}/cancel":                          true,
 	"POST /api/v1/operation-campaigns/{campaignId}/promote":                         true,
+	"POST /api/v1/operation-campaigns/{campaignId}/stop-remaining":                  true,
 	"GET /api/v1/operation-schedules/{scheduleId}":                                  true,
 	"POST /api/v1/operation-schedules/{scheduleId}/cancel":                          true,
 	"POST /api/v1/operation-schedules/{scheduleId}/maintenance-override":            true,

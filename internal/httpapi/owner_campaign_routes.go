@@ -46,6 +46,7 @@ type OwnerCampaignService interface {
 	Read(context.Context, auth.Session, string) (OwnerCampaignDetail, error)
 	Promote(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error)
 	Cancel(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error)
+	StopRemaining(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error)
 }
 
 type OwnerCampaignRoutesConfig struct {
@@ -75,6 +76,7 @@ func NewOwnerCampaignRoutesConfig(sessions OwnerEnrollmentSessions, service Owne
 type OwnerCampaignCreate struct {
 	Command                    string
 	Target                     OwnerOperationPackage
+	CaskUpgradePolicy          *protocol.HomebrewCaskUpgradePolicyV1
 	TargetEndpointIDs          []string
 	TargetGroup                *OwnerOperationGroupTarget
 	CumulativeStageBasisPoints []uint64
@@ -166,6 +168,7 @@ func MountOwnerCampaignRoutes(router chi.Router, config OwnerCampaignRoutesConfi
 	router.Method(http.MethodGet, "/api/v1/operation-campaigns/{campaignId}", agentOperation{authz.OperationsRead, routes.read})
 	router.Method(http.MethodPost, "/api/v1/operation-campaigns/{campaignId}/promote", agentOperation{authz.OperationsCreate, routes.promote})
 	router.Method(http.MethodPost, "/api/v1/operation-campaigns/{campaignId}/cancel", agentOperation{authz.OperationsCancel, routes.cancel})
+	router.Method(http.MethodPost, "/api/v1/operation-campaigns/{campaignId}/stop-remaining", agentOperation{authz.OperationsCancel, routes.stopRemaining})
 	return nil
 }
 
@@ -181,6 +184,7 @@ var ownerCampaignCreateSchema = strictObject{fields: map[string]strictRule{
 		"target": {kind: strictObjectKind, object: strictObject{fields: map[string]strictRule{
 			"kind": {kind: strictString}, "identity": {kind: strictString},
 		}, required: required("kind", "identity")}},
+		"caskUpgradePolicy": {kind: strictString},
 	}, required: required("kind", "target")}},
 	"targetEndpointIds":          {kind: strictStringArray},
 	"targetGroup":                {kind: strictObjectKind, object: strictObject{fields: map[string]strictRule{"groupId": {kind: strictString}, "revision": {kind: strictNumber}}, required: required("groupId", "revision")}},
@@ -268,6 +272,10 @@ func (routes ownerCampaignRoutes) cancel(writer http.ResponseWriter, request *ht
 	routes.mutate(writer, request, "cancel", routes.config.Service.Cancel)
 }
 
+func (routes ownerCampaignRoutes) stopRemaining(writer http.ResponseWriter, request *http.Request) {
+	routes.mutate(writer, request, "stop-remaining", routes.config.Service.StopRemaining)
+}
+
 func (routes ownerCampaignRoutes) mutate(writer http.ResponseWriter, request *http.Request, action string, mutation func(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error)) {
 	if !routes.validPOST(request) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
@@ -347,8 +355,17 @@ func (routes ownerCampaignRoutes) decodeCreate(fields map[string]json.RawMessage
 	}
 	packageKind, kindOK := decodeJSONString(targetFields["kind"])
 	identity, identityOK := decodeJSONString(targetFields["identity"])
+	var caskUpgradePolicy *protocol.HomebrewCaskUpgradePolicyV1
+	if raw, present := operationFields["caskUpgradePolicy"]; present {
+		value, valueOK := decodeJSONString(raw)
+		if !valueOK {
+			return OwnerCampaignCreate{}, false
+		}
+		policy := protocol.HomebrewCaskUpgradePolicyV1(value)
+		caskUpgradePolicy = &policy
+	}
 	target := OwnerOperationPackage{Kind: packageKind, Identity: identity}
-	if !commandOK || !kindOK || !identityOK || !validOwnerOperationCommand(commandKind, target, routes.config.PackageIdentityUTF8Bytes) {
+	if !commandOK || !kindOK || !identityOK || !validOwnerOperationCommandWithCaskUpgradePolicy(commandKind, target, caskUpgradePolicy, routes.config.PackageIdentityUTF8Bytes) {
 		return OwnerCampaignCreate{}, false
 	}
 	_, hasEndpointIDs := fields["targetEndpointIds"]
@@ -356,7 +373,7 @@ func (routes ownerCampaignRoutes) decodeCreate(fields map[string]json.RawMessage
 	if hasEndpointIDs == hasGroup {
 		return OwnerCampaignCreate{}, false
 	}
-	result := OwnerCampaignCreate{Command: commandKind, Target: target}
+	result := OwnerCampaignCreate{Command: commandKind, Target: target, CaskUpgradePolicy: caskUpgradePolicy}
 	if hasEndpointIDs {
 		if json.Unmarshal(fields["targetEndpointIds"], &result.TargetEndpointIDs) != nil || len(result.TargetEndpointIDs) == 0 || uint64(len(result.TargetEndpointIDs)) > routes.config.MaximumTargets {
 			return OwnerCampaignCreate{}, false
@@ -411,6 +428,12 @@ func ownerCampaignDigests(action, key string, input OwnerCampaignCreate, campaig
 	request.WriteByte(0)
 	request.WriteString(input.Target.Identity)
 	request.WriteByte(0)
+	if input.CaskUpgradePolicy != nil {
+		request.WriteString("cask-upgrade-policy")
+		request.WriteByte(0)
+		request.WriteString(string(*input.CaskUpgradePolicy))
+		request.WriteByte(0)
+	}
 	for _, endpointID := range input.TargetEndpointIDs {
 		request.WriteString(endpointID)
 		request.WriteByte(0)
@@ -473,7 +496,7 @@ func (routes ownerCampaignRoutes) validDetail(value OwnerCampaignDetail) bool {
 
 func validOwnerCampaignState(value string) bool {
 	switch value {
-	case "active", "awaiting-promotion", "halted", "completed", "cancelled":
+	case "active", "awaiting-promotion", "halted", "stopping", "completed", "cancelled":
 		return true
 	}
 	return false

@@ -136,7 +136,7 @@ func TestServerObservationMountedRoutesAndPrivacy(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}
 	patterns := []string{
-		string(obs.RouteAgentEndpointUpdateStages), string(obs.RouteOwnerOperationCampaigns), string(obs.RouteOwnerOperationCampaign), string(obs.RouteOwnerOperationCampaignPromote), string(obs.RouteOwnerOperationCampaignCancel),
+		string(obs.RouteAgentEndpointUpdateStages), string(obs.RouteOwnerOperationCampaigns), string(obs.RouteOwnerOperationCampaign), string(obs.RouteOwnerOperationCampaignPromote), string(obs.RouteOwnerOperationCampaignCancel), string(obs.RouteOwnerOperationCampaignStopRemaining),
 		string(obs.RouteDeviceGroups), string(obs.RouteDeviceGroup), string(obs.RouteDeviceGroupRevisions), string(obs.RouteDeviceGroupRevision), string(obs.RouteDeviceCustodians), string(obs.RouteDeviceDetails), string(obs.RouteDeviceAttachments), string(obs.RouteDeviceAttachment), string(obs.RouteDeviceAttachmentContent), string(obs.RouteDeviceDetailsExport), string(obs.RouteDeviceDetailsImportPreview), string(obs.RouteDeviceDetailsImport), string(obs.RouteDeviceTags), string(obs.RouteDirectoryUserSearch), string(obs.RouteDirectoryUser), string(obs.RouteDeviceNotes), string(obs.RouteDeviceNoteSearch), string(obs.RouteDeviceNoteSupersede), string(obs.RouteDeviceNoteRedact), string(obs.RouteOperationSchedules), string(obs.RouteOperationSchedule), string(obs.RouteOperationScheduleCancel),
 		"/mdm/v1/ade/enroll", "/mdm/v1/checkin", "/mdm/v1/connect", "/mdm/v1/scep", "/MDMServiceConfig", "/mdm/v1/applications/{manifestId}/manifest",
 		"/newly-mounted/{id}", string(obs.RouteOIDCCallback), string(obs.RouteMagicLinkConfirmation),

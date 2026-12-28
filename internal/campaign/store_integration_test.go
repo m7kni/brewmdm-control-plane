@@ -1107,6 +1107,377 @@ func TestCancelRefusesRunningTargetWithoutPartialCampaignMutation(t *testing.T) 
 	}
 }
 
+func TestCaskUpgradeCampaignCarriesPolicyAcrossBatchesAndRejectsInvalidChoices(t *testing.T) {
+	t.Parallel()
+	harness := startCampaignDatabase(t)
+	ctx := context.Background()
+	ownerID, sessionID := seedCampaignOwner(ctx, t, harness)
+	total := int(protocol.OperationCommandOperationTargets) + 2
+	endpoints := make([]string, 0, total)
+	for index := 0; index < total; index++ {
+		endpointID := seedCampaignEndpoint(ctx, t, harness, ownerID)
+		seedCampaignPolicy(ctx, t, harness, endpointID, int64(index+1))
+		endpoints = append(endpoints, endpointID)
+	}
+	sort.Strings(endpoints)
+	commandStore := command.NewStore(harness.ApplicationPool())
+	store := NewStore(harness.ApplicationPool(), commandStore)
+
+	skipPolicy := protocol.HomebrewCaskUpgradePolicyV1SkipSelfUpdating
+	invalidPolicy := protocol.HomebrewCaskUpgradePolicyV1("always")
+	rejected := []struct {
+		name      string
+		operation protocol.HomebrewPolicyOperationV1
+		policy    *protocol.HomebrewCaskUpgradePolicyV1
+	}{
+		{name: "cask install without policy", operation: protocol.HomebrewPolicyOperationV1Install, policy: nil},
+		{name: "cask install with policy", operation: protocol.HomebrewPolicyOperationV1Install, policy: &skipPolicy},
+		{name: "cask upgrade without policy", operation: protocol.HomebrewPolicyOperationV1Upgrade, policy: nil},
+		{name: "cask upgrade with invalid policy", operation: protocol.HomebrewPolicyOperationV1Upgrade, policy: &invalidPolicy},
+	}
+	for index, tc := range rejected {
+		_, err := store.Create(ctx, CreateInput{
+			OwnerUserID: ownerID, SessionID: sessionID,
+			IdempotencyDigest:          campaignDigest("rejected-cask-idem-" + strconv.Itoa(index)),
+			RequestFingerprint:         campaignDigest("rejected-cask-req-" + strconv.Itoa(index)),
+			Operation:                  tc.operation,
+			Target:                     protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Cask, Identity: "homebrew/cask/example"},
+			CaskUpgradePolicy:          tc.policy,
+			TargetEndpointIDs:          endpoints,
+			CumulativeStageBasisPoints: []uint64{protocol.OperationCampaignV1StagedRatioBasisPointsDenominator},
+		})
+		if !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s error = %v, want ErrInvalid", tc.name, err)
+		}
+	}
+	var campaignsCount, opsCount, targetsCount, receiptsCount int
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM operation_campaigns),
+		(SELECT count(*) FROM operations),
+		(SELECT count(*) FROM operation_targets),
+		(SELECT count(*) FROM operation_campaign_mutation_receipts)`).Scan(&campaignsCount, &opsCount, &targetsCount, &receiptsCount); err != nil {
+		t.Fatal(err)
+	}
+	if campaignsCount != 0 || opsCount != 0 || targetsCount != 0 || receiptsCount != 0 {
+		t.Fatalf("rejected cask choices queued work: campaigns=%d ops=%d targets=%d receipts=%d", campaignsCount, opsCount, targetsCount, receiptsCount)
+	}
+
+	includePolicy := protocol.HomebrewCaskUpgradePolicyV1IncludeSelfUpdating
+	created, err := store.Create(ctx, CreateInput{
+		OwnerUserID: ownerID, SessionID: sessionID,
+		IdempotencyDigest:          campaignDigest("cask-upgrade-create-idem"),
+		RequestFingerprint:         campaignDigest("cask-upgrade-create-req"),
+		Operation:                  protocol.HomebrewPolicyOperationV1Upgrade,
+		Target:                     protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Cask, Identity: "homebrew/cask/example"},
+		CaskUpgradePolicy:          &includePolicy,
+		TargetEndpointIDs:          endpoints,
+		CumulativeStageBasisPoints: []uint64{protocol.OperationCampaignV1StagedRatioBasisPointsDenominator},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.CaskUpgradePolicy == nil || *created.CaskUpgradePolicy != includePolicy {
+		t.Fatalf("created campaign cask upgrade policy = %v, want %s", created.CaskUpgradePolicy, includePolicy)
+	}
+	if len(created.Children) != 2 {
+		t.Fatalf("cask upgrade campaign batch count = %d, want 2", len(created.Children))
+	}
+	for _, child := range created.Children {
+		var kind, pkgKind, policyText string
+		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT command_kind,package_kind,coalesce(cask_upgrade_policy,'')
+			FROM operations WHERE id=$1`, child.OperationID).Scan(&kind, &pkgKind, &policyText); err != nil {
+			t.Fatal(err)
+		}
+		if kind != "homebrew-upgrade" || pkgKind != "cask" || policyText != string(includePolicy) {
+			t.Fatalf("child batch %d operation = (%s,%s,%s), want (homebrew-upgrade,cask,%s)", child.BatchNumber, kind, pkgKind, policyText, includePolicy)
+		}
+	}
+
+	// Verify both batch 1 and batch 2 deliver the selected cask upgrade mode to devices.
+	batch1Binding := seedCampaignDeviceSession(ctx, t, harness, created.Targets[0].EndpointID)
+	batch2Binding := seedCampaignDeviceSession(ctx, t, harness, created.Targets[protocol.OperationCommandOperationTargets].EndpointID)
+	offer1, err := commandStore.NextOffer(ctx, batch1Binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer2, err := commandStore.NextOffer(ctx, batch2Binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for label, offer := range map[string]protocol.OperationOfferV1{"batch 1": offer1, "batch 2": offer2} {
+		if offer.Operation != protocol.HomebrewPolicyOperationV1Upgrade || offer.Target.Kind != protocol.HomebrewPackageKindV1Cask ||
+			offer.CaskUpgradePolicy == nil || *offer.CaskUpgradePolicy != includePolicy {
+			t.Fatalf("%s offer = (%s,%s,%v), want cask upgrade with %s", label, offer.Operation, offer.Target.Kind, offer.CaskUpgradePolicy, includePolicy)
+		}
+	}
+	if offer1.OperationID == offer2.OperationID {
+		t.Fatalf("expected distinct batch operations, got %s", offer1.OperationID)
+	}
+
+	// Verify containment remains enforced before a cask upgrade batch target can complete.
+	journal := campaignEncodeDigest(campaignDigest("cask-upgrade-journal"))
+	preState := campaignEncodeDigest(campaignDigest("cask-upgrade-pre"))
+	postState := campaignEncodeDigest(campaignDigest("cask-upgrade-post"))
+	nowUnix := uint64(time.Now().Unix()) // #nosec G115 -- current time is positive.
+	if _, err := commandStore.Acknowledge(ctx, batch1Binding, protocol.OperationAcknowledgementRequestV1{
+		OperationBaseV1: protocol.OperationBaseV1{SchemaID: protocol.OperationAcknowledgementRequestV1SchemaID, ProtocolVersion: protocol.OperationCommandProtocolVersion},
+		OperationID:     offer1.OperationID, DeliveryAttemptID: offer1.DeliveryAttemptID, OfferDigest: offer1.OfferDigest,
+		JournalDigest: journal, AcknowledgedAt: nowUnix,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	startReceipt, err := commandStore.Start(ctx, batch1Binding, protocol.OperationStartRequestV1{
+		OperationBaseV1: protocol.OperationBaseV1{SchemaID: protocol.OperationStartRequestV1SchemaID, ProtocolVersion: protocol.OperationCommandProtocolVersion},
+		OperationID:     offer1.OperationID, DeliveryAttemptID: offer1.DeliveryAttemptID, OfferDigest: offer1.OfferDigest,
+		JournalDigest: journal, PolicyIdentity: offer1.PolicyIdentity, PreStateDigest: preState, RequestedAt: nowUnix,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyHash := sha256.Sum256(nil)
+	manifest := protocol.OperationOutputManifestV1{
+		OperationBaseV1: protocol.OperationBaseV1{SchemaID: protocol.OperationOutputManifestV1SchemaID, ProtocolVersion: protocol.OperationCommandProtocolVersion},
+		Disposition:     "not-captured", ChunkDigests: []string{}, AggregateDigest: campaignEncodeDigest(emptyHash[:]),
+	}
+	uncontainedResult := protocol.OperationResultV1{
+		OperationBaseV1: protocol.OperationBaseV1{SchemaID: protocol.OperationResultV1SchemaID, ProtocolVersion: protocol.OperationCommandProtocolVersion},
+		OperationID:     offer1.OperationID, DeliveryAttemptID: offer1.DeliveryAttemptID, OfferDigest: offer1.OfferDigest,
+		JournalDigest: journal, PostStateDigest: &postState,
+		ContainmentReportDigest: campaignEncodeDigest(campaignDigest("missing-containment-report")),
+		OutputManifest:          manifest, CompletedAt: nowUnix,
+	}
+	if _, err := commandStore.AcceptResult(ctx, batch1Binding, uncontainedResult); !errors.Is(err, command.ErrConflict) {
+		t.Fatalf("result without matching containment report error = %v, want command.ErrConflict", err)
+	}
+	reportDigest := seedCampaignContainmentReport(ctx, t, harness, batch1Binding.EndpointID, offer1, startReceipt.PolicyIdentity, preState, &postState, protocol.HomebrewContainmentOutcomeV1ExecutedContained)
+	containedResult := uncontainedResult
+	containedResult.ContainmentReportDigest = reportDigest
+	if _, err := commandStore.AcceptResult(ctx, batch1Binding, containedResult); err != nil {
+		t.Fatalf("contained cask upgrade result error = %v", err)
+	}
+}
+
+func TestStopRemainingBatchesLeavesRunningTargetToFinishAndCancelsQueuedBatches(t *testing.T) {
+	t.Parallel()
+	harness := startCampaignDatabase(t)
+	ctx := context.Background()
+	ownerID, sessionID := seedCampaignOwner(ctx, t, harness)
+	total := int(protocol.OperationCommandOperationTargets) + 4
+	endpoints := make([]string, 0, total)
+	for index := 0; index < total; index++ {
+		endpointID := seedCampaignEndpoint(ctx, t, harness, ownerID)
+		seedCampaignPolicy(ctx, t, harness, endpointID, int64(index+1))
+		endpoints = append(endpoints, endpointID)
+	}
+	commandStore := command.NewStore(harness.ApplicationPool())
+	store := NewStore(harness.ApplicationPool(), commandStore)
+	skipPolicy := protocol.HomebrewCaskUpgradePolicyV1SkipSelfUpdating
+	created, err := store.Create(ctx, CreateInput{
+		OwnerUserID: ownerID, SessionID: sessionID,
+		IdempotencyDigest:  campaignDigest("stop-remaining-create-idem"),
+		RequestFingerprint: campaignDigest("stop-remaining-create-req"),
+		Operation:          protocol.HomebrewPolicyOperationV1Upgrade,
+		Target:             protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Cask, Identity: "homebrew/cask/example"},
+		CaskUpgradePolicy:  &skipPolicy,
+		TargetEndpointIDs:  endpoints,
+		CumulativeStageBasisPoints: []uint64{
+			9900,
+			protocol.OperationCampaignV1StagedRatioBasisPointsDenominator,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Children) != 2 || len(created.Stages) != 2 {
+		t.Fatalf("expected 2 stage-1 batches and 2 stages, got children=%d stages=%d", len(created.Children), len(created.Stages))
+	}
+
+	runningBinding := seedCampaignDeviceSession(ctx, t, harness, created.Targets[0].EndpointID)
+	offeredBinding := seedCampaignDeviceSession(ctx, t, harness, created.Targets[1].EndpointID)
+	queuedBatch1Binding := seedCampaignDeviceSession(ctx, t, harness, created.Targets[2].EndpointID)
+	queuedBatch2Binding := seedCampaignDeviceSession(ctx, t, harness, created.Targets[protocol.OperationCommandOperationTargets].EndpointID)
+	pendingStage2Binding := seedCampaignDeviceSession(ctx, t, harness, created.Targets[len(created.Targets)-1].EndpointID)
+
+	runningOffer, err := commandStore.NextOffer(ctx, runningBinding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offeredOffer, err := commandStore.NextOffer(ctx, offeredBinding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := campaignEncodeDigest(campaignDigest("stop-remaining-journal"))
+	preState := campaignEncodeDigest(campaignDigest("stop-remaining-pre"))
+	postState := campaignEncodeDigest(campaignDigest("stop-remaining-post"))
+	nowUnix := uint64(time.Now().Unix()) // #nosec G115 -- current time is positive.
+	if _, err := commandStore.Acknowledge(ctx, runningBinding, protocol.OperationAcknowledgementRequestV1{
+		OperationBaseV1: protocol.OperationBaseV1{SchemaID: protocol.OperationAcknowledgementRequestV1SchemaID, ProtocolVersion: protocol.OperationCommandProtocolVersion},
+		OperationID:     runningOffer.OperationID, DeliveryAttemptID: runningOffer.DeliveryAttemptID, OfferDigest: runningOffer.OfferDigest,
+		JournalDigest: journal, AcknowledgedAt: nowUnix,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	startReceipt, err := commandStore.Start(ctx, runningBinding, protocol.OperationStartRequestV1{
+		OperationBaseV1: protocol.OperationBaseV1{SchemaID: protocol.OperationStartRequestV1SchemaID, ProtocolVersion: protocol.OperationCommandProtocolVersion},
+		OperationID:     runningOffer.OperationID, DeliveryAttemptID: runningOffer.DeliveryAttemptID, OfferDigest: runningOffer.OfferDigest,
+		JournalDigest: journal, PolicyIdentity: runningOffer.PolicyIdentity, PreStateDigest: preState, RequestedAt: nowUnix,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Ordinary cancel stays all-or-nothing and refuses while a device is running.
+	if _, err := store.Cancel(ctx, MutationInput{
+		OwnerUserID: ownerID, SessionID: sessionID, CampaignID: created.CampaignID,
+		IdempotencyDigest: campaignDigest("stop-remaining-ordinary-cancel-idem"), RequestFingerprint: campaignDigest("stop-remaining-ordinary-cancel-req"),
+	}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("ordinary cancel with running target error = %v, want ErrConflict", err)
+	}
+
+	stopMutation := MutationInput{
+		OwnerUserID: ownerID, SessionID: sessionID, CampaignID: created.CampaignID,
+		IdempotencyDigest: campaignDigest("stop-remaining-idem"), RequestFingerprint: campaignDigest("stop-remaining-req"),
+	}
+	stopped, err := store.StopRemaining(ctx, stopMutation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCancelled := uint64(total - 1)
+	if stopped.State != "stopping" || stopped.Counts.Running != 1 || stopped.Counts.Queued != 0 || stopped.Counts.Offered != 0 ||
+		stopped.Counts.Acknowledged != 0 || stopped.Counts.Pending != 0 || stopped.Counts.Cancelled != wantCancelled {
+		t.Fatalf("stopped campaign = %#v, want state=stopping running=1 cancelled=%d", stopped, wantCancelled)
+	}
+
+	// Replay succeeds; changed fingerprint and fresh mutations conflict.
+	replayed, err := store.StopRemaining(ctx, stopMutation)
+	if err != nil || !replayed.Replayed || replayed.State != "stopping" {
+		t.Fatalf("stop-remaining replay = (%#v, %v)", replayed, err)
+	}
+	changed := stopMutation
+	changed.RequestFingerprint = campaignDigest("stop-remaining-changed-req")
+	if _, err := store.StopRemaining(ctx, changed); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed stop-remaining replay error = %v, want ErrConflict", err)
+	}
+	if _, err := store.StopRemaining(ctx, MutationInput{
+		OwnerUserID: ownerID, SessionID: sessionID, CampaignID: created.CampaignID,
+		IdempotencyDigest: campaignDigest("stop-remaining-second-idem"), RequestFingerprint: campaignDigest("stop-remaining-second-req"),
+	}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second stop-remaining on stopping campaign error = %v, want ErrConflict", err)
+	}
+	if _, err := store.Promote(ctx, MutationInput{
+		OwnerUserID: ownerID, SessionID: sessionID, CampaignID: created.CampaignID,
+		IdempotencyDigest: campaignDigest("stop-remaining-promote-idem"), RequestFingerprint: campaignDigest("stop-remaining-promote-req"),
+	}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("promote on stopping campaign error = %v, want ErrConflict", err)
+	}
+	if _, err := store.Cancel(ctx, MutationInput{
+		OwnerUserID: ownerID, SessionID: sessionID, CampaignID: created.CampaignID,
+		IdempotencyDigest: campaignDigest("stop-remaining-cancel-after-idem"), RequestFingerprint: campaignDigest("stop-remaining-cancel-after-req"),
+	}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("cancel on stopping campaign error = %v, want ErrConflict", err)
+	}
+
+	// Audit event + outbox record must exist for operation.campaign.remaining-stopped.
+	var auditCount, outboxCount int
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT count(*), count(outbox.payload)
+		FROM audit_events AS event
+		LEFT JOIN outbox_events AS outbox ON outbox.payload->>'auditEventId' = event.id::text
+		WHERE event.event_type='operation.campaign.remaining-stopped'
+		  AND event.actor_user_id=$1 AND event.subject_id=$2 AND event.data='{}'::jsonb`, ownerID, created.CampaignID).Scan(&auditCount, &outboxCount); err != nil {
+		t.Fatal(err)
+	}
+	if auditCount != 1 || outboxCount != 1 {
+		t.Fatalf("stop-remaining audit=%d outbox=%d, want 1/1", auditCount, outboxCount)
+	}
+
+	// Queued batches and later stages never start; offered target cannot acknowledge.
+	for label, binding := range map[string]command.DeviceBinding{
+		"queued batch 1":  queuedBatch1Binding,
+		"queued batch 2":  queuedBatch2Binding,
+		"pending stage 2": pendingStage2Binding,
+	} {
+		if _, err := commandStore.NextOffer(ctx, binding); !errors.Is(err, command.ErrNotFound) {
+			t.Fatalf("%s NextOffer after stop-remaining error = %v, want command.ErrNotFound", label, err)
+		}
+	}
+	if _, err := commandStore.Acknowledge(ctx, offeredBinding, protocol.OperationAcknowledgementRequestV1{
+		OperationBaseV1: protocol.OperationBaseV1{SchemaID: protocol.OperationAcknowledgementRequestV1SchemaID, ProtocolVersion: protocol.OperationCommandProtocolVersion},
+		OperationID:     offeredOffer.OperationID, DeliveryAttemptID: offeredOffer.DeliveryAttemptID, OfferDigest: offeredOffer.OfferDigest,
+		JournalDigest: campaignEncodeDigest(campaignDigest("offered-late-ack")), AcknowledgedAt: nowUnix,
+	}); !errors.Is(err, command.ErrConflict) {
+		t.Fatalf("cancelled offered target Acknowledge error = %v, want command.ErrConflict", err)
+	}
+
+	// The device already running finishes cleanly and settles the stopping campaign to cancelled.
+	emptyHash := sha256.Sum256(nil)
+	reportDigest := seedCampaignContainmentReport(ctx, t, harness, runningBinding.EndpointID, runningOffer, startReceipt.PolicyIdentity, preState, &postState, protocol.HomebrewContainmentOutcomeV1ExecutedContained)
+	if _, err := commandStore.AcceptResult(ctx, runningBinding, protocol.OperationResultV1{
+		OperationBaseV1: protocol.OperationBaseV1{SchemaID: protocol.OperationResultV1SchemaID, ProtocolVersion: protocol.OperationCommandProtocolVersion},
+		OperationID:     runningOffer.OperationID, DeliveryAttemptID: runningOffer.DeliveryAttemptID, OfferDigest: runningOffer.OfferDigest,
+		JournalDigest: journal, PostStateDigest: &postState, ContainmentReportDigest: reportDigest,
+		OutputManifest: protocol.OperationOutputManifestV1{
+			OperationBaseV1: protocol.OperationBaseV1{SchemaID: protocol.OperationOutputManifestV1SchemaID, ProtocolVersion: protocol.OperationCommandProtocolVersion},
+			Disposition:     "not-captured", ChunkDigests: []string{}, AggregateDigest: campaignEncodeDigest(emptyHash[:]),
+		},
+		CompletedAt: nowUnix,
+	}); err != nil {
+		t.Fatalf("running target AcceptResult after stop-remaining error = %v", err)
+	}
+	settled, err := store.Read(ctx, ownerID, sessionID, created.CampaignID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settled.State != "cancelled" || settled.Counts.Succeeded != 1 || settled.Counts.Running != 0 ||
+		settled.Counts.Queued != 0 || settled.Counts.Pending != 0 || settled.Counts.Cancelled != wantCancelled {
+		t.Fatalf("settled campaign after running device finished = %#v", settled)
+	}
+
+	// When no device is running, StopRemaining settles straight to cancelled.
+	queuedOnly, err := store.Create(ctx, CreateInput{
+		OwnerUserID: ownerID, SessionID: sessionID,
+		IdempotencyDigest:          campaignDigest("stop-remaining-idle-create-idem"),
+		RequestFingerprint:         campaignDigest("stop-remaining-idle-create-req"),
+		Operation:                  protocol.HomebrewPolicyOperationV1Upgrade,
+		Target:                     protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Cask, Identity: "homebrew/cask/example"},
+		CaskUpgradePolicy:          &skipPolicy,
+		TargetEndpointIDs:          endpoints[:3],
+		CumulativeStageBasisPoints: []uint64{protocol.OperationCampaignV1StagedRatioBasisPointsDenominator},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idleStopped, err := store.StopRemaining(ctx, MutationInput{
+		OwnerUserID: ownerID, SessionID: sessionID, CampaignID: queuedOnly.CampaignID,
+		IdempotencyDigest: campaignDigest("stop-remaining-idle-idem"), RequestFingerprint: campaignDigest("stop-remaining-idle-req"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idleStopped.State != "cancelled" || idleStopped.Counts.Cancelled != 3 || idleStopped.Counts.Queued != 0 {
+		t.Fatalf("idle stop-remaining campaign = %#v, want cancelled with 3 cancelled", idleStopped)
+	}
+}
+
+func seedCampaignContainmentReport(ctx context.Context, t *testing.T, harness *testdb.Harness, endpointID string, offer protocol.OperationOfferV1, policy protocol.PolicyIdentityV1, pre string, post *string, outcome protocol.HomebrewContainmentOutcomeV1) string {
+	t.Helper()
+	report := protocol.HomebrewContainmentReportV1{
+		SchemaID: protocol.HomebrewContainmentReportV1SchemaID, ProtocolVersion: protocol.HomebrewContainmentReportV1ProtocolVersion,
+		ExecutionID: offer.OperationID, Operation: offer.Operation, Target: offer.Target,
+		EffectiveRevision: policy.EffectiveRevision, AuthenticatedEnvelopeDigest: policy.AuthenticatedEnvelopeDigest,
+		PlanDigest: campaignEncodeDigest(campaignDigest("plan-" + offer.OperationID)), PreStateDigest: pre, PostStateDigest: post, Outcome: outcome,
+		UnexpectedChanges: []protocol.HomebrewContainmentChangeV1{},
+	}
+	digest, err := protocol.HashHomebrewContainmentReportV1(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO homebrew_containment_reports(device_id,execution_id,request_digest,operation,target_kind,target_identity,effective_revision,authenticated_envelope_digest,plan_digest,pre_state_digest,post_state_digest,outcome,compliance_status,accepted_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'compliant',clock_timestamp())`, endpointID, offer.OperationID, digest[:], offer.Operation, offer.Target.Kind, offer.Target.Identity, policy.EffectiveRevision, policy.AuthenticatedEnvelopeDigest, report.PlanDigest, pre, post, outcome); err != nil {
+		t.Fatal(err)
+	}
+	return protocol.EncodeHomebrewContainmentReportDigestV1(digest)
+}
+
 func TestCampaignCancelLockOrderDoesNotDeadlockTerminalReconciliation(t *testing.T) {
 	t.Parallel()
 	harness := startCampaignDatabase(t)
