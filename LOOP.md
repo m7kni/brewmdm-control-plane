@@ -44,10 +44,10 @@ Re-sync per run.md plus: `db/schema/` and `db/migrations/` (the migration sequen
 
 ## Schema dispatch
 
-- At dispatch the root fetches `origin/main`. While holding `state.json.lock`, check existing
-  reservations and reserve the next contiguous three-digit migration ID and each new 12-digit
-  fragment ordinal in the run's `state.json`. Record the owning lane and predecessor digest.
-  Give the lane its reserved numbers in the brief.
+- At dispatch the root fetches `origin/main`. Check the migrations on `main` and
+  in open branches, pick the next contiguous three-digit migration ID and each new 12-digit
+  fragment ordinal, and record them with `run-drive reserve` (run-reference.md), which refuses a
+  number already reserved. Give the lane its reserved numbers in the brief.
 - Batch migrations for the whole run, not only at its start. Migrations land one at a time in ID
   order, so each separate one delays every schema change behind it. Before you reserve an ID, and
   each time a lane returns a schema change, list every open branch, draft and other session that
@@ -86,7 +86,8 @@ or `.github/workflows/worker-email-inbound.yml` deploys the production Cloudflar
 ## Traps
 
 - **Landing under `workers/email-inbound/` or its workflow deploys the production Worker**
-  (`wrangler deploy`); the charter fences or grants it.
+  (`wrangler deploy`); do it only when the run's named work includes that deploy, and otherwise park
+  it (run.md).
 - **Protocol work needs a clean checkout:** a preflight refuses the dirty primary; use an `origin/main` worktree.
 - **A protocol repin touches `go.mod`, both `go.sum` lines and the SHA pins in `ci.yml`, `.github/actions/console-browser-tests/action.yml` and `.github/actions/go-test-env/action.yml`** (AGENTS.md), and
   lands as a pull request, as do the protocol and macos-agent changes beside it. A preprod or prod
