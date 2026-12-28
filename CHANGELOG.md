@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.16](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.15...v0.1.16) (2026-12-28)
+
+
+### Features
+
+* **patcher:** let closed apps update without a signed-in user ([#367](https://github.com/m7kni/brewmdm-control-plane/issues/367)) ([77762dc](https://github.com/m7kni/brewmdm-control-plane/commit/77762dc16236f9911dc001765ab304753752a26b))
+
+
+### Bug Fixes
+
+* **maintenance:** bound completed run history ([#358](https://github.com/m7kni/brewmdm-control-plane/issues/358)) ([9a16da5](https://github.com/m7kni/brewmdm-control-plane/commit/9a16da538e597505a2a02f75ddde60afce223100))
+
 ## [0.1.15](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.14...v0.1.15) (2026-12-28)
 
 
