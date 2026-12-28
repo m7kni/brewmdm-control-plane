@@ -62,6 +62,12 @@ For group-limited readers, findings and installation counts cover permitted devi
 
 Use the installed version, severity and exploitation signals to decide what to investigate first. The **Known exploited** signal is separate from EPSS, which estimates the likelihood of exploitation. A missing signal is not evidence that exploitation is unlikely. Where a fixed version is shown, it is a candidate to check against the installed inventory, not evidence of a completed upgrade.
 
+## Check Ubuntu security updates
+
+Open a device under **Devices > All devices** and choose **Inventory**. If it has reported Ubuntu 24.04 facts, **Ubuntu security updates** shows the observation time and, for each reported update to an installed Ubuntu package, the package name, architecture, installed and candidate versions, and eligibility. These are Ubuntu packages, separate from the Homebrew inventory under **Software**. This view does not install updates.
+
+**No updates** means a current assessment reported an empty list. **Not reported**, **Unavailable** and **Stale** do not mean there are no updates. Using the browser's clock, the console marks a complete assessment stale when its package index expires or its observation is more than 7200 seconds old, and hides the list or empty result. **Refresh facts** reads the latest report from the server; it does not request a new report from the device. If the assessment is missing or stale, check the agent's reporting and look again after a new report arrives.
+
 ## Capture a report or schedule a digest
 
 In **Activity > Reports**, choose a report type and window, then select **View report**. Check the report's generation time, window and any retention notice before comparing it with another run. **Export full report CSV** requests a full export for the selected type and window. **Download visible CSV** exports the rows in the current table view. Use the full export when the filtered view would omit evidence, and handle exports as fleet data.
