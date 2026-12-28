@@ -881,10 +881,11 @@ func addDeviceGroupOpenAPI(document map[string]any) {
 	deleteGroup["responses"].(map[string]any)["404"] = map[string]any{"description": "Group not found"}
 	addCodeOwnedConflict(deleteGroup)
 	deleteConflict := deleteGroup["responses"].(map[string]any)["409"].(map[string]any)
-	deleteConflict["description"] = "Group in use, retained references, code-owned resource, or stale-group-revision if the If-Match revision is no longer current."
+	deleteConflict["description"] = "Group in use (reason may be agent-rollout-enabled or agent-enrolment-history), retained references, code-owned resource, or stale-group-revision if the If-Match revision is no longer current."
 	deleteConflictSchema := deleteConflict["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 	deleteConflictSchema["oneOf"] = append(deleteConflictSchema["oneOf"].([]any), closedOpenAPIObject([]string{"error", "cause", "retryable", "requestId"}, map[string]any{
-		"error": map[string]any{"const": "group-in-use"}, "cause": map[string]any{"type": "string"}, "retryable": map[string]any{"const": false}, "requestId": map[string]any{"type": "string"},
+		"reason": map[string]any{"type": "string", "enum": []string{"agent-rollout-enabled", "agent-enrolment-history"}},
+		"error":  map[string]any{"const": "group-in-use"}, "cause": map[string]any{"type": "string"}, "retryable": map[string]any{"const": false}, "requestId": map[string]any{"type": "string"},
 	}), closedOpenAPIObject([]string{"error", "cause", "retryable"}, map[string]any{
 		"error": map[string]any{"const": "stale-group-revision"}, "cause": map[string]any{"type": "string"}, "retryable": map[string]any{"const": false},
 	}))

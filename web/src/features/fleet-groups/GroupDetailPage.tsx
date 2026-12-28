@@ -3,7 +3,10 @@ import {
   groupLayerPriorityMinimum,
 } from '../../../../api/cohort-limits.v1.json'
 import { Input } from '@m7kni/ui'
-import { toConsoleAPIError } from '../../lib/console-api-error'
+import {
+  toConsoleAPIError,
+  type ConsoleAPIErrorCause,
+} from '../../lib/console-api-error'
 import { OwnershipSummary } from '../code-ownership/ownership'
 import { OwnershipSuspension } from '../code-ownership/suspension'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -64,7 +67,6 @@ import '../fleet/fleet.css'
 import { AgentRolloutPanel } from './AgentRolloutPanel'
 import { GitGroupProposal } from './GitGroupProposal'
 import { GroupAddDevices } from './GroupAddDevices'
-import { ConsoleAPIError } from '../../lib/console-api-error'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import {
   deleteGroup,
@@ -483,6 +485,7 @@ export function GroupDetailPage({
         />
       ) : tab === 'assigned' ? (
         <AssignedItemsTab
+          currentRevision={group.currentRevision}
           linuxOnly={linuxOnly}
           key={groupId}
           groupId={groupId}
@@ -970,6 +973,7 @@ const assignmentSortValues = {
 }
 
 function AssignedItemsTab({
+  currentRevision,
   linuxOnly,
   groupId,
   canDelete,
@@ -977,6 +981,7 @@ function AssignedItemsTab({
 }: {
   readonly groupId: string
   readonly linuxOnly: boolean
+  readonly currentRevision: number
   readonly canDelete: boolean
   readonly onMissing: () => void
 }) {
@@ -1128,7 +1133,12 @@ function AssignedItemsTab({
           {canDelete &&
           assignments.items.length === 0 &&
           !assignments.truncated ? (
-            <DeleteGroupAction groupId={groupId} onMissing={onMissing} />
+            <DeleteGroupAction
+              key={currentRevision}
+              groupId={groupId}
+              currentRevision={currentRevision}
+              onMissing={onMissing}
+            />
           ) : canDelete ? (
             <p>Remove this group’s assignments before deleting it.</p>
           ) : null}
@@ -1138,11 +1148,32 @@ function AssignedItemsTab({
   )
 }
 
+function deletionFailure(cause: ConsoleAPIErrorCause | undefined): string {
+  if (cause?.kind === 'http-status' && cause.status === 403)
+    return 'You do not have permission to delete this group.'
+  if (cause?.kind === 'http-status' && cause.status === 409) {
+    if (cause.code === 'code-owned')
+      return 'This group is managed in code. Make the change there instead.'
+    if (cause.code === 'stale-group-revision')
+      return 'This group changed. Refresh the page and check the group before trying again.'
+    if (cause.code === 'group-in-use') {
+      if (cause.reason === 'agent-enrolment-history')
+        return 'A retained agent enrolment record prevents deletion even when the group is empty. Keep this group to preserve enrolment history.'
+      if (cause.reason === 'agent-rollout-enabled')
+        return 'An automatic agent rollout adds new agents to this group. Choose another target group in that rollout or turn it off.'
+      return 'This group is still in use. An assignment or a retained record may prevent deletion.'
+    }
+  }
+  return 'The group could not be deleted. Refresh the group to see its current state.'
+}
+
 function DeleteGroupAction({
   groupId,
+  currentRevision,
   onMissing,
 }: {
   readonly groupId: string
+  readonly currentRevision: number
   readonly onMissing: () => void
 }) {
   const { state } = useLocation()
@@ -1155,22 +1186,15 @@ function DeleteGroupAction({
     setPending(true)
     setFailure('')
     try {
-      await deleteGroup(groupId)
+      await deleteGroup(groupId, { expectedRevision: currentRevision })
       void navigate('/devices/groups', { replace: true, state })
     } catch (error) {
-      const status =
-        error instanceof ConsoleAPIError && error.cause.kind === 'http-status'
-          ? error.cause.status
-          : null
-      if (status === 404) {
+      const cause = toConsoleAPIError(error)?.cause
+      if (cause?.kind === 'http-status' && cause.status === 404) {
         onMissing()
         return
       }
-      setFailure(
-        status === 409
-          ? 'This group could not be deleted. Remove its assignments first. Some retained references or code ownership may also prevent deletion.'
-          : 'The group could not be deleted. Refresh the group to see its current state.',
-      )
+      setFailure(deletionFailure(cause))
     } finally {
       setPending(false)
     }
