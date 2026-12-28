@@ -1,6 +1,7 @@
 package appinstall_test
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/checkin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 	"github.com/micromdm/plist"
@@ -73,9 +76,7 @@ func (f agentFixture) declaredDeliveries(t *testing.T, bundle string) int {
 	return count
 }
 
-// packageReporter sends accepted declarative status reports for the fixture
-// Mac, as the status channel does after a signed check-in.
-func (f agentFixture) packageReporter(t *testing.T) func(packages ...map[string]any) {
+func (f agentFixture) packageIdentity(t *testing.T) (string, []byte) {
 	t.Helper()
 	e := uuid.MustParse(f.input.EnrolmentID)
 	var channel string
@@ -104,6 +105,15 @@ func (f agentFixture) packageReporter(t *testing.T) func(packages ...map[string]
 			t.Fatal(err)
 		}
 	}
+	return channel, signer
+}
+
+// packageReporter sends accepted declarative status reports for the fixture
+// Mac, as the status channel does after a signed check-in.
+func (f agentFixture) packageReporter(t *testing.T) func(packages ...map[string]any) {
+	t.Helper()
+	e := uuid.MustParse(f.input.EnrolmentID)
+	channel, signer := f.packageIdentity(t)
 	engine := declarative.NewPostgresEngine(f.h.ApplicationPool(), false).WithStatusSubscriptionsEnabled(true)
 	return func(packages ...map[string]any) {
 		t.Helper()
@@ -244,6 +254,64 @@ func (f agentFixture) release(t *testing.T, want int) {
 	if err != nil || released != want {
 		t.Fatalf("release = %d, %v; want %d", released, err, want)
 	}
+}
+
+// Supply the verified signer at the transport boundary. Check-in still has to
+// authorise its certificate and bind the report to the current enrolment.
+type packageSigner struct{ certificate *x509.Certificate }
+
+func (v packageSigner) VerifyRequest(*http.Request, []byte) (*x509.Certificate, error) {
+	return v.certificate, nil
+}
+
+func TestIncrementalPreparationCheckinReleasesHomebrew(t *testing.T) {
+	t.Parallel()
+	f := newAgentFixture(t)
+	f.joinRollout(t)
+	f.recordHomebrewPin(t, fixtureHomebrewPin())
+	f.releaseChannelFixture(t, false)
+	channel, der := f.packageIdentity(t)
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := checkin.NewPostgresService(f.h.ApplicationPool(), nil)
+	service.RequireIssuedIdentity()
+	service.WithDeclarativeEngine(declarative.NewPostgresEngine(f.h.ApplicationPool(), false).WithStatusSubscriptionsEnabled(true))
+	handler := checkin.NewHandler(checkin.HandlerConfig{Verifier: packageSigner{cert}, Service: service})
+	send := func(items ...map[string]any) {
+		t.Helper()
+		payload, err := json.Marshal(map[string]any{"StatusItems": map[string]any{"package": map[string]any{"list": items}}, "Errors": []any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := plist.Marshal(map[string]any{"MessageType": "DeclarativeManagement", "UDID": channel, "Endpoint": "status", "Data": payload})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequestWithContext(f.ctx, http.MethodPut, mdmboundary.CheckInPath, bytes.NewReader(body)))
+		if response.Code != http.StatusOK {
+			t.Fatalf("package check-in returned %d", response.Code)
+		}
+	}
+	send([]map[string]any{}...)
+	if started, err := f.service.StartFreshMacSequences(f.ctx); err != nil || started != 1 {
+		t.Fatalf("started %d sequences, want one: %v", started, err)
+	}
+	var prepID string
+	if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT id::text FROM mdm_agent_package_deliveries WHERE enrolment_id=$1 AND bundle_identifier=$2`, uuid.MustParse(f.input.EnrolmentID), fixturePreparationIdentity).Scan(&prepID); err != nil {
+		t.Fatal(err)
+	}
+	f.release(t, 0)
+	installed := installedPackage(appinstall.AgentDelivery{ID: prepID}, fixturePreparationIdentity, "2.4.0-wave.10.abcdef1-production")
+	installed["name"] = fixturePreparationIdentity
+	send(installed, map[string]any{"identifier": "", "_removed": true})
+	f.release(t, 1)
+	steps := f.sequence(t)
+	wantStep(t, steps, appinstall.StepPreparation, appinstall.SequenceInstalled, "")
+	wantStep(t, steps, appinstall.StepHomebrew, appinstall.SequenceSent, "")
+	wantStep(t, steps, appinstall.StepAgent, appinstall.SequenceHeld, appinstall.SequenceWaitingForHomebrew)
 }
 
 func TestHeldStepsAreReleasedInOrderOnceTheMacReportsTheStepBefore(t *testing.T) {
