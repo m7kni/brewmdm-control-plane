@@ -15,7 +15,7 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-logr/logr v1.4.4
 	github.com/google/uuid v1.6.0
-	github.com/jackc/pgx/v5 v5.14.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/m7kni/brewmdm-protocol/go v0.0.0-20261227224635-e859b8c0dbb0
 	github.com/micromdm/nanomdm v0.9.0
 	github.com/micromdm/plist v0.4.0
