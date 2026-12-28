@@ -227,6 +227,23 @@ func TestTypedRecordsValidatePrimarySchemaAndPreserveListProvenance(t *testing.T
 	if item(partial, "package.list").State != "partial" {
 		t.Fatal("incremental first report invented completeness")
 	}
+	const emptyRemoval = `{"identifier":"","_removed":true}`
+	for _, malformed := range []string{
+		`{"identifier":""}`, `{"identifier":"","_removed":false}`, `{"identifier":"","_removed":"true"}`,
+		`{"identifier":null,"_removed":true}`, `{"_removed":true}`, `{"identifier":"","_removed":true,"state":"installed"}`,
+		emptyRemoval + "," + emptyRemoval, `{"identifier":"A","_removed":true}`,
+	} {
+		got := apply(partial, "package.list", `[{"identifier":"A","state":"installed"},`+malformed+`]`, false, secondID, at.Add(time.Minute))
+		if item(got, "package.list").State != "invalid" {
+			t.Fatalf("accepted invalid package change %s", malformed)
+		}
+	}
+	for _, name := range []string{"package.list", "app.managed.list"} {
+		got := apply(Unreported(), name, `[{"identifier":"A"},`+emptyRemoval+`]`, name == "package.list", firstID, at)
+		if item(got, name).State != "invalid" {
+			t.Fatalf("accepted empty removal outside an incremental package list: %s", name)
+		}
+	}
 	full := apply(partial, "package.list", `[{"identifier":"B","state":"installed"},{"identifier":"A","state":"installed"}]`, true, firstID, at)
 	patched := apply(full, "package.list", `[{"identifier":"A","version":"2"}]`, false, secondID, at.Add(time.Minute))
 	var entries []struct {
