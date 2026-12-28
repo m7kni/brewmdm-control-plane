@@ -18,6 +18,9 @@ const { createConformanceApi } = await server.ssrLoadModule(
 const model = await server.ssrLoadModule(
   '/src/features/conformance/conformance-model.ts',
 )
+const { ConsoleAPIError } = await server.ssrLoadModule(
+  '/src/lib/console-api-error.ts',
+)
 
 test.after(async () => {
   await server.close()
@@ -126,6 +129,46 @@ test('a created uninstall returns its operation, and an unreadable answer is not
   const operationId = '66666666-6666-4666-8666-666666666666'
   assert.equal(await remediate({ operation: { operationId } }), operationId)
   assert.equal(await remediate({ operation: {} }), null)
+})
+
+test('conformance preserves truncated results with assessed devices and rejects a malformed evidence row', async () => {
+  const read = (body) =>
+    createConformanceApi({
+      cookies: () => '__Host-brewmdm-csrf=csrf-token',
+      fetch: async () => Response.json(body, { status: 200 }),
+    }).conformance()
+  const item = finding('homebrew/core/alpha', '2026-08-25T10:00:00Z')
+  const evidence = {
+    deviceId: item.deviceId,
+    observationId: item.observationId,
+    collectedAt: item.collectedAt,
+    candidate: { kind: 'formula', identity: 'homebrew/core/beta' },
+    closureComplete: true,
+    result: {
+      blocked: true,
+      directViolations: [],
+      closureViolations: [],
+      coverageGaps: [],
+    },
+  }
+  const page = {
+    items: [item],
+    candidateEvidence: [evidence],
+    assessedDeviceIds: [item.deviceId],
+    truncated: true,
+  }
+  assert.deepEqual(await read(page), page)
+  await assert.rejects(
+    read({
+      ...page,
+      candidateEvidence: [
+        { ...evidence, result: { ...evidence.result, coverageGaps: null } },
+      ],
+    }),
+    (error) =>
+      error instanceof ConsoleAPIError &&
+      error.cause.kind === 'invalid-response',
+  )
 })
 
 function finding(identity, collectedAt) {
