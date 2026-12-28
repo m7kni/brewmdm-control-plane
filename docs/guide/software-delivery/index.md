@@ -128,7 +128,7 @@ of the installer bytes.
 
 On a signed package item, use **Self-service** to offer a deliverable revision
 to a device group. An offer is not an assignment: nothing is queued just because
-a device belongs to the group. On an eligible Mac, open **Software Catalogue**
+a device belongs to the group. On an eligible Mac, open **Software > Catalogue**
 in the companion and choose **Packages and App Store**. The companion submits the
 request through the daemon; the control plane delivers the package through MDM.
 
@@ -370,7 +370,7 @@ BrewMDM does not fall back to Settings for the Library configuration of a
 declaratively managed app. Saving these choices does not confirm delivery or
 installation. Use **Add a credential asset** to open the raw declaration builder.
 
-On a Mac, an Optional app also appears in **Software Catalogue** in the
+On a Mac, an Optional app also appears in **Software > Catalogue** in the
 companion, and a person can ask for it there. The assignment is the approval, so
 no one decides the request. BrewMDM then treats the app as Required on that Mac
 only, assigns the licence if the assignment allocates licences, and installs it.
