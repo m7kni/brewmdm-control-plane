@@ -594,7 +594,7 @@ func refreshEvaluations(ctx context.Context, tx pgx.Tx, equivalent []mdm.AgentDe
 }
 
 func (service *Service) reconcileOnce(ctx context.Context) error {
-	return store.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	reconcile := func(tx pgx.Tx) error {
 		var equivalent []mdm.AgentDeviceCorrelation
 		hints, err := service.correlationChanges(ctx, tx, &equivalent)
 		if err != nil {
@@ -699,6 +699,16 @@ func (service *Service) reconcileOnce(ctx context.Context) error {
 			}
 		}
 		return nil
+	}
+	return store.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		err := reconcile(tx)
+		// A raced pass is retried or deferred, so it is not a failed transaction.
+		// errRetriableConcurrency stays reported: it holds a serialization
+		// failure or deadlock, which here points to a lock-order fault.
+		if err == errRaced { //nolint:errorlint // Only the direct sentinel: a wrapped or joined error can hold a real failure.
+			return store.ExpectedRollback(err)
+		}
+		return err
 	})
 }
 

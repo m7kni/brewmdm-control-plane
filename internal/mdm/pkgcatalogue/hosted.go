@@ -292,7 +292,7 @@ func (s *Service) verifyHosted(ctx context.Context, resource deliveryurl.Resourc
 	if s == nil || s.hosted == nil || id == uuid.Nil {
 		return ErrNotFound
 	}
-	return storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	read := func(tx pgx.Tx) error {
 		var hosted hostedDelivery
 		var err error
 		if publication := access.Publication(); publication != (deliveryurl.Publication{}) {
@@ -309,7 +309,18 @@ func (s *Service) verifyHosted(ctx context.Context, resource deliveryurl.Resourc
 			return err
 		}
 		return then(tx, hosted)
+	}
+	return storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		return refusalRollback(read(tx))
 	})
+}
+
+// refusalRollback keeps a refused delivery out of the transaction failure log.
+func refusalRollback(err error) error {
+	if err == ErrNotFound { //nolint:errorlint // Only a direct refusal is expected: a wrapped or joined error can hold a real failure.
+		return storepkg.ExpectedRollback(err)
+	}
+	return err
 }
 
 // HostedManifest returns the install manifest of a hosted delivery. Its package
