@@ -9,6 +9,7 @@ import {
   type HomebrewInventoryHistoryItem,
   type HomebrewInventoryItem,
   type HomebrewInventoryPackageChange,
+  type PackageKind,
 } from '../../admin-api'
 import { createAuthClient } from '../../auth-client'
 import { Icon } from '../../components'
@@ -627,9 +628,12 @@ const outcomeHints: Readonly<Record<string, string>> = {
 export function outcomeHint(
   outcome: string,
   platform?: DevicePlatform,
+  kind?: PackageKind,
 ): string | null {
   if (platform === 'linux' && outcome === 'prediction-unavailable-or-ambiguous')
     return 'Homebrew could not preview the change. Check the formula and its tap in the Linux inventory and effective policy.'
+  if (kind === 'cask' && outcome === 'prediction-unavailable-or-ambiguous')
+    return "Homebrew could not preview the change. The installed app may not belong to the managed Homebrew account, for example if an administrator installed it, and BrewMDM leaves such an app unchanged. Use the app's own updater, or deploy the vendor's package through device management."
   return Object.hasOwn(outcomeHints, outcome) ? outcomeHints[outcome] : null
 }
 
