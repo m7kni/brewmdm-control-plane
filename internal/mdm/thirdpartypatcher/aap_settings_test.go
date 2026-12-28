@@ -1,6 +1,7 @@
 package thirdpartypatcher
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -56,6 +57,38 @@ func TestAppAutoPatchSettingsWriteTheDocumentedKeys(t *testing.T) {
 				t.Fatalf("added keys = %#v, want %#v", added, tc.want)
 			}
 		})
+	}
+}
+
+func TestAppAutoPatchClosedAppsWaitForReviewedTitles(t *testing.T) {
+	t.Parallel()
+	limits, err := LoadLimits()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []string{`{}`, `{"updateWithoutLogin":false}`, `{"updateWithoutLogin":true}`} {
+		var settings AppAutoPatchSettings
+		if err := json.Unmarshal([]byte(input), &settings); err != nil {
+			t.Fatal(err)
+		}
+		ignoring, err := renderAppAutoPatchProfile(true, settings, true, limits)
+		stopped, _ := appAutoPatchPayloads(t, ignoring, err)
+		updating, err := renderAppAutoPatchTitleProfile(true, settings, []string{"firefoxpkg"}, limits)
+		started, _ := appAutoPatchPayloads(t, updating, err)
+		for active, prefs := range map[bool]map[string]any{false: stopped, true: started} {
+			if prefs["LockSettings"] != true || !reflect.DeepEqual(prefs["IgnoredLabels"], []any{"*"}) || prefs["RequiredLabels"] != nil ||
+				(!active && prefs["OptionalLabels"] != nil) || (active && !reflect.DeepEqual(prefs["OptionalLabels"], []any{"firefoxpkg"})) {
+				t.Errorf("%s active=%t: unexpected title permissions: %+v", input, active, prefs)
+			}
+			scheduler, enabled := prefs["BackgroundPatchClosedAppsScheduler"], prefs["BackgroundPatchClosedAppsEnabled"]
+			if input == `{"updateWithoutLogin":true}` {
+				if scheduler != "helperDaemon" || enabled != active {
+					t.Errorf("active=%t: got scheduler %v, enabled %v, want helperDaemon, %t", active, scheduler, enabled, active)
+				}
+			} else if scheduler != nil || enabled != nil {
+				t.Errorf("%s changed the default scheduler: %v, enabled %v", input, scheduler, enabled)
+			}
+		}
 	}
 }
 
