@@ -69,6 +69,9 @@ func (item Item) InstalledWithEmptyRemoval(ctx context.Context, tx pgx.Tx, enrol
 	// patch. Only full reports have a last-application clock. Refuse any
 	// competing package evidence, even from before publication. An earlier
 	// empty incremental list carries no changes.
+	// Check the envelope of every report, including the retained one. The
+	// projection decodes struct fields case-insensitively, whereas JSONB
+	// paths are exact. Only accept known keys and a single package encoding.
 	// Match precisely the two-element incremental patch, in either order.
 	var verified bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (
@@ -83,14 +86,25 @@ func (item Item) InstalledWithEmptyRemoval(ctx context.Context, tx pgx.Tx, enrol
  AND NOT EXISTS (
    SELECT 1 FROM mdm_declaration_status_reports other
    WHERE other.enrolment_id=r.enrolment_id AND other.authentication_generation=r.authentication_generation
-   AND other.id<>r.id
-   AND (other.report='{}'::jsonb
-     OR other.report->'Errors' @> '[{"StatusItem":"package.list"}]'::jsonb
+   AND (CASE
+     WHEN jsonb_typeof(other.report->'StatusItems') IS DISTINCT FROM 'object' THEN true
+     WHEN jsonb_typeof(other.report->'Errors') IS DISTINCT FROM 'array' THEN true
+     ELSE other.report - ARRAY['StatusItems','Errors','FullReport'] <> '{}'::jsonb
+       OR other.report->'StatusItems' ?& ARRAY['package','package.list']
+       OR (other.report ? 'FullReport' AND jsonb_typeof(other.report->'FullReport') <> 'boolean')
+       OR EXISTS (
+         SELECT 1 FROM jsonb_array_elements(other.report->'Errors') AS errors(item)
+         WHERE CASE WHEN jsonb_typeof(item->'StatusItem')='string' THEN
+           item - ARRAY['StatusItem','Reasons'] <> '{}'::jsonb
+           OR item->>'StatusItem' IN ('','package.list')
+           OR (item ? 'Reasons' AND jsonb_typeof(item->'Reasons') <> 'array')
+         ELSE true END)
+     END
      OR (other.report->'FullReport'='true'::jsonb AND (other.received_at>=r.received_at OR NOT EXISTS (
        SELECT 1 FROM mdm_declaration_status_ingest ingest
        WHERE ingest.enrolment_id=r.enrolment_id AND ingest.authentication_generation=r.authentication_generation
        AND ingest.last_full_report_at<r.received_at)))
-     OR (other.report->'StatusItems' ?| ARRAY['package','package.list'] AND (
+     OR (other.id<>r.id AND other.report->'StatusItems' ?| ARRAY['package','package.list'] AND (
        other.received_at>=r.received_at OR COALESCE(other.report #> '{StatusItems,package,list}',
          other.report #> '{StatusItems,package.list}') IS DISTINCT FROM '[]'::jsonb))))
  AND r.report->'Errors'='[]'::jsonb AND COALESCE(r.report->'FullReport','false'::jsonb)='false'::jsonb
