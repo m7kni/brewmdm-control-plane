@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
-	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 )
@@ -146,7 +145,6 @@ func TestSelectedScriptRechecksPendingAndCachedWork(t *testing.T) {
 	for _, loss := range []string{"membership", "last group", "issuer", "approval", "approval at handoff"} {
 		t.Run(loss, func(t *testing.T) {
 			f := newScriptRequesterFixture(t)
-			f.pollContext = auth.NewDeliveryFixture(t)
 			mac, late := f.newMac(t), f.newMac(t)
 			issuer := f.people.person(authz.Admin)
 			office := f.people.group(f.admin, "Office", mac.id, late.id)

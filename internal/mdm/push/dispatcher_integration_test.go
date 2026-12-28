@@ -1,11 +1,14 @@
 package push
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/micromdm/nanomdm/mdm"
 	"github.com/micromdm/nanomdm/push"
@@ -369,6 +373,86 @@ func TestPostgresDispatcherFencesStaleOutcomesAndNewWork(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Newer work taking over a claim is an expected race: the claim rolls back and
+// is released. Only a database fault may reach the log as a failed transaction.
+func TestPostgresDispatcherSupersededClaimLogsNoTransactionFailure(t *testing.T) {
+	t.Parallel()
+	const failed = `"event.kind":"store.transaction.failed"`
+	released := func(t *testing.T, h *testdb.Harness, logs *bytes.Buffer) {
+		t.Helper()
+		if strings.Contains(logs.String(), failed) {
+			t.Fatalf("superseded claim logged a transaction failure: %s", logs.String())
+		}
+		var free bool
+		if err := h.ApplicationPool().QueryRow(t.Context(), `SELECT lease_id IS NULL AND lease_until IS NULL FROM mdm_push_dispatch`).Scan(&free); err != nil || !free {
+			t.Fatalf("superseded claim released=%v error=%v", free, err)
+		}
+	}
+	harness := func(t *testing.T) (*testdb.Harness, *PostgresDispatcher, uuid.UUID, *bytes.Buffer, context.Context) {
+		t.Helper()
+		h, d, id := dispatchHarness(t)
+		dispatchEnqueue(t, h, id, "leased")
+		dispatchDue(t, h)
+		logs := &bytes.Buffer{}
+		return h, d, id, logs, obs.WithLogger(t.Context(), slog.New(slog.NewJSONHandler(logs, nil)))
+	}
+
+	t.Run("finish", func(t *testing.T) {
+		h, d, id, logs, ctx := harness(t)
+		d.send = func(context.Context, dispatchClaim, *PostgresOutcomeRecorder) (Outcome, error) {
+			dispatchEnqueue(t, h, id, "newer")
+			return OutcomeDelivered, nil
+		}
+		if worked, err := d.RunNext(ctx); err != nil || !worked {
+			t.Fatalf("dispatch worked=%v error=%v", worked, err)
+		}
+		released(t, h, logs)
+	})
+
+	t.Run("outcome record", func(t *testing.T) {
+		h, d, id, logs, ctx := harness(t)
+		d.send = func(ctx context.Context, c dispatchClaim, r *PostgresOutcomeRecorder) (Outcome, error) {
+			if _, err := h.ApplicationPool().Exec(t.Context(), `UPDATE mdm_enrolments SET token_update_tally=token_update_tally+1 WHERE id=$1`, id); err != nil {
+				t.Error(err)
+			}
+			return OutcomeRoutingAlarm, r.Record(ctx, c.enrolment, OutcomeRoutingAlarm)
+		}
+		if worked, err := d.RunNext(ctx); err != nil || !worked {
+			t.Fatalf("dispatch worked=%v error=%v", worked, err)
+		}
+		released(t, h, logs)
+	})
+
+	t.Run("deferred token-dead record", func(t *testing.T) {
+		h, d, id, logs, ctx := harness(t)
+		claim, _, err := d.claim(ctx)
+		if err != nil || claim == nil {
+			t.Fatalf("claim=%v error=%v", claim, err)
+		}
+		dispatchEnqueue(t, h, id, "newer")
+		if err := d.deferTokenDead(ctx, *claim); err != nil {
+			t.Fatal(err)
+		}
+		released(t, h, logs)
+	})
+
+	t.Run("database fault", func(t *testing.T) {
+		h, d, _, logs, ctx := harness(t)
+		d.send = func(context.Context, dispatchClaim, *PostgresOutcomeRecorder) (Outcome, error) {
+			return OutcomeDelivered, nil
+		}
+		if _, err := h.MigrationPool().Exec(t.Context(), `ALTER TABLE mdm_push_observations RENAME TO mdm_push_observations_absent`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.RunNext(ctx); err == nil {
+			t.Fatal("dispatch over a missing table succeeded")
+		}
+		if got := strings.Count(logs.String(), failed); got != 1 {
+			t.Fatalf("database fault logged %d transaction failures, want 1: %s", got, logs.String())
+		}
+	})
 }
 
 func TestPostgresDispatcherCancellationRetainsRecoverableLease(t *testing.T) {

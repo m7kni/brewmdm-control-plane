@@ -181,6 +181,9 @@ func (f *postureRemediationFixture) setAgentMissingActivity(t *testing.T, mac wo
 // it is safe to call from concurrent test goroutines. Callers should advance
 // the test clock via f.nextMinute(t) on the main goroutine beforehand.
 func (f *postureRemediationFixture) fetchEntryIDsErr(ctx context.Context, mac workMac) ([]string, error) {
+	if f.pollContext != nil {
+		ctx = f.pollContext(ctx)
+	}
 	req := httptest.NewRequest(http.MethodGet, agentScriptWorkPath, nil).WithContext(ctx)
 	req.Header.Set("Authorization", "Bearer "+mac.token)
 	rec := httptest.NewRecorder()
@@ -817,6 +820,11 @@ func TestPostureRemediationInvalidationStopsAndClosesPending(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPostureRemediationFixture(t)
+			if !tc.triggerSweep {
+				// These invalidations close the request themselves, so the
+				// fetch has no authority check for the delivery fixture to see.
+				f.pollContext = nil
+			}
 			mac := f.newMac(t)
 			group := f.people.group(f.admin, "Invalidation Macs", mac.id)
 			f.setAgentFailing(t, mac)
