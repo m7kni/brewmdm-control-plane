@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.20](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.19...v0.1.20) (2026-12-28)
+
+
+### Bug Fixes
+
+* **web:** explain why a Mac refused an app cask upgrade ([#408](https://github.com/m7kni/brewmdm-control-plane/issues/408)) ([6277831](https://github.com/m7kni/brewmdm-control-plane/commit/62778313bb504ad384f0b6e843b1295f5b0c087a))
+
 ## [0.1.19](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.18...v0.1.19) (2026-12-28)
 
 
