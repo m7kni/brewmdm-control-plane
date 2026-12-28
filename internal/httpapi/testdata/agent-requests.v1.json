@@ -476,6 +476,16 @@
       "path": "/agent/v1/catalogue/managed-items/query",
       "auth": "session",
       "contentType": "application/json",
+      "body": "{\"schemaVersion\":4,\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
+      "success": [200]
+    },
+    {
+      "name": "managed-items-query-store-apps",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/catalogue/managed-items/query",
+      "auth": "session",
+      "contentType": "application/json",
       "body": "{\"schemaVersion\":3,\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
       "success": [200]
     },
