@@ -60,6 +60,7 @@ func (f *scriptRequesterFixture) dbNow(t *testing.T) time.Time {
 func TestScheduledScriptRunTimingAndExpiry(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
+	f.pollContext = auth.NewDeliveryFixture(t)
 	mac := f.newMac(t)
 	operator := f.people.person(authz.Operator)
 
@@ -166,6 +167,7 @@ func TestScheduledScriptRunTimingAndExpiry(t *testing.T) {
 func TestScheduledScriptRunModifiedAuthorityBeforeStart(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
+	f.pollContext = auth.NewDeliveryFixture(t)
 	elsewhere := f.people.group(f.admin, "Other Macs")
 
 	// Unapproved scripts accept a personal scripts.manage approval only for
@@ -583,6 +585,7 @@ func TestScheduledScriptRunReadAndCancelAndFetchRace(t *testing.T) {
 func TestScriptRunEqualExpiryIsolation(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
+	f.pollContext = auth.NewDeliveryFixture(t)
 	mac := f.newMac(t)
 	mac2 := f.newMac(t)
 	office := f.people.group(f.admin, "Isolation Office", mac.id, mac2.id)
