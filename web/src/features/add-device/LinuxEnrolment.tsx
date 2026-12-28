@@ -20,7 +20,7 @@ import {
 } from '../access/PreauthorisationsPanel'
 
 // renovate: datasource=github-releases depName=m7kni/brewmdm-linux-agent
-const linuxReleaseTag = 'v0.1.4'
+const linuxReleaseTag = 'v0.1.5'
 const releases = 'https://github.com/m7kni/brewmdm-linux-agent/releases'
 
 type Distribution = 'ubuntu' | 'fedora'
