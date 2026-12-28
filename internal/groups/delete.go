@@ -3,6 +3,7 @@ package groups
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -16,6 +17,10 @@ import (
 // ErrGroupInUse refuses deletion rather than changing an assignment or
 // removing another feature's history. It discloses no names or counts.
 var ErrGroupInUse = errors.New("group is in use or has retained references")
+
+// ErrGroupEnrolmentHistory means an agent enrolment record still names the
+// group or one of its revisions. It does not imply a successful enrolment.
+var ErrGroupEnrolmentHistory = fmt.Errorf("%w: retained agent enrolment record", ErrGroupInUse)
 
 // Delete removes an unused browser-managed group without a revision precondition.
 func (service *Service) Delete(ctx context.Context, user, session, group string) error {
@@ -81,6 +86,16 @@ func (service *Service) DeleteAt(ctx context.Context, user, session, group strin
 		// Use the existing deletion boundary. It removes only the group's own
 		// data; restrictive foreign keys and deletion guards catch references.
 		if _, err := tx.Exec(ctx, `SELECT fleet_config_delete_resource('group',$1)`, groupID); err != nil {
+			// A use can pin a revision (NO ACTION) before deletion reaches
+			// the group itself (RESTRICT). Identify the actual referencing
+			// table, not a possible blocker from a separate preflight read.
+			var pg *pgconn.PgError
+			if errors.As(err, &pg) && (pg.Code == "23503" || pg.Code == "23001") {
+				switch pg.TableName {
+				case "preauthorized_enrollment_authorizations", "preauthorized_enrollment_authorization_uses":
+					return ErrGroupEnrolmentHistory
+				}
+			}
 			return RuleReferenceDeleteError(err)
 		}
 		if err := checkAuthority(); err != nil {

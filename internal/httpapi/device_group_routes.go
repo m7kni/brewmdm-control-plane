@@ -437,7 +437,9 @@ func writeDeviceGroupFailure(writer http.ResponseWriter, err error) {
 	case errors.Is(err, groups.ErrStaleRevision):
 		writeNoStoreJSON(writer, http.StatusConflict, map[string]any{"error": "stale-group-revision", "cause": staleDeviceGroupRevisionMessage, "retryable": false})
 	case errors.Is(err, groups.ErrGroupReceivesAgentRollout):
-		writeNoStoreJSON(writer, http.StatusConflict, map[string]any{"error": "group-in-use", "cause": "An automatic agent rollout adds new agents to this group. Choose another group in that rollout, or turn it off, before deleting this group.", "retryable": false, "requestId": ensureRequestID(writer)})
+		writeNoStoreJSON(writer, http.StatusConflict, map[string]any{"error": "group-in-use", "reason": "agent-rollout-enabled", "cause": "An automatic agent rollout adds new agents to this group. Choose another group in that rollout, or turn it off, before deleting this group.", "retryable": false, "requestId": ensureRequestID(writer)})
+	case errors.Is(err, groups.ErrGroupEnrolmentHistory):
+		writeNoStoreJSON(writer, http.StatusConflict, map[string]any{"error": "group-in-use", "reason": "agent-enrolment-history", "cause": "A retained agent enrolment record refers to this group. Keep this group to preserve enrolment history, even if it has no members.", "retryable": false, "requestId": ensureRequestID(writer)})
 	case errors.Is(err, groups.ErrGroupInUse):
 		writeNoStoreJSON(writer, http.StatusConflict, map[string]any{"error": "group-in-use", "cause": "Remove this group's assignments before deleting it. Some retained references can also prevent deletion.", "retryable": false, "requestId": ensureRequestID(writer)})
 	case errors.Is(err, groups.ErrRuleTakesInAgentRollout):

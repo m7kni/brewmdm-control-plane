@@ -30,6 +30,7 @@ async function requestGroup(
   path: string,
   method: 'GET' | 'DELETE',
   options: GroupRequestOptions,
+  expectedRevision?: number,
 ): Promise<Response> {
   const cookies = options.cookies?.() ?? document.cookie
   const csrf = readCSRFCookie(cookies)
@@ -39,7 +40,12 @@ async function requestGroup(
     credentials: 'same-origin',
     redirect: 'error',
     cache: 'no-store',
-    headers: { 'X-CSRF-Token': csrf },
+    headers: {
+      'X-CSRF-Token': csrf,
+      ...(expectedRevision === undefined
+        ? {}
+        : { 'If-Match': `"${expectedRevision}"` }),
+    },
   })
   if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
   return response
@@ -47,12 +53,13 @@ async function requestGroup(
 
 export async function deleteGroup(
   groupId: string,
-  options: GroupRequestOptions = {},
+  options: GroupRequestOptions & { readonly expectedRevision?: number } = {},
 ): Promise<void> {
   const response = await requestGroup(
     `/api/v1/device-groups/${encodeURIComponent(groupId)}`,
     'DELETE',
     options,
+    options.expectedRevision,
   )
   if (response.status !== 204) throw ConsoleAPIError.invalidResponse()
 }

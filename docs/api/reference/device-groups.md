@@ -71,7 +71,7 @@ Delete an unused device group
     - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
     - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
     - `groupId` (path, required)
-- Responses: 204 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Group not found; 409 Group in use, retained references, code-owned resource, or stale-group-revision if the If-Match revision is no longer current; 429 Too Many Requests; 503 Unavailable.
+- Responses: 204 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Group not found; 409 Group in use (reason may be agent-rollout-enabled or agent-enrolment-history), retained references, code-owned resource, or stale-group-revision if the If-Match revision is no longer current; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/device-groups/{groupId}`
 

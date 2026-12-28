@@ -175,6 +175,8 @@ test(
       earlierGate.resolve()
       settingsGate.resolve()
     })
+    let deletionConflict
+    let deletionRevision
     let assignedState = 'complete'
     let currentRevision = group.currentRevision
     let ownership = null
@@ -184,6 +186,10 @@ test(
       const url = new URL(request.url())
       const path = url.pathname
       if (url.origin !== origin) return route.abort()
+      if (path === apiPath && request.method() === 'DELETE') {
+        deletionRevision = request.headers()['if-match']
+        return route.fulfill({ status: 409, json: deletionConflict })
+      }
       if (path === `${apiPath}/revisions` && request.method() === 'POST')
         return route.fulfill({
           status: 409,
@@ -444,6 +450,44 @@ test(
       assignedTable.getByText('Nothing is assigned to this group.'),
     ).toBeVisible()
     await expect(deleteGroup).toBeVisible()
+    await t.test(
+      'delete distinguishes enrolment history, enabled rollout and stale revision',
+      async () => {
+        await deleteGroup.click()
+        const confirm = page.getByRole('button', {
+          name: 'Confirm delete group',
+        })
+        const alert = page.getByRole('alert').filter({ hasText: /group/iu })
+        deletionConflict = {
+          error: 'group-in-use',
+          reason: 'agent-enrolment-history',
+        }
+        await confirm.click()
+        await expect(alert).toContainText(/agent enrolment/iu)
+        await expect(alert).toContainText(/keep this group/iu)
+        await expect(alert).not.toContainText(/assignments/iu)
+        assert.equal(deletionRevision, `"${currentRevision}"`)
+        deletionConflict = {
+          error: 'group-in-use',
+          reason: 'agent-rollout-enabled',
+        }
+        await confirm.click()
+        await expect(alert).toContainText(/automatic agent rollout/iu)
+        deletionConflict = { error: 'stale-group-revision' }
+        await confirm.click()
+        await expect(alert).toContainText(/group changed/iu)
+        deletionConflict = {
+          error: 'group-in-use',
+          reason: 'unknown',
+          cause: 'untrusted detail',
+        }
+        await confirm.click()
+        await expect(alert).toContainText(/in use/iu)
+        await expect(alert).not.toContainText(
+          /untrusted detail|agent enrolment/iu,
+        )
+      },
+    )
     assignedState = 'failed'
     await page.reload()
     await expect(assignedSearch).toHaveValue('toolkit')
