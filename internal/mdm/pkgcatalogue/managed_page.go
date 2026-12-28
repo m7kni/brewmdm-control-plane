@@ -230,11 +230,7 @@ func (s *Service) deviceRequestAvailable(ctx context.Context, tx pgx.Tx, enrolme
 		return false, nil
 	}
 	// History can keep an item visible even when a standing assignment owns delivery.
-	owners, err := coveringAssignments(ctx, tx, offer.item, enrolment)
-	if err != nil || len(owners) != 0 {
-		return false, err
-	}
-	err = requirePackageMinimum(ctx, tx, offer.revision, enrolment)
+	err := requireSelfServiceRoute(ctx, tx, offer.item, offer.bundle, enrolment, offer.revision)
 	if errors.Is(err, ErrConflict) {
 		return false, nil
 	}

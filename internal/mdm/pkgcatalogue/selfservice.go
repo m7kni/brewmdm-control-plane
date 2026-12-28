@@ -954,6 +954,26 @@ func (s *Service) admitSubmission(ctx context.Context, tx pgx.Tx, deviceID uuid.
 	return nil
 }
 
+// requireSelfServiceRoute refuses, as ErrConflict, a delivery that self-service
+// may not make whatever the Mac has installed: a standing assignment or another
+// route owns the app there, or the Mac is below the package's own macOS minimum.
+// Submission and the agent's page both ask it, so they cannot disagree.
+func requireSelfServiceRoute(ctx context.Context, tx pgx.Tx, item uuid.UUID, bundle string, enrolment, revision uuid.UUID) error {
+	owners, err := coveringAssignments(ctx, tx, item, enrolment)
+	if err != nil {
+		return err
+	}
+	if len(owners) != 0 {
+		return errAssignedToMac
+	}
+	if owned, err := nativeDeliveryHeld(ctx, tx, enrolment, bundle); err != nil {
+		return err
+	} else if owned {
+		return errRouteHeldOnMac
+	}
+	return requirePackageMinimum(ctx, tx, revision, enrolment)
+}
+
 // deliverable decides whether self-service may deliver version to the enrolment.
 // A standing assignment of the item that covers it is the one delivery owner,
 // whatever that assignment has queued so far. Otherwise only a fresh inventory
@@ -964,19 +984,7 @@ func (s *Service) admitSubmission(ctx context.Context, tx pgx.Tx, deviceID uuid.
 // the Mac has is not known, so the delivery waits for one. A Mac that the
 // package's own macOS minimum rules out is refused by requirePackageMinimum.
 func deliverable(ctx context.Context, tx pgx.Tx, item catalogueItem, enrolment, revision uuid.UUID, version string, limits Limits) (awaitsInventory bool, err error) {
-	owners, err := coveringAssignments(ctx, tx, item.id, enrolment)
-	if err != nil {
-		return false, err
-	}
-	if len(owners) != 0 {
-		return false, errAssignedToMac
-	}
-	if owned, err := nativeDeliveryHeld(ctx, tx, enrolment, item.bundle); err != nil {
-		return false, err
-	} else if owned {
-		return false, errRouteHeldOnMac
-	}
-	if err := requirePackageMinimum(ctx, tx, revision, enrolment); err != nil {
+	if err := requireSelfServiceRoute(ctx, tx, item.id, item.bundle, enrolment, revision); err != nil {
 		return false, err
 	}
 	// Freshness first: an answer that lands between the two reads is newer.
