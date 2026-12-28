@@ -127,6 +127,7 @@ export function VulnerabilitiesPage() {
   const { hasCapability, hasFleetCapability } = capabilities
   const deviceGroupScoped = !hasFleetCapability('vulnerabilities.read')
   const canReadFleet = hasCapability('fleet.read')
+  const canBrowsePackages = consoleLinkVisible('packages', capabilities)
   const canOpenPackage = consoleLinkVisible('package-detail', capabilities)
   const canAcceptRisk = hasCapability('identity.manage') && !deviceGroupScoped
   const assessment = useConsoleQuery<VulnerabilityAssessment>({
@@ -405,6 +406,7 @@ export function VulnerabilitiesPage() {
               groups={groups}
               filtered={isFiltered(filters)}
               canReadFleet={canReadFleet}
+              canBrowsePackages={canBrowsePackages}
               canOpenPackage={canOpenPackage}
               onClearFilters={clearFilters}
               sort={packageSort}
@@ -417,6 +419,7 @@ export function VulnerabilitiesPage() {
               draft={transitionDraft}
               search={transitionSearch}
               canReadFleet={canReadFleet}
+              canBrowsePackages={canBrowsePackages}
               canOpenPackage={canOpenPackage}
               onDraft={setTransitionDraft}
               onState={(next) =>
@@ -538,6 +541,7 @@ function AssessmentPanels({
   groups,
   filtered,
   canReadFleet,
+  canBrowsePackages,
   canOpenPackage,
   onClearFilters,
   sort,
@@ -548,6 +552,7 @@ function AssessmentPanels({
   readonly groups: readonly VulnerabilityPackageGroup[]
   readonly filtered: boolean
   readonly canReadFleet: boolean
+  readonly canBrowsePackages: boolean
   readonly canOpenPackage: boolean
   readonly onClearFilters: () => void
   readonly sort: TableSort<PackageSortKey>
@@ -569,6 +574,7 @@ function AssessmentPanels({
           groups={groups}
           filtered={filtered}
           canReadFleet={canReadFleet}
+          canBrowsePackages={canBrowsePackages}
           canOpenPackage={canOpenPackage}
           onClearFilters={onClearFilters}
           sort={sort}
@@ -731,7 +737,13 @@ function AssessmentPanels({
               <EmptyState
                 title="No available-provider trend yet"
                 description="Trend points begin with available advisory refreshes."
-                action={<Link to="/software">Review package inventory</Link>}
+                action={
+                  canBrowsePackages ? (
+                    <Link to={consoleHref('packages')}>
+                      Review package inventory
+                    </Link>
+                  ) : undefined
+                }
               />
             }
           />
@@ -761,6 +773,7 @@ export function RetainedFindings({
   groups,
   filtered,
   canReadFleet,
+  canBrowsePackages,
   canOpenPackage,
   onClearFilters,
   sort,
@@ -773,6 +786,7 @@ export function RetainedFindings({
   readonly groups: readonly VulnerabilityPackageGroup[]
   readonly filtered: boolean
   readonly canReadFleet: boolean
+  readonly canBrowsePackages: boolean
   readonly canOpenPackage: boolean
   readonly onClearFilters: () => void
   readonly sort: TableSort<PackageSortKey>
@@ -903,7 +917,13 @@ export function RetainedFindings({
             <EmptyState
               title="No retained findings"
               description={`The latest assessment retained no advisory for a mapped package. Unmapped packages and unavailable providers are counted below; they are not zero findings.${hasUnmappedFormulae ? ` ${unmappedFormulaReview}` : ''}`}
-              action={<Link to="/software">Review package inventory</Link>}
+              action={
+                canBrowsePackages ? (
+                  <Link to={consoleHref('packages')}>
+                    Review package inventory
+                  </Link>
+                ) : undefined
+              }
             />
           )
         }
@@ -1140,6 +1160,7 @@ function FindingChangesPanel({
   draft,
   search,
   canReadFleet,
+  canBrowsePackages,
   canOpenPackage,
   onDraft,
   onState,
@@ -1154,6 +1175,7 @@ function FindingChangesPanel({
   readonly draft: string
   readonly search: string
   readonly canReadFleet: boolean
+  readonly canBrowsePackages: boolean
   readonly canOpenPackage: boolean
   readonly onDraft: (value: string) => void
   readonly onState: (state: FindingTransitionState) => void
@@ -1271,7 +1293,13 @@ function FindingChangesPanel({
               <EmptyState
                 title={`No ${state} finding changes`}
                 description="Change history begins with the first available advisory refresh after this feature was enabled."
-                action={<Link to="/software">Review package inventory</Link>}
+                action={
+                  canBrowsePackages ? (
+                    <Link to={consoleHref('packages')}>
+                      Review package inventory
+                    </Link>
+                  ) : undefined
+                }
               />
             ) : (
               <EmptyState

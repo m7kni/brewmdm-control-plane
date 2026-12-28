@@ -378,6 +378,7 @@ function renderFindings(items, filters = {}, truncated = false) {
         groups: orderedPackageGroups(items, activeFilters, sort),
         filtered: isFiltered(activeFilters),
         canReadFleet: true,
+        canBrowsePackages: true,
         canOpenPackage: true,
         onClearFilters: () => undefined,
         sort,

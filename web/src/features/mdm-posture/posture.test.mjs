@@ -1770,7 +1770,10 @@ test('device posture views hide fleet-only posture links from scoped sessions', 
   const scopedOs = renderWithScope(
     devicePage.RuleEvidenceDetails,
     ruleProps(osRule),
-    { capabilities: ['fleet.read', 'operations.read'], deviceGroupScoped: true },
+    {
+      capabilities: ['fleet.read', 'operations.read'],
+      deviceGroupScoped: true,
+    },
   )
   assert.doesNotMatch(scopedOs, /href="\/compliance\/device-posture/u)
   assert.doesNotMatch(scopedOs, /href="\/compliance\/os-updates"/u)

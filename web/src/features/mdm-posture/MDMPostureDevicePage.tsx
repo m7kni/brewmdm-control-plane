@@ -12,6 +12,7 @@ import {
   Skeleton,
   Timestamp,
 } from '../../components'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import {
   ConsoleAPIError,
   consoleAPIErrorIsPermission,
@@ -104,7 +105,12 @@ export function RuleEvidenceDetails({
   readonly deviceExceptionHref: string
   readonly onFollow?: () => void
 }) {
-  const mayReadUpdateCatalogue = useCapability('operations.read')
+  const capabilities = useCapabilities()
+  const canOpenPosture = consoleLinkVisible('mdm-posture', capabilities)
+  const mayReadUpdateCatalogue = consoleLinkVisible(
+    'mdm-update-latest',
+    capabilities,
+  )
   const platform = updateDelayPlatform(device.platform)
   const osBounds = osVersionBoundsText(rule)
   const needsOSReference =
@@ -124,6 +130,12 @@ export function RuleEvidenceDetails({
     group === undefined
       ? groupExceptionsAnchor
       : `${groupExceptionsAnchor}-${group.id}`
+  const exceptionLabel =
+    exception === null
+      ? null
+      : group === undefined
+        ? exceptionScopeText(exception)
+        : `Device group exception (${group.groupName})`
   return (
     <>
       {delayUnset
@@ -151,7 +163,9 @@ export function RuleEvidenceDetails({
       )}
       {needsOSReference ? (
         <>
-          {platform !== null && (delayUnset || fleet === undefined) ? (
+          {canOpenPosture &&
+          platform !== null &&
+          (delayUnset || fleet === undefined) ? (
             <>
               {' '}
               <Link to={updateDelayHref(platform)} onClick={onFollow}>
@@ -164,7 +178,7 @@ export function RuleEvidenceDetails({
           {!delayUnset && mayReadUpdateCatalogue ? (
             <>
               {' '}
-              <Link to="/compliance/os-updates" onClick={onFollow}>
+              <Link to={consoleHref('mdm-update-latest')} onClick={onFollow}>
                 Check the update catalogue
               </Link>
               .
@@ -175,19 +189,23 @@ export function RuleEvidenceDetails({
       {exception !== null ? (
         <>
           {' '}
-          <Link
-            to={cohort ? `${posturePath}#${groupAnchor}` : deviceExceptionHref}
-            onClick={onFollow}
-          >
-            {group === undefined
-              ? exceptionScopeText(exception)
-              : `Device group exception (${group.groupName})`}
-          </Link>{' '}
+          {!cohort || canOpenPosture ? (
+            <Link
+              to={
+                cohort ? `${posturePath}#${groupAnchor}` : deviceExceptionHref
+              }
+              onClick={onFollow}
+            >
+              {exceptionLabel}
+            </Link>
+          ) : (
+            exceptionLabel
+          )}{' '}
           expires{' '}
           <Timestamp value={{ kind: 'rfc3339', value: exception.expiresAt }} />.
         </>
       ) : null}
-      {exception === null && !needsOSReference ? (
+      {exception === null && !needsOSReference && canOpenPosture ? (
         <>
           {' '}
           <Link
@@ -338,6 +356,7 @@ function DevicePostureRead({
   const location = useLocation()
   const section = useRef<HTMLElement>(null)
   const active = useRef(false)
+  const canOpenPosture = consoleLinkVisible('mdm-posture', useCapabilities())
   const mayRunScripts = useCapability('scripts.run')
   const [view, setView] = useState<api.DeviceView | null>(null)
   const [read, setRead] = useState<'loading' | 'ready' | 'failed' | 'denied'>(
@@ -495,11 +514,13 @@ function DevicePostureRead({
           Local posture. This is not a cloud access verdict, and nothing on the
           device changes because of it.
         </p>
-        <p>
-          <Link to="/compliance/device-posture">
-            {nativeRecord ? 'Fleet posture' : 'Device posture'}
-          </Link>
-        </p>
+        {canOpenPosture ? (
+          <p>
+            <Link to={consoleHref('mdm-posture')}>
+              {nativeRecord ? 'Fleet posture' : 'Device posture'}
+            </Link>
+          </p>
+        ) : null}
         <Button
           variant="secondary"
           disabled={read === 'loading' || busy}
