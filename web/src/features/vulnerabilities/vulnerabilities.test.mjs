@@ -1126,6 +1126,166 @@ test(
   },
 )
 
+test(
+  'empty-state package inventory links stay hidden in scoped and mixed sessions',
+  { timeout: 60_000 },
+  async (t) => {
+    const app = await createServer({
+      server: { host: '127.0.0.1', port: 0, ws: false },
+    })
+    t.after(() => app.close())
+    await app.listen()
+    const origin = `http://127.0.0.1:${app.httpServer.address().port}`
+    const browser = await chromium.launch({
+      headless: true,
+      ...browserLaunchOptions(),
+    })
+    t.after(() => browser.close())
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    const overview = sampleOverview()
+    overview.states.findings = 0
+    const sessions = {
+      fleet: {
+        authenticated: true,
+        userId: '11111111-1111-4111-8111-111111111111',
+        displayName: 'Fixture auditor',
+        role: 'auditor',
+        ownerAuthority: false,
+        scope: 'general',
+        capabilities: ['fleet.read', 'vulnerabilities.read'],
+        idleExpiresAt: '2099-01-01T01:00:00Z',
+        absoluteExpiresAt: '2099-01-01T02:00:00Z',
+      },
+      scoped: {
+        authenticated: true,
+        userId: '11111111-1111-4111-8111-111111111111',
+        displayName: 'Fixture scoped reader',
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: ['fleet.read', 'vulnerabilities.read'],
+        assignments: [
+          {
+            id: '22222222-2222-4222-8222-222222222222',
+            customRoleId: '33333333-3333-4333-8333-333333333333',
+            limited: true,
+            capabilities: ['fleet.read', 'vulnerabilities.read'],
+          },
+        ],
+        idleExpiresAt: '2099-01-01T01:00:00Z',
+        absoluteExpiresAt: '2099-01-01T02:00:00Z',
+      },
+      mixed: {
+        authenticated: true,
+        userId: '11111111-1111-4111-8111-111111111111',
+        displayName: 'Fixture mixed reader',
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: ['fleet.read', 'vulnerabilities.read'],
+        assignments: [
+          {
+            id: '22222222-2222-4222-8222-222222222222',
+            customRoleId: '33333333-3333-4333-8333-333333333333',
+            limited: false,
+            capabilities: ['vulnerabilities.read'],
+          },
+          {
+            id: '44444444-4444-4444-8444-444444444444',
+            customRoleId: '55555555-5555-4555-8555-555555555555',
+            limited: true,
+            capabilities: ['fleet.read'],
+          },
+        ],
+        idleExpiresAt: '2099-01-01T01:00:00Z',
+        absoluteExpiresAt: '2099-01-01T02:00:00Z',
+      },
+    }
+    let session = sessions.fleet
+    await page.route('**/*', (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (url.origin !== origin || request.method() !== 'GET')
+        return route.abort()
+      switch (url.pathname) {
+        case '/api/v1/session':
+          return route.fulfill({
+            headers: {
+              'Set-Cookie':
+                '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
+            },
+            json: session,
+          })
+        case '/api/v1/vulnerabilities':
+          return route.fulfill({ json: overview })
+        case '/api/v1/vulnerabilities/packages':
+        case '/api/v1/vulnerabilities/changes':
+          return route.fulfill({ json: { items: [], truncated: false } })
+        case '/api/v1/vulnerabilities/trend':
+          return route.fulfill({ json: { items: [] } })
+        default:
+          return url.pathname.startsWith('/api/')
+            ? route.fulfill({ status: 404, json: {} })
+            : route.continue()
+      }
+    })
+
+    const softwareLinks = page.locator('a[href="/software"]')
+    const reviewLinks = page.getByRole('link', {
+      name: 'Review package inventory',
+    })
+
+    await page.goto(`${origin}/software/vulnerabilities`)
+    await expect(
+      page.getByRole('heading', { name: 'No retained findings' }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'No detected finding changes' }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'No available-provider trend yet' }),
+    ).toBeVisible()
+    await expect(reviewLinks).toHaveCount(3)
+
+    session = sessions.scoped
+    await page.reload()
+    await expect(
+      page.getByRole('heading', { name: 'No retained findings' }),
+    ).toBeVisible()
+    await expect(
+      page.getByText('The latest assessment retained no advisory'),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'No detected finding changes' }),
+    ).toBeVisible()
+    await expect(
+      page.getByText('Change history begins with the first available advisory'),
+    ).toBeVisible()
+    await expect(
+      page.getByText('unavailable in a group-scoped session'),
+    ).toBeVisible()
+    await expect(softwareLinks).toHaveCount(0)
+
+    session = sessions.mixed
+    await page.reload()
+    await expect(
+      page.getByRole('heading', { name: 'No retained findings' }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'No detected finding changes' }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'No available-provider trend yet' }),
+    ).toBeVisible()
+    await expect(
+      page.getByText('Trend points begin with available advisory refreshes.'),
+    ).toBeVisible()
+    await expect(softwareLinks).toHaveCount(0)
+  },
+)
+
 function sampleOverview() {
   return {
     refresh: {

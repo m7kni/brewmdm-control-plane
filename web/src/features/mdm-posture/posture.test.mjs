@@ -1641,3 +1641,138 @@ test('device and fleet posture parsers enforce remediation episode and status sh
     }),
   )
 })
+
+test('device posture views hide fleet-only posture links from scoped sessions', () => {
+  const renderWithScope = (component, props, options) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        {
+          initialEntries: [
+            '/devices/enrolments/22222222-2222-4222-8222-222222222222?tab=compliance',
+          ],
+        },
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'custom',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            ...options,
+          },
+          createElement(component, props),
+        ),
+      ),
+    )
+
+  for (const nativeRecord of [true, false]) {
+    const fleetHeader = renderWithScope(
+      devicePage.DevicePostureSection,
+      { lookupId: '22222222-2222-4222-8222-222222222222', nativeRecord },
+      { capabilities: ['fleet.read'] },
+    )
+    assert.match(fleetHeader, /href="\/compliance\/device-posture"/u)
+    const scopedHeader = renderWithScope(
+      devicePage.DevicePostureSection,
+      { lookupId: '22222222-2222-4222-8222-222222222222', nativeRecord },
+      { capabilities: ['fleet.read'], deviceGroupScoped: true },
+    )
+    assert.doesNotMatch(scopedHeader, /href="\/compliance\/device-posture"/u)
+  }
+
+  const fleet = api.parseFleet(fixture('fleet'))
+  const mac = fleet.devices.find(
+    (candidate) =>
+      candidate.platform === 'macos' &&
+      candidate.verdict.rules.some(
+        (rule) =>
+          rule.ruleId === 'os-current' && rule.reason === 'reference-missing',
+      ),
+  )
+  assert.ok(mac)
+  const osRule = mac.verdict.rules.find((rule) => rule.ruleId === 'os-current')
+  const regularRule = mac.verdict.rules.find(
+    (rule) => rule.ruleId !== 'os-current' && rule.exception === null,
+  )
+  assert.ok(regularRule)
+
+  const ruleProps = (rule) => ({
+    device: mac,
+    rule,
+    bounds: fleet,
+    deviceExceptionHref:
+      '/devices/enrolments/22222222-2222-4222-8222-222222222222?tab=compliance#posture-device-exceptions',
+  })
+
+  assert.match(
+    renderWithScope(devicePage.RuleEvidenceDetails, ruleProps(regularRule), {
+      capabilities: ['fleet.read'],
+    }),
+    /href="\/compliance\/device-posture#posture-rule-/u,
+  )
+  const scopedRegular = renderWithScope(
+    devicePage.RuleEvidenceDetails,
+    ruleProps(regularRule),
+    { capabilities: ['fleet.read'], deviceGroupScoped: true },
+  )
+  assert.doesNotMatch(scopedRegular, /href="\/compliance\/device-posture/u)
+  assert.doesNotMatch(scopedRegular, /Open posture rule/u)
+
+  const cohortRule = {
+    ...regularRule,
+    exception: {
+      id: '88888888-8888-4888-8888-888888888889',
+      expiresAt: '2099-01-01T00:00:00Z',
+      scope: 'cohort',
+      groupId: '99999999-9999-4999-8999-999999999999',
+    },
+  }
+  assert.match(
+    renderWithScope(devicePage.RuleEvidenceDetails, ruleProps(cohortRule), {
+      capabilities: ['fleet.read'],
+    }),
+    /href="\/compliance\/device-posture#posture-group-exceptions"/u,
+  )
+  const scopedCohort = renderWithScope(
+    devicePage.RuleEvidenceDetails,
+    ruleProps(cohortRule),
+    { capabilities: ['fleet.read'], deviceGroupScoped: true },
+  )
+  assert.doesNotMatch(scopedCohort, /href="\/compliance\/device-posture/u)
+  assert.match(scopedCohort, /Device group exception/u)
+
+  const deviceRule = {
+    ...regularRule,
+    exception: {
+      id: '88888888-8888-4888-8888-888888888890',
+      expiresAt: '2099-01-01T00:00:00Z',
+      scope: 'device',
+    },
+  }
+  assert.match(
+    renderWithScope(devicePage.RuleEvidenceDetails, ruleProps(deviceRule), {
+      capabilities: ['fleet.read'],
+      deviceGroupScoped: true,
+    }),
+    /href="[^"]*#posture-device-exceptions"/u,
+  )
+
+  const fleetOs = renderWithScope(
+    devicePage.RuleEvidenceDetails,
+    ruleProps(osRule),
+    { capabilities: ['fleet.read', 'operations.read'] },
+  )
+  assert.match(
+    fleetOs,
+    /href="\/compliance\/device-posture#posture-macos-update-delay-setting"/u,
+  )
+  assert.match(fleetOs, /href="\/compliance\/os-updates"/u)
+  const scopedOs = renderWithScope(
+    devicePage.RuleEvidenceDetails,
+    ruleProps(osRule),
+    { capabilities: ['fleet.read', 'operations.read'], deviceGroupScoped: true },
+  )
+  assert.doesNotMatch(scopedOs, /href="\/compliance\/device-posture/u)
+  assert.doesNotMatch(scopedOs, /href="\/compliance\/os-updates"/u)
+  assert.match(scopedOs, /latest-release reference/u)
+})
