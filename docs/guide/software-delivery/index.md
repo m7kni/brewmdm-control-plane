@@ -129,8 +129,13 @@ of the installer bytes.
 On a signed package item, use **Self-service** to offer a deliverable revision
 to a device group. An offer is not an assignment: nothing is queued just because
 a device belongs to the group. On an eligible Mac, open **Software Catalogue**
-in the companion and choose **Signed packages**. The companion submits the
+in the companion and choose **Packages and App Store**. The companion submits the
 request through the daemon; the control plane delivers the package through MDM.
+
+From Mac agent 0.3.70, each row says what the Mac already has. A current app has no
+button, an older one offers **Update** and a missing one offers **Request**. **Installed
+version: Unknown** means that the server has no recent app list from the Mac. The Mac
+can still ask, and the server checks a new list before it delivers.
 
 In **Software > Requests**, look under **Managed app requests**. Unlike a
 Homebrew catalogue approval, this decision concerns an install on the requesting
