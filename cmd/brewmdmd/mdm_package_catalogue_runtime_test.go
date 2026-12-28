@@ -327,8 +327,8 @@ func TestHostedPackageFromNativeCommandOnDeviceOrigin(t *testing.T) {
 		t.Helper()
 		before := signals.counts().transactions
 		assertStatus(serve(target, http.MethodGet, byteRange), http.StatusNotFound)
-		if signals.counts().transactions != before+1 {
-			t.Fatal("hosted store refusal did not emit one bounded transaction event")
+		if signals.counts().transactions != before {
+			t.Fatal("hosted store refusal was logged as a failed transaction")
 		}
 	}
 	response := serve(manifest, http.MethodGet, "")
@@ -410,12 +410,17 @@ func TestHostedPackageFromNativeCommandOnDeviceOrigin(t *testing.T) {
 	}
 	assertStoreRefusal(manifest, "")
 	assertStoreRefusal(pkg, "bytes=0-15")
+	// A real database fault on the same path is still reported, once.
+	if _, err := seed.Exec(ctx, `ALTER TABLE mdm_enrolments RENAME TO mdm_enrolments_absent`); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus(serve(manifest, http.MethodGet, ""), http.StatusServiceUnavailable)
 	got := signals.counts()
 	if got.access != 0 || got.started != 0 || got.completed != 0 {
 		t.Error("hosted traffic reached the HTTP request logger or gateway observer")
 	}
-	if got.transactions != 5 {
-		t.Error("transaction events did not match the five hosted store refusals only")
+	if got.transactions != 1 {
+		t.Error("transaction events did not match the one hosted database fault")
 	}
 	if got.unexpected != 0 {
 		t.Error("hosted traffic emitted an unclassified log record")
@@ -448,7 +453,7 @@ func TestHostedPackageFromNativeCommandOnDeviceOrigin(t *testing.T) {
 	if err := server.Shutdown(shutdown); err != nil {
 		t.Fatal("fixture server did not shut down cleanly")
 	}
-	if got := signals.counts(); got != (stageHostedSignalCounts{transactions: 5, access: 2, started: 2, completed: 2}) {
+	if got := signals.counts(); got != (stageHostedSignalCounts{transactions: 1, access: 2, started: 2, completed: 2}) {
 		t.Error("HTTP logs did not match the two console control requests only")
 	}
 	started, ended := recorder.Started(), recorder.Ended()
