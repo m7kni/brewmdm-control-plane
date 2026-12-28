@@ -767,6 +767,100 @@ VALUES($1,$2,'com.example.wifi',$3,true,'declarative','declarative_eligible',sha
 	if status, body := read(groupReader, mdmBuilderLibraryPath, nil); status != http.StatusForbidden || strings.Contains(body, `"items"`) {
 		t.Fatalf("group-only reader: status=%d, want 403 without items", status)
 	}
+
+	t.Run("delivery counts cover direct overlap, partial failure and withdrawal", func(t *testing.T) {
+		partialMac := seedProfileScopeEnrolment(ctx, t, pool, "delivery-partial")
+		withdrawMac := seedProfileScopeEnrolment(ctx, t, pool, "delivery-withdraw")
+		tx, err := h.MigrationPool().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := tx.Exec(ctx, query, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		deliveryProfile := uuid.New()
+		exec(`INSERT INTO mdm_profiles(id,profile_identifier,profile_uuid,raw_profile,raw_sha256,payload_types,source)
+VALUES($1,'com.example.delivery',$2,'delivery',sha256('delivery'::bytea),ARRAY['com.apple.wifi.managed'],'raw_upload')`, deliveryProfile, uuid.New())
+		partialGroup := uuid.New()
+		exec(`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Delivery Partial',2,$2,now(),now())`, partialGroup, actor)
+		exec(`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at,previous_revision)
+VALUES($1,1,'Delivery Partial',sha256(''::bytea),$2,now(),NULL),($1,2,'Delivery Partial',sha256(''::bytea),$2,now(),1)`, partialGroup, actor)
+		exec(`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,2,$2)`, partialGroup, partialMac)
+		partialClaim := uuid.New()
+		exec(`INSERT INTO mdm_layer_assignments(id,authoring_kind,selector_kind,group_id,display_name,current_revision,created_by_user_id,created_at)
+VALUES($1,'profile','group',$2,'Partial group claim',1,$3,now())`, partialClaim, partialGroup, actor)
+		exec(`INSERT INTO mdm_layer_assignment_revisions(assignment_id,revision,state,profile_id,actor_user_id,actor_session_id,idempotency_digest,request_fingerprint,created_at)
+VALUES($1,1,'claim',$2,$3,$4,sha256(uuid_send($1)),sha256(''::bytea),now())`, partialClaim, deliveryProfile, actor, session)
+		// Two compile units for the same claim on one Mac: one effective, one failed.
+		evaluation, unitOK, unitFail := uuid.New(), uuid.New(), uuid.New()
+		exec(`INSERT INTO mdm_layer_evaluations(id,enrolment_id,sequence,status,targeting,adapter_version,generation,retained_generation,claim_inputs,causing_revisions,trigger_kinds,evaluated_at)
+VALUES($1,$2,1,'selected','live','fixture',1,0,'[]','[]','{}',now())`, evaluation, partialMac)
+		exec(`INSERT INTO mdm_layer_device_state(enrolment_id,accepted_generation,accepted_evaluation_id,latest_evaluation_id,latest_sequence,dirty_seq,evaluated_seq)
+VALUES($1,1,$2,$2,1,1,1)`, partialMac, evaluation)
+		exec(`INSERT INTO mdm_layer_generation_entries(enrolment_id,generation,canonical_key,desired,value,source_assignment_id,source_revision,authoring_kind,selector_kind,selector_id,selector_revision,group_priority,group_priority_revision,targeting,compile_unit)
+VALUES($1,1,'delivery.ok','present','{}'::jsonb,$2,1,'profile','group',$3::uuid::text,2,1,1,'live','unit-ok'),
+      ($1,1,'delivery.fail','present','{}'::jsonb,$2,1,'profile','group',$3::uuid::text,2,1,1,'live','unit-fail')`, partialMac, partialClaim, partialGroup)
+		exec(`INSERT INTO mdm_profile_assignments(id,enrolment_id,profile_identifier,desired_profile_id,effective_profile_id,desired_present,desired_route,effective_route,route_reason,route_input_digest,generation,transition_state,owner,layer_generation)
+VALUES($1,$3,'com.example.delivery.ok',$4,$4,true,'imperative','imperative','imperative_below_product_floor',sha256(''::bytea),1,'effective','layer',1),
+      ($2,$3,'com.example.delivery.fail',$4,NULL,true,'imperative',NULL,'imperative_below_product_floor',sha256(''::bytea),1,'failed','layer',1)`, unitOK, unitFail, partialMac, deliveryProfile)
+		exec(`INSERT INTO mdm_layer_units(enrolment_id,compile_unit,profile_assignment_id,last_changed_generation,authority_generation,contributors_digest,profile_id)
+VALUES($1,'unit-ok',$2,1,1,sha256(''::bytea),$4),($1,'unit-fail',$3,1,1,sha256(''::bytea),$4)`, partialMac, unitOK, unitFail, deliveryProfile)
+		// Same Mac holds both a direct effective assignment and an unevaluated layered claim.
+		directLayerClaim := uuid.New()
+		exec(`INSERT INTO mdm_layer_assignments(id,authoring_kind,selector_kind,enrolment_id,display_name,current_revision,created_by_user_id,created_at)
+VALUES($1,'profile','device',$2,'Direct overlap claim',1,$3,now())`, directLayerClaim, auditor.enrolment, actor)
+		exec(`INSERT INTO mdm_layer_assignment_revisions(assignment_id,revision,state,profile_id,actor_user_id,actor_session_id,idempotency_digest,request_fingerprint,created_at)
+VALUES($1,1,'claim',$2,$3,$4,sha256(uuid_send($1)),sha256(''::bytea),now())`, directLayerClaim, deliveryProfile, actor, session)
+		exec(`INSERT INTO mdm_profile_assignments(id,enrolment_id,profile_identifier,desired_profile_id,effective_profile_id,desired_present,desired_route,effective_route,route_reason,route_input_digest,generation,transition_state)
+VALUES($1,$2,'com.example.delivery',$3,$3,true,'imperative','imperative','imperative_below_product_floor',sha256(''::bytea),1,'effective'),
+      ($4,$5,'com.example.delivery',NULL,NULL,false,'imperative',NULL,'imperative_below_product_floor',sha256(''::bytea),1,'imperative_remove_pending')`, uuid.New(), auditor.enrolment, deliveryProfile, uuid.New(), withdrawMac)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		want := targetsRead{Total: 2, OK: 1, Warn: 0, Fail: 1, Withdrawing: 1}
+		query := func(r *http.Request) { r.URL.RawQuery = "configurationId=" + deliveryProfile.String() }
+		status, body := read(auditor, mdmBuilderLibraryPath, query)
+		var full libraryRead
+		if status != http.StatusOK || json.Unmarshal([]byte(body), &full) != nil || len(full.Items) != 1 {
+			t.Fatalf("full delivery read: status=%d body=%s", status, body)
+		}
+		got := full.Items[0]
+		if got.Targets != want || got.Worst != builderread.StatusFail || got.LayerAssignments == nil ||
+			got.LayerAssignments.Groups != 1 || got.LayerAssignments.Devices != 1 ||
+			!slices.Equal(got.LayerAssignments.GroupNames, []string{"Delivery Partial"}) ||
+			!slices.Equal(got.LayerAssignments.GroupIDs, []string{partialGroup.String()}) {
+			t.Fatalf("full delivery item = %+v", got)
+		}
+		status, body = read(fleetReader, mdmBuilderLibraryPath, query)
+		var restrictedDelivery struct {
+			Items []struct {
+				ID               string      `json:"id"`
+				Targets          targetsRead `json:"targets"`
+				Worst            string      `json:"worst"`
+				LayerAssignments struct {
+					Groups     int64           `json:"groups"`
+					Devices    int64           `json:"devices"`
+					GroupNames json.RawMessage `json:"groupNames"`
+					GroupIDs   json.RawMessage `json:"groupIds"`
+				} `json:"layerAssignments"`
+			} `json:"items"`
+		}
+		if status != http.StatusOK || json.Unmarshal([]byte(body), &restrictedDelivery) != nil || len(restrictedDelivery.Items) != 1 {
+			t.Fatalf("restricted delivery read: status=%d body=%s", status, body)
+		}
+		r := restrictedDelivery.Items[0]
+		if r.ID != deliveryProfile.String() || r.Targets != want || r.Worst != builderread.StatusFail ||
+			r.LayerAssignments.Groups != 1 || r.LayerAssignments.Devices != 1 ||
+			string(r.LayerAssignments.GroupNames) != "null" || len(r.LayerAssignments.GroupIDs) != 0 ||
+			strings.Contains(body, "Delivery Partial") || strings.Contains(body, partialGroup.String()) {
+			t.Fatalf("restricted delivery item = %+v body=%s", r, body)
+		}
+	})
 }
 
 // Each family is truncated AFTER ordering by worst state: a FAIL that sorts

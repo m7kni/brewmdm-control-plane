@@ -127,7 +127,22 @@ var scopedProfilesLibrarySQL = visibleProfilesCTESQL("$6", "$7", "$4", "$5") + `
     FROM heads h JOIN mdm_profile_assignments p USING(profile_identifier)
     JOIN active e ON e.id=p.enrolment_id
     WHERE p.owner='direct'
-  ), intended AS (
+  )` + profileDeliveryCountsSQL + `, projected AS (
+    SELECT h.*,
+      (SELECT count(DISTINCT vp.profile_id) FROM visible_profile_rows vp WHERE vp.profile_identifier=h.profile_identifier) AS revision_count,
+      COALESCE(t.total,0) AS total, COALESCE(t.ok,0) AS ok, COALESCE(t.warn,0) AS warn, COALESCE(t.fail,0) AS fail,
+      COALESCE(history.withdrawing,0) AS withdrawing, COALESCE(history.ever_assigned,0) AS ever_assigned,
+      COALESCE(l.groups,0) AS layer_groups, COALESCE(l.devices,0) AS layer_devices,
+      ` + pairedStandingGroupsSQL + `, l.standing_platforms
+    FROM heads h LEFT JOIN totals t USING(profile_identifier) LEFT JOIN history USING(profile_identifier)
+    LEFT JOIN layer_counts l USING(profile_identifier)
+    WHERE $3::uuid IS NULL OR h.id=$3
+  )`
+
+// profileDeliveryCountsSQL resolves intended targets, layer delivery state,
+// layer refusals, delivery classification, totals and assignment history from
+// the caller's heads, active, claim_targets and direct CTEs.
+const profileDeliveryCountsSQL = `, intended AS (
     SELECT profile_identifier, enrolment_id FROM direct WHERE desired_present
     UNION
     SELECT profile_identifier, enrolment_id FROM claim_targets
@@ -185,16 +200,6 @@ var scopedProfilesLibrarySQL = visibleProfilesCTESQL("$6", "$7", "$4", "$5") + `
     SELECT d.profile_identifier, count(*) AS ever_assigned,
       count(*) FILTER (WHERE NOT d.desired_present AND d.transition_state<>'absent' AND i.enrolment_id IS NULL) AS withdrawing
     FROM direct d LEFT JOIN intended i USING(profile_identifier,enrolment_id) GROUP BY d.profile_identifier
-  ), projected AS (
-    SELECT h.*,
-      (SELECT count(DISTINCT vp.profile_id) FROM visible_profile_rows vp WHERE vp.profile_identifier=h.profile_identifier) AS revision_count,
-      COALESCE(t.total,0) AS total, COALESCE(t.ok,0) AS ok, COALESCE(t.warn,0) AS warn, COALESCE(t.fail,0) AS fail,
-      COALESCE(history.withdrawing,0) AS withdrawing, COALESCE(history.ever_assigned,0) AS ever_assigned,
-      COALESCE(l.groups,0) AS layer_groups, COALESCE(l.devices,0) AS layer_devices,
-      ` + pairedStandingGroupsSQL + `, l.standing_platforms
-    FROM heads h LEFT JOIN totals t USING(profile_identifier) LEFT JOIN history USING(profile_identifier)
-    LEFT JOIN layer_counts l USING(profile_identifier)
-    WHERE $3::uuid IS NULL OR h.id=$3
   )`
 
 // Keep the names and IDs in the same order, regardless of claim count.
@@ -255,65 +260,7 @@ const profileTargetsSQL = `
     SELECT p.profile_identifier, p.enrolment_id, p.desired_present, p.transition_state,
       p.effective_profile_id=p.desired_profile_id AS applied
     FROM heads h JOIN mdm_profile_assignments p USING(profile_identifier) WHERE p.owner='direct'
-  ), intended AS (
-    SELECT profile_identifier, enrolment_id FROM direct WHERE desired_present
-    UNION
-    SELECT profile_identifier, enrolment_id FROM claim_targets
-    UNION
-    SELECT p.profile_identifier, target.enrolment_id
-    FROM mdm_cohort_target_heads target
-    JOIN active e ON e.id=target.enrolment_id AND e.authentication_generation=target.authentication_generation
-    JOIN mdm_cohort_desired_revisions revision ON revision.id=target.effective_revision_id
-    JOIN mdm_profiles p ON p.id=(revision.body #>> '{proposal,sourceId}')::uuid
-    JOIN heads h USING(profile_identifier)
-    WHERE target.desired_present AND revision.body #>> '{proposal,kind}'='profile'
-  ), layer_delivery AS (
-    SELECT t.profile_identifier, t.enrolment_id,
-      bool_or(delivery.transition_state='failed' OR EXISTS (
-        SELECT 1 FROM mdm_profile_delivery_issues issue WHERE issue.assignment_id=delivery.id AND issue.state IN ('parked','failed')
-      )) AS failed,
-      bool_and(COALESCE(delivery.transition_state='effective' AND delivery.effective_profile_id=delivery.desired_profile_id,false)) AS applied
-    FROM claim_targets t
-    JOIN mdm_layer_device_state state ON state.enrolment_id=t.enrolment_id AND state.dirty_seq=state.evaluated_seq
-    JOIN mdm_layer_evaluations latest ON latest.id=state.latest_evaluation_id AND latest.enrolment_id=t.enrolment_id
-      AND latest.status IN ('selected','unchanged')
-    JOIN mdm_layer_generation_entries entry ON entry.enrolment_id=t.enrolment_id AND entry.generation=state.accepted_generation
-      AND entry.source_assignment_id=t.assignment_id AND entry.source_revision=t.revision AND entry.desired='present'
-    LEFT JOIN mdm_layer_units unit ON unit.enrolment_id=entry.enrolment_id AND unit.compile_unit=entry.compile_unit
-    LEFT JOIN mdm_profile_assignments delivery ON delivery.id=unit.profile_assignment_id AND delivery.owner='layer'
-      AND delivery.enrolment_id=entry.enrolment_id AND delivery.layer_generation=unit.authority_generation AND delivery.desired_present
-      AND (unit.authority_generation=entry.generation OR EXISTS (
-        SELECT 1 FROM mdm_layer_generation_entries contributor
-        WHERE contributor.enrolment_id=entry.enrolment_id AND contributor.generation=unit.authority_generation
-          AND contributor.canonical_key=entry.canonical_key AND contributor.compile_unit=entry.compile_unit
-          AND contributor.source_assignment_id=entry.source_assignment_id AND contributor.source_revision=entry.source_revision
-      ))
-    GROUP BY t.profile_identifier,t.enrolment_id
-  ), layer_refusals AS (
-    SELECT DISTINCT t.profile_identifier,t.enrolment_id
-    FROM claim_targets t
-    JOIN mdm_layer_device_state state ON state.enrolment_id=t.enrolment_id AND state.dirty_seq=state.evaluated_seq
-    JOIN mdm_layer_evaluations latest ON latest.id=state.latest_evaluation_id AND latest.enrolment_id=t.enrolment_id
-    WHERE latest.rejection_claimants @> jsonb_build_array(jsonb_build_object('assignmentId',t.assignment_id,'revision',t.revision))
-  ), classified AS (
-    SELECT i.profile_identifier, i.enrolment_id,
-      CASE WHEN d.desired_present AND d.transition_state='failed' THEN 'failed'
-           WHEN d.desired_present AND d.transition_state='effective' AND d.applied THEN 'deployed'
-           WHEN d.desired_present THEN 'pending'
-           WHEN l.failed OR r.enrolment_id IS NOT NULL THEN 'failed'
-           WHEN l.applied THEN 'deployed' ELSE 'pending' END AS state
-    FROM intended i LEFT JOIN direct d USING(profile_identifier,enrolment_id)
-    LEFT JOIN layer_delivery l USING(profile_identifier,enrolment_id)
-    LEFT JOIN layer_refusals r USING(profile_identifier,enrolment_id)
-  ), totals AS (
-    SELECT profile_identifier, count(*) AS total, count(*) FILTER (WHERE state='deployed') AS ok,
-      count(*) FILTER (WHERE state='pending') AS warn, count(*) FILTER (WHERE state='failed') AS fail
-    FROM classified GROUP BY profile_identifier
-  ), history AS (
-    SELECT d.profile_identifier, count(*) AS ever_assigned,
-      count(*) FILTER (WHERE NOT d.desired_present AND d.transition_state<>'absent' AND i.enrolment_id IS NULL) AS withdrawing
-    FROM direct d LEFT JOIN intended i USING(profile_identifier,enrolment_id) GROUP BY d.profile_identifier
-  ), projected AS (
+  )` + profileDeliveryCountsSQL + `, projected AS (
     SELECT h.*, COALESCE(h.library_revision, (SELECT count(*) FROM mdm_profiles x WHERE x.profile_identifier=h.profile_identifier AND x.source<>'layer_compiled')) AS revision_count,
       COALESCE(t.total,0) AS total, COALESCE(t.ok,0) AS ok, COALESCE(t.warn,0) AS warn, COALESCE(t.fail,0) AS fail,
       COALESCE(history.withdrawing,0) AS withdrawing, COALESCE(history.ever_assigned,0) AS ever_assigned,
