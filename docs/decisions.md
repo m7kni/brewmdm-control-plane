@@ -143,6 +143,32 @@ Decided 2026-12-10.
 
 See [BrewMDM capabilities compared](guide/capabilities/index.md).
 
+### Ubuntu security updates use a reviewed package list and a host switch
+
+On Ubuntu 24.04 LTS hosts, BrewMDM installs security updates only from a server-signed, reviewed
+list of packages from the signed `noble-security` pocket, including linked dependency upgrades
+shown to the caller before confirmation. Anyone who holds `operations.create` within the host's
+scope may request an update, including agent credentials within their issuer's live rights, and
+authority is checked again before delivery. A separate root job on the host verifies the signed
+request itself and runs only the system package manager, taking no commands, sources or flags
+from the server. The host's own local switch starts off and must be enabled by a host
+administrator before any update can run; a root stop file stops new runs immediately. BrewMDM
+does not reboot the host or roll back a package change, reports reboot-required state before and
+after, and never retries an uncertain outcome automatically. The device signer, the Homebrew
+service account and the Mac agents gain no new rights.
+
+Why: many security updates require linked library upgrades, so refusing linked packages would
+block routine fixes, while requiring a reviewed list and an explicit local switch bounds root
+execution to verified Ubuntu security packages without widening Homebrew or signer privileges.
+
+Turned down: keeping Ubuntu security updates report-only, refusing linked dependency upgrades
+outright, reserving update requests for Owners and Admins alone, or granting root rights to the
+Homebrew service or device signer.
+
+Decided 2026-12-28.
+
+Code: `internal/authz` and `internal/auth/agent_grant.go`.
+
 ## What BrewMDM does not build
 
 ### No Secure Enclave custody of BrewMDM's own keys
