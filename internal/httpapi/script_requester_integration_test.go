@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/access"
@@ -29,6 +31,11 @@ func newScriptRequesterFixture(t *testing.T) *scriptRequesterFixture {
 	f := &scriptRequesterFixture{rootScriptFixture: root, people: newScriptRoleFixture(t, root.h), roles: access.NewService(root.h.ApplicationPool(), audit.NewPostgresAppender())}
 	f.admin = f.people.person(authz.Owner)
 	f.approve(t)
+	// A slow runner must not decide what a fetch delivers or closes. Fetches get
+	// the delivery fixture's longer check limit, from the first one that is made,
+	// so a test that makes none is not asked to show a check.
+	delivery := sync.OnceValue(func() func(context.Context) context.Context { return auth.NewDeliveryFixture(t) })
+	f.pollContext = func(ctx context.Context) context.Context { return delivery()(ctx) }
 	return f
 }
 
@@ -127,7 +134,6 @@ func (f *scriptRequesterFixture) wantOpen(t *testing.T, why string, mac workMac,
 func TestRunNowEndsWithItsRequestersRight(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
-	f.pollContext = auth.NewDeliveryFixture(t)
 	elsewhere := f.people.group(f.admin, "Other Macs")
 	unapproved := f.people.want(http.StatusCreated, f.admin, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Nobody assigned this")).ID
 	for _, test := range []struct {
@@ -313,7 +319,6 @@ func TestRunNowLookupFailureIsolated(t *testing.T) {
 func TestRunNowClosureUsesTheOriginalCredential(t *testing.T) {
 	t.Parallel()
 	f := newScriptRequesterFixture(t)
-	f.pollContext = auth.NewDeliveryFixture(t)
 	agent := f.people.agentOf(f.people.person(authz.Owner))
 	mac, shared, approved := f.newMac(t), f.newMac(t), f.newMac(t)
 	request := f.request(t, agent, f.script, mac, shared)
