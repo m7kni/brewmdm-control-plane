@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/quota"
 	"github.com/m7kni/brewmdm-control-plane/internal/retention"
 )
 
@@ -49,6 +50,11 @@ func TestRetentionJobPrunesSupersededListsAndOldReceipts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	var activeRunID string
+	var receiptTime time.Time
+	if err := pool.QueryRow(ctx, `SELECT run_id::text, completed_at FROM quota_maintenance_receipts WHERE affected_count=3`).Scan(&activeRunID, &receiptTime); err != nil {
+		t.Fatal(err)
+	}
 	task := RetentionClassesTask{TaskDomain: DomainRetention, Service: retention.NewService(pool, maintenanceRetentionAppender{}), PolicySource: source}
 	scheduler, err := NewScheduler(pool, time.Minute, []Schedule{{Domain: DomainRetention, Cadence: time.Hour, BatchSize: 2}}, []Task{task})
 	if err != nil {
@@ -67,6 +73,14 @@ func TestRetentionJobPrunesSupersededListsAndOldReceipts(t *testing.T) {
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM maintenance_domain_runs WHERE domain='quota' AND last_failed_at IS NOT NULL`).Scan(&remaining); err != nil || remaining != want {
 			t.Fatalf("pass %d: completed failure history = %d, want %d: %v", pass+1, remaining, want, err)
 		}
+	}
+	controller, err := quota.NewResolvedIdentityMaintenanceController(quota.CatalogueRequestPolicy{LocalUserMaximum: 1, LocalUserWindow: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := controller.RunResolvedIdentityPruning(ctx, pool, activeRunID, 100)
+	if err != nil || replay.RunID != activeRunID || replay.AffectedCount != 3 || !replay.CompletedAt.Equal(receiptTime) {
+		t.Fatalf("quota replay after pruning = %#v, %v; want original run with 3 affected at %v", replay, err, receiptTime)
 	}
 	view, err := NewHealthService(pool).Read(ctx, userID.String(), sessionID.String())
 	if err != nil {
