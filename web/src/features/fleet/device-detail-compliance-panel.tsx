@@ -195,7 +195,11 @@ export function ComplianceSection({
       key: 'outcome',
       header: 'Outcome',
       render: (item) => {
-        const hint = outcomeHint(item.outcome, workspace.device?.platform)
+        const hint = outcomeHint(
+          item.outcome,
+          workspace.device?.platform,
+          item.targetKind,
+        )
         return hint === null ? (
           presentation(item.outcome)
         ) : (
