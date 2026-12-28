@@ -357,10 +357,10 @@ SELECT e.id::text, COALESCE((SELECT f.value #>> '{}' FROM mdm_inventory_facts f
 	return scope, nil
 }
 
-// appAutoPatchValues are the ignore-all settings, which every Mac gets first.
+// Every Mac gets the ignore-all settings first, without any optional labels.
 // The direct System payload follows the upstream baseline. The wildcard ignores
 // all labels. See https://appautopatch.app/reference/preferences/#ignoredlabels.
-func appAutoPatchValues(ignoreExternalDrives bool, settings AppAutoPatchSettings, pinned bool) map[string]any {
+func appAutoPatchValues(ignoreExternalDrives bool, settings AppAutoPatchSettings, pinned bool, labels []string) map[string]any {
 	values := map[string]any{
 		"IgnoreExternalDrives": ignoreExternalDrives,
 		"IgnoredLabels":        []any{"*"},
@@ -373,6 +373,19 @@ func appAutoPatchValues(ignoreExternalDrives bool, settings AppAutoPatchSettings
 		values["LockSettings"] = true
 	}
 	settings.write(values)
+	if len(labels) > 0 {
+		optional := make([]any, len(labels))
+		for i, label := range labels {
+			optional[i] = label
+		}
+		values["OptionalLabels"] = optional
+	}
+	if settings.UpdateWithoutLogin {
+		// Both profiles bind the scheduler to the review. A background
+		// pass before activation would delay the first update by hours.
+		values["BackgroundPatchClosedAppsScheduler"] = "helperDaemon"
+		values["BackgroundPatchClosedAppsEnabled"] = len(labels) > 0
+	}
 	return values
 }
 
@@ -381,7 +394,7 @@ const appAutoPatchPreferences Payload = "app-auto-patch.preferences"
 func renderAppAutoPatchProfile(ignoreExternalDrives bool, settings AppAutoPatchSettings, pinned bool, limits Limits) (Profile, error) {
 	identifier, _, _ := profileIdentity(appAutoPatchPreferences)
 	return build(appAutoPatchPreferences, appAutoPatchPreferenceDomain, "App Auto-Patch preferences",
-		appAutoPatchValues(ignoreExternalDrives, settings, pinned), limits, appAutoPatchApprovalPayloads(identifier)...)
+		appAutoPatchValues(ignoreExternalDrives, settings, pinned, nil), limits, appAutoPatchApprovalPayloads(identifier)...)
 }
 
 // renderAppAutoPatchTitleProfile adds the reviewed labels to the ignore-all
@@ -391,12 +404,7 @@ func renderAppAutoPatchProfile(ignoreExternalDrives bool, settings AppAutoPatchS
 // Mac's profile list then shows which of the two it holds.
 // See https://appautopatch.app/reference/preferences/#optionallabels.
 func renderAppAutoPatchTitleProfile(ignoreExternalDrives bool, settings AppAutoPatchSettings, labels []string, limits Limits) (Profile, error) {
-	values := appAutoPatchValues(ignoreExternalDrives, settings, true)
-	optional := make([]any, len(labels))
-	for i, label := range labels {
-		optional[i] = label
-	}
-	values["OptionalLabels"] = optional
+	values := appAutoPatchValues(ignoreExternalDrives, settings, true, labels)
 	identifier, _, payloadUUID := profileIdentity(appAutoPatchPreferences)
 	profileUUID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("brewmdm.third-party-patcher.title-profile.v1\x00"+identifier)).String()
 	return buildAs(identifier, profileUUID, payloadUUID, appAutoPatchPreferences, appAutoPatchPreferenceDomain, "App Auto-Patch preferences", values, limits, appAutoPatchApprovalPayloads(identifier)...)
