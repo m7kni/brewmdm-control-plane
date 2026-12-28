@@ -104,9 +104,8 @@ appends or supersedes disagreement evidence transactionally.
 All rows in one endpoint catalogue observation must report the endpoint
 collector's one actual platform/architecture cell. Mixed cells are invalid. If
 a compatible authenticated platform fact exists, a mismatch is invalid rather
-than silently rewritten. The current device-facts contract is macOS-only, so
-this cross-observation check cannot prove a Linux endpoint until the Linux
-endpoint contract exists.
+than silently rewritten. The device-facts contract also accepts Linux reports;
+this design does not establish the cross-observation check for a Linux endpoint.
 
 Baseline activation is all-or-nothing. A failed or partial refresh leaves the
 last complete snapshot selected with its original source and age. It cannot
