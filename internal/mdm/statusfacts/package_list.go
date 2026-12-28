@@ -65,6 +65,10 @@ func (item Item) InstalledWithEmptyRemoval(ctx context.Context, tx pgx.Tx, enrol
 	}
 	// The canonical report is content-deduplicated. Its first receipt, not
 	// just a later application of those bytes, must postdate publication.
+	// An older digest can be reapplied between two applications of this
+	// patch. Only full reports have a last-application clock. Refuse any
+	// competing package evidence, even from before publication. An earlier
+	// empty incremental list carries no changes.
 	// Match precisely the two-element incremental patch, in either order.
 	var verified bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (
@@ -77,12 +81,18 @@ func (item Item) InstalledWithEmptyRemoval(ctx context.Context, tx pgx.Tx, enrol
  AND `+CurrentGenerationFactPredicate("fact")+`
  AND r.received_at>$5 AND r.received_at<=fact.observed_at
  AND NOT EXISTS (
-   SELECT 1 FROM mdm_declaration_status_reports newer
-   WHERE newer.enrolment_id=r.enrolment_id AND newer.authentication_generation=r.authentication_generation
-   AND newer.id<>r.id AND newer.received_at>=r.received_at
-   AND (newer.report='{}'::jsonb OR newer.report->'FullReport'='true'::jsonb
-     OR newer.report->'StatusItems' ?| ARRAY['package','package.list']
-     OR newer.report->'Errors' @> '[{"StatusItem":"package.list"}]'::jsonb))
+   SELECT 1 FROM mdm_declaration_status_reports other
+   WHERE other.enrolment_id=r.enrolment_id AND other.authentication_generation=r.authentication_generation
+   AND other.id<>r.id
+   AND (other.report='{}'::jsonb
+     OR other.report->'Errors' @> '[{"StatusItem":"package.list"}]'::jsonb
+     OR (other.report->'FullReport'='true'::jsonb AND (other.received_at>=r.received_at OR NOT EXISTS (
+       SELECT 1 FROM mdm_declaration_status_ingest ingest
+       WHERE ingest.enrolment_id=r.enrolment_id AND ingest.authentication_generation=r.authentication_generation
+       AND ingest.last_full_report_at<r.received_at)))
+     OR (other.report->'StatusItems' ?| ARRAY['package','package.list'] AND (
+       other.received_at>=r.received_at OR COALESCE(other.report #> '{StatusItems,package,list}',
+         other.report #> '{StatusItems,package.list}') IS DISTINCT FROM '[]'::jsonb))))
  AND r.report->'Errors'='[]'::jsonb AND COALESCE(r.report->'FullReport','false'::jsonb)='false'::jsonb
  AND source.patch IN (jsonb_build_array(fact.value,source.marker),jsonb_build_array(source.marker,fact.value))
  AND fact.value-'name'=jsonb_build_object('identifier',$4::text,'declaration-identifier',$6::text,'version',$7::text,'state','installed')
