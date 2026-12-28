@@ -1,16 +1,79 @@
 package maintenance
 
 import (
+	"context"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/retention"
 )
 
+func logRetentionResources(t *testing.T, stage string, pool *pgxpool.Pool) {
+	if runtime.GOOS != "linux" || !testing.Verbose() {
+		return
+	}
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	t.Logf("retention-probe %s heap_bytes=%d", stage, mem.HeapAlloc)
+	var fs syscall.Statfs_t
+	if syscall.Statfs(".", &fs) == nil {
+		t.Logf("retention-probe %s disk_available_bytes=%d", stage, uint64(fs.Bavail)*uint64(fs.Bsize))
+	}
+	readCounters := func(path, unit string, keys ...string) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return
+		}
+		for line := range strings.Lines(string(data)) {
+			fields := strings.Fields(line)
+			if len(fields) < 2 {
+				continue
+			}
+			for _, key := range keys {
+				if strings.TrimSuffix(fields[0], ":") == key {
+					if n, err := strconv.ParseUint(fields[1], 10, 64); err == nil {
+						t.Logf("retention-probe %s %s%s=%d", stage, key, unit, n)
+					}
+				}
+			}
+		}
+	}
+	readCounters("/proc/meminfo", "_KiB", "MemAvailable", "Shmem")
+	readCounters("/sys/fs/cgroup/memory.events", "_events", "low", "high", "max", "oom", "oom_kill", "oom_group_kill")
+	for _, key := range []string{"current", "peak"} {
+		data, err := os.ReadFile("/sys/fs/cgroup/memory." + key)
+		if err == nil {
+			if n, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64); err == nil {
+				t.Logf("retention-probe %s cgroup_%s_bytes=%d", stage, key, n)
+			}
+		}
+	}
+	if pool == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	var dbBytes, relationBytes, rows, rowBytes int64
+	if err := pool.QueryRow(ctx, `SELECT pg_database_size(current_database()),
+ pg_total_relation_size('maintenance_domain_runs'), count(*), coalesce(sum(pg_column_size(r)), 0)
+ FROM maintenance_domain_runs r`).Scan(&dbBytes, &relationBytes, &rows, &rowBytes); err == nil {
+		t.Logf("retention-probe %s db_bytes=%d relation_bytes=%d rows=%d row_bytes_total=%d", stage, dbBytes, relationBytes, rows, rowBytes)
+	}
+}
+
 func TestRetentionJobPrunesSupersededListsAndOldReceipts(t *testing.T) {
 	t.Parallel()
+	logRetentionResources(t, "before-schema", nil)
 	h := startMaintenanceSchema(t)
 	ctx, pool := t.Context(), h.ApplicationPool()
+	logRetentionResources(t, "before-fixture", pool)
 	userID, sessionID := seedMaintenanceHealthSession(ctx, t, h)
 	source := retention.NewRuntimePolicyService(pool, nil)
 	if err := source.Ensure(ctx); err != nil {
@@ -54,6 +117,7 @@ func TestRetentionJobPrunesSupersededListsAndOldReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	logRetentionResources(t, "after-setup", pool)
 	if ran, err := scheduler.RunOnce(ctx); err != nil || !ran {
 		t.Fatalf("RunOnce = %v, %v", ran, err)
 	}
@@ -68,6 +132,7 @@ func TestRetentionJobPrunesSupersededListsAndOldReceipts(t *testing.T) {
 			t.Fatalf("pass %d: completed failure history = %d, want %d: %v", pass+1, remaining, want, err)
 		}
 	}
+	logRetentionResources(t, "after-passes", pool)
 	view, err := NewHealthService(pool).Read(ctx, userID.String(), sessionID.String())
 	if err != nil {
 		t.Fatal(err)
