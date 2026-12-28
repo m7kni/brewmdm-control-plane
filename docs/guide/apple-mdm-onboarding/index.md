@@ -145,7 +145,9 @@ rollout. After retiring an automatically enrolled agent, an Owner must
 select **Try again** to replace it.
 
 Turning the setting off stops agent installs and new enrolments for that group.
-Agents that are already enrolled stay enrolled.
+Agents that are already enrolled stay enrolled. A retained agent enrolment
+record can prevent deletion of the target group; see
+[Delete a group](../../device-administration.md#delete-a-group).
 
 ## Account-driven enrolment
 

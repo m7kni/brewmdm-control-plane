@@ -5,7 +5,7 @@ reader: operator
 
 # Device administration in the console
 
-This page covers saved views, device records, scripts, patching, endpoint secrets and security
+This page covers saved views, device records, groups, scripts, patching, endpoint secrets and security
 benchmarks.
 
 ## Saved device views
@@ -560,6 +560,22 @@ enrolling again, or once BrewMDM no longer counts the copy as its own and has wi
 assignments now say, until the Mac no longer reports the app or BrewMDM manages the Mac again. BrewMDM never removes the
 app. An installer that left for a Mac which then enrolled again without answering is not on record, so such a Mac is not
 marked.
+
+## Delete a group
+
+Open **Devices > Groups**, select the group and open **Assigned items**. Remove its
+assignments before selecting **Delete group**. Deleting a group does not delete
+its devices.
+
+If the console says an automatic agent rollout targets the group, choose another
+target or turn off the rollout in the group that holds the Macs. If it says a
+retained agent enrolment record prevents deletion, keep the group to preserve
+the history, even if it has no members. The record does not necessarily mean
+an agent enrolled successfully. Other retained references can also prevent
+deletion.
+
+If the group changed while you were viewing it, refresh the page and check the
+group before trying again. A group managed in code must be changed there.
 
 ## Apps that a group change removes
 

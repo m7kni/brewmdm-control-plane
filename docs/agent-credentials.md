@@ -374,7 +374,9 @@ objects.
    group returns `409`. A layer priority or a retained assignment still
    blocks deletion, even after the assignment has been retracted. Do not
    remove the reference or recreate the group just to get a successful
-   response.
+   response. See [Delete a group](device-administration.md#delete-a-group)
+   for other blockers, including enabled rollouts and retained agent enrolment
+   records.
 
 For steps 4 and 5, an exact retry with the same key returns the original
 receipt. A different request based on a stale revision returns `409` with
