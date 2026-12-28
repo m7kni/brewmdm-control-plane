@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.17](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.16...v0.1.17) (2026-12-28)
+
+
+### Features
+
+* carry cask upgrade mode through campaigns and add stop-remaining action ([#395](https://github.com/m7kni/brewmdm-control-plane/issues/395)) ([0f38ded](https://github.com/m7kni/brewmdm-control-plane/commit/0f38ded26857ff27382dafb61b7b9751aba95355))
+* **db:** add migration 330 for campaign stop-remaining and Ubuntu security updates ([#394](https://github.com/m7kni/brewmdm-control-plane/issues/394)) ([e5247a7](https://github.com/m7kni/brewmdm-control-plane/commit/e5247a7b92c18fa687e518ce00a80cb7e14e5812))
+
+
+### Bug Fixes
+
+* **groups:** explain when enrolment history prevents deletion ([#376](https://github.com/m7kni/brewmdm-control-plane/issues/376)) ([34edf81](https://github.com/m7kni/brewmdm-control-plane/commit/34edf8141e55db81964a11f633b3ae6f470b0ac6))
+* isolate delivery authority integration tests with auth.NewDeliveryFixture ([#392](https://github.com/m7kni/brewmdm-control-plane/issues/392)) ([bbdba38](https://github.com/m7kni/brewmdm-control-plane/commit/bbdba388daa8fd6ef6e71f21c15badbb9923b9f0))
+* **mdm:** keep preparation held when report order is unclear ([#380](https://github.com/m7kni/brewmdm-control-plane/issues/380)) ([060bd3f](https://github.com/m7kni/brewmdm-control-plane/commit/060bd3f5de427aa3d0de60d2bb62fb855891dc8d))
+* **mdm:** require clear report history for preparation recovery ([#382](https://github.com/m7kni/brewmdm-control-plane/issues/382)) ([054c5e5](https://github.com/m7kni/brewmdm-control-plane/commit/054c5e5506d58ed01b3ecc04712a1f6a6b7ab18b))
+* **mdm:** verify held preparation against the original package report ([#377](https://github.com/m7kni/brewmdm-control-plane/issues/377)) ([4126dbf](https://github.com/m7kni/brewmdm-control-plane/commit/4126dbf737316f7a82115c2238b20348b3f7bbad))
+
 ## [0.1.16](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.15...v0.1.16) (2026-12-28)
 
 
