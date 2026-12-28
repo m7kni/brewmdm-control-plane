@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/fleetconfig"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layercompose"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	"github.com/m7kni/brewmdm-control-plane/internal/posture"
@@ -414,6 +416,86 @@ func TestMDMScopedLibrarySearchRevisionsAndLayerReadsAC3(t *testing.T) {
 	if rec := sendProfileScopeHTTP(router, opA, http.MethodGet, "/api/v1/mdm/profile-targets/"+sharedRev2.String(), ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("profile targets after group move=%d, want 404", rec.Code)
 	}
+
+	t.Run("exact delivery counts for full and restricted readers with hidden device", func(t *testing.T) {
+		macDirect := seedProfileScopeEnrolment(ctx, t, pool, "delivery-direct")
+		macPartial := seedProfileScopeEnrolment(ctx, t, pool, "delivery-partial")
+		macWithdraw := seedProfileScopeEnrolment(ctx, t, pool, "delivery-withdraw")
+		directGroup := seedProfileScopeGroup(ctx, t, pool, owner.session.UserID, "DirectTeam", 30, macDirect, macWithdraw)
+		partialGroup := seedProfileScopeGroup(ctx, t, pool, owner.session.UserID, "PartialTeam", 40, macPartial)
+		if _, err := pool.Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,g FROM access_assignments, unnest($2::uuid[]) AS g WHERE user_id=$1`, opA.session.UserID, []uuid.UUID{directGroup, partialGroup}); err != nil {
+			t.Fatal(err)
+		}
+		deliveryRev := insertProfile("com.example.delivery", "Delivery Counts", 1)
+		partialClaim := seedLayer(partialGroup, deliveryRev, "Partial Delivery")
+		_ = seedLayer(groupB, deliveryRev, "Hidden Delivery")
+		deviceClaim := uuid.New()
+		digest := sha256.Sum256([]byte(uuid.NewString()))
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := tx.Exec(ctx, query, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec(`INSERT INTO mdm_layer_assignments(id,authoring_kind,selector_kind,enrolment_id,display_name,current_revision,created_by_user_id,created_at) VALUES($1,'profile','device',$2,'Direct overlap',1,$3,clock_timestamp())`, deviceClaim, macDirect, owner.session.UserID)
+		exec(`INSERT INTO mdm_layer_assignment_revisions(assignment_id,revision,state,profile_id,actor_user_id,actor_session_id,idempotency_digest,request_fingerprint,created_at) VALUES($1,1,'claim',$2,$3,$4,$5,$5,clock_timestamp())`, deviceClaim, deliveryRev, owner.session.UserID, owner.session.ID, digest[:])
+		// Two compile units for the same group claim on one Mac: one effective, one failed.
+		evaluation, unitOK, unitFail := uuid.New(), uuid.New(), uuid.New()
+		exec(`INSERT INTO mdm_layer_evaluations(id,enrolment_id,sequence,status,targeting,adapter_version,generation,retained_generation,claim_inputs,causing_revisions,trigger_kinds,evaluated_at) VALUES($1,$2,1,'selected','live','fixture',1,0,'[]','[]','{}',clock_timestamp())`, evaluation, macPartial)
+		exec(`INSERT INTO mdm_layer_device_state(enrolment_id,accepted_generation,accepted_evaluation_id,latest_evaluation_id,latest_sequence,dirty_seq,evaluated_seq) VALUES($1,1,$2,$2,1,1,1)`, macPartial, evaluation)
+		exec(`INSERT INTO mdm_layer_generation_entries(enrolment_id,generation,canonical_key,desired,value,source_assignment_id,source_revision,authoring_kind,selector_kind,selector_id,selector_revision,group_priority,group_priority_revision,targeting,compile_unit)
+VALUES($1,1,'delivery.ok','present','{}'::jsonb,$2,1,'profile','group',$3::uuid::text,1,40,1,'live','unit-ok'),
+      ($1,1,'delivery.fail','present','{}'::jsonb,$2,1,'profile','group',$3::uuid::text,1,40,1,'live','unit-fail')`, macPartial, partialClaim, partialGroup)
+		exec(`INSERT INTO mdm_profile_assignments(id,enrolment_id,profile_identifier,desired_profile_id,effective_profile_id,desired_present,desired_route,effective_route,route_reason,route_input_digest,generation,transition_state,owner,layer_generation)
+VALUES($1,$3,'com.example.delivery.ok',$4,$4,true,'imperative','imperative','imperative_below_product_floor',sha256(''::bytea),1,'effective','layer',1),
+      ($2,$3,'com.example.delivery.fail',$4,NULL,true,'imperative',NULL,'imperative_below_product_floor',sha256(''::bytea),1,'failed','layer',1)`, unitOK, unitFail, macPartial, deliveryRev)
+		exec(`INSERT INTO mdm_layer_units(enrolment_id,compile_unit,profile_assignment_id,last_changed_generation,authority_generation,contributors_digest,profile_id)
+VALUES($1,'unit-ok',$2,1,1,sha256(''::bytea),$4),($1,'unit-fail',$3,1,1,sha256(''::bytea),$4)`, macPartial, unitOK, unitFail, deliveryRev)
+		exec(`INSERT INTO mdm_profile_assignments(id,enrolment_id,profile_identifier,desired_profile_id,effective_profile_id,desired_present,desired_route,effective_route,route_reason,route_input_digest,generation,transition_state)
+VALUES($1,$2,'com.example.delivery',$3,$3,true,'imperative','imperative','imperative_below_product_floor',sha256('direct'::bytea),1,'effective'),
+      ($4,$5,'com.example.delivery',NULL,NULL,false,'imperative',NULL,'imperative_below_product_floor',sha256('withdraw'::bytea),1,'imperative_remove_pending')`, uuid.New(), macDirect, deliveryRev, uuid.New(), macWithdraw)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		path := "/api/v1/mdm/builder/library?configurationId=" + deliveryRev.String()
+		fullRec := sendProfileScopeHTTP(router, owner, http.MethodGet, path, "")
+		var full libraryRead
+		if fullRec.Code != http.StatusOK || json.Unmarshal(fullRec.Body.Bytes(), &full) != nil || len(full.Items) != 1 {
+			t.Fatalf("full delivery read=%d body=%s", fullRec.Code, fullRec.Body.String())
+		}
+		if got, want := full.Items[0].Targets, (targetsRead{Total: 3, OK: 1, Warn: 1, Fail: 1, Withdrawing: 1}); got != want ||
+			full.Items[0].Worst != builderread.StatusFail || full.Items[0].LayerAssignments == nil ||
+			full.Items[0].LayerAssignments.Groups != 2 || full.Items[0].LayerAssignments.Devices != 1 ||
+			!slices.Equal(full.Items[0].LayerAssignments.GroupNames, []string{"PartialTeam", "SecretBetaTeam"}) ||
+			!slices.Equal(full.Items[0].LayerAssignments.GroupIDs, []string{partialGroup.String(), groupB.String()}) {
+			t.Fatalf("full delivery item=%+v", full.Items[0])
+		}
+
+		scopedRec := sendProfileScopeHTTP(router, opA, http.MethodGet, path, "")
+		var scoped libraryRead
+		if scopedRec.Code != http.StatusOK || json.Unmarshal(scopedRec.Body.Bytes(), &scoped) != nil || len(scoped.Items) != 1 {
+			t.Fatalf("scoped delivery read=%d body=%s", scopedRec.Code, scopedRec.Body.String())
+		}
+		scopedBody := scopedRec.Body.String()
+		for _, secret := range []string{"SecretBetaTeam", groupB.String(), enrB.String()} {
+			if strings.Contains(scopedBody, secret) {
+				t.Fatalf("scoped delivery read leaked %q: %s", secret, scopedBody)
+			}
+		}
+		if got, want := scoped.Items[0].Targets, (targetsRead{Total: 2, OK: 1, Warn: 0, Fail: 1, Withdrawing: 1}); got != want ||
+			scoped.Items[0].Worst != builderread.StatusFail || scoped.Items[0].LayerAssignments == nil ||
+			scoped.Items[0].LayerAssignments.Groups != 1 || scoped.Items[0].LayerAssignments.Devices != 1 ||
+			!slices.Equal(scoped.Items[0].LayerAssignments.GroupNames, []string{"PartialTeam"}) ||
+			!slices.Equal(scoped.Items[0].LayerAssignments.GroupIDs, []string{partialGroup.String()}) {
+			t.Fatalf("scoped delivery item=%+v", scoped.Items[0])
+		}
+	})
 }
 
 // AC6 + AC7: All six editor GET routes (static schemas with zero visible
