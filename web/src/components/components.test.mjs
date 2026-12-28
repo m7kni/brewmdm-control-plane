@@ -257,7 +257,7 @@ test('ConfirmWithBlastRadius requires irreversible actions to say what is not un
   // The published Button pairs the destructive fill and text with a distinct edge.
   assert.match(
     markup,
-    /<button[^>]*data-slot="button"[^>]*class="(?:[^"\n]*\s)?border-action-destructive-edge\sbg-action-destructive\stext-on-action-destructive(?:\s[^"\n]*)?">Delete secret<\/button>/,
+    /<button[^>]*data-slot="button"[^>]*class="(?:[^"\n]*\s)?border-\[color:var\(--nav-button-border,var\(--color-border-action-destructive\)\)\]\sbg-action-destructive\stext-on-action-destructive(?:\s[^"\n]*)?">Delete secret<\/button>/,
   )
 })
 

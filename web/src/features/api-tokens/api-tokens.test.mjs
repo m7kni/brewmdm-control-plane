@@ -207,7 +207,7 @@ test('the token list is a table with status words, Revoke only while active and 
   assert.equal((markup.match(/>Revoke</gu) ?? []).length, 1)
   assert.match(
     markup,
-    /<button\b[^>]*\bclass="(?:[^"\n]*\s)?border-action-destructive-edge\sbg-action-destructive\stext-on-action-destructive(?:\s[^"\n]*)?"[^>]*>Revoke<\/button>/u,
+    /<button\b[^>]*\bclass="(?:[^"\n]*\s)?border-\[color:var\(--nav-button-border,var\(--color-border-action-destructive\)\)\]\sbg-action-destructive\stext-on-action-destructive(?:\s[^"\n]*)?"[^>]*>Revoke<\/button>/u,
   )
   assert.doesNotMatch(markup, /expires 20/u)
   assert.match(markup, /dateTime="2099-08-29T00:00:00.000Z"/u)
