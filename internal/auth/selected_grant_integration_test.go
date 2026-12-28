@@ -89,6 +89,7 @@ func TestSelectedGrantUseAndDelivery(t *testing.T) {
 	}
 	script := OperationFor("managedscript.run-now.deliver", authz.ScriptsRun, authz.FleetRead)
 	pkg := OperationFor(OpKeyPackageInstallDelivery, authz.OperationsCreate, authz.FleetRead)
+	deliveryCtx := NewDeliveryFixture(t)(ctx)
 	deliver := func(session Session, op Operation, target uuid.UUID, want Handoff, reason string) {
 		t.Helper()
 		tx, err := h.ApplicationPool().Begin(ctx)
@@ -97,7 +98,7 @@ func TestSelectedGrantUseAndDelivery(t *testing.T) {
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
 		pending := Pending{RequestID: uuid.New(), UserID: issuer, TokenUse: session.TokenUseID(), Operation: op, Target: endpoint(target)}
-		d, err := CheckDelivery(ctx, tx, pending, time.Time{})
+		d, err := CheckDelivery(deliveryCtx, tx, pending, time.Time{})
 		if err != nil || d.Result != want || d.Reason != reason || d.Evidence.TokenUse != pending.TokenUse {
 			t.Fatalf("%s delivery=%+v err=%v want %s", op.Key, d, err, reason)
 		}

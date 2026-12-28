@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/vettedcommand"
 )
@@ -54,30 +55,30 @@ func TestRunNextDueSettlesAllSavedChecksBeforeWriting(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, second, third, state, reason string
-		complete                           func(*testing.T, string)
+		complete                           func(*testing.T, context.Context, string)
 	}{
 		{"waiting-before-refused", waiting, refused, "failed", "materialization-conflict", nil},
 		{"refused-before-waiting", refused, waiting, "failed", "materialization-conflict", nil},
-		{"cancel-while-waiting", waiting, ready, "pending", "", func(t *testing.T, id string) {
+		{"cancel-while-waiting", waiting, ready, "pending", "", func(t *testing.T, dispatchCtx context.Context, id string) {
 			cancelled, err := service.Cancel(ctx, owner, id, "cancel-waiting-schedule")
 			if err != nil || cancelled.State != "cancelled" {
 				t.Fatalf("Cancel() = (%#v, %v), want cancellation", cancelled, err)
 			}
 			forceScheduleDue(ctx, t, harness, id)
-			if worked, err := service.RunNextDue(ctx); err != nil || worked {
+			if worked, err := service.RunNextDue(dispatchCtx); err != nil || worked {
 				t.Fatalf("RunNextDue() after cancellation = (%t, %v), want no work", worked, err)
 			}
 			assertTerminalSchedule(ctx, t, harness, id, "cancelled", "cancelled")
 			assertScheduleOperationEffects(ctx, t, harness, id, 0, 0)
 		}},
-		{"retry-after-policy-arrives", waiting, ready, "pending", "", func(t *testing.T, id string) {
+		{"retry-after-policy-arrives", waiting, ready, "pending", "", func(t *testing.T, dispatchCtx context.Context, id string) {
 			if _, err := pool.Exec(ctx, `INSERT INTO policy_effective_bundles
 				(device_id,effective_revision,baseline_revision,signing_epoch,issued_at,canonical_payload_digest,authenticated_envelope_digest,transport,transport_digest)
 				VALUES ($1,1,1,1,clock_timestamp(),$2,$3,$4,$5)`, waiting, scheduleDigest("waiting-effective"), scheduleDigest("waiting-envelope"), []byte("transport"), scheduleDigest("waiting-transport")); err != nil {
 				t.Fatal(err)
 			}
 			forceScheduleDue(ctx, t, harness, id)
-			if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+			if worked, err := service.RunNextDue(dispatchCtx); err != nil || !worked {
 				t.Fatalf("RunNextDue() after policy arrives = (%t, %v), want materialisation", worked, err)
 			}
 			loaded, err := loadScheduleByID(ctx, harness, id)
@@ -94,7 +95,7 @@ func TestRunNextDueSettlesAllSavedChecksBeforeWriting(t *testing.T) {
 				WHERE runs.schedule_id=$1 AND runs.trigger='scheduled' AND targets.state='queued'`, id, waiting).Scan(&runs, &targets, &waitingTargets); err != nil || runs != len(checkIDs) || targets != len(checkIDs) || waitingTargets != 1 {
 				t.Fatalf("retried saved checks runs=%d, queued targets=%d, recovered target=%d, err=%v", runs, targets, waitingTargets, err)
 			}
-			if worked, err := service.RunNextDue(ctx); err != nil || worked {
+			if worked, err := service.RunNextDue(dispatchCtx); err != nil || worked {
 				t.Fatalf("RunNextDue() after materialisation = (%t, %v), want no work", worked, err)
 			}
 			assertScheduleOperationEffects(ctx, t, harness, id, 1, 1)
@@ -121,7 +122,8 @@ func TestRunNextDueSettlesAllSavedChecksBeforeWriting(t *testing.T) {
 			if err != nil {
 				t.Fatalf("load due schedule: %v", err)
 			}
-			if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+			dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+			if worked, err := service.RunNextDue(dispatchCtx); err != nil || !worked {
 				t.Fatalf("RunNextDue() = (%t, %v), want settled work", worked, err)
 			}
 			loaded, err := loadScheduleByID(ctx, harness, created.ID)
@@ -146,7 +148,7 @@ func TestRunNextDueSettlesAllSavedChecksBeforeWriting(t *testing.T) {
 				t.Fatalf("command invocations=%d, attempted creation audit writes=%d, err=%v; want no writes", invocations, probe.calls, err)
 			}
 			if tc.complete != nil {
-				tc.complete(t, created.ID)
+				tc.complete(t, dispatchCtx, created.ID)
 			}
 		})
 	}
