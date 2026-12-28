@@ -593,10 +593,6 @@ func decodeOwnerOperationInteger(raw json.RawMessage) (int64, bool) {
 	return integer, err == nil
 }
 
-func validOwnerOperationCommand(command string, target OwnerOperationPackage, maximumIdentity uint64) bool {
-	return validOwnerOperationCommandWithCaskUpgradePolicy(command, target, nil, maximumIdentity)
-}
-
 func validOwnerOperationCommandWithCaskUpgradePolicy(command string, target OwnerOperationPackage, caskUpgradePolicy *protocol.HomebrewCaskUpgradePolicyV1, maximumIdentity uint64) bool {
 	if !utf8.ValidString(target.Identity) || target.Identity == "" || uint64(len(target.Identity)) > maximumIdentity {
 		return false
