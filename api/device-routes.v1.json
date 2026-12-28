@@ -81,6 +81,11 @@
     },
     {
       "method": "GET",
+      "route": "/agent/v1/ubuntu-security-updates/work",
+      "path": "/agent/v1/ubuntu-security-updates/work"
+    },
+    {
+      "method": "GET",
       "route": "/api/v1/agent/commands",
       "path": "/api/v1/agent/commands"
     },
@@ -431,6 +436,11 @@
     },
     {
       "method": "POST",
+      "route": "/agent/v1/ubuntu-security-updates/results",
+      "path": "/agent/v1/ubuntu-security-updates/results"
+    },
+    {
+      "method": "POST",
       "route": "/agent/v1/upgrade-safety/status",
       "path": "/agent/v1/upgrade-safety/status"
     },
@@ -598,6 +608,11 @@
       "method": "PUT",
       "route": "/agent/v1/scripts/status",
       "path": "/agent/v1/scripts/status"
+    },
+    {
+      "method": "PUT",
+      "route": "/agent/v1/ubuntu-security-updates/status",
+      "path": "/agent/v1/ubuntu-security-updates/status"
     },
     {
       "method": "PUT",

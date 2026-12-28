@@ -103,6 +103,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/serverlimits"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/externaldevicemetadatadb"
 	operationtransport "github.com/m7kni/brewmdm-control-plane/internal/transport"
+	"github.com/m7kni/brewmdm-control-plane/internal/ubuntuupdates"
 	"github.com/m7kni/brewmdm-control-plane/internal/update"
 	"github.com/m7kni/brewmdm-control-plane/internal/upgradesafety"
 	"github.com/m7kni/brewmdm-control-plane/internal/versionceiling"
@@ -1218,6 +1219,7 @@ func runServer(ctx context.Context) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	ubuntuUpdateService := ubuntuupdates.NewService(applicationPool, policyService)
 	routerConfig := httpapi.RouterConfig{
 		ReleaseVersion:           processConfig.ReleaseVersion,
 		BuildCommitSHA:           capture.BuildSourceSHA,
@@ -1329,6 +1331,12 @@ func runServer(ctx context.Context) (resultErr error) {
 		AgentManagedScripts:      &agentManagedScriptRoutes,
 		AgentScriptWork: &httpapi.AgentScriptWorkRoutesConfig{
 			Authority: agentWaveTwoRoutes.Authority, Root: policyService, Service: scriptwork.NewService(applicationPool, policyService).WithEmailOpener(waveFour.mdmCustody),
+		},
+		UbuntuUpdates: &httpapi.UbuntuUpdateRoutesConfig{
+			Sessions: ownerSessions, Service: ubuntuUpdateService, ExpectedOrigin: processConfig.PublicOrigin,
+		},
+		AgentUbuntuUpdates: &httpapi.AgentUbuntuUpdateRoutesConfig{
+			Authority: agentWaveTwoRoutes.Authority, Service: ubuntuUpdateService,
 		},
 		Notifications:         &notificationRoutes,
 		Brewfiles:             &brewfileRoutes,
@@ -1474,7 +1482,7 @@ func runServer(ctx context.Context) (resultErr error) {
 		PackageReleaseChecker:     packageReleaseChecker,
 		ServiceCertificateRenewal: mdmServiceCertificateRenewal,
 		PostureSweep:              postureSweep,
-		OperationExpiry:           operationExpiryRunner{service: commandService, cadence: time.Duration(protocolruntime.OperationTransportRecoveryPollSeconds) * time.Second, logger: logger},
+		OperationExpiry:           operationExpiryRunner{service: commandService, ubuntuUpdates: ubuntuUpdateService, cadence: time.Duration(protocolruntime.OperationTransportRecoveryPollSeconds) * time.Second, logger: logger},
 		GroupEvaluation:           periodicGroupEvaluationRunner{service: groupService, cadence: time.Minute, logger: logger, prompt: groupEvaluationRequests, promptRest: groupEvaluationPromptRest},
 		VettedCommandRetention:    periodicVettedCommandRetentionRunner{service: vettedCommandService, cadence: time.Hour, batchSize: 1_000},
 		UpgradeSafetyReplaySweep:  periodicUpgradeSafetyReplaySweepRunner{service: upgradeSafetyService, cadence: upgradeSafetyReplaySweepCadence, batchSize: upgradeSafetyReplaySweepBatch},

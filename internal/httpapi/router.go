@@ -319,6 +319,8 @@ type RouterConfig struct {
 	ManagedScripts           *ManagedScriptRoutesConfig
 	AgentManagedScripts      *AgentManagedScriptRoutesConfig
 	AgentScriptWork          *AgentScriptWorkRoutesConfig
+	UbuntuUpdates            *UbuntuUpdateRoutesConfig
+	AgentUbuntuUpdates       *AgentUbuntuUpdateRoutesConfig
 	Notifications            *NotificationRoutesConfig
 	Brewfiles                *BrewfileRoutesConfig
 	AuditExport              *AuditExportRoutesConfig
@@ -885,6 +887,7 @@ func newRouterWithManifest(config RouterConfig, manifest map[string]routeAuthori
 		addDiagnosticsLevelOpenAPI(document, config.DiagnosticsLevel)
 		addVettedCommandOpenAPI(document, config.VettedCommands)
 		addManagedScriptOpenAPI(document, config.ManagedScripts, config.AgentManagedScripts)
+		addUbuntuUpdateOpenAPI(document, config.UbuntuUpdates, config.AgentUbuntuUpdates)
 		addNotificationOpenAPI(document, config.Notifications)
 		addBrewfileOpenAPI(document, config.Brewfiles)
 		addAuditExportOpenAPI(document, config.AuditExport, oidcOnly)
@@ -1709,6 +1712,12 @@ func newRouterWithManifest(config RouterConfig, manifest map[string]routeAuthori
 	if err := MountAgentScriptWorkRoutes(router, config.AgentScriptWork); err != nil {
 		return nil, err
 	}
+	if err := MountUbuntuUpdateRoutes(router, config.UbuntuUpdates); err != nil {
+		return nil, err
+	}
+	if err := MountAgentUbuntuUpdateRoutes(router, config.AgentUbuntuUpdates); err != nil {
+		return nil, err
+	}
 	if err := MountAgentManagedScriptRoutes(router, config.AgentManagedScripts); err != nil {
 		return nil, err
 	}
@@ -2146,6 +2155,22 @@ func observedRoute(value string) (obs.Route, bool) {
 		return obs.RouteOwnerOperationCampaignCancel, true
 	case string(obs.RouteOwnerOperationCampaignStopRemaining):
 		return obs.RouteOwnerOperationCampaignStopRemaining, true
+	case string(obs.RouteAgentUbuntuUpdatesStatus):
+		return obs.RouteAgentUbuntuUpdatesStatus, true
+	case string(obs.RouteAgentUbuntuUpdatesWork):
+		return obs.RouteAgentUbuntuUpdatesWork, true
+	case string(obs.RouteAgentUbuntuUpdatesResults):
+		return obs.RouteAgentUbuntuUpdatesResults, true
+	case string(obs.RouteUbuntuUpdatesDevice):
+		return obs.RouteUbuntuUpdatesDevice, true
+	case string(obs.RouteUbuntuUpdatesDevicePlan):
+		return obs.RouteUbuntuUpdatesDevicePlan, true
+	case string(obs.RouteUbuntuUpdatesList):
+		return obs.RouteUbuntuUpdatesList, true
+	case string(obs.RouteUbuntuUpdatesDetail):
+		return obs.RouteUbuntuUpdatesDetail, true
+	case string(obs.RouteUbuntuUpdatesCancel):
+		return obs.RouteUbuntuUpdatesCancel, true
 	case string(obs.RouteDeviceGroups):
 		return obs.RouteDeviceGroups, true
 	case string(obs.RouteDeviceGroup):

@@ -611,6 +611,47 @@ Read device enrollment and check-in timeline
     - `sort` (query)
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
+## `GET /api/v1/devices/{deviceId}/ubuntu-security-updates`
+
+Read an Ubuntu host's security update readiness, verified assessment with linked upgrades, active request and recent runs
+
+- Agent credential: `fleet.read`.
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `deviceId` (path, required)
+- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+
+## `POST /api/v1/devices/{deviceId}/ubuntu-security-updates`
+
+Queue an authorised Ubuntu 24.04 security update request for an exact reviewed package list
+
+- Agent credential: `operations.create`.
+- Parameters:
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `deviceId` (path, required)
+- Request body: `application/json` with `observationId` (required), `requestedPackages` (required), `reviewedPackages` (required).
+- Responses: 200 OK; 201 Created; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+
+## `POST /api/v1/devices/{deviceId}/ubuntu-security-updates/plan`
+
+Compute the exact reviewed Ubuntu security update plan, separating requested packages from linked dependency upgrades
+
+- Agent credential: `operations.create`.
+- Parameters:
+    - `Origin` (header). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `deviceId` (path, required)
+- Request body: `application/json` with `observationId` (required), `requestedPackages` (required).
+- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+
 ## `PUT /api/v1/devices/{deviceId}/update-ring`
 
 Assign a device to a closed endpoint update ring

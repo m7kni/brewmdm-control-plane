@@ -511,6 +511,12 @@ function OperationLists() {
       >
         Campaigns
       </Link>
+      <Link
+        to="/activity/ubuntu-security-updates"
+        className={cn(buttonVariants({ variant: 'outline' }))}
+      >
+        Ubuntu security updates
+      </Link>
     </div>
   )
   return (

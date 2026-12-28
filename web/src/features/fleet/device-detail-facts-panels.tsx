@@ -32,6 +32,7 @@ import {
   FileVaultRecoverySettingsLink,
   FileVaultRotationAction,
 } from './filevault-rotation-action'
+import { UbuntuSecurityUpdateActions } from './ubuntu-security-update-actions'
 import { correlatedMDMEnrolmentId } from '../mdm-configuration/load-device-mdm-identity'
 import { correlationAuthorLabel } from '../mdm-package-catalogue/correlation-author'
 import { failureCausePresentation } from '../releases/release-presentation'
@@ -150,6 +151,7 @@ export function DeviceFactsPanel({
           />
         ) : (
           <UbuntuSecurityUpdatesPanel
+            deviceId={deviceId}
             report={
               state === 'failed'
                 ? { state: 'unavailable' }
@@ -934,27 +936,31 @@ function LinuxDeviceFactsPanel({
 }
 
 function UbuntuSecurityUpdatesPanel({
+  deviceId,
   report,
 }: {
+  readonly deviceId: string
   readonly report: UbuntuSecurityUpdates | null
 }) {
+  const fallback =
+    report?.state === 'complete' ? (
+      <UbuntuUpdateObservation report={report} />
+    ) : (
+      <p className="fleet-muted">
+        {report === null
+          ? 'Not reported'
+          : report.state === 'stale'
+            ? 'Stale'
+            : 'Unavailable'}
+      </p>
+    )
   return (
     <section aria-label="Ubuntu security updates">
       <Panel as="div">
         <header className="ui-panel__header">
           <h2 className="ui-panel__title">Ubuntu security updates</h2>
         </header>
-        {report?.state === 'complete' ? (
-          <UbuntuUpdateObservation report={report} />
-        ) : (
-          <p className="fleet-muted">
-            {report === null
-              ? 'Not reported'
-              : report.state === 'stale'
-                ? 'Stale'
-                : 'Unavailable'}
-          </p>
-        )}
+        <UbuntuSecurityUpdateActions deviceId={deviceId} fallback={fallback} />
       </Panel>
     </section>
   )

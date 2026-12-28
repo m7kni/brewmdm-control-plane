@@ -98,6 +98,14 @@ const (
 	RouteOwnerOperationCampaignPromote       Route = "/api/v1/operation-campaigns/{campaignId}/promote"
 	RouteOwnerOperationCampaignCancel        Route = "/api/v1/operation-campaigns/{campaignId}/cancel"
 	RouteOwnerOperationCampaignStopRemaining Route = "/api/v1/operation-campaigns/{campaignId}/stop-remaining"
+	RouteAgentUbuntuUpdatesStatus            Route = "/agent/v1/ubuntu-security-updates/status"
+	RouteAgentUbuntuUpdatesWork              Route = "/agent/v1/ubuntu-security-updates/work"
+	RouteAgentUbuntuUpdatesResults           Route = "/agent/v1/ubuntu-security-updates/results"
+	RouteUbuntuUpdatesDevice                 Route = "/api/v1/devices/{deviceId}/ubuntu-security-updates"
+	RouteUbuntuUpdatesDevicePlan             Route = "/api/v1/devices/{deviceId}/ubuntu-security-updates/plan"
+	RouteUbuntuUpdatesList                   Route = "/api/v1/ubuntu-security-updates"
+	RouteUbuntuUpdatesDetail                 Route = "/api/v1/ubuntu-security-updates/{runId}"
+	RouteUbuntuUpdatesCancel                 Route = "/api/v1/ubuntu-security-updates/{runId}/cancel"
 	RouteDeviceGroups                        Route = "/api/v1/device-groups"
 	RouteDeviceGroup                         Route = "/api/v1/device-groups/{groupId}"
 	RouteDeviceGroupRevisions                Route = "/api/v1/device-groups/{groupId}/revisions"
@@ -380,6 +388,9 @@ func validRoute(route Route) bool {
 		RouteOwnerDeviceTimeline, RouteOwnerDevicePackageAdoption,
 		RouteOwnerPolicy, RouteOwnerPolicyActivate, RouteOwnerOperations,
 		RouteOwnerOperation, RouteOwnerOperationCancel,
+		RouteAgentUbuntuUpdatesStatus, RouteAgentUbuntuUpdatesWork, RouteAgentUbuntuUpdatesResults,
+		RouteUbuntuUpdatesDevice, RouteUbuntuUpdatesDevicePlan,
+		RouteUbuntuUpdatesList, RouteUbuntuUpdatesDetail, RouteUbuntuUpdatesCancel,
 		RouteAgentOperationStream, RouteAgentOperationPoll, RouteAgentOperationAcknowledge,
 		RouteAgentOperationStart, RouteAgentOperationOutputChunk,
 		RouteAgentOperationResult,
