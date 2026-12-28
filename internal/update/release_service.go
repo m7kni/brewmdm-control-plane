@@ -59,7 +59,7 @@ func (service *Service) CreateRelease(ctx context.Context, session auth.Session,
 			return ErrUnavailable
 		}
 		if retained >= endpointupdate.EndpointUpdateRolloutV1MaximumReleasesRetained {
-			return ErrConflict
+			return store.ExpectedRollback(ErrConflict)
 		}
 		var unfinished bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (
@@ -71,7 +71,7 @@ func (service *Service) CreateRelease(ctx context.Context, session auth.Session,
 			return ErrUnavailable
 		}
 		if unfinished {
-			return ErrConflict
+			return store.ExpectedRollback(ErrConflict)
 		}
 		nowUnix := now.Unix()
 		if nowUnix < 0 {
@@ -80,7 +80,7 @@ func (service *Service) CreateRelease(ctx context.Context, session auth.Session,
 		nowSeconds := uint64(nowUnix) // #nosec G115 -- the negative range is rejected above.
 		for _, item := range verified {
 			if item.value.IssuedAt > nowSeconds || item.value.ExpiresAt <= nowSeconds {
-				return ErrInvalidInput
+				return store.ExpectedRollback(ErrInvalidInput)
 			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO endpoint_update_releases (id, release_version, endpoint_update_variant, created_by_user_id, created_at) VALUES ($1, $2, $3, $4, $5)`, releaseID, version, variant, actor, now); err != nil {

@@ -1,9 +1,11 @@
 package deviceread
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 )
 
 func TestCorrelationWriterFences(t *testing.T) {
@@ -248,8 +251,13 @@ func TestReconcileDefersBusyErasureChannel(t *testing.T) {
 	if err := mdm.LockCorrelationTargets(ctx, erasure, nil, []string{channel}); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Reconcile(ctx); err != nil {
+	var logs bytes.Buffer
+	logged := obs.WithLogger(ctx, slog.New(slog.NewJSONHandler(&logs, nil)))
+	if err := service.Reconcile(logged); err != nil {
 		t.Fatalf("busy erasure channel stopped the reconcile runner: %v", err)
+	}
+	if strings.Contains(logs.String(), string(obs.EventTransactionFailed)) {
+		t.Fatalf("deferred pass logged a transaction failure: %s", logs.String())
 	}
 	var rows int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM mdm_agent_device_correlations WHERE device_channel_id=$1`, channel).Scan(&rows); err != nil || rows != 0 {
@@ -294,8 +302,13 @@ func TestReconcileDefersConcurrentEnrolmentChurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := raced.Reconcile(ctx); err != nil {
+	var logs bytes.Buffer
+	logged := obs.WithLogger(ctx, slog.New(slog.NewJSONHandler(&logs, nil)))
+	if err := raced.Reconcile(logged); err != nil {
 		t.Fatalf("enrolment churn stopped the reconcile runner after %d interleavings: %v", churn.n.Load(), err)
+	}
+	if strings.Contains(logs.String(), string(obs.EventTransactionFailed)) {
+		t.Fatalf("deferred pass logged a transaction failure: %s", logs.String())
 	}
 	if churn.n.Load() != reconcileAttempts {
 		t.Fatalf("interleavings=%d, want one per attempt", churn.n.Load())
