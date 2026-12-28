@@ -49,7 +49,7 @@ func (recorder *PostgresOutcomeRecorder) record(ctx context.Context, enrolment E
 	if !outcome.isIncident() {
 		return nil
 	}
-	return store.WithTx(ctx, recorder.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	apply := func(tx pgx.Tx) error {
 		// Only a confirmed dead token can disable an enrolment. Take the
 		// eligibility prefix after provider I/O, before any dispatch guard
 		// row lock. Standalone recording follows the same order.
@@ -96,6 +96,9 @@ func (recorder *PostgresOutcomeRecorder) record(ctx context.Context, enrolment E
 		default: // OutcomeCertificateAlarm
 			return recorder.recordCertificateRejected(ctx, tx)
 		}
+	}
+	return store.WithTx(ctx, recorder.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		return staleRollback(apply(tx))
 	})
 }
 

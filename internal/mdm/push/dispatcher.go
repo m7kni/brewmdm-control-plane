@@ -219,7 +219,7 @@ func (dispatcher *PostgresDispatcher) settleTokenDead(ctx context.Context, claim
 func (dispatcher *PostgresDispatcher) deferTokenDead(ctx context.Context, claim dispatchClaim) error {
 	err := store.WithTx(ctx, dispatcher.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		if err := dispatcher.guard(ctx, tx, claim); err != nil {
-			return err
+			return staleRollback(err)
 		}
 		// The marker lease has already lapsed, so new work scheduled sooner is
 		// not held behind it; the marker only names the deferred state.
@@ -445,10 +445,19 @@ AND token_update_tally=$2 AND topic=$3 AND token_hex=$4 AND push_magic=$5 AND la
 	return err
 }
 
+// staleRollback keeps a claim that newer work superseded out of the transaction
+// failure log. The claim still rolls back and returns ErrStaleDispatch.
+func staleRollback(err error) error {
+	if err == ErrStaleDispatch { //nolint:errorlint // Only the direct sentinel: a wrapped or joined error can hold a real failure.
+		return store.ExpectedRollback(err)
+	}
+	return err
+}
+
 func (dispatcher *PostgresDispatcher) finish(ctx context.Context, claim dispatchClaim, delivered, credentialFailed, outage bool, observation Outcome) error {
 	err := store.WithTx(ctx, dispatcher.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		if err := dispatcher.guard(ctx, tx, claim); err != nil {
-			return err
+			return staleRollback(err)
 		}
 		if observation != "" {
 			if err := writeProviderObservation(ctx, tx, claim.enrolment.ID, observation); err != nil {
