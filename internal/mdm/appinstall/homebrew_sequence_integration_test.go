@@ -420,6 +420,35 @@ func TestHeldPreparationOriginalReport(t *testing.T) {
 	}
 }
 
+func TestHeldPreparationRejectsReappliedReports(t *testing.T) {
+	t.Parallel()
+	f, send, installed := startHeldSequence(t)
+	marker := map[string]any{"identifier": "", "_removed": true}
+	failed := map[string]any{"identifier": fixturePreparationIdentity, "declaration-identifier": installed["declaration-identifier"], "state": "failed"}
+	// Only the first two arrivals get new report IDs. The two reapplications
+	// replace the same fact, hiding the intervening failure from the list.
+	for range 2 {
+		send(failed, marker)
+		send(installed, marker)
+		f.markPackageListInvalid(t)
+	}
+	f.release(t, 0)
+	steps := f.sequence(t)
+	wantStep(t, steps, appinstall.StepHomebrew, appinstall.SequenceHeld, appinstall.SequenceWaitingForPreparation)
+	wantStep(t, steps, appinstall.StepAgent, appinstall.SequenceHeld, appinstall.SequenceWaitingForHomebrew)
+
+	// Even a failure first seen before publication could have been reapplied.
+	if tag, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE mdm_declaration_status_reports
+ SET received_at=received_at-interval '1 day' WHERE enrolment_id=$1
+ AND report #>> '{StatusItems,package,list,0,state}'='failed'`, uuid.MustParse(f.input.EnrolmentID)); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("backdate first failure: %v, %v", tag, err)
+	}
+	f.release(t, 0)
+	if f.declaredDeliveries(t, "sh.brew.homebrew") != 0 {
+		t.Fatal("published Homebrew after ambiguous preparation reports")
+	}
+}
+
 func TestHeldPreparationRejectsUnprovenReports(t *testing.T) {
 	t.Parallel()
 	f, send, installed := startHeldSequence(t)
