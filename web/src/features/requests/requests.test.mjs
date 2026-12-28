@@ -425,6 +425,7 @@ function mountRequestsPage(t, { role, ownerAuthority, capabilities }) {
     role,
     ownerAuthority,
     administrativeAuthority: ownerAuthority || role === 'admin',
+    deviceGroupScoped: false,
     capabilities,
     hasCapability: (capability) => capabilities.includes(capability),
     sessionIdentity: {},
@@ -1025,4 +1026,108 @@ test('device-scoped self-service panels keep local user view without fleet-wide 
   assert.match(markup, /Self-service requests/u)
   assert.match(markup, /App Store requests/u)
   assert.doesNotMatch(markup, /App Store request filters/u)
+})
+
+test('RequestsPage empty states guard fleet and policy links independently', async (t) => {
+  const previousDocument = globalThis.document
+  const previousWindow = globalThis.window
+  globalThis.document = Object.assign(new EventTarget(), {
+    cookie: '__Host-brewmdm-csrf=test-csrf',
+  })
+  globalThis.window = { setInterval: () => 1, clearInterval() {} }
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    if (path.startsWith('/api/v1/catalogue/requests'))
+      return Response.json({
+        items: [],
+        nextCursor: null,
+        limits: {
+          justificationUtf8BytesMaximum: 1024,
+          rejectionReasonUtf8BytesMaximum: 1024,
+        },
+      })
+    if (path.startsWith('/api/v1/catalogue'))
+      return Response.json({ items: [], nextCursor: null })
+    return new Response(null, { status: 404 })
+  })
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+  })
+
+  const renderFor = async (capabilities) => {
+    const render = mountRequestsPage(t, {
+      role: 'custom',
+      ownerAuthority: false,
+      capabilities,
+    })
+    render()
+    await setImmediate()
+    await setImmediate()
+    await setImmediate()
+    const tree = render()
+    return renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'custom',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            capabilities,
+          },
+          tree,
+        ),
+      ),
+    )
+  }
+
+  const limited = await renderFor(['catalogue.requests.read'])
+  assert.match(limited, /No requests yet/)
+  assert.match(limited, /No catalogue entries/)
+  assert.doesNotMatch(
+    limited,
+    /href="\/devices"|View Macs for software requests/,
+  )
+  assert.doesNotMatch(
+    limited,
+    /href="\/software\/admission"|Review active policy/,
+  )
+
+  const withFleet = await renderFor(['catalogue.requests.read', 'fleet.read'])
+  assert.match(
+    withFleet,
+    /href="\/devices"[^>]*>View Macs for software requests<\/a>/,
+  )
+  assert.doesNotMatch(
+    withFleet,
+    /href="\/software\/admission"|Review active policy/,
+  )
+
+  const withPolicy = await renderFor(['catalogue.requests.read', 'policy.read'])
+  assert.doesNotMatch(
+    withPolicy,
+    /href="\/devices"|View Macs for software requests/,
+  )
+  assert.match(
+    withPolicy,
+    /href="\/software\/admission"[^>]*>Review active policy<\/a>/,
+  )
+
+  const withBoth = await renderFor([
+    'catalogue.requests.read',
+    'fleet.read',
+    'policy.read',
+  ])
+  assert.match(
+    withBoth,
+    /href="\/devices"[^>]*>View Macs for software requests<\/a>/,
+  )
+  assert.match(
+    withBoth,
+    /href="\/software\/admission"[^>]*>Review active policy<\/a>/,
+  )
 })

@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createElement } from 'react'
+import { setImmediate } from 'node:timers/promises'
+import React, { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { MemoryRouter } from 'react-router'
+import {
+  MemoryRouter,
+  UNSAFE_LocationContext,
+  UNSAFE_NavigationContext,
+} from 'react-router'
 import { createServer } from 'vite'
 
 const server = await createServer({
@@ -25,10 +30,14 @@ const {
 const { mergeReleasePageItems, performReleaseTransition } =
   await server.ssrLoadModule('/src/features/releases/release-page-state.ts')
 const {
+  ReleasesPage,
   createReleaseListRequestGuard,
   releaseListHasFilters,
   releaseListResponseMatchesQuery,
 } = await server.ssrLoadModule('/src/features/releases/ReleasesPage.tsx')
+const { CapabilityContext, CapabilityProvider } = await server.ssrLoadModule(
+  '/src/auth/CapabilityContext.tsx',
+)
 const {
   createReleaseDetailRequestCoordinator,
   releaseRefreshFailureMessage,
@@ -680,3 +689,174 @@ function sampleReleaseSummary() {
   const { transitionHistory: _transitionHistory, ...release } = sampleRelease()
   return release
 }
+
+function mountReleasesPage(t, api, { capabilities }) {
+  const slots = []
+  const effects = []
+  const internals =
+    React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
+  const authority = {
+    role: 'custom',
+    ownerAuthority: false,
+    administrativeAuthority: false,
+    deviceGroupScoped: false,
+    capabilities,
+    hasCapability: (capability) => capabilities.includes(capability),
+    sessionIdentity: {},
+  }
+  const locationContext = {
+    location: {
+      pathname: '/activity/releases',
+      search: '',
+      hash: '',
+      key: 'releases-test',
+      state: null,
+    },
+    navigationType: 'POP',
+  }
+  const navigationContext = {
+    basename: '/',
+    navigator: {
+      createHref: ({ pathname = '/activity/releases', search = '' }) =>
+        `${pathname}${search}`,
+      push() {},
+      replace() {},
+      go() {},
+    },
+  }
+  const sameDeps = (a, b) =>
+    a !== undefined &&
+    b !== undefined &&
+    a.length === b.length &&
+    a.every((value, index) => Object.is(value, b[index]))
+  const render = () => {
+    let hookIndex = 0
+    const pendingEffects = []
+    const previous = internals.H
+    internals.H = {
+      useState(initial) {
+        const index = hookIndex++
+        if (!(index in slots))
+          slots[index] = typeof initial === 'function' ? initial() : initial
+        return [
+          slots[index],
+          (next) => {
+            slots[index] =
+              typeof next === 'function' ? next(slots[index]) : next
+          },
+        ]
+      },
+      useRef(initial) {
+        const index = hookIndex++
+        if (!(index in slots)) slots[index] = { current: initial }
+        return slots[index]
+      },
+      useMemo(factory, dependencies) {
+        const index = hookIndex++
+        const prev = slots[index]
+        if (prev && sameDeps(prev.dependencies, dependencies)) return prev.value
+        const value = factory()
+        slots[index] = { value, dependencies }
+        return value
+      },
+      useCallback(callback, dependencies) {
+        const index = hookIndex++
+        const prev = slots[index]
+        if (prev && sameDeps(prev.dependencies, dependencies))
+          return prev.callback
+        slots[index] = { callback, dependencies }
+        return callback
+      },
+      useContext(context) {
+        if (context === CapabilityContext) return authority
+        if (context === UNSAFE_LocationContext) return locationContext
+        if (context === UNSAFE_NavigationContext) return navigationContext
+        return context._currentValue
+      },
+      useId() {
+        return 'test-releases'
+      },
+      useLayoutEffect(effect, dependencies) {
+        this.useEffect(effect, dependencies)
+      },
+      useEffect(effect, dependencies) {
+        const index = hookIndex++
+        const prev = effects[index]
+        effects[index] = { dependencies, cleanup: prev?.cleanup }
+        if (!prev || !sameDeps(prev.dependencies, dependencies))
+          pendingEffects.push({ effect, index, prev })
+      },
+    }
+    let output
+    try {
+      output = ReleasesPage({ api })
+    } finally {
+      internals.H = previous
+    }
+    for (const pending of pendingEffects) {
+      pending.prev?.cleanup?.()
+      const cleanup = pending.effect()
+      effects[pending.index].cleanup =
+        typeof cleanup === 'function' ? cleanup : undefined
+    }
+    return output
+  }
+  t.after(() => {
+    for (const entry of effects) entry?.cleanup?.()
+  })
+  return render
+}
+
+test('ReleasesPage empty state omits the devices link without fleet.read', async (t) => {
+  const previousDocument = globalThis.document
+  const previousWindow = globalThis.window
+  globalThis.document = Object.assign(new EventTarget(), {
+    cookie: '__Host-brewmdm-csrf=csrf-token',
+  })
+  globalThis.window = { setInterval: () => 1, clearInterval() {} }
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+  })
+
+  const api = {
+    listReleases: async () => ({ items: [], nextCursor: null }),
+  }
+  const renderFor = async (capabilities) => {
+    const render = mountReleasesPage(t, api, { capabilities })
+    render()
+    await setImmediate()
+    await setImmediate()
+    await setImmediate()
+    const tree = render()
+    return renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'custom',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            capabilities,
+          },
+          tree,
+        ),
+      ),
+    )
+  }
+
+  const limited = await renderFor(['endpoint.update.read'])
+  assert.match(limited, /No releases yet/)
+  assert.doesNotMatch(limited, /href="\/devices"|View Macs for agent rollout/)
+
+  const authorised = await renderFor(['endpoint.update.read', 'fleet.read'])
+  assert.match(authorised, /No releases yet/)
+  assert.match(
+    authorised,
+    /href="\/devices"[^>]*>View Macs for agent rollout<\/a>/,
+  )
+})
