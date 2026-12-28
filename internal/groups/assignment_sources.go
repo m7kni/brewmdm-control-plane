@@ -31,7 +31,7 @@ var assignmentSources = []assignmentSource{
 		WHERE g.group_id = scope.group_id AND s.state = 'pending' AND s.not_after > scope.observed_at`},
 	{"operation-campaign", authz.OperationsRead, `SELECT c.id, c.package_identity, 'targeted'
 		FROM scope, operation_campaign_group_provenance g JOIN operation_campaigns c ON c.id = g.campaign_id
-		WHERE g.group_id = scope.group_id AND c.state IN ('active', 'awaiting-promotion', 'halted')`},
+		WHERE g.group_id = scope.group_id AND c.state IN ('active', 'awaiting-promotion', 'halted', 'stopping')`},
 	// Group provenance has an FK to the exact authored revision. Membership
 	// changes do not reassign the operation. Target rows only test liveness.
 	{"operation", authz.OperationsRead, `SELECT o.id, o.package_identity, 'targeted'

@@ -341,6 +341,14 @@ func TestOpsAgentGrantDelegatesHomebrewOperationWrites(t *testing.T) {
 	attributed("POST /api/v1/operation-campaigns/{campaignId}/promote", agentCampaignID)
 	same("cancel campaign", "POST", "/api/v1/operation-campaigns/"+browserCampaignID+"/cancel", "/api/v1/operation-campaigns/"+agentCampaignID+"/cancel", "{}", "{}", "campaign-cancel-0001", 200)
 	attributed("POST /api/v1/operation-campaigns/{campaignId}/cancel", agentCampaignID)
+	_, agentStopCampaign := same("create stop-remaining campaign", "POST", "/api/v1/operation-campaigns", "/api/v1/operation-campaigns", campaignBody(newEndpoint(false), newEndpoint(false)), campaignBody(newEndpoint(false), newEndpoint(false)), "campaign-stop-create-0001", 201)
+	agentStopCampaignID := field(agentStopCampaign, "campaign", "campaignId")
+	browserStopCampaignID := ""
+	if err := pool.QueryRow(ctx, "SELECT id::text FROM operation_campaigns WHERE id NOT IN ($1,$2,$3) ORDER BY created_at DESC LIMIT 1", browserCampaignID, agentCampaignID, agentStopCampaignID).Scan(&browserStopCampaignID); err != nil {
+		t.Fatal(err)
+	}
+	same("stop remaining campaign batches", "POST", "/api/v1/operation-campaigns/"+browserStopCampaignID+"/stop-remaining", "/api/v1/operation-campaigns/"+agentStopCampaignID+"/stop-remaining", "{}", "{}", "campaign-stop-remaining-0001", 200)
+	attributed("POST /api/v1/operation-campaigns/{campaignId}/stop-remaining", agentStopCampaignID)
 
 	// Schedules: create and cancel.
 	scheduleBody := func(endpoint string) string {
@@ -443,7 +451,7 @@ func TestOpsAgentGrantDelegatesHomebrewOperationWrites(t *testing.T) {
 		}
 		return field(w, "campaign", "campaignId")
 	}
-	promoteEarly, promoteLate, cancelCampaignEarly, cancelCampaignLate := newCampaign(), newCampaign(), newCampaign(), newCampaign()
+	promoteEarly, promoteLate, cancelCampaignEarly, cancelCampaignLate, stopCampaignEarly, stopCampaignLate := newCampaign(), newCampaign(), newCampaign(), newCampaign(), newCampaign(), newCampaign()
 	awaitPromotion(promoteEarly, promoteLate)
 	add("campaign promote", "POST /api/v1/operation-campaigns/{campaignId}/promote", authz.OperationsCreate, httpapi.ErrOwnerCampaignForbidden, func(c context.Context, s auth.Session, late bool) error {
 		id := promoteEarly
@@ -459,6 +467,14 @@ func TestOpsAgentGrantDelegatesHomebrewOperationWrites(t *testing.T) {
 			id = cancelCampaignLate
 		}
 		_, err := campaignService.Cancel(c, s, mutation(id))
+		return err
+	})
+	add("campaign stop remaining", "POST /api/v1/operation-campaigns/{campaignId}/stop-remaining", authz.OperationsCancel, httpapi.ErrOwnerCampaignForbidden, func(c context.Context, s auth.Session, late bool) error {
+		id := stopCampaignEarly
+		if late {
+			id = stopCampaignLate
+		}
+		_, err := campaignService.StopRemaining(c, s, mutation(id))
 		return err
 	})
 	add("schedule create", "POST /api/v1/operation-schedules", authz.OperationsCreate, schedule.ErrForbidden, func(c context.Context, s auth.Session, _ bool) error {
@@ -506,6 +522,7 @@ func TestOpsAgentGrantDelegatesHomebrewOperationWrites(t *testing.T) {
 		{"POST /api/v1/operation-campaigns", "POST", "/api/v1/operation-campaigns", campaignBody(newEndpoint(false), newEndpoint(false)), "denied-campaign-0001"},
 		{"POST /api/v1/operation-campaigns/{campaignId}/promote", "POST", "/api/v1/operation-campaigns/" + spareCampaign + "/promote", "{}", "denied-campaign-0002"},
 		{"POST /api/v1/operation-campaigns/{campaignId}/cancel", "POST", "/api/v1/operation-campaigns/" + spareCampaign + "/cancel", "{}", "denied-campaign-0003"},
+		{"POST /api/v1/operation-campaigns/{campaignId}/stop-remaining", "POST", "/api/v1/operation-campaigns/" + spareCampaign + "/stop-remaining", "{}", "denied-campaign-0004"},
 		{"POST /api/v1/operation-schedules", "POST", "/api/v1/operation-schedules", scheduleBody(newEndpoint(false)), "denied-schedule-0001"},
 		{"POST /api/v1/operation-schedules/{scheduleId}/cancel", "POST", "/api/v1/operation-schedules/" + spareSchedule + "/cancel", "{}", "denied-schedule-0002"},
 		{"POST /api/v1/tap-operations", "POST", "/api/v1/tap-operations", tapBody(newEndpoint(false)), "denied-tap-000000001"},

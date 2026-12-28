@@ -2153,6 +2153,8 @@ func observedRoute(value string) (obs.Route, bool) {
 		return obs.RouteOwnerOperationCampaignPromote, true
 	case string(obs.RouteOwnerOperationCampaignCancel):
 		return obs.RouteOwnerOperationCampaignCancel, true
+	case string(obs.RouteOwnerOperationCampaignStopRemaining):
+		return obs.RouteOwnerOperationCampaignStopRemaining, true
 	case string(obs.RouteAgentUbuntuUpdatesStatus):
 		return obs.RouteAgentUbuntuUpdatesStatus, true
 	case string(obs.RouteAgentUbuntuUpdatesWork):

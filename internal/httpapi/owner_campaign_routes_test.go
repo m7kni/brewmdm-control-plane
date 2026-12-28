@@ -17,10 +17,11 @@ import (
 )
 
 type ownerCampaignServiceStub struct {
-	create  func(context.Context, auth.Session, OwnerCampaignCreate) (OwnerCampaignDetail, error)
-	read    func(context.Context, auth.Session, string) (OwnerCampaignDetail, error)
-	promote func(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error)
-	cancel  func(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error)
+	create        func(context.Context, auth.Session, OwnerCampaignCreate) (OwnerCampaignDetail, error)
+	read          func(context.Context, auth.Session, string) (OwnerCampaignDetail, error)
+	promote       func(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error)
+	cancel        func(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error)
+	stopRemaining func(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error)
 }
 
 func (stub ownerCampaignServiceStub) List(context.Context, auth.Session, string, uint64) (OwnerCampaignList, error) {
@@ -38,6 +39,9 @@ func (stub ownerCampaignServiceStub) Promote(ctx context.Context, session auth.S
 func (stub ownerCampaignServiceStub) Cancel(ctx context.Context, session auth.Session, input OwnerCampaignMutation) (OwnerCampaignDetail, error) {
 	return stub.cancel(ctx, session, input)
 }
+func (stub ownerCampaignServiceStub) StopRemaining(ctx context.Context, session auth.Session, input OwnerCampaignMutation) (OwnerCampaignDetail, error) {
+	return stub.stopRemaining(ctx, session, input)
+}
 
 func TestOwnerCampaignRoutesStrictlyProjectTheLifecycle(t *testing.T) {
 	t.Parallel()
@@ -45,7 +49,9 @@ func TestOwnerCampaignRoutesStrictlyProjectTheLifecycle(t *testing.T) {
 	csrfToken := bytes.Repeat([]byte{0x42}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes))
 	session := auth.Session{ID: "11111111-1111-4111-8111-111111111111", UserID: "22222222-2222-4222-8222-222222222222", Scope: auth.GeneralSession}
 	detail := ownerCampaignDetailFixture()
-	createCalls, readCalls, promoteCalls, cancelCalls := 0, 0, 0, 0
+	stoppingDetail := detail
+	stoppingDetail.State = "stopping"
+	createCalls, readCalls, promoteCalls, cancelCalls, stopRemainingCalls := 0, 0, 0, 0, 0
 	service := ownerCampaignServiceStub{
 		create: func(_ context.Context, got auth.Session, input OwnerCampaignCreate) (OwnerCampaignDetail, error) {
 			createCalls++
@@ -77,6 +83,13 @@ func TestOwnerCampaignRoutesStrictlyProjectTheLifecycle(t *testing.T) {
 			}
 			return detail, nil
 		},
+		stopRemaining: func(_ context.Context, got auth.Session, input OwnerCampaignMutation) (OwnerCampaignDetail, error) {
+			stopRemainingCalls++
+			if got != session || input.CampaignID != detail.CampaignID || uint64(len(input.IdempotencyDigest)) != protocol.OperationCommandDigestBytes || uint64(len(input.RequestFingerprint)) != protocol.OperationCommandDigestBytes {
+				t.Fatalf("stop-remaining = %#v session=%#v", input, got)
+			}
+			return stoppingDetail, nil
+		},
 	}
 	router := ownerCampaignTestRouter(t, OwnerCampaignRoutesConfig{
 		Sessions: ownerOperationSessionAuthorizerFunc(func(context.Context, []byte, []byte, authz.SessionScope) (auth.Session, error) { return session, nil }),
@@ -103,7 +116,7 @@ func TestOwnerCampaignRoutesStrictlyProjectTheLifecycle(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("read = %d %s", response.Code, response.Body.String())
 	}
-	for _, action := range []string{"promote", "cancel"} {
+	for _, action := range []string{"promote", "cancel", "stop-remaining"} {
 		request := ownerOperationRequest(http.MethodPost, "/api/v1/operation-campaigns/"+detail.CampaignID+"/"+action, `{}`, sessionToken, csrfToken)
 		request.Header.Set("Idempotency-Key", "campaign-"+action+"-key")
 		response = httptest.NewRecorder()
@@ -112,8 +125,64 @@ func TestOwnerCampaignRoutesStrictlyProjectTheLifecycle(t *testing.T) {
 			t.Fatalf("%s = %d %s", action, response.Code, response.Body.String())
 		}
 	}
-	if createCalls != 1 || readCalls != 1 || promoteCalls != 1 || cancelCalls != 1 {
-		t.Fatalf("calls create=%d read=%d promote=%d cancel=%d", createCalls, readCalls, promoteCalls, cancelCalls)
+	if createCalls != 1 || readCalls != 1 || promoteCalls != 1 || cancelCalls != 1 || stopRemainingCalls != 1 {
+		t.Fatalf("calls create=%d read=%d promote=%d cancel=%d stopRemaining=%d", createCalls, readCalls, promoteCalls, cancelCalls, stopRemainingCalls)
+	}
+}
+
+func TestOwnerCampaignRoutesCarryCaskUpgradePolicyAndRefuseInvalidChoices(t *testing.T) {
+	t.Parallel()
+	sessionToken := bytes.Repeat([]byte{0x41}, int(browserauth.BrowserAuthGeneralSessionTokenBytes))
+	csrfToken := bytes.Repeat([]byte{0x42}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes))
+	session := auth.Session{ID: "11111111-1111-4111-8111-111111111111", UserID: "22222222-2222-4222-8222-222222222222", Scope: auth.GeneralSession}
+	var seen []OwnerCampaignCreate
+	service := ownerCampaignServiceStub{
+		create: func(_ context.Context, _ auth.Session, input OwnerCampaignCreate) (OwnerCampaignDetail, error) {
+			seen = append(seen, input)
+			detail := ownerCampaignDetailFixture()
+			detail.Operation = OwnerOperationCommand{Kind: input.Command, Target: input.Target, CaskUpgradePolicy: input.CaskUpgradePolicy}
+			return detail, nil
+		},
+	}
+	router := ownerCampaignTestRouter(t, OwnerCampaignRoutesConfig{
+		Sessions: ownerOperationSessionAuthorizerFunc(func(context.Context, []byte, []byte, authz.SessionScope) (auth.Session, error) { return session, nil }),
+		Service:  service, ExpectedOrigin: ownerOperationTestOrigin,
+		IngressBytes: 4096, PackageIdentityUTF8Bytes: 255,
+		MaximumTargets: operationcampaign.MaximumTargets(), MaximumStages: protocol.OperationCampaignV1MaximumStages,
+		ResponseBytes: 1 << 20,
+	})
+	endpointID := "33333333-3333-4333-8333-333333333333"
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{name: "cask upgrade skip-self-updating", body: `{"schemaVersion":1,"operation":{"kind":"homebrew-upgrade","target":{"kind":"cask","identity":"homebrew/cask/example"},"caskUpgradePolicy":"skip-self-updating"},"targetEndpointIds":["` + endpointID + `"],"cumulativeStageBasisPoints":[10000]}`, want: http.StatusCreated},
+		{name: "cask upgrade include-self-updating", body: `{"schemaVersion":1,"operation":{"kind":"homebrew-upgrade","target":{"kind":"cask","identity":"homebrew/cask/example"},"caskUpgradePolicy":"include-self-updating"},"targetEndpointIds":["` + endpointID + `"],"cumulativeStageBasisPoints":[10000]}`, want: http.StatusCreated},
+		{name: "cask upgrade without policy", body: `{"schemaVersion":1,"operation":{"kind":"homebrew-upgrade","target":{"kind":"cask","identity":"homebrew/cask/example"}},"targetEndpointIds":["` + endpointID + `"],"cumulativeStageBasisPoints":[10000]}`, want: http.StatusBadRequest},
+		{name: "cask upgrade with invalid policy", body: `{"schemaVersion":1,"operation":{"kind":"homebrew-upgrade","target":{"kind":"cask","identity":"homebrew/cask/example"},"caskUpgradePolicy":"always"},"targetEndpointIds":["` + endpointID + `"],"cumulativeStageBasisPoints":[10000]}`, want: http.StatusBadRequest},
+		{name: "cask install refused", body: `{"schemaVersion":1,"operation":{"kind":"homebrew-install","target":{"kind":"cask","identity":"homebrew/cask/example"}},"targetEndpointIds":["` + endpointID + `"],"cumulativeStageBasisPoints":[10000]}`, want: http.StatusBadRequest},
+		{name: "cask install with policy refused", body: `{"schemaVersion":1,"operation":{"kind":"homebrew-install","target":{"kind":"cask","identity":"homebrew/cask/example"},"caskUpgradePolicy":"skip-self-updating"},"targetEndpointIds":["` + endpointID + `"],"cumulativeStageBasisPoints":[10000]}`, want: http.StatusBadRequest},
+		{name: "formula upgrade with policy refused", body: `{"schemaVersion":1,"operation":{"kind":"homebrew-upgrade","target":{"kind":"formula","identity":"homebrew/core/sl"},"caskUpgradePolicy":"skip-self-updating"},"targetEndpointIds":["` + endpointID + `"],"cumulativeStageBasisPoints":[10000]}`, want: http.StatusBadRequest},
+	}
+	for index, tc := range cases {
+		request := ownerOperationRequest(http.MethodPost, "/api/v1/operation-campaigns", tc.body, sessionToken, csrfToken)
+		request.Header.Set("Idempotency-Key", fmt.Sprintf("campaign-cask-policy-%02d", index))
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != tc.want {
+			t.Fatalf("%s = %d %s, want %d", tc.name, response.Code, response.Body.String(), tc.want)
+		}
+	}
+	if len(seen) != 2 {
+		t.Fatalf("accepted create count = %d, want 2", len(seen))
+	}
+	if seen[0].CaskUpgradePolicy == nil || *seen[0].CaskUpgradePolicy != protocol.HomebrewCaskUpgradePolicyV1SkipSelfUpdating ||
+		seen[1].CaskUpgradePolicy == nil || *seen[1].CaskUpgradePolicy != protocol.HomebrewCaskUpgradePolicyV1IncludeSelfUpdating {
+		t.Fatalf("captured cask upgrade policies = (%v, %v)", seen[0].CaskUpgradePolicy, seen[1].CaskUpgradePolicy)
+	}
+	if bytes.Equal(seen[0].RequestFingerprint, seen[1].RequestFingerprint) {
+		t.Fatal("distinct cask upgrade policies produced identical campaign request fingerprints")
 	}
 }
 
@@ -133,6 +202,10 @@ func TestOwnerCampaignRoutesRejectBeforeAuthorityAndDoNotEnumerate(t *testing.T)
 			return OwnerCampaignDetail{}, nil
 		},
 		cancel: func(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error) {
+			serviceCalls++
+			return OwnerCampaignDetail{}, nil
+		},
+		stopRemaining: func(context.Context, auth.Session, OwnerCampaignMutation) (OwnerCampaignDetail, error) {
 			serviceCalls++
 			return OwnerCampaignDetail{}, nil
 		},
@@ -182,6 +255,7 @@ func TestOwnerCampaignOpenAPIUsesGeneratedBounds(t *testing.T) {
 		"/api/v1/operation-campaigns/{campaignId}",
 		"/api/v1/operation-campaigns/{campaignId}/promote",
 		"/api/v1/operation-campaigns/{campaignId}/cancel",
+		"/api/v1/operation-campaigns/{campaignId}/stop-remaining",
 	} {
 		if paths[path] == nil {
 			t.Fatalf("OpenAPI path %s is missing", path)
@@ -189,6 +263,16 @@ func TestOwnerCampaignOpenAPIUsesGeneratedBounds(t *testing.T) {
 	}
 	_, schemas := openAPIComponents(document)
 	detail := schemas["OwnerOperationCampaignV1"].(map[string]any)["properties"].(map[string]any)
+	stateEnum := detail["state"].(map[string]any)["enum"].([]string)
+	hasStopping := false
+	for _, state := range stateEnum {
+		if state == "stopping" {
+			hasStopping = true
+		}
+	}
+	if !hasStopping {
+		t.Fatalf("OwnerOperationCampaignV1 state enum missing stopping: %#v", stateEnum)
+	}
 	child := detail["children"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
 	counts := child["targetCounts"].(map[string]any)["properties"].(map[string]any)
 	if child["state"] == nil || counts["failed"] == nil || counts["pending"] != nil {
@@ -196,6 +280,14 @@ func TestOwnerCampaignOpenAPIUsesGeneratedBounds(t *testing.T) {
 	}
 	create := schemas["OwnerOperationCampaignCreateWithEndpointIdsV1"].(map[string]any)
 	properties := create["properties"].(map[string]any)
+	variants := properties["operation"].(map[string]any)["oneOf"].([]any)
+	if len(variants) != 3 {
+		t.Fatalf("campaign create operation variants = %#v, want formula, cask uninstall, and cask upgrade", variants)
+	}
+	caskUpgrade := variants[2].(map[string]any)
+	if required := caskUpgrade["required"].([]string); len(required) != 3 || required[2] != "caskUpgradePolicy" {
+		t.Fatalf("campaign cask upgrade variant does not require caskUpgradePolicy: %#v", caskUpgrade)
+	}
 	if properties["targetEndpointIds"].(map[string]any)["maxItems"] != operationcampaign.MaximumTargets() ||
 		properties["cumulativeStageBasisPoints"].(map[string]any)["maxItems"] != protocol.OperationCampaignV1MaximumStages {
 		t.Fatalf("OpenAPI campaign bounds = %#v", properties)

@@ -118,6 +118,13 @@ func (service *CampaignOwnerService) Cancel(ctx context.Context, session auth.Se
 	return service.mutate(ctx, session, input, service.store.Cancel)
 }
 
+func (service *CampaignOwnerService) StopRemaining(ctx context.Context, session auth.Session, input OwnerCampaignMutation) (OwnerCampaignDetail, error) {
+	if service == nil || service.store == nil {
+		return OwnerCampaignDetail{}, fmt.Errorf("owner campaign dependency: %w", operationcampaign.ErrUnavailable)
+	}
+	return service.mutate(ctx, session, input, service.store.StopRemaining)
+}
+
 func (service *CampaignOwnerService) mutate(ctx context.Context, session auth.Session, input OwnerCampaignMutation, mutation func(context.Context, operationcampaign.MutationInput) (operationcampaign.View, error)) (OwnerCampaignDetail, error) {
 	if service == nil || service.store == nil || mutation == nil {
 		return OwnerCampaignDetail{}, fmt.Errorf("owner campaign dependency: %w", operationcampaign.ErrUnavailable)
@@ -141,14 +148,15 @@ func ownerCampaignCreateInput(session auth.Session, input OwnerCampaignCreate) (
 	if err != nil {
 		return operationcampaign.CreateInput{}, ErrOwnerCampaignForbidden
 	}
-	operation, target, err := ownerOperationProtocolTarget(input.Command, input.Target, nil)
+	operation, target, err := ownerOperationProtocolTarget(input.Command, input.Target, input.CaskUpgradePolicy)
 	if err != nil {
 		return operationcampaign.CreateInput{}, ErrOwnerCampaignInvalid
 	}
 	return operationcampaign.CreateInput{
 		OwnerUserID: ownerID, SessionID: sessionID, Agent: ownerOperationAgent(session),
 		IdempotencyDigest: append([]byte(nil), input.IdempotencyDigest...), RequestFingerprint: append([]byte(nil), input.RequestFingerprint...),
-		Operation: operation, Target: target, TargetEndpointIDs: append([]string(nil), input.TargetEndpointIDs...),
+		Operation: operation, Target: target, CaskUpgradePolicy: input.CaskUpgradePolicy,
+		TargetEndpointIDs:          append([]string(nil), input.TargetEndpointIDs...),
 		CumulativeStageBasisPoints: append([]uint64(nil), input.CumulativeStageBasisPoints...),
 	}, nil
 }
