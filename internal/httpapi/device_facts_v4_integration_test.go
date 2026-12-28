@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -215,6 +217,79 @@ func TestDeviceFactsV4MountedHTTP(t *testing.T) {
 		legacyID, legacyToken := uuid.NewString(), bytes.Repeat([]byte{6}, 32)
 		legacy.seedEndpoint(t, legacyID, "Unclassified Fixture", legacyToken, nil, nil)
 		refuse(t, legacy, raw, legacyToken, http.StatusUnauthorized)
+		refuse(t, legacy, ubuntuFacts(t, at, map[string]any{"state": "unavailable"}), legacyToken, http.StatusUnauthorized)
+	})
+
+	t.Run("Ubuntu v5 reports and legacy Linux heads", func(t *testing.T) {
+		id, token := uuid.NewString(), bytes.Repeat([]byte{7}, 32)
+		f.seedEndpoint(t, id, "Fixture Ubuntu", token, "linux", "/home/linuxbrew/.linuxbrew")
+		legacy := ubuntuFacts(t, at.Add(-time.Second), nil)
+		assertCurrent(t, id, report(t, legacy, token, "committed", true), legacy)
+
+		// Make the stored document itself larger than the previous ingress
+		// limit, including a foreign architecture for the same package.
+		rows := make([]map[string]string, protocol.DeviceFactsV5MaximumUpdates)
+		for i := range rows {
+			rows[i] = map[string]string{
+				"name":         fmt.Sprintf("fixture-%04d", i/2),
+				"architecture": []string{"arm64", "amd64"}[i%2],
+				"installed":    "2:1.0-1",
+				"candidate":    "2:1.0-1ubuntu0.1",
+				"eligibility":  []string{"eligible", "held", "blocked"}[i%3],
+			}
+		}
+		complete := map[string]any{
+			"state":          "complete",
+			"updates":        rows,
+			"observedAt":     at.Add(-time.Minute).Format(time.RFC3339),
+			"indexExpiresAt": at.Add(time.Hour).Format(time.RFC3339),
+		}
+		body := ubuntuFacts(t, at, complete)
+		padded := append(bytes.Clone(body), bytes.Repeat([]byte{' '}, int(protocol.DeviceFactsV5OuterIngressBytes)-len(body))...)
+		refuse(t, f, append(bytes.Clone(padded), ' '), token, http.StatusRequestEntityTooLarge)
+		refuse(t, f, body, macToken, http.StatusUnauthorized)
+		refuse(t, f, body, nil, http.StatusUnauthorized)
+		refuse(t, f, replaceFactsV4Bytes(t, body, `"state":"complete"`, `"state":"stale","state":"complete"`), token, http.StatusBadRequest)
+		refuse(t, f, replaceFactsV4Bytes(t, body, `"24.04"`, `"22.04"`), token, http.StatusBadRequest)
+		refuse(t, f, replaceFactsV4Bytes(t, body, at.Add(time.Hour).Format(time.RFC3339), at.Format(time.RFC3339)), token, http.StatusBadRequest)
+		refuse(t, f, ubuntuFacts(t, at.Add(24*time.Hour), map[string]any{"state": "unavailable"}), token, http.StatusBadRequest)
+
+		first := report(t, padded, token, "committed", true)
+		assertStored(t, id, first, padded)
+		assertCurrent(t, id, first, body)
+		replay := report(t, padded, token, "replayed", true)
+		if replay.ObservationID != first.ObservationID || !replay.AcceptedAt.Equal(first.AcceptedAt) {
+			t.Fatalf("v5 replay changed the receipt: %+v", replay)
+		}
+		refuse(t, f, body, token, http.StatusConflict)
+		older := ubuntuFacts(t, at.Add(-2*time.Second), map[string]any{"state": "stale"})
+		report(t, older, token, "committed", false)
+		assertCurrent(t, id, first, body)
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/devices/"+id+"/facts", nil).WithContext(ctx)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("Sec-Fetch-Mode", "cors")
+		res := httptest.NewRecorder()
+		f.router.ServeHTTP(res, req)
+		if res.Code != http.StatusUnauthorized || strings.Contains(res.Body.String(), "ubuntuSecurityUpdates") {
+			t.Fatalf("unauthenticated owner read: %d %s", res.Code, res.Body)
+		}
+
+		complete["updates"] = []any{}
+		for i, assessment := range []any{complete, map[string]any{"state": "stale"}, map[string]any{"state": "unavailable"}} {
+			next := ubuntuFacts(t, at.Add(time.Duration(i+1)*time.Second), assessment)
+			head := report(t, next, token, "committed", true)
+			assertCurrent(t, id, head, next)
+		}
+		// A newer v3 report has no assessment. Replaying the older complete
+		// v5 report must never restore its package list.
+		next := ubuntuFacts(t, at.Add(4*time.Second), nil)
+		head := report(t, next, token, "committed", true)
+		historic := report(t, padded, token, "replayed", false)
+		if historic.ObservationID != first.ObservationID {
+			t.Fatalf("v5 replay replaced its original observation: %+v", historic)
+		}
+		assertCurrent(t, id, head, next)
 	})
 
 	t.Run("newer legacy head replaces v4", func(t *testing.T) {
@@ -235,6 +310,24 @@ func TestDeviceFactsV4MountedHTTP(t *testing.T) {
 			assertCurrent(t, macID, next, legacy)
 		}
 	})
+}
+
+// An absent assessment is exactly the Linux v3 wire contract.
+func ubuntuFacts(t *testing.T, at time.Time, assessment any) []byte {
+	t.Helper()
+	fields := factsV4Members(t, readDeviceFactsV4Fixture(t, "device-facts-linux-v3.json"))
+	fields["operatingSystem"] = map[string]any{"name": "Linux", "distributionId": "ubuntu", "version": "24.04", "kernelRelease": "6.8.0-generic"}
+	fields["runtime"].(map[string]any)["lastBootAt"] = nil
+	fields["collectedAt"] = at.Format(time.RFC3339)
+	if assessment != nil {
+		fields["hashRevision"] = "brewmdm.device-facts/v5"
+		fields["ubuntuSecurityUpdates"] = assessment
+	}
+	body, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
 }
 
 func readDeviceFactsV4Fixture(t *testing.T, name string) []byte {

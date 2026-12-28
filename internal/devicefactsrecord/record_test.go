@@ -68,6 +68,28 @@ func TestDecodeMacV3RetainsNativeFacts(t *testing.T) {
 	}
 }
 
+func TestUbuntuV5HasNoMacProjection(t *testing.T) {
+	raw := []byte(`{"hashRevision":"brewmdm.device-facts/v5","platform":"linux","collectedAt":"2026-11-30T12:00:00Z",` +
+		`"operatingSystem":{"name":"Linux","distributionId":"ubuntu","version":"24.04","kernelRelease":"6.8.0-generic"},` +
+		`"hardware":{"modelIdentifier":null,"marketingName":null,"architecture":"arm64","chip":null,"physicalMemoryBytes":null,"storageCapacityBytes":null,"storageFreeBytes":null,"serialNumber":null},` +
+		`"runtime":{"uptimeSeconds":null,"lastBootAt":null,"locale":null,"timeZone":null},` +
+		`"security":{"uefiSecureBoot":"unknown","kernelLockdown":"unknown","selinux":"unknown","appArmor":"unknown","rootVolumeEncryption":"unknown"},` +
+		`"ubuntuSecurityUpdates":{"state":"unavailable"}}`)
+	record, err := Decode(raw)
+	if err != nil || record.Revision() != RevisionV5 || record.CollectedAt() != "2026-11-30T12:00:00Z" {
+		t.Fatalf("Decode(v5) = %#v, %v", record, err)
+	}
+	linux, mac := "linux", "macos"
+	if !record.AllowsEndpointPlatform(&linux) || record.AllowsEndpointPlatform(&mac) || record.AllowsEndpointPlatform(nil) {
+		t.Fatal("v5 must serve only classified Linux endpoints")
+	}
+	_, common := record.Common()
+	_, tools := record.CommandLineTools()
+	if common || tools || record.PrefixObservations() != nil {
+		t.Fatal("Ubuntu report exposed Mac evidence")
+	}
+}
+
 func TestDecodeRefusesWithoutFallback(t *testing.T) {
 	for name, raw := range map[string][]byte{
 		"empty":              nil,

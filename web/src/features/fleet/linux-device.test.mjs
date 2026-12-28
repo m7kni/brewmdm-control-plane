@@ -4,6 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createMemoryRouter, MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
+import ubuntuFacts from './ubuntu-device-facts.fixture.json' with { type: 'json' }
 
 // Shaped like the protocol's Linux device-facts v3 vector and the owner device
 // read.
@@ -99,6 +100,73 @@ test('the facts read accepts the Linux record and refuses Apple members on it', 
     },
   }))
     await assert.rejects(readFacts(facts), name)
+})
+
+test('the facts read binds an Ubuntu assessment to the right Linux revision, release and observation', async () => {
+  assert.deepEqual((await readFacts(ubuntuFacts)).facts, ubuntuFacts)
+  const { ubuntuSecurityUpdates: report, ...base } = ubuntuFacts
+  const invalid = (name, facts) =>
+    assert.rejects(
+      readFacts(facts),
+      (error) => error.cause?.kind === 'invalid-response',
+      name,
+    )
+  for (const [name, facts] of Object.entries({
+    missing: base,
+    revision: { ...ubuntuFacts, hashRevision: 'brewmdm.device-facts/v3' },
+    platform: { ...ubuntuFacts, platform: 'macos' },
+    distribution: {
+      ...ubuntuFacts,
+      operatingSystem: { ...base.operatingSystem, distributionId: 'debian' },
+    },
+    release: {
+      ...ubuntuFacts,
+      operatingSystem: { ...base.operatingSystem, version: '22.04' },
+    },
+    mismatchedCollection: {
+      ...ubuntuFacts,
+      collectedAt: '2026-11-30T12:00:01Z',
+    },
+  }))
+    await invalid(name, facts)
+  const [row, second] = report.updates
+  for (const [name, assessment] of Object.entries({
+    staleWithRows: { state: 'stale', updates: [] },
+    unavailableWithRows: { ...report, state: 'unavailable' },
+    unknown: { ...report, state: 'unknown' },
+    missingRows: { ...report, updates: undefined },
+    invalidDay: { ...report, indexExpiresAt: '2026-11-31T11:58:30Z' },
+    fractional: { ...report, observedAt: '2026-11-30T11:58:30.000Z' },
+    future: { ...report, observedAt: '2026-11-30T12:00:01Z' },
+    tooOld: { ...report, observedAt: '2026-11-30T04:00:00Z' },
+    expired: { ...report, indexExpiresAt: base.collectedAt },
+    longLifetime: { ...report, indexExpiresAt: '2026-12-30T12:00:00Z' },
+    duplicate: { ...report, updates: [row, { ...row, eligibility: 'held' }] },
+    excessive: {
+      ...report,
+      updates: Array.from({ length: 4096 }, (_, i) => ({
+        ...row,
+        name: 'example-' + i,
+      })),
+    },
+  }))
+    await invalid(name, { ...base, ubuntuSecurityUpdates: assessment })
+  for (const [name, patch] of Object.entries({
+    unexpected: { extra: 'field' },
+    name: { name: 'example:amd64' },
+    architecture: { architecture: 'x86_64' },
+    version: { installed: '1 2' },
+    unchanged: { candidate: second.installed },
+    overlong: { candidate: '1'.repeat(4096) },
+    eligibility: { eligibility: 'unknown' },
+  }))
+    await invalid(name, {
+      ...base,
+      ubuntuSecurityUpdates: {
+        ...report,
+        updates: [row, { ...second, ...patch }],
+      },
+    })
 })
 
 function workspace(platform) {

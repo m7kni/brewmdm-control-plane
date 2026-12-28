@@ -8,6 +8,7 @@ import type { OwnerApiOperationResponseParserName } from './admin-api.ts'
 export const ownerApiExactKeyParserRegistry = [
   { parser: 'parseDeviceFacts', exactCalls: 4, responseCalls: 2 },
   { parser: 'validateLinuxDeviceFacts', exactCalls: 5, responseCalls: 0 },
+  { parser: 'validateUbuntuSecurityUpdates', exactCalls: 3, responseCalls: 0 },
   { parser: 'validateDeviceCommandLineTools', exactCalls: 1, responseCalls: 0 },
   {
     parser: 'validDeviceHomebrewPrefixObservations',
