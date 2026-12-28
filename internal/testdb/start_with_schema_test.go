@@ -165,6 +165,42 @@ FROM pg_namespace n WHERE n.nspname = 'public'`).Scan(&owner, &schemaACL, &datab
 	}
 }
 
+func TestFingerprintTemplateLifetime(t *testing.T) {
+	ctx := t.Context()
+	observer := testdb.StartEmpty(t)
+	before := templateDatabases(ctx, t, observer)
+	source := minimalSource(t)
+	clone := func(t testing.TB) *testdb.Harness { return testdb.StartWithSchema(t, source) }
+	identity := func(t *testing.T, h *testdb.Harness) string {
+		t.Helper()
+		var id string
+		if err := h.AdminPool().QueryRow(ctx, `SELECT instance_id::text FROM brewmdm_instance_identity`).Scan(&id); err != nil {
+			t.Fatalf("read clone identity: %v", err)
+		}
+		return id
+	}
+
+	first := clone(t)
+	want := identity(t, first)
+	// The fresh control can finish and drop its clone before the last walk starts.
+	t.Run("control", func(t *testing.T) {
+		if identity(t, clone(t)) != want {
+			t.Fatal("control did not share the baseline template")
+		}
+	})
+	pending := templateDatabases(ctx, t, observer)
+	last := clone(t)
+	if identity(t, first) != want || identity(t, last) != want {
+		t.Fatal("live walks lost their shared baseline identity")
+	}
+	if after := templateDatabases(ctx, t, observer); !slices.Equal(after, before) {
+		t.Fatalf("fingerprint template retained after the last clone: before=%v after=%v", before, after)
+	}
+	if len(pending) != len(before)+1 {
+		t.Fatalf("expected one pending template: before=%v pending=%v", before, pending)
+	}
+}
+
 // TestStartWithSchemaClonesShareNothing makes an object in one clone and
 // looks for it in a second clone made in the same binary.
 func TestStartWithSchemaClonesShareNothing(t *testing.T) {
