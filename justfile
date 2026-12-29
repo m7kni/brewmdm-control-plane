@@ -161,30 +161,51 @@ _install-arbitre dest:
     version={{ quote(arbitre_version) }}
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64)
+            os=linux
             arch=amd64
             tar_sha256="6773f6aa86ec80d1a613f2b5e27e93ba54100581e36499bdffa4df9325d055f3"
             bin_sha256="8426d63c5c2cb69fbe6409685f76f45595321d6850953b9fdd15175c10517065"
             ;;
         Linux-aarch64 | Linux-arm64)
+            os=linux
             arch=arm64
             tar_sha256="3e2674a588bcec47047b0a722b144e0712b04f93f629ad6ee4b0234356c37894"
             bin_sha256="b29687d486680c60fbd9157bacdbd12ceef3e4d36011541faefd18908561b64a"
+            ;;
+        Darwin-x86_64)
+            os=darwin
+            arch=amd64
+            tar_sha256="7ecc7a5ddd94ab933d98d04c0f44cbc09497742201720644562634e39223b437"
+            bin_sha256="5fd43f4ad114d675069209bb7d72f15ef5e83f3b405c7afa075c0486976dd9fb"
+            ;;
+        Darwin-arm64)
+            os=darwin
+            arch=arm64
+            tar_sha256="0350a73ab4ee32768699dcdf3d0d89c098061762304cc693d5ae707a78a295d8"
+            bin_sha256="98299c06c30795610a697243b90f20935a6b585dcf6f411cc320d47b2da1f7dc"
             ;;
         *)
             printf 'no pinned arbitre %s checksum for os=%s arch=%s; install arbitre manually\n' "$version" "$(uname -s)" "$(uname -m)" >&2
             exit 1
             ;;
     esac
-    archive="arbitre_${version}_linux_${arch}.tar.gz"
+    check_sha256() {
+        if command -v sha256sum >/dev/null 2>&1; then
+            printf '%s  %s\n' "$1" "$2" | sha256sum --check --strict
+        else
+            printf '%s  %s\n' "$1" "$2" | shasum -a 256 -c -
+        fi
+    }
+    archive="arbitre_${version}_${os}_${arch}.tar.gz"
     scratch="$(mktemp -d)"
     trap 'rm -rf "$scratch"' EXIT
     curl --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --retry-delay 2 \
         --fail --show-error --silent --location \
         --output "$scratch/$archive" \
         "https://github.com/jdx/arbitre/releases/download/v${version}/${archive}"
-    printf '%s  %s\n' "$tar_sha256" "$scratch/$archive" | sha256sum --check --strict
+    check_sha256 "$tar_sha256" "$scratch/$archive"
     tar -xzf "$scratch/$archive" -C "$scratch" arbitre
-    printf '%s  %s\n' "$bin_sha256" "$scratch/arbitre" | sha256sum --check --strict
+    check_sha256 "$bin_sha256" "$scratch/arbitre"
     mkdir -p "$dest"
     install -m 0755 "$scratch/arbitre" "$dest/arbitre"
 
