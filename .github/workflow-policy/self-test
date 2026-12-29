@@ -44,6 +44,9 @@ waiver = "# " + "zizmor: ignore[cache-poisoning] synthetic fixture"
 waived_step = f"      - uses: actions/cache@{'1' * 40} # v1.0.0 {waiver}"
 waived = caller.replace("      - uses: ./fixtures/tool", waived_step)
 repinned = waived.replace("1" * 40, "2" * 40).replace("v1.0.0", "v1.0.1")
+arbitre_waiver = "# " + "arbitre ignore=unpinned-uses synthetic fixture"
+arbitre_waived_step = f"      - uses: actions/cache@{'1' * 40} # v1.0.0 {arbitre_waiver}"
+arbitre_waived = caller.replace("      - uses: ./fixtures/tool", arbitre_waived_step)
 legacy = caller.replace("[push, pull_request]", "push").replace("ubuntu-24.04", "fixture-runner")
 reused = """on: pull_request
 jobs:
@@ -201,6 +204,32 @@ fixtures = [
         {workflow: waived},
         {workflow: waived.replace(waived_step, "      - run: 'true'\n" + waived_step)},
         "Inline lint exception scope changed",
+    ),
+    (
+        "arbitre waiver step move",
+        {workflow: arbitre_waived},
+        {
+            workflow: arbitre_waived.replace(
+                arbitre_waived_step, "      - run: 'true'\n" + arbitre_waived_step
+            )
+        },
+        "Inline lint exception scope changed",
+    ),
+    *(
+        (
+            f"{tool} ignore above step",
+            {workflow: caller, action: manifest},
+            {
+                workflow: caller.replace(
+                    "      - uses: ./fixtures/tool",
+                    "      # "
+                    + f"{tool} ignore=unknown-action-input\n      - uses: ./fixtures/tool",
+                ),
+                action: manifest,
+            },
+            "Inline lint exception scope changed",
+        )
+        for tool in ("arbitre", "actionlint", "jactionlint")
     ),
 ]
 
@@ -412,7 +441,11 @@ for label, files, changes, expected in fixtures:
         git("init", "--quiet", "--template=")
         git("config", "user.name", "Workflow Fixture")
         git("config", "user.email", "fixture@example.invalid")
-        base_files = {declaration: policy({}), ".github/actionlint.yaml": "{}\n", **files}
+        base_files = {
+            declaration: policy({}),
+            ".github/arbitre.yaml": "profile: correctness\n",
+            **files,
+        }
         write_files({name: data for name, data in base_files.items() if data is not None})
         git("commit", "--quiet", "-m", "Fixture base")
         base = git("rev-parse", "HEAD")
