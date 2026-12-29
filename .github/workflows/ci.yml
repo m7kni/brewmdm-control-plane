@@ -253,13 +253,13 @@ jobs:
         id: sqlc
         timeout-minutes: 16
         run: just _ci-go-tool sqlc </dev/null
-      - name: Ensure the pinned actionlint
-        id: actionlint
+      - name: Ensure the pinned arbitre
+        id: arbitre
         if: ${{ !cancelled() && steps.go-env.outcome == 'success' }}
         timeout-minutes: 16
-        run: just _ci-go-tool actionlint </dev/null
+        run: just _ci-go-tool arbitre </dev/null
       - name: Check workflow policy
-        if: ${{ !cancelled() && steps.actionlint.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.arbitre.outcome == 'success' }}
         run: just lint-workflows </dev/null
       # Use the Go checks job's existing pinned toolchain and dependency mirror. The normal PR
       # merge checkout and gen-check stay in place; the squash view exists only in a temp worktree.

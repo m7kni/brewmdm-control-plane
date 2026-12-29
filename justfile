@@ -114,8 +114,8 @@ go_shard_serial_factor := "2.6"
 golangci_version := "v2.16.0"
 # renovate: datasource=go depName=github.com/sqlc-dev/sqlc
 sqlc_version := "v1.32.0"
-# renovate: datasource=go depName=github.com/rhysd/actionlint
-actionlint_version := "v1.7.12"
+# renovate: datasource=github-releases depName=jdx/arbitre
+arbitre_version := "3.2.0"
 # just: the runner image carries it and is the only pin CI checks (workflows assert that just is
 # the image's copy, not a version). This value drives cloud setup and fmt-check's local warning.
 just_version := "1.58.0"
@@ -147,8 +147,46 @@ setup: _web-deps _worker-deps _spec-deps _install-go-licenses
     go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{ golangci_version }}
     @echo "Building sqlc {{ sqlc_version }}. Go can be quiet while it compiles the dependencies."
     go install github.com/sqlc-dev/sqlc/cmd/sqlc@{{ sqlc_version }}
-    go install github.com/rhysd/actionlint/cmd/actionlint@{{ actionlint_version }}
+    if ! command -v arbitre >/dev/null 2>&1 || [ "$(arbitre --version | sed -n '1{s/^v//;p}')" != "{{ arbitre_version }}" ]; then \
+        gopath="$(go env GOPATH)"; \
+        GOFLAGS={{ quote(caller_goflags) }} just --no-deps _install-arbitre "${gopath%%:*}/bin"; \
+    fi
     git config core.hooksPath .githooks
+
+[private]
+[script('bash')]
+_install-arbitre dest:
+    set -euo pipefail
+    dest={{ quote(dest) }}
+    version={{ quote(arbitre_version) }}
+    case "$(uname -s)-$(uname -m)" in
+        Linux-x86_64)
+            arch=amd64
+            tar_sha256="6773f6aa86ec80d1a613f2b5e27e93ba54100581e36499bdffa4df9325d055f3"
+            bin_sha256="8426d63c5c2cb69fbe6409685f76f45595321d6850953b9fdd15175c10517065"
+            ;;
+        Linux-aarch64 | Linux-arm64)
+            arch=arm64
+            tar_sha256="3e2674a588bcec47047b0a722b144e0712b04f93f629ad6ee4b0234356c37894"
+            bin_sha256="b29687d486680c60fbd9157bacdbd12ceef3e4d36011541faefd18908561b64a"
+            ;;
+        *)
+            printf 'no pinned arbitre %s checksum for os=%s arch=%s; install arbitre manually\n' "$version" "$(uname -s)" "$(uname -m)" >&2
+            exit 1
+            ;;
+    esac
+    archive="arbitre_${version}_linux_${arch}.tar.gz"
+    scratch="$(mktemp -d)"
+    trap 'rm -rf "$scratch"' EXIT
+    curl --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --retry-delay 2 \
+        --fail --show-error --silent --location \
+        --output "$scratch/$archive" \
+        "https://github.com/jdx/arbitre/releases/download/v${version}/${archive}"
+    printf '%s  %s\n' "$tar_sha256" "$scratch/$archive" | sha256sum --check --strict
+    tar -xzf "$scratch/$archive" -C "$scratch" arbitre
+    printf '%s  %s\n' "$bin_sha256" "$scratch/arbitre" | sha256sum --check --strict
+    mkdir -p "$dest"
+    install -m 0755 "$scratch/arbitre" "$dest/arbitre"
 
 [private]
 _install-go-licenses:
@@ -363,7 +401,7 @@ _fmt-check-spa: _web-deps
 fmt-check-worker: _worker-deps
     cd workers/email-inbound && pnpm run format:check
 
-# run every linter: golangci-lint (includes govet), tagged go vet, SPA and worker lint, actionlint and Ruff
+# run every linter: golangci-lint (includes govet), tagged go vet, SPA and worker lint, arbitre and Ruff
 [group('check')]
 lint: lint-go lint-web lint-worker lint-workflows lint-python
 
@@ -415,7 +453,7 @@ lint-web: _fmt-check-spa
 lint-worker: fmt-check-worker
     cd workers/email-inbound && pnpm run lint:rules
 
-# check GitHub workflow policy with the pinned actionlint
+# check GitHub workflow policy with the pinned arbitre
 [group('check')]
 [no-exit-message]
 [script('bash')]
@@ -425,19 +463,19 @@ lint-workflows:
         gopath="$(go env GOPATH)"
         [ -z "$gopath" ] || PATH="${gopath%%:*}/bin:$PATH"
     fi
-    if ! command -v actionlint >/dev/null 2>&1; then
-        echo "actionlint not found on PATH, the justfile pins {{ actionlint_version }}: run 'just setup'" >&2
+    if ! command -v arbitre >/dev/null 2>&1; then
+        echo "arbitre not found on PATH, the justfile pins {{ arbitre_version }}: run 'just setup'" >&2
         exit 1
     fi
-    have="v$(actionlint -version | sed -n '1{s/^v//;p}')"
-    if [ "$have" != "{{ actionlint_version }}" ]; then
+    have="$(arbitre --version | sed -n '1{s/^v//;p}')"
+    if [ "$have" != "{{ arbitre_version }}" ]; then
         if [ "${CI:-}" = "true" ]; then
-            echo "actionlint $have on PATH, the justfile pins {{ actionlint_version }}: run 'just setup'" >&2
+            echo "arbitre $have on PATH, the justfile pins {{ arbitre_version }}: run 'just setup'" >&2
             exit 1
         fi
-        echo "warning: actionlint $have on PATH, the justfile pins {{ actionlint_version }}; findings may differ from CI; run 'just setup' to match" >&2
+        echo "warning: arbitre $have on PATH, the justfile pins {{ arbitre_version }}; findings may differ from CI; run 'just setup' to match" >&2
     fi
-    actionlint -color
+    arbitre --profile correctness --color=always
 
 # type-check Python, the SPA and the email-inbound worker
 [group('check')]
@@ -1204,7 +1242,7 @@ check-loop-push:
             web/*.ts|web/*.tsx|web/*.js|web/*.mjs) web+=("./${file#web/}") ;;
             workers/email-inbound/*.ts) worker+=("./${file#workers/email-inbound/}") ;;
             *.py) py+=("./$file") ;;
-            .github/workflows/*.yml|.github/workflows/*.yaml) actionlint "$file" ;;
+            .github/workflows/*.yml|.github/workflows/*.yaml) arbitre --profile correctness "$file" ;;
             justfile) just --fmt --check ;;
         esac
     done <"$scratch/files"
@@ -2128,15 +2166,19 @@ _ci-go-tool tool:
     case "$tool" in
         golangci-lint) module=github.com/golangci/golangci-lint/v2/cmd/golangci-lint; version={{ golangci_version }} ;;
         sqlc) module=github.com/sqlc-dev/sqlc/cmd/sqlc; version={{ sqlc_version }} ;;
-        actionlint) module=github.com/rhysd/actionlint/cmd/actionlint; version={{ actionlint_version }} ;;
+        arbitre) version={{ arbitre_version }} ;;
         *) echo "Unknown CI Go tool: $tool" >&2; exit 1 ;;
     esac
     dir="${GO_CI_TOOLS:-$RUNNER_TEMP/pinned-tools}/$tool-$version"
     if [ ! -x "$dir/$tool" ] && ! command -v "$tool" >/dev/null 2>&1; then
-        # Keep tool compilation out of the cache that every Go check restores.
-        export GOCACHE="$RUNNER_TEMP/go-tool-build" GOBIN="$dir" CGO_ENABLED=0 GOFLAGS=
-        timeout -k 10 300 go install -ldflags='-s -w' "$module@$version" ||
-            timeout -k 10 300 go install -ldflags='-s -w' "$module@$version"
+        if [ "$tool" = arbitre ]; then
+            GOFLAGS={{ quote(caller_goflags) }} just --no-deps _install-arbitre "$dir"
+        else
+            # Keep tool compilation out of the cache that every Go check restores.
+            export GOCACHE="$RUNNER_TEMP/go-tool-build" GOBIN="$dir" CGO_ENABLED=0 GOFLAGS=
+            timeout -k 10 300 go install -ldflags='-s -w' "$module@$version" ||
+                timeout -k 10 300 go install -ldflags='-s -w' "$module@$version"
+        fi
     fi
     if [ -x "$dir/$tool" ]; then
         export PATH="$dir:$PATH"
@@ -2145,7 +2187,7 @@ _ci-go-tool tool:
     case "$tool" in
         golangci-lint) have=$(golangci-lint --version | awk '{print $4}') ;;
         sqlc) have=$(sqlc version) ;;
-        actionlint) have=$(actionlint -version | head -1) ;;
+        arbitre) have=$(arbitre --version | head -1) ;;
     esac
     [ "${have#v}" = "${version#v}" ] || { echo "$tool $have on PATH, the justfile pins $version" >&2; exit 1; }
     printf '%s %s\n' "$tool" "$have"

@@ -35,7 +35,7 @@
       "groupName": "prometheus"
     },
     {
-      "description": "golangci-lint, sqlc and actionlint come from the runner image where it carries them, and ci.yml asserts the justfile pin against the binary on PATH, so a bump can stay red until the image has been rebuilt. That can be days behind, so these are grouped and labelled on their own rather than landing in a mixed PR nobody can merge. No matchUpdateTypes here on purpose, so a major bump still arrives labelled and explained even though it is not automerged.",
+      "description": "golangci-lint, sqlc and arbitre come from the runner image where it carries them, and ci.yml asserts the justfile pin against the binary on PATH, so a bump can stay red until the image has been rebuilt. That can be days behind, so these are grouped and labelled on their own rather than landing in a mixed PR nobody can merge. No matchUpdateTypes here on purpose, so a major bump still arrives labelled and explained even though it is not automerged.",
       "matchManagers": [
         "custom.regex"
       ],
@@ -46,7 +46,7 @@
       "matchDepNames": [
         "github.com/golangci/golangci-lint/v2",
         "github.com/sqlc-dev/sqlc",
-        "github.com/rhysd/actionlint"
+        "jdx/arbitre"
       ],
       "groupName": "runner-image tools",
       "labels": [
@@ -65,7 +65,7 @@
       "matchDepNames": [
         "github.com/golangci/golangci-lint/v2",
         "github.com/sqlc-dev/sqlc",
-        "github.com/rhysd/actionlint"
+        "jdx/arbitre"
       ],
       "matchUpdateTypes": [
         "minor",
@@ -76,7 +76,7 @@
       "rebaseWhen": "behind-base-branch"
     },
     {
-      "description": "Change GitHub-hosted Ubuntu runner labels by hand only after both the workflow policy and pinned actionlint support them. The policy currently allows Ubuntu 24.04 labels only.",
+      "description": "Change GitHub-hosted Ubuntu runner labels by hand only after both the workflow policy and pinned arbitre support them. The policy currently allows Ubuntu 24.04 labels only.",
       "matchDatasources": ["github-runners"],
       "matchPackageNames": ["ubuntu"],
       "enabled": false
@@ -166,10 +166,10 @@
         "/^scripts/cloud-environment-setup\\.sh$/"
       ],
       "matchStrings": [
-        "readonly ACTIONLINT_VERSION=\"(?<currentValue>[^\"]+)\""
+        "readonly ARBITRE_VERSION=\"(?<currentValue>[^\"]+)\""
       ],
-      "datasourceTemplate": "go",
-      "depNameTemplate": "github.com/rhysd/actionlint"
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "jdx/arbitre"
     }
   ]
 }
