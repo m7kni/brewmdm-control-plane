@@ -149,7 +149,7 @@ setup: _web-deps _worker-deps _spec-deps _install-go-licenses
     go install github.com/sqlc-dev/sqlc/cmd/sqlc@{{ sqlc_version }}
     if ! command -v arbitre >/dev/null 2>&1 || [ "$(arbitre --version | sed -n '1{s/^v//;p}')" != "{{ arbitre_version }}" ]; then \
         gopath="$(go env GOPATH)"; \
-        GOFLAGS={{ quote(caller_goflags) }} just --no-deps _install-arbitre "${gopath%%:*}/bin"; \
+        GOFLAGS={{ quote(caller_goflags) }} {{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} --no-deps _install-arbitre "${gopath%%:*}/bin"; \
     fi
     git config core.hooksPath .githooks
 

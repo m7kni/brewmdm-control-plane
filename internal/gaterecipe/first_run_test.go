@@ -24,6 +24,14 @@ echo "started ${0##*/} $*"
 			t.Fatal(err)
 		}
 	}
+	arbitreVerOut, err := exec.CommandContext(t.Context(), "just", "--justfile", filepath.Join(repoRoot, "justfile"), "--evaluate", "arbitre_version").Output() // #nosec G204 -- fixed recipe path and variable name.
+	if err != nil {
+		t.Fatalf("evaluate arbitre_version: %v", err)
+	}
+	arbitreStub := "#!/bin/sh\necho '" + strings.TrimSpace(string(arbitreVerOut)) + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "arbitre"), []byte(arbitreStub), 0o700); err != nil { // #nosec G306 -- executable test tools in a private directory.
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		recipe string
 		steps  []string
