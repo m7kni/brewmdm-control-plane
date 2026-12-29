@@ -60,7 +60,7 @@ jobs:
         run: |
           just _ci-go-tool golangci-lint </dev/null
           just _ci-go-tool sqlc </dev/null
-          just _ci-go-tool actionlint </dev/null
+          just _ci-go-tool arbitre </dev/null
           just _install-go-licenses </dev/null
       - name: Warm lint exports and analysis
         if: ${{ steps.setup.outputs.cache-hit != 'true' && matrix.mode == 'plain' }}

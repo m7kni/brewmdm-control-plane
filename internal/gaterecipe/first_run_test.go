@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -23,6 +24,18 @@ echo "started ${0##*/} $*"
 		if err := os.WriteFile(filepath.Join(dir, tool), []byte(stub), 0o700); err != nil { // #nosec G306 -- executable test tools in a private directory.
 			t.Fatal(err)
 		}
+	}
+	justfileBytes, err := os.ReadFile(filepath.Join(repoRoot, "justfile")) // #nosec G304 -- fixed repository path.
+	if err != nil {
+		t.Fatalf("read justfile: %v", err)
+	}
+	m := regexp.MustCompile(`(?m)^arbitre_version\s*:=\s*"v?([0-9.]+)"$`).FindSubmatch(justfileBytes)
+	if len(m) != 2 {
+		t.Fatalf("arbitre_version not found in justfile")
+	}
+	arbitreStub := "#!/bin/sh\necho '" + string(m[1]) + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "arbitre"), []byte(arbitreStub), 0o700); err != nil { // #nosec G306,G703 -- fixed executable stub in private test temp directory.
+		t.Fatal(err)
 	}
 	for _, tc := range []struct {
 		recipe string

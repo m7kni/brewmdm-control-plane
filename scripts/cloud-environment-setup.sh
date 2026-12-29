@@ -14,7 +14,7 @@ readonly NODE_VERSION="26.10.0"
 readonly JUST_VERSION="1.58.0"
 readonly GOLANGCI_LINT_VERSION="v2.16.0"
 readonly SQLC_VERSION="v1.32.0"
-readonly ACTIONLINT_VERSION="v1.7.12"
+readonly ARBITRE_VERSION="3.2.0"
 
 export DEBIAN_FRONTEND=noninteractive
 export PATH="/usr/local/go/bin:/usr/local/bin:${PATH}"
@@ -141,12 +141,45 @@ install_go_tool() {
   rm -rf "$temporary"
 }
 
+install_arbitre() (
+  if command -v arbitre >/dev/null 2>&1 && [[ "$(arbitre --version | sed -n '1{s/^v//;p}')" == "$ARBITRE_VERSION" ]]; then
+    return
+  fi
+
+  local tar_sha256 bin_sha256
+  case "$go_arch" in
+    amd64)
+      tar_sha256="6773f6aa86ec80d1a613f2b5e27e93ba54100581e36499bdffa4df9325d055f3"
+      bin_sha256="8426d63c5c2cb69fbe6409685f76f45595321d6850953b9fdd15175c10517065"
+      ;;
+    arm64)
+      tar_sha256="3e2674a588bcec47047b0a722b144e0712b04f93f629ad6ee4b0234356c37894"
+      bin_sha256="b29687d486680c60fbd9157bacdbd12ceef3e4d36011541faefd18908561b64a"
+      ;;
+    *)
+      printf 'unsupported cloud architecture for arbitre: %s\n' "$go_arch" >&2
+      exit 1
+      ;;
+  esac
+
+  local archive="arbitre_${ARBITRE_VERSION}_linux_${go_arch}.tar.gz"
+  local temporary
+  temporary="$(mktemp -d)"
+  trap 'rm -rf "$temporary"' EXIT
+  curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 --output "$temporary/$archive" \
+    "https://github.com/jdx/arbitre/releases/download/v${ARBITRE_VERSION}/${archive}"
+  printf '%s  %s\n' "$tar_sha256" "$temporary/$archive" | sha256sum --check --strict -
+  tar -xzf "$temporary/$archive" -C "$temporary" arbitre
+  printf '%s  %s\n' "$bin_sha256" "$temporary/arbitre" | sha256sum --check --strict -
+  "${sudo[@]}" install -m 0755 "$temporary/arbitre" /usr/local/bin/arbitre
+)
+
 install_go_tool golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint "$GOLANGCI_LINT_VERSION" &
 golangci_pid=$!
 install_go_tool sqlc github.com/sqlc-dev/sqlc/cmd/sqlc "$SQLC_VERSION" &
 sqlc_pid=$!
-install_go_tool actionlint github.com/rhysd/actionlint/cmd/actionlint "$ACTIONLINT_VERSION" &
-actionlint_pid=$!
+install_arbitre &
+arbitre_pid=$!
 
 # Install lockfile-resolved JavaScript dependencies while the Go tools build.
 (cd web && pnpm install --frozen-lockfile) &
@@ -155,7 +188,7 @@ web_pid=$!
 worker_pid=$!
 
 install_failed=0
-for pid in "$golangci_pid" "$sqlc_pid" "$actionlint_pid" "$web_pid" "$worker_pid"; do
+for pid in "$golangci_pid" "$sqlc_pid" "$arbitre_pid" "$web_pid" "$worker_pid"; do
   if ! wait "$pid"; then
     install_failed=1
   fi
@@ -182,7 +215,7 @@ pnpm --version
 just --version
 golangci-lint --version
 sqlc version
-actionlint --version
+arbitre --version
 shellcheck --version | head -n 1
 docker --version
 
