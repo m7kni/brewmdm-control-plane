@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -24,12 +25,16 @@ echo "started ${0##*/} $*"
 			t.Fatal(err)
 		}
 	}
-	arbitreVerOut, err := exec.CommandContext(t.Context(), "just", "--justfile", filepath.Join(repoRoot, "justfile"), "--evaluate", "arbitre_version").Output() // #nosec G204 -- fixed recipe path and variable name.
+	justfileBytes, err := os.ReadFile(filepath.Join(repoRoot, "justfile")) // #nosec G304 -- fixed repository path.
 	if err != nil {
-		t.Fatalf("evaluate arbitre_version: %v", err)
+		t.Fatalf("read justfile: %v", err)
 	}
-	arbitreStub := "#!/bin/sh\necho '" + strings.TrimSpace(string(arbitreVerOut)) + "'\n"
-	if err := os.WriteFile(filepath.Join(dir, "arbitre"), []byte(arbitreStub), 0o700); err != nil { // #nosec G306 -- executable test tools in a private directory.
+	m := regexp.MustCompile(`(?m)^arbitre_version\s*:=\s*"v?([0-9.]+)"$`).FindSubmatch(justfileBytes)
+	if len(m) != 2 {
+		t.Fatalf("arbitre_version not found in justfile")
+	}
+	arbitreStub := "#!/bin/sh\necho '" + string(m[1]) + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "arbitre"), []byte(arbitreStub), 0o700); err != nil { // #nosec G306,G703 -- fixed executable stub in private test temp directory.
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
