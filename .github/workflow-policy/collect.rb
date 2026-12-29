@@ -16,7 +16,7 @@ HOSTED_IMAGES = [LINUX, 'ubuntu-24.04-arm', 'macos-26', 'xcode-27'].freeze
 POLICY = '.github/workflow-policy/policy.json'
 WORKFLOW = %r{\A\.github/workflows/[^/]+\.ya?ml\z}
 MANIFESTS = %w[action.yml action.yaml].freeze
-WAIVER = /#\s*(?:(?:zizmor|actionlint)\s*:|arbitre\s+ignore\b)/i
+WAIVER = /#\s*(?:(?:zizmor|actionlint)\s*:|(?:arbitre|actionlint|jactionlint)\s+ignore\b)/i
 LINT_CONFIGS = %w[
   .github/arbitre.yaml
   .github/arbitre.yml

@@ -215,6 +215,22 @@ fixtures = [
         },
         "Inline lint exception scope changed",
     ),
+    *(
+        (
+            f"{tool} ignore above step",
+            {workflow: caller, action: manifest},
+            {
+                workflow: caller.replace(
+                    "      - uses: ./fixtures/tool",
+                    "      # "
+                    + f"{tool} ignore=unknown-action-input\n      - uses: ./fixtures/tool",
+                ),
+                action: manifest,
+            },
+            "Inline lint exception scope changed",
+        )
+        for tool in ("arbitre", "actionlint", "jactionlint")
+    ),
 ]
 
 refused = "Expected an approved GitHub-hosted runner"
