@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -53,24 +54,82 @@ func TestNVDProviderQueriesReviewedVersionedCPE(t *testing.T) {
 	}
 }
 
-func TestNVDProviderReportsAnIncomparableCaskVersionAsIncomplete(t *testing.T) {
-	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		_, _ = writer.Write([]byte(`{"resultsPerPage":0,"startIndex":0,"totalResults":0,"vulnerabilities":[]}`))
-	}))
-	defer server.Close()
-	provider, err := NewNVDProvider(server.Client(), server.URL, 0)
-	if err != nil {
-		t.Fatal(err)
+func TestNVDProviderQueriesVersionComponents(t *testing.T) {
+	mapper := NewCuratedMapper()
+	for _, tc := range []struct {
+		name, version, component string
+		incomplete               bool
+	}{
+		{name: "numeric", version: "130.0", component: "130.0"},
+		{name: "incomparable", version: "latest", component: "latest", incomplete: true},
+		{name: "comma", version: "130.0,1", component: `130.0\,1`, incomplete: true},
+		{name: "punctuation", version: `1.2-a_b+?*%\`, component: `1.2-a_b\+\?\*\%\\`, incomplete: true},
+		{name: "space", version: "1 beta", incomplete: true},
+		{name: "reserved marker", version: "-", incomplete: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var requests []string
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				mu.Lock()
+				requests = append(requests, request.URL.Query().Get("cpeName"))
+				mu.Unlock()
+				_, _ = writer.Write([]byte(`{"resultsPerPage":0,"startIndex":0,"totalResults":0,"vulnerabilities":[]}`))
+			}))
+			t.Cleanup(server.Close)
+			provider, err := NewNVDProvider(server.Client(), server.URL, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mapping := mapper.Map(HomebrewPackage{Kind: "cask", Tap: "homebrew/cask", Token: "firefox", Version: tc.version})
+			result, err := provider.Query(t.Context(), []MappedPackage{{Identity: mapping.Identity, Mapping: mapping}})
+			if err != nil || result.State != ProviderAvailable || len(result.Findings) != 0 {
+				t.Fatalf("Query(%q) = %#v, %v", tc.version, result, err)
+			}
+			if _, incomplete := result.Incomplete[mapping.Identity]; incomplete != tc.incomplete {
+				t.Errorf("version %q incomplete = %t, want %t", tc.version, incomplete, tc.incomplete)
+			}
+			var want []string
+			if tc.component != "" {
+				want = []string{"cpe:2.3:a:mozilla:firefox:" + tc.component + ":*:*:*:*:*:*:*"}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !reflect.DeepEqual(requests, want) {
+				t.Errorf("NVD cpeName requests = %q, want %q", requests, want)
+			}
+		})
 	}
-	for version, want := range map[string]bool{"130.0": false, "latest": true} {
-		mapping := NewCuratedMapper().Map(HomebrewPackage{Kind: "cask", Tap: "homebrew/cask", Token: "firefox", Version: version})
-		result, err := provider.Query(context.Background(), []MappedPackage{{Identity: mapping.Identity, Mapping: mapping}})
-		if err != nil || result.State != ProviderAvailable || len(result.Findings) != 0 {
-			t.Fatalf("Query(%s) = %#v, %v", version, result, err)
-		}
-		if _, incomplete := result.Incomplete[mapping.Identity]; incomplete != want {
-			t.Errorf("version %s incomplete = %t, want %t", version, incomplete, want)
-		}
+}
+
+func TestNVDProviderReportsUpstreamFailures(t *testing.T) {
+	packages := firefoxVersions(1)
+	for _, tc := range []struct {
+		name   string
+		status int
+	}{
+		{name: "forbidden", status: http.StatusForbidden},
+		{name: "rate limited", status: http.StatusTooManyRequests},
+		{name: "unavailable", status: http.StatusServiceUnavailable},
+		{name: "network error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.status == 0 {
+					panic(http.ErrAbortHandler) // Close the connection without a response.
+				}
+				w.WriteHeader(tc.status)
+			}))
+			t.Cleanup(server.Close)
+			provider, err := NewNVDProvider(server.Client(), server.URL, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := provider.Query(t.Context(), packages)
+			if err != nil || result.State != ProviderUnavailable {
+				t.Fatalf("Query() = %#v, %v; want unavailable", result, err)
+			}
+		})
 	}
 }
 

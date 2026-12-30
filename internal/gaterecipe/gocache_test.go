@@ -261,6 +261,8 @@ zstd() { cat; }
 			"GOCACHE=" + cache, "RUNNER_TEMP=" + dir}
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("cache budget: %v: %s", err, b)
+		} else if !tc.save && !strings.Contains(string(b), "::warning::") {
+			t.Errorf("skipped %s save must warn, got %s", tc.mode, b)
 		}
 		b, err := os.ReadFile(out) // #nosec G304 -- this test's output.
 		if err != nil || (strings.TrimSpace(string(b)) == "save=true") != tc.save {
@@ -269,23 +271,36 @@ zstd() { cat; }
 	}
 }
 
-// Only the prune job may delete caches, and it must hold no other permission and run no other code.
+// Only the two prune jobs may delete caches. Both must run the same isolated shell step.
 func TestGoCachePruneKeepsTheNewestArchiveOfEachMode(t *testing.T) {
 	t.Parallel()
 	var wf workflowFile
 	readYAML(t, ".github/workflows/go-test-cache.yml", &wf)
 	job := wf.Jobs["prune"]
-	if !reflect.DeepEqual(job.Needs, []any{"compile"}) || job.If != "" {
+	before, compile := wf.Jobs["prune-before"], wf.Jobs["compile"]
+	if !reflect.DeepEqual(compile.Needs, []any{"prune-before"}) || !reflect.DeepEqual(before.Needs, []any{"keys"}) || wf.Jobs["keys"].If != compile.If {
+		t.Error("main must identify current pnpm keys and prune before compiling")
+	}
+	if !reflect.DeepEqual(job.Needs, []any{"compile", "keys"}) || job.If != "" {
 		t.Errorf("prune must follow a successful compile job, got needs %v, if %q", job.Needs, job.If)
 	}
-	if !reflect.DeepEqual(job.Permissions, map[string]string{"actions": "write"}) {
-		t.Errorf("prune permissions = %v, want actions: write alone", job.Permissions)
+	if !reflect.DeepEqual(before.Steps, job.Steps) || before.If != "" {
+		t.Error("both prune jobs must run the same steps after successful dependencies")
 	}
 	if len(wf.Permissions) != 0 {
 		t.Errorf("the workflow must grant nothing by default, got %v", wf.Permissions)
 	}
 	for id, other := range wf.Jobs {
-		if id != "prune" && !reflect.DeepEqual(other.Permissions, map[string]string{"contents": "read", "actions": "read"}) {
+		if id == "prune" || id == "prune-before" {
+			if other.Uses != "" || !reflect.DeepEqual(other.Permissions, map[string]string{"actions": "write"}) {
+				t.Errorf("%s must run locally with actions: write alone", id)
+			}
+			continue
+		}
+		if id == "keys" && reflect.DeepEqual(other.Permissions, map[string]string{"contents": "read"}) {
+			continue
+		}
+		if !reflect.DeepEqual(other.Permissions, map[string]string{"contents": "read", "actions": "read"}) {
 			t.Errorf("job %s must stay read-only, got %v", id, other.Permissions)
 		}
 	}
@@ -293,6 +308,8 @@ func TestGoCachePruneKeepsTheNewestArchiveOfEachMode(t *testing.T) {
 		t.Fatalf("prune must be one shell step with no action, got %v", job.Steps)
 	}
 	const main = "refs/heads/main"
+	const pnpm = "node-cache-Linux-x64-pnpm-"
+	current, stale := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	for name, tc := range map[string]struct {
 		caches [][4]string // created, id, ref, key
 		want   string
@@ -306,6 +323,13 @@ func TestGoCachePruneKeepsTheNewestArchiveOfEachMode(t *testing.T) {
 			{"2026-01-01", "1", main, "go-compile-v1-plain-go1-a"},
 			{"2026-01-03", "3", main, "go-compile-v1-race-go2-a"},
 		}, want: "2 1"},
+		"only superseded main pnpm keys go": {caches: [][4]string{
+			{"2026-01-01", "1", main, pnpm + current},
+			{"2026-01-02", "2", main, pnpm + stale},
+			{"2026-01-03", "3", "refs/pull/1/merge", pnpm + stale},
+			{"2026-01-04", "4", main, "node-cache-Linux-x64-npm-" + stale},
+			{"2026-01-05", "5", main, pnpm + "unknown"},
+		}, want: "2"},
 		"other caches and branches stay": {caches: [][4]string{
 			{"2026-01-03", "3", main, "go-compile-v1-race-go1-c"},
 			{"2026-01-02", "2", "refs/pull/1/merge", "go-compile-v1-race-go1-b"},
@@ -358,12 +382,13 @@ func TestGoCachePruneKeepsTheNewestArchiveOfEachMode(t *testing.T) {
     [[ "${4##*/}" != "$REFUSE" ]] || return 1
     printf '%s\n' "$4" >> "$DELETED"; return
   fi
-  [[ "$1 $2 $3 $4" == "api --paginate repos/example/test/actions/caches?ref=refs/heads/main&key=go-compile-&per_page=100 --jq" ]] || { echo "unexpected request: $*" >&2; return 2; }
+  [[ "$1 $2 $3 $4" == "api --paginate repos/example/test/actions/caches?ref=refs/heads/main&per_page=100 --jq" ]] || { echo "unexpected request: $*" >&2; return 2; }
   jq -r "$5" <<< "$PAGE"
 }
 `+job.Steps[0].Run) // #nosec G204 -- the checked-in prune script.
 			deleted := filepath.Join(dir, "deleted")
 			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PAGE=" + string(data), "DELETED=" + deleted, "REFUSE=" + tc.refuse,
+				"PNPM_HASHES=" + current + " " + strings.Repeat("c", 64) + " " + strings.Repeat("d", 64) + " " + strings.Repeat("e", 64),
 				"GITHUB_REPOSITORY=example/test", "GITHUB_STEP_SUMMARY=" + filepath.Join(dir, "summary")}
 			if b, err := cmd.CombinedOutput(); (err != nil) != (tc.refuse != "") {
 				t.Fatalf("prune: %v: %s", err, b)

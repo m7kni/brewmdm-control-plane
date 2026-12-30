@@ -464,6 +464,7 @@ test('drift names a group lock as its source instead of a signed revision', () =
       MemoryRouter,
       null,
       createElement(VersionLockSections, {
+        canOpenGroups: true,
         page: {
           manifests: [],
           groupLocks: [

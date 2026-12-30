@@ -44,8 +44,7 @@ func (service *Store) Start(ctx context.Context, binding DeviceBinding, input pr
 	var policyChanged bool
 	err = store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := store.DatabaseNow(ctx, tx)
-		nowUnix := now.Unix()
-		if err != nil || nowUnix < 0 {
+		if err != nil || now.Unix() < 0 {
 			return ErrUnavailable
 		}
 		selected, err := policyservice.LockSelectedCoordinates(ctx, tx, endpointID)
@@ -71,6 +70,14 @@ func (service *Store) Start(ctx context.Context, binding DeviceBinding, input pr
 		}
 		if target.currentAttemptID != attemptID || !bytes.Equal(attempt.offerDigest, offerDigest) {
 			return ErrUnauthorized
+		}
+		now, err = store.DatabaseNow(ctx, tx)
+		nowUnix := now.Unix()
+		if err != nil || nowUnix < 0 {
+			return ErrUnavailable
+		}
+		if err := validateLockedDeviceSession(ctx, tx, endpointID, keyID, sessionID, now); err != nil {
+			return err
 		}
 		if len(attempt.startRequestDigest) != 0 {
 			if !bytes.Equal(attempt.startRequestDigest, requestDigest) {

@@ -1,21 +1,18 @@
-import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import {
   OwnerApiError,
   mdmActivationLockServerUnavailableReasons,
-  mdmSecretRevealReasonCodes,
   type MDMActivationLockCustody,
   type MDMActivationLockServerUnavailable,
-  type MDMActivationLockReveal,
   type MDMActivationLockStatus,
-  type MDMSecretRevealReasonCode,
   type OwnerApiClient,
 } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Button, Dialog, Panel, Timestamp } from '../../components'
 import { appleBusinessSetupHref } from '../settings-directory/settings-directory'
 import { MDMCommandReceiptLink } from './MDMCommandHistory'
+import { SecretRevealDialog } from './secret-reveal-dialog'
 
 // The server decides reveals on the current session's shared step-up window.
 // If it returns step-up-required, the shared prompt confirms in place before
@@ -54,13 +51,6 @@ const macLockText: Record<
   unknown: 'Unknown. No usable Activation Lock observation is available.',
   unsupported: 'Status is not supported for this unsupervised Mac.',
   'not-applicable': 'Status does not apply to this enrolment.',
-}
-
-export const reasonLabels: Record<MDMSecretRevealReasonCode, string> = {
-  user_locked_out: 'A user is locked out of the device',
-  device_recovery: 'Recovering the device',
-  security_investigation: 'Security investigation',
-  other: 'Other',
 }
 
 // After a reveal POST, an unknown outcome must not deny a possible
@@ -253,7 +243,7 @@ export function ActivationLockSection({
           />
         )}
         {canReveal ? (
-          <RevealDialog
+          <ActivationLockRevealDialog
             key={enrolmentId + source}
             source={source ?? 'device'}
             open={source !== null}
@@ -643,16 +633,7 @@ function ActivationLockPolicy({
   )
 }
 
-type RevealStage =
-  | { readonly kind: 'choose' }
-  | { readonly kind: 'working' }
-  | { readonly kind: 'refused'; readonly message: string }
-  | { readonly kind: 'revealed'; readonly reveal: MDMActivationLockReveal }
-
-// The code lives only in this dialog's state while it is open. Closing the
-// dialog clears it; it is never stored, logged, cached or put in a URL, and
-// showing it again needs another reason and another audited reveal.
-function RevealDialog({
+function ActivationLockRevealDialog({
   source,
   open,
   enrolmentId,
@@ -667,75 +648,22 @@ function RevealDialog({
   readonly api: ActivationLockApi
   readonly onClose: () => void
 }) {
-  const [reason, setReason] = useState<MDMSecretRevealReasonCode | ''>('')
-  const [stage, setStage] = useState<RevealStage>({ kind: 'choose' })
-  const reasonId = useId()
-  const codeId = useId()
-  const active = useRef(true)
-  useEffect(() => {
-    active.current = true
-    return () => {
-      active.current = false
-    }
-  }, [])
-  const close = () => {
-    if (stage.kind === 'working') return
-    setStage({ kind: 'choose' })
-    setReason('')
-    onClose()
-  }
-  const reveal = async () => {
-    if (reason === '' || stage.kind === 'working') return
-    setStage({ kind: 'working' })
-    try {
-      const revealed = await api.revealActivationLockBypassCodeInWindow(
-        enrolmentId,
-        reason,
-        source,
-      )
-      if (active.current) setStage({ kind: 'revealed', reveal: revealed })
-    } catch (error) {
-      if (active.current)
-        setStage({ kind: 'refused', message: revealRefusal(error) })
-    }
-  }
+  if (!open) return null
   return (
-    <Dialog
-      dirty={stage.kind !== 'revealed' && reason !== ''}
-      open={open}
+    <SecretRevealDialog
       title={
         source === 'server'
           ? `Reveal the server bypass code for ${deviceName}?`
           : `Reveal the Activation Lock bypass code for ${deviceName}?`
       }
-      onClose={close}
-      actions={
-        stage.kind === 'revealed' ? (
-          <Button variant="primary" onClick={close}>
-            Done
-          </Button>
-        ) : (
-          <>
-            <Button
-              variant="secondary"
-              disabled={stage.kind === 'working'}
-              onClick={close}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={reason === '' || stage.kind === 'working'}
-              loading={stage.kind === 'working'}
-              onClick={() => void reveal()}
-            >
-              Reveal
-            </Button>
-          </>
-        )
+      description="Each reveal needs a reason and is recorded in the audit log. If your confirmation is no longer current, confirm your sign-in with your identity provider. You can reveal again without confirming while elevated access lasts."
+      actionLabel="Reveal"
+      workingLabel="Revealing…"
+      request={(reason) =>
+        api.revealActivationLockBypassCodeInWindow(enrolmentId, reason, source)
       }
-    >
-      {stage.kind === 'revealed' ? (
+      refusal={revealRefusal}
+      renderRevealed={(reveal, codeId) => (
         <>
           <p id={codeId}>
             Bypass code, shown once. Closing this dialog clears it; revealing it
@@ -743,10 +671,10 @@ function RevealDialog({
           </p>
           <p>
             <code aria-describedby={codeId} data-testid="activation-lock-code">
-              {stage.reveal.bypassCode}
+              {reveal.bypassCode}
             </code>
           </p>
-          {stage.reveal.escrowCurrent ? null : (
+          {reveal.escrowCurrent ? null : (
             <p role="alert">
               This code is from an earlier enrolment of the device. The device
               may now hold a newer code that has not been fetched yet.
@@ -754,42 +682,11 @@ function RevealDialog({
           )}
           <p>
             Escrowed{' '}
-            <Timestamp
-              value={{ kind: 'rfc3339', value: stage.reveal.escrowedAt }}
-            />
+            <Timestamp value={{ kind: 'rfc3339', value: reveal.escrowedAt }} />
           </p>
-        </>
-      ) : (
-        <>
-          <p>
-            Each reveal needs a reason and is recorded in the audit log. If your
-            confirmation is no longer current, confirm your sign-in with your
-            identity provider. You can reveal again without confirming while
-            elevated access lasts.
-          </p>
-          <label htmlFor={reasonId}>Reason</label>
-          <NativeSelect
-            id={reasonId}
-            value={reason}
-            disabled={stage.kind === 'working'}
-            onChange={(event) => {
-              setReason(event.target.value as MDMSecretRevealReasonCode | '')
-              if (stage.kind === 'refused') setStage({ kind: 'choose' })
-            }}
-          >
-            <option value="">Choose a reason</option>
-            {mdmSecretRevealReasonCodes.map((code) => (
-              <option key={code} value={code}>
-                {reasonLabels[code]}
-              </option>
-            ))}
-          </NativeSelect>
-          {stage.kind === 'working' ? <p role="status">Revealing…</p> : null}
-          {stage.kind === 'refused' ? (
-            <p role="alert">{stage.message}</p>
-          ) : null}
         </>
       )}
-    </Dialog>
+      onClose={onClose}
+    />
   )
 }

@@ -64,10 +64,10 @@ func TestNativeDisplayNameHTTPAuditBoundary(t *testing.T) {
 		router.ServeHTTP(w, req)
 		return w.Code
 	}
-	if code := invoke(audit.NewPostgresAppender(), `{"displayName":"Persisted HTTP Human"}`, false); code != 401 {
+	if code := invoke(audit.NewPostgresAppender(), `{"displayName":"Zoë 山田"}`, false); code != 401 {
 		t.Errorf("anonymous code=%d", code)
 	}
-	if code := invoke(audit.NewPostgresAppender(), `{"displayName":"Persisted HTTP Human"}`, true); code != 204 {
+	if code := invoke(audit.NewPostgresAppender(), `{"displayName":"Zoë 山田"}`, true); code != 204 {
 		t.Fatalf("success code=%d", code)
 	}
 	var count int
@@ -77,13 +77,13 @@ func TestNativeDisplayNameHTTPAuditBoundary(t *testing.T) {
 	// A console-typed name carrying an invisible or bidirectional format
 	// character is refused with the same bare 400 as any other invalid name, and
 	// the stored name stays as it was.
-	for _, refused := range []string{`Eve\u200bX`, `Eve\u202eX`, `Eve\u2028X`, `\ufeffEve`, `Eve\u061c`, `Eve\u2060X`} {
+	for _, refused := range []string{`Eve\u00adX`, `Eve\u034fX`, `Eve\u3164X`, `Eve\u200bX`, `Eve\u202eX`, `Eve\u2028X`, `\ufeffEve`, `Eve\u061c`, `Eve\u2060X`} {
 		if code := invoke(audit.NewPostgresAppender(), `{"displayName":"`+refused+`"}`, true); code != 400 {
 			t.Errorf("refused name %s: code=%d, want 400", refused, code)
 		}
 	}
 	var keptName string
-	if err := h.ApplicationPool().QueryRow(ctx, `SELECT display_name FROM users WHERE id=$1`, target).Scan(&keptName); err != nil || keptName != "Persisted HTTP Human" {
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT display_name FROM users WHERE id=$1`, target).Scan(&keptName); err != nil || keptName != "Zoë 山田" {
 		t.Errorf("a refused name changed the stored name: %q err=%v", keptName, err)
 	}
 	a := &httpNameFailAppender{}
@@ -91,7 +91,7 @@ func TestNativeDisplayNameHTTPAuditBoundary(t *testing.T) {
 		t.Errorf("append failure code=%d", code)
 	}
 	var name string
-	if err := h.ApplicationPool().QueryRow(ctx, `SELECT display_name FROM users WHERE id=$1`, target).Scan(&name); err != nil || name != "Persisted HTTP Human" || a.calls != 1 {
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT display_name FROM users WHERE id=$1`, target).Scan(&name); err != nil || name != "Zoë 山田" || a.calls != 1 {
 		t.Errorf("rollback name=%q calls=%d err=%v", name, a.calls, err)
 	}
 }

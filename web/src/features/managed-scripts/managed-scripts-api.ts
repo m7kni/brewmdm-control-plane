@@ -2,6 +2,7 @@ import type { SkippedTarget } from '../../lib/skipped-targets.ts'
 import managedScriptLimits from '../../../../api/managed-script-limits.v1.json' with { type: 'json' }
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { sensitiveKeyName } from '../../lib/sensitive-key-name'
 
 export { managedScriptLimits }
 
@@ -258,8 +259,6 @@ const encoder = new TextEncoder()
 /** A shell evaluates a value given to a name it owns, and none starts PARAM_. */
 export const parameterNamePrefix = 'PARAM_'
 const parameterIdentifierPattern = /^PARAM_[A-Za-z0-9_]+$/u
-const sensitiveParameterPattern =
-  /(?:secret|token|password|passwd|credential|apikey|api_key|private_?key|bearer|cookie|session|auth|passphrase|jwt|oauth|cert)/iu
 
 /** What a parameter can take from each Mac, and which Macs have none. */
 export const parameterSources: readonly {
@@ -292,10 +291,6 @@ export function parameterSourceLabel(
 
 export function utf8ByteLength(text: string): number {
   return encoder.encode(text).length
-}
-
-export function isSensitiveParameterName(name: string): boolean {
-  return sensitiveParameterPattern.test(name)
 }
 
 /** The first choice is the default. */
@@ -365,7 +360,7 @@ export function undeliverableReason(
   const refused = revision.parameters.filter(
     (parameter) =>
       !parameterIdentifierPattern.test(parameter.name) ||
-      isSensitiveParameterName(parameter.name),
+      sensitiveKeyName(parameter.name),
   )
   if (refused.length === 0) return null
   return `Macs do not receive this revision: parameter ${refused.map((parameter) => parameter.name).join(', ')} is not allowed. Publish a new revision with names that start with PARAM_.`
@@ -406,7 +401,7 @@ export function validateScriptDraft(
       return `Parameter "${parameter.name}" exceeds ${managedScriptLimits.parameterNameBytes} bytes.`
     if (seen.has(parameter.name))
       return `Parameter "${parameter.name}" is listed more than once.`
-    if (isSensitiveParameterName(parameter.name))
+    if (sensitiveKeyName(parameter.name))
       return `Parameter "${parameter.name}" looks like a secret name; secrets never travel as script parameters.`
     if (
       utf8ByteLength(parameter.value) > managedScriptLimits.parameterValueBytes

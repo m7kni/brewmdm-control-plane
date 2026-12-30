@@ -7,8 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher/aaprelease"
 )
 
 // patcherConsentSQL mirrors the effective-consent insert guard, and also needs
@@ -138,7 +136,7 @@ func PatcherHeldTx(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID) (bool, e
 	if err != nil || !current {
 		return true, err
 	}
-	state, _, _ := ObserveAssignmentApplication(inventory, aaprelease.Pinned().BundleIdentifier, flatpkg.BundleVersionField, limits.ObservedVersionBytes)
+	state := patcherInventories.state(inventory, limits.ObservedVersionBytes)
 	// An app that is still installing may be the one this server just sent.
 	return state != "absent" && claim != PatcherOurs && (state != "unknown" || claim != PatcherAwaited), nil
 }

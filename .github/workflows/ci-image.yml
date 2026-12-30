@@ -10,9 +10,13 @@ jobs:
     name: Build image
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      image: ${{ steps.coords.outputs.image }}
+      digest: ${{ steps.rebuild.outputs.digest || steps.build.outputs.digest }}
+      current: ${{ steps.tip.outputs.current }}
     env:
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      PROTOCOL_REF: 'b70daaca04874fb0f493227d286cbd7aff6dabf9'
+      PROTOCOL_REF: '9ccc62084be368d7c939bbb686ce8c2e331cc0f5'
       # Match the unpublished OCI rehearsal. Minimum provenance omits build argument values.
       IMAGE_PROVENANCE: mode=min
       IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
@@ -86,10 +90,7 @@ jobs:
 
           if [ "$PUBLISH" = "true" ]; then
             {
-              echo 'tags<<__TAGS__'
-              echo "${image}:${commit_tag}"
-              echo "${image}:${slug}"
-              echo '__TAGS__'
+              echo "tags=${image}:${commit_tag}"
               echo "provenance=$IMAGE_PROVENANCE"
               echo "sbom=$IMAGE_SBOM"
             } >> "$GITHUB_OUTPUT"
@@ -247,8 +248,8 @@ jobs:
 
           just image-verify "$IMAGE@$DIGEST" "$FULL_SHA" </dev/null
           tag="$IMAGE:v$version"
-          # Main pushes share one concurrency group. Only a definite miss allows
-          # a write. A rerun must never replace an existing release with a rebuild.
+          # Only a definite miss allows a write. A rerun must never replace an
+          # existing release with a rebuild.
           index=$(mktemp)
           trap 'rm -f "$index"' EXIT
           if ! error=$(docker buildx imagetools inspect --raw "$tag" 2>&1 >"$index"); then
@@ -264,3 +265,44 @@ jobs:
             exit 1
           fi
           echo "Release tag: $tag at $DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+      # Keep stale builds out of the shared pending slot, even on a rerun.
+      - name: Check whether to queue main promotion
+        id: tip
+        if: ${{ env.PUBLISH == 'true' }}
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          tip=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main)
+          if [[ "${tip%%$'\t'*}" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  # Serialise only the moving tag. Recheck after waiting so an older build
+  # cannot overwrite a newer promotion. Version tags are already complete.
+  promote:
+    needs: image
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.image.outputs.current == 'true' }}
+    concurrency:
+      group: ci-promote-main-image
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Log in to the registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Promote the current tip to main
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          tip=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main)
+          if [[ "${tip%%$'\t'*}" == "$GITHUB_SHA" ]]; then
+            docker buildx imagetools create --tag "$IMAGE:main" "$IMAGE@$DIGEST"
+          fi

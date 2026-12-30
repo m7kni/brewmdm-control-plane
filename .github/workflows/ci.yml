@@ -20,13 +20,14 @@ on:
 permissions:
   contents: read
 
-# A newer revision of a pull request supersedes that pull request's older run. Pushes to main share
-# one group, so one main run goes at a time and the newest waiting commit runs next. GitHub
-# keeps one pending run per group, so a commit replaced while waiting gets no run of its own and the
-# next run covers it. A manual dispatch gets its own group and is never cancelled or replaced. Deployments use the immutable
-# `main-<sha7>` image tag, so deploy a commit whose run completed.
+# Only ordinary main pushes share a pending slot. Give releases and manual runs their
+# own groups so a later push cannot replace a release before it writes its version tag.
+# Deployments use main-<sha7>, so deploy a commit whose run completed.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || github.run_id }}
+  group: >-
+    ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number ||
+    github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+    !startsWith(github.event.head_commit.message, 'chore(main): release ') && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # pnpm/action-setup bootstraps via npm. Bound both clients, including frozen installs.
@@ -929,7 +930,7 @@ jobs:
     permissions:
       contents: read
     env:
-      PROTOCOL_REF: 'b70daaca04874fb0f493227d286cbd7aff6dabf9'
+      PROTOCOL_REF: '9ccc62084be368d7c939bbb686ce8c2e331cc0f5'
       IMAGE_PROVENANCE: mode=min
       IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
     steps:
