@@ -275,7 +275,8 @@ func (service *Service) Configure(ctx context.Context, session auth.Session, inp
 				VALUES($1,$2,$3,$4,$5,$6,$7,$8,'active',$9,$10,$9,$9)`, string(input.Kind), input.Endpoint, revision, generation, aad, nonce, ciphertext, tag, now, actorID)
 		} else {
 			_, err = tx.Exec(ctx, `UPDATE audit_stream_destinations SET kind=$1,endpoint=$2,secret_revision_id=$3,secret_dek_generation=$4,secret_aad_version=$5,
-				secret_nonce=$6,secret_ciphertext=$7,secret_tag=$8,consecutive_failures=0,next_attempt_at=$9,updated_by_user_id=$10,updated_at=$9 WHERE singleton`,
+				secret_nonce=$6,secret_ciphertext=$7,secret_tag=$8,consecutive_failures=0,next_attempt_at=$9,
+				refused_batches=0,refused_event_id=NULL,refused_event_attempts=0,updated_by_user_id=$10,updated_at=$9 WHERE singleton`,
 				string(input.Kind), input.Endpoint, revision, generation, aad, nonce, ciphertext, tag, now, actorID)
 		}
 		if err != nil {
