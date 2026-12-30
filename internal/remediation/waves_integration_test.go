@@ -86,7 +86,7 @@ func TestSchedulerDatabaseWaves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			clearAndRetry := func(endpoint, operation string) string {
+			clearHalt := func(endpoint, operation string) {
 				t.Helper()
 				audit := uuid.NewString()
 				exec(`INSERT INTO audit_events(id,event_type,subject_id,occurred_at,data) VALUES($1,'operation.target.terminal',$2,clock_timestamp(),jsonb_build_object('operationId',$3::text,'targetState','failed','terminalDisposition','policy-changed'))`, audit, endpoint, operation)
@@ -97,6 +97,9 @@ func TestSchedulerDatabaseWaves(t *testing.T) {
 				if err := store.ClearFailureHalt(ctx, session); err != nil {
 					t.Fatal(err)
 				}
+			}
+			retryAction := func(endpoint string) string {
+				t.Helper()
 				retry := run("OSV-"+endpoint, "eligible")
 				var attempt int64
 				if err := pool.QueryRow(ctx, `SELECT attempt FROM remediation_automatic_actions WHERE operation_id=$1`, retry).Scan(&attempt); err != nil || attempt != 2 {
@@ -105,7 +108,8 @@ func TestSchedulerDatabaseWaves(t *testing.T) {
 				queue(endpoint, retry)
 				return retry
 			}
-			retry := clearAndRetry(device, first)
+			clearHalt(device, first)
+			retry := retryAction(device)
 			finish(retry, "succeeded")
 			run(advisory, "already-acted-on")
 			promote := func(ring Ring) string {
@@ -121,13 +125,33 @@ func TestSchedulerDatabaseWaves(t *testing.T) {
 				}
 				return endpoint
 			}
+			// Keep both early devices in the same wave using separate current feeds.
+			_, peer := seedRemediationFinding(ctx, t, harness)
+			addKey(peer)
+			exec(`UPDATE managed_endpoints SET update_ring='early' WHERE id=$1`, peer)
+			setFeed := func(endpoint, provider string) {
+				t.Helper()
+				exec(`UPDATE advisory_refreshes SET provider=$2 WHERE id=(SELECT refresh_id FROM advisory_findings WHERE device_id=$1)`, endpoint, provider)
+			}
+			setFeed(peer, "multi")
 			early := promote(RingEarly)
 			time.Sleep(1200 * time.Millisecond)
 			earlyFirst := run("OSV-"+early, "eligible")
+			var peerOperation string
+			if err := pool.QueryRow(ctx, `SELECT operation_id FROM remediation_automatic_actions WHERE device_id=$1 AND ring='early'`, peer).Scan(&peerOperation); err != nil {
+				t.Fatal(err)
+			}
+			queue(peer, peerOperation)
+			finish(peerOperation, "succeeded")
 			queue(early, earlyFirst)
 			finish(earlyFirst, "failed")
-			earlyRetry := clearAndRetry(early, earlyFirst)
+			clearHalt(early, earlyFirst)
+			// The broad refresh replaces the failed finding until it is reported again.
 			broad := promote(RingBroad)
+			time.Sleep(1200 * time.Millisecond)
+			run("OSV-"+broad, "predecessor-outcome-incomplete")
+			setFeed(early, "nvd")
+			earlyRetry := retryAction(early)
 			run("OSV-"+broad, "predecessor-outcome-incomplete")
 			finish(earlyRetry, "succeeded")
 			exec(`UPDATE remediation_global_settings SET minimum_dwell_seconds=3600`)
@@ -137,7 +161,8 @@ func TestSchedulerDatabaseWaves(t *testing.T) {
 			broadFirst := run("OSV-"+broad, "eligible")
 			queue(broad, broadFirst)
 			finish(broadFirst, "failed")
-			broadRetry := clearAndRetry(broad, broadFirst)
+			clearHalt(broad, broadFirst)
+			broadRetry := retryAction(broad)
 			finish(broadRetry, "succeeded")
 			run("OSV-"+broad, "already-acted-on")
 		})
