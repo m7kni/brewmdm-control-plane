@@ -103,14 +103,23 @@ func TestGoShardsPartitionTheSuite(t *testing.T) {
 	checkShards := func(t *testing.T, indices []int) {
 		t.Helper()
 		var packages, patterns []string
-		for _, index := range indices {
+		fingerprints := make([]int, len(indices))
+		for i, index := range indices {
 			run := runGoRecipe(t, listedFile, []string{"test-go-shard", strconv.Itoa(index), strconv.Itoa(len(indices))})
 			if run.err != nil {
 				t.Fatalf("shard %d/%d failed: %v\n%s", index, len(indices), run.err, run.output)
 			}
 			p, q := run.split(t)
+			for _, pkg := range p {
+				if strings.HasPrefix(pkg, schemaPkg+"/fingerprinttest/shards/") {
+					fingerprints[i]++
+				}
+			}
 			packages = append(packages, p...)
 			patterns = append(patterns, q...)
+		}
+		if slices.Max(fingerprints) == 0 || slices.Max(fingerprints)-slices.Min(fingerprints) > 1 {
+			t.Errorf("fingerprint packages per shard = %v, want an even split", fingerprints)
 		}
 		if dup := duplicates(packages); len(dup) > 0 {
 			t.Errorf("packages run by more than one shard: %v", dup)
