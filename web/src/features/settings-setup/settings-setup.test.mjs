@@ -12,7 +12,6 @@ const server = await createServer({
 const {
   connectorRows: rowsFor,
   registerAppsLocationCapability,
-  setupIncomplete,
   connectorReadCapabilities,
   readPushStatus,
 } = await server.ssrLoadModule(
@@ -187,6 +186,8 @@ function reads(overrides = {}) {
 }
 
 const byId = (rows) => Object.fromEntries(rows.map((row) => [row.id, row]))
+const holdingConnectors = (rows) =>
+  rows.filter(({ holdsSetup }) => holdsSetup).map(({ id }) => id)
 
 test('Setup lists every connector in order with its observed status', () => {
   const rows = connectorRows(reads())
@@ -209,7 +210,7 @@ test('Setup lists every connector in order with its observed status', () => {
   assert.equal(row['identity-provider'].expiresAt, null)
   assert.equal(row['ade-token'].action, null)
   assert.equal(row['apps-token'].expiresAt, '2027-11-01T00:00:00Z')
-  assert.equal(setupIncomplete(rows), false)
+  assert.deepEqual(holdingConnectors(rows), [])
 })
 
 test('Setup says which CA issues enrolment identities and links to its page', () => {
@@ -417,7 +418,9 @@ test('expiry and delivery failures need attention, using the recorded alarm wind
   )
   assert.equal(expired['push-certificate'].state, 'attention')
   assert.match(expired['push-certificate'].detail, /has expired/u)
-  assert.equal(setupIncomplete(Object.values(expired)), true)
+  assert.deepEqual(holdingConnectors(Object.values(expired)), [
+    'push-certificate',
+  ])
 })
 
 test('a paused notification destination needs review even without a recent delivery failure', () => {
@@ -466,7 +469,7 @@ test('an unread connector is unknown, a failed read is unavailable with its caus
   assert.equal(rows['identity-provider'].state, 'unknown')
   // Only a known state that needs doing holds setup open: a failed, denied or
   // still-loading read never does.
-  assert.equal(setupIncomplete(Object.values(rows)), false)
+  assert.deepEqual(holdingConnectors(Object.values(rows)), [])
   for (const id of [
     'push-certificate',
     'service-certificates',
@@ -499,7 +502,9 @@ test('an unreadable push status still shows a recorded push certificate alarm', 
     ),
   )
   assert.equal(failed['push-certificate'].state, 'attention')
-  assert.equal(setupIncomplete(Object.values(failed)), true)
+  assert.deepEqual(holdingConnectors(Object.values(failed)), [
+    'push-certificate',
+  ])
   assert.equal(failed['push-certificate'].action, null)
   const expired = byId(
     connectorRows(
@@ -519,7 +524,7 @@ test('an unreadable push status still shows a recorded push certificate alarm', 
   assert.match(expired['push-certificate'].detail, /has expired/u)
   assert.equal(expired['push-certificate'].action, null)
   // Without device.approve the alarm is shown but cannot hold setup open.
-  assert.equal(setupIncomplete(Object.values(expired)), false)
+  assert.deepEqual(holdingConnectors(Object.values(expired)), [])
   assert.equal(failed['push-certificate'].holdsSetup, true)
   assert.equal(expired['push-certificate'].holdsSetup, false)
 })
@@ -556,7 +561,7 @@ test('active push certificate metadata does not make unavailable custody ready',
     label: 'Review push certificate',
     href: '/settings/mdm-onboarding',
   })
-  assert.equal(setupIncomplete(rows), true)
+  assert.deepEqual(holdingConnectors(rows), ['push-certificate'])
 })
 
 test('an installed push certificate still needs attention when deployment prerequisites are missing', () => {
@@ -606,7 +611,7 @@ test('an alarm for a replaced push certificate does not override the current rea
     source: 'Push certificate status read',
     at: pushStatus.readAt,
   })
-  assert.equal(setupIncomplete(rows), false)
+  assert.deepEqual(holdingConnectors(rows), [])
 })
 
 test('Setup shows the newer expiry alarm when the earlier push status names a different certificate', () => {
@@ -642,7 +647,7 @@ test('Setup shows the newer expiry alarm when the earlier push status names a di
     label: 'Review push certificate',
     href: '/settings/mdm-onboarding',
   })
-  assert.equal(setupIncomplete(rows), true)
+  assert.deepEqual(holdingConnectors(rows), ['push-certificate'])
 })
 
 // The server's single 403 body for every authorisation refusal: freshness,

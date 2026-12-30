@@ -12,7 +12,6 @@ const {
   globalRemediationConfirmationDetails,
   globalRemediationMode,
   ringConfirmationDetails,
-  remediationRateWindowPresentation,
   remediationViewState,
   loadRemediationPickerOptions,
 } = await server.ssrLoadModule('/src/features/remediation/RemediationPage.tsx')
@@ -21,9 +20,25 @@ test.after(async () => {
   await server.close()
 })
 
+const { describeEffectiveRingRate } = await server.ssrLoadModule(
+  '/src/features/remediation/remediation-thresholds.ts',
+)
+
 test('remediation rate windows render as humane durations', () => {
-  assert.equal(remediationRateWindowPresentation(12 * 60 * 60), '12 hours')
-  assert.equal(remediationRateWindowPresentation(30 * 24 * 60 * 60), '30 days')
+  assert.equal(
+    describeEffectiveRingRate({
+      waveLimit: 3,
+      rateWindowSeconds: 12 * 60 * 60,
+    }),
+    'Up to 3 upgrades per 12 hours',
+  )
+  assert.equal(
+    describeEffectiveRingRate({
+      waveLimit: 3,
+      rateWindowSeconds: 30 * 24 * 60 * 60,
+    }),
+    'Up to 3 upgrades per 30 days',
+  )
 })
 
 const settings = {
