@@ -47,6 +47,7 @@ func TestDefinitionPollStandingInventory(t *testing.T) {
 
 	// The seed already supplied one unrelated app. Keep the same command,
 	// pairing and scope while varying only the size of the current list.
+	var smallHoldAllocs float64
 	for _, size := range []int{1, 500} {
 		last := "com.example.unrelated"
 		if size > 1 {
@@ -80,6 +81,15 @@ func TestDefinitionPollStandingInventory(t *testing.T) {
 		slices.Sort(polls[:])
 		slices.Sort(decodes[:])
 		t.Logf("GET %s apps=%d bytes=%d samples=%d median_poll=%s median_standalone_decode=%s", servedDefinitionScope, size, len(raw), samples, polls[samples/2], decodes[samples/2])
+
+		// On unchanged bytes the hold still queries Postgres, but should
+		// not allocate even one dictionary per installed app again.
+		allocs := warmHoldAllocs(t, f)
+		if size == 1 {
+			smallHoldAllocs = allocs
+		} else if allocs-smallHoldAllocs >= float64(size-1) {
+			t.Errorf("warm patcher hold still allocates per installed app: %.0f allocations for one, %.0f for %d", smallHoldAllocs, allocs, size)
+		}
 	}
 
 	f.ageStandingInventory(t, f.enrolment, 7*24*time.Hour)
@@ -106,4 +116,19 @@ func TestDefinitionPollStandingInventory(t *testing.T) {
 	}
 	f.exec(t, `DELETE FROM mdm_catalogue_inventory_receipts WHERE enrolment_id=$1`, f.enrolment)
 	poll(true)
+}
+
+func warmHoldAllocs(t *testing.T, f definitionEvidenceFixture) float64 {
+	t.Helper()
+	tx, err := f.h.ApplicationPool().Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	return testing.AllocsPerRun(10, func() {
+		held, err := observation.PatcherHeldTx(f.ctx, tx, f.enrolment)
+		if err != nil || held {
+			t.Fatalf("current inventory without patcher: held=%t, err=%v", held, err)
+		}
+	})
 }
