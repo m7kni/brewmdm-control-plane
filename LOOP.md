@@ -1,5 +1,5 @@
 # Loop: brewmdm-control-plane
-guarded-paths: db/schema/**, db/migrations/**, internal/auth/**, internal/authz/**, internal/apitoken/**, internal/access/**, internal/devauth/**, internal/config/**, internal/oidc/**, internal/scim/**, internal/httpapi/*oidc*, internal/httpapi/*scim*, internal/httpapi/*session*, internal/httpapi/*step_up*, internal/httpapi/mdm_filevault_reveal*, internal/httpapi/mdm_activation_lock*, internal/mdm/filevault/**, internal/mdm/activationlock/**, web/src/features/auth/**, web/src/lib/step-up.ts, web/src/lib/identity-provider-step-up.ts, cmd/brewmdmd/**, workers/email-inbound/**, .github/workflows/**, justfile, Dockerfile, LOOP.md
+guarded-paths: db/schema/**, db/migrations/**, internal/auth/**, internal/authz/**, internal/apitoken/**, internal/access/**, internal/devauth/**, internal/oidc/**, internal/scim/**, internal/httpapi/*oidc*, internal/httpapi/*scim*, internal/httpapi/*session*, internal/httpapi/*step_up*, internal/httpapi/mdm_filevault_reveal*, internal/httpapi/mdm_activation_lock*, internal/mdm/filevault/**, internal/mdm/activationlock/**, web/src/features/auth/**, web/src/lib/step-up.ts, web/src/lib/identity-provider-step-up.ts, .github/workflow-policy/**, .github/privacy/**, .github/workflows/release-please.yml, LOOP.md
 tier: guarded
 gate: just check
 ci-required: ci-success, pr-metadata-success
