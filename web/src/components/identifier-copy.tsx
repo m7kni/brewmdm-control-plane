@@ -26,8 +26,8 @@ export function IdentifierCopy({
   )
 
   return (
-    <span className="ui-machine-value">
-      <code>{children ?? value}</code>{' '}
+    <span>
+      <code className="ui-machine-value">{children ?? value}</code>{' '}
       <Button
         type="button"
         variant={variant}
