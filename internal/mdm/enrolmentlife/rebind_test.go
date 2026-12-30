@@ -81,6 +81,13 @@ func (f returnFixture) authenticate(t *testing.T) error {
 	return c.AuthenticateWithCertificate(ctx, f.signer, &wire.Authenticate{Enrollment: wire.Enrollment{UDID: f.device.channel}})
 }
 
+// ReturnApprovalFixture exposes the normal lifecycle to the cross-package reader proof.
+func ReturnApprovalFixture(t *testing.T) (*testdb.Harness, IssueRequest, *Service, uuid.UUID, func(*testing.T) error) {
+	t.Helper()
+	f := newReturnFixture(t, "employee")
+	return f.h, f.owner, f.service, f.device.target, f.authenticate
+}
+
 func TestEnrolmentReturnPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		mode   string

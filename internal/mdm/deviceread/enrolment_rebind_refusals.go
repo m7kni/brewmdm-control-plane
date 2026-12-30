@@ -26,6 +26,9 @@ type EnrolmentRebindRefusal struct {
 	Reason        string                `json:"reason"`
 	LastRefusedAt time.Time             `json:"lastRefusedAt"`
 	ChannelHold   *EnrolmentChannelHold `json:"channelHold"`
+	RequestID     string                `json:"requestId,omitempty"`
+	ExpiresAt     *time.Time            `json:"expiresAt,omitempty"`
+	ApprovalState string                `json:"approvalState,omitempty"`
 }
 type EnrolmentRebindRefusalPage struct {
 	Refusals   []EnrolmentRebindRefusal `json:"refusals"`
@@ -50,17 +53,37 @@ func (service *Service) RebindRefusals(ctx context.Context, session auth.Session
 		return page, ErrInvalidInput
 	}
 	err := service.withFleetRead(ctx, session, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT device_channel_id, encode(sha256(convert_to(device_channel_id,'UTF8')),'hex') AS scan_cursor
-   FROM mdm_devices WHERE encode(sha256(convert_to(device_channel_id,'UTF8')),'hex') > $1
-   ORDER BY scan_cursor LIMIT $2`, cursor, limits.PageItems+1)
+		// Each actionable request gets a separate scan position, including
+		// concurrent requests on one channel. The zero byte separates the
+		// request namespace from all UTF-8 Postgres channel names.
+		rows, err := tx.Query(ctx, `WITH scan AS (
+ SELECT device_channel_id,encode(sha256(convert_to(device_channel_id,'UTF8')),'hex') AS scan_cursor,
+ '' AS request_id,'' AS enrolment,NULL::timestamptz AS refused,NULL::timestamptz AS expiry,'' AS state,false AS retired FROM mdm_devices
+ UNION ALL
+ SELECT r.device_channel_id,encode(sha256(decode('00','hex')||uuid_send(r.id)),'hex'),r.id::text,e.id::text,r.refused_at,r.expires_at,
+ CASE WHEN r.approved_at IS NULL THEN 'pending' ELSE 'approved' END,r.retirement_id IS NOT NULL
+ FROM mdm_enrolment_rebind_requests r JOIN mdm_devices d USING(device_channel_id)
+ JOIN mdm_enrolments e ON e.id=r.enrolment_id AND e.device_channel_id=r.device_channel_id
+ LEFT JOIN mdm_retired_device_channels retired ON retired.device_channel_id=r.device_channel_id
+ JOIN mdm_scep_identities s ON s.certificate_sha256=r.certificate_sha256
+ WHERE e.checked_out AND e.user_channel_id IS NULL AND r.consumed_at IS NULL AND r.expires_at>clock_timestamp()
+ AND s.revoked_at IS NULL AND s.device_channel_id IS NULL AND s.expires_at=r.expires_at
+ AND d.authentication_generation IS NOT DISTINCT FROM r.authentication_generation
+ AND retired.retirement_id IS NOT DISTINCT FROM r.retirement_id)
+ SELECT * FROM scan WHERE scan_cursor>$1 ORDER BY scan_cursor LIMIT $2`, cursor, limits.PageItems+1)
 		if err != nil {
 			return ErrUnavailable
 		}
-		type channelRow struct{ channel, cursor string }
+		type channelRow struct {
+			channel, cursor, request, enrolment string
+			refused, expiry                     *time.Time
+			state                               string
+			retired                             bool
+		}
 		channels := []channelRow{}
 		for rows.Next() {
 			var row channelRow
-			if err := rows.Scan(&row.channel, &row.cursor); err != nil {
+			if err := rows.Scan(&row.channel, &row.cursor, &row.request, &row.enrolment, &row.refused, &row.expiry, &row.state, &row.retired); err != nil {
 				rows.Close()
 				return ErrUnavailable
 			}
@@ -121,11 +144,18 @@ SELECT DISTINCT ON (s.channel) s.channel,s.enrolment::text,s.retired,a.subject_i
 		emittedCursors := []string{}
 		for _, channel := range channels {
 			match, ok := matches[channel.channel]
-			if !ok {
+			if channel.request != "" {
+				if channel.refused == nil || channel.expiry == nil {
+					return ErrUnavailable
+				}
+				expiry := channel.expiry.UTC()
+				match = latest{retired: channel.retired, refusal: EnrolmentRebindRefusal{SubjectKind: "enrolment", SubjectID: channel.enrolment, EnrolmentID: &channel.enrolment, Reason: audit.MDMRebindApprovalRequired, RequestID: channel.request, ExpiresAt: &expiry, ApprovalState: channel.state, LastRefusedAt: *channel.refused}}
+			} else if !ok {
 				continue
+			} else {
+				match.refusal.Reason = audit.MDMRebindRefusedReason
 			}
 			refusal := match.refusal
-			refusal.Reason = audit.MDMRebindRefusedReason
 			refusal.LastRefusedAt = refusal.LastRefusedAt.UTC()
 			if !match.retired {
 				hold, err := mdm.ReadDeviceChannelHold(ctx, tx, channel.channel)

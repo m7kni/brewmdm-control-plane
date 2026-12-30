@@ -3292,6 +3292,39 @@ test('refused re-enrolments preserve real targets, timed holds and sparse contin
     }).getMDMEnrolmentRebindRefusals(cursor)
   const accepted = await read(fixture)
   assert.equal(accepted.refusals[1]?.enrolmentId, null)
+  const enrolmentId = '11111111-1111-4111-8111-111111111111'
+  const requestId = '33333333-3333-4333-8333-333333333333'
+  const pending = {
+    subjectId: enrolmentId,
+    subjectKind: 'enrolment',
+    enrolmentId,
+    reason: 'approval-required',
+    requestId,
+    approvalState: 'pending',
+    lastRefusedAt: '2026-01-01T10:00:00Z',
+    expiresAt: '2026-01-02T10:00:00Z',
+    channelHold: null,
+  }
+  const second = {
+    ...pending,
+    requestId: '44444444-4444-4444-8444-444444444444',
+  }
+  const returns = await read({ refusals: [pending, second], nextCursor: null })
+  assert.deepEqual(returns.refusals, [pending, second])
+  await assert.rejects(read({ refusals: [pending, pending], nextCursor: null }))
+  await createOwnerApiClient({
+    cookies: () => csrfCookie,
+    fetch: async (input, init) => {
+      assert.equal(
+        String(input),
+        `/api/v1/mdm/enrolment-rebind-requests/${requestId}/approve`,
+      )
+      assert.equal(init?.method, 'POST')
+      assert.equal(new Headers(init?.headers).get('Idempotency-Key'), requestId)
+      assert.equal(init?.body, JSON.stringify({ enrolmentId }))
+      return Response.json({ schemaVersion: 1, requestId })
+    },
+  }).approveMDMEnrolmentReturn(enrolmentId, requestId)
   await read({ refusals: [], nextCursor: 'b'.repeat(64) }, 'a'.repeat(64))
   for (const changed of [
     { ...fixture.refusals[1], subjectKind: 'unknown' },
