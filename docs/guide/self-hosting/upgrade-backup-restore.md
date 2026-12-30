@@ -40,6 +40,7 @@ current schemas.
    Compare the releases' configuration, the [PostgreSQL prerequisites](requirements.md#postgresql)
    and the numbered SQL files in `db/migrations` between those revisions. Check for
    [steps that require preparation](../../server-operations.md#before-crossing-migrations-306-and-307).
+   If crossing migration 333, review its [command history changes](../../server-operations.md#migration-333-command-history-contracts).
    Follow the stopped procedure if you are [crossing migration 323](#convert-to-role-assignments),
    [moving from release B to multiple roles](#enable-multiple-role-assignments) or
    [expanding Admin access](#expand-admin-access).
