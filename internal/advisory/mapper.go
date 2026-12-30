@@ -3,6 +3,8 @@
 // a device identifier: providers learn a package version exists, never where.
 package advisory
 
+import "strings"
+
 const curatedCatalogueVersion = "2026-08-11.1"
 
 type MappingStatus string
@@ -77,15 +79,23 @@ func NewCuratedMapper() Mapper {
 	return mapper
 }
 
+// cpeEscape quotes a literal CPE 2.3 formatted-string component. An empty
+// result means there is no literal component to send.
 func cpeEscape(value string) string {
-	result := ""
-	for _, character := range value {
-		switch character {
-		case '\\', ':', '?', '*', '!':
-			result += "\\" + string(character)
-		default:
-			result += string(character)
-		}
+	if value == "-" { // A lone hyphen means NOT APPLICABLE, not a version.
+		return ""
 	}
-	return result
+	var result strings.Builder
+	for index := range len(value) {
+		character := value[index]
+		if character <= ' ' || character > '~' {
+			return ""
+		}
+		if !(character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' ||
+			character >= '0' && character <= '9' || character == '.' || character == '-' || character == '_') {
+			result.WriteByte('\\')
+		}
+		result.WriteByte(character)
+	}
+	return result.String()
 }
