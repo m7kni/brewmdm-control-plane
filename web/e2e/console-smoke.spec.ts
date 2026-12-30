@@ -17706,6 +17706,7 @@ test.describe('cross-domain links follow destination access', () => {
         await main(page)
           .getByRole('table', { name: 'Campaigns' })
           .getByRole('link', { name: 'Install jq', exact: true })
+          .and(page.locator('.console-table__row-link'))
           .click()
         await expect(page).toHaveURL(
           `${localOrigin}/activity/campaigns/${recordId}`,
@@ -17830,9 +17831,7 @@ test.describe('cross-domain links follow destination access', () => {
           })
         })
         await openConsoleTab(page, 'Activity', 'Reports')
-        await main(page)
-          .getByLabel('Report type', { exact: true })
-          .selectOption('title-patch')
+        await main(page).locator('#report-type').selectOption('title-patch')
         await main(page)
           .getByRole('button', { name: 'View report', exact: true })
           .click()
