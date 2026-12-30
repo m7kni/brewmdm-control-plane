@@ -34,6 +34,7 @@ import {
   Panel,
   Skeleton,
   Table,
+  IdentifierCopy,
   Timestamp,
   type TableColumn,
   type TableSort,
@@ -71,7 +72,6 @@ import {
 } from './device-detail-shared'
 import {
   downloadVisiblePageCSV,
-  IdentifierCopy,
   visiblePageCSV,
 } from './fleet-surface-contracts'
 
@@ -994,7 +994,11 @@ export function InventoryHistorySection({
       key: 'observationId',
       header: 'Observation ID',
       render: (item) => (
-        <IdentifierCopy label="observation ID" value={item.observationId} />
+        <IdentifierCopy
+          variant="ghost"
+          label="observation ID"
+          value={item.observationId}
+        />
       ),
     },
     {

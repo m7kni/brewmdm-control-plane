@@ -5,10 +5,10 @@ import {
   Button,
   ConfirmWithBlastRadius,
   Field,
+  IdentifierCopy,
   Panel,
   Table,
 } from '../../components'
-import { CopyIdentifier } from '../operations/operations-surface-utils'
 import {
   appAutoPatchSettingsText,
   PatcherRefusal,
@@ -309,9 +309,9 @@ export function AppAutoPatchAssignments({
 
 function renderDigest(digest: string) {
   return digest ? (
-    <CopyIdentifier label="content digest" value={digest}>
+    <IdentifierCopy variant="ghost" label="content digest" value={digest}>
       {digest.slice(0, 12)}
-    </CopyIdentifier>
+    </IdentifierCopy>
   ) : (
     <code>None</code>
   )
