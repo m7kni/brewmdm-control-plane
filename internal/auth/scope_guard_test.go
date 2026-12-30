@@ -60,9 +60,9 @@ func TestNavigationCapabilitiesCalledOnlyInSessionProjection(t *testing.T) {
 	}
 }
 
-// TestDirectPersonalScopeReadsAreAllowlisted enforces AC5: no production
-// Go file may read user_device_group_scopes / user_device_group_scope_groups
-// or call the predecessor device_scope_* SQL helpers directly.
+// TestDirectPersonalScopeReadsAreAllowlisted rejects references to retired
+// personal-scope tables and SQL helpers in Go files outside _test.go files,
+// including shared database fixtures.
 func TestDirectPersonalScopeReadsAreAllowlisted(t *testing.T) {
 	t.Parallel()
 	root := repotest.Root(t)
@@ -76,9 +76,6 @@ func TestDirectPersonalScopeReadsAreAllowlisted(t *testing.T) {
 	var violations []string
 	for _, dir := range []string{"cmd", "internal"} {
 		walkNonTestGo(t, root, dir, func(rel string, src []byte) {
-			if strings.HasPrefix(rel, "internal/testdb/") {
-				return
-			}
 			text := string(src)
 			matched := false
 			for _, tok := range tokens {
