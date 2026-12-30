@@ -143,6 +143,22 @@ func TestEmailWorkerIsFormattedAndLinted(t *testing.T) {
 	}
 }
 
+func TestEmailWorkerUsesHTTPMethodVocabulary(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile(filepath.Join(repoRoot, "workers/email-inbound/src/index.ts")) // #nosec G304 -- fixed repository path.
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, start, found := strings.Cut(string(source), "export default {")
+	handler, _, closed := strings.Cut(start, "\n}\n")
+	if !found || !closed {
+		t.Fatal("email Worker entry point not found")
+	}
+	if !strings.Contains(handler, "traceHTTPMethod(request.method)") || strings.Count(handler, "request.method") != 1 {
+		t.Fatal("email Worker HTTP method must pass through the trace vocabulary")
+	}
+}
+
 func packageScript(t *testing.T, dir, name string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(repoRoot, dir, "package.json")) // #nosec G304 -- fixed repository path.
