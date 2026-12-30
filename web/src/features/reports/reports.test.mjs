@@ -2659,7 +2659,16 @@ test('report discovery opens the title patch snapshot and drills into only that 
       createElement(
         MemoryRouter,
         { initialEntries: [entry] },
-        createElement(ReportDocumentView, { document: data }),
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'auditor',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            capabilities: ['reports.read', 'fleet.read'],
+          },
+          createElement(ReportDocumentView, { document: data }),
+        ),
       ),
     )
   const summary = view('/activity/reports?type=title-patch')
