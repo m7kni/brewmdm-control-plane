@@ -12,26 +12,10 @@ import (
 )
 
 const deleteExpiredDeliveredAuditEvents = `-- name: DeleteExpiredDeliveredAuditEvents :one
-WITH candidates AS MATERIALIZED (
-    SELECT event.id
-    FROM audit_events AS event
-    WHERE event.occurred_at < $1
-      AND NOT EXISTS (
-        SELECT 1 FROM outbox_events AS outbox
-        WHERE outbox.payload->>'auditEventId' = event.id::text
-          AND outbox.delivered_at IS NULL AND outbox.dead_lettered_at IS NULL
-      )
-    ORDER BY event.occurred_at, event.id
-    LIMIT $2
-), deleted_terminal_outbox AS (
-    DELETE FROM outbox_events AS outbox
-    USING candidates
-    WHERE outbox.payload->>'auditEventId' = candidates.id::text
-      AND (outbox.delivered_at IS NOT NULL OR outbox.dead_lettered_at IS NOT NULL)
-), deleted AS (
-    DELETE FROM audit_events AS event USING candidates WHERE event.id = candidates.id RETURNING 1
-)
-SELECT count(*)::bigint AS deleted_count FROM deleted
+SELECT public.prune_delivered_audit_events(
+    $1::timestamptz,
+    $2::integer
+)::bigint AS deleted_count
 `
 
 type DeleteExpiredDeliveredAuditEventsParams struct {
@@ -41,26 +25,10 @@ type DeleteExpiredDeliveredAuditEventsParams struct {
 
 // DeleteExpiredDeliveredAuditEvents
 //
-//	WITH candidates AS MATERIALIZED (
-//	    SELECT event.id
-//	    FROM audit_events AS event
-//	    WHERE event.occurred_at < $1
-//	      AND NOT EXISTS (
-//	        SELECT 1 FROM outbox_events AS outbox
-//	        WHERE outbox.payload->>'auditEventId' = event.id::text
-//	          AND outbox.delivered_at IS NULL AND outbox.dead_lettered_at IS NULL
-//	      )
-//	    ORDER BY event.occurred_at, event.id
-//	    LIMIT $2
-//	), deleted_terminal_outbox AS (
-//	    DELETE FROM outbox_events AS outbox
-//	    USING candidates
-//	    WHERE outbox.payload->>'auditEventId' = candidates.id::text
-//	      AND (outbox.delivered_at IS NOT NULL OR outbox.dead_lettered_at IS NOT NULL)
-//	), deleted AS (
-//	    DELETE FROM audit_events AS event USING candidates WHERE event.id = candidates.id RETURNING 1
-//	)
-//	SELECT count(*)::bigint AS deleted_count FROM deleted
+//	SELECT public.prune_delivered_audit_events(
+//	    $1::timestamptz,
+//	    $2::integer
+//	)::bigint AS deleted_count
 func (q *Queries) DeleteExpiredDeliveredAuditEvents(ctx context.Context, arg DeleteExpiredDeliveredAuditEventsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, deleteExpiredDeliveredAuditEvents, arg.CutoffAt, arg.BatchSize)
 	var deleted_count int64

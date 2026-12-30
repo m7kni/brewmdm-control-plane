@@ -36,13 +36,15 @@ type notificationHistory struct {
 
 func startNotificationHistory(t *testing.T) *notificationHistory {
 	t.Helper()
-	h := &notificationHistory{t: t, ctx: t.Context(), app: startRetentionSchema(t).ApplicationPool(), appender: &recordingAppender{}, sink: uuid.New(), subscription: uuid.New()}
+	h := &notificationHistory{t: t, ctx: t.Context(), app: startTransientRetentionSchema(t).ApplicationPool(), appender: &recordingAppender{}, sink: uuid.New(), subscription: uuid.New()}
 	if err := h.app.QueryRow(h.ctx, `SELECT statement_timestamp()`).Scan(&h.now); err != nil {
 		t.Fatal(err)
 	}
 	h.service = NewService(h.app, h.appender)
 	owner := uuid.New()
-	h.exec(`INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',$2)`, owner, h.now)
+	h.exec(`WITH person AS (
+		INSERT INTO users(id,state,created_at) VALUES($1,'active',$2) RETURNING id
+	) INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner, h.now)
 	h.exec(`INSERT INTO notification_sinks(id,kind,destination_source,created_by_user_id,created_at) VALUES($1,'email','process-configuration',$2,$3)`, h.sink, owner, h.now)
 	h.exec(`INSERT INTO notification_subscriptions(id,sink_id,event_type,created_by_user_id,created_at) VALUES($1,$2,'group.member-joined',$3,$4)`, h.subscription, h.sink, owner, h.now)
 	h.exec(`INSERT INTO notification_audit_events(action,actor_user_id,subscription_id,occurred_at) VALUES('subscription-created',$1,$2,$3)`, owner, h.subscription, h.now)
@@ -162,14 +164,15 @@ func TestAuditRetentionDrainsNotificationHistoryInBatches(t *testing.T) {
 func TestAuditRetentionKeepsPendingReplayAndPausedSinkReceipts(t *testing.T) {
 	t.Parallel()
 	h := startNotificationHistory(t)
-	old := h.now.Add(-2 * notificationHistoryWindow)
-	pending, replayedFanOut, replayedAudit := h.record(old), h.record(old), h.record(old)
+	old, auditAt := h.now.Add(-2*notificationHistoryWindow), h.now.AddDate(-2, 0, 0)
+	pending, replayedFanOut, replayedAudit := h.record(old), h.record(old), h.record(auditAt)
 	pendingDelivery := h.delivery(pending, old, nil, nil)
 	fanOut := h.fanOut(replayedFanOut, old, nil)
 	finished := h.delivery(replayedFanOut, old, &old, nil)
-	auditIntent := h.intent("audit.event-recorded", `{"auditEventId":"`+replayedAudit.String()+`"}`, old, nil, nil)
+	auditIntent := h.intent("audit.event-recorded", `{"auditEventId":"`+replayedAudit.String()+`"}`, auditAt, nil, nil)
 	// The audit source and the notification event record share identity.
-	h.exec(`INSERT INTO audit_events(id,event_type,occurred_at) VALUES($1,'foundation.started',$2)`, replayedAudit, old)
+	h.exec(`INSERT INTO audit_events(id,event_type,occurred_at) VALUES($1,'foundation.started',$2)`, replayedAudit, auditAt)
+	const checkSourceAudit = `SELECT EXISTS(SELECT 1 FROM audit_events WHERE id=$1 AND event_type='foundation.started')`
 	window := old.Truncate(time.Minute)
 	h.exec(`INSERT INTO notification_delivery_rate_windows(window_started_at,delivered_count) VALUES($1,1)`, window)
 	h.exec(`INSERT INTO notification_delivery_rate_drops(window_started_at,subscription_id,event_record_id,dropped_at) VALUES($1,$2,$3,$4)`, window, h.subscription, replayedAudit, old)
@@ -188,7 +191,7 @@ func TestAuditRetentionKeepsPendingReplayAndPausedSinkReceipts(t *testing.T) {
 		h.expectRow(true, checkNotificationIntent, id)
 	}
 	h.expectRow(true, checkNotificationDelivery, replayedFanOut)
-	h.expectRow(true, `SELECT EXISTS(SELECT 1 FROM audit_events WHERE id=$1 AND event_type='foundation.started')`, replayedAudit)
+	h.expectRow(true, checkSourceAudit, replayedAudit)
 	h.expectRow(true, checkNotificationRateDrop, replayedAudit)
 	h.expectRow(true, checkNotificationRateWindow, window)
 	h.expectRow(true, checkNotificationPaused, paused)
@@ -201,6 +204,8 @@ func TestAuditRetentionKeepsPendingReplayAndPausedSinkReceipts(t *testing.T) {
 	for _, id := range []uuid.UUID{replayedFanOut, replayedAudit, paused} {
 		h.expectRow(false, checkNotificationRecord, id)
 	}
+	h.expectRow(false, checkSourceAudit, replayedAudit)
+	h.expectRow(false, checkNotificationIntent, auditIntent)
 	h.expectRow(false, checkNotificationRateDrop, replayedAudit)
 	h.expectRow(false, checkNotificationRateWindow, window)
 	h.expectRow(false, checkNotificationPaused, paused)
