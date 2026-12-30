@@ -23,8 +23,9 @@ import (
 )
 
 const (
+	// ManifestSchemaID identifies the original control-plane storage format.
 	ManifestSchemaID       = "urn:brewmdm:version-lock-manifest:v1"
-	AssignmentSchemaID     = "urn:brewmdm:protocol:version-lock-assignment:v1"
+	AssignmentSchemaID     = protocolversionlock.AssignmentSchemaIDV1
 	ReceiptSchemaID        = "urn:brewmdm:version-lock-receipt:v1"
 	VisibilityCapabilityV1 = "version-locking-visibility/v1"
 	AdvisoryDesiredState   = "advisory-desired-state"
@@ -32,9 +33,8 @@ const (
 
 var ErrInvalidContract = errors.New("version lock contract is invalid")
 
-// Manifest is a canonical, immutable formula closure. It intentionally has no
-// artifact-closure reference or bottle content field: those belong only to the
-// later enforcement revision.
+// Manifest is the control plane's macOS formula closure, independent of the
+// stored encoding. It holds no artifact-closure reference or bottle content.
 type Manifest struct {
 	SchemaID             string     `json:"schemaId"`
 	SchemaVersion        uint64     `json:"schemaVersion"`
@@ -120,9 +120,36 @@ type Receipt struct {
 	OccurredAt        string `json:"occurredAt"`
 }
 
-// DecodeManifest refuses unknown fields so an accidental future enforcement
-// field cannot be silently treated as visibility data by this revision.
+// DecodeManifest selects the stored format by schema id. A document that fails
+// the decoder for its declared schema is not retried as another format.
 func DecodeManifest(raw []byte) (Manifest, error) {
+	var header struct {
+		SchemaID string `json:"schemaId"`
+	}
+	if err := json.Unmarshal(raw, &header); err != nil {
+		return Manifest{}, ErrInvalidContract
+	}
+	switch header.SchemaID {
+	case ManifestSchemaID:
+		return decodeLegacyManifest(raw)
+	case protocolversionlock.ManifestSchemaIDV1:
+		wire, err := protocolversionlock.DecodeManifestV1(raw)
+		if err != nil {
+			return Manifest{}, ErrInvalidContract
+		}
+		value := manifestFromProtocolV1(wire)
+		// The protocol also describes Linux platform details. The control
+		// plane must not silently project those onto a macOS-only closure.
+		if err := validateManifest(value); err != nil {
+			return Manifest{}, err
+		}
+		return value, nil
+	default:
+		return Manifest{}, ErrInvalidContract
+	}
+}
+
+func decodeLegacyManifest(raw []byte) (Manifest, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var value Manifest
@@ -142,10 +169,40 @@ func DecodeSignedAssignment(raw []byte) (SignedAssignment, error) {
 	return value, nil
 }
 
-// CanonicalManifest returns the closed canonical JSON and its SHA-256 digest.
+// DecodeStoredManifest checks the canonical bytes and their recorded digest.
+// The shared protocol decoder already checks canonicality for its format.
+func DecodeStoredManifest(raw []byte, expectedDigest string) (Manifest, error) {
+	value, err := DecodeManifest(raw)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if value.SchemaID == ManifestSchemaID {
+		canonical, actual, err := CanonicalManifest(value)
+		if err != nil || actual != expectedDigest || !bytes.Equal(canonical, raw) {
+			return Manifest{}, ErrInvalidContract
+		}
+	} else if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != expectedDigest {
+		return Manifest{}, ErrInvalidContract
+	}
+	return value, nil
+}
+
+// CanonicalManifest returns the canonical JSON and its SHA-256 digest for the
+// requested format. Preserve the original encoding for existing stored rows.
 func CanonicalManifest(input Manifest) ([]byte, string, error) {
 	if err := validateManifest(input); err != nil {
 		return nil, "", err
+	}
+	if input.SchemaID == protocolversionlock.ManifestSchemaIDV1 {
+		raw, digest, err := protocolversionlock.CanonicalManifestV1(input.protocolV1())
+		if err != nil {
+			return nil, "", ErrInvalidContract
+		}
+		// Canonicalisation alone does not enforce the decoder's ingress bounds.
+		if _, err := protocolversionlock.DecodeManifestV1(raw); err != nil {
+			return nil, "", ErrInvalidContract
+		}
+		return raw, digest, nil
 	}
 	value := input
 	value.Platforms = append([]Platform(nil), input.Platforms...)
@@ -170,8 +227,48 @@ func CanonicalManifest(input Manifest) ([]byte, string, error) {
 	return raw, hex.EncodeToString(digest[:]), nil
 }
 
+func (input Manifest) protocolV1() protocolversionlock.ManifestV1 {
+	wire := protocolversionlock.ManifestV1{
+		SchemaID: input.SchemaID, SchemaVersion: input.SchemaVersion,
+		ManifestID: input.ManifestID, CreatedAt: input.CreatedAt,
+		GeneratorVersion: input.GeneratorVersion, BrewfileSourceDigest: input.BrewfileSourceDigest,
+		Snapshot: protocolversionlock.SnapshotV1(input.Snapshot),
+	}
+	for _, p := range input.Platforms {
+		wire.Platforms = append(wire.Platforms, protocolversionlock.PlatformV1(p))
+	}
+	for _, f := range input.Formulae {
+		formula := protocolversionlock.FormulaV1{Identity: f.Identity, Version: f.Version, Revision: f.Revision, Dependencies: f.Dependencies}
+		for _, b := range f.Bottles {
+			formula.Bottles = append(formula.Bottles, protocolversionlock.BottleV1{OS: b.OS, Architecture: b.Architecture, Tag: b.Tag, SHA256: b.UpstreamSHA256})
+		}
+		wire.Formulae = append(wire.Formulae, formula)
+	}
+	return wire
+}
+
+func manifestFromProtocolV1(wire protocolversionlock.ManifestV1) Manifest {
+	value := Manifest{
+		SchemaID: wire.SchemaID, SchemaVersion: wire.SchemaVersion,
+		ManifestID: wire.ManifestID, CreatedAt: wire.CreatedAt,
+		GeneratorVersion: wire.GeneratorVersion, BrewfileSourceDigest: wire.BrewfileSourceDigest,
+		Snapshot: Snapshot(wire.Snapshot),
+	}
+	for _, p := range wire.Platforms {
+		value.Platforms = append(value.Platforms, Platform(p))
+	}
+	for _, f := range wire.Formulae {
+		formula := Formula{Identity: f.Identity, Version: f.Version, Revision: f.Revision, Dependencies: f.Dependencies}
+		for _, b := range f.Bottles {
+			formula.Bottles = append(formula.Bottles, Bottle{OS: b.OS, Architecture: b.Architecture, Tag: b.Tag, UpstreamSHA256: b.SHA256})
+		}
+		value.Formulae = append(value.Formulae, formula)
+	}
+	return value
+}
+
 func validateManifest(value Manifest) error {
-	if value.SchemaID != ManifestSchemaID || value.SchemaVersion != 1 || !canonicalid.Valid(value.ManifestID) || !validTime(value.CreatedAt) || value.GeneratorVersion == "" || !digest(value.BrewfileSourceDigest) || value.Snapshot.ID == "" || value.Snapshot.TapCommit == "" || len(value.Platforms) == 0 || len(value.Formulae) == 0 {
+	if (value.SchemaID != ManifestSchemaID && value.SchemaID != protocolversionlock.ManifestSchemaIDV1) || value.SchemaVersion != 1 || !canonicalid.Valid(value.ManifestID) || !validTime(value.CreatedAt) || value.GeneratorVersion == "" || !digest(value.BrewfileSourceDigest) || value.Snapshot.ID == "" || value.Snapshot.TapCommit == "" || len(value.Platforms) == 0 || len(value.Formulae) == 0 {
 		return ErrInvalidContract
 	}
 	platforms := map[string]bool{}

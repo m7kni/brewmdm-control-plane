@@ -383,15 +383,46 @@ func TestAuthenticationAdmissionExhaustsAtGeneratedBudgetAndSuccessNeverErasesFa
 			t.Fatalf("invalid proof attempt %d = %v", attempt, err)
 		}
 	}
-	if _, err := challengeService.Issue(ctx, AuthenticationChallengeRequest{UnsignedBody: authenticationChallengeBody(deviceID, keyID)}); !errors.Is(err, ErrDeviceAdmissionExceeded) {
-		t.Fatalf("challenge after exhausted budget = %v, want admission exceeded", err)
+	issue := AuthenticationChallengeRequest{UnsignedBody: authenticationChallengeBody(deviceID, keyID)}
+	challenge, err := challengeService.Issue(ctx, issue)
+	if err != nil {
+		t.Fatalf("issue next challenge: %v", err)
 	}
-	var minFailures, maxFailures int
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT min(failures), max(failures) FROM device_authority_admission`).Scan(&minFailures, &maxFailures); err != nil {
+	request := AuthenticationSessionRequest{
+		DeviceID: deviceID, KeyID: keyID, ChallengeID: challenge.ChallengeID,
+		IdempotencyDigest: []byte("next-session"), UnsignedBody: []byte("{}"),
+	}
+	if _, err := sessionService.Complete(ctx, request, rejectingAuthenticationVerifier{}); !errors.Is(err, ErrDeviceAdmissionExceeded) {
+		t.Fatalf("invalid proof at budget = %v, want admission exceeded", err)
+	}
+	challenge, err = challengeService.Issue(ctx, issue)
+	if err != nil {
+		t.Fatalf("renew challenge: %v", err)
+	}
+	request.ChallengeID = challenge.ChallengeID
+	request.IdempotencyDigest = []byte("renewed-session")
+	verified := make(chan endpoint.ProofExpectation, 1)
+	result, err := sessionService.Complete(ctx, request, acceptingAuthenticationVerifier{got: verified})
+	if err != nil || result.CredentialState != endpoint.CredentialIssued || result.SessionToken == "" || result.Receipt.ChallengeID != challenge.ChallengeID {
+		t.Fatalf("complete renewed session: state=%v err=%v", result.CredentialState, err)
+	}
+	select {
+	case proof := <-verified:
+		if proof.ChallengeID != challenge.ChallengeID || !bytes.Equal(proof.ChallengeDigest, challenge.ChallengeDigest) {
+			t.Fatal("proof did not match renewed challenge")
+		}
+	default:
+		t.Fatal("missing proof verification")
+	}
+	var minFailures, maxFailures, rows, audits int
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT min(failures), max(failures), count(*),
+		(SELECT count(*) FROM audit_events WHERE event_type = 'device.authentication.anomaly')
+		FROM device_authority_admission`).Scan(&minFailures, &maxFailures, &rows, &audits); err != nil {
 		t.Fatalf("read exhausted budgets: %v", err)
 	}
-	if minFailures != int(deviceadmission.DeviceAdmissionFailedProofAttempts) || maxFailures != int(deviceadmission.DeviceAdmissionFailedProofAttempts) {
-		t.Fatalf("budget failures min=%d max=%d", minFailures, maxFailures)
+	want := int(deviceadmission.DeviceAdmissionFailedProofAttempts)
+	if rows != 2 || minFailures != want || maxFailures != want || audits != want {
+		t.Fatalf("budget rows=%d min=%d max=%d audits=%d", rows, minFailures, maxFailures, audits)
 	}
 }
 

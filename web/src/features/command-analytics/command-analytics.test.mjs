@@ -44,6 +44,7 @@ test('command analytics is wired into navigation and routing', async () => {
 
 test('command analytics client fetches frozen device and fleet routes', async () => {
   const requests = []
+  const cappedCounter = { ...counter, invocationCount: Number.MAX_SAFE_INTEGER }
   const client = createCommandAnalyticsClient({
     cookies: () => '__Host-brewmdm-csrf=csrf-token',
     fetch: async (path, options) => {
@@ -73,7 +74,11 @@ test('command analytics client fetches frozen device and fleet routes', async ()
           }
         : {
             devices: [
-              { deviceId: deviceID, truncated: false, counters: [counter] },
+              {
+                deviceId: deviceID,
+                truncated: true,
+                counters: [cappedCounter],
+              },
             ],
           }
       return new Response(JSON.stringify(body), { status: 200 })
@@ -84,7 +89,7 @@ test('command analytics client fetches frozen device and fleet routes', async ()
     client.fleet(deviceID),
   ])
   assert.equal(device.windows[0].truncated, true)
-  assert.equal(fleet.devices[0].counters[0].invocationCount, 12)
+  assert.deepEqual(fleet.devices[0].counters, [cappedCounter])
   assert.deepEqual(
     requests.map(([path]) => path),
     [
@@ -181,17 +186,19 @@ test('command analytics response parsers reject unknown and malformed fields', (
       ],
     }),
   )
-  assert.throws(() =>
-    parseCommandAnalyticsFleet({
-      devices: [
-        {
-          deviceId: deviceID,
-          truncated: false,
-          counters: [{ ...counter, invocationCount: 0 }],
-        },
-      ],
-    }),
-  )
+  for (const invocationCount of [0, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() =>
+      parseCommandAnalyticsFleet({
+        devices: [
+          {
+            deviceId: deviceID,
+            truncated: false,
+            counters: [{ ...counter, invocationCount }],
+          },
+        ],
+      }),
+    )
+  }
   assert.throws(() =>
     parseCommandAnalyticsFleet({
       devices: [

@@ -14,6 +14,16 @@ var invisibleClasses = []struct {
 	{"byte order mark", 0xfeff},
 	{"embedding first", 0x202a}, {"embedding last", 0x202e}, {"override", 0x202d},
 	{"isolate first", 0x2066}, {"isolate last", 0x2069}, {"right-to-left isolate", 0x2067},
+	{"soft hyphen", 0x00ad}, {"combining grapheme joiner", 0x034f}, {"Arabic number sign", 0x0600},
+	{"Mongolian vowel separator", 0x180e}, {"function application", 0x2061}, {"invisible times", 0x2062},
+	{"invisible separator", 0x2063}, {"invisible plus", 0x2064}, {"reserved format code point", 0x2065},
+	{"inhibit symmetric swapping", 0x206a}, {"activate symmetric swapping", 0x206b},
+	{"inhibit Arabic form shaping", 0x206c}, {"activate Arabic form shaping", 0x206d},
+	{"national digit shapes", 0x206e}, {"nominal digit shapes", 0x206f},
+	{"Hangul filler", 0x3164}, {"halfwidth Hangul filler", 0xffa0},
+	{"Mongolian variation selector", 0x180b}, {"variation selector first", 0xfe00}, {"variation selector last", 0xfe0f},
+	{"supplementary variation selector first", 0xe0100}, {"supplementary variation selector last", 0xe01ef},
+	{"language tag", 0xe0001}, {"tag space", 0xe0020}, {"cancel tag", 0xe007f},
 }
 
 func TestValidRefusesEveryInvisibleAndBidirectionalClassInsideAndAtTheEdges(t *testing.T) {
@@ -28,7 +38,7 @@ func TestValidRefusesEveryInvisibleAndBidirectionalClassInsideAndAtTheEdges(t *t
 }
 
 func TestValidKeepsOrdinaryInternationalNames(t *testing.T) {
-	for _, name := range []string{"Ada Example", "Zoë Müller", "山田 太郎", "عبد الله", "Ada\u00a0Example", "O'Brien-Smith"} {
+	for _, name := range []string{"Ada Example", "Zoë Müller", "Zoe\u0308", "山田 太郎", "عبد الله", "Ada\u00a0Example", "O'Brien-Smith"} {
 		value := name
 		if !Valid(&value) {
 			t.Errorf("Valid(%q) = false, want true", name)
@@ -59,6 +69,9 @@ func TestRefusalNamesAFixedClassNeverTheValue(t *testing.T) {
 
 func TestFromIdentityProviderStripsEveryClassAndThenValidates(t *testing.T) {
 	for _, test := range invisibleClasses {
+		if got := FromIdentityProvider(ptr(string(test.char))); got != nil {
+			t.Errorf("%s: a name consisting of one such character must be absent", test.class)
+		}
 		for _, name := range []string{"Ada " + string(test.char) + "Example", string(test.char) + "Ada Example", "Ada Example" + string(test.char)} {
 			got := FromIdentityProvider(ptr(name))
 			if got == nil || *got != "Ada Example" || !Valid(got) {

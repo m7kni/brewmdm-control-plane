@@ -359,6 +359,43 @@ test('script draft validation enforces managed-script-limits.v1.json bounds and 
   assert.equal(api.inferInterpreterFromFile('cleanup.sh', 'true'), 'zsh')
 })
 
+// Expected decisions from the server's auditexport.SensitiveKey rules, which
+// managedscript uses to accept or refuse each parameter name.
+for (const [name, serverRefuses] of [
+  ['PARAM_ACCESS_KEY', true],
+  ['PARAM_AUTHOR', false],
+  ['PARAM_BEARER_HEADER', false],
+  ['PARAM_CERT_PATH', false],
+  ['PARAM_CHALLENGE', true],
+  ['PARAM_CIPHERTEXT', true],
+  ['PARAM_JWT_ISSUER', false],
+  ['PARAM_OAUTH_CLIENT', false],
+  ['PARAM_PIN', true],
+  ['PARAM_PINCODE', true],
+  ['PARAM_PPK', true],
+  ['PARAM_PSK', true],
+  ['PARAM_PWD', true],
+  ['PARAM_SESSION_TIMEOUT', false],
+  ['PARAM_SHARED_KEY', true],
+  ['PARAM_WPA_PSK', true],
+  ['PARAM_WRAPPED_VALUE', true],
+]) {
+  test(`script parameter name agrees with the server: ${name}`, () => {
+    const error = api.validateScriptDraft({
+      ...api.defaultScriptDraft(),
+      body: 'true',
+      parameters: [{ name, value: 'fixture' }],
+    })
+    if (serverRefuses)
+      assert.match(
+        error ?? '',
+        /looks like a secret name/u,
+        `server refuses ${name} as a secret name`,
+      )
+    else assert.equal(error, null, `server accepts ${name}`)
+  })
+}
+
 test('a group rule is traced to the facts an agent reports, through other groups', async () => {
   const term = (fact, value = 'x') => ({
     predicate: { fact, op: 'present', value },
@@ -799,6 +836,21 @@ test('line-diff and settings-diff helpers summarize script body hunks and revisi
   assert.deepEqual(diffRevisionSettings(prev, prev), [])
 })
 
+const scriptAssignments = (props) =>
+  createElement(
+    CapabilityProvider,
+    {
+      role: props.scopedRunner ? 'custom' : 'admin',
+      ownerAuthority: false,
+      deviceGroupScoped: props.scopedRunner === true,
+      sessionIdentity: {},
+      capabilities: props.scopedRunner
+        ? ['scripts.run']
+        : ['scripts.run', 'device-groups.read'],
+    },
+    createElement(ScriptAssignmentsEditor, props),
+  )
+
 test('ScriptRevisionContent and ScriptAssignmentsEditor expose comparison and previous assignment prefill controls', () => {
   const r1 = {
     revision: 1,
@@ -841,7 +893,7 @@ test('ScriptRevisionContent and ScriptAssignmentsEditor expose comparison and pr
     createElement(
       MemoryRouter,
       null,
-      createElement(ScriptAssignmentsEditor, {
+      scriptAssignments({
         scriptId: '11111111-1111-4111-8111-111111111111',
         archived: false,
         canEdit: true,
@@ -862,7 +914,7 @@ test('ScriptRevisionContent and ScriptAssignmentsEditor expose comparison and pr
     createElement(
       MemoryRouter,
       null,
-      createElement(ScriptAssignmentsEditor, {
+      scriptAssignments({
         scriptId: '11111111-1111-4111-8111-111111111111',
         archived: false,
         canEdit: true,
@@ -900,7 +952,7 @@ test('scoped script runners omit script bodies and unrelated assignment text', (
     createElement(
       MemoryRouter,
       null,
-      createElement(ScriptAssignmentsEditor, {
+      scriptAssignments({
         scriptId: '11111111-1111-4111-8111-111111111111',
         archived: false,
         canEdit: false,

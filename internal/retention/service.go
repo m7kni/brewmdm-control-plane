@@ -1011,6 +1011,14 @@ func deleteTransientState(ctx context.Context, tx pgx.Tx, queries *retentiondb.Q
 		func(size int32) (int64, error) {
 			return closePreauthorizedRecovery(ctx, tx, cutoffAt, now, size)
 		},
+		func(size int32) (int64, error) {
+			// Audit exports, like materialized exports, use their own expiry.
+			var cleared int64
+			if err := tx.QueryRow(ctx, `SELECT public.clear_expired_audit_exports($1)`, int64(size)).Scan(&cleared); err != nil || cleared < 0 || cleared > int64(size) {
+				return 0, ErrUnavailable
+			}
+			return cleared, nil
+		},
 	}
 	start, err := nextMaintenanceStep(ctx, queries, TransientAuthDeviceState, len(steps))
 	if err != nil {
@@ -1116,6 +1124,12 @@ func deleteNormalizedHistory(ctx context.Context, tx pgx.Tx, queries *retentiond
 			return deleteChangeBatch(ctx, tx, cutoffAt, size)
 		},
 		func(size int32) (int64, error) {
+			// Commit an artifact batch on its own, then revisit observations
+			// with the remaining selections as their retention boundary.
+			n, err := queries.DeleteExpiredSBOMArtifacts(ctx, size)
+			if err != nil || n != 0 {
+				return n, err
+			}
 			return queries.DeleteUnreferencedExpiredInventoryObservations(ctx, retentiondb.DeleteUnreferencedExpiredInventoryObservationsParams{CutoffAt: cutoffAt, BatchSize: size})
 		},
 	}

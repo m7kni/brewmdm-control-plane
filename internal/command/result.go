@@ -42,8 +42,7 @@ func (service *Store) StoreOutputChunk(ctx context.Context, binding DeviceBindin
 	var receipt protocol.OperationOutputChunkReceiptV1
 	err = store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := store.DatabaseNow(ctx, tx)
-		nowUnix := now.Unix()
-		if err != nil || nowUnix < 0 {
+		if err != nil || now.Unix() < 0 {
 			return ErrUnavailable
 		}
 		target, err := lockTarget(ctx, tx, endpointID, operationID)
@@ -62,6 +61,14 @@ func (service *Store) StoreOutputChunk(ctx context.Context, binding DeviceBindin
 		}
 		if target.currentAttemptID != attemptID || !bytes.Equal(attempt.offerDigest, offerDigest) {
 			return ErrUnauthorized
+		}
+		now, err = store.DatabaseNow(ctx, tx)
+		nowUnix := now.Unix()
+		if err != nil || nowUnix < 0 {
+			return ErrUnavailable
+		}
+		if err := validateLockedDeviceSession(ctx, tx, endpointID, keyID, sessionID, now); err != nil {
+			return err
 		}
 		var storedAttemptID string
 		var storedOfferDigest, storedDigest, storedPayload, storedReceipt []byte

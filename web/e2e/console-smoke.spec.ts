@@ -8,6 +8,7 @@ import {
   type MDMLocalAdminProfile,
 } from '../src/admin-api'
 import type { CommandAnalyticsFleet } from '../src/admin-api-command-analytics'
+import type { ConsoleCapability } from '../src/auth-client'
 import type { AccessUserPage } from '../src/features/access/access-api'
 import type { CheckPolicy } from '../src/features/compliance-check-policies/check-policy-api'
 import type {
@@ -38,6 +39,7 @@ import type { SetupProgress } from '../src/features/setup-progress/setup-progres
 import cohortsChoicesFixture from '../src/features/mdm-cohorts/choices.fixture.json' with { type: 'json' }
 import cohortsPageFixture from '../src/features/mdm-cohorts/page.fixture.json' with { type: 'json' }
 import libraryFixture from '../src/features/mdm-configuration/library.fixture.json' with { type: 'json' }
+import configurationFixture from '../src/features/mdm-configuration/configuration.fixture.json' with { type: 'json' }
 import updateLatestViewFixture from '../src/features/mdm-update-latest/view.fixture.json' with { type: 'json' }
 import { expect, gotoWithoutShell, test } from './fixtures/console-test'
 import {
@@ -12959,6 +12961,305 @@ test('MDM-only Software shows the app report through record navigation and typed
   ).toHaveCount(0)
 })
 
+async function installScopedLinkSession(page: Page, scoped: boolean) {
+  await installConsole(page, { signedInOwner: true })
+  if (!scoped) return
+  const capabilities = ['fleet.read', 'operations.create', 'scripts.run']
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: {
+        ...owner,
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        capabilities,
+        assignments: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            customRoleId: '22222222-2222-4222-8222-222222222222',
+            limited: true,
+            capabilities,
+          },
+        ],
+      },
+    }),
+  )
+}
+
+for (const scope of ['group', 'fleet'] as const) {
+  test(`console scope links: enrolment Software (${scope})`, async ({
+    page,
+  }) => {
+    const scoped = scope === 'group'
+    await installScopedLinkSession(page, scoped)
+    await installMDMSoftwareFixture(page)
+    const { enrolmentId } = reportedMDM.enrolment
+    const unitId = '11111111-1111-4111-8111-111111111111'
+    const bundleIdentifier = 'com.example.optional'
+    await page.route('**/api/v1/mdm/apps-catalogue/installs?*', (route) => {
+      const selected = new URL(route.request().url()).searchParams.get(
+        'enrolmentId',
+      )
+      return route.fulfill({
+        json: {
+          asOf: observedAt,
+          managementApp: 'not-configured',
+          installs:
+            selected === enrolmentId
+              ? [
+                  {
+                    unitId,
+                    adamId: '1234',
+                    pricingParam: 'STDQ',
+                    bundleIdentifier,
+                    installMode: 'Optional',
+                    state: 'declaration-assigned',
+                    reason: null,
+                    at: observedAt,
+                  },
+                ]
+              : [],
+        },
+      })
+    })
+    await page.route('**/api/v1/mdm/apps-catalogue', (route) =>
+      route.fulfill({ json: retainedAppsFixture }),
+    )
+    await page.route('**/api/v1/settings/runtime', (route) =>
+      route.fulfill({
+        json: { settings: [], features: [], writeAvailable: true },
+      }),
+    )
+
+    const openSoftware = async (
+      enrolment: (typeof reportedMDM)['enrolment'],
+    ) => {
+      await openConsoleSection(page, 'Devices')
+      await page
+        .getByRole('table', { name: 'All devices' })
+        .getByRole('link', {
+          name: `${enrolment.modelFamily} · ${enrolment.serialNumber}`,
+          exact: true,
+        })
+        .click()
+      await page
+        .getByRole('navigation', { name: 'Device record tabs' })
+        .getByRole('link', { name: 'Software', exact: true })
+        .click()
+      await expect(page).toHaveURL(
+        `/devices/enrolments/${enrolment.enrolmentId}?tab=software`,
+      )
+    }
+    await page.goto('/devices')
+    await openSoftware(reportedMDM.enrolment)
+    const content = page.locator('#console-content')
+    const apps = content.getByRole('region', {
+      name: 'Apps and Books installs',
+    })
+    const inventory = content.getByRole('region', {
+      name: 'Installed applications',
+      exact: true,
+    })
+    const firstApp = reportedMDM.installedApplications.items[0]!
+    await expect(
+      inventory.getByText(firstApp.Name, { exact: true }),
+    ).toBeVisible()
+    await expect(
+      apps.getByText(bundleIdentifier, { exact: true }),
+    ).toBeVisible()
+    await expect(apps.getByText(/Settings names none/u)).toBeVisible()
+    const fleetLinks = content.locator(
+      'a[href^="/library/apps"], a[href^="/library/configuration/new"], a[href^="/settings/features"]',
+    )
+    if (scoped) {
+      await expect
+        .soft(fleetLinks, 'Software must not link to fleet-only routes')
+        .toHaveCount(0)
+    } else {
+      const browse = content.getByRole('link', {
+        name: 'Browse Apps catalogue',
+      })
+      const settings = apps.getByRole('link', {
+        name: 'Name the management app in Settings',
+      })
+      await expect(browse).toHaveAttribute('href', '/library/apps')
+      await expect(
+        apps.getByRole('link', { name: 'Assign an app to this device' }),
+      ).toHaveAttribute('href', `/library/apps?assignDevice=${enrolmentId}`)
+      await expect(
+        apps.getByRole('link', { name: bundleIdentifier }),
+      ).toHaveAttribute(
+        'href',
+        `/library/apps?unit=${unitId}&asset=1234&pricing=STDQ&assignDevice=${enrolmentId}`,
+      )
+      const block = apps.getByRole('link', { name: 'Block app' })
+      const draftPath = `/library/configuration/new?blockApp=${bundleIdentifier}&enrolment=${enrolmentId}`
+      await expect(block).toHaveAttribute('href', draftPath)
+      await expect(
+        inventory
+          .getByRole('row')
+          .filter({ hasText: firstApp.Identifier })
+          .getByRole('link', { name: 'Block app' }),
+      ).toHaveAttribute(
+        'href',
+        `/library/configuration/new?blockApp=${firstApp.Identifier}&enrolment=${enrolmentId}`,
+      )
+      await expect(settings).toHaveAttribute(
+        'href',
+        '/settings/features#setting-mdm.managementApp.bundleId',
+      )
+      await browse.click()
+      await expect(page).toHaveURL('/library/apps')
+      await expect(
+        content.getByText('Latest refresh unavailable', { exact: true }),
+      ).toBeVisible()
+      await page.goBack()
+      await block.click()
+      await expect(page).toHaveURL(draftPath)
+      await expect(
+        content.getByRole('heading', { name: 'Block app', exact: true }),
+      ).toBeVisible()
+      await page.goBack()
+      await settings.click()
+      await expect(page).toHaveURL(
+        '/settings/features#setting-mdm.managementApp.bundleId',
+      )
+      await expect(
+        content.getByText('No runtime settings', { exact: true }),
+      ).toBeVisible()
+    }
+
+    await openSoftware(mdmOnlyEnrolments[1]!.enrolment)
+    await expect(
+      apps.getByText(/No Apps and Books install outcome is recorded/u),
+    ).toBeVisible()
+    if (scoped) {
+      await expect(
+        fleetLinks,
+        'Empty Software must not link to fleet-only routes',
+      ).toHaveCount(0)
+    } else {
+      await expect(
+        apps.getByRole('link', { name: 'Assign apps in the Apps catalogue' }),
+      ).toHaveAttribute('href', '/library/apps')
+    }
+  })
+
+  test(`console scope links: script group assignments (${scope})`, async ({
+    page,
+  }) => {
+    const scoped = scope === 'group'
+    await installScopedLinkSession(page, scoped)
+    const group = {
+      id: '22222222-2222-4222-8222-222222222222',
+      name: 'Pilot Macs',
+      kind: 'static',
+      ownership: null,
+      description: null,
+      currentRevision: 1,
+      memberCount: 0,
+      endpointCount: 0,
+      createdAt: activationAt,
+      updatedAt: activationAt,
+    }
+    const summary: ManagedScriptSummary = {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Assignment fixture script',
+      description: '',
+      latestRevision: 1,
+      interpreter: 'zsh',
+      executionContext: 'root',
+      createdAt: activationAt,
+      archivedAt: null,
+      runs: 0,
+      failedRuns: 0,
+      assignments: 1,
+      latestRevisionApproved: true,
+    }
+    const detail: ManagedScriptDetail = {
+      ...summary,
+      revisions: [
+        {
+          revision: 1,
+          createdAt: activationAt,
+          interpreter: 'zsh',
+          executionContext: 'root',
+          ...(scoped ? {} : { body: ':\n' }),
+          parameters: [],
+          timeoutMilliseconds: 10_000,
+          outputBytesPerStream: 4_096,
+        },
+      ],
+      assignmentList: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          groupId: group.id,
+          groupName: group.name,
+          frequency: 'once',
+          intervalSeconds: null,
+          retryCount: 0,
+          assignedAt: activationAt,
+        },
+      ],
+      agentUpdateNeeded: 0,
+      waitingForRoom: 0,
+    }
+    await page.route('**/api/v1/scripts', (route) =>
+      route.fulfill({ json: { items: [summary] } }),
+    )
+    await page.route(`**/api/v1/scripts/${summary.id}`, (route) =>
+      route.fulfill({ json: detail }),
+    )
+    await page.route(`**/api/v1/device-groups/${group.id}`, (route) =>
+      route.fulfill({
+        json: {
+          result: {
+            group,
+            revision: {
+              groupId: group.id,
+              revision: group.currentRevision,
+              name: group.name,
+              description: group.description,
+              endpointIds: [],
+              mdmMembers: [],
+              membershipDigest: 'A'.repeat(43),
+              createdByUserId: owner.userId,
+              createdAt: activationAt,
+            },
+            replayed: false,
+            endpointMembers: [],
+          },
+        },
+      }),
+    )
+    await page.goto('/devices')
+    await openConsoleTab(page, 'Library', 'Scripts')
+    await page.getByRole('link', { name: summary.name, exact: true }).click()
+    await expect(page).toHaveURL(`/library/scripts/${summary.id}`)
+    const assignments = page.getByRole('region', { name: 'Group assignments' })
+    await expect(
+      assignments.getByText(group.name, { exact: true }),
+    ).toBeVisible()
+    const link = assignments.getByRole('link', {
+      name: group.name,
+      exact: true,
+    })
+    if (scoped) {
+      await expect(
+        link,
+        'Scoped script group names must be plain text',
+      ).toHaveCount(0)
+    } else {
+      await expect(link).toHaveAttribute('href', `/devices/groups/${group.id}`)
+      await link.click()
+      await expect(
+        page.getByRole('heading', { name: group.name, exact: true }),
+      ).toBeVisible()
+    }
+  })
+}
+
 test('installed application rows fit at desktop width with reported fields collapsed', async ({
   page,
 }) => {
@@ -16529,6 +16830,194 @@ test('the agent overview leaves enrolment and effective configuration bundles fo
   await expect(page.locator('#effective-configuration')).toBeVisible()
 })
 
+test('the Configuration tab renders value-free sources, overlaps and read failures', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const { enrolmentId } = mdmDetailFixture.enrolment
+  const record = `/devices/enrolments/${enrolmentId}`
+  const api = `/api/v1/mdm/enrolments/${enrolmentId}`
+  await page.route(`**${api}`, (route) =>
+    route.fulfill({ json: mdmDetailFixture }),
+  )
+  // No catalogue titles: unknown Apple types fall back to their identifiers.
+  await page.route('**/api/v1/mdm/builder/types', (route) =>
+    route.fulfill({ status: 404 }),
+  )
+  const initial = { ...configurationFixture, enrolmentId }
+  let configuration: object | null = initial
+  let releaseInitialRead!: () => void
+  const initialRead = new Promise<void>((resolve) => {
+    releaseInitialRead = resolve
+  })
+  await page.route(`**${api}/configuration`, async (route) => {
+    await initialRead
+    return configuration === null
+      ? route.fulfill({ status: 503 })
+      : route.fulfill({ json: configuration })
+  })
+  await page.goto(record)
+  const tab = page
+    .getByRole('navigation', { name: 'Device record tabs' })
+    .getByRole('link', { name: 'Configuration', exact: true })
+  await expect(tab).toHaveAttribute('href', `${record}?tab=configuration`)
+  const section = page.getByRole('region', {
+    name: 'Effective configuration',
+    exact: true,
+  })
+  try {
+    await tab.click()
+    await expect(
+      section.getByRole('heading', {
+        name: 'Effective configuration',
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(
+      section.getByRole('status', { name: 'Loading effective configuration' }),
+    ).toBeVisible()
+  } finally {
+    releaseInitialRead()
+  }
+  const sources = section.getByRole('table', {
+    name: 'Effective configuration sources',
+  })
+  await expect(
+    sources.getByRole('columnheader', { name: 'Source assignment' }),
+  ).toBeVisible()
+  await expect(sources).toContainText('Direct login window')
+  await expect(sources).toContainText('Cohort')
+  await expect(sources).toContainText('Passcode baseline')
+  await expect(sources).toContainText(
+    'com.apple.configuration.passcode.settings',
+  )
+  await expect(sources).toContainText('com.apple.loginwindow')
+  await expect(sources).toContainText('00000000-0000-4000-8000-0000000000b3')
+  await expect(sources).not.toContainText('not reported')
+  await expect(section).toContainText(
+    '0 FAIL, 1 WARN, 1 OK of 4 recorded sources',
+  )
+  await expect(section).toContainText('2 with no reported state')
+  await expect(section).not.toContainText(/payload|secret/iu)
+  const overlaps = section
+    .getByRole('region', {
+      name: 'Overlapping settings',
+      exact: true,
+    })
+    .filter({
+      has: page.getByRole('heading', {
+        name: 'Overlapping settings',
+        exact: true,
+      }),
+    })
+  await expect(sources).toContainText('overlapping setting: MinimumLength')
+  await expect(overlaps).toContainText(
+    '1 setting is set by more than one assigned',
+  )
+  await expect(overlaps).toContainText('no assignment was refused')
+  await expect(overlaps).toContainText(
+    'com.apple.mobiledevice.passwordpolicy minLength',
+  )
+
+  const source = initial.conflicts[0]!.claimants[0]!
+  const refresh = section.getByRole('button', { name: 'Refresh evidence' })
+  configuration = {
+    ...initial,
+    intents: [{ ...initial.intents[0], desired: 'absent' }],
+    withheld: [{ ...initial.withheld[0], key: 'filevault', kind: 'grant' }],
+    conflicts: [
+      {
+        key: `pppc/SystemPolicyDownloadsFolder/bundleID/com.example.app/${'a'.repeat(64)}`,
+        claimants: [
+          { ...source, assignmentId: 'first-import', revision: 2 },
+          { ...source, assignmentId: 'second-import', revision: 5 },
+        ],
+      },
+    ],
+    settingOverlaps: [],
+  }
+  await refresh.click()
+  await expect(sources).toContainText('Removal requested')
+  await expect(sources).toContainText(/filevault/iu)
+  await expect(sources).toContainText(/withheld grant/iu)
+  const conflict = section.getByRole('region', {
+    name: 'Profile layer conflicts',
+  })
+  await expect(conflict).toContainText(
+    /profile layer conflict blocked this evaluation/iu,
+  )
+  await expect(conflict).toContainText('SystemPolicyDownloadsFolder')
+  await expect(conflict).toContainText(/first-import.*revision 2/u)
+  await expect(conflict).toContainText(/second-import.*revision 5/u)
+  await expect(section).toContainText('Accepted generation 7')
+  await expect(overlaps).toContainText(
+    'No setting is set by more than one assigned',
+  )
+  await expect(sources).not.toContainText('overlapping setting:')
+
+  configuration = {
+    ...initial,
+    evaluation: { ...initial.evaluation, status: 'selected' },
+    conflicts: [],
+    withheld: [],
+    settingOverlaps: [],
+    singleCopyClashes: [
+      {
+        payloadType: 'com.apple.notificationsettings',
+        sources: [
+          {
+            kind: 'profile',
+            id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            identifier: 'com.example.notifications.one',
+            name: 'Kiosk notifications',
+          },
+          {
+            kind: 'profile',
+            id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            identifier: 'com.example.notifications.two',
+            name: null,
+          },
+        ],
+      },
+    ],
+  }
+  await refresh.click()
+  await expect(section).toContainText('evaluation or delivery work is pending')
+  await expect(section).not.toContainText(
+    /first-import|second-import|layer conflict/iu,
+  )
+  await expect(overlaps).toContainText(
+    'Kiosk notifications and com.example.notifications.two each carry the com.apple.notificationsettings payload. An iPhone or iPad takes only one, so only one of these profiles can install. Put both in one profile.',
+  )
+  await expect(overlaps).not.toContainText('No setting is set by more than one')
+
+  configuration = null
+  await refresh.click()
+  await expect(section.getByRole('alert')).toContainText('could not be loaded')
+  await expect(section).not.toContainText(/payload|secret/iu)
+  await expect(sources).toHaveCount(0)
+})
+
+test('the Configuration tab explains when there is no persisted MDM device channel', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await page.route(`**/api/v1/devices/${device.id}/mdm`, (route) =>
+    route.fulfill({ status: 404 }),
+  )
+  await page.goto('/')
+  await openDeviceRecord(page)
+  await page
+    .getByRole('navigation', { name: 'Device record tabs' })
+    .getByRole('link', { name: 'Configuration', exact: true })
+    .click()
+  await expect(
+    page.getByRole('region', { name: 'Effective configuration', exact: true }),
+  ).toContainText(
+    'Effective configuration is unavailable: this device has no persisted MDM device channel.',
+  )
+})
+
 test('Groups waits for New group before reading the roster and retains the draft on reopen', async ({
   page,
 }) => {
@@ -17550,4 +18039,431 @@ test.describe('settings truth', () => {
       ).toBeVisible()
     }
   })
+})
+
+test.describe('cross-domain links follow destination access', () => {
+  const endpointId = '88888888-8888-4888-8888-888888888888'
+  const recordId = '66666666-6666-4666-8666-666666666666'
+  const devicePath = `/devices/${endpointId}`
+  const main = (page: Page) => page.locator('#console-content')
+
+  for (const fullAccess of [false, true]) {
+    test.describe(fullAccess ? 'Owner' : 'limited role', () => {
+      async function enter(
+        page: Page,
+        capabilities: ConsoleCapability[],
+        responses: Record<string, object>,
+      ) {
+        await installConsole(page, { signedInOwner: true })
+        if (!fullAccess) {
+          await page.route('**/api/v1/session', (route) =>
+            route.fulfill({
+              headers: { 'Set-Cookie': csrfCookie },
+              json: {
+                ...owner,
+                role: 'custom',
+                ownerAuthority: false,
+                capabilities,
+              },
+            }),
+          )
+        }
+        await page.route(
+          (url) => Object.hasOwn(responses, url.pathname),
+          (route) =>
+            route.fulfill({
+              json: responses[new URL(route.request().url()).pathname],
+            }),
+        )
+        await page.goto('/')
+      }
+
+      async function checkLink(
+        scope: Locator,
+        name: string,
+        href: string | RegExp,
+      ) {
+        await expect(scope.getByText(name, { exact: true })).toBeVisible()
+        const link = scope.getByRole('link', { name, exact: true })
+        if (fullAccess) await expect(link).toHaveAttribute('href', href)
+        else
+          await expect
+            .soft(link, 'Limited role must not see a cross-domain link')
+            .toHaveCount(0)
+      }
+
+      test('Ubuntu request list and detail', async ({ page }) => {
+        const endpointName = 'Fixture Ubuntu host'
+        const request = {
+          runId: recordId,
+          deviceId: endpointId,
+          deviceName: endpointName,
+          observationId: recordId,
+          state: 'cancelled',
+          closedReason: null,
+          refusalReason: null,
+          requestedCount: 1,
+          linkedCount: 0,
+          packageCount: 1,
+          requestedByUserId: owner.userId,
+          requestedByDisplayName: 'Fixture requester',
+          viaAgentCredential: false,
+          createdAt: activationAt,
+          expiresAt: activationAt,
+          deliveredAt: null,
+          finishedAt: activationAt,
+          rebootRequiredBefore: null,
+          rebootRequiredAfter: null,
+          dpkgExitCode: null,
+          canCancel: false,
+        }
+        const api = '/api/v1/ubuntu-security-updates'
+        await enter(page, ['operations.read'], {
+          [api]: { items: [request], nextCursor: null },
+          [`${api}/${recordId}`]: {
+            ...request,
+            indexExpiresAt: activationAt,
+            signingKeyEpoch: null,
+            issuedAt: null,
+            packages: [],
+            transactionResult: null,
+            latestInventory: null,
+          },
+        })
+        await openConsoleTab(page, 'Activity', 'Operations')
+        await page
+          .getByRole('link', { name: 'Ubuntu security updates', exact: true })
+          .click()
+        const table = main(page).getByRole('table', {
+          name: 'Authorised Ubuntu 24.04 security update requests',
+        })
+        await checkLink(table, endpointName, devicePath)
+        await table
+          .getByRole('link', { name: 'View details', exact: true })
+          .click()
+        await expect(page).toHaveURL(
+          `${localOrigin}/activity/ubuntu-security-updates/${recordId}`,
+        )
+        await checkLink(
+          main(page).locator('dl[aria-label="Ubuntu security update summary"]'),
+          endpointName,
+          devicePath,
+        )
+      })
+
+      test('Campaign detail', async ({ page }) => {
+        const operation = {
+          kind: 'homebrew-install',
+          target: { kind: 'formula', identity: 'jq' },
+        }
+        const api = '/api/v1/operation-campaigns'
+        const item = {
+          campaignId: recordId,
+          operation,
+          state: 'completed',
+          createdAt: 1,
+          currentStage: 1,
+        }
+        await enter(page, ['operations.read'], {
+          [api]: { items: [{ ...item, stageCount: 1 }], nextCursor: null },
+          [`${api}/${recordId}`]: {
+            campaign: {
+              ...item,
+              schemaVersion: 1,
+              updatedAt: 2,
+              stages: [],
+              targets: [{ endpointId, ordinal: 0, stageNumber: 1 }],
+              children: [],
+              targetCounts: {
+                pending: 0,
+                queued: 0,
+                offered: 0,
+                acknowledged: 0,
+                running: 0,
+                succeeded: 1,
+                failed: 0,
+                cancelled: 0,
+                expired: 0,
+                targetAuthorityRevoked: 0,
+              },
+            },
+          },
+        })
+        await openConsoleTab(page, 'Activity', 'Operations')
+        await page.getByRole('link', { name: 'Campaigns', exact: true }).click()
+        await main(page)
+          .getByRole('table', { name: 'Campaigns' })
+          .getByRole('link', { name: 'Install jq', exact: true })
+          .and(page.locator('.console-table__row-link'))
+          .click()
+        await expect(page).toHaveURL(
+          `${localOrigin}/activity/campaigns/${recordId}`,
+        )
+        await main(page)
+          .getByText('Eligible devices (1 device)', { exact: true })
+          .click()
+        await checkLink(main(page), endpointId, devicePath)
+      })
+
+      test('Group assigned items', async ({ page }) => {
+        const group = {
+          id: recordId,
+          name: 'Fixture rollout group',
+          description: null,
+          kind: 'static',
+          ownership: null,
+          currentRevision: 1,
+          memberCount: 0,
+          endpointCount: 0,
+          createdAt: activationAt,
+          updatedAt: activationAt,
+        }
+        const api = '/api/v1/device-groups'
+        await enter(page, ['device-groups.read', 'operations.read'], {
+          [api]: { items: [group], nextCursor: null },
+          [`${api}/${recordId}`]: {
+            result: {
+              group,
+              revision: {
+                groupId: recordId,
+                revision: 1,
+                name: group.name,
+                description: null,
+                membershipDigest: 'a'.repeat(43),
+                endpointIds: [],
+                mdmMembers: [],
+                createdByUserId: owner.userId,
+                createdAt: activationAt,
+              },
+              replayed: false,
+            },
+          },
+          [`${api}/${recordId}/assigned-items`]: {
+            groupId: recordId,
+            restricted: false,
+            truncated: false,
+            items: [
+              {
+                id: endpointId,
+                kind: 'profile',
+                name: 'Fixture Wi-Fi profile',
+                relation: 'included',
+              },
+              {
+                id: endpointId,
+                kind: 'app',
+                name: 'Fixture calendar app',
+                relation: 'included',
+              },
+            ],
+          },
+        })
+        await openConsoleTab(page, 'Devices', 'Groups')
+        await main(page)
+          .getByRole('table', { name: 'Saved device groups' })
+          .getByRole('link', { name: group.name, exact: true })
+          .click()
+        await main(page)
+          .getByRole('link', { name: 'Assigned items', exact: true })
+          .click()
+        await expect(page).toHaveURL(
+          `${localOrigin}/devices/groups/${recordId}/assigned`,
+        )
+        const table = main(page).getByRole('table', {
+          name: 'Items assigned to this group',
+        })
+        await checkLink(table, 'Fixture Wi-Fi profile', '/library')
+        await checkLink(table, 'Fixture calendar app', '/library/apps')
+      })
+
+      test('Reports enrolment row', async ({ page }) => {
+        await enter(page, ['reports.read'], {
+          '/api/v1/reports': {
+            types: ['software-inventory', 'title-patch'],
+            limits: {
+              maximumWindowSeconds: 172800,
+              maximumRowsPerReport: 10,
+              maximumExportBytes: 8192,
+              scheduleCadenceMinimumSeconds: 3600,
+              maximumRecipientsPerSchedule: 10,
+              defaultWindowSeconds: 86400,
+              defaultScheduleCadenceSeconds: 86400,
+            },
+          },
+          '/api/v1/report-schedules': {
+            available: true,
+            items: [],
+            nextCursor: null,
+          },
+        })
+        await page.route('**/api/v1/reports/title-patch?*', (route) => {
+          const query = new URL(route.request().url()).searchParams
+          return route.fulfill({
+            json: {
+              type: 'title-patch',
+              window: { start: query.get('start'), end: query.get('end') },
+              generatedAt: query.get('end'),
+              availability: { complete: true, notice: '' },
+              rows: [
+                {
+                  kind: 'ios-app-device',
+                  bundleId: 'com.example.calendar',
+                  app: 'Fixture calendar app',
+                  enrolmentId: recordId,
+                  installedVersion: '1.0',
+                  updateState: 'unknown',
+                  observedAt: activationAt,
+                },
+              ],
+            },
+          })
+        })
+        await openConsoleTab(page, 'Activity', 'Reports')
+        await main(page).locator('#report-type').selectOption('title-patch')
+        await main(page)
+          .getByRole('button', { name: 'View report', exact: true })
+          .click()
+        await main(page)
+          .getByLabel('Record type', { exact: true })
+          .selectOption('ios-app-device')
+        await checkLink(
+          main(page).getByRole('table', { name: /^Mac app patch report/u }),
+          recordId,
+          new RegExp(`^/devices/enrolments/${recordId}[?]`),
+        )
+      })
+
+      test('Signed package attached script', async ({ page }) => {
+        const item = packageItemFixture.item
+        const scriptName = 'Fixture install check'
+        const api = '/api/v1/mdm/package-catalogue'
+        await enter(page, ['fleet.read'], {
+          [api]: packageCatalogueFixture,
+          [`${api}/items/${item.id}`]: {
+            ...packageItemFixture,
+            scripts: {
+              preInstall: {
+                scriptId: recordId,
+                name: scriptName,
+                approvedRevision: 1,
+                latestRevision: 1,
+                state: 'approved',
+              },
+              postInstall: null,
+              uninstall: null,
+            },
+          },
+        })
+        await openConsoleTab(page, 'Library', 'Signed packages')
+        await main(page)
+          .getByRole('button', { name: item.displayName, exact: true })
+          .click()
+        const scripts = main(page).getByRole('region', {
+          name: 'Scripts',
+          exact: true,
+        })
+        // The version and approval remain visible alongside the script name.
+        await expect(scripts).toContainText('version 1 Approved')
+        const link = scripts.getByRole('link', {
+          name: scriptName,
+          exact: true,
+        })
+        await expect(scripts).toContainText(scriptName)
+        if (fullAccess)
+          await expect(link).toHaveAttribute(
+            'href',
+            `/library/scripts/${recordId}`,
+          )
+        else
+          await expect(
+            link,
+            'Limited role must not see a cross-domain link',
+          ).toHaveCount(0)
+      })
+
+      test('Vulnerabilities without an assessment', async ({ page }) => {
+        const api = '/api/v1/vulnerabilities'
+        await enter(page, ['vulnerabilities.read'], {
+          [api]: {
+            refresh: null,
+            coverage: {
+              seedCoverage: 'partial',
+              assessedInstallations: 0,
+              mappedInstallations: 0,
+              unmappedInstallations: 0,
+              caskAssessedInstallations: 0,
+              caskMappedInstallations: 0,
+              caskUnmappedInstallations: 0,
+              catalogueVersion: '2026-08-28.1',
+              catalogueApprovedFormulae: 0,
+              cataloguePendingFormulae: 0,
+              catalogueAmbiguousFormulae: 0,
+              catalogueRejectedFormulae: 0,
+              catalogueStaleFormulae: 0,
+            },
+            states: {
+              unmapped: 0,
+              providerUnavailable: 0,
+              zeroFindings: 0,
+              findings: 0,
+              disabled: 0,
+            },
+            findings: [],
+            truncated: false,
+            providers: [],
+          },
+          [`${api}/packages`]: { items: [], truncated: false },
+          [`${api}/changes`]: { items: [], truncated: false },
+          [`${api}/trend`]: { items: [] },
+        })
+        await openConsoleTab(page, 'Software', 'Vulnerabilities')
+        await expect(
+          main(page).getByText('No advisory assessment is available yet', {
+            exact: true,
+          }),
+        ).toBeVisible()
+        const name = 'Review managed devices'
+        if (fullAccess)
+          await expect(
+            main(page).getByRole('link', { name, exact: true }),
+          ).toHaveAttribute('href', '/devices')
+        else
+          await expect(
+            main(page).getByText(name, { exact: true }),
+            'Limited role must not see a cross-domain link',
+          ).toHaveCount(0)
+      })
+
+      test('Version lock group row', async ({ page }) => {
+        const groupName = 'Fixture locked group'
+        const api = '/api/v1/version-locks'
+        await enter(page, ['fleet.read'], {
+          [api]: { items: [] },
+          [`${api}/assignments`]: { items: [] },
+          [`${api}/drift`]: { items: [] },
+          [`${api}/group-locks`]: {
+            items: [
+              {
+                groupId: recordId,
+                groupName,
+                revision: 1,
+                manifestDigest: 'a'.repeat(64),
+                snapshotId: 'fixture-snapshot',
+                sourceStale: false,
+                changedAt: activationAt,
+                memberCount: 1,
+                conflictCount: 0,
+              },
+            ],
+          },
+        })
+        await openConsoleTab(page, 'Software', 'Version locks')
+        await checkLink(
+          main(page).getByRole('table', { name: 'Device group version locks' }),
+          groupName,
+          `/devices/groups/${recordId}`,
+        )
+      })
+    })
+  }
 })

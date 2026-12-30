@@ -275,7 +275,8 @@ func (service *Service) Configure(ctx context.Context, session auth.Session, inp
 				VALUES($1,$2,$3,$4,$5,$6,$7,$8,'active',$9,$10,$9,$9)`, string(input.Kind), input.Endpoint, revision, generation, aad, nonce, ciphertext, tag, now, actorID)
 		} else {
 			_, err = tx.Exec(ctx, `UPDATE audit_stream_destinations SET kind=$1,endpoint=$2,secret_revision_id=$3,secret_dek_generation=$4,secret_aad_version=$5,
-				secret_nonce=$6,secret_ciphertext=$7,secret_tag=$8,consecutive_failures=0,next_attempt_at=$9,updated_by_user_id=$10,updated_at=$9 WHERE singleton`,
+				secret_nonce=$6,secret_ciphertext=$7,secret_tag=$8,consecutive_failures=0,next_attempt_at=$9,
+				refused_batches=0,refused_event_id=NULL,refused_event_attempts=0,updated_by_user_id=$10,updated_at=$9 WHERE singleton`,
 				string(input.Kind), input.Endpoint, revision, generation, aad, nonce, ciphertext, tag, now, actorID)
 		}
 		if err != nil {
@@ -477,9 +478,13 @@ func (service *Service) sendFinal(ctx context.Context, notice *finalNotice) bool
 		return false
 	}
 	if notice.removing {
-		// The marker takes room, so settle the count of discarded events twice.
-		for range 2 {
+		// Settle the count against the final prefix. Reserving room for the
+		// marker can only shorten that prefix on each pass.
+		for {
 			dropped := notice.remaining + len(notice.events) - kept
+			if dropped == 0 {
+				break
+			}
 			from, to := notice.remainingFrom, notice.remainingTo
 			for _, event := range notice.events[kept:] {
 				at := event.occurredAt
@@ -491,16 +496,20 @@ func (service *Service) sendFinal(ctx context.Context, notice *finalNotice) bool
 				}
 			}
 			destination.finalDropped = dropped
-			if dropped > 0 && from != nil && to != nil {
+			if from != nil && to != nil {
 				destination.gapFrom, destination.gapTo, destination.gapDetectedAt, destination.gapReported = from, to, &notice.stoppedAt, false
 				destination.gapSkipped = nil
 			}
-			if records, kept, err = service.encode(notice.events, destination); err != nil {
+			prefix := kept
+			if records, kept, err = service.encode(notice.events[:prefix], destination); err != nil {
 				return false
+			}
+			if kept == prefix {
+				break
 			}
 		}
 	}
-	if kept == 0 {
+	if len(records) == 0 || (!notice.removing && kept == 0) {
 		return false
 	}
 	secret, code := service.openSecret(ctx, destination)
@@ -632,13 +641,20 @@ func (service *Service) DeliverOnce(ctx context.Context) (Outcome, error) {
 					// The head, sent on its own, has been refused over and over. Skip
 					// it only once something behind it is accepted: a destination that
 					// refuses everything must never drain the queue into a gap.
-					probe, _, err := service.encode(events[1:2], current)
+					probe, kept, err := service.encode(events[1:2], current)
 					if err != nil {
 						return err
 					}
 					if code := service.send(ctx, current, probe); code != nil {
 						outcome.Failure = code
 						return service.recordFailure(ctx, tx, current, now, *code, current.refusedBatches, current.refusedEvent, current.refusedEventAttempts)
+					}
+					if kept == 0 {
+						// The marker has its own receipt. Keep the refusal evidence for the next attempt.
+						_, err := tx.Exec(ctx, `UPDATE audit_stream_destinations SET last_failure_at=NULL,last_failure_code=NULL,
+							consecutive_failures=0,next_attempt_at=$1,gap_reported=true WHERE singleton`, now)
+						outcome.More = true
+						return err
 					}
 					if _, err := tx.Exec(ctx, "DELETE FROM audit_stream_queue WHERE seq = $1", events[1].seq); err != nil {
 						return err
@@ -849,12 +865,8 @@ func (service *Service) encode(events []eventRow, current row) (records []Record
 		if err != nil {
 			return nil, 0, err
 		}
-		if len(line)+1 > service.settings.MaximumBatchBytes {
-			// One event larger than a batch is sent whole by itself.
-			if kept > 0 {
-				break
-			}
-		} else if size+len(line)+1 > service.settings.MaximumBatchBytes {
+		// An oversized event can exceed the bound only in an otherwise empty batch.
+		if len(records) > 0 && size+len(line)+1 > service.settings.MaximumBatchBytes {
 			break
 		}
 		size += len(line) + 1

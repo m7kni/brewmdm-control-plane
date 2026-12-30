@@ -26,11 +26,11 @@ import {
   DataLoadingState,
   Panel,
   Table,
+  IdentifierCopy,
   Timestamp,
 } from '../../components'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
-import { IdentifierCopy } from './fleet-surface-contracts'
 import { TypedDeviceFacts } from './typed-device-facts'
 import { AgentPackageStatusPanel } from './agent-package-status-panel'
 import { MDMCommandReceiptLink } from '../mdm-enrolments/MDMCommandHistory'
@@ -509,7 +509,11 @@ export function ReceiptTable({
           key: 'commandUuid',
           header: 'Command UUID',
           render: (item) => (
-            <IdentifierCopy label="command UUID" value={item.commandUuid} />
+            <IdentifierCopy
+              variant="ghost"
+              label="command UUID"
+              value={item.commandUuid}
+            />
           ),
         },
         {

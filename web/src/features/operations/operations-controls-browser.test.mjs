@@ -137,6 +137,73 @@ async function withOperations(theme, respond, exercise) {
   }
 }
 
+test(
+  'saved-group targeting can page without dropping an exact selected revision',
+  { timeout: 60_000 },
+  async () => {
+    const groupA = {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      name: 'Fixture A',
+      description: null,
+      kind: 'static',
+      ownership: null,
+      currentRevision: 2,
+      memberCount: 1,
+      endpointCount: 1,
+      createdAt: pending.createdAt,
+      updatedAt: pending.createdAt,
+    }
+    const groupB = {
+      ...groupA,
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      name: 'Fixture B',
+      currentRevision: 4,
+    }
+    await withOperations(
+      'light',
+      (url) => {
+        if (url.pathname === schedulePath)
+          return { json: { items: [], nextCursor: null } }
+        if (url.pathname !== '/api/v1/device-groups') return
+        return url.searchParams.has('cursor')
+          ? {
+              json: {
+                items: [groupB, { ...groupA, currentRevision: 3 }],
+                nextCursor: null,
+              },
+            }
+          : { json: { items: [groupA], nextCursor: groupA.id } }
+      },
+      async (page) => {
+        await page
+          .getByRole('button', { name: 'New scheduled operation' })
+          .click()
+        const drawer = page.getByRole('dialog', {
+          name: 'New scheduled operation',
+        })
+        await drawer.getByLabel('Target selection').selectOption('group')
+        const results = drawer.getByRole('table', {
+          name: 'Exact group revision results',
+        })
+        const selected = results.getByRole('checkbox', {
+          name: 'Select Fixture A',
+        })
+        await selected.check()
+        await drawer
+          .getByRole('button', { name: 'Load more groups', exact: true })
+          .click()
+        const rows = results
+          .getByRole('row')
+          .filter({ has: page.getByRole('rowheader') })
+        await expect(rows).toHaveCount(2)
+        await expect(rows.nth(0)).toContainText(/Fixture A.*Revision 2/u)
+        await expect(rows.nth(1)).toContainText(/Fixture B.*Revision 4/u)
+        await expect(selected).toBeChecked()
+      },
+    )
+  },
+)
+
 async function expectOutlinedControl(control) {
   await expect(control).toBeVisible()
   const { text, edge } = await control.evaluate((element) => {

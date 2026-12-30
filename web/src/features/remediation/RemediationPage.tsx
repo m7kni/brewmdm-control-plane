@@ -15,7 +15,6 @@ import {
   validateUUIDIdentifier,
 } from '../../components'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import { humanDuration } from '../../lib/timestamps'
 import {
   clearFailureHalt,
   getRemediationSettings,
@@ -68,10 +67,6 @@ type LoadedRemediationSettings = RemediationSettings & {
 }
 
 type GlobalRemediationMode = 'enabled' | 'halted'
-
-export function remediationRateWindowPresentation(seconds: number): string {
-  return humanDuration(seconds)
-}
 
 export function remediationViewState(
   settings: LoadedRemediationSettings | null,

@@ -404,7 +404,8 @@ func TestPostureRemediationCapZeroExhaustionStaleAndRecovery(t *testing.T) {
 	}, http.StatusOK)
 
 	// First sweep queues attempt=0 (zero-grace rule included in sweep).
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	sweepCtx := auth.NewDeliveryFixture(t)(t.Context())
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	var ep1 string
@@ -415,7 +416,7 @@ func TestPostureRemediationCapZeroExhaustionStaleAndRecovery(t *testing.T) {
 	}
 
 	// Repeated sweeps must not duplicate requests.
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.count(t, `SELECT count(*) FROM managed_script_run_requests WHERE remediation_policy_id=$1 AND device_id=$2`, pol.ID, mac.id); got != 1 {
@@ -433,7 +434,7 @@ func TestPostureRemediationCapZeroExhaustionStaleAndRecovery(t *testing.T) {
 	f.report(t, mac, runOf(held, held.Entries[0], 1), http.StatusOK)
 
 	// Next sweep sees still-failing check + failed attempt=0 at retry_cap=0 -> no retry, episode stays open.
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.count(t, `SELECT count(*) FROM managed_script_run_requests WHERE remediation_policy_id=$1 AND device_id=$2`, pol.ID, mac.id); got != 1 {
@@ -466,7 +467,7 @@ func TestPostureRemediationCapZeroExhaustionStaleAndRecovery(t *testing.T) {
 
 	// Missing evidence must NOT reset the open episode.
 	f.setAgentMissingActivity(t, mac)
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	if ended := f.count(t, `SELECT count(*) FROM managed_script_run_requests WHERE id=$1 AND episode_ended_at IS NOT NULL`, ep1); ended != 0 {
@@ -474,7 +475,7 @@ func TestPostureRemediationCapZeroExhaustionStaleAndRecovery(t *testing.T) {
 	}
 	// Returning to failing without passing first still stays on ep1 (exhausted, no new request).
 	f.setAgentFailing(t, mac)
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.count(t, `SELECT count(*) FROM managed_script_run_requests WHERE remediation_policy_id=$1 AND device_id=$2`, pol.ID, mac.id); got != 1 {
@@ -483,7 +484,7 @@ func TestPostureRemediationCapZeroExhaustionStaleAndRecovery(t *testing.T) {
 
 	// Passing check (recovery) ends ep1.
 	f.setAgentPassing(t, mac)
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	if ended := f.count(t, `SELECT count(*) FROM managed_script_run_requests WHERE id=$1 AND episode_ended_at IS NOT NULL`, ep1); ended != 1 {
@@ -492,7 +493,7 @@ func TestPostureRemediationCapZeroExhaustionStaleAndRecovery(t *testing.T) {
 
 	// Re-failure AFTER recovery starts a brand new episode.
 	f.setAgentFailing(t, mac)
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	var ep2 string
@@ -516,9 +517,10 @@ func TestNotStartedLibraryRemediationStaysPendingUntilExpiry(t *testing.T) {
 			"scriptId": f.script, "scriptRevision": f.revision, "approvalAssignmentId": f.approvalID, "retryCap": 2,
 		},
 	}, http.StatusOK)
+	sweepCtx := auth.NewDeliveryFixture(t)(t.Context())
 	sweep := func() {
 		t.Helper()
-		if _, err := f.posture.Sweep(t.Context()); err != nil {
+		if _, err := f.posture.Sweep(sweepCtx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -575,7 +577,8 @@ func TestPostureRemediationGracePeriodRetriesAndNonFailureAnswer(t *testing.T) {
 	}, http.StatusOK)
 
 	// During grace period, sweep records posture_grace_starts and must NOT enqueue remediation.
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	sweepCtx := auth.NewDeliveryFixture(t)(t.Context())
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.count(t, `SELECT count(*) FROM managed_script_run_requests WHERE remediation_policy_id=$1`, pol.ID); got != 0 {
@@ -584,7 +587,7 @@ func TestPostureRemediationGracePeriodRetriesAndNonFailureAnswer(t *testing.T) {
 
 	// Move recorded grace start beyond 2 days while keeping SecurityInfo observation fresh.
 	f.exec(t, `UPDATE posture_grace_starts SET first_failed_at=now()-interval '3 days' WHERE enrolment_id IN ($1, $2)`, enrolmentID, enrolmentSuccess)
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.count(t, `SELECT count(*) FROM managed_script_run_requests WHERE remediation_policy_id=$1 AND attempt=0`, pol.ID); got != 2 {
@@ -597,7 +600,7 @@ func TestPostureRemediationGracePeriodRetriesAndNonFailureAnswer(t *testing.T) {
 		t.Fatalf("macSuccess entries = %d, want 1", len(heldSuccess.Entries))
 	}
 	f.report(t, macSuccess, runOf(heldSuccess, heldSuccess.Entries[0], 0), http.StatusOK)
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.count(t, `SELECT count(*) FROM managed_script_run_requests WHERE remediation_policy_id=$1 AND device_id=$2`, pol.ID, macSuccess.id); got != 1 {
@@ -611,7 +614,7 @@ func TestPostureRemediationGracePeriodRetriesAndNonFailureAnswer(t *testing.T) {
 			t.Fatalf("attempt %d: mac entries = %d, want 1", wantAttempt, len(held.Entries))
 		}
 		f.report(t, mac, runOf(held, held.Entries[0], 1), http.StatusOK)
-		if _, err := f.posture.Sweep(t.Context()); err != nil {
+		if _, err := f.posture.Sweep(sweepCtx); err != nil {
 			t.Fatal(err)
 		}
 		wantTotal := min(wantAttempt+2, 3)
@@ -645,7 +648,7 @@ func TestPostureRemediationGracePeriodRetriesAndNonFailureAnswer(t *testing.T) {
 		},
 	}, http.StatusOK)
 	_ = enrolAmbig
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.count(t, `SELECT count(*) FROM managed_script_run_requests WHERE remediation_policy_id=$1 AND device_id=$2`, ambigPol.ID, macAmbig.id); got != 0 {
@@ -697,7 +700,8 @@ func TestPostureRemediationConcurrentDeliveryAndPassingCheck(t *testing.T) {
 		},
 	}, http.StatusOK)
 
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	sweepCtx := auth.NewDeliveryFixture(t)(t.Context())
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	// First prove stale/missing evidence defers delivery without closing the request or episode.
@@ -722,7 +726,7 @@ func TestPostureRemediationConcurrentDeliveryAndPassingCheck(t *testing.T) {
 	}()
 	go func() {
 		defer wg.Done()
-		_, sweepErr = f.posture.Sweep(t.Context())
+		_, sweepErr = f.posture.Sweep(sweepCtx)
 	}()
 	wg.Wait()
 	if fetchErr != nil {
@@ -847,7 +851,8 @@ func TestPostureRemediationInvalidationStopsAndClosesPending(t *testing.T) {
 				},
 			}, http.StatusOK)
 
-			if _, err := f.posture.Sweep(t.Context()); err != nil {
+			sweepCtx := auth.NewDeliveryFixture(t)(t.Context())
+			if _, err := f.posture.Sweep(sweepCtx); err != nil {
 				t.Fatal(err)
 			}
 			f.wantOpen(t, "queued before invalidation", mac, 1)
@@ -859,7 +864,7 @@ func TestPostureRemediationInvalidationStopsAndClosesPending(t *testing.T) {
 				t.Fatalf("invalidated remediation delivered: %v", delivered)
 			}
 			if tc.triggerSweep {
-				if _, err := f.posture.Sweep(t.Context()); err != nil {
+				if _, err := f.posture.Sweep(sweepCtx); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -899,7 +904,8 @@ func TestPostureRemediationRetryAttemptConcurrentDeliveryAndSweep(t *testing.T) 
 	}, http.StatusOK)
 
 	// Enqueue attempt=0, deliver it, and answer with non-zero exit so sweep queues attempt=1.
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	sweepCtx := auth.NewDeliveryFixture(t)(t.Context())
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	held0 := f.fresh(t, mac)
@@ -907,7 +913,7 @@ func TestPostureRemediationRetryAttemptConcurrentDeliveryAndSweep(t *testing.T) 
 		t.Fatalf("attempt=0 entries = %+v, want 1", held0.Entries)
 	}
 	f.report(t, mac, runOf(held0, held0.Entries[0], 1), http.StatusOK)
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	var attempt1ID string
@@ -932,7 +938,7 @@ func TestPostureRemediationRetryAttemptConcurrentDeliveryAndSweep(t *testing.T) 
 	}()
 	go func() {
 		defer wg.Done()
-		_, sweepErr = f.posture.Sweep(t.Context())
+		_, sweepErr = f.posture.Sweep(sweepCtx)
 	}()
 	wg.Wait()
 	if fetchErr != nil {
@@ -972,7 +978,7 @@ func TestPostureRemediationRetryAttemptConcurrentDeliveryAndSweep(t *testing.T) 
 			"retryCap":             2,
 		},
 	}, http.StatusOK)
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	held2 := f.fresh(t, mac2)
@@ -980,7 +986,7 @@ func TestPostureRemediationRetryAttemptConcurrentDeliveryAndSweep(t *testing.T) 
 		t.Fatalf("mac2 attempt=0 entries = %+v, want 1", held2.Entries)
 	}
 	f.report(t, mac2, runOf(held2, held2.Entries[0], 1), http.StatusOK)
-	if _, err := f.posture.Sweep(t.Context()); err != nil {
+	if _, err := f.posture.Sweep(sweepCtx); err != nil {
 		t.Fatal(err)
 	}
 	var attempt1ID2 string

@@ -16,6 +16,7 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { leftOutText } from '../../lib/left-out-macs'
 import { skippedTargetsNotice } from '../../lib/skipped-targets'
@@ -42,10 +43,10 @@ export function CampaignDetailPage({
   readonly client?: OperationsApiClient
 }) {
   const { campaignId = '' } = useParams()
-  const { hasCapability } = useCapabilities()
+  const session = useCapabilities()
   const api = useMemo(() => client ?? createOperationsApiClient(), [client])
-  const mayRead = hasCapability('operations.read')
-  const mayCancel = hasCapability('operations.cancel')
+  const mayRead = session.hasCapability('operations.read')
+  const mayCancel = session.hasCapability('operations.cancel')
   const [campaign, setCampaign] = useState<CampaignV1 | null>(null)
   const [failure, setFailure] = useState<ReturnType<typeof listFailure> | null>(
     null,
@@ -240,7 +241,10 @@ export function CampaignDetailPage({
             {message}
           </p>
         )}
-        <CampaignProgress campaign={shown} />
+        <CampaignProgress
+          campaign={shown}
+          canOpenDevices={consoleLinkVisible('fleet-device', session)}
+        />
       </DetailPage>
       <ConfirmWithBlastRadius
         open={confirmCancel}
@@ -280,8 +284,10 @@ const eligibleDevicePreviewLimit = 50
 
 export function CampaignProgress({
   campaign,
+  canOpenDevices,
 }: {
   readonly campaign: CampaignV1
+  readonly canOpenDevices: boolean
 }) {
   const [failedOnly, setFailedOnly] = useState(false)
   const batches = failedOnly
@@ -336,9 +342,17 @@ export function CampaignProgress({
           <ul>
             {shownTargets.map((target) => (
               <li key={target.endpointId}>
-                <Link to={`/devices/${encodeURIComponent(target.endpointId)}`}>
+                {canOpenDevices ? (
+                  <Link
+                    to={consoleHref('fleet-device', {
+                      deviceId: target.endpointId,
+                    })}
+                  >
+                    <code>{target.endpointId}</code>
+                  </Link>
+                ) : (
                   <code>{target.endpointId}</code>
-                </Link>{' '}
+                )}{' '}
                 (stage {target.stageNumber})
               </li>
             ))}

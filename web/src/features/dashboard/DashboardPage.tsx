@@ -1155,22 +1155,6 @@ function pushStatusAttention(
   }
 }
 
-export function dashboardAttentionItems(
-  dashboard: FleetDashboard,
-  access: DashboardAccess,
-  maintenanceDomains?: readonly MaintenanceHealthDomain[],
-  healthReads?: ShellHealthReads,
-  now: Date | null = null,
-): readonly DashboardAttentionItem[] {
-  return collectDashboardAttentionItems(
-    dashboard,
-    access,
-    maintenanceDomains,
-    healthReads,
-    dashboardPushExpiry(dashboard, access, healthReads, now),
-  )
-}
-
 function collectDashboardAttentionItems(
   dashboard: FleetDashboard,
   access: DashboardAccess,

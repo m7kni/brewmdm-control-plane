@@ -597,6 +597,7 @@ export const groupDomains: ReadonlyMap<string, SettingDomain> = new Map([
   ['device-inventory', 'devices'],
   ['device-compliance', 'compliance'],
   ['database-maintenance', 'maintenance'],
+  ['endpoint-log-stream', 'maintenance'],
   ['control-plane-nodes', 'maintenance'],
   ['management-app', 'software'],
   ['configuration-git', 'other'],

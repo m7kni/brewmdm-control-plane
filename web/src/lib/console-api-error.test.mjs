@@ -9,7 +9,6 @@ const server = await createServer({
 const {
   ConsoleAPIError,
   consoleAPIErrorMessage,
-  consoleAPIErrorRequestId,
   consoleHTTPStatusMessage,
   toConsoleAPIError,
 } = await server.ssrLoadModule('/src/lib/console-api-error.ts')
@@ -54,7 +53,7 @@ test('a 404 on a read says the data is not available and keeps the request id', 
     consoleAPIErrorMessage(failure, 'read'),
     'This data is not available on this server yet.',
   )
-  assert.equal(consoleAPIErrorRequestId(failure), 'request-404')
+  assert.equal(failure.cause.requestId, 'request-404')
 })
 
 test('a 404 outside a read never claims the data is merely not available yet', () => {

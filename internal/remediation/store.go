@@ -155,11 +155,17 @@ type GlobalControls struct {
 }
 
 func (s *Store) ClearFailureHalt(ctx context.Context, session auth.Session) error {
-	return s.mutate(ctx, session, false, func(tx pgx.Tx, id uuid.UUID, now time.Time) error {
-		if _, e := tx.Exec(ctx, `UPDATE remediation_global_settings SET failure_halted=false,changed_by_user_id=$1,changed_at=$2 WHERE singleton`, id, now); e != nil {
-			return e
+	return s.mutate(ctx, session, true, func(tx pgx.Tx, id uuid.UUID, now time.Time) error {
+		// Only a real transition starts a new wave, on the scheduler's database clock.
+		var clearedAt time.Time
+		err := tx.QueryRow(ctx, `UPDATE remediation_global_settings SET failure_halted=false,changed_by_user_id=$1,changed_at=clock_timestamp() WHERE singleton AND failure_halted RETURNING changed_at`, id).Scan(&clearedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return s.audit(ctx, tx, id, "failure-halt-cleared", "already-clear", now)
 		}
-		return s.audit(ctx, tx, id, "failure-halt-cleared", "", now)
+		if err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, id, "failure-halt-cleared", "", clearedAt)
 	})
 }
 func (s *Store) SetPromotion(ctx context.Context, session auth.Session, ring Ring, enabled bool, reason string) error {

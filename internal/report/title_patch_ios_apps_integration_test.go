@@ -10,7 +10,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
-func seedIOSAppDevice(ctx context.Context, t *testing.T, harness *testdb.Harness, channel, family, state, status, envelope string) uuid.UUID {
+// SeedIOSAppDevice also supplies the scoped reader tests in report_test.
+func SeedIOSAppDevice(ctx context.Context, t *testing.T, harness *testdb.Harness, channel, family, state, status, envelope string) uuid.UUID {
 	t.Helper()
 	enrolment, command, queue := uuid.New(), uuid.New(), uuid.New()
 	for _, statement := range []struct {
@@ -53,16 +54,16 @@ func TestTitlePatchListsManagedIPhoneAndIPadApps(t *testing.T) {
 	ctx := context.Background()
 	harness := startReportSchema(t)
 	seedReportState(ctx, t, harness)
-	phone := seedIOSAppDevice(ctx, t, harness, "ios-report-phone", "iPhone", "acknowledged", "Acknowledged",
+	phone := SeedIOSAppDevice(ctx, t, harness, "ios-report-phone", "iPhone", "acknowledged", "Acknowledged",
 		`{"schemaVersion":1,"state":"reported","observedCount":3,"items":[
 {"Identifier":"com.example.managed","Name":"Managed","ShortVersion":"1.0","Source":"Declarative Device Management","HasUpdateAvailable":true},
 {"Identifier":"com.example.own","Name":"Own","ShortVersion":"9.0","HasUpdateAvailable":true},
 {"Identifier":"com.example.other","Name":"Other","Version":"7","Source":"Declarative Device Management"}]}`)
-	pad := seedIOSAppDevice(ctx, t, harness, "ios-report-pad", "iPad", "acknowledged", "Acknowledged",
+	pad := SeedIOSAppDevice(ctx, t, harness, "ios-report-pad", "iPad", "acknowledged", "Acknowledged",
 		`{"schemaVersion":1,"state":"reported","observedCount":1,"items":[{"Identifier":"com.example.managed","Name":"Managed","ShortVersion":"1.1","Source":"Declarative Device Management","HasUpdateAvailable":false}]}`)
-	seedIOSAppDevice(ctx, t, harness, "ios-report-queued", "iPhone", "queued", "Acknowledged",
+	SeedIOSAppDevice(ctx, t, harness, "ios-report-queued", "iPhone", "queued", "Acknowledged",
 		`{"schemaVersion":1,"state":"reported","observedCount":1,"items":[{"Identifier":"com.example.managed","Name":"Managed","ShortVersion":"0.1","Source":"Declarative Device Management"}]}`)
-	seedIOSAppDevice(ctx, t, harness, "ios-report-invalid", "iPhone", "acknowledged", "Acknowledged",
+	SeedIOSAppDevice(ctx, t, harness, "ios-report-invalid", "iPhone", "acknowledged", "Acknowledged",
 		`{"schemaVersion":1,"state":"invalid","observedCount":4,"items":null}`)
 	generator, err := NewPostgreSQLGenerator(harness.ApplicationPool(), 100)
 	if err != nil {

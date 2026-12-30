@@ -74,7 +74,22 @@ type LinkPage struct {
 
 // LinkRecipient rechecks the portal session in the redemption transaction.
 // The returned person is attributed in audit, not made the device custodian.
+// An admission refusal from RefuseLinkRecipient is audited after rollback.
 type LinkRecipient func(context.Context, pgx.Tx) (uuid.UUID, error)
+
+type linkRecipientRefusal struct {
+	error
+	user   uuid.UUID
+	reason audit.UserEnrolmentRefusal
+}
+
+func (refusal linkRecipientRefusal) Unwrap() error { return refusal.error }
+
+// RefuseLinkRecipient carries an identified person's admission decision out of
+// the redemption transaction without changing the public outcome.
+func RefuseLinkRecipient(user uuid.UUID, reason audit.UserEnrolmentRefusal, outcome error) error {
+	return linkRecipientRefusal{error: outcome, user: user, reason: reason}
+}
 
 const linkColumns = `id, platform, expires_at, max_uses, require_sign_in, created_at, created_by, uses, revoked_at`
 
@@ -317,9 +332,29 @@ func (s *Service) RedeemLink(ctx context.Context, token string, recipient LinkRe
 	})
 	if err != nil {
 		clear(profile.Signed)
+		var refused linkRecipientRefusal
+		if errors.As(err, &refused) {
+			if auditErr := s.auditLinkRefusal(ctx, refused); auditErr != nil {
+				return nil, ErrUnavailable
+			}
+		}
 		return nil, err
 	}
 	return profile.Signed, nil
+}
+
+func (s *Service) auditLinkRefusal(ctx context.Context, refused linkRecipientRefusal) error {
+	return store.WithTx(ctx, s.config.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		entry, err := audit.NewUserEnrolmentRefused(refused.user, audit.UserEnrolmentStageProfile, refused.reason, now.UTC())
+		if err != nil {
+			return err
+		}
+		return s.config.Audit.Append(ctx, tx, entry)
+	})
 }
 
 func (s *Service) auditLink(ctx context.Context, tx pgx.Tx, name audit.FoundationEventName, user, link uuid.UUID, now time.Time) error {

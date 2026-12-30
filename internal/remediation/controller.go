@@ -53,6 +53,8 @@ type Finding struct {
 	// this advisory, so KnownExploited false is not an answer.
 	ExploitationUnknown bool
 	Excluded            bool
+	PreviousAttempt     int64
+	RetryAllowed        bool
 }
 type RingSetting struct {
 	Enabled    bool
@@ -73,8 +75,10 @@ type PriorAction struct {
 	Ring                      Ring
 	DeviceID, PackageIdentity string
 	CreatedAt                 time.Time
+	Finished                  bool
 }
 type UpgradeRequest struct {
+	Attempt                                          int64
 	Ring                                             Ring
 	DeviceID, AdvisoryID, FindingID, PackageIdentity string
 }
@@ -131,7 +135,9 @@ func ScheduleWithAdmission(ctx context.Context, now time.Time, config Configurat
 		if ok && setting.RateWindow > 0 && !p.CreatedAt.Before(now.Add(-setting.RateWindow)) && p.CreatedAt.Before(now) {
 			used[p.Ring]++
 		}
-		concurrent[p.DeviceID+"\x00"+p.PackageIdentity] = true
+		if !p.Finished {
+			concurrent[p.DeviceID+"\x00"+p.PackageIdentity] = true
+		}
 	}
 	for _, f := range findings {
 		d := Decision{FindingID: f.FindingID, Outcome: "skipped"}
@@ -170,6 +176,8 @@ func ScheduleWithAdmission(ctx context.Context, now time.Time, config Configurat
 			d.Reason = "rate-limited"
 		case concurrent[f.DeviceID+"\x00"+f.PackageIdentity]:
 			d.Reason = "concurrent-exclusion"
+		case f.PreviousAttempt > 0 && !f.RetryAllowed:
+			d.Reason = "already-acted-on"
 		default:
 			if admission != nil {
 				deferred, err := admission(ctx, now, f)
@@ -185,7 +193,7 @@ func ScheduleWithAdmission(ctx context.Context, now time.Time, config Configurat
 					continue
 				}
 			}
-			id, err := creator.CreateUpgrade(ctx, UpgradeRequest{Ring: f.Ring, DeviceID: f.DeviceID, AdvisoryID: f.AdvisoryID, FindingID: f.FindingID, PackageIdentity: f.PackageIdentity})
+			id, err := creator.CreateUpgrade(ctx, UpgradeRequest{Attempt: f.PreviousAttempt + 1, Ring: f.Ring, DeviceID: f.DeviceID, AdvisoryID: f.AdvisoryID, FindingID: f.FindingID, PackageIdentity: f.PackageIdentity})
 			if errors.Is(err, ErrPlatformUnsupported) {
 				d.Reason = "platform-unsupported"
 				result.Decisions = append(result.Decisions, d)

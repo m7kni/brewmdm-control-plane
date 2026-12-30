@@ -555,46 +555,53 @@ func TestNormalizedHistoryRetentionFillsBatchWhenOneRelationHasNothingToDelete(t
 	}
 }
 
-func TestAuditRetentionKeepsEventsReferencedByUndeliveredOutbox(t *testing.T) {
+func TestAuditRetentionKeepsRecentAndPendingEvents(t *testing.T) {
 	t.Parallel()
-	harness := startRetentionSchema(t)
-	ctx := context.Background()
-	var deletableID, blockedID uuid.UUID
-	if err := harness.ApplicationPool().QueryRow(ctx, `
-		INSERT INTO audit_events (event_type, occurred_at)
-		VALUES ('foundation.started', clock_timestamp() - interval '2 hours')
-		RETURNING id`).Scan(&deletableID); err != nil {
-		t.Fatalf("seed deletable audit event: %v", err)
-	}
-	if err := harness.ApplicationPool().QueryRow(ctx, `
-		INSERT INTO audit_events (event_type, occurred_at)
-		VALUES ('foundation.started', clock_timestamp() - interval '2 hours')
-		RETURNING id`).Scan(&blockedID); err != nil {
-		t.Fatalf("seed blocked audit event: %v", err)
-	}
-	if _, err := harness.ApplicationPool().Exec(ctx, `
-		INSERT INTO outbox_events (topic, payload, created_at, available_at)
-		VALUES ('audit.event-recorded', jsonb_build_object('auditEventId', $1::text), clock_timestamp() - interval '2 hours', clock_timestamp() - interval '2 hours')
-	`, blockedID); err != nil {
-		t.Fatalf("seed undelivered audit outbox event: %v", err)
+	app := startTransientRetentionSchema(t).ApplicationPool()
+	ctx := t.Context()
+	expired, pending, recent := uuid.New(), uuid.New(), uuid.New()
+	if _, err := app.Exec(ctx, `
+		WITH events AS (
+			INSERT INTO audit_events (id, event_type, occurred_at)
+			SELECT id, 'foundation.started', statement_timestamp() - age FROM (VALUES
+				($1::uuid, interval '2 years'), ($2::uuid, interval '2 years'), ($3::uuid, interval '2 hours')
+			) AS fixtures(id, age)
+			RETURNING id, occurred_at
+		)
+		INSERT INTO outbox_events (topic, payload, created_at, available_at, delivered_at)
+		SELECT 'audit.event-recorded', jsonb_build_object('auditEventId', id), occurred_at, occurred_at,
+			CASE WHEN id <> $2 THEN occurred_at END
+		FROM events`, expired, pending, recent); err != nil {
+		t.Fatalf("seed audit events and outbox rows: %v", err)
 	}
 
-	service := NewService(harness.ApplicationPool(), &recordingAppender{})
+	service := NewService(app, &recordingAppender{})
 	result, err := service.Run(ctx, RunInput{RunID: uuid.NewString(), Class: AuditEvents, Policy: testPolicy{window: time.Hour, batch: 10}})
-	if err != nil || result.AffectedCount() != 1 {
-		t.Fatalf("audit-events Run() = %#v, %v", result, err)
+	if err != nil {
+		t.Fatalf("audit-events Run(): %v", err)
 	}
-	var deletable, blocked, pendingOutbox int
-	if err := harness.ApplicationPool().QueryRow(ctx, `
-		SELECT
-			(SELECT count(*) FROM audit_events WHERE id = $1),
-			(SELECT count(*) FROM audit_events WHERE id = $2),
-			(SELECT count(*) FROM outbox_events WHERE payload->>'auditEventId' = $2::text AND delivered_at IS NULL AND dead_lettered_at IS NULL)
-	`, deletableID, blockedID).Scan(&deletable, &blocked, &pendingOutbox); err != nil {
-		t.Fatalf("read audit retention effects: %v", err)
+	if got := result.AffectedCount(); got != 1 {
+		t.Errorf("audit retention removed %d events, want 1", got)
 	}
-	if deletable != 0 || blocked != 1 || pendingOutbox != 1 {
-		t.Fatalf("audit retention deletable=%d blocked=%d pendingOutbox=%d", deletable, blocked, pendingOutbox)
+	for _, tc := range []struct {
+		name    string
+		id      uuid.UUID
+		present bool
+	}{
+		{"expired delivered", expired, false},
+		{"expired pending", pending, true},
+		{"recent delivered", recent, true},
+	} {
+		var event, outbox bool
+		if err := app.QueryRow(ctx, `SELECT
+			EXISTS (SELECT FROM audit_events WHERE id = $1),
+			EXISTS (SELECT FROM outbox_events WHERE payload->>'auditEventId' = $1::uuid::text)`,
+			tc.id).Scan(&event, &outbox); err != nil {
+			t.Fatalf("read audit retention effects: %v", err)
+		}
+		if event != tc.present || outbox != tc.present {
+			t.Errorf("%s fixture: event=%t outbox=%t, want both present=%t", tc.name, event, outbox, tc.present)
+		}
 	}
 }
 
@@ -837,7 +844,7 @@ func startRetentionSchema(t *testing.T) *testdb.Harness {
 		"000000000143_endpoint_log_stream.sql",
 		"000000000111_notification_catalogue.sql", "000000000112_notification_sinks.sql",
 		"000000000119_notification_delivery_producers.sql", "000000000120_notification_rate_limits.sql",
-		"000000000126_notification_configuration.sql", "000000000148_catalogue_availability.sql",
+		"000000000126_notification_configuration.sql", "000000000127_sbom_attestation.sql", "000000000148_catalogue_availability.sql",
 		"000000000152_notification_management.sql", "000000000173_device_session_reader_capabilities.sql",
 		"000000001028_mdm_ade_minimum_refusals.sql", "000000001170_notification_teams_automation.sql",
 		"000000001620_notification_outbox.sql",
@@ -1402,6 +1409,8 @@ func TestRetentionSchemaGrantsDeleteOnlyToRetentionBoundedRelations(t *testing.T
 		"operation_targets",
 		"operations",
 		"outbox_events",
+		"sbom_attestation_artifact_inventory_selections",
+		"sbom_attestation_artifacts",
 		"sessions",
 	}
 	rows, err := harness.ApplicationPool().Query(ctx, `
@@ -1446,6 +1455,7 @@ func TestRetentionSchemaGrantsDeleteOnlyToRetentionBoundedRelations(t *testing.T
 		"notification_audit_events",
 		"notification_event_catalogue",
 		"outbox_delivery_receipts",
+		"sbom_attestation_export_bulk_reads",
 		"users",
 		"admission_global_quota_buckets",
 	} {

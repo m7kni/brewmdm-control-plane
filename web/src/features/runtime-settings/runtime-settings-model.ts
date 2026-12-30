@@ -147,7 +147,10 @@ function boundsMessage(
  * or null. The server checks again, against the values it has stored.
  */
 export function orderError(
-  setting: Pick<RuntimeSetting, 'atMostSetting' | 'atLeastSetting'>,
+  setting: Pick<
+    RuntimeSetting,
+    'atMostSetting' | 'atLeastSetting' | 'strictOrder'
+  >,
   value: RuntimeSettingValue,
   settings: readonly RuntimeSetting[],
 ): string | null {
@@ -155,9 +158,21 @@ export function orderError(
   const other = (key: string | null | undefined) =>
     settings.find((item) => item.key === key)
   const upper = other(setting.atMostSetting)
+  if (
+    setting.strictOrder &&
+    typeof upper?.value === 'number' &&
+    value >= upper.value
+  )
+    return `Enter less than "${upper.label}", which is ${displayValue(upper, upper.value)}.`
   if (typeof upper?.value === 'number' && value > upper.value)
     return `This cannot be more than "${upper.label}", which is ${displayValue(upper, upper.value)}.`
   const lower = other(setting.atLeastSetting)
+  if (
+    setting.strictOrder &&
+    typeof lower?.value === 'number' &&
+    value <= lower.value
+  )
+    return `Enter more than "${lower.label}", which is ${displayValue(lower, lower.value)}.`
   if (typeof lower?.value === 'number' && value < lower.value)
     return `This cannot be less than "${lower.label}", which is ${displayValue(lower, lower.value)}.`
   return null
@@ -179,13 +194,6 @@ export function followsDefault(
   setting: Pick<RuntimeSetting, 'followsDefault' | 'isDefault'>,
 ): boolean {
   return setting.followsDefault ?? setting.isDefault
-}
-
-/** Only the settings an administrator has explicitly set. */
-export function modifiedOnly(
-  settings: readonly RuntimeSetting[],
-): readonly RuntimeSetting[] {
-  return settings.filter((setting) => !followsDefault(setting))
 }
 
 /**

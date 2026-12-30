@@ -1,11 +1,12 @@
 import { NativeSelect } from '@m7kni/ui'
 import { Fragment, useId, useState } from 'react'
 import { Link } from 'react-router'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import { Badge, Button, CreateDialog, Field } from '../../components'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { HomebrewPathWarning } from '../managed-scripts/RootScriptWarnings'
 import { ScriptRevisionContent } from '../managed-scripts/ScriptRevisionContent'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import {
   createManagedScriptsApiClient,
   formatDurationMilliseconds,
@@ -350,14 +351,21 @@ function ScriptEditor({
 }
 
 function AttachedScript({ script }: { readonly script: ItemScript | null }) {
+  const session = useCapabilities()
   if (script === null) return 'None'
   return (
     <>
-      <Link
-        to={consoleHref('managed-script-detail', { scriptId: script.scriptId })}
-      >
-        {script.name}
-      </Link>
+      {consoleLinkVisible('managed-script-detail', session) ? (
+        <Link
+          to={consoleHref('managed-script-detail', {
+            scriptId: script.scriptId,
+          })}
+        >
+          {script.name}
+        </Link>
+      ) : (
+        script.name
+      )}
       , version {script.approvedRevision}{' '}
       {script.state === 'approved' ? (
         <Badge tone="success">Approved</Badge>

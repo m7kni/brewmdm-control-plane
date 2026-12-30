@@ -46,18 +46,6 @@ export function assignedGroupsBySource(
   return bySource
 }
 
-export function assignedGroupsText(groups: readonly AssignedGroup[]): string {
-  return groups.length === 0
-    ? 'No groups'
-    : groups
-        .map((group) =>
-          group.relation === 'excluded'
-            ? `${group.name} (excluded)`
-            : group.name,
-        )
-        .join(', ')
-}
-
 /** The deployed, pending and failed words every Library row and detail use. */
 export function countsText(counts: {
   readonly deployed: number

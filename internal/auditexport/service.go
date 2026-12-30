@@ -548,7 +548,7 @@ func (service *Service) List(ctx context.Context) ([]HistoryItem, error) {
 		}
 	}
 	rows, err := tx.Query(ctx, `SELECT id::text, requested_by_user_id::text, format, applied_scope, row_count, maximum_rows, truncated,
-		CASE WHEN expires_at > clock_timestamp() THEN 'available' ELSE 'expired' END, created_at, expires_at
+		CASE WHEN cleared_at IS NULL AND expires_at > clock_timestamp() THEN 'available' ELSE 'expired' END, created_at, expires_at
 		FROM audit_export_artifacts ORDER BY created_at DESC, id DESC LIMIT 100`)
 	if err != nil {
 		return nil, ErrUnavailable
@@ -593,7 +593,7 @@ func (service *Service) Open(ctx context.Context, actorUserID, artifactID string
 	var artifact Artifact
 	var expectedDigest []byte
 	err = tx.QueryRow(ctx, `SELECT id::text, format, content, row_count, maximum_rows, truncated, evidence_digest, created_at, expires_at
-		FROM audit_export_artifacts WHERE id=$1::uuid AND expires_at > clock_timestamp()`, artifactID).Scan(
+		FROM audit_export_artifacts WHERE id=$1::uuid AND cleared_at IS NULL AND expires_at > clock_timestamp()`, artifactID).Scan(
 		&artifact.ID, &artifact.Format, &artifact.Content, &artifact.RowCount, &artifact.MaximumRows, &artifact.Truncated, &expectedDigest, &artifact.CreatedAt, &artifact.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Artifact{}, ErrNotFound

@@ -15,17 +15,14 @@ import {
   ListPage,
   QueryBoundary,
   RefreshButton,
+  IdentifierCopy,
   Table,
   type TableColumn,
 } from '../../components'
 import { useAddressDraft } from '../../lib/use-applied-draft'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import './packages.css'
-import {
-  CopyableIdentifier,
-  downloadVisibleCSV,
-  visibleCSV,
-} from './software-surface'
+import { downloadVisibleCSV, visibleCSV } from './software-surface'
 
 function fleetLink(license: string | null): string {
   return license === null
@@ -113,7 +110,7 @@ export function LicensesPage() {
             Unknown: not stated by Homebrew
           </Badge>
         ) : (
-          <CopyableIdentifier value={item.license} label="licence" />
+          <IdentifierCopy value={item.license} label="licence" />
         ),
     },
     {

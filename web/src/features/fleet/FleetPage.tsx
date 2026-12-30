@@ -44,6 +44,7 @@ import {
   type TableColumn,
   type TableSort,
   validateUUIDIdentifier,
+  IdentifierCopy,
 } from '../../components'
 import { FilterBar, type FilterBarChip } from '../../components/filter-bar'
 import { useConsoleQuery, type QueryState } from '../../lib/use-console-query'
@@ -68,7 +69,6 @@ import {
 import { PolicyAssignmentStateBadge } from '../policy-assignment-state/policy-assignment-state'
 import {
   downloadVisiblePageCSV,
-  IdentifierCopy,
   visiblePageCSV,
 } from './fleet-surface-contracts'
 import {
@@ -347,20 +347,6 @@ export function fleetDevicePlatformLabel(
   platform: DevicePlatform | DeviceListPlatform,
 ): string {
   return deviceListPlatformLabels[platform]
-}
-
-export function fleetDeviceDetailHref(deviceId: string): string {
-  return `/devices/${encodeURIComponent(deviceId)}`
-}
-
-export function fleetVisibleCSV(
-  devices: readonly FleetDevice[],
-  columnKeys: readonly FleetColumnKey[],
-): string {
-  return visiblePageCSV(
-    columnKeys.map(fleetCSVColumnLabel),
-    devices.map((device) => columnKeys.map((key) => fleetCSVCell(device, key))),
-  )
 }
 
 // Keep the published CSV header even though the table uses plain console copy.
@@ -3691,6 +3677,7 @@ function DeviceTable({
               'Pre-authorised enrolment'
             ) : (
               <IdentifierCopy
+                variant="ghost"
                 label="approving owner ID"
                 value={device.approvingOwnerUserId!}
               />
@@ -3717,6 +3704,7 @@ function DeviceTable({
                   'Not reported'
                 ) : (
                   <IdentifierCopy
+                    variant="ghost"
                     label="retiring owner ID"
                     value={device.retiredByOwnerUserId}
                   />

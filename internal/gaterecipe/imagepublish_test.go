@@ -114,6 +114,51 @@ esac`,
 	}
 }
 
+func TestImageMainPromotion(t *testing.T) {
+	t.Parallel()
+	const image = "registry.example.invalid/example/control-plane"
+	sha := strings.Repeat("a", 40)
+	digest := "sha256:" + strings.Repeat("b", 64)
+	step := ciStep(t, ".github/workflows/ci-image.yml", "promote", "Promote the current tip to main")
+	for _, tc := range []struct {
+		name, tip, want string
+		fail            bool
+	}{
+		{"current", sha, "buildx imagetools create --tag " + image + ":main " + image + "@" + digest + "\n", false},
+		{"superseded", strings.Repeat("c", 40), "", false},
+		{"unavailable", "", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, script := range map[string]string{
+				"git": `[ "$1" = ls-remote ] && [ -n "$TIP" ] || exit 1
+printf '%s\trefs/heads/main\n' "$TIP"`,
+				"docker": `echo "$*" >> calls`,
+			} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { // #nosec G306 -- executable fixture in a private test directory.
+					t.Fatal(err)
+				}
+			}
+			calls := filepath.Join(dir, "calls")
+			if err := os.WriteFile(calls, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "bash", "-c", step.Run) // #nosec G204 -- checked-in workflow with isolated fixtures.
+			cmd.Dir = dir
+			cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "IMAGE=" + image, "DIGEST=" + digest, "GITHUB_SHA=" + sha, "TIP=" + tc.tip,
+				"GITHUB_SERVER_URL=https://example.invalid", "GITHUB_REPOSITORY=example/control-plane"}
+			if log, err := cmd.CombinedOutput(); (err != nil) != tc.fail || ctx.Err() != nil {
+				t.Fatalf("promotion: %v\n%s", err, log)
+			}
+			if got, err := os.ReadFile(calls); err != nil || string(got) != tc.want { // #nosec G304 -- private fixture.
+				t.Fatalf("calls %q (%v), want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
 // Exercise the publisher's coordinate step and check the metadata it hands to
 // Buildx, including on retry. The hosted OCI rehearsal covers the image itself.
 func TestImagePublisherAttestationInputs(t *testing.T) {
@@ -156,6 +201,12 @@ func TestImagePublisherAttestationInputs(t *testing.T) {
 			raw, err := os.ReadFile(output) // #nosec G304 -- fixed file in t.TempDir.
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.publish == "true" {
+				const image = "registry.example.invalid/example/control-plane"
+				if strings.Contains(string(raw), image+":main\n") || !strings.Contains(string(raw), image+":main-aaaaaaa\n") {
+					t.Errorf("build must publish the commit tag without moving main: %s", raw)
+				}
 			}
 			outputs := make(map[string]string)
 			for _, line := range strings.Split(string(raw), "\n") {

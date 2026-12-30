@@ -79,6 +79,9 @@ func (f *rootScriptFixture) assign(t *testing.T, approved int64, frequency strin
 	f.ask(t, http.MethodPut, f.path("/assignments"), map[string]any{"assignments": []managedscript.AssignmentInput{{
 		ApprovedRevision: approved, GroupID: f.group, Frequency: frequency, IntervalSeconds: interval, RetryCount: retries,
 	}}}, want, nil)
+	if want == http.StatusOK && (frequency == managedscript.FrequencyOnce || frequency == managedscript.FrequencyRecurring) {
+		f.useDeliveryFixture(t)
+	}
 }
 
 func (f *rootScriptFixture) withdraw(t *testing.T) {

@@ -1,4 +1,6 @@
 import { Link } from 'react-router'
+import { useCapabilities } from '../../auth/CapabilityContext'
+import { consoleLinkVisible } from '../../lib/console-links'
 import { settingHref } from '../runtime-settings/runtime-settings-model'
 import type {
   DeviceAppInstalls,
@@ -32,12 +34,14 @@ export function ManagementAppAdvice({
 }: {
   readonly page: DeviceAppInstalls
 }) {
+  const session = useCapabilities()
   const state = page.managementApp
   if (state === undefined || !hasOptionalOffer(page)) return null
+  const canOpenSettings = consoleLinkVisible('runtime-settings', session)
   return (
     <p role="status">
       {managementAppText[state]}
-      {state === 'installed' ? null : (
+      {state !== 'installed' && canOpenSettings ? (
         <>
           {' '}
           <Link to={settingHref(managementAppKey)}>
@@ -48,7 +52,7 @@ export function ManagementAppAdvice({
             : ' if it is the wrong app, or assign '}
           the management app to this device as Required.
         </>
-      )}{' '}
+      ) : null}{' '}
       The report cannot confirm the app’s Managed App Installation UI
       entitlement.
     </p>

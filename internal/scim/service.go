@@ -404,10 +404,7 @@ var errProvisionRace = errors.New("SCIM identity was created concurrently")
 
 // UpsertUser provisions or updates a user. input.Active is the explicit
 // active:true of the request: only it reinstates a disabled user. Without it an
-// existing user keeps its state, and a new one is created active. The display name comes from the
-// identity provider, so its invisible and bidirectional format characters are
-// stripped here, before validation, on every route that reaches this method: the
-// user is accepted with the clean name, or with no name when nothing is left.
+// existing user keeps its state, and a new one is created active.
 func (service *Service) UpsertUser(ctx context.Context, actor Actor, input User) (User, error) {
 	return service.writeUser(ctx, actor, input, UserAttributeChanges{Title: true, Department: true})
 }
@@ -419,8 +416,10 @@ func (service *Service) PatchUser(ctx context.Context, actor Actor, input User, 
 
 func (service *Service) writeUser(ctx context.Context, actor Actor, input User, changes UserAttributeChanges) (User, error) {
 	input.DisplayName = actorname.FromIdentityProvider(input.DisplayName)
-	if service == nil || service.pool == nil || !actor.valid() || strings.TrimSpace(input.ExternalID) == "" || strings.TrimSpace(input.UserName) == "" || input.ID != "" || !actorname.Valid(input.DisplayName) ||
-		!validDirectoryAttribute(input.Title) || !validDirectoryAttribute(input.Department) {
+	input.Title = actorname.FromIdentityProvider(input.Title)
+	input.Department = actorname.FromIdentityProvider(input.Department)
+	if service == nil || service.pool == nil || !actor.valid() || strings.TrimSpace(input.ExternalID) == "" || !validUserName(input.UserName) || input.ID != "" ||
+		!actorname.Valid(input.DisplayName) || !validDirectoryAttribute(input.Title) || !validDirectoryAttribute(input.Department) {
 		return User{}, ErrInvalidRequest
 	}
 	user, err := service.upsertUser(ctx, actor, input, changes)
@@ -431,6 +430,11 @@ func (service *Service) writeUser(ctx context.Context, actor Actor, input User, 
 		return User{}, ErrUnavailable
 	}
 	return user, err
+}
+
+// A userName is also a lookup key, so validate it without rewriting it.
+func validUserName(name string) bool {
+	return strings.TrimSpace(name) != "" && !strings.ContainsRune(name, 0) && !strings.ContainsFunc(name, actorname.Invisible)
 }
 
 func validDirectoryAttribute(value *string) bool {
@@ -837,6 +841,20 @@ func (service *Service) ReplaceGroup(ctx context.Context, actor Actor, group Gro
 	if len(members) != len(group.Members) {
 		return Group{}, ErrInvalidRequest
 	}
+	group.Members = members
+	return service.writeGroup(ctx, actor, group, nil)
+}
+
+// PatchGroup applies a membership edit to an existing group. The edit runs
+// under the group writer lock and must not perform I/O.
+func (service *Service) PatchGroup(ctx context.Context, actor Actor, id string, edit func([]string) ([]string, error)) (Group, error) {
+	if service == nil || service.pool == nil || !actor.valid() || strings.TrimSpace(id) == "" || edit == nil {
+		return Group{}, ErrInvalidRequest
+	}
+	return service.writeGroup(ctx, actor, Group{ID: id}, edit)
+}
+
+func (service *Service) writeGroup(ctx context.Context, actor Actor, group Group, edit func([]string) ([]string, error)) (Group, error) {
 	tx, err := service.pool.Begin(ctx)
 	if err != nil {
 		return Group{}, ErrUnavailable
@@ -856,7 +874,15 @@ func (service *Service) ReplaceGroup(ctx context.Context, actor Actor, group Gro
 	if err != nil {
 		return Group{}, err
 	}
-	now := time.Now().UTC()
+	if edit != nil {
+		err := tx.QueryRow(ctx, `SELECT display_name FROM scim_groups WHERE connection_id=$1 AND external_group_id=$2`, connectionID, group.ID).Scan(&group.DisplayName)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Group{}, ErrNotFound
+		}
+		if err != nil {
+			return Group{}, ErrUnavailable
+		}
+	}
 	oldRows, err := tx.Query(ctx, `SELECT scim_identity_id::text FROM scim_group_memberships WHERE connection_id=$1 AND external_group_id=$2`, connectionID, group.ID)
 	if err != nil {
 		return Group{}, ErrUnavailable
@@ -865,6 +891,18 @@ func (service *Service) ReplaceGroup(ctx context.Context, actor Actor, group Gro
 	if err != nil {
 		return Group{}, ErrUnavailable
 	}
+	members := group.Members
+	if edit != nil {
+		values, err := edit(slices.Clone(previous))
+		if err != nil {
+			return Group{}, err
+		}
+		members = canonical(values)
+		if len(members) != len(values) || strings.TrimSpace(group.DisplayName) == "" {
+			return Group{}, ErrInvalidRequest
+		}
+	}
+	now := time.Now().UTC()
 	affected := append([]string(nil), members...)
 	affected = append(affected, previous...)
 	if _, err := tx.Exec(ctx, `INSERT INTO scim_groups (connection_id,external_group_id,display_name,created_at,updated_at) VALUES ($4,$1,$2,$3,$3) ON CONFLICT (connection_id,external_group_id) DO UPDATE SET display_name=EXCLUDED.display_name,updated_at=EXCLUDED.updated_at`, group.ID, group.DisplayName, now, connectionID); err != nil {

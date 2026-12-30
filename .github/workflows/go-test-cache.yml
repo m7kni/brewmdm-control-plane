@@ -18,8 +18,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Match setup-node's lockfile sets in CI, console browser tests and the email worker.
+  # Only the hashes cross into the jobs with permission to delete caches.
+  keys:
+    name: Identify current pnpm caches
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (!github.event.repository.private && (github.event_name == 'schedule' || github.event_name == 'push'))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      hashes: ${{ steps.keys.outputs.hashes }}
+    steps:
+      - name: Check out lockfiles
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            web/pnpm-lock.yaml
+            workers/email-inbound/pnpm-lock.yaml
+            spec/pnpm-lock.yaml
+          sparse-checkout-cone-mode: false
+      - name: Hash pnpm inputs
+        id: keys
+        env:
+          WEB: ${{ hashFiles('web/pnpm-lock.yaml') }}
+          WORKER: ${{ hashFiles('workers/email-inbound/pnpm-lock.yaml') }}
+          SPEC: ${{ hashFiles('spec/pnpm-lock.yaml') }}
+          BOTH: ${{ hashFiles('web/pnpm-lock.yaml', 'workers/email-inbound/pnpm-lock.yaml') }}
+        run: echo "hashes=$WEB $WORKER $SPEC $BOTH" >> "$GITHUB_OUTPUT"
+
   compile:
     name: Compile Go packages (${{ matrix.mode }})
+    needs: [prune-before]
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (!github.event.repository.private && (github.event_name == 'schedule' || github.event_name == 'push'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -93,7 +124,7 @@ jobs:
           if (( used + bytes <= limit && total + bytes <= total_limit )); then
             echo 'save=true' >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Skipping the $MODE upload until older compiler caches expire."
+            echo "::warning::Skipping the $MODE upload: the archive would exceed the cache budget."
           fi
       - name: Save compiled packages
         if: ${{ steps.budget.outputs.save == 'true' }}
@@ -104,23 +135,29 @@ jobs:
 
   # Old archives fill the repository's cache allowance and stop new ones being saved. Keep main's
   # newest archive of each mode. Deleting a cache needs actions: write, which also covers runs, so
-  # this job checks out nothing and uses no actions.
-  prune:
-    name: Remove outdated Go caches
-    needs: [compile]
+  # both prune jobs check out nothing and use no actions.
+  prune-before:
+    name: Remove outdated caches before compiling
+    needs: [keys]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
     steps:
-      - name: Keep the newest archive of each mode
+      - name: Keep current pnpm caches and the newest Go archive of each mode
         env:
           GH_TOKEN: ${{ github.token }}
+          PNPM_HASHES: ${{ needs.keys.outputs.hashes }}
         run: |
           set -euo pipefail
-          caches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=go-compile-&per_page=100" \
+          [[ "$PNPM_HASHES" =~ ^[a-f0-9]{64}(\ [a-f0-9]{64}){3}$ ]] || { echo '::error::Missing pnpm hashes'; exit 1; }
+          caches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&per_page=100" \
             --jq '.actions_caches[] | select(.ref == "refs/heads/main") | [.created_at, .id, .key] | @tsv')
           outdated=$(sort -ur <<< "$caches" | awk -F '\t' '
+            match($3, /^node-cache-Linux-x64-pnpm-/) {
+              hash = substr($3, RLENGTH + 1)
+              if (length(hash) == 64 && hash ~ /^[a-f0-9]+$/ && !index(ENVIRON["PNPM_HASHES"], hash)) print $2
+            }
             match($3, /^go-compile-v[0-9]+-(race|plain)-/) {
               split(substr($3, RSTART, RLENGTH), part, "-")
               if (seen[part[4]]++) print $2
@@ -128,7 +165,43 @@ jobs:
           failed=0
           for id in $outdated; do
             if gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"; then
-              echo "Removed outdated Go cache $id." >> "$GITHUB_STEP_SUMMARY"
+              echo "Removed outdated cache $id." >> "$GITHUB_STEP_SUMMARY"
+            else
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  prune:
+    name: Remove outdated caches after compiling
+    needs: [compile, keys]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Keep current pnpm caches and the newest Go archive of each mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PNPM_HASHES: ${{ needs.keys.outputs.hashes }}
+        run: |
+          set -euo pipefail
+          [[ "$PNPM_HASHES" =~ ^[a-f0-9]{64}(\ [a-f0-9]{64}){3}$ ]] || { echo '::error::Missing pnpm hashes'; exit 1; }
+          caches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&per_page=100" \
+            --jq '.actions_caches[] | select(.ref == "refs/heads/main") | [.created_at, .id, .key] | @tsv')
+          outdated=$(sort -ur <<< "$caches" | awk -F '\t' '
+            match($3, /^node-cache-Linux-x64-pnpm-/) {
+              hash = substr($3, RLENGTH + 1)
+              if (length(hash) == 64 && hash ~ /^[a-f0-9]+$/ && !index(ENVIRON["PNPM_HASHES"], hash)) print $2
+            }
+            match($3, /^go-compile-v[0-9]+-(race|plain)-/) {
+              split(substr($3, RSTART, RLENGTH), part, "-")
+              if (seen[part[4]]++) print $2
+            }')
+          failed=0
+          for id in $outdated; do
+            if gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"; then
+              echo "Removed outdated cache $id." >> "$GITHUB_STEP_SUMMARY"
             else
               failed=1
             fi

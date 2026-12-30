@@ -216,13 +216,6 @@ export function createNotificationSubscriptions(input: {
   return sendJSON('/api/v1/notifications/subscriptions/batch', 'POST', input)
 }
 
-export function createNotificationSubscription(input: {
-  sinkId: string
-  eventType: string
-}): Promise<NotificationSubscription> {
-  return sendJSON('/api/v1/notifications/subscriptions', 'POST', input)
-}
-
 export async function deleteNotificationSink(sinkId: string): Promise<void> {
   await request(`/api/v1/notifications/sinks/${encodeURIComponent(sinkId)}`, {
     method: 'DELETE',

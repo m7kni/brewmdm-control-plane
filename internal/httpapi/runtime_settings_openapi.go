@@ -31,6 +31,7 @@ func addRuntimeSettingsOpenAPI(document map[string]any) {
 		"maximum":             nullableInteger,
 		"maxItems":            nullableInteger,
 		"maxLength":           nullableInteger,
+		"strictOrder":         map[string]any{"type": "boolean", "description": "When true, the value must differ from the setting named by atMostSetting or atLeastSetting."},
 		"atMostSetting":       map[string]any{"type": []string{"string", "null"}, "description": "The key of the setting this one's value may not exceed; null when there is none."},
 		"atLeastSetting":      map[string]any{"type": []string{"string", "null"}, "description": "The key of the setting this one's value may not fall below; null when there is none."},
 		"default":             value,

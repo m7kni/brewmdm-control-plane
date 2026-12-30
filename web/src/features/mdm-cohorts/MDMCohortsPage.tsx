@@ -268,6 +268,7 @@ export function MDMCohortsPage() {
   const invalidate = () => {
     generation.current++
     setPreview(null)
+    setOverride('')
     setTargetPage(null)
     setPublication(null)
     setPublished([])
