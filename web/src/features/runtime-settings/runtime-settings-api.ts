@@ -30,6 +30,7 @@ export interface RuntimeSetting {
   readonly atMostSetting?: string | null
   /** The key of the setting this one's value may not fall below. */
   readonly atLeastSetting?: string | null
+  readonly strictOrder?: boolean
   readonly default: RuntimeSettingValue
   readonly value: RuntimeSettingValue
   readonly isDefault: boolean
@@ -651,6 +652,8 @@ export function parseRuntimeSetting(value: unknown): RuntimeSetting {
     !nullableCount(value.maxLength) ||
     !optionalKey(value.atMostSetting) ||
     !optionalKey(value.atLeastSetting) ||
+    (value.strictOrder !== undefined &&
+      typeof value.strictOrder !== 'boolean') ||
     !validValue(value.kind as RuntimeSettingKind, value.default) ||
     !validValue(value.kind as RuntimeSettingKind, value.value) ||
     typeof value.isDefault !== 'boolean' ||

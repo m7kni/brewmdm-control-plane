@@ -20,9 +20,16 @@ import (
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	contract "github.com/m7kni/brewmdm-protocol/go/endpointlogstream"
 )
+
+func setInstanceLimits(repo *PostgresRepository, bytes, receipts int64) {
+	repo.limits = func(context.Context, pgx.Tx) (runtimesettings.EndpointLogLimits, error) {
+		return runtimesettings.EndpointLogLimits{DeviceBytes: bytes, InstanceBytes: bytes, DeviceRefusals: 1, InstanceRefusals: receipts}, nil
+	}
+}
 
 func TestPostgresRepositoryAuthorizesPersistsAndReplaysAnImmutableBatch(t *testing.T) {
 	t.Parallel()
@@ -67,7 +74,7 @@ func TestPostgresRepositoryAuthorizesPersistsAndReplaysAnImmutableBatch(t *testi
 	if _, _, err := service.Accept(ctx, tokenDigest, altered); !errors.Is(err, ErrRefused) {
 		t.Fatalf("altered replay error = %v, want %v", err, ErrRefused)
 	}
-	repository.storageLimit = int64(len(raw)) - 1
+	setInstanceLimits(repository, int64(len(raw))-1, 2)
 	refusedRaw := signedEndpointLogBatchWithID(t, privateKey, uuid.NewString())
 	refused, replayed, err := service.Accept(ctx, tokenDigest, refusedRaw)
 	if err != nil || replayed || refused.Disposition != "refused" || refused.StreamReceiptID == "" {
@@ -550,7 +557,7 @@ func TestPostgresRepositoryMaintainsUsageAcrossReplayRefusalAndDeletion(t *testi
 	}
 
 	acceptedRaw := signedEndpointLogBatch(t, privateKey)
-	repository.storageLimit = int64(len(acceptedRaw))
+	setInstanceLimits(repository, int64(len(acceptedRaw)), 2)
 	accepted, replayed, err := service.Accept(ctx, tokenDigest, acceptedRaw)
 	if err != nil || replayed || accepted.Disposition != "accepted" {
 		t.Fatalf("initial Accept() = receipt %+v replayed=%v error=%v", accepted, replayed, err)
@@ -617,7 +624,7 @@ func TestPostgresRepositorySerializesConcurrentQuotaAdmissions(t *testing.T) {
 	if len(firstRaw) != len(secondRaw) {
 		t.Fatalf("concurrent fixtures differ in size: %d vs %d", len(firstRaw), len(secondRaw))
 	}
-	repository.storageLimit = int64(len(firstRaw))
+	setInstanceLimits(repository, int64(len(firstRaw)), 2)
 
 	type outcome struct {
 		receipt  Receipt
@@ -722,7 +729,8 @@ func TestPostgresRepositoryBoundsConcurrentQuotaRefusalIdentities(t *testing.T) 
 			t.Fatalf("Configuration() fixture %d = %+v, want enabled diagnostic", i, configuration)
 		}
 	}
-	repository.storageLimit = refusalIdentityCeiling * int64(contract.EndpointLogStreamV1OuterIngressBytes)
+	const storageLimit = 4 << 20
+	setInstanceLimits(repository, storageLimit, refusalIdentityCeiling)
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO endpoint_log_stream_batches(
 		id,instance_id,device_id,batch_id,first_sequence,last_sequence,record_count,payload,
 		batch_sha256,payload_sha256,loss_ledger_sha256,signature,retention_class,received_at,receipt_id
@@ -730,15 +738,15 @@ func TestPostgresRepositoryBoundsConcurrentQuotaRefusalIdentities(t *testing.T) 
 		$1,(SELECT instance_id FROM brewmdm_instance_identity WHERE singleton),$2,$3,1,1,1,$4,
 		decode(repeat('00',32),'hex'),decode(repeat('00',32),'hex'),decode(repeat('00',32),'hex'),
 		decode(repeat('00',64),'hex'),'diagnostic',clock_timestamp(),$5
-	)`, uuid.New(), fixtures[0].deviceID, uuid.New(), make([]byte, repository.storageLimit), uuid.New()); err != nil {
+	)`, uuid.New(), fixtures[0].deviceID, uuid.New(), make([]byte, storageLimit), uuid.New()); err != nil {
 		t.Fatalf("seed accepted quota usage: %v", err)
 	}
 	var usageBefore, countBefore int64
 	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT payload_bytes,batch_count FROM endpoint_log_stream_usage WHERE instance_id=$1`, instanceID).Scan(&usageBefore, &countBefore); err != nil {
 		t.Fatalf("read accepted usage before refusals: %v", err)
 	}
-	if usageBefore != repository.storageLimit || countBefore != 1 {
-		t.Fatalf("accepted usage before refusals bytes=%d batches=%d, want %d/1", usageBefore, countBefore, repository.storageLimit)
+	if usageBefore != storageLimit || countBefore != 1 {
+		t.Fatalf("accepted usage before refusals bytes=%d batches=%d, want %d/1", usageBefore, countBefore, storageLimit)
 	}
 
 	type outcome struct {

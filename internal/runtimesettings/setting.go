@@ -91,6 +91,7 @@ type Definition struct {
 	// atMost and atLeast are the partner of an ordered pair: this setting's
 	// value never exceeds atMost's and never falls below atLeast's.
 	atMost, atLeast *Definition
+	strictOrder     bool
 	// defaultValue is the canonical JSON of the shipped default.
 	defaultValue json.RawMessage
 	// canonical validates a candidate value and returns its canonical JSON.
@@ -174,6 +175,15 @@ func (registry *Registry) register(definition *Definition) {
 // A setting belongs to at most one pair. Like any registration, a malformed one
 // panics.
 func AtMost(registry *Registry, lower, upper Setting[int64]) {
+	registerOrder(registry, lower, upper, false)
+}
+
+// LessThan orders two settings like AtMost but excludes equality.
+func LessThan(registry *Registry, lower, upper Setting[int64]) {
+	registerOrder(registry, lower, upper, true)
+}
+
+func registerOrder(registry *Registry, lower, upper Setting[int64], strict bool) {
 	for _, definition := range []*Definition{lower.definition, upper.definition} {
 		if registered, ok := registry.Lookup(definition.Key); !ok || registered != definition {
 			panic(fmt.Sprintf("runtimesettings: %s is not registered here", definition.Key))
@@ -182,10 +192,11 @@ func AtMost(registry *Registry, lower, upper Setting[int64]) {
 			panic(fmt.Sprintf("runtimesettings: %s is already in an ordered pair", definition.Key))
 		}
 	}
-	if lower.definition == upper.definition || lower.fallback > upper.fallback {
+	if lower.definition == upper.definition || lower.fallback > upper.fallback || strict && lower.fallback == upper.fallback {
 		panic(fmt.Sprintf("runtimesettings: %s cannot be at most %s", lower.Key(), upper.Key()))
 	}
 	lower.definition.atMost, upper.definition.atLeast = upper.definition, lower.definition
+	lower.definition.strictOrder, upper.definition.strictOrder = strict, strict
 }
 
 // partner is the other setting of the definition's ordered pair, nil when it
@@ -202,7 +213,7 @@ func (definition *Definition) partner() *Definition {
 func (definition *Definition) orderedWith(value, partner json.RawMessage) bool {
 	own, ownErr := strconv.ParseInt(string(value), 10, 64)
 	other, otherErr := strconv.ParseInt(string(partner), 10, 64)
-	if ownErr != nil || otherErr != nil {
+	if ownErr != nil || otherErr != nil || definition.strictOrder && own == other {
 		return false
 	}
 	if definition.atMost != nil {
@@ -228,7 +239,7 @@ func GetOrdered(ctx context.Context, source Source, lower, upper Setting[int64])
 	if err != nil {
 		return lower.fallback, upper.fallback, err
 	}
-	if low > high {
+	if low > high || lower.definition.strictOrder && low == high {
 		return lower.fallback, upper.fallback, nil
 	}
 	return low, high, nil
