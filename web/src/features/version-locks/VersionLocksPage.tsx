@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { useCapability } from '../../auth/CapabilityContext'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Button,
   EmptyState,
@@ -18,6 +18,7 @@ import {
   type TableSort,
 } from '../../components'
 import { useAddressDraft } from '../../lib/use-applied-draft'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { VersionLockAuthor } from './VersionLockAuthor'
 import { VersionLockCompare } from './VersionLockCompare'
@@ -63,8 +64,9 @@ export function VersionLocksPage() {
       page.assignments.length +
       page.drift.length,
   })
-  const mayAuthor = useCapability('brewfiles.manage')
-  const mayLock = useCapability('policy.activate')
+  const session = useCapabilities()
+  const mayAuthor = session.hasCapability('brewfiles.manage')
+  const mayLock = session.hasCapability('policy.activate')
   // The group being locked: '' opens the dialog with no group chosen.
   const [locking, setLocking] = useState<string | null>(null)
   const [lockSaved, setLockSaved] = useState<boolean | null>(null)
@@ -221,6 +223,7 @@ export function VersionLocksPage() {
           <>
             <VersionLockSections
               page={page}
+              canOpenGroups={consoleLinkVisible('fleet-group-detail', session)}
               query={search}
               formula={formula}
               onChangeLock={changeLock}
@@ -293,6 +296,7 @@ export function VersionLockSections({
   page: full,
   query = '',
   formula = '',
+  canOpenGroups = false,
   onChangeLock,
 }: {
   readonly page: VersionLockResult
@@ -300,6 +304,7 @@ export function VersionLockSections({
   readonly query?: string
   /** Exact reported formula identity, applied only to drift. */
   readonly formula?: string
+  readonly canOpenGroups?: boolean
   /** Opens the lock dialog for a group; absent without policy.activate. */
   readonly onChangeLock?: (groupId: string) => void
 }) {
@@ -421,13 +426,18 @@ export function VersionLockSections({
                 key: 'groupName',
                 header: 'Group',
                 primary: true,
-                render: (item) => (
-                  <Link
-                    to={`/devices/groups/${encodeURIComponent(item.groupId)}`}
-                  >
-                    {item.groupName}
-                  </Link>
-                ),
+                render: (item) =>
+                  canOpenGroups ? (
+                    <Link
+                      to={consoleHref('fleet-group-detail', {
+                        groupId: item.groupId,
+                      })}
+                    >
+                      {item.groupName}
+                    </Link>
+                  ) : (
+                    item.groupName
+                  ),
               },
               {
                 key: 'manifestDigest',

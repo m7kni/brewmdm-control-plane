@@ -945,6 +945,9 @@ export function ReportDocumentView({
   const capabilities = useContext(CapabilityContext)
   const canOpenPackage =
     capabilities !== null && consoleLinkVisible('package-detail', capabilities)
+  const canOpenEnrolment =
+    capabilities !== null &&
+    consoleLinkVisible('mdm-enrolment-detail', capabilities)
   const canBlockApp =
     capabilities !== null &&
     consoleLinkVisible('mdm-configuration-new', capabilities) &&
@@ -985,6 +988,7 @@ export function ReportDocumentView({
         ) : isTitlePatch &&
           (row.kind === 'assigned-mac' || row.kind === 'ios-app-device') &&
           key === 'enrolmentId' &&
+          canOpenEnrolment &&
           row.enrolmentId &&
           row.enrolmentId !== '.' &&
           row.enrolmentId !== '..' ? (

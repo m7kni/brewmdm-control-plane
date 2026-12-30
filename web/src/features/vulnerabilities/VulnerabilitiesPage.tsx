@@ -394,7 +394,11 @@ export function VulnerabilitiesPage() {
             <EmptyState
               title="No advisory assessment is available yet"
               description="Assessments run at startup and periodically, and are also scheduled when Homebrew inventory advances."
-              action={<Link to="/devices">Review managed devices</Link>}
+              action={
+                consoleLinkVisible('fleet', capabilities) ? (
+                  <Link to={consoleHref('fleet')}>Review managed devices</Link>
+                ) : undefined
+              }
             />
           ),
         }}
