@@ -404,10 +404,7 @@ var errProvisionRace = errors.New("SCIM identity was created concurrently")
 
 // UpsertUser provisions or updates a user. input.Active is the explicit
 // active:true of the request: only it reinstates a disabled user. Without it an
-// existing user keeps its state, and a new one is created active. The display name comes from the
-// identity provider, so its invisible and bidirectional format characters are
-// stripped here, before validation, on every route that reaches this method: the
-// user is accepted with the clean name, or with no name when nothing is left.
+// existing user keeps its state, and a new one is created active.
 func (service *Service) UpsertUser(ctx context.Context, actor Actor, input User) (User, error) {
 	return service.writeUser(ctx, actor, input, UserAttributeChanges{Title: true, Department: true})
 }
@@ -419,8 +416,10 @@ func (service *Service) PatchUser(ctx context.Context, actor Actor, input User, 
 
 func (service *Service) writeUser(ctx context.Context, actor Actor, input User, changes UserAttributeChanges) (User, error) {
 	input.DisplayName = actorname.FromIdentityProvider(input.DisplayName)
-	if service == nil || service.pool == nil || !actor.valid() || strings.TrimSpace(input.ExternalID) == "" || strings.TrimSpace(input.UserName) == "" || input.ID != "" || !actorname.Valid(input.DisplayName) ||
-		!validDirectoryAttribute(input.Title) || !validDirectoryAttribute(input.Department) {
+	input.Title = actorname.FromIdentityProvider(input.Title)
+	input.Department = actorname.FromIdentityProvider(input.Department)
+	if service == nil || service.pool == nil || !actor.valid() || strings.TrimSpace(input.ExternalID) == "" || !validUserName(input.UserName) || input.ID != "" ||
+		!actorname.Valid(input.DisplayName) || !validDirectoryAttribute(input.Title) || !validDirectoryAttribute(input.Department) {
 		return User{}, ErrInvalidRequest
 	}
 	user, err := service.upsertUser(ctx, actor, input, changes)
@@ -431,6 +430,11 @@ func (service *Service) writeUser(ctx context.Context, actor Actor, input User, 
 		return User{}, ErrUnavailable
 	}
 	return user, err
+}
+
+// A userName is also a lookup key, so validate it without rewriting it.
+func validUserName(name string) bool {
+	return strings.TrimSpace(name) != "" && !strings.ContainsRune(name, 0) && !strings.ContainsFunc(name, actorname.Invisible)
 }
 
 func validDirectoryAttribute(value *string) bool {
