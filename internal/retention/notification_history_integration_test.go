@@ -42,7 +42,9 @@ func startNotificationHistory(t *testing.T) *notificationHistory {
 	}
 	h.service = NewService(h.app, h.appender)
 	owner := uuid.New()
-	h.exec(`INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',$2)`, owner, h.now)
+	h.exec(`WITH person AS (
+		INSERT INTO users(id,state,created_at) VALUES($1,'active',$2) RETURNING id
+	) INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner, h.now)
 	h.exec(`INSERT INTO notification_sinks(id,kind,destination_source,created_by_user_id,created_at) VALUES($1,'email','process-configuration',$2,$3)`, h.sink, owner, h.now)
 	h.exec(`INSERT INTO notification_subscriptions(id,sink_id,event_type,created_by_user_id,created_at) VALUES($1,$2,'group.member-joined',$3,$4)`, h.subscription, h.sink, owner, h.now)
 	h.exec(`INSERT INTO notification_audit_events(action,actor_user_id,subscription_id,occurred_at) VALUES('subscription-created',$1,$2,$3)`, owner, h.subscription, h.now)
