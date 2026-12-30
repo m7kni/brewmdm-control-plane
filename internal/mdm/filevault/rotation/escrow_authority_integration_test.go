@@ -38,8 +38,9 @@ func TestFirstEpochInstallationRechecksAuthorityAfterWait(t *testing.T) {
 			owner, session := x.session("owner", 0)
 			competingOwner, competingSession := x.session("owner", 0)
 			blockerPool := x.h.ApplicationPool()
-			if tc.wait == "epoch" {
-				// The application cannot take this maintenance-strength table lock.
+			if tc.wait == "epoch" || tc.wait == "audit" {
+				// Only the fixture's table lock needs the owner. The competing
+				// save and the installation under test run as the application.
 				blockerPool = x.h.MigrationPool()
 			}
 			blocker, err := blockerPool.Begin(x.ctx)
