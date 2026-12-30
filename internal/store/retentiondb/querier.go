@@ -62,6 +62,15 @@ type Querier interface {
 	//      WHERE attempt.state = 'completed'
 	//        AND target.state IN ('succeeded', 'failed')
 	//        AND COALESCE(result.completed_at, failure.accepted_at, attempt.offered_at) < $1
+	//        AND (
+	//            result.delivery_attempt_id IS NOT NULL
+	//            OR failure.delivery_attempt_id IS NOT NULL
+	//            OR EXISTS (
+	//                SELECT 1 FROM command_output_chunks AS chunk
+	//                WHERE (chunk.invocation_id, chunk.endpoint_id, chunk.delivery_attempt_id) =
+	//                      (attempt.invocation_id, attempt.endpoint_id, attempt.id)
+	//            )
+	//        )
 	//      ORDER BY COALESCE(result.completed_at, failure.accepted_at, attempt.offered_at), attempt.id
 	//      LIMIT $2
 	//  ), deleted_results AS (
@@ -455,6 +464,23 @@ type Querier interface {
 	//      WHERE attempt.terminal_at < $1
 	//        AND target.terminal_at < $1
 	//        AND target.state IN ('cancelled', 'expired', 'succeeded', 'failed', 'target-authority-revoked')
+	//        AND (
+	//            EXISTS (
+	//                SELECT 1 FROM operation_result_receipts AS receipt
+	//                WHERE (receipt.operation_id, receipt.endpoint_id, receipt.delivery_attempt_id) =
+	//                      (attempt.operation_id, attempt.endpoint_id, attempt.id)
+	//            )
+	//            OR EXISTS (
+	//                SELECT 1 FROM operation_output_manifests AS manifest
+	//                WHERE (manifest.operation_id, manifest.endpoint_id, manifest.delivery_attempt_id) =
+	//                      (attempt.operation_id, attempt.endpoint_id, attempt.id)
+	//            )
+	//            OR EXISTS (
+	//                SELECT 1 FROM operation_output_chunks AS chunk
+	//                WHERE (chunk.operation_id, chunk.endpoint_id, chunk.delivery_attempt_id) =
+	//                      (attempt.operation_id, attempt.endpoint_id, attempt.id)
+	//            )
+	//        )
 	//      ORDER BY attempt.terminal_at, attempt.id
 	//      LIMIT $2
 	//  ), deleted_results AS (
