@@ -2531,7 +2531,16 @@ test('title patch report lists managed iPhone and iPad apps and opens the device
             `/activity/reports?type=title-patch&reportKind=${kind}`,
           ],
         },
-        createElement(ReportDocumentView, { document: parsed }),
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'auditor',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            capabilities: ['reports.read', 'fleet.read'],
+          },
+          createElement(ReportDocumentView, { document: parsed }),
+        ),
       ),
     )
   const apps = render('ios-app')
