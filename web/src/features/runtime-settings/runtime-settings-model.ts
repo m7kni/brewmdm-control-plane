@@ -196,13 +196,6 @@ export function followsDefault(
   return setting.followsDefault ?? setting.isDefault
 }
 
-/** Only the settings an administrator has explicitly set. */
-export function modifiedOnly(
-  settings: readonly RuntimeSetting[],
-): readonly RuntimeSetting[] {
-  return settings.filter((setting) => !followsDefault(setting))
-}
-
 /**
  * Where a setting's value comes from, so an explicit value that equals the
  * default is told apart from a setting that follows it, and from a saved value

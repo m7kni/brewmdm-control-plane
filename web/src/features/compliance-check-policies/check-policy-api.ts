@@ -398,8 +398,6 @@ const basePath = '/api/v1/posture/check-policies'
 
 export const loadCheckPolicies = () =>
   request('GET', basePath, parseCheckPolicyList)
-export const loadCheckPolicy = (id: string) =>
-  request('GET', `${basePath}/${id}`, parseCheckPolicyDetailResponse)
 export const createCheckPolicy = (input: CheckPolicyInput) =>
   request('POST', basePath, parseCheckPolicyResponse, {
     name: input.name,

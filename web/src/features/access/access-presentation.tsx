@@ -7,9 +7,6 @@ import { Label, StatusWord, type StatusWordStatus } from '@m7kni/ui'
 
 export const accessCopyClassName = 'm-0 text-sm text-ink-muted'
 
-export const accessFormClassName =
-  'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] items-end gap-4'
-
 export const accessActionsClassName = 'flex flex-wrap items-center gap-2'
 
 export function AccessSection({

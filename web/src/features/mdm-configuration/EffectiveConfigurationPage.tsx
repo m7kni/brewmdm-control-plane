@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
-import { useOwnHeading } from '../../components/page-header-slot'
 import { NotFoundPage } from '../../app/NotFoundPage'
 import { ownerApi } from '../fleet/device-detail-shared'
 import {
@@ -170,34 +169,6 @@ const overlapColumns = [
     ),
   },
 ] as const
-
-export function EffectiveConfigurationView({
-  deviceId,
-  state,
-}: {
-  readonly deviceId: string
-  readonly state: EffectiveConfigurationState
-}) {
-  const back = `/devices/${encodeURIComponent(deviceId)}?tab=configuration`
-  const heading = useOwnHeading()
-  return (
-    <section
-      className="flex min-w-0 flex-col"
-      role="region"
-      aria-label="Effective configuration"
-    >
-      <header className="flex flex-wrap items-center gap-3 border-b border-border px-6 py-4">
-        <Button variant="ghost" href={back}>
-          Back to device
-        </Button>
-        <h1 ref={heading} className="m-0 text-base font-semibold">
-          Effective configuration
-        </h1>
-      </header>
-      <EffectiveConfigurationBody state={state} />
-    </section>
-  )
-}
 
 function EffectiveConfigurationBody({
   state,
