@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.23](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.22...v0.1.23) (2026-12-30)
+
+
+### Features
+
+* **mdm:** add one-use approval for a returning enrolment ([#501](https://github.com/m7kni/brewmdm-control-plane/issues/501)) ([701b9a4](https://github.com/m7kni/brewmdm-control-plane/commit/701b9a4aa97919264975ae7fff354c0b34283366))
+
+
+### Bug Fixes
+
+* **policy:** recognise retries after full receipt eviction ([#510](https://github.com/m7kni/brewmdm-control-plane/issues/510)) ([2cacde4](https://github.com/m7kni/brewmdm-control-plane/commit/2cacde4c327506103bd6b2a4cff8a2b44fb63869))
+* **policy:** retain recent policy evidence ([#500](https://github.com/m7kni/brewmdm-control-plane/issues/500)) ([2896086](https://github.com/m7kni/brewmdm-control-plane/commit/28960860d9f96697820ae922846c64b1c950a81e))
+* **schema:** align history contracts with their writers ([#506](https://github.com/m7kni/brewmdm-control-plane/issues/506)) ([e199199](https://github.com/m7kni/brewmdm-control-plane/commit/e1991998aea5e9340d9d7aebcdb1107a450dde10))
+
 ## [0.1.22](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.21...v0.1.22) (2026-12-30)
 
 
