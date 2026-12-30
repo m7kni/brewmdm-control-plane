@@ -32,19 +32,14 @@ type ProfileRevisions struct {
 	Revisions  []ProfileRevision `json:"revisions"`
 }
 
-// ReadProfileRevisions reads stored metadata, not an authoring timeline. Every
-// numbered library revision under the same PayloadIdentifier appears once with
-// its own reinstall choice, even when a rollback re-uploads earlier bytes; any
-// other distinct unnumbered raw-upload file appears once at its first retained
-// row, so a later delivery copy of the same bytes does not duplicate history.
-// Editor bodies and compiled output do not participate in raw-file history.
-func ReadProfileRevisions(ctx context.Context, tx pgx.Tx, profileID string) (ProfileRevisions, error) {
-	return ReadProfileRevisionsScoped(ctx, tx, profileID, Scope{})
-}
-
-// ReadProfileRevisionsScoped is ReadProfileRevisions filtered to revisions
-// assigned to at least one visible device under scope. An invisible profileID
-// returns ErrNotFound.
+// ReadProfileRevisionsScoped reads stored metadata, not an authoring timeline.
+// Every numbered library revision under the same PayloadIdentifier appears once
+// with its own reinstall choice, even when a rollback re-uploads earlier bytes;
+// any other distinct unnumbered raw-upload file appears once at its first
+// retained row. Editor bodies and compiled output do not participate in
+// raw-file history. When scope.Restricted is true, only revisions assigned to
+// at least one visible device are included, and an invisible profileID returns
+// ErrNotFound.
 func ReadProfileRevisionsScoped(ctx context.Context, tx pgx.Tx, profileID string, scope Scope) (ProfileRevisions, error) {
 	id, err := canonicalid.Read(profileID)
 	if err != nil {

@@ -687,7 +687,7 @@ func (f *managementFixture) library() map[string]builderread.LibraryTargets {
 		f.t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	library, err := builderread.ReadLibrary(ctx, tx, time.Now())
+	library, err := builderread.ReadLibraryScoped(ctx, tx, time.Now(), false, "", nil, builderread.Scope{})
 	if err != nil {
 		f.t.Fatal(err)
 	}

@@ -229,23 +229,6 @@ type Scope struct {
 	Qualified  []uuid.UUID
 }
 
-// ReadLibrary returns the library without group names in the caller's read-only transaction.
-func ReadLibrary(ctx context.Context, tx pgx.Tx, now time.Time) (Library, error) {
-	return readLibrary(ctx, tx, now, false, "", nil, Scope{})
-}
-
-// ReadLibraryWithGroupNames additionally projects group names. The caller must
-// have verified the browser's group read capability in the same transaction.
-func ReadLibraryWithGroupNames(ctx context.Context, tx pgx.Tx, now time.Time) (Library, error) {
-	return readLibrary(ctx, tx, now, true, "", nil, Scope{})
-}
-
-// ReadLibraryEntry returns the current entry by ID, even outside the browse cap.
-// The caller must separately authorise inclusion of group names.
-func ReadLibraryEntry(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string) (Library, error) {
-	return readLibrary(ctx, tx, now, includeGroupNames, id, nil, Scope{})
-}
-
 // StandingAudience reads the manifest's eligible declaration targets without
 // materialising assignments. It must use the caller's transaction.
 type StandingAudience func(context.Context, pgx.Tx, string) (map[uuid.UUID][]uuid.UUID, error)
@@ -268,14 +251,12 @@ func standingPairs(ctx context.Context, tx pgx.Tx, id string, audience StandingA
 	return declarations, enrolments, nil
 }
 
-// ReadLibraryWithStandingAudience includes intended standing declaration targets
-// using the manifest's admission reader in the same installation snapshot.
-func ReadLibraryWithStandingAudience(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience StandingAudience) (Library, error) {
-	return readLibrary(ctx, tx, now, includeGroupNames, id, audience, Scope{})
-}
-
-// ReadLibraryScoped is ReadLibraryWithStandingAudience filtered to items and
-// counts visible under scope.
+// ReadLibraryScoped reads the library in the caller's read-only transaction,
+// filtering items and target counts to visible devices when scope.Restricted
+// is true. A non-empty id selects the current entry even outside the browse
+// cap. If supplied, audience reads intended standing declaration targets from
+// the manifest in the same transaction. The caller must verify group read
+// capability in that transaction before setting includeGroupNames.
 func ReadLibraryScoped(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience StandingAudience, scope Scope) (Library, error) {
 	return readLibrary(ctx, tx, now, includeGroupNames, id, audience, scope)
 }

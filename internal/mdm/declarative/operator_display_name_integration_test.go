@@ -63,7 +63,7 @@ func TestOperatorSaveStoresDisplayNamesAndRevisionAuthors(t *testing.T) {
 	findItem := func() builderread.LibraryItem {
 		t.Helper()
 		library := readBuilder(t, fixture, func(ctx context.Context, tx pgx.Tx) (builderread.Library, error) {
-			return builderread.ReadLibrary(ctx, tx, time.Now().UTC())
+			return builderread.ReadLibraryScoped(ctx, tx, time.Now().UTC(), false, "", nil, builderread.Scope{})
 		})
 		for _, item := range library.Items {
 			if item.ID == id {
