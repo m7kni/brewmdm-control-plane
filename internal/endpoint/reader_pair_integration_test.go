@@ -336,6 +336,8 @@ func exerciseReaderPair(t *testing.T, agentWithdrawal func(*testing.T, *preautho
 				proveTapTrustStates(t, &projectionMac{f: f, key: key, device: device, keyID: keyID, enrol: enrol, generation: generation})
 			case "tap-old-report":
 				proveOldTapReport(t, &projectionMac{f: f, key: key, device: device, keyID: keyID, enrol: enrol, generation: generation})
+			case "tap-report-lifecycle":
+				proveTapReportLifecycle(t, &projectionMac{f: f, key: key, device: device, keyID: keyID, enrol: enrol, generation: generation})
 			case "combined-scripts":
 				proveCombinedScripts(t, &projectionMac{f: f, key: key, device: device, keyID: keyID, enrol: enrol, generation: generation})
 			case "combined-refusal":
