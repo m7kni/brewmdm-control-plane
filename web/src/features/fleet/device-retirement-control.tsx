@@ -9,10 +9,10 @@ import {
   Badge,
   Button,
   ConfirmWithBlastRadius,
+  IdentifierCopy,
   Skeleton,
   Timestamp,
 } from '../../components'
-import { IdentifierCopy } from './fleet-surface-contracts'
 
 type RetirementState =
   'idle' | 'resolving' | 'ready' | 'submitting' | 'failed' | 'succeeded'
@@ -194,7 +194,11 @@ export function DeviceRetirementControl({
           {exactDevices.map((device) => (
             <li key={device.id} className="fleet-retirement__item">
               <strong>{device.name}</strong>
-              <IdentifierCopy label="device ID" value={device.id} />
+              <IdentifierCopy
+                variant="ghost"
+                label="device ID"
+                value={device.id}
+              />
               <span>
                 Authority: <AuthorityBadge status={device.authorityStatus} />
               </span>

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -105,7 +106,8 @@ func (s *Store) userOriginTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (User
 		if err := rows.Scan(&c.Subcommand, &c.ArgumentShape, &n, &c.LastRunAt); err != nil || n <= 0 {
 			return UserOriginAvailability{}, ErrInvalidInput
 		}
-		c.InvocationCount = uint64(n)
+		window.Truncated = window.Truncated || uint64(n) > maximumInvocationCount
+		c.InvocationCount = min(uint64(n), maximumInvocationCount)
 		c.LastRunAt = c.LastRunAt.UTC()
 		window.Counters = append(window.Counters, c)
 	}
@@ -177,7 +179,7 @@ func (s *Store) Fleet(ctx context.Context, device string, limit uint64) ([]Fleet
 		for rows.Next() {
 			var deviceID, subcommand, shape *string
 			var truncated *bool
-			var count *int64
+			var count pgtype.Numeric
 			var lastRunAt *time.Time
 			if err := rows.Scan(&deviceID, &truncated, &subcommand, &shape, &count, &lastRunAt); err != nil {
 				return nil, err
@@ -191,13 +193,21 @@ func (s *Store) Fleet(ctx context.Context, device string, limit uint64) ([]Fleet
 				index[*deviceID] = position
 				result = append(result, FleetDevice{DeviceID: *deviceID, Truncated: *truncated})
 			}
-			if subcommand == nil && shape == nil && count == nil && lastRunAt == nil {
+			if subcommand == nil && shape == nil && !count.Valid && lastRunAt == nil {
 				continue
 			}
-			if subcommand == nil || shape == nil || count == nil || lastRunAt == nil || *count <= 0 {
+			if subcommand == nil || shape == nil || !count.Valid || lastRunAt == nil || count.Int == nil || count.Int.Sign() <= 0 {
 				return nil, ErrInvalidInput
 			}
-			result[position].Counters = append(result[position].Counters, Counter{Subcommand: *subcommand, ArgumentShape: *shape, InvocationCount: uint64(*count), LastRunAt: lastRunAt.UTC()})
+			// PostgreSQL sums bigint counts as numeric. If this positive integer
+			// cannot fit in int64, it is already above the protocol maximum.
+			n := maximumInvocationCount
+			if total, err := count.Int64Value(); err == nil && total.Int64 > 0 && total.Int64 <= int64(maximumInvocationCount) {
+				n = uint64(total.Int64)
+			} else {
+				result[position].Truncated = true
+			}
+			result[position].Counters = append(result[position].Counters, Counter{Subcommand: *subcommand, ArgumentShape: *shape, InvocationCount: n, LastRunAt: lastRunAt.UTC()})
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err

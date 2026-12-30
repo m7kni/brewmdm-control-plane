@@ -1,13 +1,8 @@
-import { RevealedPasswordVersion } from './revealed-password-version'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import {
-  mdmSecretRevealReasonCodes,
   type MDMRecoveryLockChange,
   type MDMRecoveryLockCredential,
-  type MDMRecoveryLockReveal,
   type MDMRecoveryLockStatus,
-  type MDMSecretRevealReasonCode,
   type OwnerApiClient,
 } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -17,20 +12,17 @@ import {
   ConfirmWithBlastRadius,
   DataErrorState,
   DataLoadingState,
-  Dialog,
   Panel,
   Timestamp,
   type ConfirmationImpact,
 } from '../../components'
 import {
   AccessDetails,
-  AccessField,
   AccessMessage,
   accessActionsClassName,
   accessCopyClassName,
 } from '../access/access-presentation'
 import { MDMCommandReceiptLink } from './MDMCommandHistory'
-import { reasonLabels } from './activation-lock'
 import {
   changeAccepted,
   operationLabels,
@@ -48,6 +40,8 @@ import {
   stateLabels,
   stateTones,
 } from './recovery-lock-state'
+import { RevealedPasswordVersion } from './revealed-password-version'
+import { SecretRevealDialog } from './secret-reveal-dialog'
 
 type RecoveryLockApi = Pick<
   OwnerApiClient,
@@ -336,7 +330,7 @@ export function RecoveryLockSection({
           )}
         </ConfirmWithBlastRadius>
         {reveal === null ? null : (
-          <RevealDialog
+          <RecoveryLockRevealDialog
             key={reveal.credentialId}
             enrolmentId={enrolmentId}
             deviceName={deviceName}
@@ -593,17 +587,7 @@ function CredentialVersion({
   )
 }
 
-type RevealStage =
-  | { readonly kind: 'choose' }
-  | { readonly kind: 'working' }
-  | { readonly kind: 'refused'; readonly message: string }
-  | { readonly kind: 'revealed'; readonly reveal: MDMRecoveryLockReveal }
-
-// The password lives only in this dialog's state while it is open. The dialog
-// is mounted only while open, so closing it, or leaving the page, discards the
-// value. It is never stored, logged, cached or put in a URL, and showing it
-// again needs another reason and writes another audit event.
-function RevealDialog({
+function RecoveryLockRevealDialog({
   enrolmentId,
   deviceName,
   credential,
@@ -618,78 +602,38 @@ function RevealDialog({
   readonly api: RecoveryLockApi
   readonly onClose: () => void
   readonly refreshSuffix: string
-  readonly onRefused: (refusal: {
-    readonly refreshes: boolean
-    readonly message: string
-    readonly session: boolean
-  }) => void
+  readonly onRefused: (
+    refusal: ReturnType<typeof recoveryLockRevealRefusal>,
+  ) => void
 }) {
-  const [reason, setReason] = useState<MDMSecretRevealReasonCode | ''>('')
-  const [stage, setStage] = useState<RevealStage>({ kind: 'choose' })
-  const passwordId = useId()
-  const active = useRef(true)
-  useEffect(() => {
-    active.current = true
-    return () => {
-      active.current = false
-    }
-  }, [])
-  const close = () => {
-    if (stage.kind === 'working') return
-    setStage({ kind: 'choose' })
-    setReason('')
-    onClose()
-  }
-  const reveal = async () => {
-    if (reason === '' || stage.kind === 'working') return
-    setStage({ kind: 'working' })
-    try {
-      const revealed = await api.revealMDMRecoveryLockPassword(
-        enrolmentId,
-        credential.credentialId,
-        reason,
-      )
-      if (active.current) setStage({ kind: 'revealed', reveal: revealed })
-    } catch (error) {
-      if (!active.current) return
-      const refusal = recoveryLockRevealRefusal(error)
-      setStage({ kind: 'refused', message: refusal.message })
-      onRefused(refusal)
-    }
-  }
   return (
-    <Dialog
-      dirty={stage.kind !== 'revealed' && reason !== ''}
-      open
+    <SecretRevealDialog
       title={`Reveal the Recovery Lock password for ${deviceName}?`}
-      onClose={close}
-      actions={
-        stage.kind === 'revealed' ? (
-          <Button variant="primary" onClick={close}>
-            Done
-          </Button>
-        ) : (
-          <>
-            <Button
-              variant="secondary"
-              disabled={stage.kind === 'working'}
-              onClick={close}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={reason === '' || stage.kind === 'working'}
-              loading={stage.kind === 'working'}
-              onClick={() => void reveal()}
-            >
-              Reveal password
-            </Button>
-          </>
+      description={
+        <>
+          Only Owners and Admins can reveal a password. Each reveal needs a
+          reason and is recorded in the audit log. If asked, confirm your
+          sign-in without leaving this page. Version{' '}
+          {shortCredentialId(credential.credentialId)} (
+          {stateLabels[credential.state].toLowerCase()}).
+        </>
+      }
+      actionLabel="Reveal password"
+      workingLabel="Revealing the password…"
+      request={(reason) =>
+        api.revealMDMRecoveryLockPassword(
+          enrolmentId,
+          credential.credentialId,
+          reason,
         )
       }
-    >
-      {stage.kind === 'revealed' ? (
+      refusal={(error) => {
+        const refused = recoveryLockRevealRefusal(error)
+        onRefused(refused)
+        return refused.message
+      }}
+      refusalSuffix={refreshSuffix}
+      renderRevealed={(reveal, passwordId) => (
         <>
           <p id={passwordId}>
             Password, shown once. Closing this dialog clears it; revealing it
@@ -700,58 +644,23 @@ function RevealDialog({
               aria-describedby={passwordId}
               data-testid="recovery-lock-password"
             >
-              {stage.reveal.password}
+              {reveal.password}
             </code>
           </p>
-          {stage.reveal.generationCurrent ? null : (
+          {reveal.generationCurrent ? null : (
             <p role="alert">
               This password is from an earlier enrolment or authentication of
               the Mac. Verify it with an adoption before relying on it.
             </p>
           )}
           <RevealedPasswordVersion
-            version={shortCredentialId(stage.reveal.credentialId)}
-            state={stage.reveal.state}
-            label={stateLabels[stage.reveal.state]}
+            version={shortCredentialId(reveal.credentialId)}
+            state={reveal.state}
+            label={stateLabels[reveal.state]}
           />
         </>
-      ) : (
-        <>
-          <p>
-            Only Owners and Admins can reveal a password. Each reveal needs a
-            reason and is recorded in the audit log. If asked, confirm your
-            sign-in without leaving this page. Version{' '}
-            {shortCredentialId(credential.credentialId)} (
-            {stateLabels[credential.state].toLowerCase()}).
-          </p>
-          <AccessField id={`${passwordId}-reason`} label="Reason">
-            <NativeSelect
-              value={reason}
-              disabled={stage.kind === 'working'}
-              onChange={(event) => {
-                setReason(event.target.value as MDMSecretRevealReasonCode | '')
-                if (stage.kind === 'refused') setStage({ kind: 'choose' })
-              }}
-            >
-              <NativeSelectOption value="">Choose a reason</NativeSelectOption>
-              {mdmSecretRevealReasonCodes.map((code) => (
-                <NativeSelectOption key={code} value={code}>
-                  {reasonLabels[code]}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </AccessField>
-          {stage.kind === 'working' ? (
-            <p role="status">Revealing the password…</p>
-          ) : null}
-          {stage.kind === 'refused' ? (
-            <p role="alert">
-              {stage.message}
-              {refreshSuffix}
-            </p>
-          ) : null}
-        </>
       )}
-    </Dialog>
+      onClose={onClose}
+    />
   )
 }

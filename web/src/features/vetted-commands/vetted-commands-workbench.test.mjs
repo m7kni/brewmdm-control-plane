@@ -6,6 +6,11 @@ import ownerFixture from '../../../e2e/fixtures/owner-device-fixture.json' with 
 
 const checkId = '11111111-1111-4111-8111-111111111111'
 const scheduleId = '22222222-2222-4222-8222-222222222222'
+const device = {
+  ...ownerFixture.ownerResponses.getDevice,
+  id: '55555555-5555-4555-8555-555555555555',
+}
+const clipboardRefusal = 'Fixture clipboard write refused'
 const check = {
   id: checkId,
   name: 'Workstation check',
@@ -23,7 +28,7 @@ const check = {
       createdAt: '2026-11-28T09:00:00Z',
       results: [
         {
-          endpointId: '55555555-5555-4555-8555-555555555555',
+          endpointId: device.id,
           outcome: 'unreachable',
           change: 'no_previous_result',
           exitStatus: null,
@@ -63,17 +68,32 @@ test(
         serviceWorkers: 'block',
         viewport: { width: 1280, height: 800 },
       })
-      await page.addInitScript((fixtureOrigin) => {
-        if (location.origin !== fixtureOrigin) return
-        document.cookie =
-          '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict'
-        Object.defineProperty(navigator, 'clipboard', {
-          value: {
-            writeText: async (text) =>
-              sessionStorage.setItem('copied-id', text),
-          },
-        })
-      }, origin)
+      await page.clock.install({ time: new Date('2026-08-08T10:00:00Z') })
+      const clipboardErrors = []
+      page.on('pageerror', (error) => {
+        if (error.message.includes(clipboardRefusal))
+          clipboardErrors.push(error.message)
+      })
+      await page.addInitScript(
+        ({ fixtureOrigin, refusal }) => {
+          if (location.origin !== fixtureOrigin) return
+          document.cookie =
+            '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict'
+          let rejectNextWrite = true
+          Object.defineProperty(navigator, 'clipboard', {
+            value: {
+              writeText: async (text) => {
+                if (rejectNextWrite) {
+                  rejectNextWrite = false
+                  throw new Error(refusal)
+                }
+                sessionStorage.setItem('copied-id', text)
+              },
+            },
+          })
+        },
+        { fixtureOrigin: origin, refusal: clipboardRefusal },
+      )
       await page.route('**/*', async (route) => {
         const request = route.request()
         const url = new URL(request.url())
@@ -95,6 +115,8 @@ test(
             })
           case '/api/v1/devices':
             return route.fulfill({ json: { items: [], nextCursor: null } })
+          case `/api/v1/devices/${device.id}`:
+            return route.fulfill({ json: device })
           case '/api/v1/vetted-commands':
             readStarted.resolve()
             await firstRead.promise
@@ -190,6 +212,39 @@ test(
       ).toBeVisible()
       await confirmation.getByRole('button', { name: 'Cancel' }).click()
       await expect(runNow).toBeFocused()
+
+      const outcome = detail.getByRole('row').filter({ hasText: device.name })
+      const copyDevice = outcome.getByRole('button', { name: 'Copy device ID' })
+      const copied = outcome.getByRole('button', {
+        name: 'Copied',
+        exact: true,
+      })
+      const clipboard = () =>
+        page.evaluate(() => sessionStorage.getItem('copied-id'))
+      await expect(
+        outcome.getByText(device.name, { exact: true }),
+      ).toBeVisible()
+      await copyDevice.click()
+      expect(await clipboard()).toBeNull()
+      await expect(copyDevice).toBeEnabled()
+
+      await page.clock.pauseAt(new Date('2026-08-08T10:02:00Z'))
+      await copyDevice.press('Enter')
+      await expect(copied).toBeEnabled()
+      await expect.poll(clipboard).toBe(device.id)
+      expect(
+        clipboardErrors,
+        'Rejected clipboard write must not cause a page error',
+      ).toEqual([])
+      await page.clock.runFor(1499)
+      await expect(copied).toBeEnabled()
+      await page.clock.runFor(1)
+      await expect(copyDevice).toBeEnabled()
+      await page.evaluate(() => sessionStorage.removeItem('copied-id'))
+      await copyDevice.press('Enter')
+      await expect.poll(clipboard).toBe(device.id)
+      await page.clock.resume()
+
       await detail.getByRole('button', { name: 'Copy check ID' }).click()
       await expect
         .poll(() => page.evaluate(() => sessionStorage.getItem('copied-id')))

@@ -10,6 +10,7 @@ import {
   Panel,
   Skeleton,
   Table,
+  IdentifierCopy,
   Timestamp,
   type TableColumn,
   type TableSort,
@@ -34,7 +35,6 @@ import {
 } from './device-metadata-api'
 import {
   downloadVisiblePageCSV,
-  IdentifierCopy,
   visiblePageCSV,
 } from './fleet-surface-contracts'
 
@@ -523,14 +523,18 @@ export function DeviceMetadataPanel({
       key: 'id',
       header: 'Assignment ID',
       render: (item) => (
-        <IdentifierCopy label="assignment ID" value={item.id} />
+        <IdentifierCopy variant="ghost" label="assignment ID" value={item.id} />
       ),
     },
     {
       key: 'assignedByUserId',
       header: 'Assigned by',
       render: (item) => (
-        <IdentifierCopy label="user ID" value={item.assignedByUserId} />
+        <IdentifierCopy
+          variant="ghost"
+          label="user ID"
+          value={item.assignedByUserId}
+        />
       ),
     },
     {
@@ -571,13 +575,19 @@ export function DeviceMetadataPanel({
     {
       key: 'id',
       header: 'Note ID',
-      render: (note) => <IdentifierCopy label="note ID" value={note.id} />,
+      render: (note) => (
+        <IdentifierCopy variant="ghost" label="note ID" value={note.id} />
+      ),
     },
     {
       key: 'createdByUserId',
       header: 'Created by',
       render: (note) => (
-        <IdentifierCopy label="user ID" value={note.createdByUserId} />
+        <IdentifierCopy
+          variant="ghost"
+          label="user ID"
+          value={note.createdByUserId}
+        />
       ),
     },
     {
@@ -603,6 +613,7 @@ export function DeviceMetadataPanel({
           {note.currentRevision.revisionNumber} · {note.currentRevision.action}
           {' by '}
           <IdentifierCopy
+            variant="ghost"
             label="user ID"
             value={note.currentRevision.actedByUserId}
           />{' '}

@@ -170,6 +170,38 @@ func TestOwnerChangesARuntimeSettingAndTheHandlerReadsTheNewValue(t *testing.T) 
 
 // Two administrators saving the two halves of an ordered pair at once can
 // never both be accepted into a pair that is out of order.
+func TestEndpointLogReceiptSettingsKeepDistinctLimits(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := settingsHarness(t)
+	owner := seedSession(ctx, t, h, "owner")
+	admin := seedSession(ctx, t, h, "admin")
+	pool := h.ApplicationPool()
+	store := runtimesettings.NewStore(pool, runtimesettings.Shipped)
+	const device = "endpointLogStream.perDeviceRefusedReceipts"
+	const instance = "endpointLogStream.perInstanceRefusedReceipts"
+	if _, err := store.Update(ctx, owner, device, json.RawMessage("1"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Update(ctx, owner, instance, json.RawMessage("3"), 0); err != nil {
+		t.Fatal(err)
+	}
+	proposed := map[string]json.RawMessage{device: json.RawMessage("2"), instance: json.RawMessage("2")}
+	if key, err := runtimesettings.GitOutOfOrder(ctx, pool, proposed); err != nil || key != device {
+		t.Fatalf("equal Git pair: %s, %v", key, err)
+	}
+	outcomes := make(chan error, 2)
+	go func() { _, err := store.Update(ctx, owner, device, proposed[device], 1); outcomes <- err }()
+	go func() { _, err := store.Update(ctx, admin, instance, proposed[instance], 1); outcomes <- err }()
+	first, second := <-outcomes, <-outcomes
+	if first == nil {
+		first, second = second, first
+	}
+	if !errors.Is(first, runtimesettings.ErrOutOfOrder) || second != nil {
+		t.Fatalf("concurrent saves: %v, %v; want one ordering refusal", first, second)
+	}
+}
+
 func TestOrderedSettingsStayInOrderUnderConcurrentSaves(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

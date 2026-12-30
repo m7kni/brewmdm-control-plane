@@ -188,14 +188,18 @@ WHERE assignment.id=$1 AND assignment.enrolment_id=$2 FOR UPDATE OF assignment`,
 	if err != nil {
 		return false, err
 	}
-	profile, err := validator.Validate(raw, input.Target)
-	if err != nil || !bytes.Equal(profile.RawSHA256[:], digest) {
+	installTarget := &input.Target
+	if !present {
+		installTarget = nil
+	}
+	incoming, err := storedProfileDigest(validator, raw, digest, installTarget)
+	if err != nil {
 		return false, nil
 	}
 	if err := loadPresentation(ctx, tx, assignment, &input); err != nil {
 		return false, err
 	}
-	currentSet, err := delayedProfileAuthorityUnion(ctx, tx, validator, enrolment, assignment, profile, input.Target, input.VisibleName != "")
+	currentSet, err := profileAuthoritySet(ctx, tx, validator, enrolment, assignment, incoming, installTarget, input.VisibleName != "")
 	if err != nil {
 		if errors.Is(err, ErrInvalidDelivery) {
 			return false, nil

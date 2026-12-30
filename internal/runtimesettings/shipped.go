@@ -43,6 +43,7 @@ const (
 	groupPackages        = "signed-packages"
 	groupHomebrew        = "homebrew"
 	groupAuditStream     = "audit-stream"
+	groupEndpointLogs    = "endpoint-log-stream"
 	groupSessions        = "sessions"
 	groupInventory       = "device-inventory"
 	groupCompliance      = "device-compliance"

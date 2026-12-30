@@ -78,7 +78,7 @@ test(
       interpreter: 'zsh',
       executionContext: 'root',
       body: 'echo step 1\necho step 2',
-      parameters: [],
+      parameters: [{ name: 'PARAM_CERT_PATH', value: '/tmp/fixture.pem' }],
       timeoutMilliseconds: 30_000,
       outputBytesPerStream: 4096,
     }
@@ -183,6 +183,16 @@ test(
 
     const detailURL = `${origin}/test/fixtures/script-timeout.fixture.html?role=admin&entry=${encodeURIComponent(`/library/scripts/${scriptId}`)}`
     await page.goto(detailURL)
+
+    await expect(
+      page.getByText('PARAM_CERT_PATH', { exact: true }),
+    ).toBeVisible()
+    await expect(
+      page
+        .getByRole('alert')
+        .filter({ hasText: 'Macs do not receive this revision' }),
+      'A stored revision with server-accepted PARAM_CERT_PATH has no delivery warning',
+    ).toHaveCount(0)
 
     // AC1: with no live assignments, the publish dialog explicitly says there are none.
     await page

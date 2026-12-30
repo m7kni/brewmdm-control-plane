@@ -15,6 +15,7 @@ import {
   Timestamp,
 } from '../../components'
 import { actionClassName } from '../../components/action-class-name'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
 import { OperationsPermissionDenied } from './operation-view'
@@ -94,9 +95,10 @@ export function UbuntuUpdateDetailPage({
 }) {
   const { runId = '' } = useParams()
   const api = useMemo(() => client ?? createUbuntuUpdatesApiClient(), [client])
-  const { hasCapability } = useCapabilities()
-  const mayRead = hasCapability('operations.read')
-  const mayCancel = hasCapability('operations.cancel')
+  const session = useCapabilities()
+  const mayRead = session.hasCapability('operations.read')
+  const mayCancel = session.hasCapability('operations.cancel')
+  const canOpenDevices = consoleLinkVisible('fleet-device', session)
 
   const [detail, setDetail] = useState<UbuntuRequestDetail | null>(null)
   const [errorState, setErrorState] = useState<{
@@ -243,10 +245,14 @@ export function UbuntuUpdateDetailPage({
             },
             {
               label: 'Device',
-              value: (
-                <Link to={`/devices/${shown.deviceId}`}>
+              value: canOpenDevices ? (
+                <Link
+                  to={consoleHref('fleet-device', { deviceId: shown.deviceId })}
+                >
                   {shown.deviceName}
                 </Link>
+              ) : (
+                shown.deviceName
               ),
             },
             {

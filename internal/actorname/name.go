@@ -16,46 +16,22 @@ import (
 // Fixed reasons Refusal returns. They name a class, never a value, so a report
 // built from them cannot carry the refused text.
 const (
-	ReasonEmpty        = "empty"
-	ReasonTooLong      = "over the length bound"
-	ReasonInvalidUTF8  = "not valid UTF-8"
-	ReasonPadded       = "leading or trailing whitespace"
-	ReasonControl      = "control character"
-	ReasonInvisible    = "invisible or bidirectional format character"
-	maxRunes           = 200
-	bidiEmbeddingFirst = 0x202a
-	bidiEmbeddingLast  = 0x202e
-	bidiIsolateFirst   = 0x2066
-	bidiIsolateLast    = 0x2069
-	lineSeparator      = 0x2028
-	paragraphSeparator = 0x2029
-	leftToRightMark    = 0x200e
-	rightToLeftMark    = 0x200f
-	arabicLetterMark   = 0x061c
-	zeroWidthSpace     = 0x200b
-	zeroWidthNonJoiner = 0x200c
-	zeroWidthJoiner    = 0x200d
-	wordJoiner         = 0x2060
-	byteOrderMark      = 0xfeff
+	ReasonEmpty       = "empty"
+	ReasonTooLong     = "over the length bound"
+	ReasonInvalidUTF8 = "not valid UTF-8"
+	ReasonPadded      = "leading or trailing whitespace"
+	ReasonControl     = "control character"
+	ReasonInvisible   = "invisible or bidirectional format character"
+	maxRunes          = 200
 )
 
-// Invisible reports whether char is an invisible or bidirectional format
-// character that can make two different names look alike: the bidirectional
-// embedding, override and isolate characters (U+202A-202E, U+2066-2069), the
-// line and paragraph separators (U+2028, U+2029), the direction marks LRM, RLM
-// and ALM (U+200E, U+200F, U+061C), the zero-width characters (U+200B, U+200C,
-// U+200D, U+2060) and the byte order mark (U+FEFF).
+// Invisible reports whether char is a Unicode format character, default-ignorable
+// code point, or line or paragraph separator.
 func Invisible(char rune) bool {
-	switch {
-	case char >= bidiEmbeddingFirst && char <= bidiEmbeddingLast, char >= bidiIsolateFirst && char <= bidiIsolateLast:
-		return true
-	}
-	switch char {
-	case lineSeparator, paragraphSeparator, leftToRightMark, rightToLeftMark, arabicLetterMark,
-		zeroWidthSpace, zeroWidthNonJoiner, zeroWidthJoiner, wordJoiner, byteOrderMark:
-		return true
-	}
-	return false
+	// Unicode derives Default_Ignorable_Code_Point from Cf, Variation_Selector
+	// and Other_Default_Ignorable_Code_Point with exclusions. The excluded
+	// characters in Cf are still format characters, so keep all of Cf here.
+	return unicode.In(char, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point, unicode.Zl, unicode.Zp)
 }
 
 // Refusal returns why name may not be stored as an actor display name, or ""
@@ -91,15 +67,10 @@ func Valid(name *string) bool {
 	return name == nil || Refusal(*name) == ""
 }
 
-// FromIdentityProvider prepares a display name received from an identity
-// provider (SCIM). It removes every Invisible character instead of refusing the
-// user, so a provider that decorates names still provisions. When stripping
-// changed the name, the result is also trimmed of the whitespace it left at the
-// edges (an invisible character next to padding, or direction marks wrapped
-// around a name with spaces inside), and a name that is empty after that is
-// absent: the user is accepted with no stored name, exactly as when the provider
-// sends none. A name stripping did not change is left alone, so plain padding,
-// control characters, bad UTF-8 and an empty string are still refused by Valid.
+// FromIdentityProvider prepares optional display text received from a provider.
+// It removes Invisible characters, trims any remaining padding if stripping
+// changed the text, and treats an empty result as absent. It leaves bad UTF-8
+// and otherwise unchanged text to the caller's validation.
 func FromIdentityProvider(name *string) *string {
 	if name == nil {
 		return nil

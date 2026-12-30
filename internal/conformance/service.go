@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyname"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -77,19 +78,6 @@ func (scope conformanceScope) cte(personParam, idsParam string) string {
 ) `
 }
 
-func (scope conformanceScope) endpointPredicate(endpointExpr string) string {
-	return `(
-	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
-	OR EXISTS (
-		SELECT 1 FROM access_scope AS sc
-		JOIN device_groups AS dg ON dg.id = sc.group_id
-		JOIN device_group_memberships AS dm
-			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
-		WHERE dm.endpoint_id = ` + endpointExpr + `
-	)
-)`
-}
-
 func (service *Service) List(ctx context.Context, session auth.Session) (Page, error) {
 	if service == nil || service.pool == nil || service.pageItems == 0 || service.pageItems >= uint64(math.MaxInt64) || ctx == nil {
 		return Page{}, ErrForbidden
@@ -130,7 +118,7 @@ func (service *Service) List(ctx context.Context, session auth.Session) (Page, e
 		args := []any{checkAll, identities}
 		if scope.restricted {
 			scopeCTE = scope.cte("$3", "$4")
-			scopeFilter = ` AND ` + scope.endpointPredicate("package.device_id")
+			scopeFilter = ` AND ` + devicescope.EndpointPredicate("package.device_id")
 			args = append(args, scope.userID, scope.qualified)
 		}
 		rows, err := tx.Query(ctx, scopeCTE+`
@@ -226,7 +214,7 @@ func assessedDevices(ctx context.Context, tx pgx.Tx, scope conformanceScope) ([]
 	query := `SELECT device_id::text FROM device_homebrew_inventory_heads`
 	var args []any
 	if scope.restricted {
-		query = scope.cte("$1", "$2") + query + ` WHERE ` + scope.endpointPredicate("device_id")
+		query = scope.cte("$1", "$2") + query + ` WHERE ` + devicescope.EndpointPredicate("device_id")
 		args = []any{scope.userID, scope.qualified}
 	}
 	rows, err := tx.Query(ctx, query+` ORDER BY device_id`, args...)
@@ -248,7 +236,7 @@ func candidateEvidenceReports(ctx context.Context, tx pgx.Tx, terms policyTerms,
 		FROM install_candidate_licence_evidence`
 	args := []any{int64(limit + 1)} // #nosec G115 -- List rejects values at MaxInt64.
 	if scope.restricted {
-		query = scope.cte("$2", "$3") + query + ` WHERE ` + scope.endpointPredicate("device_id")
+		query = scope.cte("$2", "$3") + query + ` WHERE ` + devicescope.EndpointPredicate("device_id")
 		args = append(args, scope.userID, scope.qualified)
 	}
 	rows, err := tx.Query(ctx, query+` ORDER BY collected_at DESC,device_id,observation_id LIMIT $1`, args...)

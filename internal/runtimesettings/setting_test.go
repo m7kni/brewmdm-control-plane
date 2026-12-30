@@ -32,6 +32,10 @@ func mustPanic(t *testing.T, name string, register func()) {
 
 func TestShippedRegistryDefinesEveryRuntimeSettingWithACanonicalDefault(t *testing.T) {
 	want := []string{
+		"endpointLogStream.perDeviceStorageMiB",
+		"endpointLogStream.perInstanceStorageMiB",
+		"endpointLogStream.perDeviceRefusedReceipts",
+		"endpointLogStream.perInstanceRefusedReceipts",
 		"mdm.localAdmin.revealDelaySeconds",
 		"mdm.localAdmin.maximumAgeDays",
 		"advisory.providersEnabled",
@@ -423,6 +427,12 @@ func TestOrderedPairReadsTogetherAndNeverOutOfOrder(t *testing.T) {
 	inverted := NewRegistry()
 	high, low := Integer(inverted, metadata("test.high"), "", 1, 100, 50), Integer(inverted, metadata("test.low"), "", 1, 100, 49)
 	mustPanic(t, "defaults out of order", func() { AtMost(inverted, high, low) })
+	equal := Integer(inverted, metadata("test.equal"), "", 1, 100, 50)
+	mustPanic(t, "equal strict defaults", func() { LessThan(inverted, high, equal) })
+	LessThan(inverted, low, high)
+	if a, b, err := GetOrdered(ctx, Static{"test.low": 30, "test.high": 30}, low, high); err != nil || a != 49 || b != 50 {
+		t.Fatalf("equal stored strict pair = %d, %d, %v; want defaults", a, b, err)
+	}
 }
 
 func TestSettingGetReturnsStoredValueDefaultOrUnavailable(t *testing.T) {

@@ -89,6 +89,7 @@ func TestDeviceGroupRuleOptionsCarryEditorMetadataPostureRulesAndCustomAttribute
 		if response.Code != http.StatusOK {
 			t.Fatalf("options response=%d body=%s", response.Code, response.Body.String())
 		}
+		checkRuleResponseHeaders(t, response)
 		return response.Body.String()
 	}
 	static := read(deviceGroupRuleServiceStub{})
@@ -160,6 +161,7 @@ func TestDeviceGroupRulePOSTAcceptsCurrentDeviceFactPredicates(t *testing.T) {
 			if response.Code != http.StatusOK || !called || response.Body.String() != "{\"saved\":true}\n" {
 				t.Fatalf("response=%d called=%v body=%s", response.Code, called, response.Body.String())
 			}
+			checkRuleResponseHeaders(t, response)
 		})
 	}
 }
@@ -192,6 +194,58 @@ func TestDeviceGroupRulePreviewUsesSplitRouteWithoutSaving(t *testing.T) {
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !called || response.Body.String() != `{"preview":{"endpointIds":["123e4567-e89b-42d3-a456-426614174099"],"counts":{"matching":2,"notMatching":3,"unknown":1}}}`+"\n" {
 		t.Fatalf("response=%d called=%v body=%s", response.Code, called, response.Body.String())
+	}
+	checkRuleResponseHeaders(t, response)
+}
+
+type persistedDeviceGroupRuleStub struct{ deviceGroupRuleServiceStub }
+
+func (persistedDeviceGroupRuleStub) ReadRule(context.Context, string, string, string) (groups.Rule, error) {
+	return groups.Rule{Predicate: &groups.Predicate{Fact: "ring", Op: "equals", Value: "canary"}}, nil
+}
+
+func (persistedDeviceGroupRuleStub) Evaluate(_ context.Context, input groups.EvaluateInput) (groups.Revision, bool, error) {
+	return groups.Revision{GroupID: input.GroupID, Revision: 3}, true, nil
+}
+
+func TestDeviceGroupRuleInspectAndEvaluateResponses(t *testing.T) {
+	t.Parallel()
+	const rulePath = "/api/v1/device-groups/123e4567-e89b-42d3-a456-426614174099/rule"
+	router := chi.NewRouter()
+	mountDeviceGroupRuleTestRoutes(t, router, persistedDeviceGroupRuleStub{})
+
+	t.Run("inspect", func(t *testing.T) {
+		request := httptest.NewRequest(http.MethodGet, rulePath, nil)
+		addOwnerWaveTwoCredentials(request)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK || response.Body.String() != `{"rule":{"predicate":{"fact":"ring","op":"equals","value":"canary"}}}`+"\n" {
+			t.Fatalf("response=%d body=%s", response.Code, response.Body.String())
+		}
+		checkRuleResponseHeaders(t, response)
+	})
+	t.Run("evaluate", func(t *testing.T) {
+		request := httptest.NewRequest(http.MethodPost, rulePath+"/evaluate", strings.NewReader(`{}`))
+		addDeviceGroupRuleCredentials(request)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		var body struct {
+			Revision struct{ Revision uint64 }
+			Changed  bool
+		}
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || body.Revision.Revision != 3 || !body.Changed {
+			t.Fatalf("response=%d body=%s", response.Code, response.Body.String())
+		}
+		checkRuleResponseHeaders(t, response)
+	})
+}
+
+func checkRuleResponseHeaders(t *testing.T, response *httptest.ResponseRecorder) {
+	t.Helper()
+	result := response.Result()
+	_ = result.Body.Close()
+	if got := result.Header.Values("Cache-Control"); !slices.Equal(got, []string{"no-store"}) {
+		t.Errorf("Cache-Control = %q, want [\"no-store\"]", got)
 	}
 }
 

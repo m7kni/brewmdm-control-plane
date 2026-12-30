@@ -244,6 +244,7 @@ type SettingView struct {
 	// never exceed or fall below; null when it is in no ordered pair.
 	AtMostSetting  *string         `json:"atMostSetting"`
 	AtLeastSetting *string         `json:"atLeastSetting"`
+	StrictOrder    bool            `json:"strictOrder,omitempty"`
 	Default        json.RawMessage `json:"default"`
 	Value          json.RawMessage `json:"value"`
 	IsDefault      bool            `json:"isDefault"`
@@ -306,6 +307,7 @@ func view(definition *Definition, row *storedRow) SettingView {
 		MaxItems: optionalInt(definition.MaxItems), MaxLength: optionalInt(definition.MaxLength),
 		Default: definition.Default(), Value: definition.Default(),
 	}
+	out.StrictOrder = definition.strictOrder
 	if definition.atMost != nil {
 		out.AtMostSetting = &definition.atMost.Key
 	}

@@ -1,15 +1,10 @@
-import { RevealedPasswordVersion } from './revealed-password-version'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import {
-  mdmSecretRevealReasonCodes,
   OwnerApiError,
   type MDMLocalAdminCredential,
-  type MDMLocalAdminReveal,
   type MDMLocalAdminRotationBlock,
   type MDMLocalAdminState,
   type MDMLocalAdminStatus,
-  type MDMSecretRevealReasonCode,
   type OwnerApiClient,
 } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -19,20 +14,19 @@ import {
   ConfirmWithBlastRadius,
   DataErrorState,
   DataLoadingState,
-  Dialog,
   Panel,
   Timestamp,
 } from '../../components'
 import { consoleAPIErrorIsStepUp } from '../../lib/console-api-error'
 import {
   AccessDetails,
-  AccessField,
   AccessMessage,
   accessActionsClassName,
   accessCopyClassName,
 } from '../access/access-presentation'
 import { MDMCommandReceiptLink } from './MDMCommandHistory'
-import { reasonLabels } from './activation-lock'
+import { RevealedPasswordVersion } from './revealed-password-version'
+import { SecretRevealDialog } from './secret-reveal-dialog'
 
 type LocalAdminApi = Pick<
   OwnerApiClient,
@@ -497,13 +491,6 @@ export function LocalAdminView({
   )
 }
 
-type RevealStage =
-  | { readonly kind: 'choose' }
-  | { readonly kind: 'working' }
-  | { readonly kind: 'refused'; readonly message: string }
-  | { readonly kind: 'revealed'; readonly reveal: MDMLocalAdminReveal }
-
-// The password lives only in this dialog's state while it is open.
 function LocalAdminRevealDialog({
   enrolmentId,
   deviceName,
@@ -517,114 +504,44 @@ function LocalAdminRevealDialog({
   readonly api: LocalAdminApi
   readonly onClose: () => void
 }) {
-  const [reason, setReason] = useState<MDMSecretRevealReasonCode | ''>('')
-  const [stage, setStage] = useState<RevealStage>({ kind: 'choose' })
-  const fieldId = useId()
-  const active = useRef(true)
-  useEffect(() => {
-    active.current = true
-    return () => {
-      active.current = false
-    }
-  }, [])
-  const close = () => {
-    if (stage.kind === 'working') return
-    onClose()
-  }
-  const reveal = async () => {
-    if (reason === '' || stage.kind === 'working') return
-    setStage({ kind: 'working' })
-    try {
-      const revealed = await api.revealMDMLocalAdminPassword(
-        enrolmentId,
-        credential.credentialId,
-        reason,
-      )
-      if (active.current) setStage({ kind: 'revealed', reveal: revealed })
-    } catch (error) {
-      if (active.current)
-        setStage({ kind: 'refused', message: refusal(error, 'reveal') })
-    }
-  }
   return (
-    <Dialog
-      dirty={stage.kind !== 'revealed' && reason !== ''}
-      open
+    <SecretRevealDialog
       title={`Reveal the managed administrator password for ${deviceName}?`}
-      onClose={close}
-      actions={
-        stage.kind === 'revealed' ? (
-          <Button variant="primary" onClick={close}>
-            Done
-          </Button>
-        ) : (
-          <>
-            <Button
-              variant="secondary"
-              disabled={stage.kind === 'working'}
-              onClick={close}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={reason === '' || stage.kind === 'working'}
-              loading={stage.kind === 'working'}
-              onClick={() => void reveal()}
-            >
-              Reveal password
-            </Button>
-          </>
+      description={
+        <>
+          Each reveal needs a reason and is recorded in the audit log. If asked,
+          confirm your sign-in without leaving this page. Version{' '}
+          {shortId(credential.credentialId)} (
+          {localAdminVersionPresentation(credential).label.toLowerCase()}).
+        </>
+      }
+      actionLabel="Reveal password"
+      workingLabel="Revealing the password…"
+      request={(reason) =>
+        api.revealMDMLocalAdminPassword(
+          enrolmentId,
+          credential.credentialId,
+          reason,
         )
       }
-    >
-      {stage.kind === 'revealed' ? (
+      refusal={(error) => refusal(error, 'reveal')}
+      renderRevealed={(reveal) => (
         <>
           <p>
-            Account <code>{stage.reveal.adminShortName}</code>. Password, shown
-            once; closing this dialog clears it.
+            Account <code>{reveal.adminShortName}</code>. Password, shown once;
+            closing this dialog clears it.
           </p>
           <p>
-            <code data-testid="local-admin-password">
-              {stage.reveal.password}
-            </code>
+            <code data-testid="local-admin-password">{reveal.password}</code>
           </p>
           <RevealedPasswordVersion
-            version={shortId(stage.reveal.credentialId)}
-            state={stage.reveal.state}
-            label={localAdminVersionPresentation(stage.reveal).label}
+            version={shortId(reveal.credentialId)}
+            state={reveal.state}
+            label={localAdminVersionPresentation(reveal).label}
           />
         </>
-      ) : (
-        <>
-          <p>
-            Each reveal needs a reason and is recorded in the audit log. If
-            asked, confirm your sign-in without leaving this page. Version{' '}
-            {shortId(credential.credentialId)} (
-            {localAdminVersionPresentation(credential).label.toLowerCase()}).
-          </p>
-          <AccessField id={`${fieldId}-reason`} label="Reason">
-            <NativeSelect
-              value={reason}
-              disabled={stage.kind === 'working'}
-              onChange={(event) => {
-                setReason(event.target.value as MDMSecretRevealReasonCode | '')
-                if (stage.kind === 'refused') setStage({ kind: 'choose' })
-              }}
-            >
-              <NativeSelectOption value="">Choose a reason</NativeSelectOption>
-              {mdmSecretRevealReasonCodes.map((code) => (
-                <NativeSelectOption key={code} value={code}>
-                  {reasonLabels[code]}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </AccessField>
-          {stage.kind === 'refused' ? (
-            <p role="alert">{stage.message}</p>
-          ) : null}
-        </>
       )}
-    </Dialog>
+      onClose={onClose}
+    />
   )
 }

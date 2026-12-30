@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
 // Explicit user assignment, the OIDC admission policy and report contacts
@@ -53,6 +54,8 @@ func NewUserPreassigned(actorUserID, subjectUserID, role, customRoleID string) (
 			return nil, errors.New("user preassignment custom role is invalid")
 		}
 		entry.customRoleID = custom
+	} else if !authz.ValidRole(authz.Role(role)) || authz.IsStructuralOwner(authz.Role(role)) {
+		return nil, errors.New("user preassignment preset role is invalid")
 	}
 	return entry, nil
 }

@@ -33,10 +33,12 @@ func TestSCIMDirectoryFactsRoundTripAndKeepAcceptedPushTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	type resource struct {
-		ID         string  `json:"id"`
-		Active     bool    `json:"active"`
-		Title      *string `json:"title"`
-		Enterprise *struct {
+		ID          string  `json:"id"`
+		Active      bool    `json:"active"`
+		UserName    string  `json:"userName"`
+		DisplayName *string `json:"displayName"`
+		Title       *string `json:"title"`
+		Enterprise  *struct {
 			Department string `json:"department"`
 		} `json:"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"`
 	}
@@ -54,10 +56,13 @@ func TestSCIMDirectoryFactsRoundTripAndKeepAcceptedPushTime(t *testing.T) {
 		}
 		return result
 	}
-	post := `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"],"externalId":"fixture-job-subject","userName":"fixture-job@example.test","title":"Fixture Analyst","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User":{"department":"Fixture Research"}}`
+	post := `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"],"externalId":"fixture-job-subject","userName":"fixture-job@example.test","displayName":"Zoë\u034f 山田","title":"Fixture Ana\u3164lyst","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User":{"department":"Fixture Re\uffa0search"}}`
 	user := request(http.MethodPost, "/scim/v2/Users", post, http.StatusCreated)
+	if user.DisplayName == nil || *user.DisplayName != "Zoë 山田" {
+		t.Error("the accepted SCIM display name did not match the expected text")
+	}
 	if user.Title == nil || *user.Title != "Fixture Analyst" || user.Enterprise == nil || user.Enterprise.Department != "Fixture Research" {
-		t.Fatal("the accepted SCIM user omitted the supplied title or department")
+		t.Error("the accepted SCIM title or department did not match the expected text")
 	}
 	path := "/scim/v2/Users/" + user.ID
 	pushedAt := func() time.Time {
@@ -77,19 +82,31 @@ func TestSCIMDirectoryFactsRoundTripAndKeepAcceptedPushTime(t *testing.T) {
 	}
 	age()
 	user = request(http.MethodGet, path, "", http.StatusOK)
-	if !user.Active || user.Title == nil || *user.Title != "Fixture Analyst" || user.Enterprise == nil || user.Enterprise.Department != "Fixture Research" || !pushedAt().Equal(old) {
+	if !user.Active || !pushedAt().Equal(old) {
 		t.Fatal("an old user observation expired or was refreshed by a read")
+	}
+	if user.UserName != "fixture-job@example.test" || user.DisplayName == nil || *user.DisplayName != "Zoë 山田" ||
+		user.Title == nil || *user.Title != "Fixture Analyst" || user.Enterprise == nil || user.Enterprise.Department != "Fixture Research" {
+		t.Error("the stored SCIM profile did not match the accepted text")
 	}
 	const patch = `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":`
 	request(http.MethodPatch, path, patch+`[{"op":"replace","path":"title","value":false}]}`, http.StatusBadRequest)
-	if !pushedAt().Equal(old) {
-		t.Fatal("a rejected update refreshed the accepted push time")
+	for _, name := range []string{`fixture-jo\u206fb@example.test`, `fixture-jo\u0000b@example.test`} {
+		request(http.MethodPatch, path, patch+`[{"op":"replace","path":"userName","value":"`+name+`"}]}`, http.StatusBadRequest)
+	}
+	if !pushedAt().Equal(old) || request(http.MethodGet, path, "", http.StatusOK).UserName != "fixture-job@example.test" {
+		t.Fatal("a rejected update changed the accepted username or push time")
 	}
 	user = request(http.MethodPatch, path, patch+`[{"op":"replace","path":"title","value":"Fixture Analyst"}]}`, http.StatusOK)
 	if user.Enterprise == nil || user.Enterprise.Department != "Fixture Research" || !pushedAt().After(old) {
 		t.Fatal("a no-op title push did not refresh age or discarded the unmentioned department")
 	}
-	user = request(http.MethodPatch, path, patch+`[{"op":"replace","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department","value":"Fixture Design"},{"op":"remove","path":"title"}]}`, http.StatusOK)
+	request(http.MethodPatch, path, patch+`[{"op":"replace","path":"displayName","value":"\u00ad\u180e\ufe0f"},{"op":"replace","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department","value":"\u2064"}]}`, http.StatusOK)
+	user = request(http.MethodGet, path, "", http.StatusOK)
+	if user.DisplayName != nil || user.Enterprise != nil || user.Title == nil || *user.Title != "Fixture Analyst" {
+		t.Fatal("PATCH did not clear the two named fields and keep the unmentioned title")
+	}
+	user = request(http.MethodPatch, path, patch+`[{"op":"replace","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department","value":"Fixture De\u2061sign"},{"op":"remove","path":"title"}]}`, http.StatusOK)
 	if user.Title != nil || user.Enterprise == nil || user.Enterprise.Department != "Fixture Design" {
 		t.Fatal("PATCH did not update the named facts")
 	}

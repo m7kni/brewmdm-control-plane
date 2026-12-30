@@ -34,6 +34,7 @@ import {
   type BadgeProps,
   type ColumnVisibilityOption,
   type FactListItem,
+  IdentifierCopy,
   type TableColumn,
   type TableSort,
 } from '../../components'
@@ -85,7 +86,6 @@ import type {
   PackageKind,
 } from './operations-api'
 import type { DeviceGroup } from '../fleet/device-groups-api'
-import { CopyIdentifier } from './operations-surface-utils'
 
 export type ViewLoadState = 'loading' | 'ready' | 'failed' | 'not-found'
 export type EndpointSelectionState =
@@ -231,7 +231,8 @@ export function OperationsTable({
                 </span>
               </span>
             </Link>
-            <CopyIdentifier
+            <IdentifierCopy
+              variant="ghost"
               label="operation ID"
               value={operation.operationId}
             />
@@ -1012,7 +1013,8 @@ export function operationFactItems(
       key: 'snapshot',
       label: 'Target snapshot',
       value: (
-        <CopyIdentifier
+        <IdentifierCopy
+          variant="ghost"
           label="target snapshot digest"
           value={operation.targetSnapshotDigest}
         />
@@ -1022,7 +1024,8 @@ export function operationFactItems(
       key: 'creator',
       label: 'Creator',
       value: (
-        <CopyIdentifier
+        <IdentifierCopy
+          variant="ghost"
           label="creator identifier"
           value={operationCreatorLabel(operation.creator)}
         />
@@ -1229,7 +1232,11 @@ const targetColumns = (
             </Link>{' '}
           </>
         ) : null}
-        <CopyIdentifier label="device ID" value={target.endpointId} />
+        <IdentifierCopy
+          variant="ghost"
+          label="device ID"
+          value={target.endpointId}
+        />
       </span>
     ),
     sortKey: 'endpointId',

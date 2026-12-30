@@ -3,6 +3,7 @@ import type { DeviceSummary } from '../../admin-api'
 import {
   Button,
   ConfirmWithBlastRadius,
+  IdentifierCopy,
   Panel,
   Timestamp,
 } from '../../components'
@@ -12,7 +13,6 @@ import {
   type DeviceErasureReceipt,
   type EraseDeviceFn,
 } from './device-erasure-api'
-import { IdentifierCopy } from './fleet-surface-contracts'
 
 export interface DeviceErasureEligibility {
   readonly authorityStatus: DeviceSummary['authorityStatus']
@@ -211,7 +211,11 @@ export function DeviceErasedConfirmation({
           Audit history for this device and its erasure remains preserved.
         </p>
         <p>
-          <IdentifierCopy label="device ID" value={receipt.deviceId} />
+          <IdentifierCopy
+            variant="ghost"
+            label="device ID"
+            value={receipt.deviceId}
+          />
         </p>
         <div className="fleet-actions">
           <Button variant="primary" href="/devices?retired=true">

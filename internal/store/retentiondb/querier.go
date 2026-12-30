@@ -62,6 +62,15 @@ type Querier interface {
 	//      WHERE attempt.state = 'completed'
 	//        AND target.state IN ('succeeded', 'failed')
 	//        AND COALESCE(result.completed_at, failure.accepted_at, attempt.offered_at) < $1
+	//        AND (
+	//            result.delivery_attempt_id IS NOT NULL
+	//            OR failure.delivery_attempt_id IS NOT NULL
+	//            OR EXISTS (
+	//                SELECT 1 FROM command_output_chunks AS chunk
+	//                WHERE (chunk.invocation_id, chunk.endpoint_id, chunk.delivery_attempt_id) =
+	//                      (attempt.invocation_id, attempt.endpoint_id, attempt.id)
+	//            )
+	//        )
 	//      ORDER BY COALESCE(result.completed_at, failure.accepted_at, attempt.offered_at), attempt.id
 	//      LIMIT $2
 	//  ), deleted_results AS (
@@ -455,6 +464,23 @@ type Querier interface {
 	//      WHERE attempt.terminal_at < $1
 	//        AND target.terminal_at < $1
 	//        AND target.state IN ('cancelled', 'expired', 'succeeded', 'failed', 'target-authority-revoked')
+	//        AND (
+	//            EXISTS (
+	//                SELECT 1 FROM operation_result_receipts AS receipt
+	//                WHERE (receipt.operation_id, receipt.endpoint_id, receipt.delivery_attempt_id) =
+	//                      (attempt.operation_id, attempt.endpoint_id, attempt.id)
+	//            )
+	//            OR EXISTS (
+	//                SELECT 1 FROM operation_output_manifests AS manifest
+	//                WHERE (manifest.operation_id, manifest.endpoint_id, manifest.delivery_attempt_id) =
+	//                      (attempt.operation_id, attempt.endpoint_id, attempt.id)
+	//            )
+	//            OR EXISTS (
+	//                SELECT 1 FROM operation_output_chunks AS chunk
+	//                WHERE (chunk.operation_id, chunk.endpoint_id, chunk.delivery_attempt_id) =
+	//                      (attempt.operation_id, attempt.endpoint_id, attempt.id)
+	//            )
+	//        )
 	//      ORDER BY attempt.terminal_at, attempt.id
 	//      LIMIT $2
 	//  ), deleted_results AS (
@@ -487,6 +513,20 @@ type Querier interface {
 	//
 	//  WITH candidates AS MATERIALIZED (SELECT challenge.id FROM device_key_rotation_challenges AS challenge WHERE challenge.expires_at < $1 ORDER BY challenge.expires_at, challenge.id LIMIT $2), deleted AS (DELETE FROM device_key_rotation_challenges AS challenge USING candidates WHERE challenge.id = candidates.id RETURNING 1) SELECT count(*)::bigint AS affected_count FROM deleted
 	DeleteExpiredRotationChallenges(ctx context.Context, arg DeleteExpiredRotationChallengesParams) (int64, error)
+	//DeleteExpiredSBOMArtifacts
+	//
+	//  WITH candidates AS MATERIALIZED (
+	//      SELECT id
+	//      FROM sbom_attestation_artifacts
+	//      WHERE expires_at <= statement_timestamp()
+	//      ORDER BY expires_at, id
+	//      LIMIT $1
+	//  ), deleted AS (
+	//      DELETE FROM sbom_attestation_artifacts AS artifact
+	//      USING candidates WHERE artifact.id = candidates.id RETURNING 1
+	//  )
+	//  SELECT count(*)::bigint AS deleted_count FROM deleted
+	DeleteExpiredSBOMArtifacts(ctx context.Context, batchSize int32) (int64, error)
 	//DeleteExpiredTerminalOperations
 	//
 	//  WITH candidates AS MATERIALIZED (
@@ -620,6 +660,14 @@ type Querier interface {
 	//        AND NOT EXISTS (SELECT 1 FROM device_homebrew_inventory_heads AS head WHERE (head.device_id, head.history_observation_id) = (observation.device_id, observation.observation_id))
 	//        AND NOT EXISTS (SELECT 1 FROM device_homebrew_inventory_current_packages AS current_state WHERE (current_state.device_id, current_state.observation_id) = (observation.device_id, observation.observation_id))
 	//        AND NOT EXISTS (SELECT 1 FROM device_homebrew_inventory_package_changes AS changes WHERE (changes.device_id, changes.after_observation_id) = (observation.device_id, observation.observation_id) OR (changes.device_id, changes.before_observation_id) = (observation.device_id, observation.observation_id))
+	//        AND NOT EXISTS (
+	//            SELECT 1 FROM sbom_attestation_artifact_inventory_selections AS selection
+	//            WHERE (selection.device_id, selection.inventory_head_observation_id) = (observation.device_id, observation.observation_id)
+	//        )
+	//        AND NOT EXISTS (
+	//            SELECT 1 FROM sbom_attestation_artifact_inventory_selections AS selection
+	//            WHERE (selection.device_id, selection.inventory_content_observation_id) = (observation.device_id, observation.observation_id)
+	//        )
 	//        AND NOT EXISTS (SELECT 1 FROM catalogue_availability_endpoint_rows AS availability WHERE (availability.device_id, availability.observation_id) = (observation.device_id, observation.observation_id))
 	//        AND NOT EXISTS (
 	//            SELECT 1 FROM catalogue_availability_disagreement_events AS disagreement

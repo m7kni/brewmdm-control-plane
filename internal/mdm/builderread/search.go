@@ -19,14 +19,10 @@ type SearchPage struct {
 	Truncated bool         `json:"truncated"`
 }
 
-// SearchLibrary matches the visible Library name, identifier or ID before the
-// result limit applies. The caller holds fleet.read in the supplied transaction.
-func SearchLibrary(ctx context.Context, tx pgx.Tx, search string, limit uint64) (SearchPage, error) {
-	return SearchLibraryScoped(ctx, tx, search, limit, Scope{}, nil)
-}
-
-// SearchLibraryScoped filters entries to items assigned to at least one
-// visible device before matching and pagination when scope.Restricted is true.
+// SearchLibraryScoped matches library entries by name, identifier or ID before
+// applying the result limit. When scope.Restricted is true, it requires an
+// audience reader and only matches entries assigned to at least one visible
+// device. The caller holds fleet.read in the supplied transaction.
 func SearchLibraryScoped(ctx context.Context, tx pgx.Tx, search string, limit uint64, scope Scope, audience StandingAudience) (SearchPage, error) {
 	var rows pgx.Rows
 	var err error

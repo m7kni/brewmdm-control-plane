@@ -3,6 +3,7 @@ import {
   Button,
   Table,
   Timestamp,
+  IdentifierCopy,
   type TableColumn,
   type TableSort,
 } from '../../components'
@@ -21,7 +22,6 @@ import type {
   ReleaseSort,
   ReleaseSummaryV1,
 } from './releases-api'
-import { CopyIdentifier } from '../operations/operations-surface-utils'
 
 export function ReleaseRingBreakdown({
   release,
@@ -258,7 +258,12 @@ export function ReleaseTransitionHistory({
           ) : (
             <p>
               Recorded by user{' '}
-              <CopyIdentifier label="user ID" value={entry.actorUserId} />.
+              <IdentifierCopy
+                variant="ghost"
+                label="user ID"
+                value={entry.actorUserId}
+              />
+              .
             </p>
           )}
         </li>

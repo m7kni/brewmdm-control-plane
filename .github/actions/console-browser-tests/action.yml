@@ -19,7 +19,7 @@ runs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: m7kni/brewmdm-protocol
-        ref: 'b70daaca04874fb0f493227d286cbd7aff6dabf9'
+        ref: '353e7a8590b1753f6c3b3986fef4f1860015e8e0'
         path: .private-dependencies/protocol
         persist-credentials: false
     - name: Set up pnpm

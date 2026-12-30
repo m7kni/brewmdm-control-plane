@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 )
@@ -87,12 +88,19 @@ func pendingAssignedWork(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Wo
 	if !hasCandidates {
 		return nil, nil
 	}
-	entryDeadline := time.Now().Add(standingWorkEntryCap)
+	entryCap := standingWorkEntryCap
+	var timedOut bool
+	if fixtureCap, record := auth.DeliveryFixtureCap(ctx); record != nil {
+		entryCap = fixtureCap
+		defer func() { record(timedOut) }()
+	}
+	entryDeadline := time.Now().Add(entryCap)
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(entryDeadline) {
 		entryDeadline = ctxDeadline
 	}
 	for attempt := range 2 {
 		if ctx.Err() != nil || time.Until(entryDeadline) <= 0 {
+			timedOut = true
 			obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredTimeout)
 			return nil, nil
 		}
