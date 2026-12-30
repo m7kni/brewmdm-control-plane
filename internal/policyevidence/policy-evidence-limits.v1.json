@@ -1,0 +1,6 @@
+{
+  "formatVersion": 1,
+  "candidateReportsPerDevice": 16,
+  "applicationReceiptsPerDevice": 64,
+  "applicationRefusalsPerDevice": 64
+}

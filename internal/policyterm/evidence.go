@@ -11,8 +11,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-protocol/go/licenceevidence"
+	"github.com/m7kni/brewmdm-protocol/go/protocol"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/policyevidence"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -78,6 +80,9 @@ func (service *EvidenceService) Report(ctx context.Context, deviceID string, raw
 		if err != nil {
 			return err
 		}
+		if collectedAt.After(now.Add(time.Duration(protocol.HomebrewInventoryFutureSkewSeconds) * time.Second)) {
+			return ErrInvalidInput
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO install_candidate_licence_evidence
 			(device_id,observation_id,collected_at,candidate_kind,candidate_identity,closure_complete,raw_evidence,received_at)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, device, observation, collectedAt.UTC(), evidence.Candidate.Kind, evidence.Candidate.Identity, evidence.ClosureComplete, raw, now); err != nil {
@@ -90,11 +95,18 @@ func (service *EvidenceService) Report(ctx context.Context, deviceID string, raw
 				return err
 			}
 		}
-		return nil
+		// Rank prior receipts by server time, not by the collection clock. The
+		// endpoint lock covers both the insert and eviction, including child rows.
+		_, err = tx.Exec(ctx, `DELETE FROM install_candidate_licence_evidence AS evidence USING (
+			SELECT observation_id FROM install_candidate_licence_evidence
+			WHERE device_id=$1 AND observation_id<>$2 ORDER BY received_at DESC, observation_id DESC OFFSET $3
+		) AS expired WHERE evidence.device_id=$1 AND evidence.observation_id=expired.observation_id`,
+			device, observation, policyevidence.LimitsV1().CandidateReportsPerDevice-1)
+		return err
 	})
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrConflict):
+		case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrConflict), errors.Is(err, ErrInvalidInput):
 			return EvidenceReceipt{}, err
 		default:
 			return EvidenceReceipt{}, ErrUnavailable

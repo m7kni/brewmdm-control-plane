@@ -1019,17 +1019,30 @@ func deleteTransientState(ctx context.Context, tx pgx.Tx, queries *retentiondb.Q
 			}
 			return cleared, nil
 		},
+		func(size int32) (int64, error) {
+			// A successor in the same device and revision makes this row
+			// redundant. Even the last report on a past revision can replay.
+			tag, err := tx.Exec(ctx, `DELETE FROM tap_reader_reports AS report USING (
+				SELECT older.device_id, older.effective_revision, older.observed_at FROM tap_reader_reports AS older
+				WHERE EXISTS (SELECT 1 FROM tap_reader_reports AS newer WHERE newer.device_id=older.device_id
+					AND newer.effective_revision=older.effective_revision AND newer.observed_at>older.observed_at)
+				ORDER BY older.device_id, older.effective_revision, older.observed_at LIMIT $1
+			) AS superseded WHERE (report.device_id, report.effective_revision, report.observed_at)=
+				(superseded.device_id, superseded.effective_revision, superseded.observed_at)`, size)
+			return tag.RowsAffected(), err
+		},
 	}
 	start, err := nextMaintenanceStep(ctx, queries, TransientAuthDeviceState, len(steps))
 	if err != nil {
 		return 0, fmt.Errorf("select transient retention relation: %w", ErrUnavailable)
 	}
-	// Empty anti-joins can visit every live session. Between turns of the
-	// durable cursor, first offer a page to a relation that filled its share.
-	// A short page spends the remainder on a full sweep. Always revisit every
-	// relation on wrap and preserve rotation for small batches.
+	// Empty anti-joins can visit every live session. Between full sweeps,
+	// first offer a page to a relation that filled its share. A short page
+	// spends the remainder on a full sweep. Revisit every relation on wrap
+	// and at least every sixteen passes, even as the step list grows.
+	const backlogSweepInterval = 16
 	var used int64
-	if start != 0 && int(batchSize) > len(steps) && previous != nil && len(previous.busy) > 0 {
+	if start%backlogSweepInterval != 0 && int(batchSize) > len(steps) && previous != nil && len(previous.busy) > 0 {
 		index := previous.busy[(start-1)%len(previous.busy)]
 		used, err = steps[index](batchSize)
 		if err != nil {

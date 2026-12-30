@@ -145,6 +145,11 @@ func policyAckSchema(ctx context.Context, t *testing.T, h *testdb.Harness) {
 	applyPolicyAckSchemaFragment(ctx, t, h, "000000000135_policy_delivery_record.sql")
 	applyPolicyAckSchemaFragment(ctx, t, h, "000000001628_mdm_setup_agent_evidence.sql")
 	applyPolicyAckSchemaFragment(ctx, t, h, "000000001673_policy_setup_deliveries.sql")
+	// Mirror the maintenance contract in this reduced fixture; the HTTP
+	// lifecycle proof uses the complete schema instead.
+	if _, err := h.MigrationPool().Exec(ctx, `GRANT DELETE ON policy_application_acknowledgements, policy_application_acknowledgement_audits TO brewmdm_app`); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func policyAckSchemaBeforeDeliveryLedger(ctx context.Context, t *testing.T, h *testdb.Harness) {
