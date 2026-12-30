@@ -15,11 +15,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
@@ -154,10 +156,21 @@ func (f *scriptWorkFixture) enrol(t *testing.T) workMac {
 	return workMac{id: device.String(), token: base64.RawURLEncoding.EncodeToString(secret), keyDigest: base64.RawURLEncoding.EncodeToString(keyDigest[:])}
 }
 
+// useDeliveryFixture gives work checks a test-owned budget. Install it on the
+// first poll so a test that makes none need not show a check.
+func (f *scriptWorkFixture) useDeliveryFixture(t *testing.T) {
+	t.Helper()
+	if f.pollContext == nil {
+		delivery := sync.OnceValue(func() func(context.Context) context.Context { return auth.NewDeliveryFixture(t) })
+		f.pollContext = func(ctx context.Context) context.Context { return delivery()(ctx) }
+	}
+}
+
 func (f *scriptWorkFixture) send(t *testing.T, method, path, token string, body []byte, want int, ifNoneMatch ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	ctx := obs.WithLogger(t.Context(), slog.New(slog.NewJSONHandler(&f.logs, nil)))
-	if f.pollContext != nil && path == agentScriptWorkPath {
+	route, _, _ := strings.Cut(path, "?")
+	if f.pollContext != nil && route == agentScriptWorkPath {
 		ctx = f.pollContext(ctx)
 	}
 	request := httptest.NewRequestWithContext(ctx, method, path, bytes.NewReader(body))
@@ -263,6 +276,7 @@ func (f *scriptWorkFixture) script(t *testing.T, seed scriptSeed) string {
 	if seed.unassigned {
 		return id
 	}
+	f.useDeliveryFixture(t)
 	frequency, interval, approved := "once", (*int)(nil), new(int64)
 	if seed.interval > 0 {
 		frequency, interval = "recurring", &seed.interval
@@ -925,6 +939,8 @@ func TestScriptWorkAttributeRuns(t *testing.T) {
 
 func TestScriptWorkErasureAndMissingKey(t *testing.T) {
 	f := newScriptWorkFixture(t)
+	// Only a standing assignment is checked here; the fixture must see it.
+	f.pollContext = auth.NewDeliveryFixture(t)
 	f.reportRunner(t, f.mac)
 	f.script(t, scriptSeed{})
 	payload, _ := f.work(t, f.mac)

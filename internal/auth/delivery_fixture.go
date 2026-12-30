@@ -19,8 +19,8 @@ type deliveryFixture struct {
 	checks, timeouts atomic.Int64
 }
 
-// NewDeliveryFixture gives one test's polls more time for authority checks. Count
-// actual entry checks, not devices: a poll may check several entries or none.
+// NewDeliveryFixture gives one test's polls and sweeps more time for entry checks.
+// Count actual checks, not devices: a poll may check several entries or none.
 // The process-wide deferral counter also sees unrelated parallel tests.
 func NewDeliveryFixture(t testing.TB) func(context.Context) context.Context {
 	t.Helper()
@@ -45,9 +45,22 @@ func deliveryFixtureFrom(ctx context.Context) *deliveryFixture {
 	return fixture
 }
 
+// DeliveryFixtureCap lets a delivery check outside auth use the same test-only
+// cap. With a fixture present, report once whether the check deferred on timeout.
+func DeliveryFixtureCap(ctx context.Context) (time.Duration, func(timedOut bool)) {
+	if fixture := deliveryFixtureFrom(ctx); fixture != nil {
+		return fixtureEntryCap, fixture.recordCheck
+	}
+	return 0, nil
+}
+
 func (f *deliveryFixture) record(result *Delivery) {
+	f.recordCheck(result.Result == Defer && result.Reason == string(obs.DeliveryDeferredTimeout))
+}
+
+func (f *deliveryFixture) recordCheck(timedOut bool) {
 	f.checks.Add(1)
-	if result.Result == Defer && result.Reason == string(obs.DeliveryDeferredTimeout) {
+	if timedOut {
 		f.timeouts.Add(1)
 	}
 }
