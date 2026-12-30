@@ -106,6 +106,25 @@ For `brewmdmd oidc-config apply`, look for `error.cause` and the guidance in
   Restore free space on the affected volume, then restart the same image.
   The server resumes from the last committed migration.
 
+### Migration 333: command history contracts
+
+Migration 333 replaces nonconforming stored MDM command bodies with empty
+placeholders or a sealed marker. It keeps command identities and their queue,
+result and history links, but the replaced bodies cannot be recovered from the
+upgraded database. This includes lock, erase and clear passcode bodies that lack
+an XML declaration, cannot be read or contain delivery-only keys, and bodies
+that do not meet the FileVault storage contract. Review pending commands before
+upgrading and keep a protected pre-upgrade
+[recovery point](guide/self-hosting/upgrade-backup-restore.md#back-up-the-whole-recovery-point).
+After upgrading, check pending work and, if necessary, cancel queued commands
+and submit them again.
+
+The migration scans and validates command rows. It also alters the audit,
+release manifest, rollback directive and API token scope tables, blocking reads
+and writes on those tables until the enclosing transaction commits or rolls
+back. Rehearse on a separate restore to estimate the time needed and review the
+migration interruption budgets above.
+
 ### Migration 320: profile movement records
 
 Migration 320 locks the MDM device table and the tables used for commands,

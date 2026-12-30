@@ -964,16 +964,12 @@ Every change is one fragment plus one ledger step:
 | T8 | Console hides or shows actions by role name | no role-name comparisons; lint rule | unit and browser tests with a custom role |
 | T9 | Owner lock-out through roles | Owner is never custom; role edits are Owner-only; Owner invariants unchanged; recovery scope unchanged | existing invariant tests plus "retire every custom role" test |
 | T10 | Display spoofing: a custom role named like a preset | reserved folded names; console marks custom roles | schema and API tests |
-| T11 | Audit tampering by an insider | app role has `SELECT, INSERT, DELETE` but no `UPDATE` on `audit_events` (`db/schema/000000000030_audit_outbox.sql:348`, `db/schema/000000000078_operation_retention.sql:20`); audit-event deletion runs only in retention maintenance, whose window for the audit class is the protocol constant `email.EmailV1AuditRetentionSeconds` (`internal/retention/service.go:559-561`), not an operator setting; `governance.mutate` is not grantable | retention window test; residual noted below |
+| T11 | Audit tampering by an insider | the app role has no direct `UPDATE` or `DELETE` on `audit_events`; a database function prunes eligible events without pending delivery with a 365-day floor. See [Retention policy](../retention-policy.md) for the configured window; `governance.mutate` is not grantable | retention window test |
 | T12 | Reveal without trace | same-transaction append, fail closed | fault-injection test: appender error returns 503 and no value |
 | T13 | Secret leaks through audit | closed shape, no free text | canary test: a known secret value never appears in any audit row, log line or export |
 | T14 | Bulk reveal by a compromised Owner session | per-reveal assertion in production; burst alarm; notifications | burst test |
 | T15 | Retire a role still in use, leaving active users without authority | retirement refused while an active user, live invitation or SCIM mapping names it; retired roles resolve to the empty set | integration test, including reinstating a disabled holder of a retired role |
 | T16 | Overloaded capability granted for one purpose unlocks another | S2d splits push custody and credential alarms off enrolment capabilities | matrix test per surface |
-
-**Residual risk.** A process with the application database role can still delete audit rows,
-because retention needs `DELETE`. Moving retention deletion behind a definer function and revoking
-direct `DELETE`, or chaining audit rows, is out of scope here and should be its own task if wanted.
 
 ## 7. Test plan
 
