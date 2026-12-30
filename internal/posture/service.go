@@ -23,6 +23,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/fleettrends"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
@@ -1307,7 +1308,7 @@ func (service *Service) visitEnrolmentsForScope(ctx context.Context, tx pgx.Tx, 
 	if scope == nil {
 		return service.visitMatchingEnrolments(ctx, tx, now, switches, limits, nil, visit)
 	}
-	if _, err := tx.Exec(ctx, `DECLARE posture_enrolments NO SCROLL CURSOR FOR `+accessScopeCTE("$2", "$3")+deviceColumns+enrolmentScopeFilter("enrolment.id", "enrolment.device_channel_id")+` ORDER BY enrolment.id`,
+	if _, err := tx.Exec(ctx, `DECLARE posture_enrolments NO SCROLL CURSOR FOR `+accessScopeCTE("$2", "$3")+deviceColumns+` AND `+devicescope.EnrolmentChannelPredicate("enrolment.id", "enrolment.device_channel_id")+` ORDER BY enrolment.id`,
 		policyPlatforms(), scope.userID, scope.qualified); err != nil {
 		return err
 	}

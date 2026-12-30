@@ -750,7 +750,7 @@ func scopedModelQuery(model Model, base string, scope exportScope) string {
 		return scope.cte(userExpr, qualifiedExpr) + `SELECT jsonb_build_object('deviceId',endpoint.id::text,'deviceName',endpoint.name,'sourceObservationId',package.observation_id::text,'kind',package.kind,'tapKey',package.tap_key,'token',package.token,'firstObservedAt',package.first_observed_at,'facts',package.facts)
 			FROM device_homebrew_inventory_current_packages package
 			JOIN managed_endpoints endpoint ON endpoint.id=package.device_id
-			WHERE endpoint.status='active' AND ` + scope.endpointPredicate("endpoint.id") + `
+			WHERE endpoint.status='active' AND ` + devicescope.EndpointPredicate("endpoint.id") + `
 			ORDER BY endpoint.name,endpoint.id,package.kind,package.tap_key,package.token`
 	case PackageRollups:
 		return scope.cte(userExpr, qualifiedExpr) + `, scoped_packages AS (
@@ -766,7 +766,7 @@ func scopedModelQuery(model Model, base string, scope exportScope) string {
 			JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
 			JOIN homebrew_inventory_observations observation
 				ON observation.device_id = package.device_id AND observation.observation_id = package.observation_id
-			WHERE endpoint.status = 'active' AND ` + scope.endpointPredicate("endpoint.id") + `
+			WHERE endpoint.status = 'active' AND ` + devicescope.EndpointPredicate("endpoint.id") + `
 		)
 		SELECT jsonb_build_object(
 			'kind', kind,
@@ -784,7 +784,7 @@ func scopedModelQuery(model Model, base string, scope exportScope) string {
 		return scope.cte(userExpr, qualifiedExpr) + `SELECT jsonb_build_object('operationId',operation.id::text,'createdAt',operation.created_at,'expiresAt',operation.expires_at,'commandKind',operation.command_kind,'packageKind',operation.package_kind,'packageIdentity',operation.package_identity,'endpointId',target.endpoint_id::text,'state',target.state,'terminalAt',target.terminal_at,'terminalDisposition',target.terminal_disposition)
 			FROM operations operation
 			JOIN operation_targets target ON target.operation_id=operation.id
-			WHERE ` + scope.endpointPredicate("target.endpoint_id") + `
+			WHERE ` + devicescope.EndpointPredicate("target.endpoint_id") + `
 			ORDER BY operation.created_at,operation.id,target.endpoint_id`
 	case VulnerabilityFindings:
 		return openfindings.Evidence + `, access_scope AS MATERIALIZED (
@@ -793,13 +793,13 @@ func scopedModelQuery(model Model, base string, scope exportScope) string {
 			SELECT device_id,observation_id,kind,tap_key,token,installed_version,advisory_id,severity,
 			       affected_range,fixed_version,source,mapping_confidence,incomplete
 			FROM open_findings
-			WHERE ` + scope.endpointPredicate("device_id") + `
+			WHERE ` + devicescope.EndpointPredicate("device_id") + `
 			UNION ALL
 			SELECT f.device_id,f.observation_id,f.kind,f.tap_key,f.token,f.installed_version,f.advisory_id,f.severity,
 			       f.affected_range,f.fixed_version,f.source,f.mapping_confidence,a.assessment_state <> 'findings'
 			FROM advisory_findings f JOIN latest ON latest.id=f.refresh_id
 			JOIN advisory_package_assessments a USING (refresh_id,device_id,observation_id,kind,tap_key,token,installed_version)
-			WHERE f.kind='mdm-app' AND ` + scope.enrolmentIDPredicate("f.device_id") + `
+			WHERE f.kind='mdm-app' AND ` + devicescope.EnrolmentIDPredicate("f.device_id") + `
 		)
 		SELECT jsonb_build_object('deviceId',device_id::text,'sourceObservationId',observation_id::text,
 			'kind',kind,'tapKey',tap_key,'token',token,'installedVersion',installed_version,
@@ -827,7 +827,7 @@ func recordPackageRollupDevices(ctx context.Context, tx pgx.Tx, exportID uuid.UU
 		SELECT DISTINCT $1::uuid, package.device_id
 		FROM device_homebrew_inventory_current_packages package
 		JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
-		WHERE endpoint.status = 'active' AND `+scope.endpointPredicate("endpoint.id")+`
+		WHERE endpoint.status = 'active' AND `+devicescope.EndpointPredicate("endpoint.id")+`
 		ON CONFLICT DO NOTHING`, exportID, scope.userID, scope.qualified)
 	return err
 }
@@ -972,7 +972,7 @@ func writeDeviceExportPages(ctx context.Context, tx pgx.Tx, query string, scope 
 func readDeviceExportPage(ctx context.Context, tx pgx.Tx, query string, after *deviceExportKey, scope exportScope) ([]deviceExportRow, error) {
 	args := []any{deviceExportPageSize}
 	if scope.restricted {
-		query = scope.cte("$2", "$3") + query + ` WHERE ` + scope.endpointPredicate("endpoint.id")
+		query = scope.cte("$2", "$3") + query + ` WHERE ` + devicescope.EndpointPredicate("endpoint.id")
 		args = append(args, scope.userID, scope.qualified)
 		if after != nil {
 			query += ` AND (endpoint.name,endpoint.id) > ($4::text,$5::uuid)`

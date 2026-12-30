@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyname"
 	"github.com/m7kni/brewmdm-control-plane/internal/posture"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -58,7 +59,7 @@ ORDER BY endpoint_update_variant COLLATE "C", name COLLATE "C", id`)
 		return tx.Query(ctx, scope.cte("$1", "$2")+`
 SELECT endpoint.id::text, endpoint.name, endpoint.endpoint_update_variant
 FROM managed_endpoints endpoint
-WHERE endpoint.status = 'active' AND endpoint.platform = 'macos'`+scope.endpointFilter("endpoint.id")+`
+WHERE endpoint.status = 'active' AND endpoint.platform = 'macos' AND `+devicescope.EndpointPredicate("endpoint.id")+`
 ORDER BY endpoint.endpoint_update_variant COLLATE "C", endpoint.name COLLATE "C", endpoint.id`, scope.userID, scope.qualified)
 	}, func(result pgx.Rows) (Row, error) {
 		var deviceID, deviceName, variant string
@@ -116,7 +117,7 @@ LEFT JOIN device_homebrew_compliance_state state ON state.device_id = endpoint.i
 WHERE endpoint.status = 'active'`
 	var summaryArgs []any
 	if scope.restricted {
-		summaryQuery = scope.cte("$1", "$2") + summaryQuery + scope.endpointFilter("endpoint.id")
+		summaryQuery = scope.cte("$1", "$2") + summaryQuery + ` AND ` + devicescope.EndpointPredicate("endpoint.id")
 		summaryArgs = []any{scope.userID, scope.qualified}
 	}
 	err := tx.QueryRow(ctx, summaryQuery, summaryArgs...).Scan(&compliant, &nonCompliant, &unknown)
@@ -132,7 +133,7 @@ JOIN managed_endpoints endpoint ON endpoint.id = state.device_id
 WHERE endpoint.status = 'active' AND state.status = 'non-compliant'`
 	var reasonsArgs []any
 	if scope.restricted {
-		reasonsQuery = scope.cte("$1", "$2") + reasonsQuery + scope.endpointFilter("endpoint.id")
+		reasonsQuery = scope.cte("$1", "$2") + reasonsQuery + ` AND ` + devicescope.EndpointPredicate("endpoint.id")
 		reasonsArgs = []any{scope.userID, scope.qualified}
 	}
 	reasons, err := tx.Query(ctx, reasonsQuery+`
@@ -171,7 +172,7 @@ ORDER BY accepted_at, compliance_status COLLATE "C"`, window.Start.UTC(), window
 		return tx.Query(ctx, scope.cte("$3", "$4")+`
 SELECT accepted_at, compliance_status, count(*)::bigint
 FROM homebrew_containment_reports
-WHERE accepted_at >= $1 AND accepted_at < $2`+scope.endpointFilter("device_id")+`
+WHERE accepted_at >= $1 AND accepted_at < $2 AND `+devicescope.EndpointPredicate("device_id")+`
 GROUP BY accepted_at, compliance_status
 ORDER BY accepted_at, compliance_status COLLATE "C"`, window.Start.UTC(), window.End.UTC(), scope.userID, scope.qualified)
 	}, func(result pgx.Rows) (Row, error) {
@@ -243,7 +244,7 @@ JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
 WHERE endpoint.status = 'active'`
 		var args []any
 		if scope.restricted {
-			query = scope.cte("$1", "$2") + query + scope.endpointFilter("endpoint.id")
+			query = scope.cte("$1", "$2") + query + ` AND ` + devicescope.EndpointPredicate("endpoint.id")
 			args = []any{scope.userID, scope.qualified}
 		}
 		return tx.Query(ctx, query+`
@@ -274,7 +275,7 @@ func policyViolations(ctx context.Context, tx pgx.Tx, scope reportScope) (rowSou
 	activeQuery := `SELECT count(*) FROM managed_endpoints endpoint WHERE endpoint.status = 'active'`
 	var activeArgs []any
 	if scope.restricted {
-		activeQuery = scope.cte("$1", "$2") + activeQuery + scope.endpointFilter("endpoint.id")
+		activeQuery = scope.cte("$1", "$2") + activeQuery + ` AND ` + devicescope.EndpointPredicate("endpoint.id")
 		activeArgs = []any{scope.userID, scope.qualified}
 	}
 	if err := tx.QueryRow(ctx, activeQuery, activeArgs...).Scan(&active); err != nil {
@@ -309,7 +310,7 @@ func policyViolations(ctx context.Context, tx pgx.Tx, scope reportScope) (rowSou
 		args := []any{requiredKinds, requiredIdentities, refusedKinds, refusedTaps, refusedTokens}
 		if scope.restricted {
 			scopeCTE = scope.cte("$6", "$7")
-			scopeFilter = scope.endpointFilter("endpoint.id")
+			scopeFilter = ` AND ` + devicescope.EndpointPredicate("endpoint.id")
 			args = append(args, scope.userID, scope.qualified)
 		}
 		// A Mac's missing packages come first, in policy order, then its
@@ -374,7 +375,7 @@ JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
 WHERE endpoint.status = 'active'`
 	var args []any
 	if scope.restricted {
-		query = scope.cte("$1", "$2") + query + scope.endpointFilter("endpoint.id")
+		query = scope.cte("$1", "$2") + query + ` AND ` + devicescope.EndpointPredicate("endpoint.id")
 		args = []any{scope.userID, scope.qualified}
 	}
 	result, err := tx.Query(ctx, query+`
@@ -406,7 +407,7 @@ func operationOutcomeView(ctx context.Context, tx pgx.Tx, window Window, dimensi
 	args := []any{window.Start.UTC(), window.End.UTC()}
 	if scope.restricted {
 		scopeCTE = scope.cte("$3", "$4")
-		scopeFilter = scope.endpointFilter("target.endpoint_id")
+		scopeFilter = ` AND ` + devicescope.EndpointPredicate("target.endpoint_id")
 		args = append(args, scope.userID, scope.qualified)
 	}
 	var statement string

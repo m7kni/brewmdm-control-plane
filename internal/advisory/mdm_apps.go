@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 )
 
 const mdmAppKind = "mdm-app"
@@ -63,7 +64,7 @@ func readAppAssessments(ctx context.Context, tx pgx.Tx, refreshID uuid.UUID, lim
 	args := []any{refreshID, limit}
 	if scope.restricted {
 		scopeCTE, args = scope.cte("WITH", args)
-		scopeFilter = ` AND ` + scope.enrolmentIDPredicate("a.device_id")
+		scopeFilter = ` AND ` + devicescope.EnrolmentIDPredicate("a.device_id")
 	}
 	rows, err := tx.Query(ctx, scopeCTE+`SELECT a.device_id::text,i.bundle,i.platform,a.assessment_state,
 		NULLIF(i.version,''),f.advisory_id,f.fixed_version,f.severity,i.observed_at
