@@ -861,6 +861,51 @@ func TestOneEventTheDestinationRefusesIsIsolatedThenSkippedWithAReceipt(t *testi
 	}
 }
 
+func TestReplacingTheDestinationPreservesQueueOrder(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newFixture(t, func(settings *Settings) {
+		settings.BatchEvents = 3
+		settings.RetryBase = time.Second
+		settings.RetryMax = time.Second
+	})
+	const isolateAfter, skipAfter = 2, 2
+	f.service.limits.IsolateAfterRefusals = isolateAfter
+	f.service.limits.SkipAfterRefusals = skipAfter
+	f.configure(t)
+	ids := f.events(t, f.clock.Add(time.Second), 2)
+	f.sender.poison = map[string]FailureCode{ids[0]: FailureRefused}
+	for attempt := range isolateAfter + skipAfter {
+		f.advance(time.Second)
+		outcome, err := f.service.DeliverOnce(ctx)
+		if err != nil || outcome.Failure == nil || *outcome.Failure != FailureRefused {
+			t.Fatalf("attempt %d at original destination: %+v %v", attempt+1, outcome, err)
+		}
+	}
+
+	const replacement = "https://logs2.example.test/ingest"
+	if _, err := f.service.Configure(ctx, f.owner, Input{Kind: KindHTTPS, Endpoint: replacement}); err != nil {
+		t.Fatal(err)
+	}
+	f.sender.poison = nil
+	if outcome, err := f.service.DeliverOnce(ctx); err != nil || outcome.Failure != nil || outcome.Idle {
+		t.Fatalf("delivery to replacement destination: %+v %v", outcome, err)
+	}
+	if len(f.sender.batches) != 1 || f.sender.batches[0].target.Endpoint != replacement {
+		t.Fatal("expected one batch accepted at the replacement destination")
+	}
+	records := f.sender.batches[0].records
+	if len(records) == 0 || records[0].ID != ids[0] {
+		t.Fatal("replacement destination did not receive the pending head first")
+	}
+	if len(records) < 2 || records[1].ID != ids[1] {
+		t.Fatal("replacement destination did not receive the next pending event in the first batch")
+	}
+	if view, err := f.service.Get(ctx); err != nil || view.Gap != nil {
+		t.Fatalf("expected no gap after delivery to replacement destination: %+v %v", view.Gap, err)
+	}
+}
+
 func TestAStrugglingOrUnauthorisedDestinationNeverCausesASkip(t *testing.T) {
 	t.Parallel()
 	for _, code := range []FailureCode{FailureServerError, FailureRejected, FailureUnreachable, FailureTLS, FailureTimeout} {
