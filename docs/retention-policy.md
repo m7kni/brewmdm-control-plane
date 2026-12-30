@@ -13,6 +13,10 @@ The raw inventory evidence window also covers the status reports a device sends 
 
 The raw inventory evidence window also covers Homebrew availability lists, measured from activation. BrewMDM keeps the active list, the most recently activated complete list and any list named in a disagreement, even a resolved one. It leaves incomplete lists alone. Large lists can take more than one retention run to clear.
 
+Policy evidence also has per-device limits that apply when a report arrives, independently of the retention windows. BrewMDM keeps up to 16 install-candidate licence reports, ordered by server receipt time, and up to 64 policy application receipts and 64 application refusal records. When application receipts reach the limit, BrewMDM reserves space for the incoming receipt, the latest outcome for the latest delivery and the first successful receipt used by current setup progress. Older evidence can be removed as new evidence arrives.
+
+Transient authentication/device state maintenance removes superseded tap trust reports, keeping the latest report for each device and policy revision. Only the latest report for a revision can be replayed; an older report is refused even if maintenance has not removed it yet.
+
 BrewMDM keeps completed maintenance runs and quota and retention receipts for 90 days after completion. Each completed retention run clears up to 10000 eligible records from each of the three tables. It keeps unfinished runs, runs still referenced by a scheduler cursor or receipt, and the latest completion and latest failure for each job. It also keeps external device metadata runs linked to a sync record and retention runs while a receipt could belong to them. This lets interrupted work resume and keeps maintenance health available even after a long pause. A run’s policy snapshot expires with the run. The audit log window does not change.
 
 Migration waves are outside these windows. A closed wave keeps its serial numbers and notes until someone removes the rows from the wave; closing it deletes nothing.
