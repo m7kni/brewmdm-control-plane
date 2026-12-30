@@ -1,4 +1,4 @@
-// Synthetic answers for src/app/route-walk.test.mjs: one record of every kind the
+// Synthetic answers for the route walk: one record of every kind the
 // console links to, so that every list has a link to follow.
 import postureDeviceFixture from '../../src/features/mdm-posture/device.fixture.json' with { type: 'json' }
 import postureFleetFixture from '../../src/features/mdm-posture/fleet.fixture.json' with { type: 'json' }
