@@ -1282,7 +1282,7 @@ func TestRemovalReportsTheFinalBatch(t *testing.T) {
 	headAt := f.clock.Add(time.Second)
 	causes := make([]map[string]any, 32)
 	for i := range causes {
-		causes[i] = map[string]any{"kind": "priority", "revision": i + 1}
+		causes[i] = map[string]any{"key": "example.setting", "kind": "priority", "revision": i + 1}
 	}
 	entry, err := audit.NewMDMProfileLayerComposed(uuid.New(), uuid.New(), 1, "imperative", causes, headAt)
 	if err != nil {
