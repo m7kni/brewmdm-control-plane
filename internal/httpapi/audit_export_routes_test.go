@@ -160,17 +160,22 @@ func TestAuditExportHistoryCatalogueAndRedownloadUseClosedRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, required := range map[string]string{
-		"/api/v1/audit-events/exports":                                      "requestedByUserId",
-		"/api/v1/audit-events/export-event-types":                           "endpoint.enrolled",
-		"/api/v1/audit-events/exports/5a33abf4-14a7-4e75-ad4e-c0e562a5753d": "application/json",
+		"/api/v1/audit-events/exports":                                      `"requestedByUserId":"7fa55824-4251-4bd9-99a8-e087c293e474"`,
+		"/api/v1/audit-events/export-event-types":                           `"endpoint.enrolled"`,
+		"/api/v1/audit-events/exports/5a33abf4-14a7-4e75-ad4e-c0e562a5753d": `{}`,
 	} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
 		request.Header.Set("Sec-Fetch-Site", "same-origin")
 		request.Header.Set("Sec-Fetch-Mode", "cors")
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, request)
-		if response.Code != http.StatusOK || (!strings.Contains(response.Body.String(), required) && !strings.Contains(response.Header().Get("Content-Type"), required)) {
-			t.Fatalf("GET %s status=%d headers=%v body=%s", path, response.Code, response.Header(), response.Body.String())
+		result := response.Result()
+		_ = result.Body.Close()
+		if result.StatusCode != http.StatusOK || result.Header.Get("Content-Type") != "application/json" || !strings.Contains(response.Body.String(), required) {
+			t.Fatalf("GET %s status=%d headers=%v body=%s", path, result.StatusCode, result.Header, response.Body.String())
+		}
+		if got := result.Header.Values("Cache-Control"); len(got) != 1 || got[0] != "no-store" {
+			t.Errorf("GET %s: Cache-Control = %q, want [\"no-store\"]", path, got)
 		}
 	}
 	if service.openActor != "7fa55824-4251-4bd9-99a8-e087c293e474" {
