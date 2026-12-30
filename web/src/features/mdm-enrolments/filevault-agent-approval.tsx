@@ -19,7 +19,7 @@ import {
   createAPITokenApiClient,
   type APIToken,
 } from '../api-tokens/api-tokens-api'
-import { reasonLabels } from './activation-lock'
+import { reasonLabels } from './secret-reveal-reasons'
 
 export type FileVaultApprovalApi = Pick<
   OwnerApiClient,
