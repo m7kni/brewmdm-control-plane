@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import type { MDMTypedDeviceFacts, MDMTypedItem } from '../../admin-api'
-import { Panel, Table, Timestamp } from '../../components'
-import { IdentifierCopy } from './fleet-surface-contracts'
+import { IdentifierCopy, Panel, Table, Timestamp } from '../../components'
 
 const typedFactLabels: Readonly<Record<string, string>> = {
   'device.operating-system.version': 'OS version',
@@ -219,7 +218,11 @@ function TypedFact({
         )}
       </p>
       {item.reportId !== null && (
-        <IdentifierCopy label="typed status report ID" value={item.reportId} />
+        <IdentifierCopy
+          variant="ghost"
+          label="typed status report ID"
+          value={item.reportId}
+        />
       )}
       {softwareUpdateInvalidNote(item) !== null && (
         <p>{softwareUpdateInvalidNote(item)}</p>
@@ -297,6 +300,7 @@ function TypedFact({
                     value={{ kind: 'rfc3339', value: record.observedAt }}
                   />
                   <IdentifierCopy
+                    variant="ghost"
                     label="element report ID"
                     value={record.reportId}
                   />

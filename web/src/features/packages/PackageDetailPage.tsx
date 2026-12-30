@@ -24,6 +24,7 @@ import {
   QueryBoundary,
   RefreshButton,
   Table,
+  IdentifierCopy,
   Timestamp,
   type TableColumn,
 } from '../../components'
@@ -41,11 +42,7 @@ import {
   summarizePackageVersions,
 } from './PackagesPage'
 import './packages.css'
-import {
-  CopyableIdentifier,
-  downloadVisibleCSV,
-  visibleCSV,
-} from './software-surface'
+import { downloadVisibleCSV, visibleCSV } from './software-surface'
 import {
   catalogueEnrichmentKey,
   globalPopularityLabel,
@@ -176,7 +173,7 @@ function PackageDetail({
             {
               label: 'Identity',
               value: (
-                <CopyableIdentifier value={identity} label="package identity" />
+                <IdentifierCopy value={identity} label="package identity" />
               ),
             },
             ...(enrichment?.globalPopularity == null
@@ -426,7 +423,7 @@ function PackageInstallations({
       key: 'deviceId',
       header: 'Device ID',
       render: (item) => (
-        <CopyableIdentifier value={item.deviceId} label="device ID" />
+        <IdentifierCopy value={item.deviceId} label="device ID" />
       ),
     },
     {

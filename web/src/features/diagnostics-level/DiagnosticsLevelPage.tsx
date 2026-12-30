@@ -29,13 +29,13 @@ import {
   validateUUIDIdentifier,
   Table,
   Timestamp,
+  IdentifierCopy,
   type TableColumn,
   type TableSort,
 } from '../../components'
 import { useAddressDraft } from '../../lib/use-applied-draft'
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
 import { useConsoleQuery } from '../../lib/use-console-query'
-import { CopyIdentifier } from '../operations/operations-surface-utils'
 import {
   DiagnosticsTargetPicker,
   type DiagnosticsTarget,
@@ -957,7 +957,11 @@ export function DiagnosticsOverridesTable({
       key: 'id',
       header: 'ID',
       render: (entry) => (
-        <CopyIdentifier label={`${entry.scope} ID`} value={entry.id} />
+        <IdentifierCopy
+          variant="ghost"
+          label={`${entry.scope} ID`}
+          value={entry.id}
+        />
       ),
     },
     {

@@ -398,7 +398,7 @@ func (service *Service) LinkRecipientTx(ctx context.Context, tx pgx.Tx, token st
 		return uuid.Nil, err
 	}
 	if reason != "" {
-		return uuid.Nil, ErrRefused
+		return uuid.Nil, enrolmentlife.RefuseLinkRecipient(found.identity.UserID, reason, ErrRefused)
 	}
 	return found.identity.UserID, nil
 }

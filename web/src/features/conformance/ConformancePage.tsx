@@ -31,7 +31,6 @@ import {
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { changedParameters } from '../../lib/url-parameters'
 import { useConsoleQuery } from '../../lib/use-console-query'
-import { CopyIdentifier } from '../operations/operations-surface-utils'
 import {
   createConformanceApi,
   type ConformanceFinding,
@@ -271,7 +270,8 @@ export function ConformancePage() {
                         render: (item) => (
                           <>
                             <Badge tone="neutral">Package: {item.kind}</Badge>{' '}
-                            <CopyIdentifier
+                            <IdentifierCopy
+                              variant="ghost"
                               value={item.identity}
                               label="package identity"
                             >
@@ -286,7 +286,7 @@ export function ConformancePage() {
                               ) : (
                                 item.identity
                               )}
-                            </CopyIdentifier>
+                            </IdentifierCopy>
                           </>
                         ),
                       },
@@ -313,7 +313,8 @@ export function ConformancePage() {
                         key: 'deviceId',
                         header: 'Device',
                         render: (item) => (
-                          <CopyIdentifier
+                          <IdentifierCopy
+                            variant="ghost"
                             value={item.deviceId}
                             label="device ID"
                           >
@@ -328,7 +329,7 @@ export function ConformancePage() {
                             ) : (
                               item.deviceId
                             )}
-                          </CopyIdentifier>
+                          </IdentifierCopy>
                         ),
                       },
                       {

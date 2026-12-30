@@ -30,6 +30,7 @@ import {
   Skeleton,
   Timestamp,
   Table,
+  IdentifierCopy,
   type TableColumn,
   type TableSort,
 } from '../../components'
@@ -56,7 +57,7 @@ import {
   type DeviceGroup,
 } from '../fleet/device-groups-api'
 import type { EndpointSelectionState } from './operation-view'
-import { CopyIdentifier, downloadVisibleCSV } from './operations-surface-utils'
+import { downloadVisibleCSV } from './operations-surface-utils'
 
 type LoadState = 'loading' | 'ready' | 'failed' | 'partial-failed'
 
@@ -303,7 +304,11 @@ export function OperationSchedulesPanel({
           <strong>
             {schedule.operation} {schedule.packageIdentity}
           </strong>{' '}
-          <CopyIdentifier label="schedule ID" value={schedule.id} />
+          <IdentifierCopy
+            variant="ghost"
+            label="schedule ID"
+            value={schedule.id}
+          />
           {schedule.group ? (
             <span>
               {' '}
@@ -377,7 +382,8 @@ export function OperationSchedulesPanel({
               >
                 Open operation
               </Link>
-              <CopyIdentifier
+              <IdentifierCopy
+                variant="ghost"
                 label="operation ID"
                 value={schedule.operationId}
               />
@@ -392,7 +398,11 @@ export function OperationSchedulesPanel({
               >
                 Open campaign
               </Link>
-              <CopyIdentifier label="campaign ID" value={schedule.campaignId} />
+              <IdentifierCopy
+                variant="ghost"
+                label="campaign ID"
+                value={schedule.campaignId}
+              />
             </>
           ) : null}
           <Button
@@ -631,7 +641,11 @@ export function OperationSchedulesPanel({
         {detailState === 'ready' && detail !== null ? (
           <>
             <p>
-              <CopyIdentifier label="schedule ID" value={detail.id} />
+              <IdentifierCopy
+                variant="ghost"
+                label="schedule ID"
+                value={detail.id}
+              />
             </p>
             <p>
               {detail.endpointIds.length} frozen device
@@ -640,7 +654,11 @@ export function OperationSchedulesPanel({
             <ul>
               {detail.endpointIds.map((id) => (
                 <li key={id}>
-                  <CopyIdentifier label="device ID" value={id} />
+                  <IdentifierCopy
+                    variant="ghost"
+                    label="device ID"
+                    value={id}
+                  />
                 </li>
               ))}
             </ul>
@@ -1072,7 +1090,11 @@ function CreateSchedulePanel({
                 <ul>
                   {selected.map((id) => (
                     <li key={id}>
-                      <CopyIdentifier label="device ID" value={id} />{' '}
+                      <IdentifierCopy
+                        variant="ghost"
+                        label="device ID"
+                        value={id}
+                      />{' '}
                       <Button
                         variant="outline"
                         type="button"

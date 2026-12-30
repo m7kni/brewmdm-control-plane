@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-protocol/go/brewcommandtelemetry"
+	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -27,6 +28,7 @@ var ErrDeviceInactive = errors.New("command analytics device is not active")
 const UserOriginFreshness = 15 * time.Minute
 
 const maximumInvocationCount = brewcommandtelemetry.BrewCommandTelemetryV1MaximumInvocationCount
+const reportFutureSkew = time.Duration(protocol.DeviceFactsV1MaximumFutureSkewSeconds) * time.Second
 
 type UserOriginStatus string
 
@@ -74,7 +76,8 @@ func (s *Store) Record(ctx context.Context, device string, telemetry brewcommand
 		return ErrInvalidInput
 	}
 	end, err := time.Parse(time.RFC3339, telemetry.WindowEndedAt)
-	if err != nil {
+	latest := time.Now().Add(reportFutureSkew)
+	if err != nil || end.After(latest) {
 		return ErrInvalidInput
 	}
 	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
@@ -90,7 +93,7 @@ func (s *Store) Record(ctx context.Context, device string, telemetry brewcommand
 				return ErrInvalidInput
 			}
 			last, parseErr := time.Parse(time.RFC3339, counter.LastRunAt)
-			if parseErr != nil {
+			if parseErr != nil || last.After(latest) {
 				return ErrInvalidInput
 			}
 			_, err = tx.Exec(ctx, `INSERT INTO command_analytics_counters (device_id, window_started_at, window_ended_at, subcommand, argument_shape, invocation_count, last_run_at) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (device_id, window_started_at, window_ended_at, subcommand, argument_shape) DO UPDATE SET invocation_count = GREATEST(command_analytics_counters.invocation_count, EXCLUDED.invocation_count), last_run_at = GREATEST(command_analytics_counters.last_run_at, EXCLUDED.last_run_at)`, id, start.UTC(), end.UTC(), string(counter.Subcommand), string(counter.ArgumentShape), int64(counter.InvocationCount), last.UTC())
@@ -125,7 +128,8 @@ func (s *Store) record(ctx context.Context, device string, telemetry brewcommand
 		return ErrInvalidInput
 	}
 	end, err := time.Parse(time.RFC3339, telemetry.WindowEndedAt)
-	if err != nil {
+	latest := time.Now().Add(reportFutureSkew)
+	if err != nil || end.After(latest) {
 		return ErrInvalidInput
 	}
 	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
@@ -147,7 +151,7 @@ func (s *Store) record(ctx context.Context, device string, telemetry brewcommand
 				return ErrInvalidInput
 			}
 			last, parseErr := time.Parse(time.RFC3339, counter.LastRunAt)
-			if parseErr != nil {
+			if parseErr != nil || last.After(latest) {
 				return ErrInvalidInput
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO command_analytics_user_origin_counters (device_id, window_started_at, window_ended_at, subcommand, argument_shape, invocation_count, last_run_at) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (device_id, window_started_at, window_ended_at, subcommand, argument_shape) DO UPDATE SET invocation_count = GREATEST(command_analytics_user_origin_counters.invocation_count, EXCLUDED.invocation_count), last_run_at = GREATEST(command_analytics_user_origin_counters.last_run_at, EXCLUDED.last_run_at)`, id, start.UTC(), end.UTC(), string(counter.Subcommand), string(counter.ArgumentShape), int64(counter.InvocationCount), last.UTC()); err != nil {
@@ -244,7 +248,7 @@ func (s *Store) Windows(ctx context.Context, device string) ([]Window, error) {
 	})
 }
 
-// Sweep removes only completed windows strictly older than cutoff in a bounded batch.
+// Sweep removes a bounded batch of windows that ended or were accepted strictly before cutoff.
 func Sweep(ctx context.Context, tx pgx.Tx, cutoff time.Time, batch int32) (int64, error) {
 	if ctx == nil || tx == nil || cutoff.IsZero() || batch <= 0 {
 		return 0, ErrInvalidInput
@@ -254,14 +258,14 @@ func Sweep(ctx context.Context, tx pgx.Tx, cutoff time.Time, batch int32) (int64
 		WITH owned_candidates AS (
 			SELECT 'owned'::text AS origin, device_id, window_started_at, window_ended_at
 			FROM command_analytics_windows
-			WHERE window_ended_at < $1
+			WHERE window_ended_at < $1 OR accepted_at < $1
 			ORDER BY window_ended_at, device_id
 			LIMIT $2
 			FOR UPDATE SKIP LOCKED
 		), user_origin_candidates AS (
 			SELECT 'user-origin'::text AS origin, device_id, window_started_at, window_ended_at
 			FROM command_analytics_user_origin_windows
-			WHERE window_ended_at < $1
+			WHERE window_ended_at < $1 OR accepted_at < $1
 			ORDER BY window_ended_at, device_id
 			LIMIT $2
 			FOR UPDATE SKIP LOCKED

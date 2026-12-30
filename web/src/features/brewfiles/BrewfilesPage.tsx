@@ -21,6 +21,7 @@ import {
   Panel,
   Skeleton,
   Table,
+  IdentifierCopy,
   Timestamp,
   type TableColumn,
 } from '../../components'
@@ -44,11 +45,7 @@ import {
   removeBrewfileRow,
   type BrewfileRowKind,
 } from './brewfile-source'
-import {
-  CopyableIdentifier,
-  downloadVisibleCSV,
-  visibleCSV,
-} from '../packages/software-surface'
+import { downloadVisibleCSV, visibleCSV } from '../packages/software-surface'
 import { useUnsavedChanges } from '../../components/unsaved-changes'
 
 export function BrewfilesPage() {
@@ -405,7 +402,7 @@ export function BrewfilesPage() {
         <>
           <strong>{item.name}</strong>
           <br />
-          <CopyableIdentifier value={item.id} label="Brewfile ID" />
+          <IdentifierCopy value={item.id} label="Brewfile ID" />
         </>
       ),
     },
@@ -419,10 +416,7 @@ export function BrewfilesPage() {
           ) : (
             <>
               Device{' '}
-              <CopyableIdentifier
-                value={item.targetDeviceId}
-                label="device ID"
-              />
+              <IdentifierCopy value={item.targetDeviceId} label="device ID" />
             </>
           )
         ) : (
@@ -434,10 +428,7 @@ export function BrewfilesPage() {
                 {groupNames.get(item.targetGroup.groupId)}
               </Link>
             ) : null}{' '}
-            <CopyableIdentifier
-              value={item.targetGroup.groupId}
-              label="group ID"
-            />
+            <IdentifierCopy value={item.targetGroup.groupId} label="group ID" />
             , revision {item.targetGroup.revision}, priority{' '}
             {item.targetGroup.priority}
           </>
@@ -551,7 +542,7 @@ export function BrewfilesPage() {
               <ul aria-label={`${item.name} delivery history`}>
                 {histories[item.id]!.map((entry) => (
                   <li key={`${entry.endpointId}-${entry.policyRevision}`}>
-                    <CopyableIdentifier
+                    <IdentifierCopy
                       value={entry.endpointId}
                       label="device ID"
                     />{' '}

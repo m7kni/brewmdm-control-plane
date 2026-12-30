@@ -75,16 +75,16 @@ func validRuntimeSettingChange(f RuntimeSettingChangeFact, agent bool) bool {
 	if f.Actor == uuid.Nil || len(f.Key) > 96 || !runtimeSettingKey.MatchString(f.Key) || f.Revision <= 0 || !validAuditOccurredAt(f.At) {
 		return false
 	}
-	if !agent {
-		return f.Session != uuid.Nil && validRuntimeSettingValue(f.Before) && validRuntimeSettingValue(f.After)
-	}
-	if f.Session != uuid.Nil {
+	if agent != (f.Session == uuid.Nil) {
 		return false
 	}
 	if f.Key == "mail.connection" {
 		return mailPresenceFact(f.Before) && mailPresenceFact(f.After)
 	}
-	return len(f.Before) == 0 && len(f.After) == 0
+	if agent {
+		return len(f.Before) == 0 && len(f.After) == 0
+	}
+	return validRuntimeSettingValue(f.Before) && validRuntimeSettingValue(f.After)
 }
 
 func mailPresenceFact(value json.RawMessage) bool {

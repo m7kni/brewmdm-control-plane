@@ -42,7 +42,7 @@ test('every Lane G route uses the frozen surface vocabulary', async () => {
   for (const [route, paths] of Object.entries(laneGSurfaces)) {
     const contents = await laneGSource(paths)
     assert.match(contents, /Timestamp/, `${route}: shared Timestamp`)
-    assert.match(contents, /CopyIdentifier/, `${route}: copy affordance`)
+    assert.match(contents, /<IdentifierCopy\b/, `${route}: copy affordance`)
     assert.match(contents, /Download visible CSV/, `${route}: visible CSV`)
     assert.doesNotMatch(contents, /<button(?:\s|>)/, `${route}: Button only`)
   }
