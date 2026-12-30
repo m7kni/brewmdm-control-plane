@@ -287,8 +287,12 @@ substitute.
 ## Re-enrolment and channel binding
 
 An enrolment profile can come from an Owner, the employee page, an enrolment
-link or account-driven enrolment. If Apple attested a UDID for the identity,
-Authenticate must name that UDID.
+link or account-driven enrolment. When Authenticate names a UDID that already
+has a device record, BrewMDM compares it with the UDID Apple attested, if any.
+Apple can attest a provisioning UDID instead. If the two differ, the serial
+number Apple attested must match the serial number already on the record.
+The serial number in the current request cannot supply that match. This check
+does not apply to a new device record.
 
 After CheckOut, release or retirement, a self-service profile can return to the
 same record when BrewMDM can verify the previous holder. Otherwise an Owner or

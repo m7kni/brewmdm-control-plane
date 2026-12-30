@@ -18,11 +18,17 @@ type EnrolmentReturn struct {
 	NeedsApproval          bool
 }
 
-// MatchesAttestedUDID checks the issued certificate, independently of profile source.
+// MatchesAttestedUDID checks an existing device record under the channel and
+// target locks, before Authenticate creates a row or records its serial. Apple
+// can attest a provisioning UDID, so the stored serial can establish a match.
 func MatchesAttestedUDID(ctx context.Context, tx pgx.Tx, certificate []byte, udid string) (bool, error) {
 	var matches bool
-	err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM mdm_acme_enrolment_attestations
- WHERE certificate_sha256=$1 AND attested_udid IS NOT NULL AND attested_udid<>$2)`, certificate, udid).Scan(&matches)
+	err := tx.QueryRow(ctx, `SELECT NOT EXISTS (
+ SELECT FROM mdm_acme_enrolment_attestations a
+ JOIN mdm_devices d ON d.device_channel_id=$2
+ WHERE a.certificate_sha256=$1 AND a.attested_udid IS NOT NULL AND a.attested_udid<>$2
+ AND (NULLIF(d.serial_number,'') IS NULL OR a.attested_serial IS DISTINCT FROM d.serial_number)
+ )`, certificate, udid).Scan(&matches)
 	return matches, err
 }
 
