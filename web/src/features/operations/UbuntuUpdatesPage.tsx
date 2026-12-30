@@ -13,6 +13,7 @@ import {
   Table,
   Timestamp,
 } from '../../components'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
 import { OperationsPermissionDenied } from './operation-view'
@@ -36,8 +37,9 @@ export function UbuntuUpdatesPage({
   readonly client?: UbuntuUpdatesApiClient
 }) {
   const api = useMemo(() => client ?? createUbuntuUpdatesApiClient(), [client])
-  const { hasCapability } = useCapabilities()
-  const mayRead = hasCapability('operations.read')
+  const session = useCapabilities()
+  const mayRead = session.hasCapability('operations.read')
+  const canOpenDevices = consoleLinkVisible('fleet-device', session)
   const [searchParams, setSearchParams] = useSearchParams()
   const stateFilter = searchParams.get('state') ?? ''
 
@@ -188,9 +190,18 @@ export function UbuntuUpdatesPage({
               {
                 key: 'deviceName',
                 header: 'Device',
-                render: (row) => (
-                  <Link to={`/devices/${row.deviceId}`}>{row.deviceName}</Link>
-                ),
+                render: (row) =>
+                  canOpenDevices ? (
+                    <Link
+                      to={consoleHref('fleet-device', {
+                        deviceId: row.deviceId,
+                      })}
+                    >
+                      {row.deviceName}
+                    </Link>
+                  ) : (
+                    row.deviceName
+                  ),
               },
               {
                 key: 'state',

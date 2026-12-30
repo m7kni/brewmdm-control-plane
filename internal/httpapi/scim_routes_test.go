@@ -341,27 +341,7 @@ func TestSCIMMappingSerializesWithNativeDisplayName(t *testing.T) {
 	if _, err := gate.Exec(ctx, `SELECT external_group_id FROM scim_group_role_mappings WHERE external_group_id=$1 FOR UPDATE`, group); err != nil {
 		t.Fatal(err)
 	}
-	tick := time.NewTicker(10 * time.Millisecond)
-	defer tick.Stop()
-	waitBehind := func(operation string, blocker int, done <-chan int) int {
-		t.Helper()
-		for {
-			var pid int
-			if err := h.AdminPool().QueryRow(ctx, `SELECT COALESCE((SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1::integer=ANY(pg_blocking_pids(pid))),0)`, blocker).Scan(&pid); err != nil {
-				t.Fatal(err)
-			}
-			if pid != 0 {
-				return pid
-			}
-			select {
-			case status := <-done:
-				t.Fatalf("%s returned HTTP %d before queuing behind its predecessor", operation, status)
-			case <-tick.C:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-		}
-	}
+	waitBehind := scimRequestWaiter(ctx, t, h)
 	mapping := put("/api/v1/scim/group-mappings/"+group, body)
 	mappingPID := waitBehind("SCIM mapping", int(gate.Conn().PgConn().PID()), mapping)
 	name := put("/api/v1/access/users/"+member.String()+"/display-name", `{"displayName":"Console Fixture"}`)
@@ -395,6 +375,135 @@ func TestSCIMMappingSerializesWithNativeDisplayName(t *testing.T) {
 	var noOps int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM scim_provisioning_audit_events WHERE operation='mapping.set' AND outcome='no-op' AND subject_id=$1 AND actor_kind='browser-user' AND actor_id=$2`, group, owner.session.UserID).Scan(&noOps); err != nil || noOps != 1 {
 		t.Errorf("mapping no-op audit count=%d err=%v, want one event", noOps, err)
+	}
+}
+
+func scimRequestWaiter(ctx context.Context, t *testing.T, h *testdb.Harness) func(string, int, <-chan int) int {
+	return func(operation string, blocker int, done <-chan int) int {
+		t.Helper()
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			var pid int
+			if err := h.AdminPool().QueryRow(ctx, `SELECT COALESCE((SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1::integer=ANY(pg_blocking_pids(pid))),0)`, blocker).Scan(&pid); err != nil {
+				t.Fatal(err)
+			}
+			if pid != 0 {
+				return pid
+			}
+			select {
+			case status := <-done:
+				t.Fatalf("%s returned HTTP %d before queuing behind its predecessor", operation, status)
+			case <-tick.C:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+	}
+}
+
+func TestSCIMGroupPatchLifecycle(t *testing.T) {
+	t.Parallel()
+	h := startSCIMRouteHarness(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	var requests sync.WaitGroup
+	defer func() { cancel(); requests.Wait() }()
+	pool := h.ApplicationPool()
+	owner, _, _, _ := seedSCIMRouteIdentities(ctx, t, h)
+	service, err := scim.NewService(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := service.RotateBearer(ctx, owner.session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor, ok := service.VerifyBearer(ctx, token)
+	if !ok {
+		t.Fatal("fixture bearer not recognised")
+	}
+	router := chi.NewRouter()
+	if err := MountSCIMRoutes(router, &SCIMRoutesConfig{Service: service, Sessions: owner, ExpectedOrigin: "https://console.example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	provision := func(subject string) string {
+		t.Helper()
+		user, err := service.UpsertUser(ctx, actor, scim.User{ExternalID: subject, UserName: subject + "@example.test", Active: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return user.ID
+	}
+	first, second := provision("first"), provision("second")
+	const group = "fixture-group"
+	if err := setFixtureMapping(ctx, service, owner.session, group, scim.RoleOperator); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ReplaceGroup(ctx, actor, scim.Group{ID: group, DisplayName: "Fixture Group", Members: []string{first}}); err != nil {
+		t.Fatal(err)
+	}
+	checkAccess := func(want string) {
+		t.Helper()
+		var ids []string
+		if err := pool.QueryRow(ctx, `SELECT ARRAY(SELECT s.id::text FROM scim_identities s JOIN access_assignments a USING(user_id) WHERE a.role_source='scim' AND a.role='operator')`).Scan(&ids); err != nil {
+			t.Fatal(err)
+		}
+		if len(ids) != 1 || ids[0] != want {
+			t.Errorf("mapped operators = %v, want only %s", ids, want)
+		}
+	}
+	checkAccess(first)
+	patch := func(op, id string) <-chan int {
+		body := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"` + op + `","path":"members","value":[{"value":"` + id + `"}]}]}`
+		request := httptest.NewRequestWithContext(ctx, http.MethodPatch, "/scim/v2/Groups/"+group, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/scim+json")
+		request.Header.Set("Authorization", "Bearer "+token)
+		done := make(chan int, 1)
+		requests.Go(func() {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			done <- response.Code
+		})
+		return done
+	}
+	// Queue both requests in a known order before releasing the transaction.
+	gate, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gate.Rollback(ctx) }()
+	if err := auth.AcquireOwnerInvariantLock(ctx, gate); err != nil {
+		t.Fatal(err)
+	}
+	waitBehind := scimRequestWaiter(ctx, t, h)
+	remove := patch("remove", first)
+	pid := waitBehind("remove", int(gate.Conn().PgConn().PID()), remove)
+	add := patch("add", second)
+	waitBehind("add", pid, add)
+	if err := gate.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, done := range []<-chan int{remove, add} {
+		select {
+		case status := <-done:
+			if status != http.StatusOK {
+				t.Fatalf("group PATCH status = %d", status)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	got, err := service.GetGroup(ctx, group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DisplayName != "Fixture Group" || len(got.Members) != 1 || got.Members[0] != second {
+		t.Errorf("unexpected group after PATCH: %+v", got)
+	}
+	checkAccess(second)
+	var events, states int
+	if err := pool.QueryRow(ctx, `SELECT count(*),count(DISTINCT details_digest) FROM scim_provisioning_audit_events WHERE operation='group.replace' AND subject_id=$1 AND actor_kind='scim-credential' AND actor_id=$2 AND outcome='changed'`, group, actor.CredentialID).Scan(&events, &states); err != nil || events != 3 || states != 3 {
+		t.Errorf("group audit events = %d, distinct states = %d, want creation and two patches, err=%v", events, states, err)
 	}
 }
 

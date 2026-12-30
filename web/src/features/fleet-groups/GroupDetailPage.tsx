@@ -67,7 +67,11 @@ import '../fleet/fleet.css'
 import { AgentRolloutPanel } from './AgentRolloutPanel'
 import { GitGroupProposal } from './GitGroupProposal'
 import { GroupAddDevices } from './GroupAddDevices'
-import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
+import {
+  consoleHref,
+  consoleLinkVisible,
+  type ConsoleRouteId,
+} from '../../lib/console-links'
 import {
   deleteGroup,
   loadAssignedItems,
@@ -972,6 +976,15 @@ const assignmentSortValues = {
   relation: (item: AssignedItem) => assignedItemRelationLabel(item.relation),
 }
 
+const assignedItemLinkRoutes: Partial<
+  Record<AssignedItem['kind'], ConsoleRouteId>
+> = {
+  profile: 'mdm-configuration',
+  app: 'mdm-apps-catalogue',
+  'profile-layer': 'mdm-profiles',
+  'declaration-layer': 'mdm-declarations',
+}
+
 function AssignedItemsTab({
   currentRevision,
   linuxOnly,
@@ -1038,12 +1051,9 @@ function AssignedItemsTab({
       sortKey: 'name',
       render: (item) => {
         const path = assignedItemPath(item.kind, item.id)
+        const route = assignedItemLinkRoutes[item.kind]
         const visible =
-          item.kind === 'profile-layer'
-            ? consoleLinkVisible('mdm-profiles', session)
-            : item.kind === 'declaration-layer'
-              ? consoleLinkVisible('mdm-declarations', session)
-              : true
+          route === undefined || consoleLinkVisible(route, session)
         return path === null || !visible ? (
           item.name
         ) : (

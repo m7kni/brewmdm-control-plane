@@ -230,6 +230,11 @@ anybody in to the console.
 An Owner or Admin can change a mapping with recent confirmation or use a full
 agent credential. The audit log names the credential and its actual issuer.
 
+Concurrent SCIM group membership patches are applied one at a time against the
+current stored membership. For a mapped group, the membership change,
+role updates and provisioning audit record commit together. See the
+[SCIM API reference](../../api/reference/scim.md) for the group routes.
+
 In **Settings > Authentication**, open **SCIM provisioning** to map a directory
 group to Admin, Operator, Auditor or an active custom role. Choose which devices
 that role covers. An Admin mapping must be fleet-wide. The directory cannot grant

@@ -16,11 +16,10 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
-func (store *PostgresStore) removeAssignmentTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, session auth.Session, current persistedAssignment, enrolment uuid.UUID, identifier, commandUUID string, payload []byte, key, fingerprint [sha256.Size]byte, target schema.Target, now time.Time) (Removal, error) {
+func (store *PostgresStore) removeAssignmentTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, session auth.Session, current persistedAssignment, enrolment uuid.UUID, identifier, commandUUID string, payload []byte, key, fingerprint [sha256.Size]byte, now time.Time) (Removal, error) {
 	if err := scope.Require(tx, []uuid.UUID{enrolment}); err != nil {
 		return Removal{}, err
 	}
@@ -45,7 +44,7 @@ func (store *PostgresStore) removeAssignmentTx(ctx context.Context, tx pgx.Tx, s
 		return Removal{}, err
 	}
 	var present bool
-	var raw []byte
+	var raw, digest []byte
 	var profileID uuid.UUID
 	var source string
 	err = tx.QueryRow(ctx, `SELECT assignment.desired_present,profile.id,profile.raw_profile,profile.source FROM mdm_profile_assignments assignment
@@ -61,16 +60,14 @@ JOIN mdm_profiles profile ON profile.id=COALESCE(assignment.desired_profile_id,a
 			return Removal{}, err
 		}
 	}
-	// The authority union can contain larger immutable versions than this one.
-	validator, err := NewValidator(16 << 20)
+	if err := tx.QueryRow(ctx, `SELECT raw_sha256 FROM mdm_profiles WHERE id=$1`, profileID).Scan(&digest); err != nil {
+		return Removal{}, err
+	}
+	incoming, err := storedProfileDigest(nil, raw, digest, nil)
 	if err != nil {
 		return Removal{}, err
 	}
-	profile, err := validator.Validate(raw, target)
-	if err != nil {
-		return Removal{}, err
-	}
-	setDigest, err := profileAuthorityForPresentation(ctx, tx, validator, enrolment, profile, target, current.visibleName != "")
+	setDigest, err := profileAuthoritySet(ctx, tx, nil, enrolment, uuid.Nil, incoming, nil, current.visibleName != "")
 	if err != nil {
 		return Removal{}, err
 	}

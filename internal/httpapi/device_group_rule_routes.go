@@ -216,6 +216,7 @@ func (routes deviceGroupRuleRoutes) write(writer http.ResponseWriter, status int
 		writeFailure(writer, FailureSet{Dependency: groups.ErrUnavailable})
 		return
 	}
+	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(status)
 	_, _ = writer.Write(append(encoded, '\n'))

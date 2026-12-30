@@ -74,6 +74,40 @@ func (q *Queries) DeleteExpiredInventoryPackageChanges(ctx context.Context, arg 
 	return deleted_count, err
 }
 
+const deleteExpiredSBOMArtifacts = `-- name: DeleteExpiredSBOMArtifacts :one
+WITH candidates AS MATERIALIZED (
+    SELECT id
+    FROM sbom_attestation_artifacts
+    WHERE expires_at <= statement_timestamp()
+    ORDER BY expires_at, id
+    LIMIT $1
+), deleted AS (
+    DELETE FROM sbom_attestation_artifacts AS artifact
+    USING candidates WHERE artifact.id = candidates.id RETURNING 1
+)
+SELECT count(*)::bigint AS deleted_count FROM deleted
+`
+
+// DeleteExpiredSBOMArtifacts
+//
+//	WITH candidates AS MATERIALIZED (
+//	    SELECT id
+//	    FROM sbom_attestation_artifacts
+//	    WHERE expires_at <= statement_timestamp()
+//	    ORDER BY expires_at, id
+//	    LIMIT $1
+//	), deleted AS (
+//	    DELETE FROM sbom_attestation_artifacts AS artifact
+//	    USING candidates WHERE artifact.id = candidates.id RETURNING 1
+//	)
+//	SELECT count(*)::bigint AS deleted_count FROM deleted
+func (q *Queries) DeleteExpiredSBOMArtifacts(ctx context.Context, batchSize int32) (int64, error) {
+	row := q.db.QueryRow(ctx, deleteExpiredSBOMArtifacts, batchSize)
+	var deleted_count int64
+	err := row.Scan(&deleted_count)
+	return deleted_count, err
+}
+
 const deleteUnreferencedExpiredInventoryObservations = `-- name: DeleteUnreferencedExpiredInventoryObservations :one
 WITH candidates AS MATERIALIZED (
     SELECT observation.device_id, observation.observation_id
@@ -83,6 +117,14 @@ WITH candidates AS MATERIALIZED (
       AND NOT EXISTS (SELECT 1 FROM device_homebrew_inventory_heads AS head WHERE (head.device_id, head.history_observation_id) = (observation.device_id, observation.observation_id))
       AND NOT EXISTS (SELECT 1 FROM device_homebrew_inventory_current_packages AS current_state WHERE (current_state.device_id, current_state.observation_id) = (observation.device_id, observation.observation_id))
       AND NOT EXISTS (SELECT 1 FROM device_homebrew_inventory_package_changes AS changes WHERE (changes.device_id, changes.after_observation_id) = (observation.device_id, observation.observation_id) OR (changes.device_id, changes.before_observation_id) = (observation.device_id, observation.observation_id))
+      AND NOT EXISTS (
+          SELECT 1 FROM sbom_attestation_artifact_inventory_selections AS selection
+          WHERE (selection.device_id, selection.inventory_head_observation_id) = (observation.device_id, observation.observation_id)
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM sbom_attestation_artifact_inventory_selections AS selection
+          WHERE (selection.device_id, selection.inventory_content_observation_id) = (observation.device_id, observation.observation_id)
+      )
       AND NOT EXISTS (SELECT 1 FROM catalogue_availability_endpoint_rows AS availability WHERE (availability.device_id, availability.observation_id) = (observation.device_id, observation.observation_id))
       AND NOT EXISTS (
           SELECT 1 FROM catalogue_availability_disagreement_events AS disagreement
@@ -113,6 +155,14 @@ type DeleteUnreferencedExpiredInventoryObservationsParams struct {
 //	      AND NOT EXISTS (SELECT 1 FROM device_homebrew_inventory_heads AS head WHERE (head.device_id, head.history_observation_id) = (observation.device_id, observation.observation_id))
 //	      AND NOT EXISTS (SELECT 1 FROM device_homebrew_inventory_current_packages AS current_state WHERE (current_state.device_id, current_state.observation_id) = (observation.device_id, observation.observation_id))
 //	      AND NOT EXISTS (SELECT 1 FROM device_homebrew_inventory_package_changes AS changes WHERE (changes.device_id, changes.after_observation_id) = (observation.device_id, observation.observation_id) OR (changes.device_id, changes.before_observation_id) = (observation.device_id, observation.observation_id))
+//	      AND NOT EXISTS (
+//	          SELECT 1 FROM sbom_attestation_artifact_inventory_selections AS selection
+//	          WHERE (selection.device_id, selection.inventory_head_observation_id) = (observation.device_id, observation.observation_id)
+//	      )
+//	      AND NOT EXISTS (
+//	          SELECT 1 FROM sbom_attestation_artifact_inventory_selections AS selection
+//	          WHERE (selection.device_id, selection.inventory_content_observation_id) = (observation.device_id, observation.observation_id)
+//	      )
 //	      AND NOT EXISTS (SELECT 1 FROM catalogue_availability_endpoint_rows AS availability WHERE (availability.device_id, availability.observation_id) = (observation.device_id, observation.observation_id))
 //	      AND NOT EXISTS (
 //	          SELECT 1 FROM catalogue_availability_disagreement_events AS disagreement

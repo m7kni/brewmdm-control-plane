@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/deviceread"
@@ -117,8 +118,9 @@ func TestOneMembershipPerMacAcrossDelivery(t *testing.T) {
 	if _, err := tx.Exec(ctx, `INSERT INTO managed_script_assignments(id,script_id,group_id,frequency,retry_count,assigned_by_user_id,assigned_at,approved_revision) VALUES(gen_random_uuid(),$1,$2,'once',0,$3,now(),1)`, script, group, f.owner.UserID); err != nil {
 		t.Fatal(err)
 	}
+	deliveryCtx := auth.NewDeliveryFixture(t)(ctx)
 	for agent, want := range map[uuid.UUID]int{bound: 1, alone: 1, other: 0} {
-		if work, err := managedscript.PendingWork(ctx, tx, agent); err != nil || len(work) != want {
+		if work, err := managedscript.PendingWork(deliveryCtx, tx, agent); err != nil || len(work) != want {
 			t.Fatalf("script entries = %d, want %d: %v", len(work), want, err)
 		}
 	}

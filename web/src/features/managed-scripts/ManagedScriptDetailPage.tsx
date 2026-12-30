@@ -30,6 +30,7 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { skippedTargetsNotice } from '../../lib/skipped-targets'
 import { ScriptRevisionContent } from './ScriptRevisionContent'
 import { useConsoleQuery } from '../../lib/use-console-query'
@@ -137,6 +138,8 @@ export function ScriptAssignmentsEditor({
   readonly onSaved: (notice: string) => void
 }) {
   const headingId = useId()
+  const session = useCapabilities()
+  const canOpenGroup = consoleLinkVisible('fleet-group-detail', session)
   const directory = useGroupDirectory()
   const [editing, setEditing] = useState(false)
   const [prefilledFromPrevious, setPrefilledFromPrevious] = useState(false)
@@ -344,34 +347,39 @@ export function ScriptAssignmentsEditor({
             </div>
           ) : (
             <ul style={{ display: 'grid', gap: 'var(--space-2)', margin: 0 }}>
-              {assignments.map((assignment) => (
-                <li key={assignment.id}>
-                  <Link
-                    to={`/devices/groups/${encodeURIComponent(assignment.groupId)}`}
-                  >
-                    {assignment.groupName ||
-                      groupNames.get(assignment.groupId) ||
-                      assignment.groupId}
-                  </Link>{' '}
-                  —{' '}
-                  <Badge tone="neutral">
-                    {frequencyLabel(
-                      assignment.frequency,
-                      assignment.intervalSeconds,
+              {assignments.map((assignment) => {
+                const { groupId } = assignment
+                const name =
+                  assignment.groupName || groupNames.get(groupId) || groupId
+                return (
+                  <li key={assignment.id}>
+                    {canOpenGroup ? (
+                      <Link to={consoleHref('fleet-group-detail', { groupId })}>
+                        {name}
+                      </Link>
+                    ) : (
+                      <span>{name}</span>
+                    )}{' '}
+                    —{' '}
+                    <Badge tone="neutral">
+                      {frequencyLabel(
+                        assignment.frequency,
+                        assignment.intervalSeconds,
+                      )}
+                    </Badge>{' '}
+                    {assignment.frequency === 'on-demand' ? null : (
+                      <span className="ui-text-secondary">
+                        Retries on failure: {assignment.retryCount}
+                      </span>
                     )}
-                  </Badge>{' '}
-                  {assignment.frequency === 'on-demand' ? null : (
-                    <span className="ui-text-secondary">
-                      Retries on failure: {assignment.retryCount}
-                    </span>
-                  )}
-                  {assignment.skippedTargets ? (
-                    <p className="ui-text-secondary">
-                      {skippedTargetsNotice(assignment.skippedTargets)}
-                    </p>
-                  ) : null}
-                </li>
-              ))}
+                    {assignment.skippedTargets ? (
+                      <p className="ui-text-secondary">
+                        {skippedTargetsNotice(assignment.skippedTargets)}
+                      </p>
+                    ) : null}
+                  </li>
+                )
+              })}
             </ul>
           )
         ) : (

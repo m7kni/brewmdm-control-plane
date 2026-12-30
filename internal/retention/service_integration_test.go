@@ -837,7 +837,7 @@ func startRetentionSchema(t *testing.T) *testdb.Harness {
 		"000000000143_endpoint_log_stream.sql",
 		"000000000111_notification_catalogue.sql", "000000000112_notification_sinks.sql",
 		"000000000119_notification_delivery_producers.sql", "000000000120_notification_rate_limits.sql",
-		"000000000126_notification_configuration.sql", "000000000148_catalogue_availability.sql",
+		"000000000126_notification_configuration.sql", "000000000127_sbom_attestation.sql", "000000000148_catalogue_availability.sql",
 		"000000000152_notification_management.sql", "000000000173_device_session_reader_capabilities.sql",
 		"000000001028_mdm_ade_minimum_refusals.sql", "000000001170_notification_teams_automation.sql",
 		"000000001620_notification_outbox.sql",
@@ -1402,6 +1402,8 @@ func TestRetentionSchemaGrantsDeleteOnlyToRetentionBoundedRelations(t *testing.T
 		"operation_targets",
 		"operations",
 		"outbox_events",
+		"sbom_attestation_artifact_inventory_selections",
+		"sbom_attestation_artifacts",
 		"sessions",
 	}
 	rows, err := harness.ApplicationPool().Query(ctx, `
@@ -1446,6 +1448,7 @@ func TestRetentionSchemaGrantsDeleteOnlyToRetentionBoundedRelations(t *testing.T
 		"notification_audit_events",
 		"notification_event_catalogue",
 		"outbox_delivery_receipts",
+		"sbom_attestation_export_bulk_reads",
 		"users",
 		"admission_global_quota_buckets",
 	} {

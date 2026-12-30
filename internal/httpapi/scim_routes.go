@@ -411,13 +411,22 @@ func (routes scimRoutes) patchGroup(writer http.ResponseWriter, request *http.Re
 		routes.failure(writer, http.StatusBadRequest, "invalidSyntax", "invalid patch")
 		return
 	}
-	group, err := routes.config.Service.GetGroup(request.Context(), chi.URLParam(request, "id"))
+	group, err := routes.config.Service.PatchGroup(request.Context(), actor, chi.URLParam(request, "id"), document.editMembers)
 	if err != nil {
 		routes.serviceFailure(writer, err)
 		return
 	}
+	routes.json(writer, http.StatusOK, groupResponse(group))
+}
+
+var (
+	errSCIMMemberValues = errors.New("members must contain SCIM user ids")
+	errSCIMGroupPath    = errors.New("unsupported patch path")
+)
+
+func (document scimPatchDocument) editMembers(current []string) ([]string, error) {
 	members := map[string]struct{}{}
-	for _, member := range group.Members {
+	for _, member := range current {
 		members[member] = struct{}{}
 	}
 	for _, operation := range document.Operations {
@@ -425,8 +434,7 @@ func (routes scimRoutes) patchGroup(writer http.ResponseWriter, request *http.Re
 		if operation.Path == "members" && (op == "add" || op == "replace" || op == "remove") {
 			values, valid := scimMemberValues(operation.Value)
 			if !valid {
-				routes.failure(writer, http.StatusBadRequest, "invalidValue", "members must contain SCIM user ids")
-				return
+				return nil, errSCIMMemberValues
 			}
 			if op == "replace" {
 				members = map[string]struct{}{}
@@ -446,20 +454,15 @@ func (routes scimRoutes) patchGroup(writer http.ResponseWriter, request *http.Re
 				continue
 			}
 		}
-		routes.failure(writer, http.StatusBadRequest, "invalidValue", "unsupported patch path")
-		return
+		return nil, errSCIMGroupPath
 	}
 	values := make([]string, 0, len(members))
 	for value := range members {
 		values = append(values, value)
 	}
-	group, err = routes.config.Service.ReplaceGroup(request.Context(), actor, scim.Group{ID: group.ID, DisplayName: group.DisplayName, Members: values})
-	if err != nil {
-		routes.serviceFailure(writer, err)
-		return
-	}
-	routes.json(writer, http.StatusOK, groupResponse(group))
+	return values, nil
 }
+
 func (routes scimRoutes) group(writer http.ResponseWriter, request *http.Request, status int, pathID string) {
 	actor, ok := routes.bearer(writer, request)
 	if !ok {
@@ -805,6 +808,10 @@ func (routes scimRoutes) serviceFailure(writer http.ResponseWriter, err error) {
 		routes.failure(writer, http.StatusUnauthorized, "", "unauthorized")
 	case errors.Is(err, scim.ErrNotFound):
 		routes.failure(writer, http.StatusNotFound, "", "not found")
+	case errors.Is(err, errSCIMMemberValues):
+		routes.failure(writer, http.StatusBadRequest, "invalidValue", errSCIMMemberValues.Error())
+	case errors.Is(err, errSCIMGroupPath):
+		routes.failure(writer, http.StatusBadRequest, "invalidValue", errSCIMGroupPath.Error())
 	case errors.Is(err, scim.ErrInvalidRequest), errors.Is(err, scim.ErrInvalidRole):
 		routes.failure(writer, http.StatusBadRequest, "invalidValue", "invalid value")
 	case errors.Is(err, scim.ErrLastOwner):

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -143,6 +144,58 @@ func TestRefreshesTakeTurnsThroughTheNVDVersions(t *testing.T) {
 	// The last version comes first, then the ones answered longest ago.
 	if want := []string{second[3], first[0], first[1], first[2]}; !slices.Equal(third, want) {
 		t.Errorf("the third refresh asked about %v, want %v", third, want)
+	}
+}
+
+func TestNVDRefreshWithMixedVersionAnswers(t *testing.T) {
+	t.Parallel()
+	const advisoryID = "CVE-2099-1000"
+	ctx := t.Context()
+	fleet := newNVDFleet(ctx, t, 2)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/rest/json/cves/2.0" {
+			switch r.URL.Query().Get("cpeName") {
+			case "cpe:2.3:a:mozilla:firefox:130.0:*:*:*:*:*:*:*":
+				w.WriteHeader(http.StatusNotFound)
+				return
+			case "cpe:2.3:a:mozilla:firefox:130.1:*:*:*:*:*:*:*":
+				_, _ = fmt.Fprint(w, `{"resultsPerPage":1,"startIndex":0,"totalResults":1,"vulnerabilities":[{"cve":{"id":"`+advisoryID+`"}}]}`)
+				return
+			}
+		}
+		t.Errorf("unexpected upstream request: %s", r.URL)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(upstream.Close)
+	pool := fleet.harness.ApplicationPool()
+	runtime, err := NewRuntime(ctx, pool, config.AdvisoryConfig{
+		NVDBaseURL: upstream.URL, OSVBaseURL: upstream.URL, EPSSBaseURL: upstream.URL, KEVBaseURL: upstream.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.Service.provider.(*routedProvider).byEcosystem["CPE"].(*nvdProvider).minInterval = 0
+	runtime.Service.enricher = nil
+	receipt, err := runtime.Service.Refresh(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt.ProviderState != ProviderAvailable {
+		t.Fatalf("mixed NVD refresh state = %s, want available", receipt.ProviderState)
+	}
+
+	overview, err := NewReadService(pool, 10).Overview(ctx, fleet.owner)
+	if err != nil || len(overview.Findings) != 1 || overview.Findings[0].InstalledVersion != "130.1" || overview.Findings[0].AdvisoryID != advisoryID {
+		t.Fatalf("overview findings = %+v, %v; want the finding for 130.1", overview.Findings, err)
+	}
+	var assessment string
+	var incomplete bool
+	if err := pool.QueryRow(ctx, `SELECT assessment_state,answer_incomplete FROM advisory_package_assessments
+		WHERE refresh_id=$1 AND kind='cask' AND installed_version='130.0'`, receipt.ID).Scan(&assessment, &incomplete); err != nil {
+		t.Fatal(err)
+	}
+	if assessment != "provider-unavailable" || !incomplete {
+		t.Errorf("assessment for 130.0 = %s, incomplete=%t; want incomplete, not clean", assessment, incomplete)
 	}
 }
 

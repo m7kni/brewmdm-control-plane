@@ -292,14 +292,17 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 	acmeErr := enrol.SweepACMEResidue(ctx, runner.queue.Pool(), now)
 	accountDrivenErr := accountdriven.SweepUnfinished(ctx, runner.queue.Pool(), now)
 	// Keep expiry parking and its durable alarm in the existing atomic query.
-	if _, err := runner.queue.ParkExpired(ctx); err != nil {
+	_, parkErr := runner.queue.ParkExpired(ctx)
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	_, inactiveErr := runner.recorder.ReportInactiveWithRetries(ctx, checkin.InactivityThreshold, &runner.inactiveAlarms)
-	if _, err := checkin.SweepBootstrapTokenAlarms(ctx, runner.queue.Pool(), checkin.BootstrapTokenGrace); err != nil {
+	_, bootstrapErr := checkin.SweepBootstrapTokenAlarms(ctx, runner.queue.Pool(), checkin.BootstrapTokenGrace)
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, err := appinstall.SweepVerificationDeadlines(ctx, runner.queue.Pool()); err != nil {
+	_, verificationDeadlineErr := appinstall.SweepVerificationDeadlines(ctx, runner.queue.Pool())
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	verificationErr := runner.queue.RetryEnterpriseVerification(ctx)
@@ -315,18 +318,22 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 	if runner.locationRetention != nil {
 		retention = runner.locationRetention(ctx)
 	}
-	if _, err := lostmode.SweepExpiredLocations(ctx, runner.queue.Pool(), now, retention); err != nil {
+	_, locationErr := lostmode.SweepExpiredLocations(ctx, runner.queue.Pool(), now, retention)
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	subscriptionErr := runner.recomputeStatusSubscriptions(ctx)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	runner.reconcileAgentPackageInstall(ctx)
-	if runner.agentRollout != nil {
+	if runner.agentRollout != nil && ctx.Err() == nil {
 		if err := runner.agentRollout(ctx); err != nil && ctx.Err() == nil {
 			runner.logger.WarnContext(ctx, "automatic agent enrolment sweep incomplete")
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	// Q4 retention is independent of escrow enablement and of anomaly holds.
 	// A scheduler fault cannot suppress the destructive retention sweep or
@@ -384,7 +391,8 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 		deferred = mdm.ErrTargetDeferred
 		subscriptionErr = nil
 	}
-	shared := errors.Join(subscriptionErr, acmeErr, accountDrivenErr, approvalExpiryErr, certificateErr, fleetCertificateErr, migrationWaveErr)
+	shared := errors.Join(subscriptionErr, acmeErr, accountDrivenErr, parkErr, bootstrapErr, verificationDeadlineErr, locationErr,
+		approvalExpiryErr, certificateErr, fleetCertificateErr, migrationWaveErr)
 	for _, err := range []error{inactiveErr, verificationErr, appConfigurationErr, rewakeErr, retentionErr, rotationErr, scheduleErr, identityRenewalErr, selfServiceErr, localAdminErr} {
 		if mdm.IsTargetDeferred(err) {
 			deferred = mdm.ErrTargetDeferred

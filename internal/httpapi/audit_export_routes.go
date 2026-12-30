@@ -157,7 +157,7 @@ func (routes auditExportRoutes) list(writer http.ResponseWriter, request *http.R
 		writeFailure(writer, FailureSet{Dependency: auditexport.ErrUnavailable})
 		return
 	}
-	writeJSON(writer, http.StatusOK, struct {
+	writeNoStoreJSON(writer, http.StatusOK, struct {
 		Items []auditexport.HistoryItem `json:"items"`
 	}{Items: items})
 }
@@ -166,7 +166,7 @@ func (routes auditExportRoutes) eventTypes(writer http.ResponseWriter, request *
 	if _, ok := routes.authorizeRead(writer, request, false, authz.AuditRead); !ok {
 		return
 	}
-	writeJSON(writer, http.StatusOK, struct {
+	writeNoStoreJSON(writer, http.StatusOK, struct {
 		Items []string `json:"items"`
 	}{Items: routes.config.Service.EventTypes()})
 }

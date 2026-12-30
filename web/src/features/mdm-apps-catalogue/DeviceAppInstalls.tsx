@@ -7,7 +7,7 @@ import {
   Timestamp,
   type TableColumn,
 } from '../../components'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
   appBlockHref,
@@ -83,6 +83,9 @@ export function DeviceAppInstallRows({
   /** Set when the viewer may draft a block; it names the device the shortcut opens on. */
   readonly blockEnrolmentId?: string
 }) {
+  const session = useCapabilities()
+  const canBrowseApps = consoleLinkVisible('mdm-apps-catalogue', session)
+  const canOpenBlockDraft = consoleLinkVisible('mdm-configuration-new', session)
   const deliveryByAsset = new Map(
     page.installs.map((app) => [appKey(app), app]),
   )
@@ -106,30 +109,40 @@ export function DeviceAppInstallRows({
       key: 'asset',
       header: 'App',
       primary: true,
-      render: ({ asset, coverage, delivery }) => (
-        <>
-          <Link
-            to={appAssetHref(
-              asset,
-              coverage === 'withdrawn' ? undefined : assignDevice,
-            )}
-          >
-            {asset.bundleIdentifier ?? `Store app ${asset.adamId}`}
-          </Link>
-          {blockEnrolmentId !== undefined &&
-          delivery !== undefined &&
-          delivery.state !== 'awaiting-bundle' &&
-          asset.bundleIdentifier !== null &&
-          blockableBundleId(asset.bundleIdentifier) ? (
-            <>
-              {' · '}
-              <Link to={appBlockHref(asset.bundleIdentifier, blockEnrolmentId)}>
-                Block app
+      render: ({ asset, coverage, delivery }) => {
+        const name = asset.bundleIdentifier ?? `Store app ${asset.adamId}`
+        return (
+          <>
+            {canBrowseApps ? (
+              <Link
+                to={appAssetHref(
+                  asset,
+                  coverage === 'withdrawn' ? undefined : assignDevice,
+                )}
+              >
+                {name}
               </Link>
-            </>
-          ) : null}
-        </>
-      ),
+            ) : (
+              name
+            )}
+            {canOpenBlockDraft &&
+            blockEnrolmentId !== undefined &&
+            delivery !== undefined &&
+            delivery.state !== 'awaiting-bundle' &&
+            asset.bundleIdentifier !== null &&
+            blockableBundleId(asset.bundleIdentifier) ? (
+              <>
+                {' · '}
+                <Link
+                  to={appBlockHref(asset.bundleIdentifier, blockEnrolmentId)}
+                >
+                  Block app
+                </Link>
+              </>
+            ) : null}
+          </>
+        )
+      },
     },
     {
       key: 'installMode',
@@ -222,8 +235,10 @@ export function DeviceAppInstallsPanel({
   readonly enrolmentId: string
   readonly api: AppsCatalogueAPI
 }) {
-  const { hasCapability } = useCapabilities()
-  const canAssign = hasCapability('operations.create')
+  const session = useCapabilities()
+  const { hasCapability } = session
+  const canBrowseApps = consoleLinkVisible('mdm-apps-catalogue', session)
+  const canAssign = canBrowseApps && hasCapability('operations.create')
   const query = useConsoleQuery({
     key: `device-app-installs-${enrolmentId}`,
     load: () => api.readDeviceInstalls(enrolmentId),
@@ -254,11 +269,16 @@ export function DeviceAppInstallsPanel({
             view: (
               <p>
                 No Apps and Books install outcome is recorded for this device
-                yet.{' '}
-                <Link to={consoleHref('mdm-apps-catalogue')}>
-                  Assign apps in the Apps catalogue
-                </Link>
-                .
+                yet.
+                {canBrowseApps ? (
+                  <>
+                    {' '}
+                    <Link to={consoleHref('mdm-apps-catalogue')}>
+                      Assign apps in the Apps catalogue
+                    </Link>
+                    .
+                  </>
+                ) : null}
               </p>
             ),
           }}

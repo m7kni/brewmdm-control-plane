@@ -154,7 +154,7 @@ func TestOperatorRenameChangesTheNameWithoutARevision(t *testing.T) {
 		t.Fatalf("the revision list changed with a rename: %+v then %+v", libraryBefore, libraryAfter)
 	}
 	item := readBuilder(t, fixture, func(ctx context.Context, tx pgx.Tx) (builderread.Library, error) {
-		return builderread.ReadLibrary(ctx, tx, time.Now().UTC())
+		return builderread.ReadLibraryScoped(ctx, tx, time.Now().UTC(), false, "", nil, builderread.Scope{})
 	})
 	if len(item.Items) != 1 || item.Items[0].Name == nil || *item.Items[0].Name != "Reception Macs" || item.Items[0].RevisionCount != 1 {
 		t.Fatalf("library after rename = %+v", item.Items)
