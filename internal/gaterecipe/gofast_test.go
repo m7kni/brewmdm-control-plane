@@ -49,7 +49,7 @@ fi
 exec "$REAL_GO" "$@"
 `
 
-const scopeGuards = "# fixture guards\ninternal/unrelated TestGuardOne\ninternal/p1 TestGuardTwo\n"
+const scopeGuards = "# fixture guards\ninternal/unrelated TestGuardOne race\ninternal/p1 TestGuardTwo race\n"
 
 func newScopeFixture(t *testing.T, weights map[string]float64) *fastFixture {
 	t.Helper()
@@ -766,6 +766,34 @@ func (f *fastFixture) output(t *testing.T, args ...string) string {
 	return string(out)
 }
 
+func TestGoGuardInstrumentation(t *testing.T) {
+	t.Parallel()
+	f := newScopeFixture(t, smallWeights)
+	const list = "internal/gaterecipe/go-guard-tests.txt"
+	// A single package can contain both scanners and concurrent product tests.
+	f.put(t, list, "internal/p1 TestScanner source\ninternal/p1 TestServer race\n")
+	run := runScopeRecipe(t, f, "test-go-guards")
+	if run.err != nil || len(run.tests) != 2 {
+		t.Fatalf("want separate source and race runs, got %v: %v\n%s", run.tests, run.err, run.output)
+	}
+	for name, race := range map[string]bool{"TestScanner": false, "TestServer": true} {
+		if !slices.ContainsFunc(run.tests, func(call string) bool {
+			return strings.Contains(call, "-run ^("+name+")$ ./internal/p1") &&
+				slices.Contains(strings.Fields(call), "-race") == race && strings.Contains(call, "-count=1")
+		}) {
+			t.Errorf("want %s with race=%t, got %v", name, race, run.tests)
+		}
+		missing := runScopeRecipe(t, f, "test-go-guards", "STUB_GUARD_MISSING="+name)
+		if missing.err == nil || !strings.Contains(missing.output, name+" did not pass") {
+			t.Errorf("missing %s must fail: %v\n%s", name, missing.err, missing.output)
+		}
+	}
+	f.put(t, list, "internal/p1 TestServer unknown\n")
+	if invalid := runScopeRecipe(t, f, "test-go-guards"); invalid.err == nil || len(invalid.tests) != 0 {
+		t.Errorf("unknown guard mode was not rejected before testing: %v\n%s", invalid.err, invalid.output)
+	}
+}
+
 func TestGoFastAlwaysRunsTheGuards(t *testing.T) {
 	t.Parallel()
 	guardCalls := func(r scopeRun) []string {
@@ -873,8 +901,8 @@ func TestGoGuardListNamesRealTests(t *testing.T) {
 			continue
 		}
 		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			t.Fatalf("guard line %q is not <package dir> <test name>", line)
+		if len(fields) != 3 || (fields[2] != "source" && fields[2] != "race") {
+			t.Fatalf("guard line %q is not <package dir> <test name> <source|race>", line)
 		}
 		if listed[fields[0]] == nil {
 			listed[fields[0]] = map[string]bool{}
@@ -1047,7 +1075,7 @@ func TestCIGuardShardsCoverTheWholeList(t *testing.T) {
 		}
 	}
 	// A package introduced after this matrix was written must have a home as well.
-	want = append(want, "internal/future TestNewGuard")
+	want = append(want, "internal/future TestNewGuard race", "internal/future TestNewScanner source")
 	fixture := filepath.Join(t.TempDir(), "guards.txt")
 	write(t, fixture, strings.Join(want, "\n")+"\n")
 	var got []string

@@ -71,10 +71,10 @@ go_package_seconds := "internal/gaterecipe/go-package-seconds.tsv"
 # Packages whose tests read repository files beyond Go sources and db/; see the file's header.
 race_repo_readers := "internal/gaterecipe/race-repo-readers.txt"
 
-# The guard tests just test-go-fast runs whatever a change touches: <package dir> <test name>.
+# The guards just test-go-fast runs whatever a change touches: <package dir> <test name> <source|race>.
 go_guard_tests := "internal/gaterecipe/go-guard-tests.txt"
 
-# The tests outside internal/config that read docs/ or AGENTS.md, in the same format.
+# The tests outside internal/config that read docs/ or AGENTS.md: <package dir> <test name>.
 docs_tests := "internal/gaterecipe/docs-tests.txt"
 
 # The packages test-go-scope adds for a db/schema or db/migrations change; see the file's header.
@@ -1136,37 +1136,53 @@ test-go-guards list=go_guard_tests shard="" plan="":
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
     shard={{ quote(shard) }}
-    case "$shard" in ''|server|schema|other) ;; *) echo "test-go-guards: unknown shard $shard" >&2; exit 1 ;; esac
-    packages=()
-    names=()
-    while read -r dir name extra; do
+    case "$shard" in ''|server|api|schema|source|source-mdm) ;; *) echo "test-go-guards: unknown shard $shard" >&2; exit 1 ;; esac
+    while read -r dir name mode extra; do
         case "$dir" in '' | '#'*) continue ;; esac
-        if [ -z "$name" ] || [ -n "$extra" ]; then
-            echo "test-go-guards: bad line in {{ list }}: $dir $name $extra" >&2
+        # The separate documentation list has two columns and always uses -race.
+        if [ {{ quote(list) }} = {{ quote(docs_tests) }} ]; then
+            extra="$mode$extra"
+            mode=race
+        fi
+        if [[ ! $name =~ ^Test[A-Za-z0-9_]+$ || ! $mode =~ ^(source|race)$ || -n $extra ]]; then
+            echo "test-go-guards: bad line in {{ list }}: $dir $name $mode $extra" >&2
             exit 1
         fi
-        # Keep each test binary on one runner. Separate the large server/API
-        # binaries and the migration work from the many small source readers.
-        case "$dir" in
-            cmd/brewmdmd|internal/httpapi) part=server ;;
-            internal/schema|tools/migrationcheck) part=schema ;;
-            *) part=other ;;
+        # Each compiled-suite check shares its target's race build cache. Split
+        # the static scans across two runners with the plain compiler cache.
+        case "$mode:$dir:$name" in
+            source:internal/mdm*|source:internal/httpapi*) part=source-mdm ;;
+            source:*) part=source ;;
+            race:internal/gaterecipe:TestHTTPAPIShardPartitionsTheCompiledSuite) part=api ;;
+            race:internal/gaterecipe:TestSchemaShardPartitionsTheCompiledSuite) part=schema ;;
+            race:internal/httpapi:*|race:internal/apitoken:*|race:internal/authz:*) part=api ;;
+            race:internal/schema:*|race:tools/migrationcheck:*|race:internal/mdm*) part=schema ;;
+            *) part=server ;;
         esac
         if [ -n "$shard" ] && [ "$shard" != "$part" ]; then continue; fi
-        printf '%s %s\n' "$dir" "$name" >>"$work/selected"
-        packages+=("./$dir")
-        names+=("$name")
+        printf '%s %s %s\n' "$dir" "$name" "$mode" >>"$work/selected" || exit 1
     done <{{ quote(list) }}
-    [ "${#names[@]}" -gt 0 ] || { echo "test-go-guards: {{ list }} lists no guard" >&2; exit 1; }
+    [ -s "$work/selected" ] || { echo "test-go-guards: {{ list }} lists no guard" >&2; exit 1; }
     if [ {{ quote(plan) }} = --list ]; then cat "$work/selected"; exit 0; fi
-    mapfile -t packages < <(printf '%s\n' "${packages[@]}" | sort -u)
-    pattern="^($(IFS='|'; echo "${names[*]}"))\$"
-    echo "test-go-guards: running ${#names[@]} guard tests"
-    CGO_ENABLED=1 go test -race -count=1 -v -timeout={{ go_test_timeout }} -p {{ gate_test_p }} -run "$pattern" "${packages[@]}" 2>&1 | tee "$work/guards.log"
-    [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "test-go-guards: a guard test failed" >&2; exit 1; }
-    # A guard that was renamed, skipped or not compiled in would otherwise pass as "no tests to run".
-    for name in "${names[@]}"; do
-        grep -Eq "^--- PASS: $name( |$)" "$work/guards.log" || { echo "test-go-guards: guard $name did not pass" >&2; exit 1; }
+    for group in race source; do
+        names=()
+        packages=()
+        while read -r dir name mode; do
+            [ "$mode" = "$group" ] || continue
+            names+=("$name")
+            packages+=("./$dir")
+        done <"$work/selected"
+        [ "${#names[@]}" -gt 0 ] || continue
+        flags=(-race)
+        if [ "$group" = source ]; then flags=(); fi
+        mapfile -t packages < <(printf '%s\n' "${packages[@]}" | sort -u)
+        pattern="^($(IFS='|'; echo "${names[*]}"))\$"
+        echo "test-go-guards: running ${#names[@]} $group guard tests"
+        CGO_ENABLED=1 go test "${flags[@]}" -count=1 -v -timeout={{ go_test_timeout }} -p {{ gate_test_p }} -run "$pattern" "${packages[@]}" 2>&1 | tee "$work/guards.log" || { echo "test-go-guards: a guard test failed" >&2; exit 1; }
+        # A guard that was renamed, skipped or not compiled in would otherwise pass as "no tests to run".
+        for name in "${names[@]}"; do
+            grep -Eq "^--- PASS: $name( |$)" "$work/guards.log" || { echo "test-go-guards: guard $name did not pass" >&2; exit 1; }
+        done
     done
 
 # What a change to docs/ or AGENTS.md can break: the listed tests, then all of internal/config,
