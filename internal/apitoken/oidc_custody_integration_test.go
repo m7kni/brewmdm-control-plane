@@ -322,7 +322,10 @@ func TestOIDCBearerUseNeedsNoBrowserAndFollowsItsMinter(t *testing.T) {
 					c.exec(`UPDATE api_tokens SET created_at = created_at - interval '2 hours', expires_at = clock_timestamp() - interval '1 hour' WHERE id = $1`, m.Token.ID)
 				},
 				"lost scope": func(_ oidcMinter, m apitoken.Minted) {
-					c.exec(`UPDATE api_token_scopes SET scope = CASE WHEN scope = 'fleet-config:export' THEN 'fleet-config:plan' ELSE 'fleet-config:export' END WHERE token_id = $1`, m.Token.ID)
+					tag, err := c.admin.Exec(ctx, `UPDATE api_token_scopes SET scope = CASE WHEN scope = 'fleet-config:export' THEN 'fleet-config:plan' ELSE 'fleet-config:export' END WHERE token_id = $1`, m.Token.ID)
+					if err != nil || tag.RowsAffected() != 1 {
+						t.Fatalf("withdraw scope: changed %d rows, want 1: %v", tag.RowsAffected(), err)
+					}
 				},
 				"demoted minter": func(o oidcMinter, _ apitoken.Minted) {
 					c.exec(`UPDATE access_assignments SET role = 'auditor' WHERE user_id = $1`, o.user)
