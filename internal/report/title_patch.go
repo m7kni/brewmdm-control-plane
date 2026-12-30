@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
@@ -116,7 +117,7 @@ JOIN mdm_enrolment_queue q ON q.enrolment_id=f.enrolment_id AND q.command_id=c.i
 JOIN mdm_command_results r ON r.enrolment_id=q.enrolment_id AND r.command_id=c.id AND r.queue_id=q.id AND r.status='Acknowledged'
 CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(f.value->'items')='array' THEN f.value->'items' ELSE '[]'::jsonb END) AS item(value)
 WHERE f.request_type='InstalledApplicationList' AND f.path=$1 AND f.value->>'state'='reported'
-AND COALESCE(item.value->>'Source','')<>'' AND COALESCE(item.value->>'Identifier','')<>''` + scope.enrolmentFilter("e.id", "e.device_channel_id") + `
+AND COALESCE(item.value->>'Source','')<>'' AND COALESCE(item.value->>'Identifier','')<>'' AND ` + devicescope.EnrolmentChannelPredicate("e.id", "e.device_channel_id") + `
 ), versioned AS (
 SELECT enrolment_id, observed_at, item->>'Identifier' AS identifier, COALESCE(item->>'Name','') AS name,
  COALESCE(NULLIF(item->>'ShortVersion',''), NULLIF(item->>'Version',''), '') AS version,
@@ -187,7 +188,7 @@ func brewPackagePatchScoped(ctx context.Context, tx pgx.Tx, scope reportScope) r
 			prefix = `WITH access_scope AS MATERIALIZED (
     SELECT fleet, group_id FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[])
 ), `
-			filter = scope.endpointFilter("endpoint.id")
+			filter = ` AND ` + devicescope.EndpointPredicate("endpoint.id")
 			args = []any{scope.userID, scope.qualified}
 		}
 		return tx.Query(ctx, prefix+`versions AS (

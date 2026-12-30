@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/openfindings"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -224,41 +225,6 @@ func (scope advisoryScope) cte(prefix string, args []any) (string, []any) {
 ) `, n+1, n+2, n+3), append(args, scope.userID, scope.qualified, scope.actor.TokenGroups)
 }
 
-func (scope advisoryScope) endpointPredicate(endpointExpr string) string {
-	return `(
-	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
-	OR EXISTS (
-		SELECT 1 FROM access_scope AS sc
-		JOIN device_groups AS dg ON dg.id = sc.group_id
-		JOIN device_group_memberships AS dm
-			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
-		WHERE dm.endpoint_id = ` + endpointExpr + `
-	)
-)`
-}
-
-func (scope advisoryScope) enrolmentIDPredicate(enrolmentExpr string) string {
-	return `(
-	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
-	OR EXISTS (
-		SELECT 1 FROM access_scope AS sc
-		JOIN device_groups AS dg ON dg.id = sc.group_id
-		JOIN device_group_enrolment_memberships AS dm
-			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
-		WHERE dm.enrolment_id = ` + enrolmentExpr + `
-	)
-	OR EXISTS (
-		SELECT 1 FROM mdm_enrolments AS corr_e
-		JOIN mdm_agent_device_correlations AS corr ON corr.device_channel_id = corr_e.device_channel_id
-		JOIN access_scope AS sc ON NOT sc.fleet
-		JOIN device_groups AS dg ON dg.id = sc.group_id
-		JOIN device_group_memberships AS dm
-			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
-		WHERE corr_e.id = ` + enrolmentExpr + ` AND corr.status = 'verified' AND dm.endpoint_id = corr.agent_device_id
-	)
-)`
-}
-
 func (service *ReadService) Overview(ctx context.Context, session auth.Session) (Overview, error) {
 	if service == nil || service.pool == nil || service.pageItems == 0 || service.pageItems >= uint64(math.MaxInt64) || ctx == nil {
 		return Overview{}, ErrUnavailable
@@ -305,7 +271,7 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 		if scope.restricted {
 			var cte string
 			cte, assessmentArgs = scope.cte("WITH", assessmentArgs)
-			assessmentQuery = cte + assessmentQuery + ` AND ` + scope.endpointPredicate("device_id")
+			assessmentQuery = cte + assessmentQuery + ` AND ` + devicescope.EndpointPredicate("device_id")
 		}
 		if err := tx.QueryRow(ctx, assessmentQuery, assessmentArgs...).Scan(
 			&assessed, &mapped, &unmapped, &caskAssessed, &caskMapped, &caskUnmapped, &unavailable, &zeroFindings, &findings, &disabled,
@@ -321,7 +287,7 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 		findingsArgs := []any{limit}
 		if scope.restricted {
 			findingsCTE, findingsArgs = scope.cte(findingsCTE+",", findingsArgs)
-			findingsWhere = ` WHERE ` + scope.endpointPredicate("finding.device_id")
+			findingsWhere = ` WHERE ` + devicescope.EndpointPredicate("finding.device_id")
 		}
 		rows, err := tx.Query(ctx, findingsCTE+`
 			SELECT finding.token, finding.installed_version, finding.advisory_id, finding.severity,
@@ -412,8 +378,8 @@ func (service *ReadService) PackageFindings(ctx context.Context, session auth.Se
 		args := []any{limit}
 		if scope.restricted {
 			scopeCTE, args = scope.cte(",", args)
-			findingFilter = ` WHERE ` + scope.endpointPredicate("finding.device_id")
-			assessmentFilter = ` AND ` + scope.endpointPredicate("assessment.device_id")
+			findingFilter = ` WHERE ` + devicescope.EndpointPredicate("finding.device_id")
+			assessmentFilter = ` AND ` + devicescope.EndpointPredicate("assessment.device_id")
 		}
 		rows, err := tx.Query(ctx, openfindings.Evidence+scopeCTE+`, current_findings AS (
 				SELECT finding.kind,finding.tap_key,finding.token,finding.advisory_id,finding.package_severity AS severity,
@@ -494,7 +460,7 @@ func (service *ReadService) FindingTransitions(ctx context.Context, session auth
 		args := []any{query.State, escapeTransitionILIKE(query.Search), limit}
 		if scope.restricted {
 			scopeCTE, args = scope.cte("WITH", args)
-			scopeFilter = ` AND ` + scope.endpointPredicate("device_id")
+			scopeFilter = ` AND ` + devicescope.EndpointPredicate("device_id")
 		}
 		rows, err := tx.Query(ctx, scopeCTE+`SELECT kind,CASE WHEN tap_key='' THEN token ELSE tap_key || '/' || token END,advisory_id,transition_kind,resolution_reason,
 			installed_versions,occurred_at,count(DISTINCT device_id)
