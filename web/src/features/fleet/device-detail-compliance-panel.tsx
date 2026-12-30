@@ -24,6 +24,7 @@ import {
   QueryBoundary,
   Skeleton,
   Table,
+  IdentifierCopy,
   Timestamp,
   type TableColumn,
   type TableSort,
@@ -48,7 +49,6 @@ import {
 } from './device-detail-shared'
 import {
   downloadVisiblePageCSV,
-  IdentifierCopy,
   visiblePageCSV,
 } from './fleet-surface-contracts'
 
@@ -214,7 +214,11 @@ export function ComplianceSection({
       key: 'executionId',
       header: 'Execution ID',
       render: (item) => (
-        <IdentifierCopy label="execution ID" value={item.executionId} />
+        <IdentifierCopy
+          variant="ghost"
+          label="execution ID"
+          value={item.executionId}
+        />
       ),
     },
     {
@@ -552,6 +556,7 @@ export function ComplianceSummary({
             'No execution recorded'
           ) : (
             <IdentifierCopy
+              variant="ghost"
               label="execution ID"
               value={compliance.latestExecutionId}
             />

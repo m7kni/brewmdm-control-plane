@@ -22,6 +22,8 @@ var (
 	ErrUnavailable  = errors.New("dependency edge service is unavailable")
 )
 
+const reportFutureSkew = time.Duration(protocol.DeviceFactsV1MaximumFutureSkewSeconds) * time.Second
+
 type Document = protocol.HomebrewDependencyEdgesV1
 
 func Decode(raw []byte) (Document, error) { return protocol.DecodeHomebrewDependencyEdgesV1(raw) }
@@ -48,7 +50,8 @@ func (s *Service) Report(ctx context.Context, deviceID string, raw []byte) (Repo
 		return ReportResult{}, ErrInvalidInput
 	}
 	collected, err := time.Parse(time.RFC3339, document.CollectedAt)
-	if err != nil {
+	latest := time.Now().Add(reportFutureSkew)
+	if err != nil || collected.After(latest) {
 		return ReportResult{}, ErrInvalidInput
 	}
 	collected = collected.UTC()
@@ -68,7 +71,7 @@ func (s *Service) Report(ctx context.Context, deviceID string, raw []byte) (Repo
 		if headErr != nil && !errors.Is(headErr, pgx.ErrNoRows) {
 			return headErr
 		}
-		result.BecameCurrent = errors.Is(headErr, pgx.ErrNoRows) || collected.After(headAt)
+		result.BecameCurrent = errors.Is(headErr, pgx.ErrNoRows) || headAt.After(latest) || collected.After(headAt)
 		now := time.Now().UTC()
 		_, err := tx.Exec(ctx, `INSERT INTO homebrew_dependency_edge_observations (device_id,observation_id,collected_at,accepted_at,content_digest,became_current) VALUES ($1,$2,$3,$4,$5,$6)`, device, observation, collected, now, digest[:], result.BecameCurrent)
 		if err != nil {

@@ -22,6 +22,7 @@ import {
   DataEmptyState,
   Panel,
   QueryBoundary,
+  IdentifierCopy,
   Table,
   Timestamp,
   type TableColumn,
@@ -32,7 +33,6 @@ import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
 import type { QueryState } from '../../lib/use-console-query'
 import {
   downloadVisiblePageCSV,
-  IdentifierCopy,
   visiblePageCSV,
 } from '../fleet/fleet-surface-contracts'
 import '../fleet/fleet.css'
@@ -370,7 +370,11 @@ export function PackageFleetHistory({
           >
             {item.deviceName}
           </Link>{' '}
-          <IdentifierCopy label="device ID" value={item.deviceId} />
+          <IdentifierCopy
+            variant="ghost"
+            label="device ID"
+            value={item.deviceId}
+          />
         </span>
       ),
       sortKey: 'deviceName',
@@ -401,7 +405,11 @@ export function PackageFleetHistory({
           >
             {event.deviceName}
           </Link>{' '}
-          <IdentifierCopy label="device ID" value={event.deviceId} />
+          <IdentifierCopy
+            variant="ghost"
+            label="device ID"
+            value={event.deviceId}
+          />
         </span>
       ),
       sortKey: 'deviceName',

@@ -14,6 +14,7 @@ import {
   ErrorState,
   Field,
   FilterBar,
+  IdentifierCopy,
   ListPage,
   QueryBoundary,
   RefreshButton,
@@ -44,10 +45,7 @@ import {
   useGroupDirectory,
   type GroupDirectoryState,
 } from '../library-assignments/use-group-directory'
-import {
-  CopyIdentifier,
-  downloadVisibleCSV,
-} from '../operations/operations-surface-utils'
+import { downloadVisibleCSV } from '../operations/operations-surface-utils'
 
 /** A check's assigned groups, named where the directory is readable. */
 export function CheckGroupLinks({
@@ -268,9 +266,13 @@ export function VettedCommandsPage() {
       key: 'endpointId',
       header: 'Device',
       render: (result) => (
-        <CopyIdentifier label="device ID" value={result.endpointId}>
+        <IdentifierCopy
+          variant="ghost"
+          label="device ID"
+          value={result.endpointId}
+        >
           {deviceNames.get(result.endpointId) ?? result.endpointId}
-        </CopyIdentifier>
+        </IdentifierCopy>
       ),
     },
     {
@@ -531,7 +533,11 @@ export function VettedCommandsPage() {
                 <code>{check.subcommand}</code>
               </p>
               <p>
-                <CopyIdentifier label="check ID" value={check.id} />
+                <IdentifierCopy
+                  variant="ghost"
+                  label="check ID"
+                  value={check.id}
+                />
               </p>
               {canRun ? (
                 <Button
@@ -566,7 +572,11 @@ export function VettedCommandsPage() {
                   <ul>
                     {check.scheduleIds.map((id) => (
                       <li key={id}>
-                        <CopyIdentifier label="schedule ID" value={id} />
+                        <IdentifierCopy
+                          variant="ghost"
+                          label="schedule ID"
+                          value={id}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -593,10 +603,18 @@ export function VettedCommandsPage() {
                       ? `Scheduled receipt (${run.scheduleId ?? 'unknown window'})`
                       : 'On-demand receipt'}{' '}
                     · actor{' '}
-                    <CopyIdentifier label="user ID" value={run.actorUserId} />
+                    <IdentifierCopy
+                      variant="ghost"
+                      label="user ID"
+                      value={run.actorUserId}
+                    />
                   </p>
                   <p>
-                    <CopyIdentifier label="run ID" value={run.id} />
+                    <IdentifierCopy
+                      variant="ghost"
+                      label="run ID"
+                      value={run.id}
+                    />
                   </p>
                   <p>
                     <Timestamp

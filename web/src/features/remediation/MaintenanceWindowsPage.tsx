@@ -11,13 +11,13 @@ import {
   ListPage,
   QueryBoundary,
   Table,
+  IdentifierCopy,
   type TableColumn,
   type TableSort,
 } from '../../components'
 import { TargetPicker } from '../../components/target-picker'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { useGroupNames } from '../brew-configuration/brew-configuration-names'
-import { CopyIdentifier } from '../operations/operations-surface-utils'
 import {
   createMaintenanceWindow,
   deleteMaintenanceWindow,
@@ -581,9 +581,13 @@ export function MaintenanceWindowsPage() {
                 <ul>
                   {scopeGroups(selected).map((group) => (
                     <li key={group.id}>
-                      <CopyIdentifier label="group ID" value={group.id}>
+                      <IdentifierCopy
+                        variant="ghost"
+                        label="group ID"
+                        value={group.id}
+                      >
                         {group.name}
-                      </CopyIdentifier>
+                      </IdentifierCopy>
                     </li>
                   ))}
                 </ul>
@@ -591,7 +595,11 @@ export function MaintenanceWindowsPage() {
             </dd>
             <dt>Identifier</dt>
             <dd>
-              <CopyIdentifier label="quiet hours ID" value={selected.id} />
+              <IdentifierCopy
+                variant="ghost"
+                label="quiet hours ID"
+                value={selected.id}
+              />
             </dd>
           </dl>
           {rowError !== null ? <p role="alert">{rowError}</p> : null}

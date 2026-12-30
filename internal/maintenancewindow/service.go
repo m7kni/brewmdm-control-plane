@@ -265,14 +265,13 @@ func (service *Service) Delete(ctx context.Context, sessionValue auth.Session, w
 	})
 }
 
-// SetEnabled changes admission without deleting the named policy. The audit
-// vocabulary intentionally remains limited to policy creation/deletion and
-// emergency operation overrides; the current row is the state projection.
+// SetEnabled changes admission without deleting the named policy and records
+// each state change in the same transaction.
 func (service *Service) SetEnabled(ctx context.Context, sessionValue auth.Session, windowID string, enabled bool) (Record, error) {
 	if service == nil || service.pool == nil || ctx == nil {
 		return Record{}, ErrInvalid
 	}
-	_, err := canonicalUUID(sessionValue.UserID)
+	actor, err := canonicalUUID(sessionValue.UserID)
 	if err != nil {
 		return Record{}, ErrForbidden
 	}
@@ -289,8 +288,28 @@ func (service *Service) SetEnabled(ctx context.Context, sessionValue auth.Sessio
 		if err := requireWindowWrite(ctx, tx, sessionValue, now); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE maintenance_windows SET enabled=$2,updated_at=$3 WHERE id=$1`, id, enabled, now); err != nil {
+		var current bool
+		var name string
+		if err := tx.QueryRow(ctx, `SELECT enabled,name FROM maintenance_windows WHERE id=$1 FOR UPDATE`, id).Scan(&current, &name); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
 			return ErrUnavailable
+		}
+		if current != enabled {
+			changedAt, err := storepkg.DatabaseNow(ctx, tx)
+			if err != nil {
+				return ErrUnavailable
+			}
+			if _, err := tx.Exec(ctx, `UPDATE maintenance_windows SET enabled=$2,updated_at=$3 WHERE id=$1`, id, enabled, changedAt); err != nil {
+				return ErrUnavailable
+			}
+			action := "disabled"
+			if enabled {
+				action = "enabled"
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO maintenance_window_audit(id,actor_user_id,action,window_id,subject,occurred_at) VALUES($1,$2,$3,$4,$5,$6)`, uuid.New(), actor, action, id, name, changedAt); err != nil {
+				return ErrUnavailable
+			}
 		}
 		if err := auth.RecordAgentResource(ctx, tx, id.String()); err != nil {
 			return ErrUnavailable

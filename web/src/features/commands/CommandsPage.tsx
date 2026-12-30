@@ -31,6 +31,7 @@ import {
   type EntityPickerOption,
   type TableColumn,
   type TableSort,
+  IdentifierCopy,
   validateUUIDIdentifier,
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
@@ -40,10 +41,7 @@ import {
   type QueryController,
   type QueryState,
 } from '../../lib/use-console-query'
-import {
-  CopyIdentifier,
-  downloadVisibleCSV,
-} from '../operations/operations-surface-utils'
+import { downloadVisibleCSV } from '../operations/operations-surface-utils'
 import {
   createDeviceGroupsAPI,
   type DeviceGroupsAPI,
@@ -605,13 +603,21 @@ function InvocationResults({
   return (
     <div className="commands-page__details">
       <p>
-        <CopyIdentifier label="invocation ID" value={invocation.id} />
+        <IdentifierCopy
+          variant="ghost"
+          label="invocation ID"
+          value={invocation.id}
+        />
       </p>
       {invocation.failures?.map((failure) => (
         <p key={failure.endpointId}>
           <Badge tone="danger">Failed</Badge>{' '}
           {deviceNames.get(failure.endpointId) || (
-            <CopyIdentifier label="device ID" value={failure.endpointId} />
+            <IdentifierCopy
+              variant="ghost"
+              label="device ID"
+              value={failure.endpointId}
+            />
           )}
           {': '}
           {failure.reason === 'requester-ended'
@@ -652,7 +658,11 @@ function InvocationResults({
             </p>
             <p>
               Device{' '}
-              <CopyIdentifier label="device ID" value={selected.endpointId} />{' '}
+              <IdentifierCopy
+                variant="ghost"
+                label="device ID"
+                value={selected.endpointId}
+              />{' '}
               completed{' '}
               <Timestamp
                 value={{ kind: 'rfc3339', value: selected.completedAt }}

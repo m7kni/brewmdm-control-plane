@@ -24,6 +24,7 @@ import {
   RefreshButton,
   Skeleton,
   Table,
+  IdentifierCopy,
   Timestamp,
   type TableColumn,
   type TableSort,
@@ -44,7 +45,6 @@ import {
 } from './enrollment-queue-api'
 import {
   downloadVisiblePageCSV,
-  IdentifierCopy,
   visiblePageCSV,
 } from './fleet-surface-contracts'
 import { BulkBar } from '../enrolment-hub/BulkBar'
@@ -620,14 +620,18 @@ export function EnrollmentClaimQueue({
       key: 'claimId',
       header: 'Claim ID',
       render: (item) => (
-        <IdentifierCopy label="claim ID" value={item.claimId} />
+        <IdentifierCopy variant="ghost" label="claim ID" value={item.claimId} />
       ),
     },
     {
       key: 'keyFingerprint',
       header: 'Key fingerprint',
       render: (item) => (
-        <IdentifierCopy label="key fingerprint" value={item.keyFingerprint} />
+        <IdentifierCopy
+          variant="ghost"
+          label="key fingerprint"
+          value={item.keyFingerprint}
+        />
       ),
     },
     {
@@ -852,7 +856,11 @@ export function EnrollmentClaimQueue({
             <p key={c.occurrence}>
               {c.name} ·{' '}
               {c.active ? 'Enrolment completed' : 'Awaiting signed enrolment'} ·{' '}
-              <IdentifierCopy label="claim ID" value={c.claim} />{' '}
+              <IdentifierCopy
+                variant="ghost"
+                label="claim ID"
+                value={c.claim}
+              />{' '}
               <Button
                 variant="secondary"
                 disabled={

@@ -625,6 +625,10 @@ func TestBatchByteBoundKeepsOrderAndSendsAnOversizedEventAlone(t *testing.T) {
 	if records, kept, _ := service.encode(huge, row{}); kept != 1 || len(records) != 1 {
 		t.Fatalf("an oversized event must still be sent alone: %d %d", len(records), kept)
 	}
+	gap := row{gapFrom: &now, gapTo: &now, gapDetectedAt: &now}
+	if records, kept, err := service.encode(huge, gap); err != nil || kept != 0 || len(records) != 1 || records[0].EventType != "audit-stream.gap" {
+		t.Fatalf("the marker must take its own batch before an oversized event: %d %d %v", len(records), kept, err)
+	}
 }
 
 func TestSealingASecretNeedsAFreshAdministrativeSession(t *testing.T) {
@@ -858,6 +862,69 @@ func TestOneEventTheDestinationRefusesIsIsolatedThenSkippedWithAReceipt(t *testi
 	}
 	if got := f.sender.ids(); !equalIDs(got, ids[1:]) {
 		t.Fatalf("delivered %v, want %v", got, ids[1:])
+	}
+}
+
+func TestDeliveryCheckpointFollowsBatches(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const batchBytes = 1100
+	f := newFixture(t, func(settings *Settings) {
+		settings.MaximumBatchBytes = batchBytes
+		settings.BatchEvents = 2
+		settings.PollInterval = time.Second
+	})
+	const refusals = 2
+	f.service.limits.IsolateAfterRefusals = refusals
+	f.service.limits.SkipAfterRefusals = refusals
+	f.configure(t)
+	deliveredAt := *f.clock
+	prior := f.events(t, deliveredAt, 1)[0]
+	if outcome, err := f.service.DeliverOnce(ctx); err != nil || outcome.Delivered != 1 {
+		t.Fatalf("initial delivery: %+v %v", outcome, err)
+	}
+	f.advance(time.Second)
+	ids := f.events(t, *f.clock, 2)
+	// Start from saved delivery state. The fixture marker and either event fit
+	// on their own, but not together.
+	if _, err := f.harness.AdminPool().Exec(ctx, `UPDATE audit_stream_destinations
+		SET refused_batches=$1, refused_event_id=$2, refused_event_attempts=$1,
+		    gap_from=$3, gap_to=$3, gap_detected_at=$4, gap_reported=false,
+		    gap_skipped_event_ids=ARRAY(SELECT gen_random_uuid() FROM generate_series(1,21))
+		WHERE singleton`, refusals, ids[0], deliveredAt.Add(-time.Second), *f.clock); err != nil {
+		t.Fatal(err)
+	}
+
+	outcome, err := f.service.DeliverOnce(ctx)
+	if err != nil || outcome.Failure != nil {
+		t.Fatalf("second delivery: %+v %v", outcome, err)
+	}
+	if batches := f.sender.batches; len(batches) != 2 || len(batches[1].records) != 1 || batches[1].records[0].EventType != "audit-stream.gap" {
+		t.Fatal("expected a marker-only second batch")
+	}
+	view, err := f.service.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.LastDeliveredEvent == nil || *view.LastDeliveredEvent != prior || view.LastDeliveredAt == nil || !view.LastDeliveredAt.Equal(deliveredAt) {
+		t.Error("delivery checkpoint changed without an accepted event")
+	}
+	if view.PendingEvents != 2 {
+		t.Errorf("pending events after marker: got %d, want 2", view.PendingEvents)
+	}
+	if outcome.Delivered != 0 || !outcome.More || view.Gap == nil || !view.Gap.Reported {
+		t.Fatalf("marker delivery status: %+v; gap %+v", outcome, view.Gap)
+	}
+
+	if outcome, err := f.service.DeliverOnce(ctx); err != nil || outcome.Failure != nil || outcome.Delivered != 1 {
+		t.Fatalf("next delivery: %+v %v", outcome, err)
+	}
+	if batches := f.sender.batches; len(batches) != 3 || len(batches[2].records) != 1 || batches[2].records[0].ID != ids[1] {
+		t.Fatal("expected the next pending event in its own batch")
+	}
+	view, err = f.service.Get(ctx)
+	if err != nil || view.PendingEvents != 0 || view.LastDeliveredEvent == nil || *view.LastDeliveredEvent != ids[1] {
+		t.Fatalf("status after event delivery: %+v %v", view, err)
 	}
 }
 
@@ -1200,6 +1267,57 @@ func TestRemovingADestinationWithABacklogSaysHowManyEventsItDiscards(t *testing.
 	}
 	if got := f.sender.ids(); !equalIDs(got, ids[:10]) {
 		t.Fatalf("the notice must be the contiguous queue head: %v", got)
+	}
+}
+
+func TestRemovalReportsTheFinalBatch(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const batchBytes, queuedBehind = 1100, 10
+	f := newFixture(t, func(settings *Settings) {
+		settings.BatchEvents = 2
+		settings.MaximumBatchBytes = batchBytes
+	})
+	f.configure(t)
+	headAt := f.clock.Add(time.Second)
+	causes := make([]map[string]any, 32)
+	for i := range causes {
+		causes[i] = map[string]any{"key": "example.setting", "kind": "priority", "revision": i + 1}
+	}
+	entry, err := audit.NewMDMProfileLayerComposed(uuid.New(), uuid.New(), 1, "imperative", causes, headAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WithTx(ctx, f.harness.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		return audit.NewPostgresAppender().Append(ctx, tx, entry)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.events(t, headAt.Add(time.Second), queuedBehind)
+	f.advance(time.Minute)
+	if err := f.service.Delete(ctx, f.actor.String()); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sender.batches) != 1 {
+		t.Fatalf("expected one final batch, got %d", len(f.sender.batches))
+	}
+	records := f.sender.batches[0].records
+	if len(records) != 1 || records[0].EventType != "audit-stream.gap" || records[0].ID != "" || len(records[0].JSON)+1 > batchBytes {
+		t.Fatalf("expected only a bounded gap marker; got %d records", len(records))
+	}
+	var marker struct {
+		Data struct {
+			Reason        string
+			DroppedEvents int
+			From, To      time.Time
+		}
+	}
+	// The discarded queue includes its head, the following events and the removal fact.
+	if err := json.Unmarshal(records[0].JSON, &marker); err != nil || marker.Data.Reason != "removed" || marker.Data.DroppedEvents != queuedBehind+2 || !marker.Data.From.Equal(headAt) || !marker.Data.To.Equal(*f.clock) {
+		t.Fatalf("unexpected removal marker: %s (%v)", records[0].JSON, err)
+	}
+	if _, err := f.service.Get(ctx); !errors.Is(err, ErrNotFound) || f.queued(t) != 0 {
+		t.Fatalf("destination or queue remains after removal: %v", err)
 	}
 }
 

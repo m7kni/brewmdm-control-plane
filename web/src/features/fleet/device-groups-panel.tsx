@@ -40,6 +40,7 @@ import {
   type TableColumn,
   type TableSort,
   validateUUIDIdentifier,
+  IdentifierCopy,
 } from '../../components'
 import { FilterBar } from '../../components/filter-bar'
 import { SavedGroupPicker } from '../../components/saved-group-picker'
@@ -75,7 +76,6 @@ import {
 } from './group-roster'
 import {
   downloadVisiblePageCSV,
-  IdentifierCopy,
   visiblePageCSV,
 } from './fleet-surface-contracts'
 import {
@@ -402,7 +402,7 @@ export function DeviceGroupsPanel({
       render: (group) => (
         <details>
           <summary>Show ID</summary>
-          <IdentifierCopy label="group ID" value={group.id} />
+          <IdentifierCopy variant="ghost" label="group ID" value={group.id} />
         </details>
       ),
     },
@@ -1119,7 +1119,11 @@ export function DeviceGroupsPanel({
           <OwnershipSummary ownership={ownershipGroup.ownership} />
           <p>
             Group ID:{' '}
-            <IdentifierCopy label="group ID" value={ownershipGroup.id} />
+            <IdentifierCopy
+              variant="ghost"
+              label="group ID"
+              value={ownershipGroup.id}
+            />
           </p>
         </CreateDrawer>
       ) : null}
