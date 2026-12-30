@@ -237,7 +237,11 @@ func loadCandidates(ctx context.Context, tx pgx.Tx) ([]Finding, error) {
 			FROM remediation_automatic_actions AS action
 			LEFT JOIN operation_targets AS target ON target.operation_id=action.operation_id AND target.endpoint_id=action.device_id
 			WHERE action.ring=CASE endpoint.update_ring WHEN 'early' THEN 'canary' WHEN 'broad' THEN 'early' ELSE NULL END
-			  AND (target.state='failed' AND target.terminal_at < last_clear.cleared_at) IS NOT TRUE
+			  AND NOT EXISTS (
+				SELECT FROM remediation_automatic_actions AS newer
+				WHERE newer.device_id=action.device_id AND newer.advisory_id=action.advisory_id
+				  AND newer.package_identity=action.package_identity AND newer.attempt > action.attempt
+			  )
 		) AS predecessor ON endpoint.update_ring <> 'canary'
 		ORDER BY endpoint.update_ring,finding.device_id,finding.advisory_id,finding.token FOR UPDATE OF endpoint`)
 	if err != nil {
