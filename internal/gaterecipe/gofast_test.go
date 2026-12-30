@@ -766,6 +766,34 @@ func (f *fastFixture) output(t *testing.T, args ...string) string {
 	return string(out)
 }
 
+func TestGoGuardInstrumentation(t *testing.T) {
+	t.Parallel()
+	f := newScopeFixture(t, smallWeights)
+	const list = "internal/gaterecipe/go-guard-tests.txt"
+	// A single package can contain both scanners and concurrent product tests.
+	f.put(t, list, "internal/p1 TestScanner source\ninternal/p1 TestServer race\n")
+	run := runScopeRecipe(t, f, "test-go-guards")
+	if run.err != nil || len(run.tests) != 2 {
+		t.Fatalf("want separate source and race runs, got %v: %v\n%s", run.tests, run.err, run.output)
+	}
+	for name, race := range map[string]bool{"TestScanner": false, "TestServer": true} {
+		if !slices.ContainsFunc(run.tests, func(call string) bool {
+			return strings.Contains(call, "-run ^("+name+")$ ./internal/p1") &&
+				slices.Contains(strings.Fields(call), "-race") == race && strings.Contains(call, "-count=1")
+		}) {
+			t.Errorf("want %s with race=%t, got %v", name, race, run.tests)
+		}
+		missing := runScopeRecipe(t, f, "test-go-guards", "STUB_GUARD_MISSING="+name)
+		if missing.err == nil || !strings.Contains(missing.output, name+" did not pass") {
+			t.Errorf("missing %s must fail: %v\n%s", name, missing.err, missing.output)
+		}
+	}
+	f.put(t, list, "internal/p1 TestServer unknown\n")
+	if invalid := runScopeRecipe(t, f, "test-go-guards"); invalid.err == nil || len(invalid.tests) != 0 {
+		t.Errorf("unknown guard mode was not rejected before testing: %v\n%s", invalid.err, invalid.output)
+	}
+}
+
 func TestGoFastAlwaysRunsTheGuards(t *testing.T) {
 	t.Parallel()
 	guardCalls := func(r scopeRun) []string {
