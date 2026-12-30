@@ -223,7 +223,12 @@ func (f *approvalScopeFixture) ageDocument(mac uuid.UUID) {
 
 func (f *approvalScopeFixture) fetchWork(token endpoint.SessionTokenDigest) protocol.ScriptWorkPayloadV1 {
 	f.t.Helper()
-	doc, err := f.work.Work(f.ctx, token, nil)
+	return f.fetchWorkWithContext(f.ctx, token)
+}
+
+func (f *approvalScopeFixture) fetchWorkWithContext(ctx context.Context, token endpoint.SessionTokenDigest) protocol.ScriptWorkPayloadV1 {
+	f.t.Helper()
+	doc, err := f.work.Work(ctx, token, nil)
 	if err != nil {
 		f.t.Fatalf("scriptwork.Work: %v", err)
 	}
@@ -434,7 +439,8 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 	if got := f.fetchWork(officeToken); len(got.Entries) != 0 {
 		t.Fatalf("officeMac outside lab received scheduled work: %+v", got.Entries)
 	}
-	labPayload := f.fetchWork(labToken)
+	labCtx := auth.NewDeliveryFixture(t)(f.ctx)
+	labPayload := f.fetchWorkWithContext(labCtx, labToken)
 	if len(labPayload.Entries) != 1 || labPayload.Entries[0].Trigger != managedscript.TriggerAssignment {
 		t.Fatalf("labMac scheduled work = %+v, want 1 assignment entry", labPayload.Entries)
 	}
@@ -442,7 +448,7 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 	f.recordRun(labToken, labPayload, labPayload.Entries[0], 1, "lab failed")
 	// Additions wait for the 1-minute signing period; advance labMac's cached doc.
 	f.ageDocument(labMac)
-	labRetryPayload := f.fetchWork(labToken)
+	labRetryPayload := f.fetchWorkWithContext(labCtx, labToken)
 	if !slices.ContainsFunc(labRetryPayload.Entries, func(e protocol.ScriptWorkEntryV1) bool {
 		return e.ScriptID == script.ID && e.Trigger == managedscript.TriggerRetry
 	}) {
