@@ -61,8 +61,13 @@ func newReturnFixture(t *testing.T, mode string) returnFixture {
 	case "employee":
 		attach(person(), digest)
 	case "link":
-	case "attested":
-		attach(holder, digest)
+	case "attested", "attested-return":
+		if mode == "attested-return" {
+			attach(person(), digest)
+			exec(`UPDATE mdm_devices SET serial_number='synthetic' WHERE device_channel_id=$1`, f.channel)
+		} else {
+			attach(holder, digest)
+		}
 		exec(`WITH account AS (INSERT INTO mdm_acme_accounts(id,jwk_thumbprint,jwk_json) VALUES(gen_random_uuid(),$1,'{}') RETURNING id),
  issuance AS (INSERT INTO mdm_acme_orders(id,account_id,challenge_sha256,identifier_dek_generation,identifier_aad_version,identifier_nonce,identifier_ciphertext,identifier_tag,authz_id,challenge_id,challenge_token,expires_at)
  SELECT gen_random_uuid(),id,$1,1,1,substring($1::bytea for 12),$1,substring($1::bytea for 16),gen_random_uuid(),gen_random_uuid(),repeat('a',43),clock_timestamp()+interval '10 minutes' FROM account RETURNING id)
@@ -86,6 +91,38 @@ func ReturnApprovalFixture(t *testing.T) (*testdb.Harness, IssueRequest, *Servic
 	t.Helper()
 	f := newReturnFixture(t, "employee")
 	return f.h, f.owner, f.service, f.device.target, f.authenticate
+}
+
+func TestEnrolmentReturnRechecksStoredSerial(t *testing.T) {
+	ctx := t.Context()
+	f := newReturnFixture(t, "attested-return")
+	if _, err := f.service.Retire(ctx, RetirementRequest{IssueRequest: f.owner, EnrolmentID: f.device.target}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.authenticate(t); !errors.Is(err, checkin.ErrChannelRebindRefused) {
+		t.Fatalf("expected approval request for matching serial: %v", err)
+	}
+	var id uuid.UUID
+	pool := f.h.ApplicationPool()
+	if err := pool.QueryRow(ctx, `SELECT id FROM mdm_enrolment_rebind_requests WHERE enrolment_id=$1`, f.device.target).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.ApproveRebind(ctx, f.owner, f.device.target, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.MigrationPool().Exec(ctx, `UPDATE mdm_devices SET serial_number=NULL WHERE device_channel_id=$1`, f.device.channel); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.ApproveRebind(ctx, f.owner, f.device.target, id); !errors.Is(err, ErrConflict) {
+		t.Fatalf("approval replay after record change: %v", err)
+	}
+	if err := f.authenticate(t); !errors.Is(err, checkin.ErrUnauthenticated) {
+		t.Fatalf("expected refusal after record change: %v", err)
+	}
+	var retained bool
+	if err := pool.QueryRow(ctx, `SELECT r.consumed_at IS NULL AND r.approved_at IS NOT NULL FROM mdm_enrolment_rebind_requests r JOIN mdm_retired_device_channels d USING(device_channel_id,retirement_id) WHERE r.id=$1`, id).Scan(&retained); err != nil || !retained {
+		t.Fatalf("expected unconsumed request and original retirement: %v", err)
+	}
 }
 
 func TestEnrolmentReturnPolicy(t *testing.T) {
