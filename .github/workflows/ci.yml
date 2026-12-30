@@ -379,7 +379,7 @@ jobs:
             workers/email-inbound/pnpm-lock.yaml
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
+        uses: rknightion/.github/.github/actions/setup-just@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
       - name: Verify just comes from the runner image
         id: verify-just
         run: |
@@ -449,7 +449,7 @@ jobs:
             workers/email-inbound/pnpm-lock.yaml
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
+        uses: rknightion/.github/.github/actions/setup-just@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
       - name: Verify just comes from the runner image
         id: verify-just
         run: |
@@ -495,7 +495,7 @@ jobs:
           persist-credentials: false
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
+        uses: rknightion/.github/.github/actions/setup-just@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
       - name: Verify just comes from the runner image
         run: |
           command -v just >/dev/null 2>&1 || { echo '::error::just missing from the runner image'; exit 1; }
@@ -503,7 +503,7 @@ jobs:
           [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
       - name: Set up uv
         timeout-minutes: 4
-        uses: rknightion/.github/.github/actions/setup-uv@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
+        uses: rknightion/.github/.github/actions/setup-uv@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
       - name: Sync the locked Python tools
         timeout-minutes: 4
         env:
@@ -539,7 +539,7 @@ jobs:
           cache-dependency-path: spec/pnpm-lock.yaml
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
+        uses: rknightion/.github/.github/actions/setup-just@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
       - name: Verify just comes from the runner image
         run: |
           command -v just >/dev/null 2>&1 || { echo '::error::just missing from the runner image'; exit 1; }
@@ -575,7 +575,7 @@ jobs:
       - name: Check the docs
         if: ${{ !cancelled() }}
         timeout-minutes: 4
-        uses: rknightion/.github/.github/actions/docs-check@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
+        uses: rknightion/.github/.github/actions/docs-check@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
       - name: Clean up Go test containers
         if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
         timeout-minutes: 1
@@ -986,7 +986,7 @@ jobs:
 
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
+        uses: rknightion/.github/.github/actions/setup-just@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
       - name: Build and verify an unpublished OCI index
         timeout-minutes: 38
         run: |

@@ -114,7 +114,7 @@ jobs:
           path: ${{ runner.temp }}/notices
       - name: Mint a scoped push token
         id: token
-        uses: rknightion/.github/.github/actions/broker-token@5219cef42be4ef05913f17b3a601b6abf7e1f003 # v1.69.13
+        uses: rknightion/.github/.github/actions/broker-token@1e8d0545db8143b484dcd2bf2b153211f92e4796 # v1.71.0
         with:
           permission-set: notices-brewmdm-control-plane
           tailscale-client-id: ${{ secrets.TS_WIF_PR_CLIENT_ID }}
