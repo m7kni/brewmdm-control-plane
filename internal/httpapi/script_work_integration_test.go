@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
@@ -925,6 +926,8 @@ func TestScriptWorkAttributeRuns(t *testing.T) {
 
 func TestScriptWorkErasureAndMissingKey(t *testing.T) {
 	f := newScriptWorkFixture(t)
+	// Only a standing assignment is checked here; the fixture must see it.
+	f.pollContext = auth.NewDeliveryFixture(t)
 	f.reportRunner(t, f.mac)
 	f.script(t, scriptSeed{})
 	payload, _ := f.work(t, f.mac)
