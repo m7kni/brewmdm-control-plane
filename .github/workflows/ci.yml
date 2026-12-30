@@ -799,7 +799,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [server, schema, other]
+        shard: [server, api, schema, source, source-mdm]
     env:
       GO_TEST_TIMEOUT: 30m
     steps:
@@ -815,6 +815,8 @@ jobs:
         id: go-test-env
         timeout-minutes: 8
         uses: ./.github/actions/go-test-env
+        with:
+          cache-mode: ${{ startsWith(matrix.shard, 'source') && 'plain' || 'race' }}
       - name: Run the guard tests
         env:
           SHARD: ${{ matrix.shard }}

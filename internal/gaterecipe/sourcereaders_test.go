@@ -40,7 +40,7 @@ func TestSourceReadingTestsAreGuards(t *testing.T) {
 	}
 	guarded := map[string]bool{}
 	for _, line := range strings.Split(string(list), "\n") {
-		if fields := strings.Fields(line); len(fields) == 2 && !strings.HasPrefix(line, "#") {
+		if fields := strings.Fields(line); len(fields) == 3 && !strings.HasPrefix(line, "#") {
 			guarded[fields[0]+" "+fields[1]] = true
 		}
 	}

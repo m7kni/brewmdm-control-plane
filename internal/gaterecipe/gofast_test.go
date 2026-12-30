@@ -49,7 +49,7 @@ fi
 exec "$REAL_GO" "$@"
 `
 
-const scopeGuards = "# fixture guards\ninternal/unrelated TestGuardOne\ninternal/p1 TestGuardTwo\n"
+const scopeGuards = "# fixture guards\ninternal/unrelated TestGuardOne race\ninternal/p1 TestGuardTwo race\n"
 
 func newScopeFixture(t *testing.T, weights map[string]float64) *fastFixture {
 	t.Helper()
@@ -901,8 +901,8 @@ func TestGoGuardListNamesRealTests(t *testing.T) {
 			continue
 		}
 		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			t.Fatalf("guard line %q is not <package dir> <test name>", line)
+		if len(fields) != 3 || (fields[2] != "source" && fields[2] != "race") {
+			t.Fatalf("guard line %q is not <package dir> <test name> <source|race>", line)
 		}
 		if listed[fields[0]] == nil {
 			listed[fields[0]] = map[string]bool{}
@@ -1075,7 +1075,7 @@ func TestCIGuardShardsCoverTheWholeList(t *testing.T) {
 		}
 	}
 	// A package introduced after this matrix was written must have a home as well.
-	want = append(want, "internal/future TestNewGuard")
+	want = append(want, "internal/future TestNewGuard race", "internal/future TestNewScanner source")
 	fixture := filepath.Join(t.TempDir(), "guards.txt")
 	write(t, fixture, strings.Join(want, "\n")+"\n")
 	var got []string
