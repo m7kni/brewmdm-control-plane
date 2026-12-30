@@ -35,7 +35,7 @@
       "groupName": "prometheus"
     },
     {
-      "description": "golangci-lint, sqlc and arbitre come from the runner image where it carries them, and ci.yml asserts the justfile pin against the binary on PATH, so a bump can stay red until the image has been rebuilt. That can be days behind, so these are grouped and labelled on their own rather than landing in a mixed PR nobody can merge. No matchUpdateTypes here on purpose, so a major bump still arrives labelled and explained even though it is not automerged.",
+      "description": "golangci-lint and sqlc come from the runner image where it carries them, and ci.yml asserts the justfile pin against the binary on PATH, so a bump can stay red until the image has been rebuilt. That can be days behind, so these are grouped and labelled on their own rather than landing in a mixed PR nobody can merge. No matchUpdateTypes here on purpose, so a major bump still arrives labelled and explained even though it is not automerged.",
       "matchManagers": [
         "custom.regex"
       ],
@@ -45,8 +45,7 @@
       ],
       "matchDepNames": [
         "github.com/golangci/golangci-lint/v2",
-        "github.com/sqlc-dev/sqlc",
-        "jdx/arbitre"
+        "github.com/sqlc-dev/sqlc"
       ],
       "groupName": "runner-image tools",
       "labels": [
@@ -64,8 +63,7 @@
       ],
       "matchDepNames": [
         "github.com/golangci/golangci-lint/v2",
-        "github.com/sqlc-dev/sqlc",
-        "jdx/arbitre"
+        "github.com/sqlc-dev/sqlc"
       ],
       "matchUpdateTypes": [
         "minor",
@@ -74,6 +72,24 @@
       ],
       "automerge": true,
       "rebaseWhen": "behind-base-branch"
+    },
+    {
+      "description": "A maintainer must update the archive and binary SHA-256 digests in justfile and scripts/cloud-environment-setup.sh by hand before merging an arbitre bump.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "justfile",
+        "scripts/cloud-environment-setup.sh"
+      ],
+      "matchDepNames": [
+        "jdx/arbitre"
+      ],
+      "groupName": "arbitre",
+      "labels": [
+        "runner-image"
+      ],
+      "automerge": false
     },
     {
       "description": "Change GitHub-hosted Ubuntu runner labels by hand only after both the workflow policy and pinned arbitre support them. The policy currently allows Ubuntu 24.04 labels only.",
