@@ -234,14 +234,12 @@ func withdrawalAuthoritySets(ctx context.Context, tx pgx.Tx, devices []*directWi
 			gone = append(gone, device.enrolment)
 			continue
 		}
-		intents = append(intents, authorityIntent{enrolment: device.enrolment, incoming: digests[device.profile], target: device.target, interactive: device.visibleName != ""})
+		if !completeTarget(device.target) {
+			return nil, ErrInvalidDelivery
+		}
+		intents = append(intents, authorityIntent{enrolment: device.enrolment, incoming: digests[device.profile], interactive: device.visibleName != ""})
 	}
-	// The authority union can contain larger immutable versions than this one.
-	validator, err := NewValidator(16 << 20)
-	if err != nil {
-		return nil, err
-	}
-	sets, err := profileAuthoritySets(ctx, tx, validator, uuid.Nil, intents)
+	sets, err := profileAuthoritySets(ctx, tx, nil, uuid.Nil, intents)
 	if err != nil {
 		return nil, err
 	}

@@ -12959,6 +12959,305 @@ test('MDM-only Software shows the app report through record navigation and typed
   ).toHaveCount(0)
 })
 
+async function installScopedLinkSession(page: Page, scoped: boolean) {
+  await installConsole(page, { signedInOwner: true })
+  if (!scoped) return
+  const capabilities = ['fleet.read', 'operations.create', 'scripts.run']
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: {
+        ...owner,
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        capabilities,
+        assignments: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            customRoleId: '22222222-2222-4222-8222-222222222222',
+            limited: true,
+            capabilities,
+          },
+        ],
+      },
+    }),
+  )
+}
+
+for (const scope of ['group', 'fleet'] as const) {
+  test(`console scope links: enrolment Software (${scope})`, async ({
+    page,
+  }) => {
+    const scoped = scope === 'group'
+    await installScopedLinkSession(page, scoped)
+    await installMDMSoftwareFixture(page)
+    const { enrolmentId } = reportedMDM.enrolment
+    const unitId = '11111111-1111-4111-8111-111111111111'
+    const bundleIdentifier = 'com.example.optional'
+    await page.route('**/api/v1/mdm/apps-catalogue/installs?*', (route) => {
+      const selected = new URL(route.request().url()).searchParams.get(
+        'enrolmentId',
+      )
+      return route.fulfill({
+        json: {
+          asOf: observedAt,
+          managementApp: 'not-configured',
+          installs:
+            selected === enrolmentId
+              ? [
+                  {
+                    unitId,
+                    adamId: '1234',
+                    pricingParam: 'STDQ',
+                    bundleIdentifier,
+                    installMode: 'Optional',
+                    state: 'declaration-assigned',
+                    reason: null,
+                    at: observedAt,
+                  },
+                ]
+              : [],
+        },
+      })
+    })
+    await page.route('**/api/v1/mdm/apps-catalogue', (route) =>
+      route.fulfill({ json: retainedAppsFixture }),
+    )
+    await page.route('**/api/v1/settings/runtime', (route) =>
+      route.fulfill({
+        json: { settings: [], features: [], writeAvailable: true },
+      }),
+    )
+
+    const openSoftware = async (
+      enrolment: (typeof reportedMDM)['enrolment'],
+    ) => {
+      await openConsoleSection(page, 'Devices')
+      await page
+        .getByRole('table', { name: 'All devices' })
+        .getByRole('link', {
+          name: `${enrolment.modelFamily} · ${enrolment.serialNumber}`,
+          exact: true,
+        })
+        .click()
+      await page
+        .getByRole('navigation', { name: 'Device record tabs' })
+        .getByRole('link', { name: 'Software', exact: true })
+        .click()
+      await expect(page).toHaveURL(
+        `/devices/enrolments/${enrolment.enrolmentId}?tab=software`,
+      )
+    }
+    await page.goto('/devices')
+    await openSoftware(reportedMDM.enrolment)
+    const content = page.locator('#console-content')
+    const apps = content.getByRole('region', {
+      name: 'Apps and Books installs',
+    })
+    const inventory = content.getByRole('region', {
+      name: 'Installed applications',
+      exact: true,
+    })
+    const firstApp = reportedMDM.installedApplications.items[0]!
+    await expect(
+      inventory.getByText(firstApp.Name, { exact: true }),
+    ).toBeVisible()
+    await expect(
+      apps.getByText(bundleIdentifier, { exact: true }),
+    ).toBeVisible()
+    await expect(apps.getByText(/Settings names none/u)).toBeVisible()
+    const fleetLinks = content.locator(
+      'a[href^="/library/apps"], a[href^="/library/configuration/new"], a[href^="/settings/features"]',
+    )
+    if (scoped) {
+      await expect
+        .soft(fleetLinks, 'Software must not link to fleet-only routes')
+        .toHaveCount(0)
+    } else {
+      const browse = content.getByRole('link', {
+        name: 'Browse Apps catalogue',
+      })
+      const settings = apps.getByRole('link', {
+        name: 'Name the management app in Settings',
+      })
+      await expect(browse).toHaveAttribute('href', '/library/apps')
+      await expect(
+        apps.getByRole('link', { name: 'Assign an app to this device' }),
+      ).toHaveAttribute('href', `/library/apps?assignDevice=${enrolmentId}`)
+      await expect(
+        apps.getByRole('link', { name: bundleIdentifier }),
+      ).toHaveAttribute(
+        'href',
+        `/library/apps?unit=${unitId}&asset=1234&pricing=STDQ&assignDevice=${enrolmentId}`,
+      )
+      const block = apps.getByRole('link', { name: 'Block app' })
+      const draftPath = `/library/configuration/new?blockApp=${bundleIdentifier}&enrolment=${enrolmentId}`
+      await expect(block).toHaveAttribute('href', draftPath)
+      await expect(
+        inventory
+          .getByRole('row')
+          .filter({ hasText: firstApp.Identifier })
+          .getByRole('link', { name: 'Block app' }),
+      ).toHaveAttribute(
+        'href',
+        `/library/configuration/new?blockApp=${firstApp.Identifier}&enrolment=${enrolmentId}`,
+      )
+      await expect(settings).toHaveAttribute(
+        'href',
+        '/settings/features#setting-mdm.managementApp.bundleId',
+      )
+      await browse.click()
+      await expect(page).toHaveURL('/library/apps')
+      await expect(
+        content.getByText('Latest refresh unavailable', { exact: true }),
+      ).toBeVisible()
+      await page.goBack()
+      await block.click()
+      await expect(page).toHaveURL(draftPath)
+      await expect(
+        content.getByRole('heading', { name: 'Block app', exact: true }),
+      ).toBeVisible()
+      await page.goBack()
+      await settings.click()
+      await expect(page).toHaveURL(
+        '/settings/features#setting-mdm.managementApp.bundleId',
+      )
+      await expect(
+        content.getByText('No runtime settings', { exact: true }),
+      ).toBeVisible()
+    }
+
+    await openSoftware(mdmOnlyEnrolments[1]!.enrolment)
+    await expect(
+      apps.getByText(/No Apps and Books install outcome is recorded/u),
+    ).toBeVisible()
+    if (scoped) {
+      await expect(
+        fleetLinks,
+        'Empty Software must not link to fleet-only routes',
+      ).toHaveCount(0)
+    } else {
+      await expect(
+        apps.getByRole('link', { name: 'Assign apps in the Apps catalogue' }),
+      ).toHaveAttribute('href', '/library/apps')
+    }
+  })
+
+  test(`console scope links: script group assignments (${scope})`, async ({
+    page,
+  }) => {
+    const scoped = scope === 'group'
+    await installScopedLinkSession(page, scoped)
+    const group = {
+      id: '22222222-2222-4222-8222-222222222222',
+      name: 'Pilot Macs',
+      kind: 'static',
+      ownership: null,
+      description: null,
+      currentRevision: 1,
+      memberCount: 0,
+      endpointCount: 0,
+      createdAt: activationAt,
+      updatedAt: activationAt,
+    }
+    const summary: ManagedScriptSummary = {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Assignment fixture script',
+      description: '',
+      latestRevision: 1,
+      interpreter: 'zsh',
+      executionContext: 'root',
+      createdAt: activationAt,
+      archivedAt: null,
+      runs: 0,
+      failedRuns: 0,
+      assignments: 1,
+      latestRevisionApproved: true,
+    }
+    const detail: ManagedScriptDetail = {
+      ...summary,
+      revisions: [
+        {
+          revision: 1,
+          createdAt: activationAt,
+          interpreter: 'zsh',
+          executionContext: 'root',
+          ...(scoped ? {} : { body: ':\n' }),
+          parameters: [],
+          timeoutMilliseconds: 10_000,
+          outputBytesPerStream: 4_096,
+        },
+      ],
+      assignmentList: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          groupId: group.id,
+          groupName: group.name,
+          frequency: 'once',
+          intervalSeconds: null,
+          retryCount: 0,
+          assignedAt: activationAt,
+        },
+      ],
+      agentUpdateNeeded: 0,
+      waitingForRoom: 0,
+    }
+    await page.route('**/api/v1/scripts', (route) =>
+      route.fulfill({ json: { items: [summary] } }),
+    )
+    await page.route(`**/api/v1/scripts/${summary.id}`, (route) =>
+      route.fulfill({ json: detail }),
+    )
+    await page.route(`**/api/v1/device-groups/${group.id}`, (route) =>
+      route.fulfill({
+        json: {
+          result: {
+            group,
+            revision: {
+              groupId: group.id,
+              revision: group.currentRevision,
+              name: group.name,
+              description: group.description,
+              endpointIds: [],
+              mdmMembers: [],
+              membershipDigest: 'A'.repeat(43),
+              createdByUserId: owner.userId,
+              createdAt: activationAt,
+            },
+            replayed: false,
+            endpointMembers: [],
+          },
+        },
+      }),
+    )
+    await page.goto('/devices')
+    await openConsoleTab(page, 'Library', 'Scripts')
+    await page.getByRole('link', { name: summary.name, exact: true }).click()
+    await expect(page).toHaveURL(`/library/scripts/${summary.id}`)
+    const assignments = page.getByRole('region', { name: 'Group assignments' })
+    await expect(
+      assignments.getByText(group.name, { exact: true }),
+    ).toBeVisible()
+    const link = assignments.getByRole('link', {
+      name: group.name,
+      exact: true,
+    })
+    if (scoped) {
+      await expect(
+        link,
+        'Scoped script group names must be plain text',
+      ).toHaveCount(0)
+    } else {
+      await expect(link).toHaveAttribute('href', `/devices/groups/${group.id}`)
+      await link.click()
+      await expect(
+        page.getByRole('heading', { name: group.name, exact: true }),
+      ).toBeVisible()
+    }
+  })
+}
+
 test('installed application rows fit at desktop width with reported fields collapsed', async ({
   page,
 }) => {

@@ -434,35 +434,47 @@ func lockProfileAuthorityRows(ctx context.Context, tx pgx.Tx, enrolment uuid.UUI
 }
 
 func profileAuthorityUnion(ctx context.Context, tx pgx.Tx, validator *Validator, enrolment uuid.UUID, incoming Profile, target schema.Target) ([sha256.Size]byte, error) {
-	return profileAuthoritySet(ctx, tx, validator, enrolment, uuid.Nil, incoming, target, false)
+	return profileAuthoritySet(ctx, tx, validator, enrolment, uuid.Nil, incoming.RawSHA256, &target, false)
 }
 
 func profileAuthorityForPresentation(ctx context.Context, tx pgx.Tx, validator *Validator, enrolment uuid.UUID, incoming Profile, target schema.Target, interactive bool) ([sha256.Size]byte, error) {
 	if !interactive {
 		return profileAuthorityUnion(ctx, tx, validator, enrolment, incoming, target)
 	}
-	return profileAuthoritySet(ctx, tx, validator, enrolment, uuid.Nil, incoming, target, true)
+	return profileAuthoritySet(ctx, tx, validator, enrolment, uuid.Nil, incoming.RawSHA256, &target, true)
 }
 
-// delayedProfileAuthorityUnion recomputes the set a generation's receipt was
+// storedProfileDigest checks immutable bytes. Only an installation needs
+// its payloads checked against a target.
+func storedProfileDigest(validator *Validator, raw, digest []byte, installTarget *schema.Target) ([sha256.Size]byte, error) {
+	if installTarget == nil {
+		if !matchesProfileDigest(raw, digest) {
+			return [sha256.Size]byte{}, ErrInvalidDelivery
+		}
+		return [sha256.Size]byte(digest), nil
+	}
+	profile, err := validator.Validate(raw, *installTarget)
+	if err != nil || !bytes.Equal(profile.RawSHA256[:], digest) {
+		return [sha256.Size]byte{}, ErrInvalidDelivery
+	}
+	return profile.RawSHA256, nil
+}
+
+// With resolvedFor, profileAuthoritySet recomputes the set a generation's receipt was
 // issued over. Observing the blocking predecessor absent clears it from the
 // live set, but the receipt counted it, so only that generation's own absent
 // observation keeps it here.
-func delayedProfileAuthorityUnion(ctx context.Context, tx pgx.Tx, validator *Validator, enrolment, assignment uuid.UUID, incoming Profile, target schema.Target, interactive bool) ([sha256.Size]byte, error) {
-	return profileAuthoritySet(ctx, tx, validator, enrolment, assignment, incoming, target, interactive)
-}
-
-func profileAuthoritySet(ctx context.Context, tx pgx.Tx, validator *Validator, enrolment, resolvedFor uuid.UUID, incoming Profile, target schema.Target, interactive bool) ([sha256.Size]byte, error) {
-	sets, err := profileAuthoritySets(ctx, tx, validator, resolvedFor, []authorityIntent{{enrolment: enrolment, incoming: incoming.RawSHA256, target: target, interactive: interactive}})
+func profileAuthoritySet(ctx context.Context, tx pgx.Tx, validator *Validator, enrolment, resolvedFor uuid.UUID, incoming [sha256.Size]byte, installTarget *schema.Target, interactive bool) ([sha256.Size]byte, error) {
+	sets, err := profileAuthoritySets(ctx, tx, validator, resolvedFor, []authorityIntent{{enrolment: enrolment, incoming: incoming, installTarget: installTarget, interactive: interactive}})
 	return sets[enrolment], err
 }
 
 // authorityIntent is one enrolment's change, and the file it concerns.
 type authorityIntent struct {
-	enrolment   uuid.UUID
-	incoming    [sha256.Size]byte
-	target      schema.Target
-	interactive bool
+	enrolment     uuid.UUID
+	incoming      [sha256.Size]byte
+	installTarget *schema.Target
+	interactive   bool
 }
 
 // profileAuthoritySets digests, for each enrolment, the incoming file and every
@@ -526,10 +538,13 @@ SELECT held.enrolment_id,held.layer,profile.id,profile.raw_sha256 FROM held JOIN
 			}
 			counted[i] = append(counted[i], held.digest)
 			files[held.digest] = held.id
+			if intent.installTarget == nil {
+				continue
+			}
 			if targets[held.digest] == nil {
 				targets[held.digest] = map[schema.Target]bool{}
 			}
-			targets[held.digest][intent.target] = true
+			targets[held.digest][*intent.installTarget] = true
 		}
 	}
 	// Each file is read, validated and let go before the next one, because Macs
@@ -540,10 +555,17 @@ SELECT held.enrolment_id,held.layer,profile.id,profile.raw_sha256 FROM held JOIN
 	}
 	var raw []byte
 	found, err := pgx.ForEachRow(rows, []any{&digest, &raw}, func() error {
-		for target := range targets[[sha256.Size]byte(digest)] {
-			validated, err := validator.Validate(raw, target)
-			if err != nil || !bytes.Equal(validated.RawSHA256[:], digest) {
-				return ErrInvalidDelivery
+		if len(digest) != sha256.Size {
+			return ErrInvalidDelivery
+		}
+		installTargets := targets[[sha256.Size]byte(digest)]
+		if len(installTargets) == 0 {
+			_, err := storedProfileDigest(nil, raw, digest, nil)
+			return err
+		}
+		for target := range installTargets {
+			if _, err := storedProfileDigest(validator, raw, digest, &target); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -662,7 +684,7 @@ WHERE e.id = $1 AND e.enabled AND NOT e.checked_out
 			if err := lockProfileAuthorityRows(ctx, tx, enrolment, payloadIdentifier); err != nil {
 				return err
 			}
-			removal, err = store.removeAssignmentTx(ctx, tx, scope, session, assignment, enrolment, payloadIdentifier, commandUUID, payload, idempotencyDigest, requestFingerprint, target, now)
+			removal, err = store.removeAssignmentTx(ctx, tx, scope, session, assignment, enrolment, payloadIdentifier, commandUUID, payload, idempotencyDigest, requestFingerprint, now)
 			return err
 		}
 		if reservedUnassignedProfileRemovalIdentifier(payloadIdentifier) {

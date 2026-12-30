@@ -1,9 +1,20 @@
+import { normalizeKey, sensitiveKeyName } from '../../lib/sensitive-key-name'
 import type {
   BuilderField,
   BuilderSupport,
 } from '../mdm-declarations/builder-api'
 import { parentPath, schemaIndex } from '../mdm-declarations/schema-index'
 import { isManagementPropertyNumber } from './management-property-json'
+
+export {
+  exactSecretKeys,
+  keyWords,
+  nonSecretByKind,
+  nonSecretKeys,
+  sensitiveFragments,
+  sensitiveKeyName,
+  sensitiveTailWords,
+} from '../../lib/sensitive-key-name'
 
 // Per-key and per-type facts, read from the generated support rows
 // the catalogue serves. Nothing here is hand-written per type.
@@ -261,110 +272,8 @@ export function attentionFields(
   return result
 }
 
-// Masking by key name, never by value. This mirrors the server's one masking
-// list (internal/auditexport/sensitive_key_rules.json, embedded by
-// internal/auditexport/sensitive_key.go); builder.test.mjs reads that file and
-// holds the lists below equal to it, and proves the rule against the
-// generated catalogue with the fixture the Go proof also reads. Edit the JSON
-// first, then these.
-//
-// A key is visible when its name (lower-cased, "_" and "-" removed) is in
-// nonSecretKeys (an enum, URL or asset reference that only mentions a secret
-// word), or is listed in nonSecretByKind under the JSON kind its value has
-// (the kind the catalogue gives that name everywhere): a string, an array or a
-// dictionary under a boolean name is masked. Otherwise it is masked when that name is in exactSecretKeys,
-// contains a fragment, or the key's last camelCase or snake_case word, or its
-// last two words joined, is one of sensitiveTailWords. Short words count only
-// at the end of a key, so pinIncluded and BackupSkipSys stay visible.
-export const sensitiveFragments = [
-  'secret',
-  'token',
-  'password',
-  'credential',
-  'privatekey',
-  'ciphertext',
-  'wrappedvalue',
-  'authorization',
-  'cookie',
-  'passphrase',
-  'passwd',
-  'sharedkey',
-] as const
-
-export const sensitiveTailWords = [
-  'pin',
-  'pincode',
-  'challenge',
-  'psk',
-  'wpapsk',
-  'ppk',
-  'pwd',
-  'apikey',
-  'accesskey',
-] as const
-
-export const exactSecretKeys = ['identity', 'additionalhttpheaders'] as const
-
-export const nonSecretKeys = [
-  'acceptcookies',
-  'authenticationcredentialsassetreference',
-  'authenticationtokenassetreference',
-  'credentialassetreference',
-  'credentialsassetreference',
-  'credentialusemode',
-  'newuserauthorizationmode',
-  'oauthtokenrequesturl',
-  'passwordcontentregex',
-  'passwordencryption',
-  'systemmodecredentialssource',
-  'tokenrequesturl',
-  'userauthorizationmode',
-  'xauthpasswordencryption',
-] as const
-
-export const nonSecretByKind = {
-  boolean: [
-    'allowairprintcredentialsstorage',
-    'allowpassword',
-    'allowpasswordautofill',
-    'allowpasswordchange',
-    'allowpasswordproximityrequests',
-    'allowpasswordsharing',
-    'allowpasswordsync',
-    'allowwebloginpasswordsync',
-    'askforpassword',
-    'cachedaccounts.askforsecuretokenauthbypass',
-    'disableusingicloudpassword',
-    'dontallowpasswordresetui',
-    'enableauthorization',
-    'forceairplayincomingrequestspairingpassword',
-    'forceairplayoutgoingrequestspairingpassword',
-    'forceitunesstorepasswordentry',
-    'forcepin',
-    'monitorcredentialscache',
-    'onetimeuserpassword',
-    'outgoingpasswordsameasincomingpassword',
-    'overridepreviouspassword',
-    'promptforcredentials',
-    'promptusertoallowbootstraptokenforauthentication',
-    'synclocalpassword',
-    'systemmodeuseopendirectorycredentials',
-  ],
-  number: [
-    'askforpassworddelay',
-    'safariacceptcookies',
-    'tokencard',
-    'tokenremovalaction',
-  ],
-  array: ['credentialbundleidacl', 'safaripasswordautofilldomains'],
-  object: [
-    'accesskey',
-    'authorizationgroups',
-    'passwordcontentdescription',
-    'tokentousermapping',
-  ],
-} as const
-
+// The server's payload-path and inline-declaration rules; builder.test.mjs
+// keeps these equal to internal/auditexport/sensitive_key_rules.json.
 export const sensitivePaths = [
   {
     payloadType: 'com.apple.security.pkcs12',
@@ -419,13 +328,6 @@ export const inlineDeclarations = [
 export const maxInlineDeclarationBytes = 1 << 20
 export const maxInlineDeclarationDepth = 3
 
-const nonSecretKeySet: ReadonlySet<string> = new Set(nonSecretKeys)
-const nonSecretKindOf: ReadonlyMap<string, string> = new Map(
-  Object.entries(nonSecretByKind).flatMap(([kind, names]) =>
-    names.map((name): [string, string] => [name, kind]),
-  ),
-)
-
 // The JSON kind of a value, as the server's masking names it.
 export function jsonKind(value: unknown): string {
   if (isManagementPropertyNumber(value)) return 'number'
@@ -433,63 +335,6 @@ export function jsonKind(value: unknown): string {
   if (Array.isArray(value)) return 'array'
   if (typeof value === 'object') return 'object'
   return typeof value
-}
-const exactSecretKeySet: ReadonlySet<string> = new Set(exactSecretKeys)
-
-// Splits at non-alphanumerics, lower-to-upper camelCase boundaries and the end
-// of an acronym ("maxPINAge" is max, PIN, Age), lower-cased.
-export function keyWords(key: string): string[] {
-  const words: string[] = []
-  let current = ''
-  const upper = (c: string) => c >= 'A' && c <= 'Z'
-  const lower = (c: string) => c >= 'a' && c <= 'z'
-  const digit = (c: string) => c >= '0' && c <= '9'
-  const chars = Array.from(key)
-  chars.forEach((c, index) => {
-    if (!upper(c) && !lower(c) && !digit(c)) {
-      if (current) words.push(current.toLowerCase())
-      current = ''
-      return
-    }
-    const previous = chars[index - 1]
-    const next = chars[index + 1]
-    if (current && previous !== undefined) {
-      const lowerThenUpper = (lower(previous) || digit(previous)) && upper(c)
-      const acronymEnd =
-        upper(previous) && upper(c) && next !== undefined && lower(next)
-      if (lowerThenUpper || acronymEnd) {
-        words.push(current.toLowerCase())
-        current = ''
-      }
-    }
-    current += c
-  })
-  if (current) words.push(current.toLowerCase())
-  return words
-}
-
-const normalizeKey = (key: string) =>
-  key.replaceAll('_', '').replaceAll('-', '').toLowerCase()
-
-// kind is the JSON kind of the member's value (undefined for a key on its
-// own): a nonSecretByKind exemption holds only for its own kind. It reads the
-// value's kind, never its content.
-export function sensitiveKeyName(key: string, kind?: string): boolean {
-  const normalized = normalizeKey(key)
-  if (nonSecretKeySet.has(normalized)) return false
-  const exempt = nonSecretKindOf.get(normalized)
-  if (exempt !== undefined && (kind === undefined || kind === exempt))
-    return false
-  if (exactSecretKeySet.has(normalized)) return true
-  if (sensitiveFragments.some((fragment) => normalized.includes(fragment)))
-    return true
-  const words = keyWords(key)
-  const last = words.at(-1)
-  if (last === undefined) return false
-  const tail: readonly string[] = sensitiveTailWords
-  if (tail.includes(last)) return true
-  const previous = words.at(-2)
-  return previous !== undefined && tail.includes(previous + last)
 }
 
 // Masking by payload type plus key, whatever the key's name: the certificate

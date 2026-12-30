@@ -837,6 +837,20 @@ func (service *Service) ReplaceGroup(ctx context.Context, actor Actor, group Gro
 	if len(members) != len(group.Members) {
 		return Group{}, ErrInvalidRequest
 	}
+	group.Members = members
+	return service.writeGroup(ctx, actor, group, nil)
+}
+
+// PatchGroup applies a membership edit to an existing group. The edit runs
+// under the group writer lock and must not perform I/O.
+func (service *Service) PatchGroup(ctx context.Context, actor Actor, id string, edit func([]string) ([]string, error)) (Group, error) {
+	if service == nil || service.pool == nil || !actor.valid() || strings.TrimSpace(id) == "" || edit == nil {
+		return Group{}, ErrInvalidRequest
+	}
+	return service.writeGroup(ctx, actor, Group{ID: id}, edit)
+}
+
+func (service *Service) writeGroup(ctx context.Context, actor Actor, group Group, edit func([]string) ([]string, error)) (Group, error) {
 	tx, err := service.pool.Begin(ctx)
 	if err != nil {
 		return Group{}, ErrUnavailable
@@ -856,7 +870,15 @@ func (service *Service) ReplaceGroup(ctx context.Context, actor Actor, group Gro
 	if err != nil {
 		return Group{}, err
 	}
-	now := time.Now().UTC()
+	if edit != nil {
+		err := tx.QueryRow(ctx, `SELECT display_name FROM scim_groups WHERE connection_id=$1 AND external_group_id=$2`, connectionID, group.ID).Scan(&group.DisplayName)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Group{}, ErrNotFound
+		}
+		if err != nil {
+			return Group{}, ErrUnavailable
+		}
+	}
 	oldRows, err := tx.Query(ctx, `SELECT scim_identity_id::text FROM scim_group_memberships WHERE connection_id=$1 AND external_group_id=$2`, connectionID, group.ID)
 	if err != nil {
 		return Group{}, ErrUnavailable
@@ -865,6 +887,18 @@ func (service *Service) ReplaceGroup(ctx context.Context, actor Actor, group Gro
 	if err != nil {
 		return Group{}, ErrUnavailable
 	}
+	members := group.Members
+	if edit != nil {
+		values, err := edit(slices.Clone(previous))
+		if err != nil {
+			return Group{}, err
+		}
+		members = canonical(values)
+		if len(members) != len(values) || strings.TrimSpace(group.DisplayName) == "" {
+			return Group{}, ErrInvalidRequest
+		}
+	}
+	now := time.Now().UTC()
 	affected := append([]string(nil), members...)
 	affected = append(affected, previous...)
 	if _, err := tx.Exec(ctx, `INSERT INTO scim_groups (connection_id,external_group_id,display_name,created_at,updated_at) VALUES ($4,$1,$2,$3,$3) ON CONFLICT (connection_id,external_group_id) DO UPDATE SET display_name=EXCLUDED.display_name,updated_at=EXCLUDED.updated_at`, group.ID, group.DisplayName, now, connectionID); err != nil {
