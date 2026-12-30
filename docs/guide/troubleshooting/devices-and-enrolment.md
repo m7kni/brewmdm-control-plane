@@ -91,3 +91,5 @@ a failure. Check the device's current state before deciding whether to request i
 ## Inventory or compliance looks missing after an operation
 
 Read the terminal outcome for that device, then read [inventory and compliance](../../local-control-plane.md#6-observe-devices-and-compliance) separately. An offer or acknowledgement does not establish an installed state, and a terminal operation does not stand in for a fresh device observation.
+
+New install-candidate licence evidence is refused with HTTP 400 if its collection time is more than 300 seconds ahead of the database clock. Check and synchronise the device and database clocks before sending a new report. See the [retention policy](../../retention-policy.md) for how much policy evidence is kept.
