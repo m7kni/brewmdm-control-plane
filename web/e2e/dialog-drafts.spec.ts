@@ -1,6 +1,8 @@
 import { Buffer } from 'node:buffer'
 import library from '../src/features/mdm-configuration/library.fixture.json' with { type: 'json' }
 import cohortChoices from '../src/features/mdm-cohorts/choices.fixture.json' with { type: 'json' }
+import cohortPreview from '../src/features/mdm-cohorts/preview.fixture.json' with { type: 'json' }
+import cohortPage from '../src/features/mdm-cohorts/page.fixture.json' with { type: 'json' }
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures/console-test'
 import roleCapabilities from './fixtures/role-capabilities.json' with { type: 'json' }
@@ -341,6 +343,96 @@ test('discarding an assignment edit restores the role in the proposal', async ({
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await edit.click()
   await expect(role).toHaveValue('laptop')
+})
+
+test('reviews group assignment targets after editing a workload', async ({
+  page,
+}) => {
+  await fixture(page)
+  const ids = new Map([
+    ['server', cohortPreview.id],
+    ['laptop', '22222222-2222-4222-8222-222222222222'],
+  ])
+  const previews = '**/api/v1/mdm/cohorts/previews'
+  await page.route(previews, (route) => {
+    const request = route.request()
+    if (request.method() !== 'POST') return route.fallback()
+    const id = ids.get(request.postDataJSON().workloads[0]?.roles[0])
+    if (!id) return route.fulfill({ status: 422 })
+    return route.fulfill({
+      json: {
+        ...cohortPreview,
+        id,
+        counts: {
+          ...cohortPreview.counts,
+          included: 0,
+          unknown: 1,
+          add: 0,
+          unchanged: 1,
+        },
+        publishable: false,
+      },
+    })
+  })
+  for (const id of ids.values()) {
+    await page.route(`${previews}/${id}`, (route) =>
+      route.fulfill({
+        json: {
+          ...cohortPage,
+          items: [
+            {
+              ...cohortPage.items[0],
+              class: 'unknown',
+              delta: 'unchanged',
+              desiredRevision: '',
+              reasons: [],
+            },
+          ],
+        },
+      }),
+    )
+  }
+
+  await page.goto('/devices/groups')
+  await page.getByRole('link', { name: 'Assign items to groups' }).click()
+  await expect(page).toHaveURL('/devices/groups/assignments')
+  await page.getByRole('button', { name: 'Add workload' }).click()
+  await page.locator('#cohort-existing-assignment').selectOption({ index: 1 })
+  await page.getByRole('button', { name: 'Add to proposal' }).click()
+
+  const preview = page.getByRole('button', { name: 'Preview targets' })
+  const reason = page.getByLabel('Audited override reason')
+  const publish = page.getByRole('button', {
+    name: 'Publish desired revisions',
+  })
+  await preview.click()
+  await expect(reason).toBeVisible()
+  await expect(preview).toBeEnabled()
+  await expect(publish).toBeDisabled()
+  await reason.fill('Proceed with the server assignment')
+  await expect(publish).toBeEnabled()
+
+  await page
+    .getByRole('button', { name: /^Edit /u })
+    .first()
+    .click()
+  await page
+    .getByLabel('Enrolment profile role', { exact: true })
+    .selectOption('laptop')
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(
+    page
+      .getByRole('table', { name: 'Proposed assignments' })
+      .getByRole('cell', { name: 'Laptop', exact: true }),
+  ).toBeVisible()
+  await expect(reason).toHaveCount(0)
+  await preview.click()
+  await expect(reason).toBeVisible()
+  await expect(preview).toBeEnabled()
+  await expect.soft(reason, 'Review reason starts blank').toHaveValue('')
+  await expect.soft(publish, 'Review requires a reason').toBeDisabled()
+  await reason.fill('Proceed with the laptop assignment')
+  await expect(publish).toBeEnabled()
 })
 
 async function discardDraft(page: Page) {
