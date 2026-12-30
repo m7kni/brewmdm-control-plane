@@ -4336,7 +4336,7 @@ var handwritten = map[digest]Metadata{
 	{0xe8ceb4241f006164, 0x696f1834101dbb53}: {Name: "enrol.issuerHoldsGrant", Operation: "SELECT"},
 	{0xe8db78726145147b, 0xb148b4bdddf757c4}: {Name: "onboarding.Service.Dismiss", Operation: "SELECT"},
 	{0xe9009432e05f7115, 0xd8099275735dcdd5}: {Name: "endpoint.PreauthorizedEnrollmentPrepareService.InitiatePreauthorized#2", Operation: "SELECT"},
-	{0xe916091f68698f51, 0xaba390a6c01cb689}: {Name: "retention.deleteTransientState#2", Operation: "DELETE"},
+	{0xe916091f68698f51, 0xaba390a6c01cb689}: {Name: "retention.deleteTransientState#3", Operation: "DELETE"},
 	{0xe922d85aaedabf4f, 0x07fd987e5abd646a}: {Name: "appsbooks.replaceGroupIntent", Operation: "SELECT"},
 	{0xe928b3be7da56948, 0xb59cabdebfb59256}: {Name: "command.Store.CreateDeviceSelfService#2", Operation: "INSERT"},
 	{0xe92ad3e0085e695a, 0x61ba1dbe8b897dc4}: {Name: "commandanalytics.Store.Record#2", Operation: "INSERT"},
