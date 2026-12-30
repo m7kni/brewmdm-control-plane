@@ -933,6 +933,20 @@ const deviceInstalls = {
   ],
 }
 
+const renderDeviceApps = (element) =>
+  render(
+    createElement(
+      CapabilityProvider,
+      {
+        role: 'custom',
+        ownerAuthority: false,
+        sessionIdentity: {},
+        capabilities: ['fleet.read', 'operations.create', 'governance.read'],
+      },
+      element,
+    ),
+  )
+
 test('the device install read is exact and keyed by the enrolment', async () => {
   const reads = []
   const client = createAppsCatalogueAPI(async (path) => {
@@ -962,33 +976,21 @@ test('the device install read is exact and keyed by the enrolment', async () => 
 
 test('device install rows offer Block app for a verified bundle ID on this device only', () => {
   const enrolmentId = '22222222-2222-4222-8222-222222222222'
-  const render = (props) =>
-    renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(DeviceAppInstallRows, { page: deviceInstalls, ...props }),
-      ),
+  const renderRows = (props) =>
+    renderDeviceApps(
+      createElement(DeviceAppInstallRows, { page: deviceInstalls, ...props }),
     )
-  const markup = render({ blockEnrolmentId: enrolmentId })
+  const markup = renderRows({ blockEnrolmentId: enrolmentId })
   assert.equal(markup.match(/Block app/gu)?.length, 1)
   assert.match(markup, /blockApp=com\.example\.app&amp;enrolment=22222222/u)
-  assert.doesNotMatch(render({}), /Block app/u)
-  const unverified = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(DeviceAppInstallRows, {
-        blockEnrolmentId: enrolmentId,
-        page: {
-          ...deviceInstalls,
-          installs: [
-            { ...deviceInstalls.installs[0], state: 'awaiting-bundle' },
-          ],
-        },
-      }),
-    ),
-  )
+  assert.doesNotMatch(renderRows({}), /Block app/u)
+  const unverified = renderRows({
+    blockEnrolmentId: enrolmentId,
+    page: {
+      ...deviceInstalls,
+      installs: [{ ...deviceInstalls.installs[0], state: 'awaiting-bundle' }],
+    },
+  })
   assert.doesNotMatch(unverified, /Block app/u)
 })
 
@@ -1005,13 +1007,7 @@ test('a failed update is shown separately from the app being installed', () => {
       },
     ],
   })
-  const markup = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(DeviceAppInstallRows, { page }),
-    ),
-  )
+  const markup = renderDeviceApps(createElement(DeviceAppInstallRows, { page }))
   assert.match(
     markup,
     /Installed and managed, reported by the device \(version 4\.5, the last update failed\)/u,
@@ -1020,12 +1016,8 @@ test('a failed update is shown separately from the app being installed', () => {
 })
 
 test('device install rows show the bundle id, the outcome and a link to the asset', () => {
-  const markup = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(DeviceAppInstallRows, { page: deviceInstalls }),
-    ),
+  const markup = renderDeviceApps(
+    createElement(DeviceAppInstallRows, { page: deviceInstalls }),
   )
   assert.match(markup, /com\.example\.app/)
   assert.match(markup, /Install accepted by the device/)
@@ -1052,12 +1044,8 @@ test('the device page says why an Optional offer is held back below the OS floor
       },
     ],
   }
-  const markup = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(DeviceAppInstallRows, { page: held }),
-    ),
+  const markup = renderDeviceApps(
+    createElement(DeviceAppInstallRows, { page: held }),
   )
   assert.match(
     markup,
@@ -1066,13 +1054,7 @@ test('the device page says why an Optional offer is held back below the OS floor
 })
 test('an iPhone or iPad with an Optional offer shows the management app state and what to do', () => {
   const html = (page) =>
-    renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(ManagementAppAdvice, { page }),
-      ),
-    )
+    renderDeviceApps(createElement(ManagementAppAdvice, { page }))
   const withState = (managementApp, installs = deviceInstalls.installs) =>
     parseDeviceInstalls({ ...deviceInstalls, installs, managementApp })
   const notConfigured = html(withState('not-configured'))
@@ -1160,12 +1142,6 @@ test('a refused mode change is read and shown on the device page', () => {
       },
     ],
   })
-  const markup = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(DeviceAppInstallRows, { page }),
-    ),
-  )
+  const markup = renderDeviceApps(createElement(DeviceAppInstallRows, { page }))
   assert.match(markup, /Still Required: The install cannot be sent yet/u)
 })

@@ -799,6 +799,21 @@ test('line-diff and settings-diff helpers summarize script body hunks and revisi
   assert.deepEqual(diffRevisionSettings(prev, prev), [])
 })
 
+const scriptAssignments = (props) =>
+  createElement(
+    CapabilityProvider,
+    {
+      role: props.scopedRunner ? 'custom' : 'admin',
+      ownerAuthority: false,
+      deviceGroupScoped: props.scopedRunner === true,
+      sessionIdentity: {},
+      capabilities: props.scopedRunner
+        ? ['scripts.run']
+        : ['scripts.run', 'device-groups.read'],
+    },
+    createElement(ScriptAssignmentsEditor, props),
+  )
+
 test('ScriptRevisionContent and ScriptAssignmentsEditor expose comparison and previous assignment prefill controls', () => {
   const r1 = {
     revision: 1,
@@ -841,7 +856,7 @@ test('ScriptRevisionContent and ScriptAssignmentsEditor expose comparison and pr
     createElement(
       MemoryRouter,
       null,
-      createElement(ScriptAssignmentsEditor, {
+      scriptAssignments({
         scriptId: '11111111-1111-4111-8111-111111111111',
         archived: false,
         canEdit: true,
@@ -862,7 +877,7 @@ test('ScriptRevisionContent and ScriptAssignmentsEditor expose comparison and pr
     createElement(
       MemoryRouter,
       null,
-      createElement(ScriptAssignmentsEditor, {
+      scriptAssignments({
         scriptId: '11111111-1111-4111-8111-111111111111',
         archived: false,
         canEdit: true,
@@ -900,7 +915,7 @@ test('scoped script runners omit script bodies and unrelated assignment text', (
     createElement(
       MemoryRouter,
       null,
-      createElement(ScriptAssignmentsEditor, {
+      scriptAssignments({
         scriptId: '11111111-1111-4111-8111-111111111111',
         archived: false,
         canEdit: false,
