@@ -1,7 +1,6 @@
 package versionlock
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 
@@ -75,12 +74,8 @@ func ResolveGroupProjection(ctx context.Context, tx pgx.Tx, endpoint uuid.UUID) 
 
 // Compare with the immutable source at generation, not today's editable Brewfile.
 func checkedManifest(document, digest []byte, id uuid.UUID, source []byte, snapshot string) (Manifest, error) {
-	manifest, err := DecodeManifest(document)
+	manifest, err := DecodeStoredManifest(document, hex.EncodeToString(digest))
 	if err != nil || manifest.ManifestID != id.String() || manifest.BrewfileSourceDigest != hex.EncodeToString(source) || manifest.Snapshot.ID != snapshot {
-		return Manifest{}, ErrUnavailable
-	}
-	canonical, actual, err := CanonicalManifest(manifest)
-	if err != nil || actual != hex.EncodeToString(digest) || !bytes.Equal(canonical, document) {
 		return Manifest{}, ErrUnavailable
 	}
 	return manifest, nil
