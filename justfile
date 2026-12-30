@@ -740,6 +740,8 @@ test-go filter="" shard="":
                 for (i = 1; i <= c; i++) {
                     k = ord[i]; best = 1
                     grp = item[k] ~ /^(schema|brewmdmd|httpapi):/ ? substr(item[k], 1, index(item[k], ":") - 1) : ""
+                    # Spread the database walks without changing their main-package weights.
+                    if (item[k] ~ /\/internal\/schema\/fingerprinttest\/shards\/shard[0-9]+$/) grp = "fingerprint"
                     for (b = 2; b <= n; b++) {
                         if (grp != "" && held[grp, b] + 0 != held[grp, best] + 0) { if (held[grp, b] + 0 < held[grp, best] + 0) best = b }
                         else if (load[b] + 0 < load[best] + 0) best = b
