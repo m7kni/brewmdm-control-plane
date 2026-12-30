@@ -2,5 +2,6 @@
   "formatVersion": 1,
   "candidateReportsPerDevice": 16,
   "applicationReceiptsPerDevice": 64,
+  "applicationReplaysPerDevice": 4096,
   "applicationRefusalsPerDevice": 64
 }
