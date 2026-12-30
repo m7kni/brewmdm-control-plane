@@ -16846,9 +16846,12 @@ test('the Configuration tab renders value-free sources, overlaps and read failur
   )
   const initial = { ...configurationFixture, enrolmentId }
   let configuration: object | null = initial
-  const initialRead = Promise.withResolvers<void>()
+  let releaseInitialRead!: () => void
+  const initialRead = new Promise<void>((resolve) => {
+    releaseInitialRead = resolve
+  })
   await page.route(`**${api}/configuration`, async (route) => {
-    await initialRead.promise
+    await initialRead
     return configuration === null
       ? route.fulfill({ status: 503 })
       : route.fulfill({ json: configuration })
@@ -16874,7 +16877,7 @@ test('the Configuration tab renders value-free sources, overlaps and read failur
       section.getByRole('status', { name: 'Loading effective configuration' }),
     ).toBeVisible()
   } finally {
-    initialRead.resolve()
+    releaseInitialRead()
   }
   const sources = section.getByRole('table', {
     name: 'Effective configuration sources',
