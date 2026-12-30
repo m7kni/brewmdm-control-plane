@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import {
+  balanceTests,
   browserTestConcurrency,
   discoverTests,
   partitionTests,
@@ -86,6 +87,22 @@ test('CLI preflight rejects unsupported files', (t) => {
   const result = run()
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /bad\.test\.tsx/)
+})
+
+test('long browser files share the load with the bundle and unmeasured files still run', () => {
+  const files = ['a', 'b', 'c', 'd', 'new']
+  const shards = balanceTests(files, [20, 0, 0], {
+    a: 10,
+    b: 15,
+    c: 30,
+    d: 45,
+    removed: 90,
+  })
+  assert.deepEqual(shards.flat().sort(), files)
+  assert.deepEqual(
+    shards.map((shard) => shard.filter((file) => file !== 'new')),
+    [['b'], ['d'], ['c', 'a']],
+  )
 })
 
 test('the three CI shards run every discovered file once, including the wire server', (t) => {
