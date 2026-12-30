@@ -286,9 +286,27 @@ substitute.
 
 ## Re-enrolment and channel binding
 
-A profile's SCEP challenge is an Owner-issued bearer that names no device, so a
-fresh identity proves neither the hardware nor ownership of the UDID it asserts.
-A non-ADE Authenticate from a different profile lineage is therefore refused,
+An enrolment profile can come from an Owner, the employee page, an enrolment
+link or account-driven enrolment. When Authenticate names a UDID that already
+has a device record, BrewMDM compares it with the UDID Apple attested, if any.
+Apple can attest a provisioning UDID instead. If the two differ, the serial
+number Apple attested must match the serial number already on the record.
+The serial number in the current request cannot supply that match. This check
+does not apply to a new device record.
+
+After CheckOut, release or retirement, a self-service profile can return to the
+same record when BrewMDM can verify the previous holder. Otherwise an Owner or
+Admin must approve the return, including for a link without sign-in. A profile
+issued directly by an Owner needs no separate approval.
+
+Go to **Devices > MDM-only enrolments > Refused re-enrolments**. Choose **View
+refusal details** and verify the device and request with the person enrolling
+it. Choose **Approve re-enrolment**, confirm your sign-in if asked and choose
+**Approve once**. Approval applies only to that request and that checkout or
+retirement. The device must retry with the same identity before it expires.
+Approval cannot end a hold or override Apple attestation.
+
+A non-ADE Authenticate from a different profile lineage is refused,
 and audited as `mdm.enrolment.rebind-refused`, while the asserted device
 channel is held by a live (unrevoked, unexpired) identity. The hold does not
 refuse an otherwise valid same-lineage Authenticate. The channel is held in
@@ -308,14 +326,13 @@ one of two ways:
   issuance by the database clock, and a device that never sends TokenUpdate
   frees the channel when it passes.
 
-Any identity is accepted on a channel that has no live identity (every
-identity on it is revoked or expired), whose enrolment is checked out, or whose
-15-minute hold has passed. A refusal before the first TokenUpdate, when there
+There is no hold on a channel with no live identity, a checked-out enrolment
+or an elapsed 15-minute hold. The return rules still apply. A refusal before the first TokenUpdate, when there
 is no enrolment, is audited against the device channel rather than an
 enrolment. The audit row's `subjectKind` says which: `enrolment` when its
 subject is the held enrolment's id, `device-channel` otherwise. The refused identity is not revoked: once the hold ends
 (CheckOut, a release, retirement or the 15 minutes passing) it may
-Authenticate like any other lineage.
+retry under the return rules above.
 
 ### When a fresh profile is refused
 
@@ -335,8 +352,7 @@ matches the held channel. Refresh before retrying. No time shown does not
 mean that the channel is open: a hold can require CheckOut or release.
 The MDM enrolment detail page shows the hold under **Re-enrolment hold**:
 **Held until** a time for the 15-minute hold, **Held** for a hold that lasts
-until CheckOut, release or retirement, and **None** when a new profile
-can enrol the device. A first enrolment has no enrolment page yet; its hold
+until CheckOut, release or retirement, and **None** when no hold applies. A first enrolment has no enrolment page yet; its hold
 always ends 15 minutes after its profile was issued. Reach a held enrolment
 after CheckOut through the enrolments list's **Disabled** state filter. The
 same state is the `channelHold` field of `GET /api/v1/mdm/enrolments/{id}`
@@ -368,9 +384,9 @@ channel with `POST /api/v1/mdm/enrolment-channel-releases`. Release checks
 out and disables the channel's enrolments, is audited as `mdm.enrolment.channel-released`, and
 writes no tombstone, unlike retirement. ADE channels are not released this way.
 An identity refused before the release was not revoked, so it may Authenticate
-after the release.
+after the release if it meets the return rules.
 
-A retired device can also come back. When it enrols again from a freshly issued
+A retired device can also come back under the same rules. When it enrols again from a freshly issued
 profile (not an Automated Device Enrolment profile), its Authenticate reinstates
 the channel and the device reappears on its existing enrolment record. The
 retirement receipt stays as history, and every identity and profile lineage that

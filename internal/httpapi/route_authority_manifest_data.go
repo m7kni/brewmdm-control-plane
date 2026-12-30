@@ -586,6 +586,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/enrolments/{enrolmentId}/commands/cancel-pending":                       needs(authz.MDMCommandsCancel),
 	"POST /api/v1/mdm/enrolments/{enrolmentId}/settings-commands":                             needsWithStructuralAgent(authz.MDMRemoteOperations).withAnyOf(reqAll(authz.MDMRemoteOperations), reqPresets(authz.AdministrativePresets(), authz.MDMRemoteOperations)), // only mobile Settings items allow Operators
 	"POST /api/v1/mdm/filevault/devices/{deviceChannelId}/anomalies/{anomalyAuditId}/resolve": administrative(),
+	"POST " + mdmRebindApprovalPath:                                                           administrative(authz.IdentityManage).forPersonOnly(personApprovesAgent),
 	"POST " + mdmFileVaultRevealApprovalPath:                                                  administrative().forPersonOnly(personApprovesAgent),
 	"POST /api/v1/mdm/filevault/devices/{deviceChannelId}/recovery-key/reveal":                needs(authz.DeviceSecretsReveal).withAgentGrant(apitoken.AgentDeviceSecrets), // an Owner's assertion must come from the native Owner credential
 	"POST /api/v1/mdm/filevault/devices/{deviceChannelId}/recovery-key/rotations":             administrative().withAgentGrant(apitoken.AgentDeviceSecrets),

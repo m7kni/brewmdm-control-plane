@@ -251,6 +251,13 @@ func (service *PostgresService) AuthenticateWithCertificateOutcome(ctx context.C
 		return mdmboundary.AuthenticateOutcome{}, err
 	}
 	if service.requireIssuedIdentity {
+		matches, matchErr := mdmboundary.MatchesAttestedUDID(ctx, tx, digest[:], message.UDID)
+		if matchErr != nil {
+			return mdmboundary.AuthenticateOutcome{}, matchErr
+		}
+		if !matches {
+			return mdmboundary.AuthenticateOutcome{}, ErrUnauthenticated
+		}
 		if err := requirePairedWatchChannel(ctx, tx, channel, digest, message.Raw); err != nil {
 			return mdmboundary.AuthenticateOutcome{}, err
 		}
@@ -279,6 +286,9 @@ func (service *PostgresService) AuthenticateWithCertificateOutcome(ctx context.C
 	}
 	if profileReturn == uuid.Nil && service.requireIssuedIdentity && (operation == nil || operation.challenge == [32]byte{}) {
 		if err = refuseForeignLineageRebind(ctx, tx, channel.DeviceChannelID, digest, service.now().UTC()); err != nil {
+			return mdmboundary.AuthenticateOutcome{}, err
+		}
+		if err = authoriseEnrolmentReturn(ctx, tx, channel.DeviceChannelID, digest); err != nil {
 			return mdmboundary.AuthenticateOutcome{}, err
 		}
 	}

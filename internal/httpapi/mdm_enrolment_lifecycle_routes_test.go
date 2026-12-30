@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -21,20 +22,21 @@ import (
 )
 
 type lifecycleRouteService struct {
-	calls      int
-	platforms  []enrol.Platform
-	misname    bool
-	result     enrolmentlife.IssueResult
-	retirement enrolmentlife.RetirementReceipt
-	release    enrolmentlife.ReleaseReceipt
-	releases   []enrolmentlife.ReleaseRequest
-	holdEnd    enrolmentlife.HoldEndReceipt
-	holdEnds   []enrolmentlife.HoldEndRequest
-	issues     []enrolmentlife.IssueRequest
-	delegated  []bool
-	listers    []auth.Session
-	listed     []enrolmentlife.IssuedProfile
-	err        error
+	approvedRequest, approvedTarget uuid.UUID
+	calls                           int
+	platforms                       []enrol.Platform
+	misname                         bool
+	result                          enrolmentlife.IssueResult
+	retirement                      enrolmentlife.RetirementReceipt
+	release                         enrolmentlife.ReleaseReceipt
+	releases                        []enrolmentlife.ReleaseRequest
+	holdEnd                         enrolmentlife.HoldEndReceipt
+	holdEnds                        []enrolmentlife.HoldEndRequest
+	issues                          []enrolmentlife.IssueRequest
+	delegated                       []bool
+	listers                         []auth.Session
+	listed                          []enrolmentlife.IssuedProfile
+	err                             error
 }
 
 func (s *lifecycleRouteService) Issue(ctx context.Context, r enrolmentlife.IssueRequest) (enrolmentlife.IssueResult, error) {
@@ -60,6 +62,11 @@ func (s *lifecycleRouteService) ListIssued(_ context.Context, actor auth.Session
 	s.listers = append(s.listers, actor)
 	return s.listed, s.err
 }
+func (s *lifecycleRouteService) ApproveRebind(_ context.Context, _ enrolmentlife.IssueRequest, target, id uuid.UUID) error {
+	s.approvedRequest, s.approvedTarget = id, target
+	return s.err
+}
+
 func (*lifecycleRouteService) RenewIdentity(context.Context, enrolmentlife.IssueRequest, uuid.UUID) (uuid.UUID, error) {
 	return uuid.New(), nil
 }
@@ -231,6 +238,30 @@ func TestMDMEnrolmentChannelReleaseRouteEnforcesOwnerHeaderContracts(t *testing.
 		t.Fatal(err)
 	}
 	body := `{"enrolmentId":"` + target.String() + `"}`
+	t.Run("approve return", func(t *testing.T) {
+		id := uuid.MustParse("33333333-3333-4333-8333-333333333333")
+		approve := func() *httptest.ResponseRecorder {
+			req := ownerEnrollmentRequest(http.MethodPost, "/api/v1/mdm/enrolment-rebind-requests/"+id.String()+"/approve", body, sessionToken, csrf)
+			req.Header.Set("Idempotency-Key", id.String())
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, req)
+			return response
+		}
+		response := approve()
+		if response.Code != http.StatusOK || service.approvedRequest != id || service.approvedTarget != target {
+			t.Fatalf("approval HTTP %d", response.Code)
+		}
+		fixture, err := os.ReadFile("testdata/mdm-enrolment-read/approval.json")
+		if err != nil || !bytes.Equal(bytes.TrimSpace(fixture), bytes.TrimSpace(response.Body.Bytes())) {
+			t.Fatalf("approval response differs from the console fixture: %v", err)
+		}
+		service.err = &enrolmentlife.RateLimitedError{RetryAfter: 3}
+		limited := approve()
+		service.err = nil
+		if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") != "3" {
+			t.Fatalf("approval limit HTTP %d, retry %q", limited.Code, limited.Header().Get("Retry-After"))
+		}
+	})
 	send := func(mutate func(*http.Request)) *httptest.ResponseRecorder {
 		req := ownerEnrollmentRequest(http.MethodPost, "/api/v1/mdm/enrolment-channel-releases", body, sessionToken, csrf)
 		req.Header.Set("Idempotency-Key", "synthetic-release-key-0001")

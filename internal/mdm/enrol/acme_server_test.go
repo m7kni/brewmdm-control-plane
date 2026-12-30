@@ -40,9 +40,17 @@ func acmeTestKey(t *testing.T) *ecdsa.PrivateKey {
 
 func appleTestObject(t *testing.T, ca SCEPAuthority, key *ecdsa.PrivateKey, serial, token string) []byte {
 	t.Helper()
+	return appleTestObjectWithUDID(t, ca, key, serial, token, "")
+}
+
+func appleTestObjectWithUDID(t *testing.T, ca SCEPAuthority, key *ecdsa.PrivateKey, serial, token, udid string) []byte {
+	t.Helper()
 	now := time.Now()
 	leaf := &x509.Certificate{SerialNumber: randomSerial(), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		ExtraExtensions: []pkix.Extension{{Id: asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 8, 9, 1}, Value: []byte(serial)}}}
+	if udid != "" {
+		leaf.ExtraExtensions = append(leaf.ExtraExtensions, pkix.Extension{Id: asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 8, 9, 2}, Value: []byte(udid)})
+	}
 	if token != "" {
 		hash := sha256.Sum256([]byte(token))
 		leaf.ExtraExtensions = append(leaf.ExtraExtensions, pkix.Extension{Id: asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 8, 11, 1}, Value: hash[:]})
@@ -171,6 +179,11 @@ func TestACMEADEIssuance(t *testing.T) {
 
 func issueAttestedFixture(t *testing.T, f *identityFixture, identifier string) (*x509.Certificate, time.Time, time.Time) {
 	t.Helper()
+	return issueAttestedFixtureWithUDID(t, f, identifier, "")
+}
+
+func issueAttestedFixtureWithUDID(t *testing.T, f *identityFixture, identifier, udid string) (*x509.Certificate, time.Time, time.Time) {
+	t.Helper()
 	s, err := NewACMEIssuer("https://device.example.test", &f.authority, f.store, f.manager)
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +271,7 @@ func issueAttestedFixture(t *testing.T, f *identityFixture, identifier string) (
 	}
 	challenge := readChallenge()
 	attestation := func(serial string) acmeJSON {
-		return acmeJSON{"attObj": acmeEncoding.EncodeToString(appleTestObject(t, ca, device, serial, challenge.Token))}
+		return acmeJSON{"attObj": acmeEncoding.EncodeToString(appleTestObjectWithUDID(t, ca, device, serial, challenge.Token, udid))}
 	}
 	post(challenge.URL, attestation("OTHER"), 403)
 	if pending := readChallenge(); pending.Status != "pending" || pending.Validated != nil {

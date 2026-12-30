@@ -16,8 +16,7 @@ const (
 	MDMEnrolmentFirstHoldEnded  FoundationEventName = "mdm.enrolment.first-hold-ended"
 )
 
-// MDMRebindRefusedReason is the only refusal the database admits: a fresh
-// identity from another profile lineage asserted a held device channel.
+// MDMRebindRefusedReason identifies an existing channel hold.
 const MDMRebindRefusedReason = "foreign-lineage-held-channel"
 
 // MDMRebindSubjectKind names what a rebind refusal's subject_id identifies.

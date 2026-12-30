@@ -17,15 +17,14 @@ import (
 // lineage. It is an ErrUnauthenticated to the device.
 var ErrChannelRebindRefused = fmt.Errorf("%w: MDM device channel rebind refused", ErrUnauthenticated)
 
-// An OTA profile challenge is an Owner-issued bearer that names no device, so
-// a fresh identity proves neither hardware nor channel ownership. The binding
-// is therefore lineage plus channel state:
+// OTA profiles may be downloaded directly or through self-service. The
+// channel hold is independent of the holder and approval checks:
 //
 //   - an identity from a lineage that already holds a live association on the
 //     channel (Authenticate retry, SCEP renewal) passes;
 //   - otherwise the channel's hold (mdm.ReadDeviceChannelHold) decides: a
 //     checked-out channel (CheckOut after profile removal, or an Owner
-//     release) accepts a new lineage; an enabled channel, or one whose live
+//     release) has no hold; an enabled channel, or one whose live
 //     lineage has completed a TokenUpdate on it, refuses until CheckOut,
 //     release or retirement; and a live association still awaiting its
 //     lineage's first TokenUpdate (first enrolment, or a profile reinstalled
@@ -41,7 +40,7 @@ var ErrChannelRebindRefused = fmt.Errorf("%w: MDM device channel rebind refused"
 // refusal the audit is appended and committed in tx, and tx is finished. The
 // refused identity is not revoked (#2884): it may
 // Authenticate once CheckOut, an Owner release, retirement or the lapse of a
-// timed hold ends the hold, like any other lineage.
+// timed hold ends the hold, subject to the return policy.
 func refuseForeignLineageRebind(ctx context.Context, tx pgx.Tx, deviceChannelID string, certificate [32]byte, at time.Time) error {
 	hold, err := mdmboundary.ReadDeviceChannelHold(ctx, tx, deviceChannelID)
 	if err != nil || !hold.Held {

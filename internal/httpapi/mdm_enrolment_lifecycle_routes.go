@@ -26,6 +26,7 @@ import (
 // profile capability, which the service rechecks; Retire, Release and
 // EndFirstEnrolmentHold do not.
 type MDMEnrolmentLifecycleService interface {
+	ApproveRebind(context.Context, enrolmentlife.IssueRequest, uuid.UUID, uuid.UUID) error
 	ListIssued(context.Context, auth.Session) ([]enrolmentlife.IssuedProfile, error)
 	Issue(context.Context, enrolmentlife.IssueRequest) (enrolmentlife.IssueResult, error)
 	RenewIdentity(context.Context, enrolmentlife.IssueRequest, uuid.UUID) (uuid.UUID, error)
@@ -51,6 +52,7 @@ func MountMDMEnrolmentLifecycleRoutes(router chi.Router, config MDMEnrolmentLife
 	router.Method(http.MethodPost, "/api/v1/mdm/enrolment-retirements", agentOperation{authz.IdentityManage, routes.retire})
 	router.Method(http.MethodPost, "/api/v1/mdm/enrolment-channel-releases", agentOperation{authz.IdentityManage, routes.release})
 	router.Method(http.MethodPost, "/api/v1/mdm/enrolment-hold-ends", agentOperation{authz.IdentityManage, routes.endHold})
+	router.Post(mdmRebindApprovalPath, routes.approveRebind)
 	return nil
 }
 
@@ -75,7 +77,31 @@ const (
 	mdmLifecycleRelease
 	mdmLifecycleHoldEnd
 	mdmLifecycleRenew
+	mdmLifecycleApproveRebind
 )
+
+const mdmRebindApprovalPath = "/api/v1/mdm/enrolment-rebind-requests/{requestId}/approve"
+
+func (r mdmEnrolmentLifecycleRoutes) approveRebind(w http.ResponseWriter, req *http.Request) {
+	request, enrolment, ok := r.request(w, req, mdmLifecycleApproveRebind)
+	if !ok {
+		return
+	}
+	raw := chi.URLParam(req, "requestId")
+	if !canonicalid.Valid(raw) {
+		writeFailure(w, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	if _, agent := auth.AdmittedAgent(req.Context()); agent || request.SessionID == uuid.Nil {
+		writeMDMEnrolmentLifecycleFailure(w, enrolmentlife.ErrForbidden)
+		return
+	}
+	if err := r.service.ApproveRebind(req.Context(), request, enrolment, uuid.MustParse(raw)); err != nil {
+		writeMDMEnrolmentLifecycleFailure(w, err)
+		return
+	}
+	writeNoStoreJSON(w, http.StatusOK, map[string]any{"schemaVersion": 1, "requestId": raw})
+}
 
 var mdmRenewSchema = strictObject{fields: map[string]strictRule{"enrolmentId": {kind: strictString}, "expectedIdentity": {kind: strictString}, "targetProtocol": {kind: strictString}}, required: required("enrolmentId", "expectedIdentity", "targetProtocol")}
 
@@ -105,7 +131,7 @@ func (r mdmEnrolmentLifecycleRoutes) request(w http.ResponseWriter, req *http.Re
 	switch kind {
 	case mdmLifecycleRenew:
 		schema, targetField = mdmRenewSchema, "enrolmentId"
-	case mdmLifecycleRetire, mdmLifecycleRelease:
+	case mdmLifecycleRetire, mdmLifecycleRelease, mdmLifecycleApproveRebind:
 		schema, targetField = mdmRetirementSchema, "enrolmentId"
 	case mdmLifecycleHoldEnd:
 		schema, targetField = mdmHoldEndSchema, "issuanceId"

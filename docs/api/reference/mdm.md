@@ -593,7 +593,7 @@ The body names the platform; the profile is the downloadable profile-based enrol
 
 Read refused MDM re-enrolments
 
-FleetRead is reauthorized in a read-only repeatable-read snapshot. Each page scans at most pageItems device channels, including correlated devices, and reports their latest retained rebind-refused audit. A page may be empty with a nextCursor; continue until null. The opaque SHA-256 scan cursor is never a channel name or an enrolment UUID. Audit subjectKind/subjectId retain the actual subject. enrolmentId is the current real device enrolment, or null before its first TokenUpdate; never use subjectId as a release target. channelHold is current, not the state at refusal, and null for retirement. lastRefusedAt is the latest retained audit time, not every retry: refusal audits are deduplicated per certificate/subject/hour. A released hold does not un-revoke a refused certificate; install a freshly issued profile. The complete response envelope is responseBytes bounded with adaptive cutting; an unfit row is unavailable. Strict browser GET rules apply; only an optional singleton cursor is accepted. No raw channel names, certificate digests or identity material are exposed.
+FleetRead is reauthorized in a read-only repeatable-read snapshot. Each page scans at most pageItems device channels and current approval requests, including correlated devices. It reports the latest retained hold refusal per channel and each pending or approved return separately. A page may be empty with a nextCursor; continue until null. The opaque SHA-256 scan cursor is never a channel name or an enrolment UUID. Audit subjectKind/subjectId retain the actual subject. enrolmentId is the current real device enrolment, or null before its first TokenUpdate; never use subjectId as a release target. channelHold is current, not the state at refusal, and null for retirement. lastRefusedAt is the latest retained audit time, not every retry: refusal audits are deduplicated per certificate/subject/hour. A released hold does not un-revoke a refused certificate; install a freshly issued profile. The complete response envelope is responseBytes bounded with adaptive cutting; an unfit row is unavailable. Strict browser GET rules apply; only an optional singleton cursor is accepted. No raw channel names, certificate digests or identity material are exposed.
 
 - Agent credential: `fleet.read`.
 - Parameters:
@@ -602,6 +602,22 @@ FleetRead is reauthorized in a read-only repeatable-read snapshot. Each page sca
     - `X-CSRF-Token` (header)
     - `cursor` (query)
 - Responses: 200 Authorized enrolment read; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Enrolment not found; 409 Conflict; 429 Too Many Requests; 503 Unavailable or response budget exceeded.
+
+## `POST /api/v1/mdm/enrolment-rebind-requests/{requestId}/approve`
+
+Approve one re-enrolment
+
+A fresh Owner or Admin browser session with identity.manage may approve one refused identity for the named enrolment. The request ID identifies the approval on retry. Expiry, consumption or a changed enrolment returns 409. Approval does not release a hold.
+
+- Parameters:
+    - `Idempotency-Key` (header, required). Exactly one visible ASCII value without commas or spaces; separate issuance, retirement, channel-release and hold-end namespaces, bound to the authorizing user and request.
+    - `Origin` (header, required). Exact configured canonical HTTPS console origin.
+    - `Sec-Fetch-Mode` (header, required). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header, required). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header, required). Must match the paired CSRF cookie.
+    - `requestId` (path, required). Canonical non-zero UUID text.
+- Request body: `application/json` with `enrolmentId` (required).
+- Responses: 200 Approved request or current replay; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/mdm/enrolment-retirements`
 

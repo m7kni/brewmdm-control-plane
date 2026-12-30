@@ -1238,6 +1238,12 @@ test('every strict-parsed Owner operation accepts its server-owned fixture', asy
       return fixtures.getMDMConfiguration
     if (path === '/api/v1/mdm/enrolment-rebind-refusals')
       return fixtures.getMDMEnrolmentRebindRefusals
+    if (
+      method === 'POST' &&
+      path ===
+        `/api/v1/mdm/enrolment-rebind-requests/${ownerReadResponseFixtures.approveMDMEnrolmentReturn.requestId}/approve`
+    )
+      return fixtures.approveMDMEnrolmentReturn
     if (path === '/api/v1/mdm/enrolments') return fixtures.getMDMEnrolments
     if (path === '/api/v1/mdm/enrolments/11111111-1111-4111-8111-111111111111')
       return fixtures.getMDMEnrolment
@@ -1330,6 +1336,11 @@ test('every strict-parsed Owner operation accepts its server-owned fixture', asy
     getMDMConfiguration: () =>
       client.getMDMConfiguration('88888888-8888-4888-8888-888888888888'),
     getMDMEnrolmentRebindRefusals: () => client.getMDMEnrolmentRebindRefusals(),
+    approveMDMEnrolmentReturn: () =>
+      client.approveMDMEnrolmentReturn(
+        '11111111-1111-4111-8111-111111111111',
+        ownerReadResponseFixtures.approveMDMEnrolmentReturn.requestId,
+      ),
     getMDMEnrolments: () => client.getMDMEnrolments(),
     getMDMEnrolment: () =>
       client.getMDMEnrolment('11111111-1111-4111-8111-111111111111'),
@@ -3292,6 +3303,39 @@ test('refused re-enrolments preserve real targets, timed holds and sparse contin
     }).getMDMEnrolmentRebindRefusals(cursor)
   const accepted = await read(fixture)
   assert.equal(accepted.refusals[1]?.enrolmentId, null)
+  const enrolmentId = '11111111-1111-4111-8111-111111111111'
+  const requestId = '33333333-3333-4333-8333-333333333333'
+  const pending = {
+    subjectId: enrolmentId,
+    subjectKind: 'enrolment',
+    enrolmentId,
+    reason: 'approval-required',
+    requestId,
+    approvalState: 'pending',
+    lastRefusedAt: '2026-01-01T10:00:00Z',
+    expiresAt: '2026-01-02T10:00:00Z',
+    channelHold: null,
+  }
+  const second = {
+    ...pending,
+    requestId: '44444444-4444-4444-8444-444444444444',
+  }
+  const returns = await read({ refusals: [pending, second], nextCursor: null })
+  assert.deepEqual(returns.refusals, [pending, second])
+  await assert.rejects(read({ refusals: [pending, pending], nextCursor: null }))
+  await createOwnerApiClient({
+    cookies: () => csrfCookie,
+    fetch: async (input, init) => {
+      assert.equal(
+        String(input),
+        `/api/v1/mdm/enrolment-rebind-requests/${requestId}/approve`,
+      )
+      assert.equal(init?.method, 'POST')
+      assert.equal(new Headers(init?.headers).get('Idempotency-Key'), requestId)
+      assert.equal(init?.body, JSON.stringify({ enrolmentId }))
+      return Response.json(ownerReadResponseFixtures.approveMDMEnrolmentReturn)
+    },
+  }).approveMDMEnrolmentReturn(enrolmentId, requestId)
   await read({ refusals: [], nextCursor: 'b'.repeat(64) }, 'a'.repeat(64))
   for (const changed of [
     { ...fixture.refusals[1], subjectKind: 'unknown' },
@@ -3314,6 +3358,36 @@ test('refused re-enrolments preserve real targets, timed holds and sparse contin
   await assert.rejects(
     read({ refusals: [], nextCursor: 'a'.repeat(64) }, 'a'.repeat(64)),
   )
+})
+
+test('re-enrolment approval rejects invalid receipts and refused requests', async () => {
+  const receipt = ownerReadResponseFixtures.approveMDMEnrolmentReturn
+  const enrolmentId = '11111111-1111-4111-8111-111111111111'
+  const approve = (status: number, body: unknown) =>
+    lifecycleClient(status, body).client.approveMDMEnrolmentReturn(
+      enrolmentId,
+      receipt.requestId,
+    )
+  for (const invalid of [
+    { ...receipt, requestId: enrolmentId },
+    { ...receipt, schemaVersion: 2 },
+    { schemaVersion: 1 },
+    { ...receipt, unexpectedServerField: true },
+  ]) {
+    await assert.rejects(
+      approve(200, invalid),
+      (error: unknown) =>
+        error instanceof ConsoleAPIError &&
+        error.cause.kind === 'invalid-response',
+    )
+  }
+  for (const status of [403, 409, 429]) {
+    await assert.rejects(
+      approve(status, receipt),
+      (error: unknown) =>
+        error instanceof OwnerApiError && error.status === status,
+    )
+  }
 })
 
 test('DeviceDetail reads reject responses for different resource coordinates', async () => {

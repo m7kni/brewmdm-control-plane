@@ -310,7 +310,10 @@ export interface MDMEnrolmentRebindRefusal {
   readonly subjectKind: 'enrolment' | 'device-channel'
   readonly subjectId: string
   readonly enrolmentId: string | null
-  readonly reason: 'foreign-lineage-held-channel'
+  readonly reason: 'foreign-lineage-held-channel' | 'approval-required'
+  readonly requestId?: string
+  readonly expiresAt?: string
+  readonly approvalState?: 'pending' | 'approved'
   readonly lastRefusedAt: string
   readonly channelHold: MDMFleetChannelHold | null
 }
@@ -1976,6 +1979,7 @@ export interface OwnerApiClient {
   getMDMIssuedEnrolmentProfiles(): Promise<readonly MDMIssuedEnrolmentProfile[]>
   requestMDMRemoveManagement(enrolmentId: string, idempotencyKey: string): Promise<string>
   requestMDMACMEReplacement(enrolmentId: string, expectedIdentity: string, idempotencyKey: string): Promise<string>
+  approveMDMEnrolmentReturn(enrolmentId: string, requestId: string): Promise<void>
   releaseMDMEnrolmentChannel(enrolmentId: string, idempotencyKey: string): Promise<MDMEnrolmentChannelRelease>
   endMDMEnrolmentHold(issuanceId: string, idempotencyKey: string): Promise<MDMEnrolmentHoldEnd>
   retireMDMEnrolment(enrolmentId: string, idempotencyKey: string): Promise<MDMEnrolmentRetirement>
@@ -2446,6 +2450,12 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         { method: 'POST', body: { enrolmentId, expectedIdentity, targetProtocol: 'acme' }, idempotencyKey: lifecycleIdempotencyKey },
         parseMDMACMEReplacementReceipt,
       )
+    },
+    approveMDMEnrolmentReturn(enrolmentId, requestId) {
+      if (!isCanonicalUUID(enrolmentId) || !isCanonicalUUID(requestId)) return Promise.reject(ConsoleAPIError.invalidResponse())
+      return request<void>(`/api/v1/mdm/enrolment-rebind-requests/${requestId}/approve`,
+        { method: 'POST', body: { enrolmentId }, idempotencyKey: requestId },
+        (value) => parseMDMEnrolmentReturnApproval(value, requestId))
     },
     releaseMDMEnrolmentChannel(enrolmentId, lifecycleIdempotencyKey) {
       if (!isCanonicalUUID(enrolmentId) || !isLifecycleIdempotencyKey(lifecycleIdempotencyKey)) return Promise.reject(ConsoleAPIError.invalidResponse())
@@ -3118,14 +3128,21 @@ function parseMDMDeclarationDrift(value: unknown, cursor = ''): MDMDeclarationDr
   return page as unknown as MDMDeclarationDriftPage
 }
 
+function parseMDMEnrolmentReturnApproval(value: unknown, requestId: string): void {
+  const result = exactResponseRecord(value, ['schemaVersion', 'requestId'])
+  if (result.schemaVersion !== 1 || result.requestId !== requestId) throw ConsoleAPIError.invalidResponse()
+}
 function parseMDMEnrolmentRebindRefusals(value: unknown, cursor = ''): MDMEnrolmentRebindRefusalPage {
   const page = exactResponseRecord(value, ['refusals', 'nextCursor'])
   if (!Array.isArray(page.refusals) || (page.nextCursor !== null && (typeof page.nextCursor !== 'string' || !/^[0-9a-f]{64}$/.test(page.nextCursor) || page.nextCursor <= cursor))) throw ConsoleAPIError.invalidResponse()
   const subjects = new Set<string>()
   for (const value of page.refusals) {
-    const row = exactResponseRecord(value, ['subjectKind', 'subjectId', 'enrolmentId', 'reason', 'lastRefusedAt', 'channelHold'])
-    if ((row.subjectKind !== 'enrolment' && row.subjectKind !== 'device-channel') || !isCanonicalUUID(row.subjectId) || (row.enrolmentId !== null && !isCanonicalUUID(row.enrolmentId)) || (row.subjectKind === 'enrolment' && row.enrolmentId !== row.subjectId) || row.reason !== 'foreign-lineage-held-channel' || !isTimestamp(row.lastRefusedAt) || subjects.has(row.subjectId)) throw ConsoleAPIError.invalidResponse()
-    subjects.add(row.subjectId)
+    const approval = typeof value === 'object' && value !== null && 'reason' in value && value.reason === 'approval-required'
+    const row = exactResponseRecord(value, ['subjectKind', 'subjectId', 'enrolmentId', 'reason', 'lastRefusedAt', 'channelHold', ...(approval ? ['requestId', 'expiresAt', 'approvalState'] : [])])
+    if (approval && (row.subjectKind !== 'enrolment' || !isCanonicalUUID(row.requestId) || !isTimestamp(row.expiresAt) || (row.approvalState !== 'pending' && row.approvalState !== 'approved'))) throw ConsoleAPIError.invalidResponse()
+    const key = approval ? row.requestId : row.subjectId
+    if ((row.subjectKind !== 'enrolment' && row.subjectKind !== 'device-channel') || !isCanonicalUUID(row.subjectId) || (row.enrolmentId !== null && !isCanonicalUUID(row.enrolmentId)) || (row.subjectKind === 'enrolment' && row.enrolmentId !== row.subjectId) || (!approval && row.reason !== 'foreign-lineage-held-channel') || !isTimestamp(row.lastRefusedAt) || !isCanonicalUUID(key) || subjects.has(key)) throw ConsoleAPIError.invalidResponse()
+    subjects.add(key)
     parseMDMFleetChannelHold(row.channelHold, row.channelHold === null ? 'retired' : 'disabled')
     const hold = row.channelHold as MDMFleetChannelHold | null
     if (row.enrolmentId === null && (hold === null || hold.state === 'held')) throw ConsoleAPIError.invalidResponse()
@@ -5526,6 +5543,7 @@ export interface OwnerApiOperationResponseParserDeclarations {
  readonly parseADEPage: typeof parseADEPage
  readonly parseADEDetail: typeof parseADEDetail
  readonly parseAppsCatalogueRead: typeof parseAppsCatalogueRead
+ readonly parseMDMEnrolmentReturnApproval: typeof parseMDMEnrolmentReturnApproval
  readonly parseMDMEnrolmentRebindRefusals: typeof parseMDMEnrolmentRebindRefusals
  readonly parseMDMFleetEnrolments: typeof parseMDMFleetEnrolments
  readonly parseMDMFleetEnrolmentDetail: typeof parseMDMFleetEnrolmentDetail

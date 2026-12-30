@@ -181,7 +181,7 @@ assignment and lifecycle operations from the retired routes and later steps.
 | `governance.read` | `GET /settings/git-proposal-token`, `GET /settings/git-webhook`, `GET /settings/intune`, `GET /settings/outbound-mail`, `GET /settings/package-storage`, `GET /settings/runtime` |
 | `governance.read` | `GET /system/nodes` |
 | `identity.manage` | `GET /mdm/enrolment-profiles`, `GET /mdm/inactive-retirement/candidates`, `GET /mdm/inactive-retirement/settings`, `GET /scim/status`, `POST /mdm/enrolment-channel-releases`, `POST /mdm/enrolment-hold-ends` |
-| `identity.manage` | `POST /mdm/enrolment-identity-renewals`, `POST /mdm/enrolment-profiles`, `POST /mdm/enrolment-retirements`, `POST /mdm/inactive-retirement/retirements`, `POST /posture/benchmarks/imports`, `POST /posture/check-policies` |
+| `identity.manage` | `POST /mdm/enrolment-identity-renewals`, `POST /mdm/enrolment-profiles`, `POST /mdm/enrolment-rebind-requests/{requestId}/approve`, `POST /mdm/enrolment-retirements`, `POST /mdm/inactive-retirement/retirements`, `POST /posture/benchmarks/imports`, `POST /posture/check-policies` |
 | `identity.manage` | `POST /posture/check-policies/{policyId}/retire`, `POST /posture/check-policies/{policyId}/revise`, `POST /posture/cohort-exceptions`, `POST /posture/cohort-exceptions/{exceptionId}/revoke`, `POST /posture/devices/{enrolmentId}/exceptions`, `POST /posture/devices/{enrolmentId}/exceptions/{exceptionId}/revoke` |
 | `identity.manage` | `POST /posture/policies/{policyId}/rules/{ruleId}/switch`, `POST /scim/credentials/rotate`, `POST /scim/group-mappings/preview`, `POST /vulnerabilities/risk-acceptances` |
 | `identity.manage` | `PUT /mdm/inactive-retirement/settings`, `PUT /scim/group-mappings/{externalGroupId}` |

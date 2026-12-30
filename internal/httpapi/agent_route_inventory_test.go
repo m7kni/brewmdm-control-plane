@@ -37,6 +37,8 @@ var personOnlyRoutes = map[string]personOnlyReason{
 	// The identity provider's own secret. It has no expiry and names no creator,
 	// so it would outlive the credential that made it.
 	"POST /api/v1/scim/credentials/rotate": personIdentityBinding,
+	// A person approves one device's return to an existing enrolment.
+	"POST " + mdmRebindApprovalPath: personApprovesAgent,
 	// A person's approval of a credential's own request for a recovery key.
 	"POST " + mdmFileVaultRevealApprovalPath: personApprovesAgent,
 }

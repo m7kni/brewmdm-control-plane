@@ -255,6 +255,8 @@ func KnownFoundationEventNames() []string {
 		string(MDMEnrolmentFirstHoldEnded),
 		"mdm.enrolment.identity-replacement-requested",
 		"mdm.enrolment.inactive",
+		string(MDMEnrolmentRebindApproved),
+		string(MDMEnrolmentRebindConsumed),
 		string(MDMEnrolmentRebindRefused),
 		string(MDMEnrolmentRetired),
 		"mdm.filevault.anomaly-resolved",
@@ -1815,6 +1817,8 @@ func postgresEvent(entry Entry) (postgresAuditRecord, error) {
 	case betaChoiceEntry:
 		return typed.record()
 	case mdmADEManualSyncEntry:
+		return typed.record()
+	case mdmRebindRequestEntry:
 		return typed.record()
 	case mdmRebindRefusedEntry:
 		return typed.record()
