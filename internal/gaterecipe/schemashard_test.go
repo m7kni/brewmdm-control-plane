@@ -2,6 +2,7 @@ package gaterecipe
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -159,6 +160,38 @@ func assertPackageShardPartitionsCompiledSuite(t *testing.T, pkgPath, relDir, pa
 		t.Errorf("%s processes run %v of %d tests, want an even deal", relDir, counts, len(compiled))
 	}
 	t.Logf("partitioned %d compiled %s tests: %v", len(compiled), relDir, counts)
+}
+
+// A test-only change alters the compiled suite without selecting gaterecipe,
+// which checks that suite against the actual selectors used by the race jobs.
+func TestFastGateRequiresCompiledPartitions(t *testing.T) {
+	t.Parallel()
+	const list = "internal/gaterecipe/go-guard-tests.txt"
+	guards, err := os.ReadFile(filepath.Join(repoRoot, list)) // #nosec G304 -- fixed repository file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ dir, pkg, guard string }{
+		{"internal/schema", "schema", "TestSchemaShardPartitionsTheCompiledSuite"},
+		{"cmd/brewmdmd", "main", "TestBrewmdmdShardPartitionsTheCompiledSuite"},
+		{"internal/httpapi", "httpapi", "TestHTTPAPIShardPartitionsTheCompiledSuite"},
+	} {
+		t.Run(tc.pkg, func(t *testing.T) {
+			f := newScopeFixture(t, smallWeights)
+			f.put(t, list, string(guards))
+			f.put(t, "internal/schema/schema.go", "package schema\n")
+			f.git(t, "add", "--", list, "internal/schema/schema.go")
+			f.git(t, "commit", "-q", "-m", "guard inventory")
+			f.git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+			f.put(t, tc.dir+"/new_test.go", "package "+tc.pkg+"\n\nimport \"testing\"\n\nfunc TestNew(t *testing.T) {}\n")
+			runScopeRecipe(t, f, "test-go-scope").wantTargeted(t, tc.dir)
+			// The hosted targeted path runs the guards separately from the package.
+			run := runScopeRecipe(t, f, "test-go-guards", "STUB_GUARD_MISSING="+tc.guard)
+			if run.err == nil || !strings.Contains(run.output, tc.guard+" did not pass") {
+				t.Errorf("the fast gate must reject a missing %s: %v\n%s", tc.guard, run.err, run.output)
+			}
+		})
+	}
 }
 
 func TestSchemaShardPartitionsTheCompiledSuite(t *testing.T) {
