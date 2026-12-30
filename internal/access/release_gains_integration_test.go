@@ -156,6 +156,9 @@ func TestReleaseGainsConcurrentStartsAndRetention(t *testing.T) {
 	}
 	restart(2)
 	restart(2)
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE audit_events SET occurred_at=statement_timestamp()-interval '2 years' WHERE event_type='access.release.gains'`); err != nil {
+		t.Fatalf("age release audit fixtures: %v", err)
+	}
 	f.exec(`UPDATE outbox_events SET delivered_at=clock_timestamp() WHERE payload->>'auditEventId' IN (SELECT id::text FROM audit_events WHERE event_type='access.release.gains')`)
 	deleted, err := retentiondb.New(pool).DeleteExpiredDeliveredAuditEvents(f.ctx, retentiondb.DeleteExpiredDeliveredAuditEventsParams{CutoffAt: pgtype.Timestamptz{Time: original.Releases[1].RecordedAt.Add(time.Hour), Valid: true}, BatchSize: 10})
 	if err != nil || deleted != 2 {

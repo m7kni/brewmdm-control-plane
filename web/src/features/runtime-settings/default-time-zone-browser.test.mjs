@@ -78,6 +78,19 @@ test(
               settings: [
                 zone,
                 { ...zone, key: 'fixture.other', label: 'Another setting' },
+                {
+                  ...zone,
+                  key: 'fixture.pinned',
+                  label: 'Pinned setting',
+                  followsDefault: false,
+                },
+                {
+                  ...zone,
+                  key: 'fixture.ignored',
+                  label: 'Ignored setting',
+                  followsDefault: false,
+                  savedValueIgnored: true,
+                },
               ],
               features: [],
               notices: { [zone.key]: conflict },
@@ -122,6 +135,21 @@ test(
       await row.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(row.getByText('In force: Europe/London')).toBeVisible()
       assert.equal(saved.value, 'Europe/London')
+
+      const following = page.locator('[data-setting-key="fixture.other"]')
+      const pinned = page.locator('[data-setting-key="fixture.pinned"]')
+      const ignored = page.locator('[data-setting-key="fixture.ignored"]')
+      await expect(following).toBeVisible()
+      await page
+        .getByRole('checkbox', { name: 'Show only settings I have changed' })
+        .check()
+      await expect(following).toHaveCount(0)
+      await expect(pinned).toContainText(
+        'Set explicitly, same as the shipped default',
+      )
+      await expect(ignored).toContainText(
+        'Saved value ignored, the shipped default is in force',
+      )
     } finally {
       await browser?.close()
       await server.close()

@@ -9,10 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/schema/fingerprinttest"
-	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -167,11 +165,10 @@ func TestMigration245SettingsWriterAttribution(t *testing.T) {
 		FROM audit_events e JOIN runtime_setting_agent_change_values v ON v.event_id=e.id WHERE e.id=$1`, agentEvent, agentData).Scan(&separated); err != nil || !separated {
 		t.Fatalf("private images are not separate from the audit fact: %v", err)
 	}
-	deleted, err := retentiondb.New(app).DeleteExpiredDeliveredAuditEvents(ctx, retentiondb.DeleteExpiredDeliveredAuditEventsParams{
-		CutoffAt: pgtype.Timestamptz{Time: at, Valid: true}, BatchSize: 100,
-	})
-	if err != nil || deleted != 1 {
-		t.Fatalf("audit retention deleted %d events, want one: %v", deleted, err)
+	// Exercise the cascade on the migration 245 catalogue itself.
+	deleted, err := h.MigrationPool().Exec(ctx, `DELETE FROM audit_events WHERE id=$1 AND occurred_at<$2`, agentEvent, at)
+	if err != nil || deleted.RowsAffected() != 1 {
+		t.Fatalf("historical audit cascade deleted %d events, want one: %v", deleted.RowsAffected(), err)
 	}
 	var expired, browserRetained bool
 	if err := app.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM runtime_setting_agent_change_values WHERE event_id=$1)

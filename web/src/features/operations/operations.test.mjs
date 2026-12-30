@@ -132,7 +132,6 @@ const {
 } = await server.ssrLoadModule('/src/features/operations/OperationsPage.tsx')
 const {
   completeOperationListMutation,
-  mergeDeviceGroupPages,
   OperationCreatePanel,
   ClosedTaps,
   operationColumnsFromSearchParams,
@@ -146,7 +145,6 @@ const {
   OperationsTable,
   renderedOperationColumnKeys,
   toggleOperationColumn,
-  TargetOutcomeBreakdown,
 } = await server.ssrLoadModule('/src/features/operations/operation-view.tsx')
 const { listFailure, listQueryState } = await server.ssrLoadModule(
   '/src/features/operations/list-query-state.ts',
@@ -1097,26 +1095,6 @@ test('schedule selection requests active Macs with a bounded server search and c
   })
 })
 
-test('saved-group targeting can page without dropping an exact selected revision', () => {
-  const first = [{ id: 'group-a', currentRevision: 2, name: 'A' }]
-  const second = [
-    { id: 'group-b', currentRevision: 4, name: 'B' },
-    { id: 'group-a', currentRevision: 2, name: 'A' },
-  ]
-  const merged = mergeDeviceGroupPages(first, second)
-  assert.deepEqual(
-    merged.map(({ id, currentRevision }) => ({ id, currentRevision })),
-    [
-      { id: 'group-a', currentRevision: 2 },
-      { id: 'group-b', currentRevision: 4 },
-    ],
-  )
-  assert.equal(
-    merged.find((group) => group.id === 'group-a').currentRevision,
-    2,
-  )
-})
-
 test('operation schedules bind list controls, exact resources, and closed mutation bodies', async () => {
   const calls = []
   const summary = {
@@ -1695,11 +1673,21 @@ test('operation list makes target outcomes legible without collapsing them into 
   operation.targetCounts.succeeded = 3
   operation.targetCounts.failed = 1
   const markup = renderToStaticMarkup(
-    createElement(TargetOutcomeBreakdown, { operation }),
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(OperationsTable, {
+        items: [operation],
+        mayCancel: false,
+        busy: false,
+        onCancel: () => undefined,
+        sort: { key: 'createdAt', direction: 'descending' },
+        onSortChange: () => undefined,
+      }),
+    ),
   )
-  assert.match(markup, /2<\/strong> in progress/)
-  assert.match(markup, /3<\/strong> succeeded/)
-  assert.match(markup, /1<\/strong> failed/)
+  assert.match(markup, /aria-valuetext="Succeeded: 3, Failed: 1, Queued: 2"/u)
+  assert.match(markup, /Partial failure/u)
 })
 
 test('operation lists use the server-sort table contract and locale timestamps', () => {

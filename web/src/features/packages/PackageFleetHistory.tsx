@@ -758,15 +758,6 @@ export function packageSortToSearchParams(
   return parameters
 }
 
-export function packageRefreshFailureMessage(
-  hasDisplayedRows: boolean,
-  cause: string,
-): string {
-  if (hasDisplayedRows)
-    return `Package refresh could not be completed. ${cause} The package results already shown remain available; retry when ready.`
-  return `The fleet package view could not be loaded. ${cause} Check the identity and try again.`
-}
-
 type PackageStreamPage<T> = {
   readonly items: readonly T[]
   readonly nextCursor: string | null

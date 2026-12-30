@@ -147,7 +147,7 @@ test('All devices search finds an MDM-only device by its serial', () => {
     compliance: null,
     groups: null,
   })
-  const found = devices.filterAllDevices(
+  const found = devices.filterDeviceCandidates(
     rows,
     { search: 'synthetic-1', agentOnly: false },
     null,

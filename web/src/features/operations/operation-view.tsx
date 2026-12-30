@@ -85,7 +85,6 @@ import type {
   OperationsApiClient,
   PackageKind,
 } from './operations-api'
-import type { DeviceGroup } from '../fleet/device-groups-api'
 
 export type ViewLoadState = 'loading' | 'ready' | 'failed' | 'not-found'
 export type EndpointSelectionState =
@@ -953,14 +952,6 @@ export async function completeOperationListMutation<T>(
   return result
 }
 
-export function mergeDeviceGroupPages(
-  current: readonly DeviceGroup[],
-  next: readonly DeviceGroup[],
-): readonly DeviceGroup[] {
-  const seen = new Set(current.map((group) => group.id))
-  return [...current, ...next.filter((group) => !seen.has(group.id))]
-}
-
 /** Absolute UTC wording for a recorded time, so a fact never depends on the viewer's zone. */
 export function absoluteUTC(epochSeconds: number): string {
   const date = epochSecondsToDate(epochSeconds)
@@ -1582,41 +1573,6 @@ export function OperationTargetProgress({
           authority revoked
         </p>
       )}
-    </div>
-  )
-}
-
-export function TargetOutcomeBreakdown({
-  operation,
-}: {
-  readonly operation: OperationSummaryV1
-}) {
-  const counts = operation.targetCounts
-  return (
-    <div className="operations-page__target-summary">
-      <p>
-        <strong className="ui-machine-value">
-          {counts.queued +
-            counts.offered +
-            counts.acknowledged +
-            counts.running}
-        </strong>{' '}
-        in progress
-      </p>
-      <p>
-        <strong className="ui-machine-value">{counts.succeeded}</strong>{' '}
-        succeeded ·{' '}
-        <strong className="ui-machine-value">{counts.failed}</strong> failed
-      </p>
-      <p>
-        <strong className="ui-machine-value">{counts.cancelled}</strong>{' '}
-        cancelled ·{' '}
-        <strong className="ui-machine-value">{counts.expired}</strong> expired ·{' '}
-        <strong className="ui-machine-value">
-          {counts.targetAuthorityRevoked}
-        </strong>{' '}
-        authority revoked
-      </p>
     </div>
   )
 }

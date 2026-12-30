@@ -366,12 +366,6 @@ export function consoleAPIErrorIsPermission(error: ConsoleAPIError): boolean {
   )
 }
 
-export function consoleAPIErrorRequestId(
-  error: ConsoleAPIError,
-): string | null {
-  return error.cause.requestId
-}
-
 /** Whether the server asked for an in-place step-up (issue 1550). */
 export function consoleAPIErrorIsStepUp(error: ConsoleAPIError): boolean {
   return (

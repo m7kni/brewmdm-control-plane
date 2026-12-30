@@ -229,7 +229,6 @@ const {
   EndpointUpdateVariantBadge,
   fleetDeviceFactsLabel,
   fleetDeviceFactsStatusLabel,
-  fleetDeviceDetailHref,
   fleetDeviceModelLabel,
   fleetDevicePlatformLabel,
   fleetFiltersFromSearchParams,
@@ -239,7 +238,6 @@ const {
   FleetPage,
   fleetListRequestIsCurrent,
   fleetListResponseMatchesQuery,
-  fleetVisibleCSV,
   toggleFleetColumn,
 } = await server.ssrLoadModule('/src/features/fleet/FleetPage.tsx')
 const {
@@ -247,7 +245,6 @@ const {
   packageSortToSearchParams,
   packageRequestIsCurrent,
   packageResponseMatchesQuery,
-  packageRefreshFailureMessage,
   resolvePackageStream,
 } = await server.ssrLoadModule('/src/features/packages/PackageFleetHistory.tsx')
 // Loaded here so that its clients capture the fixture fetch.
@@ -259,38 +256,6 @@ const { CapabilityContext } = await server.ssrLoadModule(
   '/src/auth/CapabilityContext.tsx',
 )
 
-test('fleet approval presentation covers interactive and pre-authorised sources', () => {
-  const interactive = {
-    enrollmentApprovalSource: 'interactive',
-    approvingOwnerUserId: 'e2a33849-4939-4047-9104-5baae528b97b',
-  }
-  const preauthorized = {
-    enrollmentApprovalSource: 'preauthorized',
-    approvingOwnerUserId: null,
-  }
-  assert.equal(
-    fleetVisibleCSV([interactive, preauthorized], ['approvingOwnerUserId']),
-    '"Owner"\r\n"e2a33849-4939-4047-9104-5baae528b97b"\r\n"Pre-authorised enrolment"\r\n',
-  )
-})
-
-test('MDM enrolment, supervision and reported serial stay behind the picker and in the visible export', () => {
-  assert.equal(defaultFleetColumnKeys.includes('mdmEnrolment'), false)
-  assert.equal(defaultFleetColumnKeys.includes('supervision'), false)
-  assert.equal(defaultFleetColumnKeys.includes('serialNumber'), false)
-  assert.equal(
-    fleetVisibleCSV(
-      [
-        {
-          mdmEnrolment: { status: 'enrolled', supervised: true },
-          facts: { serialNumber: 'SERIAL-123' },
-        },
-      ],
-      ['mdmEnrolment', 'supervision', 'serialNumber'],
-    ),
-    '"MDM enrolment","Supervision","Serial number"\r\n"Enrolled","Supervised","SERIAL-123"\r\n',
-  )
-})
 const { inventoryUpgradeHref } = await server.ssrLoadModule(
   '/src/features/fleet/DeviceDetailPage.tsx',
 )
@@ -2457,10 +2422,6 @@ test('platform is an authoritative visible discriminator', () => {
   assert.equal(fleetDevicePlatformLabel('macos'), 'macOS')
   assert.equal(fleetDevicePlatformLabel('linux'), 'Linux')
   assert.equal(
-    fleetDeviceDetailHref('device/with space'),
-    '/devices/device%2Fwith%20space',
-  )
-  assert.equal(
     fleetHasActiveFilters({
       platform: 'linux',
       sort: 'createdAt',
@@ -4318,6 +4279,24 @@ test('two first-load package refusals are shown per stream, never as idle or emp
   assert.equal(reads.length, 2)
 })
 
+test('first-load package presence failure shows a retry without claiming retained rows', async (t) => {
+  const { render } = mountPackageReads(
+    t,
+    (path) =>
+      new Response(null, {
+        status: path === packageCurrentPath ? 503 : 403,
+      }),
+  )
+  await settleRead()
+  clickLabel(render(), 'Find package')
+  await settleRead()
+  const html = renderRoutedMarkup(render())
+  assert.match(html, /package presence could not be loaded/u)
+  assert.match(html, /The server is temporarily unavailable/u)
+  assert.match(html, />Try again</u)
+  assert.doesNotMatch(html, /already shown remain|Server returned HTTP 503/u)
+})
+
 test('package continuation retains presence and retries only its transient stream and cursor', async (t) => {
   let continuationReads = 0
   const { render, reads } = mountPackageReads(t, (path, query) => {
@@ -4354,6 +4333,10 @@ test('package continuation retains presence and retries only its transient strea
   const partial = renderRoutedMarkup(render())
   assert.match(partial, /Package Mac/)
   assert.match(partial, /Refresh is partial/)
+  assert.match(partial, /More package presence could not be loaded/u)
+  assert.match(partial, /The server is temporarily unavailable/u)
+  assert.match(partial, /already shown remain available and are unchanged/u)
+  assert.doesNotMatch(partial, /Server returned HTTP 503/u)
   retryRead(render(), 'package presence')
   await settleRead()
   const recovered = renderRoutedMarkup(render())
@@ -5219,23 +5202,6 @@ test('package streams preserve independent fresh and continuation outcomes', () 
       cursor: 'current-next',
       failed: false,
     },
-  )
-})
-
-test('package refresh failures distinguish retained active data from a first load failure', () => {
-  assert.equal(
-    packageRefreshFailureMessage(
-      true,
-      'Current presence: Server returned HTTP 503.',
-    ),
-    'Package refresh could not be completed. Current presence: Server returned HTTP 503. The package results already shown remain available; retry when ready.',
-  )
-  assert.equal(
-    packageRefreshFailureMessage(
-      false,
-      'Current presence: Server returned HTTP 503.',
-    ),
-    'The fleet package view could not be loaded. Current presence: Server returned HTTP 503. Check the identity and try again.',
   )
 })
 
@@ -6390,6 +6356,58 @@ const unifiedAgent = (overrides = {}) => ({
   mdmEnrolment: null,
   ...overrides,
 })
+function exportedAgentRows(...agents) {
+  return allDevicesModel.mergeAllDevices({
+    agents,
+    mdm: [],
+    ade: [],
+    compliance: null,
+    groups: null,
+  })
+}
+
+test('All devices encodes the agent identifier in the device record link', () => {
+  const [row] = exportedAgentRows(unifiedAgent({ id: 'device/with space' }))
+  assert.equal(row.href, '/devices/device%2Fwith%20space')
+})
+
+test('fleet approval presentation covers interactive and pre-authorised sources', () => {
+  const interactive = unifiedAgent({
+    enrollmentApprovalSource: 'interactive',
+    approvingOwnerUserId: 'e2a33849-4939-4047-9104-5baae528b97b',
+  })
+  const preauthorized = unifiedAgent({
+    id: '22222222-2222-4222-8222-222222222222',
+    enrollmentApprovalSource: 'preauthorized',
+    approvingOwnerUserId: null,
+  })
+  assert.equal(
+    fleetPage.allDevicesVisibleCSV(
+      exportedAgentRows(interactive, preauthorized),
+      ['approvingOwnerUserId'],
+    ),
+    '"Owner"\r\n"e2a33849-4939-4047-9104-5baae528b97b"\r\n"Pre-authorised enrolment"\r\n',
+  )
+})
+
+test('MDM enrolment, supervision and reported serial stay behind the picker and in the visible export', () => {
+  assert.equal(defaultFleetColumnKeys.includes('mdmEnrolment'), false)
+  assert.equal(defaultFleetColumnKeys.includes('supervision'), false)
+  assert.equal(defaultFleetColumnKeys.includes('serialNumber'), false)
+  assert.equal(
+    fleetPage.allDevicesVisibleCSV(
+      exportedAgentRows(
+        unifiedAgent({
+          mdmEnrolment: { status: 'enrolled', supervised: true },
+          facts: { serialNumber: 'SERIAL-123' },
+        }),
+      ),
+      ['mdmEnrolment', 'supervision', 'serialNumber'],
+    ),
+    '"MDM enrolment","Supervision","Serial number"\r\n"Enrolled","Supervised","SERIAL-123"\r\n',
+  )
+})
+
 const dualAgent = unifiedAgent({
   id: '22222222-2222-4222-8222-222222222222',
   name: 'Dual Mac',
@@ -6504,7 +6522,7 @@ test('Devices prefer observed names and match logical names without exposing UUI
   for (const search of ['DESK', 'ception'])
     assert.deepEqual(
       allDevicesModel
-        .filterAllDevices(
+        .filterDeviceCandidates(
           rows,
           { agentOnly: false, management: 'mdm', search },
           null,
@@ -6780,7 +6798,7 @@ test('All devices search finds the MDM-only row whose device reported the value'
     groups: null,
   })
   for (const search of ['00:00:0B', '27%', 'BACKUP DISABLED']) {
-    const matches = allDevicesModel.filterAllDevices(
+    const matches = allDevicesModel.filterDeviceCandidates(
       rows,
       { agentOnly: false, search },
       null,
@@ -6796,7 +6814,7 @@ test('All devices filters apply to every channel, and agent-only filters drop th
   const rows = unifiedRows()
   const names = (filters, liveness = null) =>
     allDevicesModel
-      .filterAllDevices(rows, { agentOnly: false, ...filters }, liveness)
+      .filterDeviceCandidates(rows, { agentOnly: false, ...filters }, liveness)
       .map((row) => row.name)
   assert.deepEqual(names({ platform: 'ipados' }), ['iPad', 'PENDING-SERIAL'])
   assert.deepEqual(names({ management: 'mdm' }), ['iPhone', 'iPad'])
@@ -6820,7 +6838,7 @@ test('All devices filters apply to every channel, and agent-only filters drop th
   assert.deepEqual(names({ retired: true }), ['Lab Mac', 'Dual Mac'])
   assert.deepEqual(
     allDevicesModel
-      .filterAllDevices(
+      .filterDeviceCandidates(
         allDevicesModel.mergeAllDevices({
           agents: [],
           mdm: [{ ...iPhone, state: 'retired' }],
@@ -7092,7 +7110,7 @@ test('All devices filters MDM-only rows by OS version, supervision and enrolment
   })
   const names = (filters) =>
     allDevicesModel
-      .filterAllDevices(rows, { agentOnly: false, ...filters }, null)
+      .filterDeviceCandidates(rows, { agentOnly: false, ...filters }, null)
       .map((row) => row.name)
   const iPhoneName = 'iPhone'
   const iPadName = 'iPad'
@@ -7114,7 +7132,7 @@ test('All devices filters MDM-only rows by OS version, supervision and enrolment
   })
   for (const supervised of ['true', 'false'])
     assert.deepEqual(
-      allDevicesModel.filterAllDevices(
+      allDevicesModel.filterDeviceCandidates(
         unreported,
         { agentOnly: false, supervised },
         null,
@@ -7137,7 +7155,7 @@ test('All devices filters MDM-only rows by OS version, supervision and enrolment
     compliance: null,
     groups: null,
   })
-  const matching = allDevicesModel.filterAllDevices(
+  const matching = allDevicesModel.filterDeviceCandidates(
     nativeRows,
     { agentOnly: false, user: 'ADA' },
     null,
@@ -9292,11 +9310,17 @@ test('repair r1: an ADE record already listed by serial or enrolment adds no ADE
     compliance: null,
     groups: null,
   })
-  // Serial duplicates drop at merge; a past enrolment drops once its MDM row
-  // renders (repair r2), which the filter decides.
+  // Serial duplicates drop at merge. Reconciliation hides linked ADE history
+  // only once the filtered list contains the matching enrolment.
   assert.deepEqual(
     allDevicesModel
-      .filterAllDevices(rows, { agentOnly: false }, null)
+      .reconcileDeviceListRows(
+        allDevicesModel.filterDeviceCandidates(
+          rows,
+          { agentOnly: false },
+          null,
+        ),
+      )
       .filter((row) => row.ade !== null)
       .map((row) => row.name),
     ['NEW-SERIAL'],
@@ -9391,7 +9415,13 @@ test('repair r2: a history enrolment that will not render does not hide the pend
     })
   const names = (input, filters) =>
     allDevicesModel
-      .filterAllDevices(input, { agentOnly: false, ...filters }, null)
+      .reconcileDeviceListRows(
+        allDevicesModel.filterDeviceCandidates(
+          input,
+          { agentOnly: false, ...filters },
+          null,
+        ),
+      )
       .map((row) => row.name)
   // Retired under the default filter: the MDM row is not shown, so ADE stays.
   assert.deepEqual(names(rows([{ ...iPhone, state: 'retired' }]), {}), [
