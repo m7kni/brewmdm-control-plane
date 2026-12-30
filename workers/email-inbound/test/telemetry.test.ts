@@ -184,6 +184,34 @@ describe('in-code OTLP trace export', () => {
     expect(JSON.stringify(exported)).not.toContain('example.invalid')
   })
 
+  it('exports an unlisted HTTP method as _OTHER', async () => {
+    const { exports, ctx, settle } = captureExports()
+    const method = 'PROPFIND'
+    const request = new Request('https://worker.example/messages')
+    // Set the method at the handler boundary, independently of the HTTP parser.
+    Object.defineProperty(request, 'method', { value: method })
+    const response = await worker.fetch(
+      request,
+      telemetryEnv('production'),
+      ctx,
+    )
+    await settle()
+
+    expect(response.status).toBe(401)
+    const server = exports
+      .flatMap(({ spans }) => spans)
+      .find(
+        ({ kind, parentSpanId }) => kind === 2 && parentSpanId === undefined,
+      )
+    expect(server).toBeDefined()
+    expect(
+      pairs(server!.attributes)['http.request.method'],
+      'exported request method',
+    ).toBe('_OTHER')
+    expect(server!.name).toBe('HTTP /messages')
+    expect(JSON.stringify(exports)).not.toContain(method)
+  })
+
   it('never exports a caller-controlled pathname for an unmatched route', async () => {
     const { exports, ctx, settle } = captureExports()
     const response = await worker.fetch(
