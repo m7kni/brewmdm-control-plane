@@ -267,6 +267,287 @@ test(
   },
 )
 
+test(
+  'enrolment reveal dialogs reset consistently',
+  { timeout: 90_000 },
+  async () => {
+    const server = await preview({
+      preview: { host: '127.0.0.1', port: 0, strictPort: true },
+    })
+    let browser
+    let pendingReveal
+    let pendingLogout
+    try {
+      const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+      browser = await chromium.launch({
+        headless: true,
+        ...browserLaunchOptions(),
+      })
+      const context = await browser.newContext({
+        serviceWorkers: 'block',
+        viewport: { width: 1440, height: 1000 },
+        reducedMotion: 'reduce',
+      })
+      const page = await context.newPage()
+      page.setDefaultTimeout(10_000)
+      const now = Date.now()
+      const idleAt = now + 45_000
+      const absoluteAt = new Date(now + 300_000).toISOString()
+      await page.clock.install({ time: now })
+      const version = {
+        credentialId,
+        state: 'current',
+        generationCurrent: true,
+        revealable: true,
+        requestedAt: activationLock.escrowedAt,
+        resolvedAt: activationLock.escrowedAt,
+      }
+      const fixturePassword = 'synthetic-dialog-value'
+      const passwordResponse = {
+        enrolmentId,
+        credentialId,
+        state: version.state,
+        generationCurrent: true,
+        password: fixturePassword,
+      }
+      const localAdminName = 'fixtureadmin'
+      const targets = [
+        {
+          section: 'Activation Lock',
+          title: /^Reveal the Activation Lock bypass code/,
+          entry: /^Reveal bypass code$/,
+          action: 'Reveal',
+          read: activationPath,
+          status: { ...activationLock, platform: 'macos' },
+          post: activationReveal,
+          response: {
+            enrolmentId,
+            bypassCode: code,
+            escrowedAt: activationLock.escrowedAt,
+            escrowCurrent: true,
+          },
+          valueId: 'activation-lock-code',
+          value: code,
+        },
+        {
+          section: 'Recovery Lock',
+          title: /^Reveal the Recovery Lock password/,
+          read: `${enrolmentPath}/recovery-lock`,
+          status: {
+            enrolmentId,
+            support: 'supported',
+            reason: null,
+            enabled: true,
+            observedAt: version.requestedAt,
+            readiness: { credential: 'current', ready: true },
+            credentials: [{ ...version, operation: 'set' }],
+          },
+          post: `${enrolmentPath}/recovery-lock/reveal`,
+          response: passwordResponse,
+          valueId: 'recovery-lock-password',
+          value: fixturePassword,
+        },
+        {
+          section: 'Managed administrator',
+          title: /^Reveal the managed administrator password/,
+          read: `${enrolmentPath}/local-admin`,
+          status: {
+            enrolmentId,
+            account: {
+              adminShortName: localAdminName,
+              adminFullName: null,
+              adminHidden: true,
+              primaryAccount: 'standard',
+            },
+            currentCredentialId: credentialId,
+            rotationDueAt: null,
+            rotationDue: false,
+            rotationBlockedReason: null,
+            credentials: [{ ...version, operation: 'create' }],
+          },
+          post: `${enrolmentPath}/local-admin/reveal`,
+          response: { ...passwordResponse, adminShortName: localAdminName },
+          valueId: 'local-admin-password',
+          value: fixturePassword,
+        },
+      ]
+      const reads = new Map(targets.map(({ read, status }) => [read, status]))
+      const logoutPath = '/api/v1/session/logout'
+      await context.route('**/*', async (route) => {
+        const request = route.request()
+        const { origin: target, pathname: path } = new URL(request.url())
+        if (target !== origin) return route.abort('blockedbyclient')
+        if (request.method() === 'GET') {
+          if (!path.startsWith('/api/')) return route.continue()
+          if (path === '/api/v1/session')
+            return route.fulfill({
+              headers: {
+                'Set-Cookie': `__Host-brewmdm-csrf=${csrf}; Path=/; Secure; SameSite=Strict`,
+              },
+              json: {
+                authenticated: true,
+                userId: ownerId,
+                displayName: 'Fixture operator',
+                role: 'admin',
+                ownerAuthority: false,
+                capabilities: ['fleet.read', 'device-secrets.reveal'],
+                scope: 'general',
+                idleExpiresAt: new Date(idleAt).toISOString(),
+                absoluteExpiresAt: absoluteAt,
+              },
+            })
+          if (path === '/api/v1/session/step-up')
+            return route.fulfill({
+              json: {
+                method: 'identity-provider',
+                elevatedUntil: absoluteAt,
+                windowSeconds: 300,
+              },
+            })
+          if (path === enrolmentPath)
+            return route.fulfill({
+              json: {
+                ...detail,
+                enrolment: {
+                  ...detail.enrolment,
+                  platform: 'macos',
+                  modelFamily: 'Mac',
+                },
+                installedApplications: null,
+              },
+            })
+          if (reads.has(path)) return route.fulfill({ json: reads.get(path) })
+        } else if (request.method() === 'POST') {
+          if (path === logoutPath) {
+            await pendingLogout?.promise
+            return route.fulfill({ status: 503 })
+          }
+          const reveal = targets.find(({ post }) => post === path)
+          if (reveal !== undefined) {
+            await pendingReveal?.promise
+            return route.fulfill({ json: reveal.response })
+          }
+        }
+        return route.fulfill({ status: 404, json: { error: 'not-found' } })
+      })
+
+      const openConfiguration = async () => {
+        await page.clock.setSystemTime(now)
+        await page.goto(
+          `${origin}/devices/enrolments/${enrolmentId}?tab=overview`,
+        )
+        await page
+          .getByRole('link', { name: 'Configuration', exact: true })
+          .click()
+      }
+      const footer = page.locator('[data-slot="app-shell-sidebar-footer"]')
+      const requestTo = (path) => page.waitForRequest(`${origin}${path}`)
+      for (const target of targets) {
+        const entry = page
+          .getByRole('region', { name: target.section, exact: true })
+          .getByRole('button', {
+            name: target.entry ?? /^Reveal password for version/,
+          })
+        const dialog = page.getByRole('dialog', { name: target.title })
+        const shown = page.getByTestId(target.valueId)
+        const reason = dialog.getByLabel('Reason')
+        const reveal = dialog.getByRole('button', {
+          name: target.action ?? 'Reveal password',
+          exact: true,
+        })
+        async function submit() {
+          await entry.click()
+          await expect(reason).toHaveValue('')
+          await expect(shown).toHaveCount(0)
+          await reason.selectOption(reasonCode)
+          await reveal.click()
+        }
+        async function show() {
+          await submit()
+          await expect(shown).toHaveText(target.value)
+        }
+
+        await openConfiguration()
+        await show()
+        await page.clock.fastForward(
+          idleAt - (await page.evaluate(() => Date.now())) + 1,
+        )
+        await expect(shown, 'reveal dialog reset at idle deadline').toHaveCount(
+          0,
+        )
+
+        await openConfiguration()
+        pendingReveal = Promise.withResolvers()
+        await Promise.all([requestTo(target.post), submit()])
+        await expect(dialog.getByRole('status')).toHaveText(/^Revealing/)
+        await expect(
+          dialog.getByRole('button', { name: /^Close / }),
+        ).toBeDisabled()
+        await expect(
+          dialog.getByRole('button', { name: 'Cancel' }),
+        ).toBeDisabled()
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(1)
+        pendingReveal.resolve()
+        pendingReveal = undefined
+        await expect(shown).toHaveText(target.value)
+        await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+        await expect(shown).toHaveCount(0)
+
+        await show()
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'visibilityState', {
+            configurable: true,
+            value: 'hidden',
+          })
+          document.dispatchEvent(new Event('visibilitychange'))
+          Reflect.deleteProperty(document, 'visibilityState')
+        })
+        await expect(shown).toHaveCount(0)
+
+        await show()
+        pendingLogout = Promise.withResolvers()
+        const signOut = footer.getByRole('button', {
+          name: 'Sign out',
+          includeHidden: true,
+        })
+        // Activate the actual shell control without dismissing the modal first.
+        await Promise.all([
+          requestTo(logoutPath),
+          signOut.evaluate((button) => button.click()),
+        ])
+        await expect(shown).toHaveCount(0)
+        pendingLogout.resolve()
+        pendingLogout = undefined
+        await expect(
+          footer.getByText('The request could not be completed. Try again.'),
+        ).toBeAttached()
+        await expect(shown).toHaveCount(0)
+
+        await openConfiguration()
+        pendingReveal = Promise.withResolvers()
+        await Promise.all([requestTo(target.post), submit()])
+        // Advance wall time without running the expiry timer: the response
+        // handler must apply the same deadline itself.
+        await page.clock.setSystemTime(idleAt + 1)
+        await expect(dialog).toBeVisible()
+        pendingReveal.resolve()
+        pendingReveal = undefined
+        await expect(dialog).toHaveCount(0)
+        await expect(shown).toHaveCount(0)
+      }
+    } finally {
+      pendingReveal?.resolve()
+      pendingLogout?.resolve()
+      try {
+        await browser?.close()
+      } finally {
+        await server.close()
+      }
+    }
+  },
+)
+
 test('FileVault section offers agent approval beside ordinary reveal', async () => {
   // Supply the frozen locator at the feature boundary. The old wire parser
   // rejects the new field before the section can render; this comparator

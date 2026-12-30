@@ -115,14 +115,15 @@ export default {
     // Only the one known route is exported. Any other pathname is caller-controlled text that this
     // Worker rejects with a 404, so it must not reach the trace backend (privacy and cardinality).
     const route = url.pathname === inboxPath ? inboxPath : undefined
+    const method = traceHTTPMethod(request.method)
     try {
       return await tracer.span(
-        `${request.method} ${route ?? 'unmatched'}`,
+        `${method === '_OTHER' ? 'HTTP' : method} ${route ?? 'unmatched'}`,
         {
           kind: 'server',
           // Public callers are not trace participants and the bearer check must run before any header read.
           attributes: {
-            'http.request.method': request.method,
+            'http.request.method': method,
             ...(route ? { 'url.path': route, 'http.route': route } : {}),
           },
         },
@@ -139,6 +140,23 @@ export default {
       tracer.flush(ctx)
     }
   },
+}
+
+function traceHTTPMethod(method: string): string {
+  switch (method) {
+    case 'GET':
+    case 'HEAD':
+    case 'POST':
+    case 'PUT':
+    case 'DELETE':
+    case 'OPTIONS':
+    case 'PATCH':
+    case 'CONNECT':
+    case 'TRACE':
+      return method
+    default:
+      return '_OTHER'
+  }
 }
 
 async function receiveEmail(

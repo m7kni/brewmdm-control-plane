@@ -33,6 +33,14 @@ not all confer the same authority:
 - Apple MDM check-in and connect verify signed messages against MDM identity,
   not a browser session or an endpoint agent session.
 
+For an enrolled agent, a new authentication challenge replaces any pending
+challenge for the same device key. A replaced challenge cannot open a session,
+but its rejection does not count as a failed proof. Failed session proofs have
+a bounded failure budget. When it is spent, another failed proof is refused with
+429, but the agent can still request a fresh challenge and open a session with
+a valid proof. Neither a fresh challenge nor a successful proof clears the
+recorded failures. See the [agent API](../../api/reference/agent.md) for the routes.
+
 `internal/authz` owns built-in roles and capability decisions. The console may
 hide a control, but the handler and service must still enforce authority.
 
