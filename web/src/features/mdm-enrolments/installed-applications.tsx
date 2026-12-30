@@ -6,7 +6,7 @@ import type {
 import { Link } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Panel, Table, Timestamp } from '../../components'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import {
   appBlockHref,
@@ -34,17 +34,22 @@ export function ApplicationInventorySources({
   enrolment,
   personallyOwned,
 }: Pick<MDMFleetEnrolmentDetail, 'enrolment' | 'personallyOwned'>) {
-  const { hasCapability } = useCapabilities()
-  if (!hasCapability('fleet.read')) return null
+  const session = useCapabilities()
+  if (!session.hasCapability('fleet.read')) return null
   if (enrolment.platform === 'ios')
     return (
       <p>
         Installed app inventory does not identify a managed app declaration or
-        its revision.{' '}
-        <Link to={consoleHref('mdm-apps-catalogue')}>
-          Browse Apps catalogue
-        </Link>{' '}
-        for assignments and managed app reports.
+        its revision.
+        {consoleLinkVisible('mdm-apps-catalogue', session) ? (
+          <>
+            {' '}
+            <Link to={consoleHref('mdm-apps-catalogue')}>
+              Browse Apps catalogue
+            </Link>{' '}
+            for assignments and managed app reports.
+          </>
+        ) : null}
       </p>
     )
   if (enrolment.platform !== 'macos') return null
@@ -84,8 +89,11 @@ export function InstalledApplications({
   readonly personallyOwned: boolean
   readonly enrolmentId: string
 }) {
-  const { hasCapability } = useCapabilities()
-  const canBlock = !personallyOwned && canDraftAppBlock(hasCapability)
+  const session = useCapabilities()
+  const canBlock =
+    !personallyOwned &&
+    canDraftAppBlock(session.hasCapability) &&
+    consoleLinkVisible('mdm-configuration-new', session)
   const rows: readonly MDMInstalledApplication[] = applications.items.map(
     (app, index) => ({
       ...app,
