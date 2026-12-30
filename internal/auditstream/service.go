@@ -478,9 +478,13 @@ func (service *Service) sendFinal(ctx context.Context, notice *finalNotice) bool
 		return false
 	}
 	if notice.removing {
-		// The marker takes room, so settle the count of discarded events twice.
-		for range 2 {
+		// Settle the count against the final prefix. Reserving room for the
+		// marker can only shorten that prefix on each pass.
+		for {
 			dropped := notice.remaining + len(notice.events) - kept
+			if dropped == 0 {
+				break
+			}
 			from, to := notice.remainingFrom, notice.remainingTo
 			for _, event := range notice.events[kept:] {
 				at := event.occurredAt
@@ -492,16 +496,20 @@ func (service *Service) sendFinal(ctx context.Context, notice *finalNotice) bool
 				}
 			}
 			destination.finalDropped = dropped
-			if dropped > 0 && from != nil && to != nil {
+			if from != nil && to != nil {
 				destination.gapFrom, destination.gapTo, destination.gapDetectedAt, destination.gapReported = from, to, &notice.stoppedAt, false
 				destination.gapSkipped = nil
 			}
-			if records, kept, err = service.encode(notice.events, destination); err != nil {
+			prefix := kept
+			if records, kept, err = service.encode(notice.events[:prefix], destination); err != nil {
 				return false
+			}
+			if kept == prefix {
+				break
 			}
 		}
 	}
-	if kept == 0 {
+	if len(records) == 0 || (!notice.removing && kept == 0) {
 		return false
 	}
 	secret, code := service.openSecret(ctx, destination)
