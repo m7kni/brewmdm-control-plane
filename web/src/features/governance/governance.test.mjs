@@ -144,7 +144,6 @@ test('governance retains facts only for a failed refresh of the same canonical r
 test('all bounded governance columns use the explicit controlled Table sort contract', () => {
   for (const columns of [quotaColumns, usageColumns, previewColumns]) {
     assert.ok(columns.every((column) => column.sortKey === column.key))
-    assert.ok(columns.every((column) => column.sortable === undefined))
   }
 
   const markup = renderToStaticMarkup(

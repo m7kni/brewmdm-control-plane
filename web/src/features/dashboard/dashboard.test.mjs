@@ -12,7 +12,6 @@ const server = await createServer({
 })
 const {
   dashboardAgentReleaseMismatchDetail,
-  dashboardAttentionItems,
   dashboardFailedOperationTargetsDetail,
   DashboardContent,
   dashboardObservationState,
@@ -74,7 +73,7 @@ test('a late older health refresh cannot replace a newer result for the same sou
 })
 
 test('reported invalid MDM declarations become attention, without treating missing evidence as healthy', () => {
-  const failed = dashboardAttentionItems(
+  const failed = dashboardFindings(
     {
       mdmDeclarations: {
         invalid: 1,
@@ -100,7 +99,7 @@ test('reported invalid MDM declarations become attention, without treating missi
   )
   assert.equal(failed[0].actionLabel, 'Open device posture')
   assert.match(failed[0].source, /fleet aggregate time/u)
-  assert.deepEqual(dashboardAttentionItems({}, access), [])
+  assert.deepEqual(dashboardFindings({}, access), [])
 })
 
 test('the declaration action addresses the exact enrolment and uses the report time', () => {
@@ -115,7 +114,7 @@ test('the declaration action addresses the exact enrolment and uses the report t
       firstInvalid: { enrolmentId, observedAt, focusKey },
     },
   }
-  const [item] = dashboardAttentionItems(dashboard, access)
+  const [item] = dashboardFindings(dashboard, access)
   assert.equal(item.actionLabel, 'Open declaration evidence')
   assert.equal(
     item.href,
@@ -123,7 +122,7 @@ test('the declaration action addresses the exact enrolment and uses the report t
   )
   assert.equal(item.observedAt, observedAt)
   assert.deepEqual(
-    dashboardAttentionItems(dashboard, { ...access, fleet: false }),
+    dashboardFindings(dashboard, { ...access, fleet: false }),
     [],
   )
 })
@@ -152,13 +151,13 @@ test('dashboard attention includes actionable maintenance with no fleet attentio
       backlogState: 'possible',
     },
   ]
-  const item = dashboardAttentionItems({}, access, domains)
+  const item = dashboardFindings({}, access, domains)
   assert.deepEqual(
     item.map(({ count, href, title }) => ({ count, href, title })),
     [{ count: 1, href: '/settings/system', title: 'Maintenance health' }],
   )
   assert.deepEqual(
-    dashboardAttentionItems({}, { ...access, governance: false }, domains),
+    dashboardFindings({}, { ...access, governance: false }, domains),
     [],
   )
 })
@@ -167,7 +166,7 @@ test('mixed fleet puts recent failed targets ahead of drift and routine work', (
   const observedAt = '2026-11-01T12:00:00Z'
   const failedAt = '2026-11-01T11:00:00Z'
   const operationId = '55555555-5555-4555-8555-555555555555'
-  const [next] = dashboardAttentionItems(
+  const [next] = dashboardFindings(
     {
       outdatedPackages: { count: 20, observedAt, packages: [] },
       liveness: { current: 4, stale: 2, neverSeen: 0, retired: 3, observedAt },
@@ -195,8 +194,7 @@ test('failed target handoff does not guess a parent or use the operation summary
   const observedAt = '2026-11-01T12:00:00Z'
   const failedAt = '2026-11-01T11:00:00Z'
   const tile = { running: 0, queued: 0, recentlyFailed: 2, observedAt }
-  const failures = (operations) =>
-    dashboardAttentionItems({ operations }, access)
+  const failures = (operations) => dashboardFindings({ operations }, access)
   const [ambiguous] = failures({
     ...tile,
     latestFailure: { operationId: null, observedAt: failedAt },
@@ -210,7 +208,7 @@ test('failed target handoff does not guess a parent or use the operation summary
 })
 
 test('attention items keep persisted counts separate and use existing drill-through paths', () => {
-  const items = dashboardAttentionItems(
+  const items = dashboardFindings(
     {
       outdatedPackages: {
         count: 2,
@@ -292,7 +290,7 @@ test('dashboard caveats retain comparison and failure-window qualifiers', () => 
 })
 
 test('attention items do not expose projections withheld by capability', () => {
-  const items = dashboardAttentionItems(
+  const items = dashboardFindings(
     {
       agentReleaseMismatch: { count: 3, observedAt: null },
       policyDeviation: { count: 4, observedAt: null },
@@ -416,6 +414,49 @@ function renderedLinks(markup) {
   )
 }
 
+function dashboardFindings(dashboard, grants, maintenanceDomains = []) {
+  const markup = renderDashboard({
+    access: { ...access, ...grants },
+    fleet: { status: 'loaded', dashboard, receivedAt },
+    healthReads: {
+      maintenanceHealth: { kind: 'ready', value: maintenanceDomains },
+      alarms: configuredReads.alarms,
+      notificationSinks: { kind: 'ready', value: [] },
+    },
+    setupRows: [],
+  })
+  return Array.from(markup.matchAll(/<table\b[^>]*>(.*?)<\/table>/gsu))
+    .map(([, table]) => table)
+    .filter((table) =>
+      /<caption[^>]*>(?:Attention findings|Fleet changes)<\/caption>/u.test(
+        table,
+      ),
+    )
+    .flatMap((table) => Array.from(table.matchAll(/<tr\b[^>]*>(.*?)<\/tr>/gsu)))
+    .flatMap(([, row]) => {
+      const cells = Array.from(
+        row.matchAll(/<td\b[^>]*>(.*?)<\/td>/gsu),
+        ([, cell]) => cell,
+      )
+      if (cells.length === 0) return []
+      const [title, state, count, detail, observation] = cells
+      const action = renderedLinks(detail)[0]
+      const time = observation.match(/\bdatetime="([^"]*)"/iu)?.[1]
+      return [
+        {
+          title: visibleText(title),
+          count: Number(visibleText(count)),
+          state: visibleText(state),
+          href: action?.href ?? renderedLinks(title)[0]?.href,
+          actionLabel: action?.text,
+          detail: visibleText(detail.replace(/<a\b[^>]*>.*?<\/a>/gsu, '')),
+          source: visibleText(observation),
+          observedAt: time?.replace(/\.000Z$/u, 'Z') ?? null,
+        },
+      ]
+    })
+}
+
 function assertLink(markup, href, text) {
   assert.ok(
     renderedLinks(markup).some(
@@ -463,7 +504,7 @@ test('MDM-only observations reach the scorecards and the Needs attention finding
       }),
   })
   const dashboard = await client.getFleetDashboard()
-  const items = dashboardAttentionItems(dashboard, access)
+  const items = dashboardFindings(dashboard, access)
   assert.deepEqual(
     items.map(({ title, count, href }) => ({ title, count, href })),
     [
@@ -816,7 +857,7 @@ test('a dashboard with never-seen devices is not an empty fleet read', () => {
     /<tr[^>]*>(?:(?!<\/tr>).)*Devices never seen(?:(?!<\/tr>).)*<\/tr>/u,
   )?.[0]
   assert.ok(finding, 'the counted devices have an attention row')
-  const item = dashboardAttentionItems(dashboard, access).find(
+  const item = dashboardFindings(dashboard, access).find(
     ({ title }) => title === 'Devices never seen',
   )
   assert.equal(item?.count, 2)

@@ -35,8 +35,6 @@ export type TableColumn<Row, SortKey extends string = keyof Row & string> = {
   readonly render: (row: Row) => ReactNode
   readonly sortKey?: SortKey
   readonly initialDirection?: TableSortDirection
-  /** @deprecated Declare a server sort with sortKey, sort, and onSortChange. */
-  readonly sortable?: boolean
   /** Plain-text name for card rows and the column menu when header is a node. */
   readonly label?: string
   /** The row's identity: carries the row link, heads its card, never hides. */

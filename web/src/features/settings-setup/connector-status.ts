@@ -711,15 +711,6 @@ export function connectorRows(
   ]
 }
 
-/**
- * Setup is incomplete while a connector this session can act on is known to
- * be absent or failing. Connectors outside the session's grants, unread,
- * unavailable or awaiting identity confirmation never hold it open.
- */
-export function setupIncomplete(rows: readonly ConnectorRow[]): boolean {
-  return rows.some((row) => row.holdsSetup)
-}
-
 export const connectorStateLabels: Readonly<Record<ConnectorState, string>> = {
   configured: 'Configured',
   attention: 'Needs attention',

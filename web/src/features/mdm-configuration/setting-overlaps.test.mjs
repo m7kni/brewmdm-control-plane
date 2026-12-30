@@ -20,11 +20,11 @@ const fixture = JSON.parse(
 const { effectiveRows, overlapRows } = await server.ssrLoadModule(
   '/src/features/mdm-configuration/effective-configuration.ts',
 )
-const { EffectiveConfigurationView } = await server.ssrLoadModule(
-  '/src/features/mdm-configuration/EffectiveConfigurationPage.tsx',
+const overlapNotice = await server.ssrLoadModule(
+  '/src/features/mdm-configuration/SettingOverlapNotice.tsx',
 )
 const {
-  loadAssignmentWarnings,
+  readAssignmentOverlaps,
   SettingOverlapWarnings,
   GroupSettingOverlapNotice,
   GroupSettingOverlapWarnings,
@@ -33,9 +33,7 @@ const {
   maximumWarningReads,
   watchAssignmentWarnings,
   watchGroupOverlaps,
-} = await server.ssrLoadModule(
-  '/src/features/mdm-configuration/SettingOverlapNotice.tsx',
-)
+} = overlapNotice
 const { CapabilityContext } = await server.ssrLoadModule(
   '/src/auth/CapabilityContext',
 )
@@ -48,6 +46,14 @@ const { parseMDMConfiguration, parseGroupSettingOverlaps } =
 const configuration = parseMDMConfiguration(fixture)
 const renderNotice = (notice) =>
   renderToStaticMarkup(createElement(MemoryRouter, null, notice))
+
+test('the assignment warning module does not expose the unused wrapper', () => {
+  assert.equal(
+    'loadAssignmentWarnings' in overlapNotice,
+    false,
+    'Unused assignment warning export is still present',
+  )
+})
 
 test('the effective configuration marks the source that sets an overlapping setting and lists both payloads', () => {
   const rows = effectiveRows(configuration)
@@ -66,21 +72,6 @@ test('the effective configuration marks the source that sets an overlapping sett
       ],
     },
   ])
-  const markup = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(EffectiveConfigurationView, {
-        deviceId: 'device-one',
-        state: { kind: 'loaded', configuration },
-      }),
-    ),
-  )
-  assert.match(markup, /overlapping setting: MinimumLength/u)
-  assert.match(markup, /aria-label="Overlapping settings"/u)
-  assert.match(markup, /1 setting is set by more than one assigned/u)
-  assert.match(markup, /no assignment was refused/u)
-  assert.match(markup, /com\.apple\.mobiledevice\.passwordpolicy minLength/u)
 })
 
 test('the effective configuration keeps distinct overlapping keys from the same two sources in separate rows', () => {
@@ -122,23 +113,11 @@ test('the effective configuration keeps distinct overlapping keys from the same 
   ])
 })
 
-test('a device with no overlap says so and marks no source', () => {
+test('a device with no overlap marks no source', () => {
   const clean = parseMDMConfiguration({ ...fixture, settingOverlaps: [] })
   assert.ok(
     effectiveRows(clean).every((row) => row.overlappingSettings.length === 0),
   )
-  const markup = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(EffectiveConfigurationView, {
-        deviceId: 'device-one',
-        state: { kind: 'loaded', configuration: clean },
-      }),
-    ),
-  )
-  assert.match(markup, /No setting is set by more than one assigned/u)
-  assert.doesNotMatch(markup, /overlapping setting:/u)
 })
 
 test('the configuration parser refuses a malformed overlap rather than showing a guess', () => {
@@ -173,18 +152,16 @@ test('after an assignment the warning names the assigned payload, the other payl
       ? parseMDMConfiguration({ ...fixture, settingOverlaps: [] })
       : configuration
   }
-  const warnings = await loadAssignmentWarnings(
+  const state = await readAssignmentOverlaps(
     read,
     ['device-one', 'device-clean', 'device-unreadable'],
     'declaration',
     'com.example.configuration.passcode',
   )
   assert.deepEqual(reads, ['device-one', 'device-clean', 'device-unreadable'])
-  assert.equal(warnings.length, 1)
-  assert.equal(warnings[0].enrolmentId, 'device-one')
-  const markup = renderNotice(
-    createElement(SettingOverlapWarnings, { warnings }),
-  )
+  assert.equal(state.warnings.length, 1)
+  assert.equal(state.warnings[0].enrolmentId, 'device-one')
+  const markup = renderNotice(createElement(SettingOverlapWarnings, state))
   assert.match(markup, /role="status"/u)
   assert.match(markup, /The assignment was made/u)
   assert.match(
@@ -196,7 +173,7 @@ test('after an assignment the warning names the assigned payload, the other payl
     /Passcode baseline \(declaration com\.apple\.configuration\.passcode\.settings MinimumLength\) and com\.example\.layer\.passcode \(profile com\.apple\.mobiledevice\.passwordpolicy minLength\) both set MinimumLength\./u,
   )
   // The profile side of the same overlap warns about the declaration.
-  const profile = await loadAssignmentWarnings(
+  const { warnings: profile } = await readAssignmentOverlaps(
     read,
     ['device-one'],
     'profile',
@@ -210,7 +187,8 @@ test('after an assignment the warning names the assigned payload, the other payl
     ['profile', 'com.example.configuration.passcode'],
   ])
     assert.deepEqual(
-      await loadAssignmentWarnings(read, ['device-one'], kind, identifier),
+      (await readAssignmentOverlaps(read, ['device-one'], kind, identifier))
+        .warnings,
       [],
     )
   assert.equal(
@@ -225,7 +203,7 @@ test('the warning reads at most a bounded number of target devices', async () =>
     { length: maximumWarningReads + 5 },
     (_, i) => `device-${i}`,
   )
-  await loadAssignmentWarnings(
+  await readAssignmentOverlaps(
     async (id) => {
       reads.push(id)
       return configuration
@@ -767,21 +745,6 @@ test('a group assignment warns about a second single-copy payload even when no s
     assert.ok(markup.includes(clashSentence))
     assert.doesNotMatch(markup, /sets the same setting|No overlapping/)
   }
-})
-
-test('the effective configuration says only one of the profiles can install', () => {
-  const markup = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(EffectiveConfigurationView, {
-        deviceId: 'device-one',
-        state: { kind: 'loaded', configuration: clashed },
-      }),
-    ),
-  )
-  assert.ok(markup.includes(clashSentence))
-  assert.doesNotMatch(markup, /No setting is set by more than one/)
 })
 
 // The row that carries the profile, and any delivery error on it, says why one

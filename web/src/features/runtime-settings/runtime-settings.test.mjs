@@ -601,13 +601,11 @@ test('an explicit value equal to the default is told apart from one following it
     model.provenance(ignored),
     'Saved value ignored, the shipped default is in force',
   )
-  assert.deepEqual(model.modifiedOnly([following, ignored]), [ignored])
   assert.throws(() =>
     api.parseRuntimeSetting({ ...boolean, savedValueIgnored: 'yes' }),
   )
   // A server that does not say is read by its value.
   assert.equal(model.followsDefault({ isDefault: true }), true)
-  assert.deepEqual(model.modifiedOnly([following, pinned]), [pinned])
 })
 
 test('reset is its own request carrying the revision and no value', () => {

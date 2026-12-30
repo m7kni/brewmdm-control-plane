@@ -39,6 +39,7 @@ import type { SetupProgress } from '../src/features/setup-progress/setup-progres
 import cohortsChoicesFixture from '../src/features/mdm-cohorts/choices.fixture.json' with { type: 'json' }
 import cohortsPageFixture from '../src/features/mdm-cohorts/page.fixture.json' with { type: 'json' }
 import libraryFixture from '../src/features/mdm-configuration/library.fixture.json' with { type: 'json' }
+import configurationFixture from '../src/features/mdm-configuration/configuration.fixture.json' with { type: 'json' }
 import updateLatestViewFixture from '../src/features/mdm-update-latest/view.fixture.json' with { type: 'json' }
 import { expect, gotoWithoutShell, test } from './fixtures/console-test'
 import {
@@ -16827,6 +16828,194 @@ test('the agent overview leaves enrolment and effective configuration bundles fo
   ).toBeVisible()
   await tabs.getByRole('link', { name: 'Configuration', exact: true }).click()
   await expect(page.locator('#effective-configuration')).toBeVisible()
+})
+
+test('the Configuration tab renders value-free sources, overlaps and read failures', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const { enrolmentId } = mdmDetailFixture.enrolment
+  const record = `/devices/enrolments/${enrolmentId}`
+  const api = `/api/v1/mdm/enrolments/${enrolmentId}`
+  await page.route(`**${api}`, (route) =>
+    route.fulfill({ json: mdmDetailFixture }),
+  )
+  // No catalogue titles: unknown Apple types fall back to their identifiers.
+  await page.route('**/api/v1/mdm/builder/types', (route) =>
+    route.fulfill({ status: 404 }),
+  )
+  const initial = { ...configurationFixture, enrolmentId }
+  let configuration: object | null = initial
+  let releaseInitialRead!: () => void
+  const initialRead = new Promise<void>((resolve) => {
+    releaseInitialRead = resolve
+  })
+  await page.route(`**${api}/configuration`, async (route) => {
+    await initialRead
+    return configuration === null
+      ? route.fulfill({ status: 503 })
+      : route.fulfill({ json: configuration })
+  })
+  await page.goto(record)
+  const tab = page
+    .getByRole('navigation', { name: 'Device record tabs' })
+    .getByRole('link', { name: 'Configuration', exact: true })
+  await expect(tab).toHaveAttribute('href', `${record}?tab=configuration`)
+  const section = page.getByRole('region', {
+    name: 'Effective configuration',
+    exact: true,
+  })
+  try {
+    await tab.click()
+    await expect(
+      section.getByRole('heading', {
+        name: 'Effective configuration',
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(
+      section.getByRole('status', { name: 'Loading effective configuration' }),
+    ).toBeVisible()
+  } finally {
+    releaseInitialRead()
+  }
+  const sources = section.getByRole('table', {
+    name: 'Effective configuration sources',
+  })
+  await expect(
+    sources.getByRole('columnheader', { name: 'Source assignment' }),
+  ).toBeVisible()
+  await expect(sources).toContainText('Direct login window')
+  await expect(sources).toContainText('Cohort')
+  await expect(sources).toContainText('Passcode baseline')
+  await expect(sources).toContainText(
+    'com.apple.configuration.passcode.settings',
+  )
+  await expect(sources).toContainText('com.apple.loginwindow')
+  await expect(sources).toContainText('00000000-0000-4000-8000-0000000000b3')
+  await expect(sources).not.toContainText('not reported')
+  await expect(section).toContainText(
+    '0 FAIL, 1 WARN, 1 OK of 4 recorded sources',
+  )
+  await expect(section).toContainText('2 with no reported state')
+  await expect(section).not.toContainText(/payload|secret/iu)
+  const overlaps = section
+    .getByRole('region', {
+      name: 'Overlapping settings',
+      exact: true,
+    })
+    .filter({
+      has: page.getByRole('heading', {
+        name: 'Overlapping settings',
+        exact: true,
+      }),
+    })
+  await expect(sources).toContainText('overlapping setting: MinimumLength')
+  await expect(overlaps).toContainText(
+    '1 setting is set by more than one assigned',
+  )
+  await expect(overlaps).toContainText('no assignment was refused')
+  await expect(overlaps).toContainText(
+    'com.apple.mobiledevice.passwordpolicy minLength',
+  )
+
+  const source = initial.conflicts[0]!.claimants[0]!
+  const refresh = section.getByRole('button', { name: 'Refresh evidence' })
+  configuration = {
+    ...initial,
+    intents: [{ ...initial.intents[0], desired: 'absent' }],
+    withheld: [{ ...initial.withheld[0], key: 'filevault', kind: 'grant' }],
+    conflicts: [
+      {
+        key: `pppc/SystemPolicyDownloadsFolder/bundleID/com.example.app/${'a'.repeat(64)}`,
+        claimants: [
+          { ...source, assignmentId: 'first-import', revision: 2 },
+          { ...source, assignmentId: 'second-import', revision: 5 },
+        ],
+      },
+    ],
+    settingOverlaps: [],
+  }
+  await refresh.click()
+  await expect(sources).toContainText('Removal requested')
+  await expect(sources).toContainText(/filevault/iu)
+  await expect(sources).toContainText(/withheld grant/iu)
+  const conflict = section.getByRole('region', {
+    name: 'Profile layer conflicts',
+  })
+  await expect(conflict).toContainText(
+    /profile layer conflict blocked this evaluation/iu,
+  )
+  await expect(conflict).toContainText('SystemPolicyDownloadsFolder')
+  await expect(conflict).toContainText(/first-import.*revision 2/u)
+  await expect(conflict).toContainText(/second-import.*revision 5/u)
+  await expect(section).toContainText('Accepted generation 7')
+  await expect(overlaps).toContainText(
+    'No setting is set by more than one assigned',
+  )
+  await expect(sources).not.toContainText('overlapping setting:')
+
+  configuration = {
+    ...initial,
+    evaluation: { ...initial.evaluation, status: 'selected' },
+    conflicts: [],
+    withheld: [],
+    settingOverlaps: [],
+    singleCopyClashes: [
+      {
+        payloadType: 'com.apple.notificationsettings',
+        sources: [
+          {
+            kind: 'profile',
+            id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            identifier: 'com.example.notifications.one',
+            name: 'Kiosk notifications',
+          },
+          {
+            kind: 'profile',
+            id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            identifier: 'com.example.notifications.two',
+            name: null,
+          },
+        ],
+      },
+    ],
+  }
+  await refresh.click()
+  await expect(section).toContainText('evaluation or delivery work is pending')
+  await expect(section).not.toContainText(
+    /first-import|second-import|layer conflict/iu,
+  )
+  await expect(overlaps).toContainText(
+    'Kiosk notifications and com.example.notifications.two each carry the com.apple.notificationsettings payload. An iPhone or iPad takes only one, so only one of these profiles can install. Put both in one profile.',
+  )
+  await expect(overlaps).not.toContainText('No setting is set by more than one')
+
+  configuration = null
+  await refresh.click()
+  await expect(section.getByRole('alert')).toContainText('could not be loaded')
+  await expect(section).not.toContainText(/payload|secret/iu)
+  await expect(sources).toHaveCount(0)
+})
+
+test('the Configuration tab explains when there is no persisted MDM device channel', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await page.route(`**/api/v1/devices/${device.id}/mdm`, (route) =>
+    route.fulfill({ status: 404 }),
+  )
+  await page.goto('/')
+  await openDeviceRecord(page)
+  await page
+    .getByRole('navigation', { name: 'Device record tabs' })
+    .getByRole('link', { name: 'Configuration', exact: true })
+    .click()
+  await expect(
+    page.getByRole('region', { name: 'Effective configuration', exact: true }),
+  ).toContainText(
+    'Effective configuration is unavailable: this device has no persisted MDM device channel.',
+  )
 })
 
 test('Groups waits for New group before reading the roster and retains the draft on reopen', async ({

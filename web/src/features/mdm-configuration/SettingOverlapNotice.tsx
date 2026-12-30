@@ -29,19 +29,6 @@ export const maximumWarningReads = 25
 
 type Reader = (enrolmentId: string) => Promise<MDMConfigurationData>
 
-// Reads each target device's configuration after an assignment and returns
-// the overlaps the assigned payload has there. A device whose read fails is
-// skipped: the assignment already happened and the warning is advisory.
-export async function loadAssignmentWarnings(
-  read: Reader,
-  enrolmentIds: readonly string[],
-  kind: 'declaration' | 'profile',
-  identifier: string,
-): Promise<readonly AssignmentWarning[]> {
-  return (await readAssignmentOverlaps(read, enrolmentIds, kind, identifier))
-    .warnings
-}
-
 export type OverlapReadState = {
   readonly warnings: readonly AssignmentWarning[]
   readonly clashes: readonly ClashWarning[]
@@ -51,6 +38,9 @@ export type OverlapReadState = {
   readonly pending: boolean
 }
 
+// Reads each target device's configuration after an assignment and returns
+// the overlaps the assigned payload has there. A device whose read fails is
+// skipped: the assignment already happened and the warning is advisory.
 export async function readAssignmentOverlaps(
   read: Reader,
   enrolmentIds: readonly string[],

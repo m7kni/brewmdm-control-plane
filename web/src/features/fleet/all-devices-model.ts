@@ -376,18 +376,6 @@ export function filterDeviceCandidates(
   })
 }
 
-export function filterAllDevices(
-  rows: readonly AllDevicesRow[],
-  filters: AllDevicesClientFilters,
-  livenessEvaluation: LivenessEvaluation | null,
-): AllDevicesRow[] {
-  const shown = filterDeviceCandidates(rows, filters, livenessEvaluation)
-  const renderedEnrolments = new Set(
-    shown.flatMap((row) => (row.mdm === null ? [] : [row.mdm.enrolmentId])),
-  )
-  return withoutLinkedADE(shown, renderedEnrolments)
-}
-
 /** Only an exact enrolment link to a row that will render can hide another row. */
 export function reconcileDeviceListRows(
   rows: readonly AllDevicesRow[],

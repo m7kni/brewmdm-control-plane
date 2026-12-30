@@ -349,20 +349,6 @@ export function fleetDevicePlatformLabel(
   return deviceListPlatformLabels[platform]
 }
 
-export function fleetDeviceDetailHref(deviceId: string): string {
-  return `/devices/${encodeURIComponent(deviceId)}`
-}
-
-export function fleetVisibleCSV(
-  devices: readonly FleetDevice[],
-  columnKeys: readonly FleetColumnKey[],
-): string {
-  return visiblePageCSV(
-    columnKeys.map(fleetCSVColumnLabel),
-    devices.map((device) => columnKeys.map((key) => fleetCSVCell(device, key))),
-  )
-}
-
 // Keep the published CSV header even though the table uses plain console copy.
 function fleetCSVColumnLabel(key: FleetColumnKey): string {
   return key === 'endpointUpdateVariant'
