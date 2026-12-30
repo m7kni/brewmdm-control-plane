@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.24](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.23...v0.1.24) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#524](https://github.com/m7kni/brewmdm-control-plane/issues/524)) ([f4a80b3](https://github.com/m7kni/brewmdm-control-plane/commit/f4a80b32237f7ca84666f36aeac5271a43576328))
+
 ## [0.1.23](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.22...v0.1.23) (2026-12-30)
 
 
