@@ -166,7 +166,7 @@ func TestPolicyAcknowledgementEvidenceLifecycleHTTP(t *testing.T) {
 	}
 	const samples = 96
 	oldest := uuid.NewString()
-	post(oldest, 1, "applied", http.StatusOK)
+	original := post(oldest, 1, "applied", http.StatusOK)
 	for range samples - 1 {
 		id := uuid.NewString()
 		post(id, 1, "applied", http.StatusOK)
@@ -190,8 +190,41 @@ func TestPolicyAcknowledgementEvidenceLifecycleHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	if acknowledgements <= 0 || acknowledgements >= samples || refusals <= 0 || refusals >= samples || expired || projected != "failed" {
-		t.Errorf("policy acknowledgement retention = %d receipts, %d refusals, oldest present %t, projected %s", acknowledgements, refusals, expired, projected)
+		t.Fatalf("policy acknowledgement retention = %d receipts, %d refusals, oldest present %t, projected %s", acknowledgements, refusals, expired, projected)
 	}
+	assertProjection := func(state string, receipt policyack.Result) {
+		t.Helper()
+		var received time.Time
+		if err := pool.QueryRow(ctx, `SELECT application_state,received_at FROM policy_application_state_projection WHERE endpoint_id=$1 AND effective_revision=1`, f.deviceID).Scan(&projected, &received); err != nil {
+			t.Fatal(err)
+		}
+		if projected != state || !received.Equal(receipt.ReceivedAt) {
+			t.Errorf("policy projection = %s at %s, want %s at %s", projected, received, state, receipt.ReceivedAt)
+		}
+	}
+	assertConflict := func(id, outcome string) {
+		t.Helper()
+		post(id, 1, outcome, http.StatusConflict)
+		var audited bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM policy_application_acknowledgement_audits WHERE endpoint_id=$1 AND acknowledgement_id=$2 AND disposition='conflicting-idempotency-reuse')`, f.deviceID, id).Scan(&audited); err != nil || !audited {
+			t.Fatalf("conflict audit for %s = %t, error %v", id, audited, err)
+		}
+	}
+	assertConflict(latest, "applied")
+	assertProjection("failed", committed)
+	// All reports have the same endpoint timestamp, including the oldest success.
+	retry := post(oldest, 1, "applied", http.StatusOK)
+	assertProjection("failed", committed)
+	if retry.Status != "replayed" || !retry.ReceivedAt.Equal(original.ReceivedAt) {
+		t.Errorf("evicted acknowledgement retry = %+v, want original receipt %+v", retry, original)
+	}
+	assertConflict(oldest, "failed")
+	assertProjection("failed", committed)
+	later := post(uuid.NewString(), 1, "applied", http.StatusOK)
+	if later.Status != "committed" || !later.ReceivedAt.After(committed.ReceivedAt) {
+		t.Fatalf("later acknowledgement = %+v, previous receipt %+v", later, committed)
+	}
+	assertProjection("applied", later)
 }
 
 func candidateEvidenceFixture(id string, observed time.Time) []byte {

@@ -11,6 +11,7 @@ type Limits struct {
 	FormatVersion                int `json:"formatVersion"`
 	CandidateReportsPerDevice    int `json:"candidateReportsPerDevice"`
 	ApplicationReceiptsPerDevice int `json:"applicationReceiptsPerDevice"`
+	ApplicationReplaysPerDevice  int `json:"applicationReplaysPerDevice"`
 	ApplicationRefusalsPerDevice int `json:"applicationRefusalsPerDevice"`
 }
 
@@ -23,7 +24,8 @@ var limits = func() Limits {
 	// can be three distinct receipts.
 	const reservedApplicationReceipts = 3
 	if err := json.Unmarshal(limitsManifest, &result); err != nil || result.FormatVersion != 1 ||
-		result.CandidateReportsPerDevice <= 0 || result.ApplicationReceiptsPerDevice < reservedApplicationReceipts || result.ApplicationRefusalsPerDevice <= 0 {
+		result.CandidateReportsPerDevice <= 0 || result.ApplicationReceiptsPerDevice < reservedApplicationReceipts ||
+		result.ApplicationReplaysPerDevice < result.ApplicationReceiptsPerDevice || result.ApplicationRefusalsPerDevice <= 0 {
 		panic("policyevidence: invalid limits manifest")
 	}
 	return result

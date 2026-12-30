@@ -36,9 +36,14 @@ type Result struct {
 	ReceivedAt time.Time
 }
 
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool           *pgxpool.Pool
+	replayCapacity int
+}
 
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+func NewService(pool *pgxpool.Pool) *Service {
+	return &Service{pool: pool, replayCapacity: policyevidence.LimitsV1().ApplicationReplaysPerDevice}
+}
 
 func (s *Service) Accept(ctx context.Context, token endpoint.SessionTokenDigest, raw []byte) (Result, error) {
 	return s.AcceptDelivery(ctx, token, raw, nil)
@@ -96,20 +101,24 @@ func (s *Service) AcceptDelivery(ctx context.Context, token endpoint.SessionToke
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1::text))`, id); err != nil {
 			return ErrUnavailable
 		}
-		var existing struct {
-			endpoint     uuid.UUID
-			revision     int64
-			outcome      string
-			reason       *string
-			occurredWire string
-			received     time.Time
-			delivery     pgtype.UUID
+		digest, err := replayDigest(endpointID, effectiveRevision, string(v.Outcome), v.Reason, v.OccurredAt, delivery)
+		if err != nil {
+			return ErrUnavailable
 		}
-		err = tx.QueryRow(ctx, `SELECT endpoint_id,effective_revision,outcome,reason,occurred_at_wire,received_at,policy_delivery_id FROM policy_application_acknowledgements WHERE acknowledgement_id=$1`, id).Scan(&existing.endpoint, &existing.revision, &existing.outcome, &existing.reason, &existing.occurredWire, &existing.received, &existing.delivery)
+		// Use one snapshot across both windows. A full receipt can predate
+		// the upgrade or remain pinned after its compact record expires.
+		var same bool
+		var received time.Time
+		err = tx.QueryRow(ctx, `SELECT received_at, endpoint_id=$2 AND content_digest=$3
+			FROM policy_application_replays WHERE acknowledgement_id=$1
+			UNION ALL
+			SELECT received_at, endpoint_id=$2 AND effective_revision=$4 AND outcome=$5
+				AND reason IS NOT DISTINCT FROM $6 AND occurred_at_wire=$7 AND policy_delivery_id IS NOT DISTINCT FROM $8
+			FROM policy_application_acknowledgements WHERE acknowledgement_id=$1 LIMIT 1`,
+			id, endpointID, digest, effectiveRevision, string(v.Outcome), v.Reason, v.OccurredAt, delivery).Scan(&received, &same)
 		if err == nil {
-			same := existing.endpoint == endpointID && existing.revision == effectiveRevision && existing.outcome == string(v.Outcome) && equalReason(existing.reason, v.Reason) && existing.occurredWire == v.OccurredAt && existing.delivery == delivery
 			if same {
-				result = Result{Status: "replayed", ReceivedAt: existing.received}
+				result = Result{Status: "replayed", ReceivedAt: received}
 				return nil
 			}
 			if auditErr := recordRefusal(ctx, tx, endpointID, id, effectiveRevision, "conflicting-idempotency-reuse", now); auditErr != nil {
@@ -151,6 +160,9 @@ func (s *Service) AcceptDelivery(ctx context.Context, token endpoint.SessionToke
 			if current == deliveredFor {
 				binding = current
 			}
+		}
+		if err := rememberReplay(ctx, tx, endpointID, id, digest, now, s.replayCapacity); err != nil {
+			return ErrUnavailable
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO policy_application_acknowledgements(acknowledgement_id,endpoint_id,effective_revision,outcome,reason,occurred_at_wire,occurred_at,received_at,setup_enrolment_id,setup_authentication_generation,policy_delivery_id)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, id, endpointID, effectiveRevision, string(v.Outcome), v.Reason, v.OccurredAt, occurred, now, binding.Enrolment, binding.Generation, delivery)
@@ -244,11 +256,4 @@ func checkScopedDelivery(ctx context.Context, tx pgx.Tx, endpointID pgtype.UUID,
 		return ErrDeliveryNotCurrent
 	}
 	return nil
-}
-
-func equalReason(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
 }

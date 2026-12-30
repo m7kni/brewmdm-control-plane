@@ -141,6 +141,12 @@ func TestDeliveryLedgerMigrationBackfillsExistingBrewfileDelivery(t *testing.T) 
 
 func policyAckSchema(ctx context.Context, t *testing.T, h *testdb.Harness) {
 	t.Helper()
+	policyAckSchemaBeforeReplays(ctx, t, h)
+	applyPolicyAckSchemaFragment(ctx, t, h, "000000001799_policy_application_replays.sql")
+}
+
+func policyAckSchemaBeforeReplays(ctx context.Context, t *testing.T, h *testdb.Harness) {
+	t.Helper()
 	policyAckSchemaBeforeDeliveryLedger(ctx, t, h)
 	applyPolicyAckSchemaFragment(ctx, t, h, "000000000135_policy_delivery_record.sql")
 	applyPolicyAckSchemaFragment(ctx, t, h, "000000001628_mdm_setup_agent_evidence.sql")
@@ -196,6 +202,8 @@ func policyAckSchemaFragment(name string) ([]byte, error) {
 		return os.ReadFile("../../db/schema/000000001628_mdm_setup_agent_evidence.sql")
 	case "000000001673_policy_setup_deliveries.sql":
 		return os.ReadFile("../../db/schema/000000001673_policy_setup_deliveries.sql")
+	case "000000001799_policy_application_replays.sql":
+		return os.ReadFile("../../db/schema/000000001799_policy_application_replays.sql")
 	default:
 		return nil, os.ErrNotExist
 	}

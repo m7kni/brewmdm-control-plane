@@ -180,6 +180,7 @@ var staysOnStart = map[string]string{
 	"internal/notification/liveness_integration_test.go":                                       "applyLivenessNotificationSchema applies a base subset, then runs the notification fragments' SQL directly with Exec",
 	"internal/notification/service_integration_test.go":                                        "applyNotificationSchema applies a base subset, then runs the notification fragments' SQL directly with Exec",
 	"internal/obs/database_test.go":                                                            "starts an empty database; applies no schema",
+	"internal/policyack/replay_integration_test.go":                                            "uses the reduced policy acknowledgement schema; TestReplayWindowAfterUpgrade seeds old receipts before applying migration 334",
 	"internal/policyack/service_integration_test.go":                                           "hand-built tables plus fragments run with Exec; one test is a forward-migration proof",
 	"internal/posture/service_integration_test.go":                                             "startPostureFreshActivation starts an empty database and applies the schema because the expiry custody test reads posture_notification_activation.activated_at, which a clone carries from its template build",
 	"internal/sbom/service_integration_test.go":                                                "runs BuildSQLOnly output with Exec instead of schema.Apply",
