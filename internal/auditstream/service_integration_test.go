@@ -1270,6 +1270,57 @@ func TestRemovingADestinationWithABacklogSaysHowManyEventsItDiscards(t *testing.
 	}
 }
 
+func TestRemovalReportsTheFinalBatch(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const batchBytes, queuedBehind = 1100, 10
+	f := newFixture(t, func(settings *Settings) {
+		settings.BatchEvents = 2
+		settings.MaximumBatchBytes = batchBytes
+	})
+	f.configure(t)
+	headAt := f.clock.Add(time.Second)
+	causes := make([]map[string]any, 32)
+	for i := range causes {
+		causes[i] = map[string]any{"kind": "priority", "revision": i + 1}
+	}
+	entry, err := audit.NewMDMProfileLayerComposed(uuid.New(), uuid.New(), 1, "imperative", causes, headAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WithTx(ctx, f.harness.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		return audit.NewPostgresAppender().Append(ctx, tx, entry)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.events(t, headAt.Add(time.Second), queuedBehind)
+	f.advance(time.Minute)
+	if err := f.service.Delete(ctx, f.actor.String()); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sender.batches) != 1 {
+		t.Fatalf("expected one final batch, got %d", len(f.sender.batches))
+	}
+	records := f.sender.batches[0].records
+	if len(records) != 1 || records[0].EventType != "audit-stream.gap" || records[0].ID != "" || len(records[0].JSON)+1 > batchBytes {
+		t.Fatalf("expected only a bounded gap marker; got %d records", len(records))
+	}
+	var marker struct {
+		Data struct {
+			Reason        string
+			DroppedEvents int
+			From, To      time.Time
+		}
+	}
+	// The discarded queue includes its head, the following events and the removal fact.
+	if err := json.Unmarshal(records[0].JSON, &marker); err != nil || marker.Data.Reason != "removed" || marker.Data.DroppedEvents != queuedBehind+2 || !marker.Data.From.Equal(headAt) || !marker.Data.To.Equal(*f.clock) {
+		t.Fatalf("unexpected removal marker: %s (%v)", records[0].JSON, err)
+	}
+	if _, err := f.service.Get(ctx); !errors.Is(err, ErrNotFound) || f.queued(t) != 0 {
+		t.Fatalf("destination or queue remains after removal: %v", err)
+	}
+}
+
 func TestAPauseNeverReordersEventsQueuedBehindItsNotice(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, func(settings *Settings) { settings.BatchEvents = 2 })
