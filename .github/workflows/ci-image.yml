@@ -16,7 +16,7 @@ jobs:
       current: ${{ steps.tip.outputs.current }}
     env:
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      PROTOCOL_REF: '353e7a8590b1753f6c3b3986fef4f1860015e8e0'
+      PROTOCOL_REF: 'b9b5e71852eac5a5b0fa29e8ea2bd36944585dd0'
       # Match the unpublished OCI rehearsal. Minimum provenance omits build argument values.
       IMAGE_PROVENANCE: mode=min
       IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
