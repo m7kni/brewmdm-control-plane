@@ -52,22 +52,64 @@ func TestOutageHoldsEveryWakeBehindOneProbe(t *testing.T) {
 
 func TestDeviceRateLimitDoesNotPauseOtherDevices(t *testing.T) {
 	t.Parallel()
-	h, base, _ := dispatchHarness(t)
-	p := &pushProbe{responseErr: fmt.Errorf("push HTTP status: 429: %w", &nanopush.JSONPushError{Reason: "TooManyRequests"})}
-	d, err := newPostgresDispatcher(h.ApplicationPool(), base.recorder, &countingCredentials{certificate: fixtureCertificate(t, 1)}, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(d.providers.close)
-	tokens := seedDueWakes(t, h, "rate", 1, 4)
-	dispatchDue(t, h)
-	if d.drain(t.Context()) {
-		t.Fatal("failed to drain")
-	}
-	_, _, _, sent := p.snapshot()
-	requireEachWakeSentOnce(t, sent, tokens)
-	if dispatchRows(t, h) != 4 {
-		t.Fatal("rate-limited wakes lost")
+	for _, tc := range []struct {
+		name        string
+		drain       bool
+		attempts    int
+		minDeferral time.Duration
+	}{
+		{name: "initial", attempts: 1},
+		{name: "capped-drain", drain: true, attempts: dispatchAttemptCap, minDeferral: 30 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, base, _ := dispatchHarness(t)
+			p := &pushProbe{responseErr: fmt.Errorf("push HTTP status: 429: %w", &nanopush.JSONPushError{Reason: "TooManyRequests"})}
+			d, err := newPostgresDispatcher(h.ApplicationPool(), base.recorder, &countingCredentials{certificate: fixtureCertificate(t, 1)}, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(d.providers.close)
+			tokens := seedDueWakes(t, h, "rate", 1, 4)
+			if tc.drain {
+				// Ordinary wakes continue at the cap. Exercise both reaching it
+				// and staying there, using the real jittered retry schedule.
+				tag, err := h.ApplicationPool().Exec(t.Context(), `UPDATE mdm_push_dispatch w
+SET attempts=CASE WHEN e.token_hex=$2 THEN $1::int-1 ELSE $1 END
+FROM mdm_enrolments e WHERE e.id=w.enrolment_id`, tc.attempts, tokens[0])
+				if err != nil || tag.RowsAffected() != int64(len(tokens)) {
+					t.Fatalf("seeded later attempts for %d wakes, want %d, error %v", tag.RowsAffected(), len(tokens), err)
+				}
+			}
+			dispatchDue(t, h)
+			if tc.drain {
+				if d.drain(t.Context()) {
+					t.Fatal("failed to drain")
+				}
+			} else {
+				// Claim the initial wakes, which sort before any rescheduled wake.
+				// An open-ended drain can claim a retry if its deadline passes.
+				for i := range tokens {
+					if worked, err := d.RunNext(t.Context()); err != nil || !worked {
+						t.Fatalf("initial wake %d: worked=%v error=%v", i+1, worked, err)
+					}
+				}
+			}
+			_, _, _, sent := p.snapshot()
+			requireEachWakeSentOnce(t, sent, tokens)
+			if dispatchRows(t, h) != 4 {
+				t.Fatal("rate-limited wakes lost")
+			}
+			// Check the actual deadlines without pinning individual jitter draws.
+			// Device backoff must not look like the much longer provider pause.
+			var deferred int
+			if err := h.ApplicationPool().QueryRow(t.Context(), `SELECT count(*)
+FROM mdm_push_dispatch w JOIN mdm_push_observations o USING (enrolment_id)
+WHERE w.attempts=$1 AND w.lease_id IS NULL AND w.lease_until IS NULL
+  AND o.outcome='rejected' AND o.reason_class='transient'
+  AND w.due_at>o.observed_at+$2::interval AND w.due_at<=statement_timestamp()+interval '5 minutes'`, tc.attempts, pgInterval(tc.minDeferral)).Scan(&deferred); err != nil || deferred != len(tokens) {
+				t.Fatalf("deferred rate-limited wakes = %d, want %d, error %v", deferred, len(tokens), err)
+			}
+		})
 	}
 }
 
