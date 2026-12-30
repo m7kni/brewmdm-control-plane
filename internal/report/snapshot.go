@@ -66,40 +66,6 @@ func (scope reportScope) cte(personParam, idsParam string) string {
 ) `
 }
 
-func (scope reportScope) endpointFilter(endpointExpr string) string {
-	return ` AND (
-	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
-	OR EXISTS (
-		SELECT 1 FROM access_scope AS sc
-		JOIN device_groups AS dg ON dg.id = sc.group_id
-		JOIN device_group_memberships AS dm
-			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
-		WHERE dm.endpoint_id = ` + endpointExpr + `
-	)
-)`
-}
-
-func (scope reportScope) enrolmentFilter(enrolmentExpr, channelExpr string) string {
-	return ` AND (
-	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
-	OR EXISTS (
-		SELECT 1 FROM access_scope AS sc
-		JOIN device_groups AS dg ON dg.id = sc.group_id
-		JOIN device_group_enrolment_memberships AS dm
-			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
-		WHERE dm.enrolment_id = ` + enrolmentExpr + `
-	)
-	OR EXISTS (
-		SELECT 1 FROM mdm_agent_device_correlations AS corr
-		JOIN access_scope AS sc ON NOT sc.fleet
-		JOIN device_groups AS dg ON dg.id = sc.group_id
-		JOIN device_group_memberships AS dm
-			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
-		WHERE corr.device_channel_id = ` + channelExpr + ` AND corr.status = 'verified' AND dm.endpoint_id = corr.agent_device_id
-	)
-)`
-}
-
 func resolveReportScope(ctx context.Context, tx pgx.Tx, kind Type) (reportScope, error) {
 	access, ok := AccessFor(kind)
 	if !ok {

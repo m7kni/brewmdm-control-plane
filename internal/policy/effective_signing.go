@@ -349,12 +349,8 @@ func selectedVersionLockAssignments(ctx context.Context, tx pgx.Tx, deviceIDs []
 }
 
 func validVersionLockManifest(digest []byte, snapshotID string, document []byte) bool {
-	manifest, err := versionlock.DecodeManifest(document)
-	if err != nil || manifest.Snapshot.ID != snapshotID {
-		return false
-	}
-	canonical, canonicalDigest, err := versionlock.CanonicalManifest(manifest)
-	return err == nil && bytes.Equal(canonical, document) && canonicalDigest == hex.EncodeToString(digest)
+	manifest, err := versionlock.DecodeStoredManifest(document, hex.EncodeToString(digest))
+	return err == nil && manifest.Snapshot.ID == snapshotID
 }
 
 // The legacy signed_assignment blob has no registered public-key authority.

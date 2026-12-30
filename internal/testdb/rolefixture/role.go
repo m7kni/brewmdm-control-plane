@@ -1,14 +1,12 @@
 // Package rolefixture provides a minimal database fixture helper for creating,
-// updating, scoping and reading user role state across storage layouts. It
-// imports only driver and UUID packages so testdb and auth tests can share it
-// without dependency cycles.
+// updating, scoping and reading user role state. It imports only driver and
+// UUID packages so testdb and auth tests can share it without dependency cycles.
 package rolefixture
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -137,100 +135,6 @@ func Read(ctx context.Context, q Querier, userID uuid.UUID) (Record, error) {
 		coalesce(a.limited,false),a.set_by_user_id,a.set_at,
 		ARRAY(SELECT group_id FROM access_assignment_groups WHERE assignment_id=a.id ORDER BY group_id)
 		FROM users u LEFT JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1`, userID))
-}
-
-// PredecessorCreate writes a user row on the release A schema layout.
-func PredecessorCreate(ctx context.Context, q Querier, spec RoleSpec) (uuid.UUID, error) {
-	if q == nil {
-		return uuid.Nil, errors.New("rolefixture: querier is required")
-	}
-	id := spec.UserID
-	if id == uuid.Nil {
-		id = uuid.New()
-	}
-	_, err := q.Exec(ctx, `INSERT INTO users (id, role, custom_role_id, role_source, current_role_event_id, state)
-		VALUES ($1, NULLIF($2::text, ''), $3, NULLIF($4::text, ''), $5, 'active')`,
-		id, spec.Role, nullUUIDArg(spec.CustomRoleID), spec.Source, nullUUIDArg(spec.EventID))
-	if err != nil {
-		return uuid.Nil, err
-	}
-	return id, nil
-}
-
-// PredecessorSet updates the role fields on the release A schema layout.
-func PredecessorSet(ctx context.Context, q Querier, spec RoleSpec) error {
-	if q == nil || spec.UserID == uuid.Nil {
-		return errors.New("rolefixture: user ID and querier are required")
-	}
-	tag, err := q.Exec(ctx, `UPDATE users
-		SET role = NULLIF($2::text, ''),
-		    custom_role_id = $3,
-		    role_source = NULLIF($4::text, ''),
-		    current_role_event_id = $5
-		WHERE id = $1`,
-		spec.UserID, spec.Role, nullUUIDArg(spec.CustomRoleID), spec.Source, nullUUIDArg(spec.EventID))
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 1 {
-		return pgx.ErrNoRows
-	}
-	return nil
-}
-
-// PredecessorClear clears the console role fields on the release A schema layout.
-func PredecessorClear(ctx context.Context, q Querier, userID uuid.UUID) error {
-	return PredecessorSet(ctx, q, RoleSpec{UserID: userID})
-}
-
-// PredecessorSetScope writes the personal scope tables on the release A schema layout.
-func PredecessorSetScope(ctx context.Context, q Querier, spec ScopeSpec) error {
-	if q == nil || spec.UserID == uuid.Nil {
-		return errors.New("rolefixture: user ID and querier are required")
-	}
-	if !spec.Limited {
-		_, err := q.Exec(ctx, `DELETE FROM user_device_group_scopes WHERE user_id = $1`, spec.UserID)
-		return err
-	}
-	if !spec.SetByUserID.Valid || spec.SetByUserID.UUID == uuid.Nil {
-		return errors.New("rolefixture: SetByUserID is required when Limited is true")
-	}
-	at := spec.SetAt.UTC()
-	if at.IsZero() {
-		at = time.Now().UTC()
-	}
-	if _, err := q.Exec(ctx, `INSERT INTO user_device_group_scopes (user_id, set_by_user_id, set_at)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (user_id) DO UPDATE SET set_by_user_id = EXCLUDED.set_by_user_id, set_at = EXCLUDED.set_at`,
-		spec.UserID, spec.SetByUserID.UUID, at); err != nil {
-		return err
-	}
-	if _, err := q.Exec(ctx, `DELETE FROM user_device_group_scope_groups WHERE user_id = $1`, spec.UserID); err != nil {
-		return err
-	}
-	if len(spec.GroupIDs) == 0 {
-		return nil
-	}
-	groups := slices.Clone(spec.GroupIDs)
-	slices.SortFunc(groups, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
-	groups = slices.Compact(groups)
-	_, err := q.Exec(ctx, `INSERT INTO user_device_group_scope_groups (user_id, group_id)
-		SELECT $1, group_id FROM unnest($2::uuid[]) AS requested(group_id)`,
-		spec.UserID, groups)
-	return err
-}
-
-// PredecessorRead reads the role and scope state on the release A schema layout.
-func PredecessorRead(ctx context.Context, q Querier, userID uuid.UUID) (Record, error) {
-	if q == nil || userID == uuid.Nil {
-		return Record{}, errors.New("rolefixture: user ID and querier are required")
-	}
-	return scanRecord(userID, q.QueryRow(ctx, `SELECT u.role, u.custom_role_id, u.role_source, u.current_role_event_id,
-		s.user_id IS NOT NULL, s.set_by_user_id, s.set_at,
-		ARRAY(SELECT g.group_id FROM user_device_group_scope_groups g WHERE g.user_id = u.id ORDER BY g.group_id)
-		FROM users u
-		LEFT JOIN user_device_group_scopes s ON s.user_id = u.id
-		WHERE u.id = $1`, userID))
 }
 
 func scanRecord(userID uuid.UUID, row pgx.Row) (Record, error) {

@@ -23,7 +23,7 @@ import (
 	protocol "github.com/m7kni/brewmdm-protocol/go/versionlock"
 )
 
-const authorVersion = "control-plane/version-lock-generator/v1"
+const authorVersion = "control-plane/version-lock-generator/v2"
 
 // Author freezes a saved Brewfile against a Homebrew-signed Apple silicon
 // snapshot. It creates only advisory metadata and does not assign it or read
@@ -78,8 +78,8 @@ func (s *Service) author(ctx context.Context, session auth.Session, brewfileID s
 			return err
 		}
 		canonical, digestText, err := CanonicalManifest(manifest)
-		if err != nil || uint64(len(canonical)) > protocol.ManifestIngressBytesV1 {
-			return ErrInvalidContract
+		if err != nil {
+			return err
 		}
 		digestBytes, _ := hex.DecodeString(digestText)
 		manifestID, _ := parseID(manifest.ManifestID)
@@ -161,7 +161,7 @@ func authorManifest(id uuid.UUID, source, expected, payload []byte, snapshotHash
 	}
 	sourceDigest, snapshotID := hex.EncodeToString(digest[:]), hex.EncodeToString(snapshotHash[:])
 	manifest := Manifest{
-		SchemaID: ManifestSchemaID, SchemaVersion: 1,
+		SchemaID: protocol.ManifestSchemaIDV1, SchemaVersion: protocol.FormatVersionV1,
 		ManifestID: uuid.NewSHA1(id, []byte(authorVersion+":"+sourceDigest+":"+snapshotID)).String(),
 		CreatedAt:  string(snapshotTimestamp), GeneratorVersion: authorVersion, BrewfileSourceDigest: sourceDigest,
 		Snapshot: Snapshot{ID: snapshotID, TapCommit: snapshot.TapCommit}, Platforms: []Platform{{OS: "macos", Architecture: "arm64"}},

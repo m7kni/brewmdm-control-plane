@@ -15,6 +15,7 @@ import {
   ListPage,
   QueryBoundary,
   Table,
+  IdentifierCopy,
   Timestamp,
   type TableColumn,
 } from '../../components'
@@ -35,11 +36,7 @@ import {
   type BrewConfigurationSetting,
 } from './brew-configuration-api'
 import { useEndpointNames, useGroupNames } from './brew-configuration-names'
-import {
-  CopyableIdentifier,
-  downloadVisibleCSV,
-  visibleCSV,
-} from '../packages/software-surface'
+import { downloadVisibleCSV, visibleCSV } from '../packages/software-surface'
 import './brew-configuration.css'
 
 const booleanSettings = [
@@ -418,7 +415,7 @@ export function BrewConfigurationPage() {
       header: 'Configuration ID',
       visibleFrom: 'desktop',
       render: (item) => (
-        <CopyableIdentifier value={item.id} label="configuration ID" />
+        <IdentifierCopy value={item.id} label="configuration ID" />
       ),
     },
   ]
@@ -440,7 +437,7 @@ export function BrewConfigurationPage() {
       header: 'Device ID',
       visibleFrom: 'desktop',
       render: (state) => (
-        <CopyableIdentifier value={state.endpointId} label="device ID" />
+        <IdentifierCopy value={state.endpointId} label="device ID" />
       ),
     },
     {

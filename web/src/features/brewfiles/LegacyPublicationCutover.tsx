@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, Field, Panel } from '../../components'
+import { Button, Field, IdentifierCopy, Panel } from '../../components'
 import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
@@ -8,7 +8,6 @@ import {
   createBrewfilesApi,
   type LegacyPublicationReview,
 } from './brewfiles-api'
-import { CopyableIdentifier } from '../packages/software-surface'
 
 // Use the existing console primitives. Exact source is the focus: no visual
 // editor, normalization, automatic adoption or publication from this surface.
@@ -96,7 +95,7 @@ export function LegacyPublicationCutover({
           </Field>
           <p>
             Source SHA-256:{' '}
-            <CopyableIdentifier
+            <IdentifierCopy
               value={review.sourceDigest}
               label="source SHA-256"
             />

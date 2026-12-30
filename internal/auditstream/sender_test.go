@@ -237,6 +237,7 @@ func TestEveryRefusedAddressRangeIsRefusedAndPublicAddressesAreNot(t *testing.T)
 		"::", "::1", "::10.0.0.1", "::8.8.8.8", "64:ff9b::a00:1", "64:ff9b::808:808", "64:ff9b:1::1", "100::1", "2001:db8::1",
 		"100:0:0:1::1", "2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
 		"2002:a00:1::1", "2002:808:808::1", "fc00::1", "fd12:3456::1", "fe80::1", "fec0::1", "feff::1", "ff02::1", "::ffff:10.0.0.1", "::ffff:127.0.0.1",
+		"::ffff:0:192.0.2.1", "::ffff:0:203.0.113.9",
 	} {
 		if !unsafeIP(net.ParseIP(address)) {
 			t.Errorf("%s must be refused", address)
@@ -262,6 +263,7 @@ func TestNeverAllowedAddressesStayRefusedWhenPrivateDestinationsAreAllowed(t *te
 		"0.0.0.1", "127.0.0.1", "127.8.9.10", "169.254.169.254", "169.254.0.1", "100.100.100.200", "192.0.0.192", "192.0.2.1",
 		"198.18.0.1", "224.0.0.1", "240.0.0.1", "::", "::1", "::ffff:127.0.0.1", "::ffff:169.254.169.254", "fe80::1", "fd00:ec2::254", "2002:a00:1::1", "64:ff9b::a00:1", "ff02::1",
 		"100:0:0:1::1", "2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+		"::ffff:0:192.0.2.1", "::ffff:0:203.0.113.9",
 	} {
 		if !refusedAddress(net.ParseIP(address), true) {
 			t.Errorf("%s must be refused even with private destinations allowed", address)

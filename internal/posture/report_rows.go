@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 )
 
@@ -21,40 +22,6 @@ func accessScopeCTE(personParam, idsParam string) string {
 	return `WITH access_scope AS MATERIALIZED (
 	SELECT fleet, group_id FROM public.access_rows(` + personParam + `::uuid, ` + idsParam + `::uuid[], false, NULL::uuid[])
 ) `
-}
-
-func enrolmentScopeFilter(enrolmentExpr, channelExpr string) string {
-	return ` AND (
-	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
-	OR EXISTS (
-		SELECT 1 FROM access_scope AS sc
-		JOIN device_groups AS dg ON dg.id = sc.group_id
-		JOIN device_group_enrolment_memberships AS dm
-			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
-		WHERE dm.enrolment_id = ` + enrolmentExpr + `
-	)
-	OR EXISTS (
-		SELECT 1 FROM mdm_agent_device_correlations AS corr
-		JOIN access_scope AS sc ON NOT sc.fleet
-		JOIN device_groups AS dg ON dg.id = sc.group_id
-		JOIN device_group_memberships AS dm
-			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
-		WHERE corr.device_channel_id = ` + channelExpr + ` AND corr.status = 'verified' AND dm.endpoint_id = corr.agent_device_id
-	)
-)`
-}
-
-func endpointScopeFilter(endpointExpr string) string {
-	return ` AND (
-	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
-	OR EXISTS (
-		SELECT 1 FROM access_scope AS sc
-		JOIN device_groups AS dg ON dg.id = sc.group_id
-		JOIN device_group_memberships AS dm
-			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
-		WHERE dm.endpoint_id = ` + endpointExpr + `
-	)
-)`
 }
 
 // VisitComplianceDevices evaluates enrolments and remaining active endpoints
@@ -142,7 +109,7 @@ func readAgentOnlyDevicesForScope(ctx context.Context, tx pgx.Tx, id, after *uui
 		)`
 	args := []any{policyPlatforms(), id, after, limit}
 	if scope != nil {
-		query = accessScopeCTE("$5", "$6") + query + endpointScopeFilter("endpoint.id")
+		query = accessScopeCTE("$5", "$6") + query + ` AND ` + devicescope.EndpointPredicate("endpoint.id")
 		args = append(args, scope.userID, scope.qualified)
 	}
 	rows, err := tx.Query(ctx, query+` ORDER BY endpoint.id LIMIT $4`, args...)

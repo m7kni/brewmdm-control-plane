@@ -1,5 +1,7 @@
 package httpapi
 
+import protocol "github.com/m7kni/brewmdm-protocol/go/versionlock"
+
 // addVersionLockOpenAPI is intentionally a contribution rather than a router
 // edit. The integration pass calls it only when the corresponding owner route
 // configuration is mounted.
@@ -9,13 +11,13 @@ func addVersionLockOpenAPI(document map[string]any) {
 	stringArray := map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 	digest := map[string]any{"type": "string", "pattern": "^[0-9a-f]{64}$"}
 	platform := closedOpenAPIObject([]string{"os", "architecture"}, map[string]any{"os": map[string]any{"const": "macos"}, "architecture": map[string]any{"enum": []string{"arm64", "x86_64"}}})
-	bottle := closedOpenAPIObject([]string{"os", "architecture", "tag", "upstreamSha256"}, map[string]any{"os": map[string]any{"const": "macos"}, "architecture": map[string]any{"enum": []string{"arm64", "x86_64"}}, "tag": map[string]any{"type": "string", "minLength": 1}, "upstreamSha256": digest})
+	bottle := closedOpenAPIObject([]string{"os", "architecture", "tag", "sha256"}, map[string]any{"os": map[string]any{"const": "macos"}, "architecture": map[string]any{"enum": []string{"arm64", "x86_64"}}, "tag": map[string]any{"type": "string", "minLength": 1}, "sha256": digest})
 	formula := closedOpenAPIObject([]string{"identity", "version", "revision", "dependencies", "bottles"}, map[string]any{"identity": map[string]any{"type": "string", "minLength": 1}, "version": map[string]any{"type": "string", "minLength": 1}, "revision": map[string]any{"type": "integer", "minimum": 0}, "dependencies": stringArray, "bottles": map[string]any{"type": "array", "minItems": 1, "items": bottle}})
 	manifest := closedOpenAPIObject([]string{"schemaId", "schemaVersion", "manifestId", "createdAt", "generatorVersion", "brewfileSourceDigest", "snapshot", "platforms", "formulae"}, map[string]any{
-		"schemaId": map[string]any{"const": "urn:brewmdm:version-lock-manifest:v1"}, "schemaVersion": map[string]any{"const": 1}, "manifestId": map[string]any{"type": "string", "format": "uuid"}, "createdAt": map[string]any{"type": "string", "format": "date-time"}, "generatorVersion": map[string]any{"type": "string", "minLength": 1}, "brewfileSourceDigest": digest,
+		"schemaId": map[string]any{"const": protocol.ManifestSchemaIDV1}, "schemaVersion": map[string]any{"const": 1}, "manifestId": map[string]any{"type": "string", "format": "uuid"}, "createdAt": map[string]any{"type": "string", "format": "date-time"}, "generatorVersion": map[string]any{"type": "string", "minLength": 1}, "brewfileSourceDigest": digest,
 		"snapshot": closedOpenAPIObject([]string{"id", "tapCommit"}, map[string]any{"id": map[string]any{"type": "string", "minLength": 1}, "tapCommit": map[string]any{"type": "string", "minLength": 1}}), "platforms": map[string]any{"type": "array", "minItems": 1, "items": platform}, "formulae": map[string]any{"type": "array", "minItems": 1, "items": formula},
 	})
-	assignment := closedOpenAPIObject([]string{"schemaId", "schemaVersion", "semantic", "requiredConsumerCapability", "effectiveRevision", "manifestDigest", "snapshotId", "issuedAt"}, map[string]any{"schemaId": map[string]any{"const": "urn:brewmdm:version-lock-assignment:v1"}, "schemaVersion": map[string]any{"const": 1}, "semantic": map[string]any{"const": "advisory-desired-state"}, "requiredConsumerCapability": map[string]any{"const": "version-locking-visibility/v1"}, "effectiveRevision": map[string]any{"type": "integer", "minimum": 1}, "manifestDigest": digest, "snapshotId": map[string]any{"type": "string", "minLength": 1}, "issuedAt": map[string]any{"type": "string", "format": "date-time"}})
+	assignment := closedOpenAPIObject([]string{"schemaId", "schemaVersion", "semantic", "requiredConsumerCapability", "effectiveRevision", "manifestDigest", "snapshotId", "issuedAt"}, map[string]any{"schemaId": map[string]any{"const": protocol.AssignmentSchemaIDV1}, "schemaVersion": map[string]any{"const": 1}, "semantic": map[string]any{"const": "advisory-desired-state"}, "requiredConsumerCapability": map[string]any{"const": "version-locking-visibility/v1"}, "effectiveRevision": map[string]any{"type": "integer", "minimum": 1}, "manifestDigest": digest, "snapshotId": map[string]any{"type": "string", "minLength": 1}, "issuedAt": map[string]any{"type": "string", "format": "date-time"}})
 	drift := closedOpenAPIObject([]string{"endpointId", "manifestDigest", "effectiveRevision", "groupId", "identity", "status", "observationId", "collectedAt", "observedAt"}, map[string]any{
 		"endpointId": map[string]any{"type": "string", "format": "uuid"},
 		"manifestDigest": map[string]any{"type": "string", "pattern": digest["pattern"],

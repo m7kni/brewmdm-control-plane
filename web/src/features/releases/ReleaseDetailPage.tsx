@@ -12,6 +12,7 @@ import {
   DetailPage,
   FactList,
   PageHeader,
+  IdentifierCopy,
   PermissionState,
   Timestamp,
 } from '../../components'
@@ -32,10 +33,7 @@ import {
   type ReleaseDetailV1,
   type ReleasesApiClient,
 } from './releases-api'
-import {
-  CopyIdentifier,
-  downloadVisibleCSV,
-} from '../operations/operations-surface-utils'
+import { downloadVisibleCSV } from '../operations/operations-surface-utils'
 import { EndpointUpdateVariantBadge } from '../endpoint-update-variant'
 import './releases.css'
 
@@ -343,7 +341,13 @@ export function ReleaseDetailPage({
               {
                 key: 'id',
                 label: 'Release ID',
-                value: <CopyIdentifier label="release ID" value={release.id} />,
+                value: (
+                  <IdentifierCopy
+                    variant="ghost"
+                    label="release ID"
+                    value={release.id}
+                  />
+                ),
               },
             ]}
           />

@@ -18,6 +18,7 @@ import {
   Panel,
   Skeleton,
   Table,
+  IdentifierCopy,
   Timestamp,
   type TableColumn,
   type TableSort,
@@ -56,7 +57,6 @@ import {
 } from './device-detail-presentation'
 import {
   downloadVisiblePageCSV,
-  IdentifierCopy,
   visiblePageCSV,
 } from './fleet-surface-contracts'
 
@@ -533,7 +533,11 @@ export function OperationsSection({ deviceId }: { readonly deviceId: string }) {
       key: 'operationId',
       header: 'Operation ID',
       render: (row) => (
-        <IdentifierCopy label="operation ID" value={row.operationId} />
+        <IdentifierCopy
+          variant="ghost"
+          label="operation ID"
+          value={row.operationId}
+        />
       ),
     },
     {

@@ -1012,6 +1012,14 @@ func deleteTransientState(ctx context.Context, tx pgx.Tx, queries *retentiondb.Q
 			return closePreauthorizedRecovery(ctx, tx, cutoffAt, now, size)
 		},
 		func(size int32) (int64, error) {
+			// Audit exports, like materialized exports, use their own expiry.
+			var cleared int64
+			if err := tx.QueryRow(ctx, `SELECT public.clear_expired_audit_exports($1)`, int64(size)).Scan(&cleared); err != nil || cleared < 0 || cleared > int64(size) {
+				return 0, ErrUnavailable
+			}
+			return cleared, nil
+		},
+		func(size int32) (int64, error) {
 			// A successor in the same device and revision makes this row
 			// redundant. Even the last report on a past revision can replay.
 			tag, err := tx.Exec(ctx, `DELETE FROM tap_reader_reports AS report USING (
