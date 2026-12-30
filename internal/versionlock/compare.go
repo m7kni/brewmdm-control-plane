@@ -1,7 +1,6 @@
 package versionlock
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -62,12 +61,8 @@ func loadComparisonManifest(ctx context.Context, tx pgx.Tx, selected string, lim
 		WHERE manifest_digest=$1 AND octet_length(canonical_document) <= $2::bigint`, key, limit).Scan(&raw); err != nil {
 		return Manifest{}, ErrUnavailable
 	}
-	manifest, err := DecodeManifest(raw)
+	manifest, err := DecodeStoredManifest(raw, selected)
 	if err != nil {
-		return Manifest{}, ErrUnavailable
-	}
-	canonical, actual, err := CanonicalManifest(manifest)
-	if err != nil || actual != selected || !bytes.Equal(canonical, raw) {
 		return Manifest{}, ErrUnavailable
 	}
 	return manifest, nil

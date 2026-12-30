@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	protocol "github.com/m7kni/brewmdm-protocol/go/versionlock"
 )
 
 func TestVersionLockOpenAPIFreezesAdvisoryVisibilityContract(t *testing.T) {
@@ -60,6 +62,27 @@ func TestVersionLockOpenAPIFreezesAdvisoryVisibilityContract(t *testing.T) {
 		} else if field != "endpointId" && !reflect.DeepEqual(property["type"], []string{"string", "null"}) {
 			t.Errorf("drift response cannot represent unavailable %s: %#v", field, property)
 		}
+	}
+}
+
+func TestServedVersionLockOpenAPIMatchesProtocol(t *testing.T) {
+	t.Parallel()
+	_, schemas := openAPIComponents(servedAPIReferenceDocument(t))
+	properties := func(schema any) map[string]any {
+		return schema.(map[string]any)["properties"].(map[string]any)
+	}
+	manifest := properties(schemas["VersionLockManifestV1"])
+	if got := manifest["schemaId"].(map[string]any)["const"]; got != protocol.ManifestSchemaIDV1 {
+		t.Errorf("served version-lock manifest schema id does not match protocol: %v", got)
+	}
+	assignment := properties(schemas["VersionLockAssignmentV1"])
+	if got := assignment["schemaId"].(map[string]any)["const"]; got != protocol.AssignmentSchemaIDV1 {
+		t.Errorf("served version-lock assignment schema id does not match protocol: %v", got)
+	}
+	formula := properties(manifest["formulae"].(map[string]any)["items"])
+	bottles := formula["bottles"].(map[string]any)
+	if required := bottles["items"].(map[string]any)["required"].([]any); !slices.Contains(required, any("sha256")) || slices.Contains(required, any("upstreamSha256")) {
+		t.Errorf("served bottle schema does not require the protocol checksum field: %v", required)
 	}
 }
 

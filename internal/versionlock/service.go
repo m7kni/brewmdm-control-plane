@@ -370,15 +370,11 @@ func (s *Service) LoadManifest(ctx context.Context, manifestDigest string) (Mani
 	} else if err != nil {
 		return ManifestRecord{}, ErrUnavailable
 	}
-	manifest, err := DecodeManifest(raw)
+	manifest, err := DecodeStoredManifest(raw, manifestDigest)
 	if err != nil {
 		return ManifestRecord{}, ErrUnavailable
 	}
-	canonical, actual, err := CanonicalManifest(manifest)
-	if err != nil || actual != manifestDigest || !bytes.Equal(canonical, raw) {
-		return ManifestRecord{}, ErrUnavailable
-	}
-	return ManifestRecord{Manifest: manifest, Digest: actual, Canonical: canonical}, nil
+	return ManifestRecord{Manifest: manifest, Digest: manifestDigest, Canonical: raw}, nil
 }
 
 func parseID(value string) (uuid.UUID, error) { return canonicalid.ParseOr(value, ErrInvalidContract) }
