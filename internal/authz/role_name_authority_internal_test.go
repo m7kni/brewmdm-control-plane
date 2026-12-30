@@ -195,6 +195,8 @@ var roleNameAllowlist = []roleNameSite{
 
 	{"db/schema/000000001788_access_assignments.sql", "<file>", 21, "assignment and mapping role vocabulary, stopped comparison, emergency and first Owner invariants, role evidence and reader confirmation guard"},
 
+	{"db/schema/000000001798_history_contracts.sql", "<file>", 3, reasonAuditSchema + "; preassigned preset values in audit data, not assignment authority"},
+
 	// Go, keyed by enclosing function.
 	{"internal/access/email_preassignment.go", "canChangeRoleWhileEmailPending", 1, reasonPreassignCeiling},
 	{"internal/access/lifecycle_policy.go", "ReadLifecyclePolicy", 5, reasonInvariant + "; the role list is the lifecycle option vocabulary"},

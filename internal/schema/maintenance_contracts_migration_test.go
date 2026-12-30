@@ -42,6 +42,44 @@ func TestMaintenanceContracts(t *testing.T) {
 			}
 
 			app := h.ApplicationPool()
+			if got := chainText(ctx, t, app, `SELECT count(*)::text FROM pg_constraint
+ WHERE conrelid='mdm_commands'::regclass AND convalidated AND conname IN
+ ('mdm_commands_destructive_secret_free_check','mdm_commands_filevault_sealed_body_check')`); got != "2" {
+				t.Errorf("validated command contracts = %s, want 2", got)
+			}
+			if names := queryAuditStrings(ctx, t, h, `SELECT p.oid::regprocedure::text FROM pg_proc p
+ WHERE p.pronamespace='public'::regnamespace AND p.prokind='f' AND p.proowner='brewmdm_migration'::regrole
+ AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e')
+ AND NOT EXISTS (SELECT FROM unnest(p.proconfig) setting WHERE setting LIKE 'search_path=%, pg_temp')
+ AND NOT (p.proretset AND NOT p.prosecdef AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='sql')
+ AND p.proconfig IS NULL AND p.oid IN ('access_rows(uuid,uuid[],boolean,uuid[])'::regprocedure,
+ 'patch_device_evidence(uuid[])'::regprocedure,'expired_availability_baselines(timestamptz)'::regprocedure,
+ 'expired_mdm_declaration_status_reports(timestamptz)'::regprocedure)) ORDER BY 1`); len(names) != 0 {
+				t.Errorf("unexpected routine paths: %v", names)
+			}
+			for _, table := range []string{"endpoint_update_releases", "endpoint_update_release_manifests",
+				"endpoint_update_rollback_directives", "endpoint_update_rollout_rings", "endpoint_update_promotion_history",
+				"endpoint_update_assignments", "audit_events", "materialized_export_audit_events", "upgrade_safety_deferrals"} {
+				_, err := app.Exec(ctx, `DELETE FROM `+pgx.Identifier{table}.Sanitize()+` WHERE false`)
+				requireReaderSetError(t, "delete from "+table, err, "42501", "", "")
+			}
+			if names := queryAuditStrings(ctx, t, h, `SELECT attrelid::regclass::text || '.' || attname FROM pg_attribute
+ WHERE attrelid IN ('endpoint_update_release_manifests'::regclass,'endpoint_update_rollback_directives'::regclass,
+ 'endpoint_update_promotion_history'::regclass,'api_token_scopes'::regclass,'command_results'::regclass,
+ 'command_failure_receipts'::regclass,'command_output_chunks'::regclass,'upgrade_safety_deferral_events'::regclass)
+ AND attnum>0 AND NOT attisdropped AND attname<>'lock_marker'
+ AND has_column_privilege('brewmdm_app',attrelid,attnum,'UPDATE') ORDER BY 1`); len(names) != 0 {
+				t.Errorf("unexpected writable fields: %v", names)
+			}
+			for _, table := range []string{"endpoint_update_release_manifests", "endpoint_update_rollback_directives", "api_token_scopes"} {
+				mustExec(ctx, t, app, `SELECT FROM `+pgx.Identifier{table}.Sanitize()+` WHERE false FOR UPDATE`)
+			}
+			if got := chainText(ctx, t, app, `SELECT bool_and(has_table_privilege(current_user,relation,'DELETE'))::text
+ FROM (VALUES ('command_results'),('command_failure_receipts'),('command_output_chunks'),('upgrade_safety_deferral_events'),
+ ('materialized_export_jobs'),('sbom_attestation_artifacts'),('outbox_events'),('install_candidate_licence_evidence'),
+ ('policy_application_acknowledgements'),('policy_application_acknowledgement_audits'),('tap_reader_reports')) AS required(relation)`); got != "true" {
+				t.Error("retention grants incomplete")
+			}
 			mustExec(ctx, t, app, `WITH events AS (
  INSERT INTO audit_events(event_type,occurred_at) SELECT 'foundation.started',now()-age
  FROM (VALUES (interval '366 days'),(interval '367 days'),(interval '364 days')) AS times(age)

@@ -106,8 +106,16 @@ func TestAuditEventNamesNeedOneRowAndTheirOwnRule(t *testing.T) {
 		{"oidc.binding.replaced", `{"change":null}`, "oidc_emergency"},
 		{"oidc.emergency.signed-in", "", "oidc_emergency"},
 		{"oidc.admission.changed", "", "oidc_admission"},
+		{"settings.runtime.changed", `{"before":"other"}`, "runtime_setting"},
+		{"settings.runtime.changed", `{"after":"other"}`, "runtime_setting"},
+		{"user.preassigned", `{"role":"other"}`, "user_preassigned"},
+		{"user.preassigned", `{"role":"owner"}`, "user_preassigned"},
+		{"user.preassigned", `{"customRoleId":null}`, "user_preassigned"},
 	} {
 		row := fixtures[tc.name][0]
+		if tc.patch == `{"customRoleId":null}` {
+			row.Data = []byte(`{"customRoleId":"00000009-0000-4000-8000-000000000009"}`)
+		}
 		patch := tc.patch
 		if patch == "" {
 			row.Subject = row.Actor
