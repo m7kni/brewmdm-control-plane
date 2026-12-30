@@ -1,5 +1,57 @@
 # Changelog
 
+## [0.1.22](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.21...v0.1.22) (2026-12-30)
+
+
+### Features
+
+* **logs:** configure device and instance storage limits ([#483](https://github.com/m7kni/brewmdm-control-plane/issues/483)) ([5f017d4](https://github.com/m7kni/brewmdm-control-plane/commit/5f017d4fb98db8e59429a382e3cc99b4bb530c29))
+
+
+### Bug Fixes
+
+* **advisory:** handle incomplete version answers separately ([#462](https://github.com/m7kni/brewmdm-control-plane/issues/462)) ([20def86](https://github.com/m7kni/brewmdm-control-plane/commit/20def86ed65d66e67905df3347e14c3d34e9e8fb))
+* **analytics:** use the protocol count bound across reports and reads ([#478](https://github.com/m7kni/brewmdm-control-plane/issues/478)) ([fcacd60](https://github.com/m7kni/brewmdm-control-plane/commit/fcacd604d637badcb2d0aad1124695b2154eb573))
+* apply Unicode text rules to user profiles ([#475](https://github.com/m7kni/brewmdm-control-plane/issues/475)) ([6b45b18](https://github.com/m7kni/brewmdm-control-plane/commit/6b45b189add9dc4fb86bfa3298798bac393eae6c))
+* **audit:** acknowledge events after delivery ([#486](https://github.com/m7kni/brewmdm-control-plane/issues/486)) ([b915a45](https://github.com/m7kni/brewmdm-control-plane/commit/b915a4548a4ce6d16802731d15d242211a8081a8))
+* **audit:** align event facts with settings and access writers ([#492](https://github.com/m7kni/brewmdm-control-plane/issues/492)) ([aaf06bd](https://github.com/m7kni/brewmdm-control-plane/commit/aaf06bd6a0776f8aa85fc6fdfea61871bfe6c9d4))
+* **audit:** record administrative and enrolment decisions ([#495](https://github.com/m7kni/brewmdm-control-plane/issues/495)) ([36edbf3](https://github.com/m7kni/brewmdm-control-plane/commit/36edbf30ef5b3164a4d728e14be1567f1ad18c56))
+* **auditstream:** initialise delivery counters on replacement ([#471](https://github.com/m7kni/brewmdm-control-plane/issues/471)) ([aa5aeb5](https://github.com/m7kni/brewmdm-control-plane/commit/aa5aeb5e8fe1d72b34fcef05070b32bd34b264ca))
+* **console:** hide links to unavailable fleet routes ([#467](https://github.com/m7kni/brewmdm-control-plane/issues/467)) ([de704cf](https://github.com/m7kni/brewmdm-control-plane/commit/de704cf9d498f4b16889a9fab38e8a48a54dd793))
+* **console:** improve enrolment QR caption contrast ([#460](https://github.com/m7kni/brewmdm-control-plane/issues/460)) ([ac767b9](https://github.com/m7kni/brewmdm-control-plane/commit/ac767b952af2659d5e71175ae23b09b63c2c42b2))
+* **console:** reset review fields with group previews ([#473](https://github.com/m7kni/brewmdm-control-plane/issues/473)) ([1d6751c](https://github.com/m7kni/brewmdm-control-plane/commit/1d6751cb8cd4f32741050961e95943d0b4632dc7))
+* **console:** respect destination access on cross-domain links ([#470](https://github.com/m7kni/brewmdm-control-plane/issues/470)) ([65d3971](https://github.com/m7kni/brewmdm-control-plane/commit/65d3971d1219ec44d61b3d5579e99f766f3e7c18))
+* **console:** share identifier copy behaviour ([#487](https://github.com/m7kni/brewmdm-control-plane/issues/487)) ([a5780d8](https://github.com/m7kni/brewmdm-control-plane/commit/a5780d893d5f147445b41f600a63fa968efb9e5c))
+* **deps:** update aws-sdk-go-v2 monorepo ([#422](https://github.com/m7kni/brewmdm-control-plane/issues/422)) ([d9b5428](https://github.com/m7kni/brewmdm-control-plane/commit/d9b54280e34d76c9edd4b62e7e4f6bba063ed321))
+* **deps:** update aws-sdk-go-v2 monorepo ([#442](https://github.com/m7kni/brewmdm-control-plane/issues/442)) ([9b40a19](https://github.com/m7kni/brewmdm-control-plane/commit/9b40a19ef22478ca21503ccce8e12a49f9cb1ee3))
+* **deps:** update dependency @m7kni/ui to v3.2.4 ([#445](https://github.com/m7kni/brewmdm-control-plane/issues/445)) ([1f3f75a](https://github.com/m7kni/brewmdm-control-plane/commit/1f3f75adfe7d396b69ca6b0398fa0de18534e5e3))
+* **deps:** update module github.com/aws/smithy-go to v1.33.1 ([#424](https://github.com/m7kni/brewmdm-control-plane/issues/424)) ([6de5801](https://github.com/m7kni/brewmdm-control-plane/commit/6de58015d4057caf3691730af677cdf5e583c9f4))
+* **deps:** update module github.com/dlclark/regexp2/v2 to v2.19.0 ([#433](https://github.com/m7kni/brewmdm-control-plane/issues/433)) ([128b6ec](https://github.com/m7kni/brewmdm-control-plane/commit/128b6ecaededc937a69ab33dba50811d95aac459))
+* **device:** apply session admission budgets to failure accounting ([#457](https://github.com/m7kni/brewmdm-control-plane/issues/457)) ([63d732c](https://github.com/m7kni/brewmdm-control-plane/commit/63d732ca4dac7f2cbc5e7c5636b2935ee70fb7c2))
+* **email:** normalise HTTP methods in worker traces ([#477](https://github.com/m7kni/brewmdm-control-plane/issues/477)) ([6aef782](https://github.com/m7kni/brewmdm-control-plane/commit/6aef782a9d91792add745835b4dece53ff5bede9))
+* **httpapi:** align rule and export response headers ([#472](https://github.com/m7kni/brewmdm-control-plane/issues/472)) ([f5cf880](https://github.com/m7kni/brewmdm-control-plane/commit/f5cf880665ee50c250bd32f09a890dc55824f82e))
+* **maintenance:** apply the audit export lifecycle ([#494](https://github.com/m7kni/brewmdm-control-plane/issues/494)) ([bb812c8](https://github.com/m7kni/brewmdm-control-plane/commit/bb812c8499c8f5b0015660c2e4da4da49aa4da06))
+* **mdm:** finish independent maintenance stages before retrying ([#474](https://github.com/m7kni/brewmdm-control-plane/issues/474)) ([b701d6b](https://github.com/m7kni/brewmdm-control-plane/commit/b701d6ba49faf6d93f40630a4aaaddee5d34b1e3))
+* **network:** align translated address policy across senders ([#497](https://github.com/m7kni/brewmdm-control-plane/issues/497)) ([81c1eb6](https://github.com/m7kni/brewmdm-control-plane/commit/81c1eb6bd3f167a5ded696165fc2dc713aa95985))
+* **operations:** use decision time for admission ([#476](https://github.com/m7kni/brewmdm-control-plane/issues/476)) ([3e6ac20](https://github.com/m7kni/brewmdm-control-plane/commit/3e6ac2012659a911c37a32526cae2280735f8fa7))
+* **profiles:** bind direct withdrawals to stored profile digests ([#466](https://github.com/m7kni/brewmdm-control-plane/issues/466)) ([87a88c7](https://github.com/m7kni/brewmdm-control-plane/commit/87a88c776a25b712081032c76d579658ec339f72))
+* **remediation:** schedule a new attempt after a cleared failure ([#490](https://github.com/m7kni/brewmdm-control-plane/issues/490)) ([d90c853](https://github.com/m7kni/brewmdm-control-plane/commit/d90c853905cd3090a207bb87dc01ab7c3ce24135))
+* **renovate:** separate arbitre from routine tool bumps ([#484](https://github.com/m7kni/brewmdm-control-plane/issues/484)) ([ca78604](https://github.com/m7kni/brewmdm-control-plane/commit/ca7860463b0f80253185ad347cea4f3081a81ca9))
+* **reports:** apply server timing to freshness and retention ([#489](https://github.com/m7kni/brewmdm-control-plane/issues/489)) ([871b6fd](https://github.com/m7kni/brewmdm-control-plane/commit/871b6fd918e93746447705e1882cf03607a00bd9))
+* **retention:** honour SBOM artifact lifetimes in history cleanup ([#458](https://github.com/m7kni/brewmdm-control-plane/issues/458)) ([84779fd](https://github.com/m7kni/brewmdm-control-plane/commit/84779fd378504c1bb7e266500f2cd563c970c975))
+* **retention:** select attempts with retained output ([#468](https://github.com/m7kni/brewmdm-control-plane/issues/468)) ([ceb55cd](https://github.com/m7kni/brewmdm-control-plane/commit/ceb55cdc83595e90abe16cbf955855994ab2b6ba))
+* **retention:** use the database audit maintenance function ([#496](https://github.com/m7kni/brewmdm-control-plane/issues/496)) ([f330d1f](https://github.com/m7kni/brewmdm-control-plane/commit/f330d1f6d6c8a5c329c6d1e9910ab64458f091f6))
+* **schema:** align maintenance functions and event contracts ([#459](https://github.com/m7kni/brewmdm-control-plane/issues/459)) ([ac01286](https://github.com/m7kni/brewmdm-control-plane/commit/ac012861a9a33f5743183360c8dc37564dd4373d))
+* **scim:** apply membership patches in the group write transaction ([#464](https://github.com/m7kni/brewmdm-control-plane/issues/464)) ([6825f04](https://github.com/m7kni/brewmdm-control-plane/commit/6825f04b6cb19d2358996ed0a83862b1b0b22198))
+* **scripts:** match server parameter name classification ([#465](https://github.com/m7kni/brewmdm-control-plane/issues/465)) ([cedfb0c](https://github.com/m7kni/brewmdm-control-plane/commit/cedfb0cf0cd68cf4431b857a40e935d658fc3d2c))
+* **testdb:** remove retired role fixture helpers ([#488](https://github.com/m7kni/brewmdm-control-plane/issues/488)) ([6ea2710](https://github.com/m7kni/brewmdm-control-plane/commit/6ea27107d26f2e4172a714e286f89789bac6a36c))
+* **version-lock:** author manifests with the shared codec ([#499](https://github.com/m7kni/brewmdm-control-plane/issues/499)) ([4beed5f](https://github.com/m7kni/brewmdm-control-plane/commit/4beed5fdf2f482e02b7ddcbf6f7d831f9e7ea9ac))
+
+
+### Performance Improvements
+
+* **pkgcatalogue:** reuse patcher observations across definition polls ([#469](https://github.com/m7kni/brewmdm-control-plane/issues/469)) ([4256889](https://github.com/m7kni/brewmdm-control-plane/commit/425688965de85f3705b086f2a3d98377142f1c3b))
+
 ## [0.1.21](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.20...v0.1.21) (2026-12-28)
 
 
