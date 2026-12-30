@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -111,8 +112,10 @@ func TestPinnedCopiesAgree(t *testing.T) {
 		PackageRules []struct {
 			MatchDatasources  []string `json:"matchDatasources"`
 			MatchPackageNames []string `json:"matchPackageNames"`
+			MatchDepNames     []string `json:"matchDepNames"`
 			MatchFileNames    []string `json:"matchFileNames"`
 			GroupName         string   `json:"groupName"`
+			Automerge         *bool    `json:"automerge"`
 		} `json:"packageRules"`
 		CustomManagers []struct {
 			ManagerFilePatterns    []string `json:"managerFilePatterns"`
@@ -126,7 +129,12 @@ func TestPinnedCopiesAgree(t *testing.T) {
 		t.Fatal(err)
 	}
 	postgresGroup, runnerGroup := false, false
+	arbitreRules, arbitreManual := 0, false
 	for _, rule := range config.PackageRules {
+		if slices.Contains(rule.MatchDepNames, "jdx/arbitre") {
+			arbitreRules++
+			arbitreManual = len(rule.MatchDepNames) == 1 && rule.GroupName != "" && rule.GroupName != "runner-image tools" && rule.Automerge != nil && !*rule.Automerge
+		}
 		if rule.GroupName == "postgres" && len(rule.MatchDatasources) == 1 && rule.MatchDatasources[0] == "docker" && len(rule.MatchPackageNames) == 1 && rule.MatchPackageNames[0] == "postgres" {
 			postgresGroup = true
 		}
@@ -140,6 +148,9 @@ func TestPinnedCopiesAgree(t *testing.T) {
 	}
 	if !postgresGroup || !runnerGroup {
 		t.Errorf("missing postgres or runner-image grouping")
+	}
+	if arbitreRules != 1 || !arbitreManual {
+		t.Errorf("jdx/arbitre must match exactly one dedicated non-automerge rule (found %d matching rules)", arbitreRules)
 	}
 	found := map[string]bool{"internal/testdb/harness.go": false}
 	for _, manager := range config.CustomManagers {
