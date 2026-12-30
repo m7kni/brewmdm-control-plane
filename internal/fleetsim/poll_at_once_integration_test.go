@@ -3,8 +3,8 @@ package fleetsim_test
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/campaign"
@@ -30,10 +31,11 @@ import (
 // before COMMIT/ROLLBACK is sent, peak can exceed 1 only when policy_state is
 // locked in shared mode.
 type policyLockOverlapTracker struct {
-	count  atomic.Int64
-	active atomic.Int64
-	peak   atomic.Int64
-	held   sync.Map
+	count         atomic.Int64
+	active        atomic.Int64
+	peak          atomic.Int64
+	held          sync.Map
+	firstSQLState atomic.Pointer[string]
 }
 
 type policyLockQueryKey struct{}
@@ -54,7 +56,11 @@ func (tracker *policyLockOverlapTracker) TraceQueryStart(ctx context.Context, co
 }
 
 func (tracker *policyLockOverlapTracker) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryEndData) {
-	if data.Err != nil || ctx.Value(policyLockQueryKey{}) != true {
+	if data.Err != nil {
+		tracker.recordSQLState(data.Err)
+		return
+	}
+	if ctx.Value(policyLockQueryKey{}) != true {
 		return
 	}
 	if _, already := tracker.held.LoadOrStore(conn, true); !already {
@@ -65,6 +71,30 @@ func (tracker *policyLockOverlapTracker) TraceQueryEnd(ctx context.Context, conn
 				break
 			}
 		}
+	}
+}
+
+func (*policyLockOverlapTracker) TraceBatchStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceBatchStartData) context.Context {
+	return ctx
+}
+
+func (*policyLockOverlapTracker) TraceBatchQuery(context.Context, *pgx.Conn, pgx.TraceBatchQueryData) {
+}
+
+func (tracker *policyLockOverlapTracker) TraceBatchEnd(_ context.Context, _ *pgx.Conn, data pgx.TraceBatchEndData) {
+	tracker.recordSQLState(data.Err)
+}
+
+// The store can hide the database error behind a public sentinel. Record only
+// the SQLSTATE, not the query, its parameters or the server's error text.
+func (tracker *policyLockOverlapTracker) recordSQLState(err error) {
+	if err == nil || tracker.firstSQLState.Load() != nil {
+		return
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		code := pgErr.SQLState()
+		tracker.firstSQLState.CompareAndSwap(nil, &code)
 	}
 }
 
@@ -108,6 +138,7 @@ func TestDevicesThatPollAtOnceAllGetTheirWork(t *testing.T) {
 
 	alone := poll(0)
 	tracker.peak.Store(0)
+	tracker.firstSQLState.Store(nil)
 	start := time.Now()
 	offers := fleet.Drive(ctx, counted, func(index int) fleetsim.Behaviour {
 		if index == 0 || index == devices-1 {
@@ -117,11 +148,22 @@ func TestDevicesThatPollAtOnceAllGetTheirWork(t *testing.T) {
 	})
 	peak := tracker.peak.Load()
 	t.Logf("%d polls at once: %s (peak overlapping policy_state holders: %d)", devices-2, time.Since(start), peak)
-	refused := slices.DeleteFunc(offers, func(outcome fleetsim.Outcome) bool {
-		return outcome.Offered || outcome.Behaviour == fleetsim.BehaviourOffline
-	})
-	if len(refused) != 0 {
-		t.Fatalf("%d of %d devices that polled at once got no work, the first with: %v", len(refused), devices-2, refused[0].Err)
+	refused, first := 0, -1
+	for index := 1; index < devices-1; index++ {
+		if !offers[index].Offered || offers[index].Err != nil {
+			refused++
+			if first == -1 {
+				first = index
+			}
+		}
+	}
+	if refused != 0 {
+		sqlState := "none"
+		if code := tracker.firstSQLState.Load(); code != nil {
+			sqlState = *code
+		}
+		t.Fatalf("%d of %d devices that polled at once got no work: first device index %d at %q: %v (wave context: %v; first observed SQLSTATE: %s)",
+			refused, devices-2, first, offers[first].Stage, offers[first].Err, ctx.Err(), sqlState)
 	}
 	if peak < 2 {
 		t.Fatalf("peak overlapping policy_state lock holders during %d concurrent polls = %d, want >= 2", devices-2, peak)
