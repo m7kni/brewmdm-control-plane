@@ -113,18 +113,20 @@ func acceptTapTrustReport(ctx context.Context, tx pgx.Tx, token endpoint.Session
 	return storeTapTrustReport(ctx, tx, deviceID, revision, current, report, now)
 }
 
-// storeTapTrustReport answers an exact retransmission from the row it already
-// holds, even after a newer policy. Any other report must be for the current
-// policy and newer than every one held for it, so a replayed or reordered
-// report cannot replace later evidence.
+// storeTapTrustReport answers an exact retransmission of the newest report for
+// the revision, even after a newer policy. Only the current revision accepts a
+// new observation, and a superseded observation cannot replace its successor.
 func storeTapTrustReport(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, revision int64, current bool, report protocol.TapTrustApplicationReportV2, now time.Time) (TapTrustReportReceipt, error) {
 	observed := time.Unix(int64(report.ObservedAt), 0).UTC() // #nosec G115 -- not after the receipt instant.
 	var state string
 	var applied []byte
-	var received time.Time
-	err := tx.QueryRow(ctx, `SELECT state,applied_taps,received_at FROM tap_reader_reports
-		WHERE device_id=$1 AND effective_revision=$2 AND observed_at=$3`, deviceID, revision, observed).Scan(&state, &applied, &received)
-	if err == nil {
+	var latest, received time.Time
+	err := tx.QueryRow(ctx, `SELECT observed_at,state,applied_taps,received_at FROM tap_reader_reports
+		WHERE device_id=$1 AND effective_revision=$2 ORDER BY observed_at DESC LIMIT 1`, deviceID, revision).Scan(&latest, &state, &applied, &received)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return TapTrustReportReceipt{}, ErrPolicyUnavailable
+	}
+	if err == nil && observed.Equal(latest) {
 		rows, err := decodeAppliedTaps(applied)
 		if err != nil {
 			return TapTrustReportReceipt{}, ErrPolicyUnavailable
@@ -134,17 +136,7 @@ func storeTapTrustReport(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, rev
 		}
 		return TapTrustReportReceipt{Status: "replayed", ReceivedAt: received.UTC()}, nil
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return TapTrustReportReceipt{}, ErrPolicyUnavailable
-	}
-	if !current {
-		return TapTrustReportReceipt{}, ErrTapTrustReportConflict
-	}
-	var superseded bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tap_reader_reports WHERE device_id=$1 AND effective_revision=$2 AND observed_at>$3)`, deviceID, revision, observed).Scan(&superseded); err != nil {
-		return TapTrustReportReceipt{}, ErrPolicyUnavailable
-	}
-	if superseded {
+	if !current || (err == nil && observed.Before(latest)) {
 		return TapTrustReportReceipt{}, ErrTapTrustReportConflict
 	}
 	// An unavailable report has no rows, which is not the same as none applied.

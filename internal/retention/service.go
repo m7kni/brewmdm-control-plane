@@ -1011,6 +1011,18 @@ func deleteTransientState(ctx context.Context, tx pgx.Tx, queries *retentiondb.Q
 		func(size int32) (int64, error) {
 			return closePreauthorizedRecovery(ctx, tx, cutoffAt, now, size)
 		},
+		func(size int32) (int64, error) {
+			// A successor in the same device and revision makes this row
+			// redundant. Even the last report on a past revision can replay.
+			tag, err := tx.Exec(ctx, `DELETE FROM tap_reader_reports AS report USING (
+				SELECT older.device_id, older.effective_revision, older.observed_at FROM tap_reader_reports AS older
+				WHERE EXISTS (SELECT 1 FROM tap_reader_reports AS newer WHERE newer.device_id=older.device_id
+					AND newer.effective_revision=older.effective_revision AND newer.observed_at>older.observed_at)
+				ORDER BY older.device_id, older.effective_revision, older.observed_at LIMIT $1
+			) AS superseded WHERE (report.device_id, report.effective_revision, report.observed_at)=
+				(superseded.device_id, superseded.effective_revision, superseded.observed_at)`, size)
+			return tag.RowsAffected(), err
+		},
 	}
 	start, err := nextMaintenanceStep(ctx, queries, TransientAuthDeviceState, len(steps))
 	if err != nil {

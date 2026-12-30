@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/setupbinding"
+	"github.com/m7kni/brewmdm-control-plane/internal/policyevidence"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -111,7 +112,7 @@ func (s *Service) AcceptDelivery(ctx context.Context, token endpoint.SessionToke
 				result = Result{Status: "replayed", ReceivedAt: existing.received}
 				return nil
 			}
-			if _, auditErr := tx.Exec(ctx, `INSERT INTO policy_application_acknowledgement_audits(endpoint_id,acknowledgement_id,effective_revision,disposition,occurred_at) VALUES ($1,$2,$3,'conflicting-idempotency-reuse',$4)`, endpointID, id, v.EffectiveRevision, now); auditErr != nil {
+			if auditErr := recordRefusal(ctx, tx, endpointID, id, effectiveRevision, "conflicting-idempotency-reuse", now); auditErr != nil {
 				return ErrUnavailable
 			}
 			refused = ErrConflict
@@ -124,7 +125,7 @@ func (s *Service) AcceptDelivery(ctx context.Context, token endpoint.SessionToke
 		err = tx.QueryRow(ctx, `SELECT setup_enrolment_id,setup_authentication_generation
  FROM policy_delivery_records WHERE endpoint_id=$1 AND effective_revision=$2`, endpointID, effectiveRevision).Scan(&deliveredFor.Enrolment, &deliveredFor.Generation)
 		if errors.Is(err, pgx.ErrNoRows) {
-			if _, auditErr := tx.Exec(ctx, `INSERT INTO policy_application_acknowledgement_audits(endpoint_id,acknowledgement_id,effective_revision,disposition,occurred_at) VALUES ($1,$2,$3,'undelivered-revision',$4)`, endpointID, id, v.EffectiveRevision, now); auditErr != nil {
+			if auditErr := recordRefusal(ctx, tx, endpointID, id, effectiveRevision, "undelivered-revision", now); auditErr != nil {
 				return ErrUnavailable
 			}
 			refused = ErrUndelivered
@@ -156,6 +157,15 @@ func (s *Service) AcceptDelivery(ctx context.Context, token endpoint.SessionToke
 		if err != nil {
 			return ErrUnavailable
 		}
+		// ResolveActiveSession already holds the endpoint row, so distinct
+		// acknowledgement IDs cannot race the per-device eviction.
+		if _, err := tx.Exec(ctx, `DELETE FROM policy_application_acknowledgements AS receipt USING (
+			SELECT acknowledgement_id FROM policy_application_acknowledgements
+			WHERE endpoint_id=$1 AND acknowledgement_id<>$2 ORDER BY received_at DESC, acknowledgement_id DESC OFFSET $3
+		) AS expired WHERE receipt.endpoint_id=$1 AND receipt.acknowledgement_id=expired.acknowledgement_id`,
+			endpointID, id, policyevidence.LimitsV1().ApplicationReceiptsPerDevice-1); err != nil {
+			return ErrUnavailable
+		}
 		result = Result{Status: "committed", ReceivedAt: now}
 		return nil
 	})
@@ -163,6 +173,19 @@ func (s *Service) AcceptDelivery(ctx context.Context, token endpoint.SessionToke
 		return Result{}, refused
 	}
 	return result, err
+}
+
+// The insert and delete share a statement snapshot: the new refusal is not
+// visible to the delete, so its slot is reserved in the cap.
+func recordRefusal(ctx context.Context, tx pgx.Tx, device, id uuid.UUID, revision int64, disposition string, now time.Time) error {
+	_, err := tx.Exec(ctx, `WITH incoming AS (
+		INSERT INTO policy_application_acknowledgement_audits(endpoint_id,acknowledgement_id,effective_revision,disposition,occurred_at)
+		VALUES ($1,$2,$3,$4,$5)
+	) DELETE FROM policy_application_acknowledgement_audits AS refusal USING (
+		SELECT id FROM policy_application_acknowledgement_audits WHERE endpoint_id=$1 ORDER BY occurred_at DESC, id DESC OFFSET $6
+	) AS expired WHERE refusal.endpoint_id=$1 AND refusal.id=expired.id`,
+		device, id, revision, disposition, now, policyevidence.LimitsV1().ApplicationRefusalsPerDevice-1)
+	return err
 }
 
 // Only new explicit reports reach this check, after exact historical replay
