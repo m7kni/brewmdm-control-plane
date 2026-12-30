@@ -61,8 +61,12 @@ func TestDeviceRateLimitDoesNotPauseOtherDevices(t *testing.T) {
 	t.Cleanup(d.providers.close)
 	tokens := seedDueWakes(t, h, "rate", 1, 4)
 	dispatchDue(t, h)
-	if d.drain(t.Context()) {
-		t.Fatal("failed to drain")
+	// Claim the initial wakes, which sort before any rescheduled wake. An
+	// open-ended drain can legitimately claim a retry if its deadline passes.
+	for i := range tokens {
+		if worked, err := d.RunNext(t.Context()); err != nil || !worked {
+			t.Fatalf("initial wake %d: worked=%v error=%v", i+1, worked, err)
+		}
 	}
 	_, _, _, sent := p.snapshot()
 	requireEachWakeSentOnce(t, sent, tokens)
