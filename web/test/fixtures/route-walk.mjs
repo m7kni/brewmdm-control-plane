@@ -169,12 +169,46 @@ export function testRouteWalk(chromium, group) {
         }
       }
 
-      const collect = async (path, checked) => {
+      // Four links redirect. Check the destination of the real click before
+      // counting the link, rather than counting its landing page a second time.
+      const checkLanding = (id, path, url, route) => {
+        if (id === 'patch-report') {
+          assert.equal(route.id, 'reports')
+          assert.equal(url.searchParams.get('type'), 'title-patch')
+        } else if (id === 'mdm-posture-device') {
+          const link = new URL(path.at(-1).href, origin)
+          const agent = link.searchParams.get('source') === 'agent'
+          const record = agent ? '/devices' : '/devices/enrolments'
+          assert.equal(
+            url.pathname,
+            `${record}/${link.pathname.split('/').at(-1)}`,
+          )
+          assert.equal(url.searchParams.get('tab'), 'compliance')
+        } else if (
+          id === 'fleet-device-effective-policy' ||
+          id === 'fleet-device-effective-configuration'
+        ) {
+          const link = new URL(path.at(-1).href, origin)
+          assert.equal(
+            url.pathname,
+            link.pathname.slice(0, link.pathname.lastIndexOf('/')),
+          )
+          assert.equal(url.searchParams.get('tab'), 'configuration')
+          assert.equal(url.hash, `#${link.pathname.split('/').at(-1)}`)
+        } else {
+          assert.equal(route.id, id)
+        }
+      }
+
+      const collect = async (path, checked, id) => {
         await settle()
         const url = new URL(page.url())
         const route = consoleRouteForPath(url.pathname)
-        if (checked) checkedRoutes.add(route.id)
-        if (checked) await check(`${route?.id} ${url.pathname}${url.search}`)
+        if (checked) {
+          checkLanding(id, path, url, route)
+          await check(`${id} ${url.pathname}${url.search}`)
+          checkedRoutes.add(id)
+        }
         const links = await visibleLinks()
         for (const [menu, { button, content }] of Object.entries(menus)) {
           // A section's overflow menu holds the same links on each of its pages.
@@ -230,7 +264,7 @@ export function testRouteWalk(chromium, group) {
       await page.goto(origin + '/')
       reached.set('dashboard', 'the home page')
       visited.add('dashboard ')
-      await collect([], true)
+      await collect([], true, 'dashboard')
       while (
         queue.length ||
         ((tabs.length || detours.length) &&
@@ -276,6 +310,7 @@ export function testRouteWalk(chromium, group) {
           await collect(
             entry.path,
             entry.checked || !checkedRoutes.has(entry.route.id),
+            entry.route.id,
           )
         } catch (error) {
           faults.push(

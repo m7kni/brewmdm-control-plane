@@ -38,7 +38,7 @@ export function partitionTests(root, files) {
 }
 
 // Rounded seconds for the longer browser files from CI run 52799333334,
-// summing named cases. The walks estimate half the full 56 s walk each.
+// summing named cases. Split walks and viewport cases use run 52813383644.
 const browserSeconds = {
   'src/features/audit-export/activity-navigation-browser.test.mjs': 72,
   'src/features/mdm-configuration/delivery-evidence.test.mjs': 68,
@@ -48,18 +48,18 @@ const browserSeconds = {
   'src/features/fleet-groups/group-app-removals-browser.test.mjs': 42,
   'src/features/mdm-apps-catalogue/managed-app-provenance.test.mjs': 41,
   'src/features/operations/campaigns-browser.test.mjs': 38,
+  'src/app/route-walk-devices-settings.test.mjs': 37,
+  'src/app/route-walk-other.test.mjs': 35,
   'src/features/fleet-groups/group-record-controls.test.mjs': 28,
-  'src/app/route-walk-devices-settings.test.mjs': 28,
-  'src/app/route-walk-other.test.mjs': 28,
   'src/features/mdm-package-catalogue/catalogue-scripts.test.mjs': 26,
   'src/app/empty-server.test.mjs': 25,
   'src/features/fleet/device-controls-browser.test.mjs': 23,
   'src/app/session-menu.test.mjs': 23,
   'src/features/fleet/linux-day-two.test.mjs': 22,
   'test/standalone-appearance.test.mjs': 22,
-  'src/app/page-order-desktop.test.mjs': 21,
-  'src/app/page-order-tablet.test.mjs': 18,
-  'src/app/page-order-phone.test.mjs': 18,
+  'src/app/page-order-desktop.test.mjs': 24,
+  'src/app/page-order-tablet.test.mjs': 22,
+  'src/app/page-order-phone.test.mjs': 25,
 }
 
 // Schedule long files first, then fill the gaps with shorter or new files.
