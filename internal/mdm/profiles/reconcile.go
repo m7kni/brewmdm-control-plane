@@ -141,10 +141,14 @@ FOR UPDATE OF assignment SKIP LOCKED`, candidateAssignment, candidateEnrolment, 
 		}
 		// Current target support gates new presence, never completion of an
 		// already accepted desired-absent withdrawal of old installed bytes.
-		var profile Profile
+		installTarget := &input.Target
+		if owner == "direct" && !present {
+			installTarget = nil
+		}
+		var incoming [sha256.Size]byte
 		if owner != "layer" || present {
-			profile, err = validator.Validate(raw, input.Target)
-			if err != nil || !bytes.Equal(profile.RawSHA256[:], rawDigest) {
+			incoming, err = storedProfileDigest(validator, raw, rawDigest, installTarget)
+			if err != nil {
 				return nil
 			}
 		}
@@ -180,7 +184,7 @@ FOR UPDATE OF assignment SKIP LOCKED`, candidateAssignment, candidateEnrolment, 
 				return nil
 			}
 		case "direct":
-			currentSet, err := delayedProfileAuthorityUnion(ctx, tx, validator, enrolmentID, assignmentID, profile, input.Target, input.VisibleName != "")
+			currentSet, err := profileAuthoritySet(ctx, tx, validator, enrolmentID, assignmentID, incoming, installTarget, input.VisibleName != "")
 			if err != nil {
 				return nil
 			}
@@ -212,7 +216,7 @@ WHERE assignment.id=$1 AND ((revision.payload ? 'ProfileAssetReference')<>$2 OR 
 				}
 				// The set was just proven against this receipt. The next generation
 				// has no observation of its own, so it binds to the live set.
-				nextSet, err := profileAuthorityForPresentation(ctx, tx, validator, enrolmentID, profile, input.Target, input.VisibleName != "")
+				nextSet, err := profileAuthoritySet(ctx, tx, validator, enrolmentID, uuid.Nil, incoming, &input.Target, input.VisibleName != "")
 				if err != nil {
 					return nil
 				}
