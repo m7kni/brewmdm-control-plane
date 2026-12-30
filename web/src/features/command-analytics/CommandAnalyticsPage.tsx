@@ -16,6 +16,7 @@ import {
   useDeviceNames,
   type TableColumn,
   type TableSort,
+  IdentifierCopy,
   validateUUIDIdentifier,
 } from '../../components'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -29,10 +30,7 @@ import {
   type CommandAnalyticsFleet,
   type CommandAnalyticsUserOriginStatus,
 } from '../../admin-api-command-analytics'
-import {
-  CopyIdentifier,
-  downloadVisibleCSV,
-} from '../operations/operations-surface-utils'
+import { downloadVisibleCSV } from '../operations/operations-surface-utils'
 
 export function CommandAnalyticsPage() {
   const client = useMemo(() => createCommandAnalyticsClient(), [])
@@ -485,7 +483,11 @@ function FleetRollup({
       {selected ? (
         <Dialog open title={selected.name} onClose={() => setSelectedId(null)}>
           <p>
-            <CopyIdentifier label="device ID" value={selected.deviceId} />
+            <IdentifierCopy
+              variant="ghost"
+              label="device ID"
+              value={selected.deviceId}
+            />
           </p>
           {selected.truncated ? (
             <p role="status">Results are truncated.</p>

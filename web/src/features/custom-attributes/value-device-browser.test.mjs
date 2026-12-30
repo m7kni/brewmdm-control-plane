@@ -232,8 +232,8 @@ test(
       await expect(unknown).toContainText('Stale: no current agent report')
       await copy.click()
       await expect(
-        named.getByRole('button', { name: 'device ID copied' }),
-      ).toBeDisabled()
+        named.getByRole('button', { name: 'Copied', exact: true }),
+      ).toBeEnabled()
       assert.equal(
         await page.evaluate(() => navigator.clipboard.readText()),
         device.id,

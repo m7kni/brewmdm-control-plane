@@ -33,6 +33,7 @@ import {
   ErrorState,
   FactList,
   Icon,
+  IdentifierCopy,
   Timestamp,
 } from '../../components'
 import { DeviceRecordFrame } from '../device-record/DeviceRecordFrame'
@@ -57,7 +58,6 @@ import { LogicalNameEditor } from './LogicalNameEditor'
 import { agentDeviceRecordModel } from './device-detail-record-model'
 import { EndpointUpdateVariantBadge } from '../endpoint-update-variant'
 import { ringName } from '../releases/release-presentation'
-import { IdentifierCopy } from './fleet-surface-contracts'
 import { DeviceDetailsPanel } from './device-details-panel'
 import { DeviceAttributeObservations } from './DeviceAttributeObservations'
 import { DeviceAttachmentsPanel } from './device-attachments-panel'
@@ -1104,7 +1104,13 @@ function DeviceSummary({
           {
             key: 'endpoint-id',
             label: 'Device ID',
-            value: <IdentifierCopy label="device ID" value={device.id} />,
+            value: (
+              <IdentifierCopy
+                variant="ghost"
+                label="device ID"
+                value={device.id}
+              />
+            ),
           },
           {
             key: 'approved-by',
@@ -1184,6 +1190,7 @@ function DeviceSummary({
                 'Not retired'
               ) : (
                 <IdentifierCopy
+                  variant="ghost"
                   label="retiring owner ID"
                   value={device.retiredByOwnerUserId}
                 />

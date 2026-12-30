@@ -215,7 +215,10 @@ test('device status copy distinguishes compliance, rollout and permitted diverge
   assert.equal(presentation('future-status'), 'future status')
 })
 
-const { IdentifierCopy, visiblePageCSV } = await server.ssrLoadModule(
+const { IdentifierCopy } = await server.ssrLoadModule(
+  '/src/components/identifier-copy.tsx',
+)
+const { visiblePageCSV } = await server.ssrLoadModule(
   '/src/features/fleet/fleet-surface-contracts.tsx',
 )
 const { DiagnosticsLevelsPanel, diagnosticsRemainingDuration } =

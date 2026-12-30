@@ -8,6 +8,7 @@ import {
   Field,
   ListPage,
   QueryBoundary,
+  IdentifierCopy,
   RefreshButton,
   Table,
 } from '../../components'
@@ -15,11 +16,7 @@ import { FilterBar } from '../../components/filter-bar'
 import { useAddressDraft } from '../../lib/use-applied-draft'
 import { consoleHref } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
-import {
-  CopyableIdentifier,
-  downloadVisibleCSV,
-  visibleCSV,
-} from '../packages/software-surface'
+import { downloadVisibleCSV, visibleCSV } from '../packages/software-surface'
 
 export interface ObservedTap {
   readonly name: string
@@ -182,7 +179,7 @@ export function TapsPage({
                   sortKey: 'name',
                   primary: true,
                   render: (tap) => (
-                    <CopyableIdentifier value={tap.name} label="tap" />
+                    <IdentifierCopy value={tap.name} label="tap" />
                   ),
                 },
                 {

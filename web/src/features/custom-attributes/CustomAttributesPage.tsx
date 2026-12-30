@@ -14,6 +14,7 @@ import {
   FilterBar,
   ListPage,
   Panel,
+  IdentifierCopy,
   Table,
   type TableColumn,
   type TableSort,
@@ -26,7 +27,6 @@ import {
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import {
   downloadVisiblePageCSV,
-  IdentifierCopy,
   visiblePageCSV,
 } from '../fleet/fleet-surface-contracts'
 import { CustomAttributeImport } from './CustomAttributeImport'
@@ -378,7 +378,11 @@ export function CustomAttributesPage() {
       key: 'definitionId',
       header: 'Definition ID',
       render: (definition) => (
-        <IdentifierCopy label="definition ID" value={definition.definitionId} />
+        <IdentifierCopy
+          variant="ghost"
+          label="definition ID"
+          value={definition.definitionId}
+        />
       ),
     },
     ...(mayAuthorScripts
@@ -423,7 +427,11 @@ export function CustomAttributesPage() {
                 </Link>
               </div>
             )}
-            <IdentifierCopy label="device ID" value={value.deviceId} />
+            <IdentifierCopy
+              variant="ghost"
+              label="device ID"
+              value={value.deviceId}
+            />
           </>
         )
       },
@@ -435,7 +443,11 @@ export function CustomAttributesPage() {
       render: (value) => (
         <>
           {names.get(value.definitionId)} ({value.valueType})
-          <IdentifierCopy label="definition ID" value={value.definitionId} />
+          <IdentifierCopy
+            variant="ghost"
+            label="definition ID"
+            value={value.definitionId}
+          />
         </>
       ),
       sortKey: 'definitionId',

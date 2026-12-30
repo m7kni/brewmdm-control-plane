@@ -1,12 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
-import { Button } from './button'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button, type ButtonProps } from './button'
 
 export interface IdentifierCopyProps {
   readonly value: string
   readonly label: string
+  readonly children?: ReactNode
+  readonly variant?: ButtonProps['variant']
 }
 
-export function IdentifierCopy({ value, label }: IdentifierCopyProps) {
+/** Show an identifier or its display label, and copy the underlying value. */
+export function IdentifierCopy({
+  value,
+  label,
+  children,
+  variant = 'secondary',
+}: IdentifierCopyProps) {
   const [copied, setCopied] = useState(false)
   const resetTimer = useRef<number | null>(null)
 
@@ -18,11 +26,11 @@ export function IdentifierCopy({ value, label }: IdentifierCopyProps) {
   )
 
   return (
-    <span className="ui-machine-value">
-      {value}{' '}
+    <span>
+      <code className="ui-machine-value">{children ?? value}</code>{' '}
       <Button
         type="button"
-        variant="secondary"
+        variant={variant}
         size="sm"
         onClick={() => {
           const clipboard = navigator.clipboard
