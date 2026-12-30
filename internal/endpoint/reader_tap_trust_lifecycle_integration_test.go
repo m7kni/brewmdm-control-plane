@@ -97,8 +97,9 @@ func proveTapReportLifecycle(t *testing.T, m *projectionMac) {
 	request.Header.Set("Sec-Fetch-Mode", "cors")
 	csrf := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes)))
 	request.Header.Set("X-CSRF-Token", csrf)
-	request.AddCookie(&http.Cookie{Name: "__Host-brewmdm-csrf", Value: csrf})
-	request.AddCookie(&http.Cookie{Name: "__Host-brewmdm-session", Value: base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, int(browserauth.BrowserAuthGeneralSessionTokenBytes)))})
+	request.AddCookie(&http.Cookie{Name: "__Host-brewmdm-csrf", Value: csrf, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	session := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, int(browserauth.BrowserAuthGeneralSessionTokenBytes)))
+	request.AddCookie(&http.Cookie{Name: "__Host-brewmdm-session", Value: session, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	response := httptest.NewRecorder()
 	m.router.ServeHTTP(response, request)
 	var explanation policy.EffectivePolicyExplanation

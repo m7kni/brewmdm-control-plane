@@ -19,8 +19,11 @@ var limitsManifest []byte
 
 var limits = func() Limits {
 	var result Limits
+	// A new receipt, the latest projected outcome and the first setup success
+	// can be three distinct receipts.
+	const reservedApplicationReceipts = 3
 	if err := json.Unmarshal(limitsManifest, &result); err != nil || result.FormatVersion != 1 ||
-		result.CandidateReportsPerDevice <= 0 || result.ApplicationReceiptsPerDevice <= 0 || result.ApplicationRefusalsPerDevice <= 0 {
+		result.CandidateReportsPerDevice <= 0 || result.ApplicationReceiptsPerDevice < reservedApplicationReceipts || result.ApplicationRefusalsPerDevice <= 0 {
 		panic("policyevidence: invalid limits manifest")
 	}
 	return result

@@ -157,13 +157,7 @@ func (s *Service) AcceptDelivery(ctx context.Context, token endpoint.SessionToke
 		if err != nil {
 			return ErrUnavailable
 		}
-		// ResolveActiveSession already holds the endpoint row, so distinct
-		// acknowledgement IDs cannot race the per-device eviction.
-		if _, err := tx.Exec(ctx, `DELETE FROM policy_application_acknowledgements AS receipt USING (
-			SELECT acknowledgement_id FROM policy_application_acknowledgements
-			WHERE endpoint_id=$1 AND acknowledgement_id<>$2 ORDER BY received_at DESC, acknowledgement_id DESC OFFSET $3
-		) AS expired WHERE receipt.endpoint_id=$1 AND receipt.acknowledgement_id=expired.acknowledgement_id`,
-			endpointID, id, policyevidence.LimitsV1().ApplicationReceiptsPerDevice-1); err != nil {
+		if err := retainReceipts(ctx, tx, endpointID, id, policyevidence.LimitsV1().ApplicationReceiptsPerDevice); err != nil {
 			return ErrUnavailable
 		}
 		result = Result{Status: "committed", ReceivedAt: now}
@@ -173,6 +167,48 @@ func (s *Service) AcceptDelivery(ctx context.Context, token endpoint.SessionToke
 		return Result{}, refused
 	}
 	return result, err
+}
+
+// The endpoint lock held by the caller serializes writes and eviction. The
+// three reserved receipts share the ordinary cap: the new receipt, the latest
+// delivery's projected outcome, and the first success read by setup progress.
+func retainReceipts(ctx context.Context, tx pgx.Tx, device, id uuid.UUID, capacity int) error {
+	var overflow bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM policy_application_acknowledgements WHERE endpoint_id=$1 OFFSET $2)`, device, capacity).Scan(&overflow); err != nil || !overflow {
+		return err
+	}
+	// Read both setup linkage paths in the delete's snapshot. This preserves
+	// existing evidence only; it does not assert new enrolment authority or
+	// wait for an MDM channel lock.
+	_, err := tx.Exec(ctx, `WITH setup_receipt AS (
+		SELECT ack.acknowledgement_id
+		FROM mdm_agent_device_correlations c
+		JOIN mdm_devices m ON m.device_channel_id=c.device_channel_id
+		JOIN mdm_enrolments e ON e.device_channel_id=m.device_channel_id AND e.user_channel_id IS NULL AND e.enrolment_type='device'
+		JOIN mdm_activation_lock_authentications w ON w.device_channel_id=m.device_channel_id AND w.authentication_generation=m.authentication_generation
+		JOIN policy_application_acknowledgements ack ON ack.endpoint_id=c.agent_device_id AND ack.outcome='applied'
+		WHERE c.agent_device_id=$1 AND c.status='verified'
+		AND NOT EXISTS (SELECT 1 FROM mdm_agent_device_correlations other
+			WHERE other.agent_device_id=c.agent_device_id AND other.id<>c.id AND other.status IN ('verified','high'))
+		AND (
+			(ack.policy_delivery_id IS NULL AND ack.setup_enrolment_id=e.id AND ack.setup_authentication_generation=w.authentication_generation
+				AND EXISTS (SELECT 1 FROM policy_delivery_records d WHERE d.endpoint_id=ack.endpoint_id AND d.effective_revision=ack.effective_revision
+					AND d.setup_enrolment_id=ack.setup_enrolment_id AND d.setup_authentication_generation=ack.setup_authentication_generation))
+			OR EXISTS (SELECT 1 FROM policy_setup_deliveries d WHERE d.delivery_id=ack.policy_delivery_id AND d.endpoint_id=ack.endpoint_id
+				AND d.effective_revision=ack.effective_revision AND d.enrolment_id=e.id AND d.authentication_generation=w.authentication_generation)
+		)
+		ORDER BY ack.received_at, ack.acknowledgement_id LIMIT 1
+	), latest_projection AS (
+		SELECT acknowledgement_id FROM policy_application_acknowledgements WHERE endpoint_id=$1
+		AND effective_revision=(SELECT max(effective_revision) FROM policy_delivery_records WHERE endpoint_id=$1)
+		ORDER BY received_at DESC, acknowledgement_id DESC LIMIT 1
+	) DELETE FROM policy_application_acknowledgements AS receipt USING (
+		SELECT acknowledgement_id FROM policy_application_acknowledgements WHERE endpoint_id=$1
+		ORDER BY (acknowledgement_id=$2 OR acknowledgement_id IN (SELECT acknowledgement_id FROM setup_receipt)
+			OR acknowledgement_id IN (SELECT acknowledgement_id FROM latest_projection)) DESC,
+			received_at DESC, acknowledgement_id DESC OFFSET $3
+	) AS expired WHERE receipt.endpoint_id=$1 AND receipt.acknowledgement_id=expired.acknowledgement_id`, device, id, capacity)
+	return err
 }
 
 // The insert and delete share a statement snapshot: the new refusal is not
