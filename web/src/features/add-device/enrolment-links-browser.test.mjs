@@ -247,7 +247,10 @@ test(
         : route.fulfill({ json })
     })
 
-    await page.goto(origin + '/devices/enrolment/mdm?view=links')
+    await page.goto(origin + '/devices')
+    await page
+      .getByRole('link', { name: 'Enrolment links' })
+      .click({ timeout: 10000 })
 
     // 1. Preset expiry (7 days), including an uncertain failure retry that must
     // preserve the exact expiresAt and Idempotency-Key.
@@ -283,6 +286,46 @@ test(
     const qr = page.getByRole('img', { name: 'QR code for enrolment link' })
     await expect(qr).toBeVisible()
     assert.equal(await decodeSvgQr(qr), expectedPresetUrl)
+
+    const caption = page.getByText('Scan on iPhone or iPad', { exact: true })
+    await expect(caption).toBeVisible()
+    const contrasts = []
+    for (const theme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: theme })
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      const contrast = await caption.evaluate((element) => {
+        const card = element.closest('section')
+        if (!card) throw new Error('No card behind the QR caption')
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 1
+        const context = canvas.getContext('2d')
+        const luminance = (colour) => {
+          context.clearRect(0, 0, 1, 1)
+          context.fillStyle = colour
+          context.fillRect(0, 0, 1, 1)
+          const [r, g, b, alpha] = context.getImageData(0, 0, 1, 1).data
+          if (alpha !== 255)
+            throw new Error(`Expected opaque colour: ${colour}`)
+          const linear = (channel) => {
+            const value = channel / 255
+            return value <= 0.04045
+              ? value / 12.92
+              : ((value + 0.055) / 1.055) ** 2.4
+          }
+          return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        }
+        const ink = luminance(getComputedStyle(element).color)
+        const surface = luminance(getComputedStyle(card).backgroundColor)
+        return (Math.max(ink, surface) + 0.05) / (Math.min(ink, surface) + 0.05)
+      })
+      contrasts.push({ theme, contrast })
+    }
+    assert.ok(
+      contrasts.every(({ contrast }) => contrast >= 4.5),
+      `QR caption contrast below 4.5:1: ${contrasts
+        .map(({ theme, contrast }) => `${theme} ${contrast.toFixed(3)}:1`)
+        .join(', ')}`,
+    )
 
     for (const req of outboundRequests) {
       assert.equal(req.origin, origin)

@@ -272,7 +272,7 @@ export function EnrolmentLinks() {
           <div className="flex flex-wrap items-start gap-4">
             <div className="flex flex-col items-center gap-1">
               <EnrolmentLinkQRCode url={created.url} />
-              <span className="text-xs text-[var(--color-muted)]">
+              <span className="text-xs text-ink-muted">
                 Scan on iPhone or iPad
               </span>
             </div>
