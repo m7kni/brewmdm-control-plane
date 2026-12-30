@@ -11,9 +11,9 @@ category labels part of a signed policy. It has three deliberate layers:
 1. Catalogue metadata is saved with a SHA-256 digest and automatic tags.
 2. An operator override, if present, is the effective tag set and survives
    every automatic metadata refresh.
-3. At policy or self-service catalogue activation, categories are expanded to
-   their current concrete package identities. Only those identities pass to
-   the existing policy activation and effective-policy evaluator.
+3. At policy activation, BrewMDM expands categories to their current concrete
+   package identities. The signed policy and its evaluator use only those
+   identities.
 
 ## Derivation contract
 
@@ -49,10 +49,7 @@ the override when one exists, otherwise automatic tags.
 Category authoring is kind-scoped (`formula` or `cask`) and supports allowed,
 required and prohibited sections. Expansion is sorted, deduplicated and occurs
 immediately before `policy.NewAuthoringInputWithTerms`. The signed payload and
-the evaluator therefore see only concrete package identities. Self-service
-catalogue category entries use the same expansion query before creating the
-ordinary explicit catalogue proposal once that caller is wired; this slice
-mounts category authoring only on policy activation.
+the evaluator therefore see only concrete package identities.
 
 ## Operator overrides
 
