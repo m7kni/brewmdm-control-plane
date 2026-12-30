@@ -79,13 +79,6 @@ type TagCount struct {
 	InstalledDevices uint64
 }
 
-// CategorySelector is one kind-scoped authored category. The kind is carried
-// explicitly because formula and cask terms occupy independent policy lists.
-type CategorySelector struct {
-	Kind string
-	Tag  string
-}
-
 type PolicyTermSection struct {
 	Allowed    []string
 	Required   []string
@@ -340,13 +333,6 @@ func list(ctx context.Context, db taxonomyQueryer, kind, tag string) ([]PackageV
 	return items, nil
 }
 
-func (service *Service) TagCounts(ctx context.Context) ([]TagCount, error) {
-	if service == nil || service.pool == nil || ctx == nil {
-		return nil, ErrUnavailable
-	}
-	return tagCounts(ctx, service.pool)
-}
-
 func (service *Service) TagCountsForOwner(ctx context.Context, session auth.Session) ([]TagCount, error) {
 	var items []TagCount
 	err := service.authorized(ctx, session, func(tx pgx.Tx) error {
@@ -436,26 +422,6 @@ func (service *Service) ExpandPolicyTerms(ctx context.Context, explicit PolicyTe
 	return PolicyTerms{Formulae: formulae, Casks: casks}, nil
 }
 
-func (service *Service) ExpandCatalogueEntries(ctx context.Context, selectors []CategorySelector) ([]PackageRef, error) {
-	if service == nil || service.pool == nil || ctx == nil {
-		return nil, ErrUnavailable
-	}
-	items := make(map[string]PackageRef)
-	for _, selector := range selectors {
-		if !validKind(selector.Kind) || !validTag(selector.Tag) {
-			return nil, ErrInvalidInput
-		}
-		references, err := service.referencesForTag(ctx, selector.Kind, selector.Tag)
-		if err != nil {
-			return nil, err
-		}
-		for _, reference := range references {
-			items[reference.Kind+"\x00"+reference.Identity()] = reference
-		}
-	}
-	return sortedReferences(items), nil
-}
-
 func (service *Service) expandSection(ctx context.Context, kind string, explicit PolicyTermSection, categories CategoryTermSection) (PolicyTermSection, error) {
 	allowed, err := service.mergeTerm(ctx, kind, explicit.Allowed, categories.Allowed)
 	if err != nil {
@@ -525,20 +491,6 @@ func (service *Service) referencesForTag(ctx context.Context, kind, tag string) 
 		return nil, ErrInvalidInput
 	}
 	return items, nil
-}
-
-func sortedReferences(values map[string]PackageRef) []PackageRef {
-	items := make([]PackageRef, 0, len(values))
-	for _, item := range values {
-		items = append(items, item)
-	}
-	sort.Slice(items, func(left, right int) bool {
-		if items[left].Kind != items[right].Kind {
-			return items[left].Kind < items[right].Kind
-		}
-		return items[left].Identity() < items[right].Identity()
-	})
-	return items
 }
 
 func metadataDigest(metadata PackageMetadata) [sha256.Size]byte {
