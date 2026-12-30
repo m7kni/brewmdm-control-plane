@@ -74,6 +74,9 @@ func TestSchedulerDatabaseWaves(t *testing.T) {
 				return
 			}
 			finish(first, outcome)
+			if err := store.ClearFailureHalt(ctx, session); err != nil {
+				t.Fatal(err)
+			}
 			run(advisory, "already-acted-on")
 			audit := uuid.NewString()
 			exec(`INSERT INTO audit_events(id,event_type,subject_id,occurred_at,data) VALUES($1,'operation.target.terminal',$2,clock_timestamp(),jsonb_build_object('operationId',$3::text,'targetState','failed','terminalDisposition','policy-changed'))`, audit, device, first)
@@ -89,6 +92,10 @@ func TestSchedulerDatabaseWaves(t *testing.T) {
 				t.Fatal(err)
 			}
 			retry := run(advisory, "eligible")
+			var attempt int64
+			if err := pool.QueryRow(ctx, `SELECT attempt FROM remediation_automatic_actions WHERE operation_id=$1`, retry).Scan(&attempt); err != nil || attempt != 2 {
+				t.Fatalf("attempt=%d, %v", attempt, err)
+			}
 			queue(retry)
 			finish(retry, "succeeded")
 			run(advisory, "already-acted-on")

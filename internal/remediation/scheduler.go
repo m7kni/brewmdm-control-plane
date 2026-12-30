@@ -91,7 +91,7 @@ func (s *Scheduler) Run(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	prior, err := loadPriorActions(ctx, tx)
+	prior, err := loadPriorActions(ctx, tx, now)
 	if err != nil {
 		return Result{}, err
 	}
@@ -193,7 +193,9 @@ func loadConfiguration(ctx context.Context, tx pgx.Tx) (Configuration, string, e
 }
 
 func loadCandidates(ctx context.Context, tx pgx.Tx) ([]Finding, error) {
-	rows, err := tx.Query(ctx, `WITH current_provider_refresh AS (
+	rows, err := tx.Query(ctx, `WITH last_clear AS (
+		SELECT max(occurred_at) AS cleared_at FROM remediation_configuration_audit WHERE action='failure-halt-cleared' AND subject IS NULL
+	), current_provider_refresh AS (
 		SELECT DISTINCT ON (provider) provider, provider_state
 		FROM advisory_refreshes
 		ORDER BY provider, completed_at DESC, id DESC
@@ -211,8 +213,10 @@ func loadCandidates(ctx context.Context, tx pgx.Tx) ([]Finding, error) {
 		 OR EXISTS (SELECT 1 FROM remediation_group_exclusions exclusion JOIN device_groups group_record ON group_record.id=exclusion.group_id JOIN device_group_memberships membership ON membership.group_id=group_record.id AND membership.revision=group_record.current_revision WHERE membership.endpoint_id=finding.device_id)),
 		(endpoint.update_ring='canary' OR EXISTS (SELECT 1 FROM remediation_ring_promotions promotion WHERE promotion.ring=endpoint.update_ring)),
 		latest.current_provider_state <> 'available',
-		COALESCE(predecessor.outcomes_satisfied,false), predecessor.completed_at
+		COALESCE(predecessor.outcomes_satisfied,false), predecessor.completed_at,
+		COALESCE(previous.attempt,0), COALESCE(previous.state='failed' AND previous.terminal_at < last_clear.cleared_at,false)
 		FROM advisory_findings AS finding JOIN latest_available AS latest ON latest.id=finding.refresh_id
+		CROSS JOIN last_clear
 		JOIN managed_endpoints AS endpoint ON endpoint.id=finding.device_id AND endpoint.status='active'
 		JOIN device_homebrew_inventory_current_packages AS current
 		  ON current.device_id=finding.device_id AND current.observation_id=finding.observation_id
@@ -220,11 +224,20 @@ func loadCandidates(ctx context.Context, tx pgx.Tx) ([]Finding, error) {
 		JOIN homebrew_inventory_observations AS observation
 		  ON observation.device_id=finding.device_id AND observation.observation_id=finding.observation_id
 		LEFT JOIN LATERAL (
-			SELECT count(*) > 0 AND bool_and(target.state='succeeded') AS outcomes_satisfied,
+			SELECT action.attempt, target.state, target.terminal_at
+			FROM remediation_automatic_actions AS action
+			LEFT JOIN operation_targets AS target ON target.operation_id=action.operation_id AND target.endpoint_id=action.device_id
+			WHERE action.device_id=finding.device_id AND action.advisory_id=finding.advisory_id
+			  AND action.package_identity=CASE WHEN finding.tap_key='' THEN finding.token ELSE finding.tap_key || '/' || finding.token END
+			ORDER BY action.attempt DESC LIMIT 1
+		) AS previous ON true
+		LEFT JOIN LATERAL (
+			SELECT count(*) > 0 AND bool_and(target.state IS NOT DISTINCT FROM 'succeeded') AS outcomes_satisfied,
 				max(target.terminal_at) AS completed_at
 			FROM remediation_automatic_actions AS action
-			JOIN operation_targets AS target ON target.operation_id=action.operation_id AND target.endpoint_id=action.device_id
+			LEFT JOIN operation_targets AS target ON target.operation_id=action.operation_id AND target.endpoint_id=action.device_id
 			WHERE action.ring=CASE endpoint.update_ring WHEN 'early' THEN 'canary' WHEN 'broad' THEN 'early' ELSE NULL END
+			  AND (last_clear.cleared_at IS NULL OR action.created_at > last_clear.cleared_at)
 		) AS predecessor ON endpoint.update_ring <> 'canary'
 		ORDER BY endpoint.update_ring,finding.device_id,finding.advisory_id,finding.token FOR UPDATE OF endpoint`)
 	if err != nil {
@@ -236,7 +249,7 @@ func loadCandidates(ctx context.Context, tx pgx.Tx) ([]Finding, error) {
 		var f Finding
 		var severity string
 		var predecessorCompletedAt *time.Time
-		if err := rows.Scan(&f.Ring, &f.DeviceID, &f.AdvisoryID, &f.FindingID, &f.PackageIdentity, &severity, &f.KnownExploited, &f.ExploitationUnknown, &f.FirstSeenAt, &f.EvidenceAt, &f.Excluded, &f.PromotionReady, &f.ProviderUnavailable, &f.PredecessorOutcomesSatisfied, &predecessorCompletedAt); err != nil {
+		if err := rows.Scan(&f.Ring, &f.DeviceID, &f.AdvisoryID, &f.FindingID, &f.PackageIdentity, &severity, &f.KnownExploited, &f.ExploitationUnknown, &f.FirstSeenAt, &f.EvidenceAt, &f.Excluded, &f.PromotionReady, &f.ProviderUnavailable, &f.PredecessorOutcomesSatisfied, &predecessorCompletedAt, &f.PreviousAttempt, &f.RetryAllowed); err != nil {
 			return nil, ErrUnavailable
 		}
 		if predecessorCompletedAt != nil {
@@ -278,8 +291,13 @@ func recordDecisions(ctx context.Context, tx pgx.Tx, result Result, findings []F
 	return nil
 }
 
-func loadPriorActions(ctx context.Context, tx pgx.Tx) ([]PriorAction, error) {
-	rows, err := tx.Query(ctx, `SELECT ring,device_id,package_identity,created_at FROM remediation_automatic_actions`)
+func loadPriorActions(ctx context.Context, tx pgx.Tx, now time.Time) ([]PriorAction, error) {
+	// Finished actions still consume the ring budget until their window closes.
+	rows, err := tx.Query(ctx, `SELECT action.ring,action.device_id,action.package_identity,action.created_at,target.terminal_at IS NOT NULL
+		FROM remediation_automatic_actions AS action
+		LEFT JOIN operation_targets AS target ON target.operation_id=action.operation_id AND target.endpoint_id=action.device_id
+		LEFT JOIN remediation_ring_settings AS setting ON setting.ring=action.ring
+		WHERE target.terminal_at IS NULL OR action.created_at >= $1::timestamptz - setting.rate_window_seconds * interval '1 second'`, now)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -287,7 +305,7 @@ func loadPriorActions(ctx context.Context, tx pgx.Tx) ([]PriorAction, error) {
 	var result []PriorAction
 	for rows.Next() {
 		var p PriorAction
-		if err := rows.Scan(&p.Ring, &p.DeviceID, &p.PackageIdentity, &p.CreatedAt); err != nil || !p.Ring.Valid() {
+		if err := rows.Scan(&p.Ring, &p.DeviceID, &p.PackageIdentity, &p.CreatedAt, &p.Finished); err != nil || !p.Ring.Valid() {
 			return nil, ErrUnavailable
 		}
 		result = append(result, p)
@@ -310,7 +328,7 @@ func (c *transactionalCreator) CreateUpgrade(ctx context.Context, request Upgrad
 	if err != nil {
 		return "", err
 	}
-	_, err = c.tx.Exec(ctx, `INSERT INTO remediation_automatic_actions(operation_id,ring,device_id,advisory_id,finding_id,package_identity,operation_kind,created_at) VALUES($1,$2,$3,$4,$5,$6,'upgrade',$7)`, id, request.Ring, request.DeviceID, request.AdvisoryID, request.FindingID, request.PackageIdentity, c.now)
+	_, err = c.tx.Exec(ctx, `INSERT INTO remediation_automatic_actions(operation_id,ring,device_id,advisory_id,finding_id,package_identity,operation_kind,created_at,attempt) VALUES($1,$2,$3,$4,$5,$6,'upgrade',$7,$8)`, id, request.Ring, request.DeviceID, request.AdvisoryID, request.FindingID, request.PackageIdentity, c.now, request.Attempt)
 	if err != nil {
 		return "", ErrUnavailable
 	}
@@ -338,7 +356,11 @@ func (m *CommandUpgradeMaterializer) MaterializeAutomaticUpgrade(ctx context.Con
 	if err = auth.RequireActiveUserCapability(ctx, tx, actor, authz.OperationsCreate); err != nil {
 		return "", ErrForbidden
 	}
-	idempotency := sha256.Sum256([]byte("brewmdm.remediation.operation/v1\x00" + request.FindingID))
+	key := "brewmdm.remediation.operation/v1\x00" + request.FindingID
+	if request.Attempt > 1 {
+		key += fmt.Sprintf("\x00%d", request.Attempt)
+	}
+	idempotency := sha256.Sum256([]byte(key))
 	fingerprint := sha256.Sum256([]byte("brewmdm.remediation.upgrade/v1\x00" + request.DeviceID + "\x00" + request.PackageIdentity))
 	created, err := m.store.MaterializeAuthorizedInTx(ctx, tx, now, command.MaterializeInput{CreatorUserID: actorUserID, IdempotencyDigest: idempotency[:], RequestFingerprint: fingerprint[:], Operation: protocol.HomebrewPolicyOperationV1Upgrade, Target: protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: request.PackageIdentity}, TargetEndpointIDs: []string{request.DeviceID}})
 	if errors.Is(err, command.ErrVersionCeiling) {
