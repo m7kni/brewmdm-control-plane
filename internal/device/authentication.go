@@ -104,13 +104,6 @@ func (service *AuthenticationChallengeService) Issue(ctx context.Context, reques
 		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 		}
-		allowed, err := admissionAllowed(ctx, deviceQueries, pre[:], now)
-		if err != nil {
-			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
-		}
-		if !allowed {
-			return store.ExpectedRollback(ErrDeviceAdmissionExceeded)
-		}
 		locked, err := deviceQueries.LockActiveDeviceKeyForAuthentication(ctx, devicedb.LockActiveDeviceKeyForAuthenticationParams{DeviceID: pgconv.UUID(presentedDeviceID), KeyID: pgconv.UUID(presentedKeyID)})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return store.ExpectedRollback(ErrDeviceAuthenticationUnavailable)
@@ -123,13 +116,6 @@ func (service *AuthenticationChallengeService) Issue(ctx context.Context, reques
 			if err := tx.QueryRow(ctx, `SELECT platform='linux' FROM managed_endpoints WHERE id=$1`, locked.DeviceID).Scan(&linux); err != nil || !linux {
 				return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 			}
-		}
-		allowed, err = admissionAllowed(ctx, deviceQueries, post[:], now)
-		if err != nil {
-			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
-		}
-		if !allowed {
-			return store.ExpectedRollback(ErrDeviceAdmissionExceeded)
 		}
 		challengeID, err := uuid.NewRandomFromReader(service.random)
 		if err != nil {

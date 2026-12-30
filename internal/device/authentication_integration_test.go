@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/m7kni/brewmdm-protocol/go/deviceadmission"
@@ -51,6 +52,13 @@ func TestAuthenticationChallengeUsesInstanceBoundAdmissionAndOneActiveSlot(t *te
 	if second.ChallengeID == first.ChallengeID || second.Challenge == first.Challenge {
 		t.Fatal("replacement reused challenge authority")
 	}
+	sessions := NewAuthenticationSessionService(harness.ApplicationPool(), audit.NewPostgresAppender(), nil)
+	if _, err := sessions.Complete(ctx, AuthenticationSessionRequest{
+		DeviceID: deviceID, KeyID: keyID, ChallengeID: first.ChallengeID,
+		IdempotencyDigest: []byte("first-session"), UnsignedBody: []byte("{}"),
+	}, unexpectedAuthenticationVerifier{t: t}); !errors.Is(err, ErrDeviceAuthenticationUnavailable) {
+		t.Fatalf("complete replaced challenge: %v, want unavailable", err)
+	}
 	var pending, replaced, budgets int
 	if err := harness.ApplicationPool().QueryRow(ctx, `
 		SELECT
@@ -64,7 +72,7 @@ func TestAuthenticationChallengeUsesInstanceBoundAdmissionAndOneActiveSlot(t *te
 	}
 }
 
-func TestAuthenticationChallengeChecksPreAndPostAdmissionBeforeCreatingState(t *testing.T) {
+func TestAuthenticationChallengePreservesAdmissionState(t *testing.T) {
 	t.Parallel()
 	harness := startDeviceSchema(t)
 	ctx := context.Background()
@@ -82,20 +90,31 @@ func TestAuthenticationChallengeChecksPreAndPostAdmissionBeforeCreatingState(t *
 
 	seedExhaustedAdmission(ctx, t, harness, "pre-resolution", pre[:])
 	service := NewAuthenticationChallengeService(harness.ApplicationPool(), deviceChallengeRandomSource(5, 6))
-	if _, err := service.Issue(ctx, request); !errors.Is(err, ErrDeviceAdmissionExceeded) {
-		t.Fatalf("pre-resolution exhaustion = %v, want generic admission error", err)
+	if _, err := service.Issue(ctx, request); err != nil {
+		t.Fatalf("issue with pre-resolution state: %v", err)
 	}
-	assertNoDeviceSessionChallenge(ctx, t, harness)
+	assertExhaustedAdmission(ctx, t, harness, pre[:])
 
 	if _, err := harness.AdminPool().Exec(ctx, `DELETE FROM device_authority_admission`); err != nil {
 		t.Fatalf("clear admission state: %v", err)
 	}
 	seedExhaustedAdmission(ctx, t, harness, "post-resolution", post[:])
 	service = NewAuthenticationChallengeService(harness.ApplicationPool(), deviceChallengeRandomSource(7, 8))
-	if _, err := service.Issue(ctx, request); !errors.Is(err, ErrDeviceAdmissionExceeded) {
-		t.Fatalf("post-resolution exhaustion = %v, want generic admission error", err)
+	if _, err := service.Issue(ctx, request); err != nil {
+		t.Fatalf("issue with post-resolution state: %v", err)
 	}
-	assertNoDeviceSessionChallenge(ctx, t, harness)
+	assertExhaustedAdmission(ctx, t, harness, post[:])
+}
+
+func assertExhaustedAdmission(ctx context.Context, t *testing.T, harness *testdb.Harness, digest []byte) {
+	t.Helper()
+	var failures int
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT failures FROM device_authority_admission WHERE key_digest = $1`, digest).Scan(&failures); err != nil {
+		t.Fatal(err)
+	}
+	if failures != int(deviceadmission.DeviceAdmissionFailedProofAttempts) {
+		t.Fatalf("admission failures = %d, want full budget", failures)
+	}
 }
 
 func TestAuthenticationChallengeDoesNotEnumerateUnknownOrRevokedCandidates(t *testing.T) {

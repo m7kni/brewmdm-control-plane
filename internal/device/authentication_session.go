@@ -105,27 +105,16 @@ func (service *AuthenticationSessionService) Complete(ctx context.Context, reque
 		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 			return ErrDeviceAuthenticationUnavailable
 		}
-		allowed, err := admissionAllowed(ctx, deviceQueries, pre[:], now)
-		if err != nil {
-			return ErrDeviceAuthenticationUnavailable
-		}
-		if !allowed {
-			return ErrDeviceAdmissionExceeded
-		}
 		lockedKey, err := deviceQueries.LockActiveDeviceKeyForAuthentication(ctx, devicedb.LockActiveDeviceKeyForAuthenticationParams{DeviceID: pgconv.UUID(presentedDeviceID), KeyID: pgconv.UUID(presentedKeyID)})
 		if err != nil || !lockedKey.DeviceID.Valid || !lockedKey.KeyID.Valid {
+			if err := checkSessionFailureBudget(ctx, deviceQueries, now, pre[:]); err != nil {
+				return err
+			}
 			if err := recordAdmissionFailure(ctx, deviceQueries, pre[:], "pre-resolution", now); err != nil {
 				return ErrDeviceAuthenticationUnavailable
 			}
 			rejected = true
 			return nil
-		}
-		allowed, err = admissionAllowed(ctx, deviceQueries, post[:], now)
-		if err != nil {
-			return ErrDeviceAuthenticationUnavailable
-		}
-		if !allowed {
-			return ErrDeviceAdmissionExceeded
 		}
 		if stored, err := deviceQueries.GetAuthorityReceipt(ctx, request.IdempotencyDigest); err == nil {
 			if stored.Operation != "device-session" || stored.ClaimID.Valid || stored.DeviceID != lockedKey.DeviceID || stored.KeyID != lockedKey.KeyID || !bytes.Equal(stored.RequestFingerprint, fingerprint[:]) {
@@ -143,6 +132,9 @@ func (service *AuthenticationSessionService) Complete(ctx context.Context, reque
 		challenge, err := deviceQueries.LockDeviceAuthenticationChallengeForSession(ctx, devicedb.LockDeviceAuthenticationChallengeForSessionParams{ID: pgconv.UUID(presentedChallengeID), DeviceID: lockedKey.DeviceID, KeyID: lockedKey.KeyID})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return ErrDeviceAuthenticationUnavailable
+		}
+		if err == nil && challenge.Status == "replaced" {
+			return store.ExpectedRollback(ErrDeviceAuthenticationUnavailable)
 		}
 		if err != nil || !challenge.ID.Valid || challenge.Status != "pending" || !challenge.IssuedAt.Valid || !challenge.ExpiresAt.Valid || !challenge.ExpiresAt.Time.After(now) {
 			anomalyClass := audit.DeviceAuthenticationSessionChallengeUnbound
@@ -239,6 +231,9 @@ func recordSetupContact(ctx context.Context, tx pgx.Tx, deviceID, challengeID pg
 }
 
 func (service *AuthenticationSessionService) rejectKnownProof(ctx context.Context, tx pgx.Tx, queries *devicedb.Queries, pre, post []byte, now time.Time, deviceID, keyID, challengeID pgtype.UUID, challengePending bool, anomalyClass audit.DeviceAuthenticationAnomalyClass, rejected *bool) error {
+	if err := checkSessionFailureBudget(ctx, queries, now, pre, post); err != nil {
+		return err
+	}
 	if err := recordAdmissionFailure(ctx, queries, pre, "pre-resolution", now); err != nil {
 		return ErrDeviceAuthenticationUnavailable
 	}
@@ -261,6 +256,19 @@ func (service *AuthenticationSessionService) rejectKnownProof(ctx context.Contex
 		return ErrDeviceAuthenticationUnavailable
 	}
 	*rejected = true
+	return nil
+}
+
+func checkSessionFailureBudget(ctx context.Context, queries *devicedb.Queries, now time.Time, digests ...[]byte) error {
+	for _, digest := range digests {
+		allowed, err := admissionAllowed(ctx, queries, digest, now)
+		if err != nil {
+			return ErrDeviceAuthenticationUnavailable
+		}
+		if !allowed {
+			return ErrDeviceAdmissionExceeded
+		}
+	}
 	return nil
 }
 
