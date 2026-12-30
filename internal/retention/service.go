@@ -1116,6 +1116,12 @@ func deleteNormalizedHistory(ctx context.Context, tx pgx.Tx, queries *retentiond
 			return deleteChangeBatch(ctx, tx, cutoffAt, size)
 		},
 		func(size int32) (int64, error) {
+			// Commit an artifact batch on its own, then revisit observations
+			// with the remaining selections as their retention boundary.
+			n, err := queries.DeleteExpiredSBOMArtifacts(ctx, size)
+			if err != nil || n != 0 {
+				return n, err
+			}
 			return queries.DeleteUnreferencedExpiredInventoryObservations(ctx, retentiondb.DeleteUnreferencedExpiredInventoryObservationsParams{CutoffAt: cutoffAt, BatchSize: size})
 		},
 	}
