@@ -2,14 +2,17 @@ package packagetaxonomy
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/google/uuid"
+	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func TestDeriveIsDeterministicAndMetadataBound(t *testing.T) {
@@ -49,7 +52,7 @@ func TestDeriveIsDeterministicAndMetadataBound(t *testing.T) {
 
 func TestPostgresOverridePersistsAcrossAutomaticRefresh(t *testing.T) {
 	ctx := context.Background()
-	harness := taxonomyHarness(ctx, t)
+	harness := taxonomyHarness(t)
 	service := NewService(harness.ApplicationPool())
 	metadata := PackageMetadata{
 		Kind:        "formula",
@@ -109,7 +112,8 @@ func TestPostgresOverridePersistsAcrossAutomaticRefresh(t *testing.T) {
 
 func TestPostgresTagCountsFiltersAndExpansionStayConcrete(t *testing.T) {
 	ctx := context.Background()
-	harness := taxonomyHarness(ctx, t)
+	harness := taxonomyHarness(t)
+	owner := seedTaxonomyOwner(ctx, t, harness)
 	service := NewService(harness.ApplicationPool())
 	packages := []PackageMetadata{
 		{Kind: "formula", TapKey: "homebrew/core", Token: "database-one", Description: "A database client", Homepage: "https://example.test/database-one"},
@@ -121,9 +125,13 @@ func TestPostgresTagCountsFiltersAndExpansionStayConcrete(t *testing.T) {
 			t.Fatalf("upsert %s: %v", item.Token, err)
 		}
 	}
-	if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO device_homebrew_inventory_current_packages(device_id,kind,tap_key,token) VALUES
-($1,'formula','homebrew/core','database-one'), ($2,'formula','homebrew/core','database-one'),
-($2,'formula','homebrew/core','database-two'), ($3,'cask','homebrew/cask','chat-client')`, uuid.New(), uuid.New(), uuid.New()); err != nil {
+	devices := seedTaxonomyInventoryDevices(ctx, t, harness, owner)
+	if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO device_homebrew_inventory_current_packages
+		(device_id,kind,tap_key,token,observation_id,first_observed_at,facts)
+		SELECT device_id,kind,tap_key,token,observation_id,now(),'{}'
+		FROM (VALUES ($1::uuid,'formula','homebrew/core','database-one'), ($2::uuid,'formula','homebrew/core','database-one'),
+			($2,'formula','homebrew/core','database-two'), ($3::uuid,'cask','homebrew/cask','chat-client')) AS packages(device_id,kind,tap_key,token)
+		JOIN homebrew_inventory_observations USING (device_id)`, devices[0], devices[1], devices[2]); err != nil {
 		t.Fatalf("seed installed packages: %v", err)
 	}
 
@@ -134,15 +142,17 @@ func TestPostgresTagCountsFiltersAndExpansionStayConcrete(t *testing.T) {
 	if len(items) != 2 || items[0].Identity != "homebrew/core/database-one" || items[0].InstalledDevices != 2 || items[1].Identity != "homebrew/core/database-two" || items[1].InstalledDevices != 1 {
 		t.Fatalf("database-filtered packages = %#v", items)
 	}
-	tags, err := service.TagCounts(ctx)
+	tags, err := service.TagCountsForOwner(ctx, owner)
 	if err != nil {
 		t.Fatalf("read tag counts: %v", err)
 	}
-	if countFor(tags, "databases") != 2 || countFor(tags, "communication") != 1 {
-		t.Fatalf("installed counts by tag = %#v", tags)
+	if want := []TagCount{{Tag: "communication", InstalledDevices: 1}, {Tag: "databases", InstalledDevices: 2}}; !slices.Equal(tags, want) {
+		t.Fatalf("installed counts by tag = %#v, want %#v", tags, want)
 	}
 
-	explicit, err := service.ExpandPolicyTerms(ctx, PolicyTerms{}, CategoryPolicyTerms{
+	explicit, err := service.ExpandPolicyTerms(ctx, PolicyTerms{
+		Formulae: PolicyTermSection{Allowed: []string{"homebrew/core/database-two"}},
+	}, CategoryPolicyTerms{
 		Formulae: CategoryTermSection{Allowed: []string{"databases"}},
 		Casks:    CategoryTermSection{Required: []string{"communication"}},
 	})
@@ -155,18 +165,12 @@ func TestPostgresTagCountsFiltersAndExpansionStayConcrete(t *testing.T) {
 	if got, want := explicit.Casks.Required, []string{"homebrew/cask/chat-client"}; !sameStrings(got, want) {
 		t.Fatalf("cask required expansion = %#v, want concrete identities %#v", got, want)
 	}
-	catalogue, err := service.ExpandCatalogueEntries(ctx, []CategorySelector{{Kind: "formula", Tag: "databases"}})
-	if err != nil {
-		t.Fatalf("expand catalogue entry: %v", err)
-	}
-	if len(catalogue) != 2 || catalogue[0].Identity() != "homebrew/core/database-one" || catalogue[1].Identity() != "homebrew/core/database-two" {
-		t.Fatalf("catalogue expansion = %#v", catalogue)
-	}
 }
 
 func TestInstalledCountsMatchPackagesReportedWithoutATap(t *testing.T) {
 	ctx := context.Background()
-	harness := taxonomyHarness(ctx, t)
+	harness := taxonomyHarness(t)
+	owner := seedTaxonomyOwner(ctx, t, harness)
 	service := NewService(harness.ApplicationPool())
 	for _, item := range []PackageMetadata{
 		{Kind: "formula", TapKey: "homebrew/core", Token: "default-database", Description: "A database client", Homepage: "https://example.test/default-database"},
@@ -179,9 +183,14 @@ func TestInstalledCountsMatchPackagesReportedWithoutATap(t *testing.T) {
 	}
 	// Inventory stores an empty tap_key for a package the agent reported without
 	// a tap: the default tap (core for formulae, cask for casks).
-	if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO device_homebrew_inventory_current_packages(device_id,kind,tap_key,token) VALUES
-($1,'formula','','default-database'), ($2,'formula','','default-database'), ($2,'cask','','default-chat'), ($3,'formula','example/tools','tapped-database'),
-($3,'cask','','tapped-database')`, uuid.New(), uuid.New(), uuid.New()); err != nil {
+	devices := seedTaxonomyInventoryDevices(ctx, t, harness, owner)
+	if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO device_homebrew_inventory_current_packages
+		(device_id,kind,tap_key,token,observation_id,first_observed_at,facts)
+		SELECT device_id,kind,tap_key,token,observation_id,now(),'{}'
+		FROM (VALUES ($1::uuid,'formula','','default-database'), ($2::uuid,'formula','','default-database'),
+			($2,'cask','','default-chat'), ($3::uuid,'formula','example/tools','tapped-database'),
+			($3,'cask','','tapped-database')) AS packages(device_id,kind,tap_key,token)
+		JOIN homebrew_inventory_observations USING (device_id)`, devices[0], devices[1], devices[2]); err != nil {
 		t.Fatalf("seed installed packages: %v", err)
 	}
 	items, err := service.List(ctx, "", "databases")
@@ -195,18 +204,18 @@ func TestInstalledCountsMatchPackagesReportedWithoutATap(t *testing.T) {
 	if counts["homebrew/core/default-database"] != 2 || counts["example/tools/tapped-database"] != 1 {
 		t.Fatalf("package device counts = %#v; want default tap 2 and explicit tap 1", counts)
 	}
-	tags, err := service.TagCounts(ctx)
+	tags, err := service.TagCountsForOwner(ctx, owner)
 	if err != nil {
 		t.Fatalf("read tag counts: %v", err)
 	}
-	if countFor(tags, "databases") != 3 || countFor(tags, "communication") != 1 {
-		t.Fatalf("installed counts by tag = %#v; want databases 3 and communication 1", tags)
+	if want := []TagCount{{Tag: "communication", InstalledDevices: 1}, {Tag: "databases", InstalledDevices: 3}}; !slices.Equal(tags, want) {
+		t.Fatalf("installed counts by tag = %#v, want %#v", tags, want)
 	}
 }
 
 func TestExpansionRejectsEachEmptyKindScopedCategory(t *testing.T) {
 	ctx := context.Background()
-	service := NewService(taxonomyHarness(ctx, t).ApplicationPool())
+	service := NewService(taxonomyHarness(t).ApplicationPool())
 	for _, item := range []PackageMetadata{
 		{Kind: "formula", TapKey: "homebrew/core", Token: "zeta", Description: "database"},
 		{Kind: "formula", TapKey: "homebrew/core", Token: "alpha", Description: "database"},
@@ -222,41 +231,60 @@ func TestExpansionRejectsEachEmptyKindScopedCategory(t *testing.T) {
 			if !errors.Is(err, ErrInvalidInput) {
 				t.Errorf("policy expansion error = %v, want invalid input", err)
 			}
-			_, err = service.ExpandCatalogueEntries(ctx, []CategorySelector{{Kind: "formula", Tag: "databases"}, {Kind: "formula", Tag: tag}})
-			if !errors.Is(err, ErrInvalidInput) {
-				t.Errorf("catalogue expansion error = %v, want invalid input", err)
-			}
 		})
 	}
 }
 
-func taxonomyHarness(ctx context.Context, t *testing.T) *testdb.Harness {
+func taxonomyHarness(t *testing.T) *testdb.Harness {
 	t.Helper()
-	harness := testdb.Start(t)
-	migration, err := os.ReadFile(filepath.Join("..", "..", "db", "schema", "000000000160_package_taxonomy.sql"))
+	source, err := dbschema.Source()
 	if err != nil {
-		t.Fatalf("read migration 160: %v", err)
+		t.Fatal(err)
 	}
-	if _, err := harness.MigrationPool().Exec(ctx, string(migration)); err != nil {
-		t.Fatalf("apply migration 160: %v", err)
+	return testdb.StartWithSchema(t, source)
+}
+
+func seedTaxonomyOwner(ctx context.Context, t *testing.T, harness *testdb.Harness) auth.Session {
+	t.Helper()
+	db := harness.ApplicationPool()
+	userID, err := rolefixture.Create(ctx, db, rolefixture.RoleSpec{Role: "owner"})
+	if err != nil {
+		t.Fatalf("seed taxonomy owner: %v", err)
 	}
-	if _, err := harness.MigrationPool().Exec(ctx, `CREATE TABLE device_homebrew_inventory_current_packages (
-		device_id uuid NOT NULL, kind text NOT NULL, tap_key text NOT NULL, token text NOT NULL
-	); GRANT SELECT ON device_homebrew_inventory_current_packages TO brewmdm_app`); err != nil {
-		t.Fatalf("create inventory projection fixture: %v", err)
+	sessionID := uuid.New()
+	token := sha256.Sum256([]byte("taxonomy-session-" + sessionID.String()))
+	csrf := sha256.Sum256([]byte("taxonomy-csrf-" + sessionID.String()))
+	if _, err := db.Exec(ctx, `INSERT INTO sessions
+		(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
+		VALUES ($1,$2,'general',$3,$4,now(),now(),'infinity','infinity')`, sessionID, userID, token[:], csrf[:]); err != nil {
+		t.Fatalf("seed taxonomy session: %v", err)
 	}
-	return harness
+	testdb.SignIn(ctx, t, db, sessionID)
+	return auth.Session{ID: sessionID.String(), UserID: userID.String(), Scope: authz.GeneralSession}
+}
+
+func seedTaxonomyInventoryDevices(ctx context.Context, t *testing.T, harness *testdb.Harness, owner auth.Session) []uuid.UUID {
+	t.Helper()
+	devices := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	db := harness.MigrationPool()
+	if _, err := db.Exec(ctx, `INSERT INTO managed_endpoints
+		(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix)
+		SELECT id,'Taxonomy device ' || id,'test','active',now(),$1,'macos','/opt/homebrew' FROM unnest($2::uuid[]) AS devices(id)`, owner.UserID, devices); err != nil {
+		t.Fatalf("seed taxonomy devices: %v", err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO homebrew_inventory_evidence_descriptors (device_id,evidence_digest,codec,raw_byte_length,created_at)
+		SELECT id,sha256(id::text::bytea),'gzip',1,now() FROM unnest($1::uuid[]) AS devices(id)`, devices); err != nil {
+		t.Fatalf("seed taxonomy inventory evidence: %v", err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO homebrew_inventory_observations
+		(device_id,observation_id,collected_at,accepted_at,last_seen_collected_at,last_seen_accepted_at,agent_version,homebrew_version,content_hash,evidence_digest,became_current,projection_outcome)
+		SELECT device_id,gen_random_uuid(),now(),now(),now(),now(),'test','test',device_id::text,evidence_digest,true,'baseline'
+		FROM homebrew_inventory_evidence_descriptors WHERE device_id=ANY($1::uuid[])`, devices); err != nil {
+		t.Fatalf("seed taxonomy inventory observations: %v", err)
+	}
+	return devices
 }
 
 func sameStrings(got, want []string) bool {
 	return slices.Equal(got, want)
-}
-
-func countFor(items []TagCount, tag string) uint64 {
-	for _, item := range items {
-		if item.Tag == tag {
-			return item.InstalledDevices
-		}
-	}
-	return 0
 }
