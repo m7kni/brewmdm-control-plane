@@ -26,6 +26,8 @@ var ErrDeviceInactive = errors.New("command analytics device is not active")
 
 const UserOriginFreshness = 15 * time.Minute
 
+const maximumInvocationCount = brewcommandtelemetry.BrewCommandTelemetryV1MaximumInvocationCount
+
 type UserOriginStatus string
 
 const (
@@ -64,11 +66,9 @@ func (s *Store) Record(ctx context.Context, device string, telemetry brewcommand
 	if err != nil {
 		return ErrInvalidInput
 	}
-	raw, err := brewcommandtelemetry.EncodeV1(telemetry)
-	if err != nil {
+	if _, err := brewcommandtelemetry.EncodeV1(telemetry); err != nil {
 		return ErrInvalidInput
 	}
-	_ = raw
 	start, err := time.Parse(time.RFC3339, telemetry.WindowStartedAt)
 	if err != nil {
 		return ErrInvalidInput
@@ -86,7 +86,7 @@ func (s *Store) Record(ctx context.Context, device string, telemetry brewcommand
 			return err
 		}
 		for _, counter := range telemetry.Counters {
-			if counter.InvocationCount > uint64(^uint64(0)>>1) {
+			if counter.InvocationCount > maximumInvocationCount {
 				return ErrInvalidInput
 			}
 			last, parseErr := time.Parse(time.RFC3339, counter.LastRunAt)
@@ -143,7 +143,7 @@ func (s *Store) record(ctx context.Context, device string, telemetry brewcommand
 			return err
 		}
 		for _, counter := range telemetry.Counters {
-			if counter.InvocationCount > uint64(^uint64(0)>>1) {
+			if counter.InvocationCount > maximumInvocationCount {
 				return ErrInvalidInput
 			}
 			last, parseErr := time.Parse(time.RFC3339, counter.LastRunAt)
@@ -234,7 +234,9 @@ func (s *Store) Windows(ctx context.Context, device string) ([]Window, error) {
 				if *count <= 0 || last == nil {
 					return nil, ErrInvalidInput
 				}
-				c = Counter{Subcommand: *subcommand, ArgumentShape: *shape, InvocationCount: uint64(*count), LastRunAt: last.UTC()}
+				n := uint64(*count)
+				result[position].Truncated = result[position].Truncated || n > maximumInvocationCount
+				c = Counter{Subcommand: *subcommand, ArgumentShape: *shape, InvocationCount: min(n, maximumInvocationCount), LastRunAt: last.UTC()}
 				result[position].Counters = append(result[position].Counters, c)
 			}
 		}
