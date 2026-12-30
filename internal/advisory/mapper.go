@@ -91,8 +91,9 @@ func cpeEscape(value string) string {
 		if character <= ' ' || character > '~' {
 			return ""
 		}
-		if !(character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' ||
-			character >= '0' && character <= '9' || character == '.' || character == '-' || character == '_') {
+		literal := character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' ||
+			character >= '0' && character <= '9' || character == '.' || character == '-' || character == '_'
+		if !literal {
 			result.WriteByte('\\')
 		}
 		result.WriteByte(character)
