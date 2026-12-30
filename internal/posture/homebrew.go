@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/patchcompliance"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyassignmentstate"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
@@ -448,7 +449,7 @@ func homebrewResults(ctx context.Context, tx pgx.Tx, limits adminapi.PostureLimi
 		if scope == nil {
 			query, err = tx.Query(ctx, deviceColumns+` AND enrolment.id > $2 ORDER BY enrolment.id LIMIT $3`, []string{MacOSPolicy.Platform}, after, page)
 		} else {
-			query, err = tx.Query(ctx, accessScopeCTE("$4", "$5")+deviceColumns+enrolmentScopeFilter("enrolment.id", "enrolment.device_channel_id")+` AND enrolment.id > $2 ORDER BY enrolment.id LIMIT $3`,
+			query, err = tx.Query(ctx, accessScopeCTE("$4", "$5")+deviceColumns+` AND `+devicescope.EnrolmentChannelPredicate("enrolment.id", "enrolment.device_channel_id")+` AND enrolment.id > $2 ORDER BY enrolment.id LIMIT $3`,
 				[]string{MacOSPolicy.Platform}, after, page, scope.userID, scope.qualified)
 		}
 		if err != nil {
