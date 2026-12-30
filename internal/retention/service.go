@@ -1036,12 +1036,13 @@ func deleteTransientState(ctx context.Context, tx pgx.Tx, queries *retentiondb.Q
 	if err != nil {
 		return 0, fmt.Errorf("select transient retention relation: %w", ErrUnavailable)
 	}
-	// Empty anti-joins can visit every live session. Between turns of the
-	// durable cursor, first offer a page to a relation that filled its share.
-	// A short page spends the remainder on a full sweep. Always revisit every
-	// relation on wrap and preserve rotation for small batches.
+	// Empty anti-joins can visit every live session. Between full sweeps,
+	// first offer a page to a relation that filled its share. A short page
+	// spends the remainder on a full sweep. Revisit every relation on wrap
+	// and at least every sixteen passes, even as the step list grows.
+	const backlogSweepInterval = 16
 	var used int64
-	if start != 0 && int(batchSize) > len(steps) && previous != nil && len(previous.busy) > 0 {
+	if start%backlogSweepInterval != 0 && int(batchSize) > len(steps) && previous != nil && len(previous.busy) > 0 {
 		index := previous.busy[(start-1)%len(previous.busy)]
 		used, err = steps[index](batchSize)
 		if err != nil {
