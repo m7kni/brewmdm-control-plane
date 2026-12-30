@@ -69,6 +69,13 @@ func TestDeviceRateLimitDoesNotPauseOtherDevices(t *testing.T) {
 	if dispatchRows(t, h) != 4 {
 		t.Fatal("rate-limited wakes lost")
 	}
+	var deferred int
+	if err := h.ApplicationPool().QueryRow(t.Context(), `SELECT count(*)
+FROM mdm_push_dispatch w JOIN mdm_push_observations o USING (enrolment_id)
+WHERE w.attempts=1 AND w.lease_id IS NULL AND w.lease_until IS NULL
+  AND o.outcome='rejected' AND o.reason_class='transient' AND w.due_at>o.observed_at`).Scan(&deferred); err != nil || deferred != len(tokens) {
+		t.Fatalf("deferred rate-limited wakes = %d, want %d, error %v", deferred, len(tokens), err)
+	}
 }
 
 func TestProbeLimitAndRecovery(t *testing.T) {
