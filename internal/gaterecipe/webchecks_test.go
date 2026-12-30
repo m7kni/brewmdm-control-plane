@@ -154,8 +154,14 @@ func TestEmailWorkerUsesHTTPMethodVocabulary(t *testing.T) {
 	if !found || !closed {
 		t.Fatal("email Worker entry point not found")
 	}
-	if !strings.Contains(handler, "traceHTTPMethod(request.method)") || strings.Count(handler, "request.method") != 1 {
+	const methodAttribute = "'http.request.method'"
+	// The OTLP attribute key is not a property access.
+	methodAccesses := strings.Count(strings.ReplaceAll(handler, methodAttribute, ""), "request.method")
+	if !strings.Contains(handler, "const method = traceHTTPMethod(request.method)") || methodAccesses != 1 {
 		t.Fatal("email Worker HTTP method must pass through the trace vocabulary")
+	}
+	if !strings.Contains(handler, methodAttribute+": method,") {
+		t.Fatal("email Worker HTTP method attribute must use the trace vocabulary")
 	}
 }
 
