@@ -799,29 +799,6 @@ test-go filter="" shard="":
     # starts, a vanished build-cache entry) otherwise fails each of 160 packages in turn, about an hour,
     # before the run reports anything. GATE_FAIL_FAST=0 runs every package and every shard.
     fail_fast={{ quote(env('GATE_FAIL_FAST', '1')) }}
-    if [ -n "$gate_stop_fd" ]; then
-        # The Linux producer writes to a file, not to the stream's reader. A
-        # failure or cancellation can stop reading without breaking its output
-        # during INT cleanup or waiting for EOF from a surviving descendant.
-        : >"$logs/main.out"
-    else
-        mkfifo "$logs/main.out"
-    fi
-    hold
-    if [ -n "$packages" ]; then
-        retry=()
-        if [ "${BREWMDM_GO_QUARANTINE:-}" = 1 ] && grep -q '/internal/mirrormaterializer$' <<<"$packages"; then
-            retry=("-exec=python3 {{ justfile_directory() }}/internal/gaterecipe/quarantine.py")
-        fi
-        unset BREWMDM_GO_QUARANTINE
-        # shellcheck disable=SC2086
-        go test $packages "${retry[@]}" -race -timeout={{ go_test_timeout }} -p {{ gate_test_p }} >"$logs/main.out" 2>&1 &
-    else
-        # A shard holding only whole/checkin units must not test the current directory.
-        true >"$logs/main.out" &
-    fi
-    main_pid=$!
-    release
     status=0
     failed=
     stream_main() {
@@ -839,18 +816,39 @@ test-go filter="" shard="":
             fi
         done
     }
-    if [ -n "$gate_stop_fd" ]; then
-        stream_main < <(tail -n +1 -s 0.1 --pid="$main_pid" -f "$logs/main.out")
-    else
-        stream_main <"$logs/main.out"
-    fi
-    wait "$main_pid" || status=$?
-    main_done=1
-    # A process forked while the TERM was in flight (a test binary go was starting) is in the
-    # group but missed it; sweep the group so nothing outlives the run with its container.
-    if [ -n "$failed" ]; then kill -KILL -- "-$main_pid" 2>/dev/null || true; fi
-    if [ "$fail_fast" != 0 ] && { [ -n "$failed" ] || [ "$status" -ne 0 ]; }; then
-        exit 1
+    # Serial-only and empty shards have no main producer to stream or wait for.
+    if [ -n "$packages" ]; then
+        if [ -n "$gate_stop_fd" ]; then
+            # The Linux producer writes to a file, not to the stream's reader. A
+            # failure or cancellation can stop reading without breaking its output
+            # during INT cleanup or waiting for EOF from a surviving descendant.
+            : >"$logs/main.out"
+        else
+            mkfifo "$logs/main.out"
+        fi
+        hold
+        retry=()
+        if [ "${BREWMDM_GO_QUARANTINE:-}" = 1 ] && grep -q '/internal/mirrormaterializer$' <<<"$packages"; then
+            retry=("-exec=python3 {{ justfile_directory() }}/internal/gaterecipe/quarantine.py")
+        fi
+        unset BREWMDM_GO_QUARANTINE
+        # shellcheck disable=SC2086
+        go test $packages "${retry[@]}" -race -timeout={{ go_test_timeout }} -p {{ gate_test_p }} >"$logs/main.out" 2>&1 &
+        main_pid=$!
+        release
+        if [ -n "$gate_stop_fd" ]; then
+            stream_main < <(tail -n +1 -s 0.1 --pid="$main_pid" -f "$logs/main.out")
+        else
+            stream_main <"$logs/main.out"
+        fi
+        wait "$main_pid" || status=$?
+        main_done=1
+        # A process forked while the TERM was in flight (a test binary go was starting) is in the
+        # group but missed it; sweep the group so nothing outlives the run with its container.
+        if [ -n "$failed" ]; then kill -KILL -- "-$main_pid" 2>/dev/null || true; fi
+        if [ "$fail_fast" != 0 ] && { [ -n "$failed" ] || [ "$status" -ne 0 ]; }; then
+            exit 1
+        fi
     fi
     for i in "${!whole_packages[@]}"; do
         hold
