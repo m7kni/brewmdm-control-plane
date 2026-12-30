@@ -16,7 +16,7 @@ require (
 	github.com/go-logr/logr v1.4.4
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.14.1
-	github.com/m7kni/brewmdm-protocol/go v0.0.0-20261230130835-9ccc62084be3
+	github.com/m7kni/brewmdm-protocol/go v0.0.0-20261230132639-353e7a8590b1
 	github.com/micromdm/nanomdm v0.9.0
 	github.com/micromdm/plist v0.4.0
 	github.com/moby/moby/api v1.57.1

@@ -25,6 +25,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
+	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointlogstreamdb"
 )
@@ -32,25 +33,15 @@ import (
 // PostgresRepository owns the transaction which re-checks device-session
 // custody immediately before persisting an accepted batch.
 type PostgresRepository struct {
-	pool         *pgxpool.Pool
-	storageLimit int64
+	pool   *pgxpool.Pool
+	limits func(context.Context, pgx.Tx) (runtimesettings.EndpointLogLimits, error)
 }
 
 const endpointLogQueryMaximumRecords = 1000
 
 func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
-	return &PostgresRepository{pool: pool, storageLimit: int64(contract.EndpointLogStreamV1PerTenantStorageBytes)}
-}
-
-func (p *PostgresRepository) refusalIdentityLimit() int64 {
-	if p == nil || p.storageLimit <= 0 {
-		return 0
-	}
-	limit := p.storageLimit / int64(contract.EndpointLogStreamV1OuterIngressBytes)
-	if limit < 1 {
-		return 1
-	}
-	return limit
+	settings := runtimesettings.NewStore(pool, runtimesettings.Shipped)
+	return &PostgresRepository{pool: pool, limits: settings.EndpointLogLimits}
 }
 
 func (p *PostgresRepository) Resolve(ctx context.Context, token []byte) (Custody, error) {
@@ -165,16 +156,22 @@ func (p *PostgresRepository) Commit(ctx context.Context, supplied Custody, batch
 			return ErrUnavailable
 		}
 		batchBytes := int64(len(batch.Raw))
-		if p.storageLimit <= 0 {
+		limits, err := p.limits(ctx, tx)
+		if err != nil {
 			return ErrUnavailable
 		}
-		if batchBytes > p.storageLimit || used > p.storageLimit-batchBytes {
-			refusalLimit := p.refusalIdentityLimit()
-			if refusalLimit <= 0 {
+		// The locked instance total is also an upper bound on this device's usage.
+		full := used > limits.InstanceBytes-batchBytes
+		if !full && used > limits.DeviceBytes-batchBytes {
+			var deviceBytes int64
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(octet_length(payload)),0) FROM endpoint_log_stream_batches WHERE instance_id=$1 AND device_id=$2`, instanceID, deviceID).Scan(&deviceBytes); err != nil {
 				return ErrUnavailable
 			}
-			var refusalCount int64
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM endpoint_log_stream_refused_receipts WHERE instance_id=$1`, instanceID).Scan(&refusalCount); err != nil || refusalCount < 0 || refusalCount >= refusalLimit {
+			full = deviceBytes > limits.DeviceBytes-batchBytes
+		}
+		if full {
+			var total, deviceCount int64
+			if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE device_id=$2) FROM endpoint_log_stream_refused_receipts WHERE instance_id=$1`, instanceID, deviceID).Scan(&total, &deviceCount); err != nil || total >= limits.InstanceRefusals || deviceCount >= limits.DeviceRefusals {
 				return ErrUnavailable
 			}
 			firstSequence, firstErr := strconv.ParseInt(batch.Envelope.FirstSequence, 10, 64)

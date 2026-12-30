@@ -546,6 +546,13 @@ test('an ordered pair is checked against the other value on the page', () => {
   assert.notEqual(model.orderError(evidence, 172801, saved), null)
   assert.equal(model.orderError(evidence, 172800, saved), null)
   assert.equal(model.orderError(retention, 604800, pair), null)
+  const upper = { ...offline, strictOrder: true }
+  const lower = { ...evidence, strictOrder: true }
+  const strict = [lower, upper]
+  assert.notEqual(model.orderError(lower, upper.value, strict), null)
+  assert.notEqual(model.orderError(upper, lower.value, strict), null)
+  assert.equal(model.orderError(lower, upper.value - 1, strict), null)
+  assert.equal(model.orderError(upper, lower.value + 1, strict), null)
 
   const refused = api.runtimeSettingSaveMessage(
     ConsoleAPIError.fromHTTPStatus(400, { code: 'invalid-combination' }),

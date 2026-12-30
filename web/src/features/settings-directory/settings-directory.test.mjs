@@ -327,6 +327,25 @@ test('session policy search leads to the two existing Settings editors', () => {
   }
 })
 
+test('endpoint log storage opens the runtime editor from maintenance', () => {
+  const key = 'endpointLogStream.perDeviceStorageMiB'
+  const [entry] = directory.runtimeEntries([
+    setting(
+      key,
+      'endpoint-log-stream',
+      'Endpoint log storage',
+      'Storage per device (MiB)',
+      'Retained logs.',
+    ),
+  ])
+  assert.equal(entry.domain, 'maintenance')
+  assert.equal(entry.href, '/settings/features#setting-' + key)
+  assert.equal(
+    consoleRouteForPath(entry.href.split('#')[0])?.id,
+    'runtime-settings',
+  )
+})
+
 test('each domain an administrator looks in holds settings', () => {
   const domains = directory
     .entriesByDomain(everything)
