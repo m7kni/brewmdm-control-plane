@@ -261,10 +261,25 @@ func TestGoShardsWeighSerialUnitsAboveMainPackages(t *testing.T) {
 	write(t, listedFile, "stub/a\nstub/b\nstub/c\n"+wholePkg+"\n")
 	weights := filepath.Join(dir, "seconds.tsv")
 	write(t, weights, "# fixture weights\n100\t"+wholePkg+"\n70\tstub/a\n60\tstub/b\n50\tstub/c\n")
+	// Observe the stream at the process boundary. Forward to the real tools so
+	// the main shard also proves the probe works (tail on Linux, FIFO elsewhere).
+	probe := filepath.Join(dir, "probe.bash")
+	write(t, probe, `
+tail() {
+    for arg in "$@"; do
+        case "$arg" in --pid=*) echo STUB-STREAM >&2 ;; esac
+    done
+    command tail "$@"
+}
+mkfifo() {
+    echo STUB-STREAM >&2
+    command mkfifo "$@"
+}
+`)
 	var all []string
 	for _, index := range []string{"1", "2"} {
 		// test-go itself: test-go-shard starts a fresh just, which would drop the --set.
-		run := runGoRecipe(t, listedFile, []string{"--set", "go_package_seconds", weights, "--set", "whole_go_packages", wholePkg, "test-go", "", index + "/2"})
+		run := runGoRecipe(t, listedFile, []string{"--set", "go_package_seconds", weights, "--set", "whole_go_packages", wholePkg, "test-go", "", index + "/2"}, "BASH_ENV="+probe)
 		if !strings.Contains(run.output, "test-go: shard "+index+"/2 runs") {
 			t.Fatalf("shard %s/2 did not run as a shard\n%s", index, run.output)
 		}
@@ -273,7 +288,11 @@ func TestGoShardsWeighSerialUnitsAboveMainPackages(t *testing.T) {
 		}
 		packages, _ := run.split(t)
 		all = append(all, packages...)
-		if slices.Contains(packages, wholePkg) && len(packages) != 1 {
+		serialOnly := slices.Contains(packages, wholePkg)
+		if streamed := strings.Contains(run.output, "STUB-STREAM"); streamed == serialOnly {
+			t.Errorf("shard %s/2 opened main stream = %v for packages %v", index, streamed, packages)
+		}
+		if serialOnly && len(packages) != 1 {
 			t.Errorf("shard %s/2 runs the whole package beside main packages: %v", index, packages)
 		}
 	}
