@@ -38,9 +38,15 @@ func TestFleetRetentionWithSBOMExports(t *testing.T) {
 	observation := func(ageHours int, outcome string) uuid.UUID {
 		t.Helper()
 		id := uuid.New()
-		exec(`INSERT INTO homebrew_inventory_observations(device_id,observation_id,collected_at,accepted_at,last_seen_collected_at,last_seen_accepted_at,agent_version,homebrew_version,content_hash,evidence_digest,became_current,projection_outcome)
+		exec(`WITH observed AS (
+ INSERT INTO homebrew_inventory_observations(device_id,observation_id,collected_at,accepted_at,last_seen_collected_at,last_seen_accepted_at,agent_version,homebrew_version,content_hash,evidence_digest,became_current,projection_outcome)
  SELECT $1,$2,stamp,stamp,stamp,stamp,'test','test','sample',sha256('sample'),true,$4
- FROM (SELECT now()-$3::int*interval '1 hour' AS stamp) AS report`, device, id, ageHours, outcome)
+ FROM (SELECT now()-$3::int*interval '1 hour' AS stamp) AS report
+ RETURNING device_id,observation_id,projection_outcome
+ )
+ INSERT INTO device_homebrew_inventory_package_changes(device_id,after_observation_id,kind,tap_key,token,change_kind,after_facts)
+ SELECT device_id,observation_id,'formula','','sample-'||$3::int,'added','{"currentVersion":"1"}'
+ FROM observed WHERE projection_outcome='advanced-changed'`, device, id, ageHours, outcome)
 		return id
 	}
 	setHead := func(head, content uuid.UUID) {
