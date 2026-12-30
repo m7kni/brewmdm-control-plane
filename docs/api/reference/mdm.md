@@ -617,7 +617,7 @@ A fresh Owner or Admin browser session with identity.manage may approve one refu
     - `X-CSRF-Token` (header, required). Must match the paired CSRF cookie.
     - `requestId` (path, required). Canonical non-zero UUID text.
 - Request body: `application/json` with `enrolmentId` (required).
-- Responses: 200 Approved request or current replay; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 503 Service Unavailable.
+- Responses: 200 Approved request or current replay; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/mdm/enrolment-retirements`
 

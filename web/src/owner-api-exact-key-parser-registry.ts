@@ -19,6 +19,11 @@ export const ownerApiExactKeyParserRegistry = [
   { parser: 'parseMDMFleetEnrolments', exactCalls: 1, responseCalls: 0 },
   { parser: 'parseMDMDeclarationDrift', exactCalls: 2, responseCalls: 0 },
   {
+    parser: 'parseMDMEnrolmentReturnApproval',
+    exactCalls: 1,
+    responseCalls: 0,
+  },
+  {
     parser: 'parseMDMEnrolmentRebindRefusals',
     exactCalls: 2,
     responseCalls: 0,
@@ -273,6 +278,11 @@ export const ownerApiOperationParserFixtureRegistry = [
     operation: 'appsCatalogue.read',
     parser: 'parseAppsCatalogueRead',
     fixture: 'appsCatalogue.read',
+  },
+  {
+    operation: 'approveMDMEnrolmentReturn',
+    parser: 'parseMDMEnrolmentReturnApproval',
+    fixture: 'approveMDMEnrolmentReturn',
   },
   {
     operation: 'getMDMEnrolmentRebindRefusals',

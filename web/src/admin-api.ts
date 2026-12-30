@@ -2455,10 +2455,7 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
       if (!isCanonicalUUID(enrolmentId) || !isCanonicalUUID(requestId)) return Promise.reject(ConsoleAPIError.invalidResponse())
       return request<void>(`/api/v1/mdm/enrolment-rebind-requests/${requestId}/approve`,
         { method: 'POST', body: { enrolmentId }, idempotencyKey: requestId },
-        (value) => {
-          const result = exactResponseRecord(value, ['schemaVersion', 'requestId'])
-          if (result.schemaVersion !== 1 || result.requestId !== requestId) throw ConsoleAPIError.invalidResponse()
-        })
+        (value) => parseMDMEnrolmentReturnApproval(value, requestId))
     },
     releaseMDMEnrolmentChannel(enrolmentId, lifecycleIdempotencyKey) {
       if (!isCanonicalUUID(enrolmentId) || !isLifecycleIdempotencyKey(lifecycleIdempotencyKey)) return Promise.reject(ConsoleAPIError.invalidResponse())
@@ -3131,6 +3128,10 @@ function parseMDMDeclarationDrift(value: unknown, cursor = ''): MDMDeclarationDr
   return page as unknown as MDMDeclarationDriftPage
 }
 
+function parseMDMEnrolmentReturnApproval(value: unknown, requestId: string): void {
+  const result = exactResponseRecord(value, ['schemaVersion', 'requestId'])
+  if (result.schemaVersion !== 1 || result.requestId !== requestId) throw ConsoleAPIError.invalidResponse()
+}
 function parseMDMEnrolmentRebindRefusals(value: unknown, cursor = ''): MDMEnrolmentRebindRefusalPage {
   const page = exactResponseRecord(value, ['refusals', 'nextCursor'])
   if (!Array.isArray(page.refusals) || (page.nextCursor !== null && (typeof page.nextCursor !== 'string' || !/^[0-9a-f]{64}$/.test(page.nextCursor) || page.nextCursor <= cursor))) throw ConsoleAPIError.invalidResponse()
@@ -5542,6 +5543,7 @@ export interface OwnerApiOperationResponseParserDeclarations {
  readonly parseADEPage: typeof parseADEPage
  readonly parseADEDetail: typeof parseADEDetail
  readonly parseAppsCatalogueRead: typeof parseAppsCatalogueRead
+ readonly parseMDMEnrolmentReturnApproval: typeof parseMDMEnrolmentReturnApproval
  readonly parseMDMEnrolmentRebindRefusals: typeof parseMDMEnrolmentRebindRefusals
  readonly parseMDMFleetEnrolments: typeof parseMDMFleetEnrolments
  readonly parseMDMFleetEnrolmentDetail: typeof parseMDMFleetEnrolmentDetail

@@ -3,6 +3,7 @@ import adeList from '../../../internal/httpapi/testdata/ade-read/list.json' with
 import adeDetail from '../../../internal/httpapi/testdata/ade-read/detail.json' with { type: 'json' }
 import adeEndpoint from '../../../internal/httpapi/testdata/ade-read/endpoint.json' with { type: 'json' }
 import adeEnrolment from '../../../internal/httpapi/testdata/ade-read/enrolment.json' with { type: 'json' }
+import mdmReturnApproval from '../../../internal/httpapi/testdata/mdm-enrolment-read/approval.json' with { type: 'json' }
 import mdmRebindRefusals from '../../../internal/httpapi/testdata/mdm-enrolment-read/refusals.json' with { type: 'json' }
 import mdmEnrolmentList from '../../../internal/httpapi/testdata/mdm-enrolment-read/list.json' with { type: 'json' }
 import mdmEnrolmentDetail from '../../../internal/httpapi/testdata/mdm-enrolment-read/detail.json' with { type: 'json' }
@@ -21,6 +22,7 @@ export const ownerReadResponseFixtures = {
   'ade.forDevice': adeEndpoint,
   'ade.forEnrolment': adeEnrolment,
   'appsCatalogue.read': appsCataloguePartial,
+  approveMDMEnrolmentReturn: mdmReturnApproval,
   getMDMEnrolmentRebindRefusals: mdmRebindRefusals,
   getMDMEnrolments: mdmEnrolmentList,
   getMDMEnrolment: mdmEnrolmentDetail,

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func (s *lifecycleRouteService) ListIssued(_ context.Context, actor auth.Session
 }
 func (s *lifecycleRouteService) ApproveRebind(_ context.Context, _ enrolmentlife.IssueRequest, target, id uuid.UUID) error {
 	s.approvedRequest, s.approvedTarget = id, target
-	return nil
+	return s.err
 }
 
 func (*lifecycleRouteService) RenewIdentity(context.Context, enrolmentlife.IssueRequest, uuid.UUID) (uuid.UUID, error) {
@@ -238,13 +239,27 @@ func TestMDMEnrolmentChannelReleaseRouteEnforcesOwnerHeaderContracts(t *testing.
 	}
 	body := `{"enrolmentId":"` + target.String() + `"}`
 	t.Run("approve return", func(t *testing.T) {
-		id := uuid.New()
-		req := ownerEnrollmentRequest(http.MethodPost, "/api/v1/mdm/enrolment-rebind-requests/"+id.String()+"/approve", body, sessionToken, csrf)
-		req.Header.Set("Idempotency-Key", id.String())
-		response := httptest.NewRecorder()
-		router.ServeHTTP(response, req)
+		id := uuid.MustParse("33333333-3333-4333-8333-333333333333")
+		approve := func() *httptest.ResponseRecorder {
+			req := ownerEnrollmentRequest(http.MethodPost, "/api/v1/mdm/enrolment-rebind-requests/"+id.String()+"/approve", body, sessionToken, csrf)
+			req.Header.Set("Idempotency-Key", id.String())
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, req)
+			return response
+		}
+		response := approve()
 		if response.Code != http.StatusOK || service.approvedRequest != id || service.approvedTarget != target {
 			t.Fatalf("approval HTTP %d", response.Code)
+		}
+		fixture, err := os.ReadFile("testdata/mdm-enrolment-read/approval.json")
+		if err != nil || !bytes.Equal(bytes.TrimSpace(fixture), bytes.TrimSpace(response.Body.Bytes())) {
+			t.Fatalf("approval response differs from the console fixture: %v", err)
+		}
+		service.err = &enrolmentlife.RateLimitedError{RetryAfter: 3}
+		limited := approve()
+		service.err = nil
+		if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") != "3" {
+			t.Fatalf("approval limit HTTP %d, retry %q", limited.Code, limited.Header().Get("Retry-After"))
 		}
 	})
 	send := func(mutate func(*http.Request)) *httptest.ResponseRecorder {
