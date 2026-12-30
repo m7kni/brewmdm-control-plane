@@ -17,11 +17,11 @@ import {
   secretRevealSessionLive,
   subscribeSecretRevealInvalidation,
 } from '../../lib/secret-reveal-gate'
-import { reasonLabels } from './activation-lock'
 import {
   FileVaultAgentApproval,
   type FileVaultApprovalApi,
 } from './filevault-agent-approval'
+import { reasonLabels } from './secret-reveal-reasons'
 
 // The server decides every reveal on the current session's shared step-up
 // window. If it returns step-up-required, the shared prompt confirms in place
