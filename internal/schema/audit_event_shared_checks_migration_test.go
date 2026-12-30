@@ -91,6 +91,39 @@ func TestAuditEventNamesNeedOneRowAndTheirOwnRule(t *testing.T) {
 	}
 
 	installAuditVerdict(ctx, t, h, "audit_verdict", checks)
+	fixtures := auditEventRows(t)
+	for _, tc := range []struct{ name, patch, rule string }{
+		{"mdm.correlation.resolved", `{"extra":1}`, "mdm_profile"},
+		{"mdm.layer.composer-paused", `{"extra":1}`, "mdm_profile"},
+		{"mdm.layer.composer-resumed", `{"extra":1}`, "mdm_profile"},
+		{"mdm.layer.targeting-carried", `{"extra":1}`, "mdm_profile"},
+		{"mdm.layer.unit-rejected", `{"extra":1}`, "mdm_profile"},
+		{"mdm.profile.layer-composed", `{"causes":[null]}`, "mdm_profile"},
+		{"mdm.self-service.requested", `{"source":null}`, "mdm_self_service"},
+		{"mdm.self-service.offer-set", `{"approval":null}`, "mdm_self_service"},
+		{"mdm.self-service.offer-set", `{"versionPolicy":null}`, "mdm_self_service"},
+		{"oidc.emergency.denied", `{"outcome":null}`, "oidc_emergency"},
+		{"oidc.binding.replaced", `{"change":null}`, "oidc_emergency"},
+		{"oidc.emergency.signed-in", "", "oidc_emergency"},
+		{"oidc.admission.changed", "", "oidc_admission"},
+	} {
+		row := fixtures[tc.name][0]
+		patch := tc.patch
+		if patch == "" {
+			row.Subject = row.Actor
+			patch = `{}`
+		}
+		const verdict = `SELECT unnest(audit_verdict($1,$2,$3,$4,$5::jsonb || $6::jsonb))`
+		if got := queryAuditStrings(ctx, t, h, verdict, tc.name, row.Actor, row.Device, row.Subject, row.Data, `{}`); len(got) != 0 {
+			t.Errorf("%s original refused: %v", tc.name, got)
+		}
+		if tc.patch == "" {
+			row.Subject = nil
+		}
+		if got := queryAuditStrings(ctx, t, h, verdict, tc.name, row.Actor, row.Device, row.Subject, row.Data, patch); !slices.Contains(got, "audit_events_"+tc.rule+"_check") {
+			t.Errorf("%s changed row: expected family refusal, got %v", tc.name, got)
+		}
+	}
 	const probes = ` FROM (VALUES(NULL::uuid),('00000001-0000-4000-8000-000000000001')) AS actor(id),
  (VALUES(NULL::uuid),('00000001-0000-4000-8000-000000000001')) AS device(id),
  (VALUES(NULL::uuid),('00000001-0000-4000-8000-000000000001')) AS subject(id),
