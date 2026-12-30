@@ -66,21 +66,27 @@ func (provider *nvdProvider) Query(ctx context.Context, packages []MappedPackage
 	})
 	answered := 0
 	for _, pkg := range turns {
-		// NVD cannot place a non-numeric version in a range, so its silence
-		// about one is not a clean result.
-		_, numeric := patchcompliance.CompareNumericVersions(pkg.Identity.Version, pkg.Identity.Version)
-		incomplete := !numeric
-		findings, state := provider.query(ctx, pkg, &incomplete)
-		if state != ProviderAvailable {
-			if answered > 0 && ctx.Err() != nil {
-				// Out of time, not refused. The next refresh starts with this version.
-				break
+		incomplete := true
+		var findings []Finding
+		if version := cpeEscape(pkg.Identity.Version); version != "" {
+			// NVD cannot place a non-numeric version in a range, so its silence
+			// about one is not a clean result.
+			_, numeric := patchcompliance.CompareNumericVersions(pkg.Identity.Version, pkg.Identity.Version)
+			incomplete = !numeric
+			var state ProviderState
+			findings, state = provider.query(ctx, pkg, version, &incomplete)
+			if state != ProviderAvailable {
+				if answered > 0 && ctx.Err() != nil {
+					// Out of time, not refused. The next refresh starts with this version.
+					break
+				}
+				// A version that always fails must not keep the others from their turn.
+				if err := provider.answers.asked(ctx, pkg.Identity, time.Now()); err != nil {
+					return ProviderResult{}, err
+				}
+				return ProviderResult{Provider: "nvd", State: state}, nil
 			}
-			// A version that always fails must not keep the others from their turn.
-			if err := provider.answers.asked(ctx, pkg.Identity, time.Now()); err != nil {
-				return ProviderResult{}, err
-			}
-			return ProviderResult{Provider: "nvd", State: state}, nil
+			answered++
 		}
 		now := time.Now()
 		answer := sourceAnswer{askedAt: now, answeredAt: now, incomplete: incomplete, findings: findings}
@@ -88,7 +94,6 @@ func (provider *nvdProvider) Query(ctx context.Context, packages []MappedPackage
 			return ProviderResult{}, err
 		}
 		known[pkg.Identity] = answer
-		answered++
 	}
 	result := ProviderResult{Provider: "nvd", State: ProviderAvailable, Incomplete: map[PackageIdentity]struct{}{}}
 	now := time.Now()
@@ -104,7 +109,7 @@ func (provider *nvdProvider) Query(ctx context.Context, packages []MappedPackage
 	return result, nil
 }
 
-func (provider *nvdProvider) query(ctx context.Context, pkg MappedPackage, incomplete *bool) ([]Finding, ProviderState) {
+func (provider *nvdProvider) query(ctx context.Context, pkg MappedPackage, escapedVersion string, incomplete *bool) ([]Finding, ProviderState) {
 	type nvdPayload struct {
 		ResultsPerPage  int `json:"resultsPerPage"`
 		StartIndex      int `json:"startIndex"`
@@ -139,7 +144,7 @@ func (provider *nvdProvider) query(ctx context.Context, pkg MappedPackage, incom
 		endpoint := *provider.base
 		endpoint.Path = strings.TrimSuffix(endpoint.Path, "/") + "/rest/json/cves/2.0"
 		query := endpoint.Query()
-		query.Set("cpeName", pkg.Identity.Name+":"+cpeEscape(pkg.Identity.Version)+":*:*:*:*:*:*:*")
+		query.Set("cpeName", pkg.Identity.Name+":"+escapedVersion+":*:*:*:*:*:*:*")
 		query.Set("resultsPerPage", strconv.Itoa(nvdResultsPerPage))
 		query.Set("startIndex", strconv.Itoa(startIndex))
 		endpoint.RawQuery = query.Encode()
@@ -151,6 +156,10 @@ func (provider *nvdProvider) query(ctx context.Context, pkg MappedPackage, incom
 		if !ok || response.StatusCode != http.StatusOK {
 			if response != nil && response.Body != nil {
 				_ = response.Body.Close()
+			}
+			if ok && response.StatusCode == http.StatusNotFound {
+				*incomplete = true
+				return findings, ProviderAvailable
 			}
 			return nil, ProviderUnavailable
 		}
