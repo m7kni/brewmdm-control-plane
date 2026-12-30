@@ -101,7 +101,8 @@ func (tracker *policyLockOverlapTracker) recordSQLState(err error) {
 // Every device with work gets it at its next poll, however many devices are at
 // work already, and one poll costs the same whatever that number is.
 func TestDevicesThatPollAtOnceAllGetTheirWork(t *testing.T) {
-	t.Parallel()
+	// Keep unrelated fixtures off the shared PostgreSQL server for this
+	// scenario. The devices still poll concurrently within Drive.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	const devices = 1000
