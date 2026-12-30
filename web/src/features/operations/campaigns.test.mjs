@@ -162,6 +162,7 @@ test('the campaign page shows progress, eligible devices, cask mode, stopping st
       null,
       createElement(CampaignProgress, {
         campaign: await client.getCampaign(campaignId),
+        canOpenDevices: true,
       }),
     ),
   )
