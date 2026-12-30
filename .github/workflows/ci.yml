@@ -32,6 +32,8 @@ concurrency:
 
 # pnpm/action-setup bootstraps via npm. Bound both clients, including frozen installs.
 env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
   npm_config_fetch_timeout: '60000'
   npm_config_fetch_retries: '2'
   pnpm_config_fetch_timeout: '60000'
