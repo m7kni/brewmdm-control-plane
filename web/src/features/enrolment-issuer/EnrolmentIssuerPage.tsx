@@ -242,6 +242,10 @@ export function EnrolmentIssuerView({
           label="Where new identities come from"
           items={[
             {
+              label: 'Affected service',
+              value: 'Identities issued during device enrolment',
+            },
+            {
               label: 'SCEP identities',
               value: active === undefined ? 'Built-in CA' : active.displayName,
             },
@@ -280,7 +284,15 @@ export function EnrolmentIssuerView({
             </div>
             {health?.unavailable ? (
               <Badge tone="danger">Not issuing</Badge>
-            ) : null}
+            ) : (
+              <Badge
+                tone={chainWarnings.includes('active') ? 'warn' : 'neutral'}
+              >
+                {chainWarnings.includes('active')
+                  ? 'Chain expiry approaching'
+                  : 'Configured'}
+              </Badge>
+            )}
           </header>
           {health?.unavailable ? (
             <Alert variant="destructive" role="alert">
@@ -735,13 +747,23 @@ export function EnrolmentIssuerPage({
         }
         actions={
           hasCapability(capability) ? (
-            <Button
-              icon="plus"
-              disabled={busy || status === null}
-              onClick={() => act('configure')}
-            >
-              Configure external CA
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                icon="refresh"
+                disabled={busy || query.state.status === 'loading'}
+                onClick={query.reload}
+              >
+                Refresh issuer status
+              </Button>
+              <Button
+                icon="plus"
+                disabled={busy || status === null}
+                onClick={() => act('configure')}
+              >
+                Configure external CA
+              </Button>
+            </>
           ) : undefined
         }
       />

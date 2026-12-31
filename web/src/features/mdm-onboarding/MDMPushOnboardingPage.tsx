@@ -8,12 +8,17 @@ import {
   Panel,
   Timestamp,
 } from '../../components'
+import {
+  useBusyOverlay,
+  useUnsavedChanges,
+} from '../../components/unsaved-changes'
 import { DocumentationLink } from '../../components/documentation-link'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
 import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { accessLost } from '../../lib/use-live-page'
 import { addDeviceHref } from '../add-device/add-device'
 import {
   pushSigningEndpointKey,
@@ -33,6 +38,9 @@ export function MDMPushOnboardingPage() {
     | { kind: 'unavailable' }
     | { kind: 'ready'; value: PushOnboardingStatus }
   >({ kind: 'loading' })
+  const [lastStatus, setLastStatus] = useState<PushOnboardingStatus | null>(
+    null,
+  )
   const lifecycle = useRef({
     generation: 0,
     controller: null as AbortController | null,
@@ -52,12 +60,16 @@ export function MDMPushOnboardingPage() {
     current.controller = abort
     void getPushOnboardingStatus(abort.signal)
       .then((value) => {
-        if (current.generation === generation)
+        if (current.generation === generation) {
+          setLastStatus(value)
           setStatus({ kind: 'ready', value })
+        }
       })
-      .catch(() => {
-        if (current.generation === generation)
+      .catch((error: unknown) => {
+        if (current.generation === generation) {
+          if (accessLost(error)) setLastStatus(null)
           setStatus({ kind: 'unavailable' })
+        }
       })
   }, [])
   const refreshStatus = useCallback(() => {
@@ -86,6 +98,8 @@ export function MDMPushOnboardingPage() {
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
   const [pendingRecovery, setPendingRecovery] = useState(false)
+  useUnsavedChanges(certificate !== null || accountHint.trim() !== '')
+  useBusyOverlay(busy)
   const start = async () => {
     invalidateStatus()
     setBusy(true)
@@ -147,6 +161,7 @@ export function MDMPushOnboardingPage() {
       )
       setRequest(null)
       setCertificate(null)
+      setAccountHint('')
       setIdempotencyKey(null)
       setPendingRecovery(false)
       setSaved(true)
@@ -165,6 +180,7 @@ export function MDMPushOnboardingPage() {
       : pendingRecovery || undefined
   const requestActionBusy = busy || status.kind === 'loading'
   const readiness = status.kind === 'ready' ? status.value.readiness : undefined
+  const certificateStatus = lastStatus?.certificate
   const header = (
     <PageHeader
       eyebrow="Settings"
@@ -180,6 +196,92 @@ export function MDMPushOnboardingPage() {
   return (
     <div className="console-page">
       {header}
+      <Panel>
+        <h2>Recorded push certificate metadata</h2>
+        <p>
+          Recorded metadata only, not a check of key custody, push connectivity,
+          or Apple account identity. Expiry is evaluated at the database
+          observation time, not the browser clock.
+        </p>
+        {status.kind === 'loading' ? (
+          <p role="status">
+            {lastStatus === null
+              ? 'Loading certificate status…'
+              : 'Reading current certificate status. Showing the last recorded status.'}
+          </p>
+        ) : status.kind === 'unavailable' ? (
+          <p role="alert">
+            {lastStatus === null
+              ? 'Certificate status unavailable. No current metadata can be shown.'
+              : 'Certificate status unavailable. Showing the last recorded status.'}
+          </p>
+        ) : null}
+        {lastStatus === null ? null : (
+          <>
+            <FactList
+              label="Push certificate status"
+              items={[
+                {
+                  label: 'Configuration',
+                  value:
+                    certificateStatus == null
+                      ? 'No certificate metadata recorded.'
+                      : certificateStatus.status === 'active'
+                        ? 'Recorded certificate: unexpired'
+                        : 'Recorded certificate: expired',
+                },
+                {
+                  label: 'Affected service',
+                  value: 'Apple MDM push notifications',
+                },
+                { label: 'Identity binding', value: certificateStatus?.topic },
+                { label: 'Expiry (UTC)', value: certificateStatus?.expiresAt },
+                {
+                  label: 'Renewal account hint (self-reported, not verified)',
+                  value: certificateStatus?.accountHint,
+                },
+                {
+                  label: 'Last successful status read',
+                  value: (
+                    <Timestamp
+                      value={{ kind: 'rfc3339', value: lastStatus.readAt }}
+                    />
+                  ),
+                },
+                {
+                  label: 'Next action',
+                  value: (
+                    <a href="#push-certificate-actions">
+                      {lastStatus.pending || request !== null
+                        ? 'Continue the signing request'
+                        : certificateStatus == null
+                          ? 'Set up the push certificate'
+                          : 'Renew the push certificate'}
+                    </a>
+                  ),
+                },
+              ]}
+            />
+            {certificateStatus == null ? null : (
+              <PushCertificateRenewalNotice topic={certificateStatus.topic} />
+            )}
+            {lastStatus.pending ? (
+              <p>
+                {request
+                  ? 'Your signed request is ready. Download it and upload it to the Apple Push Certificates Portal.'
+                  : 'A request is saved. Choose Recover pending request to continue.'}
+              </p>
+            ) : null}
+          </>
+        )}
+        <Button
+          variant="secondary"
+          disabled={busy}
+          onClick={() => void refreshStatus()}
+        >
+          Refresh certificate status
+        </Button>
+      </Panel>
       {readiness && (
         <Panel>
           <h2>Apple MDM setup</h2>
@@ -231,132 +333,84 @@ export function MDMPushOnboardingPage() {
           </p>
         </Panel>
       )}
-      <Panel>
-        <h2>Recorded push certificate metadata</h2>
+      <section
+        id="push-certificate-actions"
+        aria-labelledby="push-certificate-actions-title"
+        className="grid gap-3"
+      >
+        <h2 id="push-certificate-actions-title" className="ui-panel__title">
+          {certificateStatus == null
+            ? 'Install a push certificate'
+            : 'Renew the push certificate'}
+        </h2>
         <p>
-          Recorded metadata only, not a check of key custody, push connectivity,
-          or Apple account identity. Expiry is evaluated at the database
-          observation time, not the browser clock.
+          Generate the signing request, upload it through the Apple Push
+          Certificates Portal, then return the issued certificate here. The
+          private key remains in instance custody.
         </p>
-        {status.kind === 'loading' ? (
-          <p role="status">Loading certificate status…</p>
-        ) : status.kind === 'unavailable' ? (
+        <p>
+          If you use the default signing service, confirm that this instance has
+          a verified customer record before starting. The pending request
+          remains saved if signing fails, so it stays available for Recover.
+        </p>
+        {error ? (
           <p role="alert">
-            Certificate status unavailable. No current metadata can be shown.
+            {error}{' '}
+            <DocumentationLink href={connectorGuideHrefs.pushCertificate}>
+              Push certificate setup and recovery
+            </DocumentationLink>
           </p>
-        ) : (
-          <>
-            {status.value.certificate === null ? (
-              <p>No certificate metadata recorded.</p>
-            ) : (
+        ) : null}
+        {saved ? (
+          <p role="status">
+            The server saved the push certificate and renewal account hint.
+            {status.kind === 'ready' &&
+            status.value.certificate?.status === 'active' &&
+            readiness?.pushCredentialReady ? (
               <>
-                <p>
-                  Recorded certificate:{' '}
-                  {status.value.certificate.status === 'active'
-                    ? 'unexpired'
-                    : 'expired'}
-                </p>
-                <FactList
-                  items={[
-                    { label: 'Topic', value: status.value.certificate.topic },
-                    {
-                      label: 'Expiry (UTC)',
-                      value: status.value.certificate.expiresAt,
-                    },
-                    {
-                      label:
-                        'Renewal account hint (self-reported, not verified)',
-                      value:
-                        status.value.certificate.accountHint ?? 'Not recorded',
-                    },
-                  ]}
-                />
-                <PushCertificateRenewalNotice
-                  topic={status.value.certificate.topic}
-                />
+                {' '}
+                <Link
+                  className="ui-inline-link"
+                  to={addDeviceHref({ platform: 'mac', method: 'profile' })}
+                >
+                  Enrol a Mac manually
+                </Link>{' '}
+                or{' '}
+                <Link
+                  className="ui-inline-link"
+                  to={addDeviceHref({ platform: 'ios', method: 'profile' })}
+                >
+                  Enrol an iPhone or iPad manually
+                </Link>
+                .
               </>
-            )}
-            {status.value.pending ? (
-              <p>
-                {request
-                  ? 'Your signed request is ready. Download it and upload it to the Apple Push Certificates Portal.'
-                  : 'A request is saved. Choose Recover pending request to continue.'}
-              </p>
             ) : null}
-            <p>
-              Observed{' '}
-              <Timestamp
-                value={{ kind: 'rfc3339', value: status.value.readAt }}
-              />
-            </p>
-          </>
-        )}
-        <Button
-          variant="secondary"
-          disabled={busy}
-          onClick={() => void refreshStatus()}
-        >
-          Refresh certificate status
-        </Button>
-      </Panel>
-      <p>
-        Generate the signing request, upload it through the Apple Push
-        Certificates Portal, then return the issued certificate here. The
-        private key remains in instance custody.
-      </p>
-      <p>
-        If you use the default signing service, confirm that this instance has a
-        verified customer record before starting. The pending request remains
-        saved if signing fails, so it stays available for Recover.
-      </p>
-      {error ? (
-        <p role="alert">
-          {error}{' '}
-          <DocumentationLink href={connectorGuideHrefs.pushCertificate}>
-            Push certificate setup and recovery
-          </DocumentationLink>
-        </p>
-      ) : null}
-      {saved ? (
-        <p role="status">
-          The server saved the push certificate and renewal account hint.
-          {status.kind === 'ready' &&
-          status.value.certificate?.status === 'active' &&
-          readiness?.pushCredentialReady ? (
-            <>
-              {' '}
-              <Link
-                className="ui-inline-link"
-                to={addDeviceHref({ platform: 'mac', method: 'profile' })}
-              >
-                Enrol a Mac manually
-              </Link>{' '}
-              or{' '}
-              <Link
-                className="ui-inline-link"
-                to={addDeviceHref({ platform: 'ios', method: 'profile' })}
-              >
-                Enrol an iPhone or iPad manually
-              </Link>
-              .
-            </>
-          ) : null}
-        </p>
-      ) : null}
-      {request === null ? (
-        <>
-          {hasPendingRequest !== true ? (
-            <Button disabled={requestActionBusy} onClick={() => void start()}>
-              Create signing request
-            </Button>
-          ) : null}
-          {hasPendingRequest === false ? null : pendingRecovery ? (
-            <Panel>
-              <h2>Pending request is saved</h2>
-              <p>
-                The private key and pending request remain in instance custody.
-                Resolve the signing issue above, then retry with Recover.
-              </p>
+          </p>
+        ) : null}
+        {request === null ? (
+          <>
+            {hasPendingRequest !== true ? (
+              <Button disabled={requestActionBusy} onClick={() => void start()}>
+                Create signing request
+              </Button>
+            ) : null}
+            {hasPendingRequest === false ? null : pendingRecovery ? (
+              <Panel>
+                <h2>Pending request is saved</h2>
+                <p>
+                  The private key and pending request remain in instance
+                  custody. Resolve the signing issue above, then retry with
+                  Recover.
+                </p>
+                <Button
+                  disabled={requestActionBusy}
+                  variant="secondary"
+                  onClick={() => void recover()}
+                >
+                  Recover pending request
+                </Button>
+              </Panel>
+            ) : (
               <Button
                 disabled={requestActionBusy}
                 variant="secondary"
@@ -364,75 +418,83 @@ export function MDMPushOnboardingPage() {
               >
                 Recover pending request
               </Button>
-            </Panel>
-          ) : (
+            )}
+          </>
+        ) : (
+          <Panel>
+            <h2>Complete the certificate request</h2>
+            <ol>
+              <li>Download the signed request.</li>
+              <li>
+                Sign in to the Apple Push Certificates Portal with the Managed
+                Apple Account that will renew this certificate.
+              </li>
+              <li>
+                Upload the signed request and download the issued certificate.
+              </li>
+              <li>
+                Record an account hint and upload the issued certificate here.
+              </li>
+            </ol>
+            <textarea
+              readOnly
+              value={request.signedRequest}
+              aria-label="Signing request"
+            />
             <Button
-              disabled={requestActionBusy}
               variant="secondary"
-              onClick={() => void recover()}
+              onClick={() => downloadSignedRequest(request.signedRequest)}
             >
-              Recover pending request
+              Download signed request
             </Button>
-          )}
-        </>
-      ) : (
-        <Panel>
-          <h2>Complete the certificate request</h2>
-          <ol>
-            <li>Download the signed request.</li>
-            <li>
-              Sign in to the Apple Push Certificates Portal with the Managed
-              Apple Account that will renew this certificate.
-            </li>
-            <li>
-              Upload the signed request and download the issued certificate.
-            </li>
-            <li>
-              Record an account hint and upload the issued certificate here.
-            </li>
-          </ol>
-          <textarea
-            readOnly
-            value={request.signedRequest}
-            aria-label="Signing request"
-          />
-          <Button
-            variant="secondary"
-            onClick={() => downloadSignedRequest(request.signedRequest)}
-          >
-            Download signed request
-          </Button>
-          <p>
-            <a
-              href="https://identity.apple.com/pushcert/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open the Apple Push Certificates Portal
-            </a>
-          </p>
-          <Field id="mdm-push-account-hint" label="Apple Account hint">
-            <input
-              value={accountHint}
-              onChange={(event) => setAccountHint(event.target.value)}
-            />
-          </Field>
-          <Field id="mdm-push-certificate" label="Returned certificate">
-            <input
-              type="file"
-              onChange={(event) =>
-                setCertificate(event.target.files?.[0] ?? null)
-              }
-            />
-          </Field>
-          <Button
-            disabled={busy || certificate === null || accountHint.trim() === ''}
-            onClick={() => void upload()}
-          >
-            Save push certificate
-          </Button>
-        </Panel>
-      )}
+            <p>
+              <a
+                href="https://identity.apple.com/pushcert/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open the Apple Push Certificates Portal
+              </a>
+            </p>
+            <Field id="mdm-push-account-hint" label="Apple Account hint">
+              <input
+                value={accountHint}
+                onChange={(event) => setAccountHint(event.target.value)}
+              />
+            </Field>
+            <Field id="mdm-push-certificate" label="Returned certificate">
+              <input
+                type="file"
+                onChange={(event) =>
+                  setCertificate(event.target.files?.[0] ?? null)
+                }
+              />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={
+                  busy || certificate === null || accountHint.trim() === ''
+                }
+                onClick={() => void upload()}
+              >
+                Save push certificate
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setCertificate(null)
+                  setAccountHint('')
+                  setRequest(null)
+                  setError('')
+                }}
+              >
+                Cancel upload
+              </Button>
+            </div>
+          </Panel>
+        )}
+      </section>
     </div>
   )
 }
