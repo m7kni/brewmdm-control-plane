@@ -570,9 +570,19 @@ test(
         }),
       ).toHaveCount(0)
       await unauthorised.page.goto(`${url}${eventPath(elevatedEvent)}`)
+      const denied = unauthorised.page
+        .locator('#console-content')
+        .getByRole('status')
+        .filter({ hasText: 'audit.read' })
+      await expect(denied).toBeVisible()
+      await expect(denied).toContainText(
+        'This session is not permitted to read this data.',
+      )
       await expect(
-        unauthorised.page.getByText('Audit event unavailable.'),
-      ).toBeVisible()
+        unauthorised.page.getByRole('complementary', {
+          name: 'Audit event details',
+        }),
+      ).toHaveCount(0)
       await expect(
         unauthorised.page.getByRole('table', { name: 'Audit event timeline' }),
       ).toHaveCount(0)
