@@ -53,7 +53,7 @@ export function FleetTrends({
   return (
     <Panel>
       <h2 className="ui-panel__title">Daily trends</h2>
-      <div>
+      <div className="dashboard-trend-controls">
         {metrics.length > 1 ? (
           <label htmlFor={`${id}-metric`}>
             Measure{' '}
@@ -159,38 +159,114 @@ function FleetTrendHistory({
               Latest observation is from a previous UTC day ({latest}).
             </p>
           ) : null}
-          <Table
-            caption={`${title} by UTC day`}
-            rows={rows}
-            rowKey={(row) => row.day}
-            columns={[
-              { key: 'day', header: 'UTC day', render: (row) => row.day },
-              ...dimensions.map(([key, label]) => ({
-                key,
-                header: label,
-                render: (row: DailyRow) => {
-                  const item = row[key]
-                  if (item === undefined) return 'Not observed'
-                  if (item.count !== null) return item.count
-                  if (item.reportedCount === undefined)
-                    return 'Unknown (no evidence)'
-                  return `Unknown (${item.reportedCount} reported)`
+          <div
+            className="dashboard-trends"
+            aria-label="Daily counts from oldest to newest"
+          >
+            {dimensions.map(([key, label]) => {
+              const peak = Math.max(
+                1,
+                ...rows.map((row) => row[key]?.count ?? 0),
+              )
+              const last = rows.find((row) => row[key] !== undefined)
+              return (
+                <div className="dashboard-trend" key={key}>
+                  <span>{label}</span>
+                  <svg
+                    viewBox="0 0 360 36"
+                    preserveAspectRatio="none"
+                    role="img"
+                    aria-label={label + ' by UTC day'}
+                  >
+                    {[...rows].reverse().map((row, index) => {
+                      const count = row[key]?.count
+                      const step = 360 / days
+                      const height =
+                        count == null
+                          ? 2
+                          : count === 0
+                            ? 3
+                            : 4 + (count / peak) * 32
+                      const state =
+                        count === undefined
+                          ? 'Not observed'
+                          : count === null
+                            ? 'Unknown'
+                            : String(count)
+                      return (
+                        <rect
+                          key={row.day}
+                          x={index * step}
+                          y={36 - height}
+                          width={step - 1}
+                          height={height}
+                          className={
+                            count === undefined
+                              ? 'dashboard-trend__missing'
+                              : count === null
+                                ? 'dashboard-trend__unknown'
+                                : undefined
+                          }
+                        >
+                          <title>{row.day + ' · ' + state}</title>
+                        </rect>
+                      )
+                    })}
+                  </svg>
+                  <span>
+                    {last ? (
+                      <>
+                        <strong>{last[key]?.count ?? 'Unknown'}</strong> ·{' '}
+                        {last.day}
+                      </>
+                    ) : (
+                      'Not observed'
+                    )}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+          <p className="dashboard-panel__description">
+            Oldest to newest. Each row uses its own scale and shows its last
+            recorded value. Grey marks mean missing days. Amber marks mean
+            unknown counts.
+          </p>
+          <details className="dashboard-breakdowns">
+            <summary>Daily counts and source times ({days} days)</summary>
+            <Table
+              caption={`${title} by UTC day`}
+              rows={rows}
+              rowKey={(row) => row.day}
+              columns={[
+                { key: 'day', header: 'UTC day', render: (row) => row.day },
+                ...dimensions.map(([key, label]) => ({
+                  key,
+                  header: label,
+                  render: (row: DailyRow) => {
+                    const item = row[key]
+                    if (item === undefined) return 'Not observed'
+                    if (item.count !== null) return item.count
+                    if (item.reportedCount === undefined)
+                      return 'Unknown (no evidence)'
+                    return `Unknown (${item.reportedCount} reported)`
+                  },
+                })),
+                {
+                  key: 'observedAt',
+                  header: 'Recorded at',
+                  render: (row) =>
+                    row.observedAt === undefined ? (
+                      'Not observed'
+                    ) : (
+                      <Timestamp
+                        value={{ kind: 'rfc3339', value: row.observedAt }}
+                      />
+                    ),
                 },
-              })),
-              {
-                key: 'observedAt',
-                header: 'Recorded at',
-                render: (row) =>
-                  row.observedAt === undefined ? (
-                    'Not observed'
-                  ) : (
-                    <Timestamp
-                      value={{ kind: 'rfc3339', value: row.observedAt }}
-                    />
-                  ),
-              },
-            ]}
-          />
+              ]}
+            />
+          </details>
         </>
       )}
     </>

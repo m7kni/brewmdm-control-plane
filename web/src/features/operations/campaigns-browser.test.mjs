@@ -514,8 +514,92 @@ test('a campaign-managed row leads to failures by stage and batch, then device o
   await expect(
     second.getByRole('cell', { name: '1', exact: true }),
   ).toBeVisible()
-  await page.getByRole('checkbox', { name: 'Failed only' }).check()
+  const filter = page.getByRole('checkbox', { name: 'Failed only' })
+  await filter.click()
+  await expect(filter).toBeChecked()
+  await expect(page).toHaveURL(
+    origin + '/activity/campaigns/' + campaignId + '?failed=1',
+  )
   await expect(first).toHaveCount(0)
+  await expect(
+    page.getByText('1 succeeded · 1 failed', { exact: false }),
+  ).toBeVisible()
   await second.getByRole('link').click()
-  await expect(page).toHaveURL(`${origin}/activity/operations/${batchId}`)
+  await expect(page).toHaveURL(
+    `${origin}/activity/operations/${batchId}?state=failed`,
+  )
+  await page
+    .getByRole('link', { name: 'Back to campaign', exact: true })
+    .click()
+  await expect(
+    page.getByRole('checkbox', { name: 'Failed only' }),
+  ).toBeChecked()
+  await expect(first).toHaveCount(0)
+})
+
+test('a fully failed halted campaign never looks like a success and returns to the same queue page', async (t) => {
+  const { page, origin, writes } = await openConsole(t)
+  const endpoint = '/api/v1/operation-campaigns'
+  const path = endpoint + '/' + campaignId
+  const { campaign } = consoleAnswer(path, new URL(origin))
+  campaign.state = 'halted'
+  campaign.children[0].targetCounts = {
+    ...campaign.children[0].targetCounts,
+    succeeded: 0,
+    failed: 1,
+  }
+  campaign.targetCounts = { ...campaign.targetCounts, succeeded: 0, failed: 1 }
+  const { operation, createdAt, currentStage } = campaign
+  await page.route(
+    (url) => url.pathname === endpoint,
+    (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              campaignId,
+              operation,
+              createdAt,
+              state: 'halted',
+              currentStage,
+              stageCount: 1,
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+  )
+  await page.route(
+    (url) => url.pathname === path,
+    (route) => route.fulfill({ json: { campaign } }),
+  )
+  const source = origin + '/activity?list=campaigns&cursor=' + batchId
+  await page.goto(source)
+  const rows = page.getByRole('table', { name: 'Campaigns' })
+  await expect(rows.getByRole('link')).toHaveCount(1)
+  await rows.getByRole('link').click()
+  await expect(page.getByText(/State: Halted/)).toBeVisible()
+  await expect(page.getByText(/0 succeeded · 1 failed/)).toBeVisible()
+  await expect(page.getByText(/100%/)).toHaveCount(0)
+  await page.getByRole('link', { name: 'All campaigns' }).click()
+  await expect(page).toHaveURL(source)
+  assert.deepEqual(writes, [])
+})
+
+test('scheduled operations can be bookmarked without losing the operation filter', async (t) => {
+  const { page, origin, writes } = await openConsole(t)
+  await page.goto(origin + '/activity?search=jq')
+  const schedules = page.getByRole('button', {
+    name: 'Scheduled operations',
+    exact: true,
+  })
+  await schedules.click()
+  await expect(page).toHaveURL(origin + '/activity?search=jq&list=schedules')
+  await page.reload()
+  await expect(schedules).toHaveAttribute('aria-pressed', 'true')
+  await page
+    .getByRole('button', { name: 'Operations list', exact: true })
+    .click()
+  await expect(page).toHaveURL(origin + '/activity?search=jq')
+  assert.deepEqual(writes, [])
 })

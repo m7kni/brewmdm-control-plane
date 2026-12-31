@@ -8,9 +8,9 @@ import {
   type TableSort,
 } from '../../components'
 import {
-  aggregateFailureRatio,
   failureCausePresentation,
   failureRatioPresentation,
+  releaseOutcomeCounts,
   releaseRollup,
   releaseStatePresentation,
   ringName,
@@ -22,6 +22,23 @@ import type {
   ReleaseSort,
   ReleaseSummaryV1,
 } from './releases-api'
+
+export function ReleaseOutcomes({
+  release,
+}: {
+  readonly release: ReleaseSummaryV1
+}) {
+  const { applied, failed, pending } = releaseOutcomeCounts(release)
+  return (
+    <div className="release-outcomes">
+      <Badge tone="success">{applied.toLocaleString()} applied</Badge>
+      <Badge tone={failed > 0n ? 'danger' : 'neutral'}>
+        {failed.toLocaleString()} failed
+      </Badge>
+      <Badge tone="neutral">{pending.toLocaleString()} pending</Badge>
+    </div>
+  )
+}
 
 export function ReleaseRingBreakdown({
   release,
@@ -58,14 +75,6 @@ export function ReleaseRingBreakdown({
             </div>
             <dl className="release-ring__counts">
               <div>
-                <dt>Assigned</dt>
-                <dd>{ring.counts.assigned} assigned</dd>
-              </div>
-              <div>
-                <dt>Staged</dt>
-                <dd>{ring.counts.staged} staged</dd>
-              </div>
-              <div>
                 <dt>Applied</dt>
                 <dd>{ring.counts.applied} applied</dd>
               </div>
@@ -73,9 +82,19 @@ export function ReleaseRingBreakdown({
                 <dt>Failed</dt>
                 <dd>{ring.counts.failed} failed</dd>
               </div>
+              <div>
+                <dt>Assigned</dt>
+                <dd>{ring.counts.assigned} assigned</dd>
+              </div>
+              <div>
+                <dt>Staged</dt>
+                <dd>{ring.counts.staged} staged</dd>
+              </div>
             </dl>
             <p className="release-ring__ratio">
-              Failure ratio {failureRatioPresentation(ring.failureRatio)}
+              {ring.counts.applied === 0 && ring.counts.failed === 0
+                ? 'No applied or failed outcomes reported.'
+                : `Failure ratio among applied or failed targets: ${failureRatioPresentation(ring.failureRatio)}.`}
             </p>
             <p className="release-ring__ratio">
               {ring.stuckCount} stuck assignment
@@ -184,6 +203,11 @@ const columns: readonly TableColumn<ReleaseSummaryV1, ReleaseSort>[] = [
     },
   },
   {
+    key: 'rings',
+    header: 'Reported outcomes',
+    render: (release) => <ReleaseOutcomes release={release} />,
+  },
+  {
     key: 'createdAt',
     header: 'Created',
     sortKey: 'createdAt',
@@ -192,12 +216,6 @@ const columns: readonly TableColumn<ReleaseSummaryV1, ReleaseSort>[] = [
       <Timestamp value={{ kind: 'rfc3339', value: release.createdAt }} />
     ),
   },
-  {
-    key: 'id',
-    header: 'Failure ratio',
-    render: (release) =>
-      failureRatioPresentation(aggregateFailureRatio(release)),
-  },
 ]
 
 export function ReleasesTable({
@@ -205,7 +223,9 @@ export function ReleasesTable({
   sort,
   busy,
   onSortChange,
+  listSearch = '',
 }: {
+  readonly listSearch?: string
   readonly items: readonly ReleaseSummaryV1[]
   readonly sort: TableSort<ReleaseSort>
   readonly busy: boolean
@@ -221,7 +241,7 @@ export function ReleasesTable({
       busy={busy}
       onSortChange={onSortChange}
       rowHref={(release) =>
-        `/activity/releases/${encodeURIComponent(release.id)}`
+        `/activity/releases/${encodeURIComponent(release.id)}${listSearch ? `?${listSearch}` : ''}`
       }
       stickyHeader
       layout="cards"
@@ -237,7 +257,7 @@ export function ReleaseTransitionHistory({
   if (release.transitionHistory.length === 0)
     return (
       <p className="release-history__empty">
-        No transitions have been recorded. The canary ring is active.
+        No transitions are recorded for this release.
       </p>
     )
   return (

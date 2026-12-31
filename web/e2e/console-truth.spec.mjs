@@ -288,7 +288,9 @@ test('first Mac setup leads from the dashboard through push to a manual profile'
   await expect(setup).toBeVisible()
   await expect
     .soft(page.locator('body'))
-    .toContainText('For your first Mac, set up Apple push')
+    .toContainText(
+      'For a Mac, set up Apple push, then go to Enrolment > Add a device.',
+    )
   await expect
     .soft(page.locator('body'))
     .toContainText('Apple push does not need this key')
@@ -1470,13 +1472,13 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
     route.fulfill({ json: { items: [] } }),
   )
 
-  // Library opens the scoped catalogue, never the fleet configuration page.
+  // Software opens the scoped catalogue. The fleet configuration stays absent.
   await page.goto('/devices')
   const nav = page.getByRole('navigation').first()
   await expect(nav).not.toContainText('Settings')
   await expect(page.locator('a[href="/library"]')).toHaveCount(0)
   await expect(
-    page.getByRole('link', { name: 'Library', exact: true }),
+    page.getByRole('link', { name: 'Software', exact: true }),
   ).toHaveAttribute('href', '/library/signed-packages')
 
   // The auditor can read operations, so Activity opens there first.
@@ -2118,7 +2120,7 @@ test('scoped operator reaches signed packages and sees assigned Macs without fle
   )
 
   await page.goto('/devices')
-  await page.getByRole('link', { name: 'Library' }).click()
+  await page.getByRole('link', { name: 'Software', exact: true }).click()
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
   await expect(page.getByRole('link', { name: 'Offered Studio' })).toBeVisible()
   await expect(
@@ -2313,8 +2315,10 @@ test('scoped office operator opens Library > Scripts, sees approved revision wit
   )
 
   await page.goto('/devices')
-  await page.getByRole('link', { name: 'Library' }).click()
+  await page.getByRole('link', { name: 'Software', exact: true }).click()
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
+  await page.getByRole('link', { name: 'Library', exact: true }).click()
+  await expect(page).toHaveURL(/\/library\/scripts$/u)
   await page
     .getByRole('navigation', { name: 'Library navigation' })
     .getByRole('link', { name: 'Scripts', exact: true })

@@ -85,6 +85,12 @@ test(
       const history = page.getByRole('table', {
         name: 'Device liveness by UTC day',
       })
+      await expect(history).toHaveCount(0)
+      await expect(page.locator('.dashboard-trend svg')).toHaveCount(4)
+      await expect(
+        page.locator('.dashboard-trend').first().locator('rect'),
+      ).toHaveCount(30)
+      await page.getByText('Daily counts and source times (30 days)').click()
       const observed = history
         .getByRole('row')
         .filter({ hasText: '2026-01-30' })
@@ -106,6 +112,7 @@ test(
       includeVulnerabilities = true
       await page.goto(`${fixture}?vulnerabilities`)
       await page.getByLabel('Measure').selectOption('vulnerabilities')
+      await page.getByText('Daily counts and source times (30 days)').click()
       const vulnerabilities = page.getByRole('table', {
         name: 'Open vulnerabilities by UTC day',
       })

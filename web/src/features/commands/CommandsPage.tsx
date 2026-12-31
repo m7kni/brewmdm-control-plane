@@ -1,5 +1,6 @@
 import { skippedTargetsNotice } from '../../lib/skipped-targets'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import type {
   CommandCreateInput,
@@ -9,7 +10,7 @@ import type {
   OwnerApiClient,
   ReadOnlyCommand,
 } from '../../admin-api'
-import { useCapability } from '../../auth/CapabilityContext'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import { createOwnerApiClient } from '../../admin-api'
 import {
   Badge,
@@ -35,6 +36,7 @@ import {
   validateUUIDIdentifier,
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { allLeftOutText, leftOutText } from '../../lib/left-out-macs'
 import {
   createQueryController,
@@ -98,7 +100,8 @@ export function CommandsPage({
 }: {
   client?: CommandsClient
 }) {
-  const canRun = useCapability('commands.run')
+  const session = useCapabilities()
+  const canRun = session.hasCapability('commands.run')
   const pickerClient = useMemo(() => createOwnerApiClient(), [])
   // The server refuses these operations on Linux.
   const deviceSource = useMemo(
@@ -134,6 +137,7 @@ export function CommandsPage({
   const [error, setError] = useState('')
   const [leftOut, setLeftOut] = useState<string | null>(null)
   const [skippedNotice, setSkippedNotice] = useState('')
+  const [acceptedNotice, setAcceptedNotice] = useState('')
   const [searchDraft, setSearchDraft] = useState('')
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<TableSort<'subcommand'>>({
@@ -218,14 +222,22 @@ export function CommandsPage({
     }
     setLeftOut(null)
     setSkippedNotice('')
+    setAcceptedNotice('')
     try {
       const created = await client.createCommand(input)
+      const count = created.targetEndpointIds.length
+      setAcceptedNotice(
+        `Command accepted for ${count} ${count === 1 ? 'device' : 'devices'}. Check the invocation for recorded results.`,
+      )
       setSkippedNotice(skippedTargetsNotice(created.skippedTargets))
       setLeftOut(leftOutText(created.leftOut))
       await listController.current?.reload()
       return true
     } catch (caught) {
-      setError(allLeftOutText(caught) ?? 'Unable to create command.')
+      setError(
+        allLeftOutText(caught) ??
+          'Command acceptance could not be confirmed. Close this editor and refresh command history before deciding whether to run it again.',
+      )
       return false
     }
   }
@@ -267,24 +279,13 @@ export function CommandsPage({
     },
     {
       key: 'targetEndpointIds',
-      header: 'Targets',
+      header: 'Accepted targets',
       render: (item) => item.targetEndpointIds.length,
     },
     {
       key: 'results',
-      header: 'Results',
-      render: (item) => {
-        const unrun = item.failures?.length ?? 0
-        const failed =
-          item.results.filter((result) => result.targetState === 'failed')
-            .length + unrun
-        return (
-          <>
-            {item.results.length + unrun} recorded{' '}
-            {failed > 0 ? <Badge tone="danger">{failed} failed</Badge> : null}
-          </>
-        )
-      },
+      header: 'Reported outcomes',
+      render: (item) => <InvocationOutcomes invocation={item} />,
     },
     {
       key: 'id',
@@ -313,7 +314,7 @@ export function CommandsPage({
     <ListPage
       eyebrow="Activity"
       title="Homebrew commands"
-      description="Run an allowlisted read-only command against selected devices and capture its output."
+      description="Run read-only Homebrew commands and inspect each target’s reported outcome."
       filters={
         <FilterBar
           label="Command invocation controls"
@@ -381,6 +382,7 @@ export function CommandsPage({
       {error && !createOpen ? <p role="alert">{error}</p> : null}
       {leftOut === null ? null : <p role="status">{leftOut}</p>}
       {skippedNotice ? <p role="status">{skippedNotice}</p> : null}
+      {acceptedNotice ? <p role="status">{acceptedNotice}</p> : null}
       <QueryBoundary
         state={list}
         subject="command invocations"
@@ -442,6 +444,7 @@ export function CommandsPage({
           <InvocationResults
             invocation={reviewing}
             deviceNames={deviceNames}
+            canOpenDevice={consoleLinkVisible('fleet-device', session)}
             endpointID={selection?.endpointID ?? null}
             onSelect={(endpointID) =>
               setSelection({ invocationID: reviewing.id, endpointID })
@@ -586,14 +589,49 @@ export function CommandsPage({
   )
 }
 
+function InvocationOutcomes({
+  invocation,
+}: {
+  readonly invocation: CommandInvocation
+}) {
+  const succeeded = invocation.results.filter(
+    ({ targetState }) => targetState === 'succeeded',
+  ).length
+  const failed = invocation.results.length - succeeded
+  const noResult = invocation.failures?.length ?? 0
+  const reported = new Set([
+    ...invocation.results.map(({ endpointId }) => endpointId),
+    ...(invocation.failures ?? []).map(({ endpointId }) => endpointId),
+  ])
+  const awaiting = invocation.targetEndpointIds.filter(
+    (endpointId) => !reported.has(endpointId),
+  ).length
+  return (
+    <div className="commands-page__outcomes">
+      <Badge tone="success">{succeeded} succeeded</Badge>
+      <Badge tone={failed > 0 ? 'danger' : 'neutral'}>
+        {failed} failed with result
+      </Badge>
+      {noResult > 0 ? (
+        <Badge tone="warn">{noResult} closed without result</Badge>
+      ) : null}
+      {awaiting > 0 ? (
+        <Badge tone="neutral">{awaiting} result not yet recorded</Badge>
+      ) : null}
+    </div>
+  )
+}
+
 function InvocationResults({
   invocation,
   deviceNames,
+  canOpenDevice,
   endpointID,
   onSelect,
 }: {
   readonly invocation: CommandInvocation
   readonly deviceNames: ReadonlyMap<string, string>
+  readonly canOpenDevice: boolean
   readonly endpointID: string | null
   readonly onSelect: (endpointID: string) => void
 }) {
@@ -602,34 +640,66 @@ function InvocationResults({
     invocation.results[0]
   return (
     <div className="commands-page__details">
-      <p>
+      <section aria-label="Invocation receipt">
+        <p>
+          Accepted for {invocation.targetEndpointIds.length}{' '}
+          {invocation.targetEndpointIds.length === 1 ? 'device' : 'devices'}.
+        </p>
+        <InvocationOutcomes invocation={invocation} />
         <IdentifierCopy
           variant="ghost"
           label="invocation ID"
           value={invocation.id}
         />
-      </p>
-      {invocation.failures?.map((failure) => (
-        <p key={failure.endpointId}>
-          <Badge tone="danger">Failed</Badge>{' '}
-          {deviceNames.get(failure.endpointId) || (
-            <IdentifierCopy
-              variant="ghost"
-              label="device ID"
-              value={failure.endpointId}
-            />
-          )}
-          {': '}
-          {failure.reason === 'requester-ended'
-            ? 'Closed because the requester no longer has access.'
-            : failure.reason === 'attempts-exhausted'
-              ? 'Ended after 5 attempts with no report from the Mac.'
-              : `Not run (${failure.reason}).`}
-        </p>
-      ))}
+      </section>
+      {invocation.failures?.length ? (
+        <section aria-labelledby="command-missing-result-heading">
+          <h3 id="command-missing-result-heading">Closed without a result</h3>
+          <ul>
+            {invocation.failures.map((failure) => {
+              const name =
+                deviceNames.get(failure.endpointId) || 'Device record'
+              return (
+                <li key={failure.endpointId}>
+                  {canOpenDevice ? (
+                    <Link
+                      to={consoleHref('fleet-device', {
+                        deviceId: failure.endpointId,
+                      })}
+                    >
+                      {name}
+                    </Link>
+                  ) : (
+                    deviceNames.get(failure.endpointId) || (
+                      <IdentifierCopy
+                        variant="ghost"
+                        label="device ID"
+                        value={failure.endpointId}
+                      />
+                    )
+                  )}
+                  {': '}
+                  {failure.reason === 'requester-ended'
+                    ? 'Closed because the requester no longer has access.'
+                    : failure.reason === 'attempts-exhausted'
+                      ? 'Delivery attempts ended without a report from the Mac. Execution could not be confirmed.'
+                      : `Closed before a command result was recorded (${failure.reason}).`}
+                </li>
+              )
+            })}
+          </ul>
+          <p>
+            Review the device and its activity before deciding whether to run
+            the command again.
+          </p>
+        </section>
+      ) : null}
       {selected === undefined ? (
         invocation.failures === undefined ? (
-          <p>No results recorded yet.</p>
+          <p>
+            No results recorded yet. Refresh command history to check for a
+            report.
+          </p>
         ) : null
       ) : (
         <>
@@ -654,22 +724,34 @@ function InvocationResults({
             <p>
               {selected.truncated
                 ? 'Output was truncated; it is not the complete command output.'
-                : 'Output capture completed.'}
+                : selected.output === undefined
+                  ? 'No output text was retained for this result.'
+                  : 'Complete captured output from the agent report.'}
             </p>
             <p>
-              Device{' '}
+              {canOpenDevice ? (
+                <Link
+                  to={consoleHref('fleet-device', {
+                    deviceId: selected.endpointId,
+                  })}
+                >
+                  {deviceNames.get(selected.endpointId) || 'Device record'}
+                </Link>
+              ) : (
+                deviceNames.get(selected.endpointId) || 'Device'
+              )}{' '}
               <IdentifierCopy
                 variant="ghost"
                 label="device ID"
                 value={selected.endpointId}
               />{' '}
-              completed{' '}
+              reported a result at{' '}
               <Timestamp
                 value={{ kind: 'rfc3339', value: selected.completedAt }}
               />
             </p>
             <dl>
-              <dt>Operation verdict</dt>
+              <dt>Recorded target outcome</dt>
               <dd>
                 <Badge
                   dot
@@ -685,9 +767,19 @@ function InvocationResults({
               <dt>Derived summary</dt>
               <dd>{JSON.stringify(selected.outputSummary ?? {})}</dd>
             </dl>
-            <pre>
-              <code>{selected.output ?? ''}</code>
-            </pre>
+            {selected.output === undefined ? null : (
+              <pre>
+                <code>{selected.output ?? ''}</code>
+              </pre>
+            )}
+            <details>
+              <summary>Output evidence reference</summary>
+              <IdentifierCopy
+                variant="ghost"
+                label="output manifest digest"
+                value={selected.outputManifestDigest}
+              />
+            </details>
           </section>
         </>
       )}

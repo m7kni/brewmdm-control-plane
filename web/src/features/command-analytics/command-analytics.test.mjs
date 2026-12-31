@@ -312,10 +312,7 @@ test('command analytics page preserves empty and error truth and discloses trunc
   assert.match(page, /administrativeAuthority \?/)
   assert.doesNotMatch(page, /role === 'owner'/)
   assert.match(page, /Disable user-origin analytics/)
-  assert.match(
-    page,
-    /className="ui-panel ui-panel--default"\s+aria-labelledby="user-origin-control-heading"/,
-  )
+  assert.match(page, /<CreateDrawer[\s\S]*?title="Capture settings"/)
   assert.match(page, /<DataErrorState[\s\S]*?subject="command analytics"/)
   assert.match(page, /Results are truncated/)
   assert.match(page, /<DevicePicker[\s\S]*?id="command-analytics-device"/)

@@ -74,17 +74,17 @@ export async function openConsoleSection(page: Page, section: string) {
       await expect(
         page
           .getByRole('complementary')
-          .getByRole('navigation')
-          .getByRole('link', { name: section, exact: true }),
+          .locator('.console-navigation__section')
+          .and(page.getByRole('link', { name: section, exact: true })),
       ).toBeVisible()
       await page
         .getByRole('complementary')
-        .getByRole('navigation')
-        .getByRole('link', { name: section, exact: true })
+        .locator('.console-navigation__section')
+        .and(page.getByRole('link', { name: section, exact: true }))
         .click()
     }
   })
-  if (section !== 'Dashboard') {
+  if (section !== 'Overview') {
     await expect(
       page.getByRole('navigation', {
         name: `${section} navigation`,
@@ -94,7 +94,7 @@ export async function openConsoleSection(page: Page, section: string) {
   }
 }
 
-/** A destination may be in the seven-position strip or its More menu. */
+/** Reach a task through the expanded section or the narrow-screen picker. */
 export async function openConsoleTab(
   page: Page,
   section: string,
@@ -110,9 +110,9 @@ export async function openConsoleTab(
   if (await link.isVisible()) {
     await link.click()
   } else {
-    const more = tabs.getByRole('button', { name: 'More', exact: true })
-    await expect(more).toBeVisible()
-    await more.click()
+    const picker = tabs.getByRole('button')
+    await expect(picker).toContainText(section)
+    await picker.click()
     await page.getByRole('menuitem', { name: label, exact: true }).click()
   }
 }

@@ -33,7 +33,7 @@ import {
   type TableSort,
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { consoleAPIErrorIsStepUp } from '../../lib/console-api-error'
 import {
   enrolmentLabel,
@@ -349,7 +349,9 @@ export function MDMLocalAdminPolicies({
   readonly api: LocalAdminPolicyApi
   readonly nameApi?: EnrolmentNameApi
 }) {
-  const { administrativeAuthority } = useCapabilities()
+  const session = useCapabilities()
+  const { administrativeAuthority } = session
+  const canOpenProfiles = consoleLinkVisible('ade-profiles', session)
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
   const [names, setNames] = useState<EnrolmentNames>(new Map())
   const [selected, setSelected] = useState<string | null>(null)
@@ -450,11 +452,13 @@ export function MDMLocalAdminPolicies({
         <>
           <p>No macOS ADE profile is defined on this server yet.</p>
           <p>
-            An Owner or Admin must create a macOS profile before setting its
-            managed administrator.{' '}
-            <Link to={consoleHref('ade-profiles')}>
-              Open automated enrolment profiles
-            </Link>
+            Managed administrator policies need a macOS automated enrolment
+            profile.{' '}
+            {canOpenProfiles ? (
+              <Link to={consoleHref('ade-profiles')}>
+                Open automated enrolment profiles
+              </Link>
+            ) : null}
           </p>
         </>
       ) : (

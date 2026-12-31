@@ -715,9 +715,32 @@ export function CustomAttributesPage() {
           refreshing={loading}
           label="Refreshing custom attributes"
         >
+          <nav
+            className="console-navigation__tabs"
+            aria-label="Attribute sections"
+          >
+            <ul className="console-navigation__tab-list">
+              <li>
+                <a
+                  className="console-navigation__tab-link"
+                  href="#attribute-definitions"
+                >
+                  Definitions
+                </a>
+              </li>
+              <li>
+                <a
+                  className="console-navigation__tab-link"
+                  href="#attribute-observations"
+                >
+                  Reported values
+                </a>
+              </li>
+            </ul>
+          </nav>
           <Panel>
             {editorOpen ? null : publishFeedback}
-            <h2>Definitions</h2>
+            <h2 id="attribute-definitions">Definitions</h2>
             {linuxSkipped ? <p>{skippedTargetsNotice(linuxSkipped)}</p> : null}
             <Button
               variant="secondary"
@@ -756,7 +779,9 @@ export function CustomAttributesPage() {
                   description={
                     definitionsFiltered
                       ? 'Clear the search to show all custom attribute definitions.'
-                      : 'Publish a definition to start collecting a typed custom attribute.'
+                      : canEdit
+                        ? 'Publish a definition to start collecting a typed custom attribute.'
+                        : 'Definitions appear after an administrator publishes them.'
                   }
                   action={
                     definitionsFiltered ? (
@@ -766,12 +791,25 @@ export function CustomAttributesPage() {
                       >
                         Clear search
                       </Button>
+                    ) : canEdit ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => setEditorOpen(true)}
+                      >
+                        Publish a definition
+                      </Button>
                     ) : undefined
                   }
                 />
               }
             />
-            <h2>Agent-reported values</h2>
+          </Panel>
+          <Panel>
+            <h2 id="attribute-observations">Agent-reported values</h2>
+            <p>
+              Observed values include their source and collection time. Manage
+              what gets collected in Definitions.
+            </p>
             <Button
               variant="secondary"
               size="sm"

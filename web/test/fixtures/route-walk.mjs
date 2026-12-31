@@ -10,7 +10,7 @@ import { consoleAnswer } from './console-walk-api.mjs'
 export function testRouteWalk(chromium, group) {
   // Use the complement so new sections join the walk automatically.
   const inGroup = ({ section }) =>
-    (['Devices', 'Settings'].includes(section)
+    (['Devices', 'Enrolment', 'Settings'].includes(section)
       ? 'devices and settings'
       : 'other sections') === group
   test(
@@ -99,14 +99,6 @@ export function testRouteWalk(chromium, group) {
         )
       // Menus whose links are on the page only while they are open.
       const menus = {
-        More: {
-          button: () =>
-            page
-              .locator('.console-navigation__tabs')
-              .getByRole('button', { name: 'More' }),
-          content: () => page.getByRole('menu'),
-          link: (href) => page.locator(`[role=menuitem][href="${href}"]`),
-        },
         Actions: {
           button: () =>
             page.locator('#console-content button[aria-haspopup="dialog"]', {
@@ -214,8 +206,7 @@ export function testRouteWalk(chromium, group) {
         }
         const links = await visibleLinks()
         for (const [menu, { button, content }] of Object.entries(menus)) {
-          // A section's overflow menu holds the same links on each of its pages.
-          const scope = `${menu} ${menu === 'More' ? route?.section : route?.id}`
+          const scope = `${menu} ${route?.id}`
           if (opened.has(scope) || (await button().count()) === 0) continue
           opened.add(scope)
           await openMenu(menu)
@@ -251,6 +242,14 @@ export function testRouteWalk(chromium, group) {
       }
 
       const follow = async ({ href, menu }) => {
+        // The dashboard keeps individual package links in the breakdown.
+        const breakdown = page
+          .locator('details.dashboard-breakdowns:not([open])')
+          .filter({
+            has: page.locator('a[href="' + href + '"]'),
+          })
+        if ((await breakdown.count()) > 0)
+          await breakdown.locator('summary').first().click()
         if (menu) {
           await openMenu(menu)
           await menus[menu].link(href).click({ timeout: 5000 })

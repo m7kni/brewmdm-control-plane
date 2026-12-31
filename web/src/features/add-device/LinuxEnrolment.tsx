@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { Button, Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Panel, Timestamp, validateUUIDIdentifier } from '../../components'
@@ -302,6 +302,7 @@ function LinuxToken() {
 }
 
 export function LinuxEnrolment() {
+  const { search } = useLocation()
   const [distribution, setDistribution] = useState<Distribution>('ubuntu')
   const [address, setAddress] = useState('')
   const [notice, setNotice] = useState('')
@@ -399,6 +400,7 @@ export function LinuxEnrolment() {
             <Link
               className="ui-inline-link"
               to={consoleHref('enrolment-preauthorisations')}
+              state={{ addDeviceSearch: search }}
             >
               Pre-authorisations
             </Link>
@@ -407,10 +409,13 @@ export function LinuxEnrolment() {
         ) : null}
         <h3>3. Check the machine</h3>
         <p>
-          Look for the host name in All devices. Enrolment can succeed even if
-          the first Homebrew report fails. If the machine already has an
-          enrolment, including after a package reinstall, run{' '}
-          <code>sudo brewmdm status</code> before trying again.
+          Look for the host name in{' '}
+          <Link to={consoleHref('fleet', undefined, { platform: 'linux' })}>
+            All devices
+          </Link>
+          . Enrolment can succeed even if the first Homebrew report fails. If
+          the machine already has an enrolment, including after a package
+          reinstall, run <code>sudo brewmdm status</code> before trying again.
         </p>
         <p>
           To retire a machine, select it in All devices, choose Retire and

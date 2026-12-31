@@ -85,10 +85,6 @@ test(
         .getByRole('navigation', { name: 'Sections', exact: true })
         .getByRole('link', { name: 'Software', exact: true })
         .click()
-      await page
-        .getByRole('navigation', { name: 'Software navigation', exact: true })
-        .getByRole('button', { name: 'More', exact: true })
-        .click()
       await Promise.all([
         page.waitForRequest(
           (request) =>
@@ -96,7 +92,8 @@ test(
             request.url() === `${origin}${policyPath}`,
         ),
         page
-          .getByRole('menuitem', { name: 'Policy terms', exact: true })
+          .getByRole('navigation', { name: 'Software navigation', exact: true })
+          .getByRole('link', { name: 'Policy terms', exact: true })
           .click(),
       ])
       await check(page).toHaveURL(`${origin}/software/policy-terms`)

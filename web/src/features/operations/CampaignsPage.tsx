@@ -6,6 +6,7 @@ import {
   Table,
   Timestamp,
 } from '../../components'
+import { consoleHref } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
   createOperationsApiClient,
@@ -50,7 +51,7 @@ export function CampaignsPage({ cursor }: { readonly cursor?: string }) {
       >
         {(page) => (
           <>
-            <CampaignRows items={page.items} />
+            <CampaignRows items={page.items} cursor={cursor} />
             {page.nextCursor && (
               <Link
                 to={
@@ -68,23 +69,35 @@ export function CampaignsPage({ cursor }: { readonly cursor?: string }) {
   )
 }
 
-export function CampaignRows({ items }: { readonly items: CampaignSummary[] }) {
+export function CampaignRows({
+  items,
+  cursor,
+}: {
+  readonly items: CampaignSummary[]
+  readonly cursor?: string
+}) {
   return (
     <Table
       caption="Campaigns"
       rows={items}
       rowKey={(item) => item.campaignId}
-      rowHref={(item) => '/activity/campaigns/' + item.campaignId}
+      rowHref={(item) =>
+        consoleHref(
+          'campaign-detail',
+          { campaignId: item.campaignId },
+          cursor ? new URLSearchParams({ cursor }) : undefined,
+        )
+      }
       columns={[
         {
           key: 'operation',
           header: 'Operation',
           primary: true,
           render: (item) => (
-            <Link to={'/activity/campaigns/' + item.campaignId}>
+            <>
               {operationLabel(item.operation.kind)}{' '}
               {item.operation.target.identity}
-            </Link>
+            </>
           ),
         },
         {

@@ -71,3 +71,68 @@ test(
     await check(page.getByText('Waiting for this Mac')).toHaveCount(0)
   },
 )
+
+test(
+  'a new employee link requests a download and an expired link closes safely',
+  { timeout: 60_000 },
+  async (t) => {
+    const recipient = await browser.newPage({ acceptDownloads: true })
+    const expired = await browser.newPage()
+    t.after(async () => {
+      await recipient.close()
+      await expired.close()
+    })
+    const bearer = 'A'.repeat(43)
+    const link = `${origin}/enrol#link=${bearer}`
+    const requestPath = '**/api/v1/user-enrolment/link-profile'
+
+    await recipient.route(requestPath, (route) => {
+      const request = route.request()
+      expect(request.method()).toBe('POST')
+      expect(new URL(request.url()).search).toBe('')
+      expect(new URLSearchParams(request.postData()).get('token')).toBe(bearer)
+      return route.fulfill({
+        headers: {
+          'Content-Disposition': 'attachment; filename="fixture.mobileconfig"',
+        },
+        body: 'Synthetic enrolment profile',
+      })
+    })
+    await recipient.goto(link)
+    const download = recipient.getByRole('button', {
+      name: 'Download enrolment profile',
+    })
+    await expect(download).toBeVisible()
+    await expect(recipient).toHaveURL(`${origin}/enrol`)
+    const [attachment] = await Promise.all([
+      recipient.waitForEvent('download'),
+      download.click(),
+    ])
+    expect(attachment.suggestedFilename()).toBe('fixture.mobileconfig')
+    await expect(recipient.getByRole('status')).toContainText(
+      'Download requested',
+    )
+
+    await expired.route(requestPath, (route) =>
+      route.fulfill({
+        status: 303,
+        headers: { Location: '/enrol?invitation=closed' },
+      }),
+    )
+    await expired.goto(link)
+    await expired
+      .getByRole('button', { name: 'Download enrolment profile' })
+      .click()
+    await expect(
+      expired.getByText('Link unavailable', { exact: true }),
+    ).toBeVisible()
+    await expect(expired.getByRole('status')).toContainText(
+      'ask your administrator for a new one',
+    )
+    await expect(
+      expired.getByRole('button', { name: 'Download enrolment profile' }),
+    ).toHaveCount(0)
+    await expect(expired.locator('input[name=token]')).toHaveCount(0)
+    await expect(expired).toHaveURL(`${origin}/enrol`)
+  },
+)

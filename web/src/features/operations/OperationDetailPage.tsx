@@ -1,3 +1,4 @@
+import { operationsReturnHref } from './activity-links'
 import { useConsolePoll } from '../../lib/use-console-poll'
 import {
   useCallback,
@@ -46,6 +47,7 @@ import {
   retryOperationBreakdown,
 } from './operation-presentation'
 import {
+  canonicalUUID,
   createOperationsApiClient,
   operationTargetFiltersFromSearchParams,
   operationTargetFiltersToSearchParams,
@@ -322,17 +324,38 @@ export function OperationDetailPage({
     typeof origin.auditTimelineQuery === 'string'
       ? new URLSearchParams(origin.auditTimelineQuery)
       : null
+  const campaignId =
+    origin !== null &&
+    typeof origin === 'object' &&
+    'campaignId' in origin &&
+    canonicalUUID(origin.campaignId)
+      ? origin.campaignId
+      : undefined
+  const campaignQuery = new URLSearchParams()
+  if (campaignId && origin !== null && typeof origin === 'object') {
+    if ('failedOnly' in origin && origin.failedOnly === true)
+      campaignQuery.set('failed', '1')
+    if ('cursor' in origin && canonicalUUID(origin.cursor))
+      campaignQuery.set('cursor', origin.cursor)
+  }
   const returnLink = (
     <Link
       className={actionClassName({ variant: 'link' })}
       data-slot="button"
+      state={campaignId ? navigationState : undefined}
       to={
-        auditQuery === null
-          ? operationsReturnHref(navigationState)
-          : consoleHref('audit-export', undefined, auditQuery)
+        auditQuery !== null
+          ? consoleHref('audit-export', undefined, auditQuery)
+          : campaignId
+            ? consoleHref('campaign-detail', { campaignId }, campaignQuery)
+            : operationsReturnHref(navigationState)
       }
     >
-      {auditQuery === null ? 'Back to Operations' : 'Back to Audit log'}
+      {auditQuery !== null
+        ? 'Back to Audit log'
+        : campaignId
+          ? 'Back to campaign'
+          : 'Back to Operations'}
     </Link>
   )
   if (operationId === undefined)
@@ -734,16 +757,7 @@ export function operationTargetPagingDisabled(
   return targetLoading || state === 'loading'
 }
 
-export function operationsReturnHref(state: unknown): string {
-  const query =
-    state !== null &&
-    typeof state === 'object' &&
-    'operationListQuery' in state &&
-    typeof state.operationListQuery === 'string'
-      ? new URLSearchParams(state.operationListQuery).toString()
-      : ''
-  return query === '' ? '/activity' : `/activity?${query}`
-}
+export { operationsReturnHref } from './activity-links'
 
 export function retainOperationForRoute(
   operation: OperationDetailV1 | null,

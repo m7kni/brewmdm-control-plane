@@ -444,8 +444,8 @@ for (const colorScheme of ['light', 'dark']) {
       snapshot = { ...checkedIn, mdmDeclarations: declarationReport }
       await page
         .getByRole('complementary')
-        .getByRole('navigation')
-        .getByRole('link', { name: 'Dashboard', exact: true })
+        .getByRole('navigation', { name: 'Sections' })
+        .locator('a[href="/"]')
         .click()
       await check(noIssues).toBeVisible()
       await check(

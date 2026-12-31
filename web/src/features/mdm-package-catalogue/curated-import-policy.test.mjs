@@ -262,12 +262,12 @@ async function fixture(
       await expect(signInPrompt).toBeHidden()
     },
     async open() {
-      await page.goto(`${origin}/library`)
+      await page.goto(`${origin}/software`)
       await page
         .locator('#console-content')
         .waitFor({ state: 'visible', timeout: 20_000 })
       const tabs = page.getByRole('navigation', {
-        name: 'Library navigation',
+        name: 'Software navigation',
         exact: true,
       })
       await tabs

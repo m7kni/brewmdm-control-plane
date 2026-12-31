@@ -60,10 +60,6 @@ test(
         .getByRole('navigation', { name: 'Sections', exact: true })
         .getByRole('link', { name: 'Devices', exact: true })
         .click()
-      await page
-        .getByRole('navigation', { name: 'Devices navigation', exact: true })
-        .getByRole('button', { name: 'More', exact: true })
-        .click()
       const [profilesResponse] = await Promise.all([
         page.waitForResponse(
           (response) =>
@@ -71,7 +67,8 @@ test(
             response.url() === `${origin}${profilesPath}`,
         ),
         page
-          .getByRole('menuitem', { name: 'Managed administrator', exact: true })
+          .getByRole('navigation', { name: 'Devices navigation', exact: true })
+          .getByRole('link', { name: 'Managed administrator', exact: true })
           .click(),
       ])
       check(profilesResponse.status()).toBe(200)

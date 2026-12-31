@@ -364,9 +364,15 @@ function OperationLists() {
     void loadEndpoints()
   }, [loadEndpoints, mayCreate])
 
-  const [activeList, setActiveList] = useState<'operations' | 'schedules'>(
-    'operations',
-  )
+  const activeList =
+    parameters.get('list') === 'schedules' ? 'schedules' : 'operations'
+  function setActiveList(list: 'operations' | 'schedules') {
+    if (list === activeList) return
+    const next = operationListParameters(parameters)
+    if (list === 'schedules') next.set('list', list)
+    else next.delete('list')
+    setParameters(next)
+  }
 
   if (!mayRead) return <OperationsPermissionDenied />
   const showingOperationQuery = operationListResponseMatchesQuery(

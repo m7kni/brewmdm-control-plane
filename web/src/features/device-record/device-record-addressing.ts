@@ -112,6 +112,8 @@ export function deviceRecordReturnTo(value: string | null): string | null {
     !/^\/software\/packages\/[^/]+$/u.test(url.pathname) &&
     url.pathname !== '/library/signed-packages' &&
     url.pathname !== '/library/declarations' &&
+    value !== '/#policy-deviations' &&
+    value !== '/#invalid-declarations' &&
     !/^\/devices\/users\/[^/]+$/u.test(url.pathname)
   )
     return null

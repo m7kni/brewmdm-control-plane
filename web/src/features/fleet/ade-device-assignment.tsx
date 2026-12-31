@@ -7,16 +7,13 @@ import {
   consoleAPIErrorIsStepUp,
   toConsoleAPIError,
 } from '../../lib/console-api-error'
+import { ADEAssignmentReview } from '../ade-profiles/ADEAssignmentReview'
 import { ChangeFollower } from '../ade-profiles/ADEProfilesPage'
 import type {
   ADEProfilePage,
   ADEProfilesAPI,
 } from '../ade-profiles/ade-profiles-api'
-import {
-  assignmentIntro,
-  selectionText,
-  submissionFailure,
-} from '../ade-profiles/ade-profiles-presentation'
+import { submissionFailure } from '../ade-profiles/ade-profiles-presentation'
 import type { ADEDevice } from './ade-api'
 
 /** Assign an existing profile using the same recorded change as the profile page. */
@@ -163,20 +160,20 @@ export function ADEAssignmentDrawer({
                   </NativeSelect>
                 </Field>
               )}
-              {profile ? <p>{assignmentIntro(profile)}</p> : null}
-              <p role="status">
-                {selectionText(
-                  devices.length,
-                  page.devicesPerAssignment,
+              <ADEAssignmentReview
+                profile={profile ?? null}
+                count={devices.length}
+                maximum={page.devicesPerAssignment}
+                replaced={
                   profile
                     ? devices.filter(
                         (device) =>
                           device.profileUuid !== null &&
                           device.profileUuid !== profile.profileUuid,
                       ).length
-                    : 0,
-                )}
-              </p>
+                    : 0
+                }
+              />
             </>
           )}
           {loadFailed ? (

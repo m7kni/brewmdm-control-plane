@@ -4,6 +4,7 @@ import {
   type MDMIssuedEnrolmentProfileState,
 } from '../../admin-api'
 import {
+  Badge,
   DataEmptyState,
   QueryBoundary,
   Table,
@@ -12,6 +13,13 @@ import {
 import { useConsoleQuery } from '../../lib/use-console-query'
 
 const ownerApi = createOwnerApiClient()
+
+const stateTone = {
+  unused: 'neutral',
+  used: 'success',
+  expired: 'warn',
+  withdrawn: 'danger',
+} as const satisfies Record<MDMIssuedEnrolmentProfileState, string>
 
 const stateText: Readonly<Record<MDMIssuedEnrolmentProfileState, string>> = {
   unused: 'Not used yet',
@@ -56,7 +64,18 @@ export function IssuedProfilesTable({
         {
           key: 'state',
           header: 'Status',
-          render: (profile) => stateText[profile.state],
+          render: (profile) => (
+            <Badge tone={stateTone[profile.state]}>
+              {stateText[profile.state]}
+            </Badge>
+          ),
+        },
+        {
+          key: 'expiresAt',
+          header: 'Profile expiry',
+          render: (profile) => (
+            <Timestamp value={{ kind: 'rfc3339', value: profile.expiresAt }} />
+          ),
         },
       ]}
     />
@@ -87,7 +106,16 @@ export function IssuedProfilesSection() {
         ),
       }}
     >
-      {(items) => <IssuedProfilesTable profiles={items} />}
+      {(items) => (
+        <>
+          <p>
+            Issuance records show when someone downloaded a profile and whether
+            a device used it. Check device records for confirmed enrolment and
+            agent links.
+          </p>
+          <IssuedProfilesTable profiles={items} />
+        </>
+      )}
     </QueryBoundary>
   )
 }

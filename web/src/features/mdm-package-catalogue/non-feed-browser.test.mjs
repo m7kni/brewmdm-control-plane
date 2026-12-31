@@ -176,9 +176,9 @@ test(
         return route.fulfill({ status: 404, json: { error: 'not-found' } })
       })
 
-      await page.goto(`${origin}/library`, { waitUntil: 'commit' })
+      await page.goto(`${origin}/software`, { waitUntil: 'commit' })
       const navigation = page.getByRole('navigation', {
-        name: 'Library navigation',
+        name: 'Software navigation',
       })
       await navigation
         .getByRole('link', { name: 'Signed packages', exact: true })
