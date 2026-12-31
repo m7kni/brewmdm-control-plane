@@ -24,7 +24,10 @@ import {
   type MDMDeclarations,
 } from './mdm-declarations-api'
 
-import { ProductivityBuilder } from './ProductivityBuilder'
+import {
+  isAuthoredDeclaration,
+  ProductivityBuilder,
+} from './ProductivityBuilder'
 import { AssignedGroups } from '../library-assignments/AssignedGroups'
 import {
   useAssignedGroups,
@@ -83,7 +86,7 @@ function channelsText(item: Declaration): string {
 // The diagnostics collection includes service records with no editor. Only
 // an operator declaration returned by the library read identifies an owner.
 function libraryOwner(library: Library | null | undefined, item: Declaration) {
-  if (item.origin !== 'operator') return undefined
+  if (!isAuthoredDeclaration(item)) return undefined
   return library?.items.find(
     (candidate) =>
       candidate.kind === 'declaration' &&
@@ -104,7 +107,7 @@ function AssignmentOwner({
   readonly canChange: boolean
 }) {
   const { search } = useLocation()
-  if (item.origin !== 'operator')
+  if (!isAuthoredDeclaration(item))
     return (
       <>
         {item.class === 'activation'
