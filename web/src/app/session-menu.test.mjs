@@ -3,6 +3,7 @@ import test from 'node:test'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
 import { browserLaunchOptions } from '../../e2e/fixtures/browser-network-isolation.ts'
+import { consoleAnswer } from '../../test/fixtures/console-walk-api.mjs'
 
 const anonymousSession = {
   absoluteExpiresAt: null,
@@ -32,6 +33,12 @@ function operatorMenu(root) {
   return root.locator('summary').filter({
     has: root.page().getByText('Fixture operator', { exact: true }),
   })
+}
+
+function displayDensity(root, choice) {
+  return root
+    .getByRole('group', { name: 'Display density', exact: true })
+    .getByRole('button', { name: choice, exact: true })
 }
 
 test(
@@ -100,6 +107,15 @@ test(
         'data-appearance',
         'dark',
       )
+      await expect(displayDensity(footer, 'Compact')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      await displayDensity(footer, 'Comfortable').click()
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-density',
+        'comfortable',
+      )
       session = { ...operatorSession, displayName: null }
       await footer.getByRole('button', { name: 'Refresh session' }).click()
       await expect(
@@ -116,6 +132,10 @@ test(
       await expect(
         drawer.getByRole('button', { name: 'Dark', exact: true }),
       ).toHaveAttribute('aria-pressed', 'true')
+      await expect(displayDensity(drawer, 'Comfortable')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
       await drawer
         .getByRole('button', { name: 'Sign out', exact: true })
         .click()
@@ -128,6 +148,129 @@ test(
         page.getByRole('status').filter({ hasText: 'You are signed out.' }),
       ).toBeVisible()
       await expect(footer).toHaveCount(0)
+      await expect(page.locator('html[data-density]')).toHaveCount(0)
+    } finally {
+      await browser?.close()
+      await server.close()
+    }
+  },
+)
+
+test(
+  'display density follows the operator across tabs and survives unavailable browser storage',
+  { timeout: 60_000 },
+  async () => {
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0 },
+    })
+    let browser
+    try {
+      await server.listen()
+      const url = `http://127.0.0.1:${server.httpServer.address().port}`
+      browser = await chromium.launch({
+        headless: true,
+        ...browserLaunchOptions(),
+      })
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 900 },
+        serviceWorkers: 'block',
+      })
+      const first = await context.newPage()
+      const second = await context.newPage()
+      const reader = { ...operatorSession, capabilities: ['fleet.read'] }
+      let secondSession = reader
+      const writes = []
+      await context.route('**/api/v1/**', async (route) => {
+        const request = route.request()
+        const url = new URL(request.url())
+        const path = url.pathname
+        if (request.method() !== 'GET') writes.push(path)
+        if (path === '/api/v1/session')
+          return route.fulfill({
+            headers: {
+              'Set-Cookie':
+                '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+            },
+            json: request.frame().page() === first ? reader : secondSession,
+          })
+        const json = consoleAnswer(path, url)
+        return json === undefined
+          ? route.fulfill({ status: 503, json: {} })
+          : route.fulfill({ json })
+      })
+
+      const openProfile = async (tab) => {
+        const footer = tab.locator('[data-slot="app-shell-sidebar-footer"]')
+        await operatorMenu(footer).click()
+        return footer
+      }
+      const expectDensity = (tab, density) =>
+        expect(tab.locator('html')).toHaveAttribute('data-density', density)
+
+      await first.goto(url + '/devices')
+      let profile = await openProfile(first)
+      const deviceRow = first
+        .getByRole('table', { name: 'All devices', exact: true })
+        .getByRole('row')
+        .filter({ has: first.getByRole('link', { name: 'Lab Mac' }) })
+      await expect(deviceRow).toBeVisible()
+      const rowHeight = () =>
+        deviceRow.evaluate((row) => row.getBoundingClientRect().height)
+      const compactHeight = await rowHeight()
+      await displayDensity(profile, 'Comfortable').click()
+      await expectDensity(first, 'comfortable')
+      await expect.poll(rowHeight).toBeGreaterThan(compactHeight)
+      await first.reload()
+      profile = await openProfile(first)
+      await expect(displayDensity(profile, 'Comfortable')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      await second.goto(url)
+      await expectDensity(second, 'comfortable')
+      await displayDensity(profile, 'Compact').click()
+      await expectDensity(second, 'compact')
+      await displayDensity(profile, 'Comfortable').click()
+      await expectDensity(second, 'comfortable')
+
+      secondSession = {
+        ...reader,
+        userId: '22222222-2222-4222-8222-222222222222',
+      }
+      await second.reload()
+      let secondProfile = await openProfile(second)
+      await expectDensity(second, 'compact')
+      await displayDensity(secondProfile, 'Comfortable').click()
+      await displayDensity(secondProfile, 'Compact').click()
+      await expectDensity(second, 'compact')
+      await first.reload()
+      await expectDensity(first, 'comfortable')
+
+      const key = `brewmdm.console.density.v1:${operatorSession.userId}`
+      await second.evaluate(
+        (name) => localStorage.setItem(name, 'invalid'),
+        key,
+      )
+      await expectDensity(first, 'compact')
+
+      await second.addInitScript(() => {
+        Object.defineProperty(window, 'localStorage', {
+          get() {
+            throw new DOMException('Storage is blocked', 'SecurityError')
+          },
+        })
+      })
+      await second.reload()
+      secondProfile = await openProfile(second)
+      await expectDensity(second, 'compact')
+      await displayDensity(secondProfile, 'Comfortable').click()
+      await expectDensity(second, 'comfortable')
+      await expect(
+        secondProfile.getByRole('status').filter({
+          hasText: 'This browser could not save your spacing',
+        }),
+      ).toBeVisible()
+      assert.deepEqual(writes, [], 'changing density used only browser storage')
     } finally {
       await browser?.close()
       await server.close()

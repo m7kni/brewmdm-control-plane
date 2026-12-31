@@ -1,8 +1,55 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 
 export type Appearance = 'system' | 'light' | 'dark'
+type DisplayDensity = 'compact' | 'comfortable'
 
 const appearanceStorageKey = 'brewmdm.appearance'
+
+function readDensity(key: string | null): DisplayDensity {
+  try {
+    if (key && window.localStorage.getItem(key) === 'comfortable')
+      return 'comfortable'
+  } catch {
+    // Private browsing can prevent access to storage altogether.
+  }
+  return 'compact'
+}
+
+// The authenticated session is keyed by operator and survives drawer moves.
+export function useDisplayDensity(userId: string | null) {
+  const key = userId ? `brewmdm.console.density.v1:${userId}` : null
+  const [density, setDensity] = useState(() => readDensity(key))
+  const [sessionOnly, setSessionOnly] = useState(false)
+
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.setAttribute('data-density', density)
+    return () => root.removeAttribute('data-density')
+  }, [density])
+
+  useEffect(() => {
+    if (!key) return
+    const synchronise = (event: StorageEvent) => {
+      if (event.key !== key && event.key !== null) return
+      // Read the latest choice even if another tab queued several updates.
+      setDensity(readDensity(key))
+      setSessionOnly(false)
+    }
+    window.addEventListener('storage', synchronise)
+    return () => window.removeEventListener('storage', synchronise)
+  }, [key])
+
+  const changeDensity = (next: DisplayDensity) => {
+    setDensity(next)
+    try {
+      if (key) window.localStorage.setItem(key, next)
+      setSessionOnly(!key)
+    } catch {
+      setSessionOnly(true)
+    }
+  }
+  return { density, changeDensity, sessionOnly }
+}
 
 type AppearanceRoot = Pick<
   HTMLElement,

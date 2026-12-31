@@ -3,7 +3,6 @@ import { Link, NavLink, useLocation } from 'react-router'
 import { Books, ChartBar, Desktop, Gear, Package, Pulse, ShieldCheck } from '@phosphor-icons/react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@m7kni/ui'
 import { useCapabilities } from '../auth/CapabilityContext'
-import type { Appearance } from '../lib/appearance'
 import {
   consoleRouteForPath,
   consoleRoutes,
@@ -165,25 +164,31 @@ export function SectionTabs() {
   )
 }
 
-export function AppearanceControl({
-  appearance,
+export function DisplayControl<T extends string>({
+  heading,
+  label = heading,
+  options,
+  value,
   onChange,
 }: {
-  appearance: Appearance
-  onChange: (next: Appearance) => void
+  heading: string
+  label?: string
+  options: readonly T[]
+  value: T
+  onChange: (next: T) => void
 }) {
   const headingId = useId()
 
   return (
     <section className="appearance-control" aria-labelledby={headingId}>
       <h2 className="appearance-control__heading" id={headingId}>
-        Appearance
+        {heading}
       </h2>
-      <div className="appearance-control__options" role="group" aria-label="Appearance preference">
-        {(['system', 'light', 'dark'] as const).map((option) => (
+      <div className="appearance-control__options" role="group" aria-label={label}>
+        {options.map((option) => (
           <button
-            aria-pressed={appearance === option}
-            className={appearance === option ? 'appearance-control__option appearance-control__option--selected' : 'appearance-control__option'}
+            aria-pressed={value === option}
+            className={value === option ? 'appearance-control__option appearance-control__option--selected' : 'appearance-control__option'}
             key={option}
             onClick={() => onChange(option)}
             type="button"
