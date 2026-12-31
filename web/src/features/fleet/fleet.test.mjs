@@ -251,10 +251,6 @@ const {
   packageResponseMatchesQuery,
   resolvePackageStream,
 } = await server.ssrLoadModule('/src/features/packages/PackageFleetHistory.tsx')
-// Loaded here so that its clients capture the fixture fetch.
-const { FleetTriageView } = await server.ssrLoadModule(
-  '/src/features/fleet/FleetTriageView.tsx',
-)
 globalThis.fetch = originalFetch
 const { CapabilityContext } = await server.ssrLoadModule(
   '/src/auth/CapabilityContext.tsx',
@@ -2846,6 +2842,7 @@ function fleetPageFixture(t, pathname, cookie = '') {
   const navigator = {
     createHref: ({ search }) => `${pathname}${search}`,
     push: ({ search }, state) => navigate(search, 'PUSH', state),
+    replace: ({ search }, state) => navigate(search, 'REPLACE', state),
   }
   contexts.set(UNSAFE_NavigationContext, { basename: '/', navigator })
   navigate('', 'POP')
@@ -3363,7 +3360,7 @@ test('the All devices toolbar offers a real link-manager destination to enrolmen
   const markup = renderRoutedMarkup(render())
   assert.match(
     markup,
-    /<a\b[^>]*href="\/devices\/enrolment\/mdm\?view=links"[^>]*>Enrolment links<\/a>/,
+    /<a\b[^>]*href="\/devices\/enrolment\/mdm\?view=links"[^>]*>Manage enrolment links<\/a>/,
   )
 })
 
@@ -9333,7 +9330,7 @@ test('Fleet triage shows its rows while group membership is still being read', a
   const pending = deferred()
   const render = mountReadPage(
     t,
-    FleetTriageView,
+    FleetPage,
     '/devices',
     {},
     async (request) => {
@@ -9357,13 +9354,13 @@ test('Fleet triage shows its rows while group membership is still being read', a
   const loading = renderRoutedMarkup(render())
   assert.ok(
     loading.includes(`/devices/${agent.id}`),
-    'triage rows wait for group membership',
+    'Triage must show rows before group membership completes',
   )
-  assert.match(loading, /Loading…/u)
+  assert.match(loading, /Compliance and group membership are still loading/u)
   pending.resolve(new Response(null, { status: 503 }))
   await settleRead()
   const failed = renderRoutedMarkup(render())
-  assert.match(failed, /Groups could not be read/u)
+  assert.match(failed, /The group membership could not be loaded/u)
   assert.ok(failed.includes(`/devices/${agent.id}`))
 })
 
@@ -11731,7 +11728,7 @@ test('Devices retains record links and selected CSV columns under URL filters wi
     const valuesAfterName = [...row.matchAll(/<td\b[^>]*>(.*?)<\/td>/gu)]
       .slice(1)
       .map(([, content]) => content.replace(/<[^>]*>/gu, ''))
-    assert.deepEqual(valuesAfterName, values)
+    assert.deepEqual(valuesAfterName, ['Checking in', ...values])
   }
   const waiting = deviceRow(unfiltered, links.ade)
   assert.match(waiting, />Mac mini</u)
@@ -11979,4 +11976,24 @@ test('a field that determines device access is read-only beside an editable fiel
   const markup = renderRoutedMarkup(render())
   assert.match(markup, /fleet-wide access/)
   assert.doesNotMatch(markup, /Add a tag/)
+})
+
+test('filter edits keep only source depths that still describe the same read', () => {
+  const query = 'search=first&agentPages=2&mdmPages=3&adePages=4&devicePage=2'
+  const common = { sort: 'createdAt', direction: 'desc' }
+  const update = (view, patch) =>
+    fleetFiltersToSearchParams(
+      { ...common, ...patch },
+      new URLSearchParams(view + query),
+    )
+  const local = update('view=triage&', { search: 'second' })
+  assert.equal(local.get('agentPages'), '2')
+  assert.equal(local.get('mdmPages'), '3')
+  assert.equal(local.has('devicePage'), false)
+  const remote = update('', { search: 'second' })
+  for (const key of ['agentPages', 'mdmPages', 'adePages', 'devicePage'])
+    assert.equal(remote.has(key), false)
+  const retired = update('view=triage&', { retired: true })
+  assert.equal(retired.has('agentPages'), false)
+  assert.equal(retired.has('mdmPages'), false)
 })

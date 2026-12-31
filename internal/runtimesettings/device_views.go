@@ -85,11 +85,24 @@ func validateDeviceViewPreferences(columns *string, views []PersonalDeviceView) 
 		if err != nil {
 			return false
 		}
+		if parameters.Has("filter") && parameters.Get("view") != "triage" {
+			return false
+		}
 		for key, values := range parameters {
 			if len(values) != 1 || strings.ContainsFunc(values[0], unicode.IsControl) {
 				return false
 			}
 			switch key {
+			case "view":
+				if values[0] != "triage" {
+					return false
+				}
+			case "filter":
+				switch values[0] {
+				case "all", "attention", "stale", "never-seen", "mdm-only", "agent-and-mdm":
+				default:
+					return false
+				}
 			case "columns":
 				if len(values[0]) > deviceViewLimits.ColumnsBytes || !deviceViewColumns.MatchString(values[0]) {
 					return false

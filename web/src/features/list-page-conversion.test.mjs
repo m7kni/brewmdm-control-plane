@@ -69,8 +69,7 @@ const pages = [
     name: 'FleetPage',
     path: '/devices',
     title: 'All devices',
-    subtitle:
-      'Every agent-enrolled, MDM-only, dual-channel and ADE-pending device in one list.',
+    subtitle: 'Agent, MDM and Apple enrolment records.',
     toolbar: ['Fleet list controls', 'Download visible CSV'],
   },
   {

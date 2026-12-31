@@ -82,7 +82,11 @@ test(
     })
     await page.goto(origin + '/devices')
     await page
-      .getByRole('link', { name: 'Enrolment links' })
+      .locator('summary')
+      .filter({ hasText: /^More actions$/u })
+      .click({ timeout: 10000 })
+    await page
+      .getByRole('link', { name: 'Manage enrolment links', exact: true })
       .click({ timeout: 10000 })
     await page.getByLabel('Expiry', { exact: true }).selectOption('custom')
     await page
@@ -249,7 +253,11 @@ test(
 
     await page.goto(origin + '/devices')
     await page
-      .getByRole('link', { name: 'Enrolment links' })
+      .locator('summary')
+      .filter({ hasText: /^More actions$/u })
+      .click({ timeout: 10000 })
+    await page
+      .getByRole('link', { name: 'Manage enrolment links', exact: true })
       .click({ timeout: 10000 })
 
     // 1. Preset expiry (7 days), including an uncertain failure retry that must

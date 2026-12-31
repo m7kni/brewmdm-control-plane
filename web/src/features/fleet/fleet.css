@@ -95,7 +95,7 @@
 
 .fleet-filters__search {
   position: relative;
-  flex: 1 1 13rem;
+  flex: 1 1 9rem;
   min-width: 0;
 }
 
@@ -113,7 +113,7 @@
 }
 
 .console-list-page__filters:has(.fleet-filters) {
-  flex-basis: min(100%, 21.5rem);
+  flex-basis: min(100%, 25rem);
 }
 
 .console-list-page__filters:has(.fleet-filters__more[open]),
@@ -123,6 +123,14 @@
 
 .fleet-filters__more[open] summary svg:last-child {
   transform: rotate(180deg);
+}
+
+.fleet-filters__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-block-start: var(--space-2);
+  font-size: var(--font-size-sm);
 }
 
 .fleet-filters__fields {
@@ -591,5 +599,283 @@
   .fleet-platform-filter-scope input,
   .fleet-platform-filter-scope select {
     width: 100%;
+  }
+}
+
+@media (min-width: 75rem) {
+  .console-list-page:has(.fleet-inventory)
+    .console-list-page__toolbar:not(:has(.fleet-filters__more[open])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .fleet-filters:not(:has(.fleet-filters__more[open])) .fleet-filters__search {
+    flex-basis: 0;
+  }
+
+  .fleet-views {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .fleet-inventory .fleet-table [data-label='Last seen'] details:not([open]) {
+    display: inline-block;
+    margin-inline-start: var(--space-1);
+    max-width: 4.5rem;
+    vertical-align: middle;
+  }
+}
+
+/* The shell places the header outside the collection. Keep the scope
+   beside the heading when there is room, and let it wrap on phones. */
+main:has(.fleet-inventory) .console-page-header__text {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
+main:has(.fleet-inventory) .console-page-header__description {
+  font-size: var(--font-size-sm);
+}
+
+.console-list-page:has(.fleet-inventory) > .console-page-header {
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.console-list-page:has(.fleet-inventory) .console-list-page__toolbar {
+  align-items: start;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+}
+
+.fleet-inventory__count {
+  margin: 0;
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet-inventory__sources {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fleet-inventory__sources:empty {
+  display: none;
+}
+
+.fleet-tools {
+  position: relative;
+}
+
+.fleet-tools > summary {
+  list-style: none;
+}
+
+.fleet-tools > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fleet-tools__menu {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + var(--space-2));
+  inset-inline-end: 0;
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  width: max-content;
+  max-width: min(24rem, calc(100vw - var(--space-6)));
+  padding: var(--space-3);
+  background: var(--color-bg-surface);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-group);
+  box-shadow: var(--console-shadow-md);
+  font-size: var(--font-size-sm);
+}
+
+.fleet-tools__menu > p {
+  margin: 0;
+  color: var(--color-fg-soft);
+}
+
+.fleet-inventory .fleet-table [data-slot='table-container'] {
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+}
+
+.fleet-inventory .fleet-table [data-label='Last seen'] svg {
+  max-width: 100%;
+}
+
+.fleet-inventory .fleet-table .fleet-table__device-link {
+  display: inline-block;
+  max-width: min(36ch, 28vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-semibold);
+  scroll-margin-block: var(--space-12);
+}
+
+.fleet-table__identity-context {
+  display: block;
+  max-width: 36ch;
+  color: var(--color-fg-soft);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.fleet-inventory .fleet-table .console-table__primary {
+  width: min(36ch, 28vw);
+  white-space: normal;
+}
+
+@media (max-width: 39.99rem) {
+  .console-list-page:has(.fleet-inventory) > .console-page-header {
+    gap: var(--space-2);
+  }
+
+  .console-list-page:has(.fleet-inventory) .console-page-header__actions,
+  .console-list-page:has(.fleet-inventory) .console-list-page__actions {
+    position: relative;
+  }
+
+  .fleet-filters:not(:has(.fleet-filters__more[open])) .fleet-filters__search {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  .fleet-filters .fleet-views {
+    flex: 1;
+  }
+
+  .fleet-tools {
+    position: static;
+  }
+
+  .fleet-tools__menu {
+    inset-inline: 0 auto;
+  }
+
+  .fleet-inventory .fleet-table .console-table__primary,
+  .fleet-inventory .fleet-table .fleet-table__device-link {
+    width: auto;
+    max-width: 100%;
+  }
+
+  .fleet-inventory
+    .fleet-table
+    [data-slot='table-body']
+    [data-slot='table-row'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-content: start;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .fleet-inventory .fleet-table [data-slot='table-cell'][data-label] {
+    display: block;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .fleet-inventory .fleet-table [data-label]::before {
+    display: block;
+    font-size: var(--font-size-xs);
+  }
+
+  .fleet-inventory .fleet-table [data-label='Select']::before,
+  .fleet-inventory .fleet-table [data-label='Status']::before {
+    content: none;
+  }
+
+  .fleet-inventory .fleet-table .console-table__primary {
+    grid-column: 1 / -1;
+  }
+
+  .fleet-inventory .fleet-table [data-label='Select'] {
+    order: 1;
+    text-align: end;
+  }
+
+  .fleet-inventory .fleet-table [data-label='Status'] {
+    order: 1;
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  /* Keep the first phone card focused on identity, state and contact. The rest
+     stays in the chosen columns under the same device. */
+  .fleet-inventory .fleet-table [data-label='Management'],
+  .fleet-inventory .fleet-table [data-label='Last seen'] {
+    order: 2;
+  }
+
+  .fleet-inventory
+    .fleet-table
+    [data-slot='table-cell']:not(
+      .console-table__primary,
+      [data-label='Select'],
+      [data-label='Status'],
+      [data-label='Management'],
+      [data-label='Last seen']
+    ) {
+    order: 3;
+  }
+}
+
+/* Keep device names readable inside the horizontally scrolling table. */
+@media (min-width: 40rem) and (max-width: 63.99rem) {
+  .fleet-inventory .fleet-table .console-table__primary {
+    min-width: 10rem;
+  }
+}
+
+/* Compact laptop rows keep short values together and leave variable
+   identifiers, group lists and expanded evidence free to wrap. */
+@media (min-width: 64rem) and (pointer: fine) {
+  html[data-density='compact'] .fleet-inventory .fleet-table {
+    & :is([data-slot='table-cell'], [data-slot='table-head']) {
+      padding-inline: var(--space-1);
+      font-size: var(--font-size-sm);
+      vertical-align: middle;
+    }
+
+    & [data-slot='table-cell'] {
+      padding-block: calc(var(--space-1) / 2);
+      line-height: 1.35;
+    }
+
+    & .console-table__primary {
+      width: auto;
+      min-width: 12ch;
+    }
+
+    &
+      :is(
+        [data-label='Last seen'] time,
+        [data-label='Compliance'] span,
+        [data-label='OS version'] .ui-machine-value
+      ) {
+      white-space: nowrap;
+    }
+
+    /* Pending ADE adds a management badge and a longer status label.
+       Keep identities readable and let long values wrap between words. */
+    &:has([data-label='Management'] [data-slot='status-word']) {
+      & .console-table__primary {
+        min-width: 17ch;
+      }
+
+      & [data-label='OS version'] .ui-machine-value,
+      & [data-label='Status'] .ui-badge--warn {
+        white-space: normal;
+        overflow-wrap: normal;
+      }
+    }
   }
 }

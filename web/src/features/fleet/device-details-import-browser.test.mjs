@@ -102,7 +102,14 @@ test(
     })
     await page.goto(origin + '/devices')
     await page
-      .getByRole('link', { name: 'Device details' })
+      .locator('summary')
+      .filter({ hasText: /^More actions$/u })
+      .click({ timeout: 10000 })
+    await page
+      .getByRole('link', {
+        name: 'Import or export device metadata CSV',
+        exact: true,
+      })
       .click({ timeout: 10000 })
     await page.getByLabel('CSV file').setInputFiles({
       name: 'devices.csv',
