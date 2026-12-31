@@ -3105,7 +3105,8 @@ export function TargetsStep({
   // ticked devices only, then puts the preview on screen; the cohort publish
   // waits for a second click on that preview.
   const act = async (overrideReason: string) => {
-    if (platformBlocked) return
+    if (platformBlocked || (writesBeforePreview && overrideReason !== ''))
+      return
     // A refusal from an earlier click is not this click's outcome.
     onRetry()
     setWorking(true)
@@ -3205,7 +3206,9 @@ export function TargetsStep({
     !busy &&
     !working &&
     !computing &&
-    !blocked &&
+    // A group refusal cannot prevent the direct writes needed for a
+    // fresh preview. act returns after those writes, before cohort.publish.
+    (!blocked || writesBeforePreview) &&
     !platformBlocked &&
     !missingGroupInclude &&
     (!grouped || loadedChoices !== null) &&
@@ -3284,10 +3287,10 @@ export function TargetsStep({
           aria-describedby={
             platformBlocked
               ? 'target-incompatible'
-              : blocked
-                ? 'publish-blocked'
-                : writesBeforePreview
-                  ? 'before-preview'
+              : writesBeforePreview
+                ? 'before-preview'
+                : blocked
+                  ? 'publish-blocked'
                   : undefined
           }
           onClick={() => void act('')}
@@ -3820,7 +3823,9 @@ export function TargetsStep({
                 Publication blocked · {counts.unknown} unknown ·{' '}
                 {counts.conflicting} conflicting.
               </span>{' '}
-              Refresh the facts or correct the enrolments.
+              {writesBeforePreview
+                ? 'Apply direct changes first. This group preview will be replaced before publication.'
+                : 'Refresh the facts or correct the enrolments.'}
             </div>
             {owner ? (
               <>
@@ -3837,6 +3842,7 @@ export function TargetsStep({
                 </label>
                 <Input
                   id="override-reason"
+                  disabled={writesBeforePreview || working || computing}
                   placeholder={`Why it is safe to leave these ${counts.unknown + counts.conflicting} out for now`}
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
