@@ -8082,8 +8082,11 @@ test('Dashboard returns to the same policy evidence for a current Mac with stale
   await expect(page).toHaveURL(
     (url) =>
       url.pathname === '/devices/' + device.id &&
-      url.searchParams.get('tab') === 'configuration',
+      url.searchParams.get('tab') === 'compliance',
   )
+  await expect(
+    page.getByText('Homebrew operation boundary', { exact: true }),
+  ).toBeVisible()
   await page.getByRole('link', { name: 'Back to results', exact: true }).click()
   await expect(page).toHaveURL(localOrigin + '/#policy-deviations')
   await expect(mac).toBeInViewport()

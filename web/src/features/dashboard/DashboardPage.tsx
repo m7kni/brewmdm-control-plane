@@ -642,14 +642,9 @@ function PolicyDeviationReview({
           rows={tile.devices}
           rowKey={(device) => `${device.source}:${device.id}`}
           rowHref={(device) =>
-            deviceRecordHref(
-              device.source,
-              device.id,
-              device.mdm ? 'compliance' : 'configuration',
-              {
-                returnTo: '/#policy-deviations',
-              },
-            )
+            deviceRecordHref(device.source, device.id, 'compliance', {
+              returnTo: '/#policy-deviations',
+            })
           }
           density="dense"
         />
