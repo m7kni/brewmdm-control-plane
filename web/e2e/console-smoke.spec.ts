@@ -2958,6 +2958,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(period).toBeFocused()
     await expect(period).not.toHaveCSS('box-shadow', 'none')
     await expect(period).toHaveCSS('outline-style', 'none')
+    await page
+      .locator('details.dashboard-breakdowns > summary')
+      .filter({ hasText: 'Daily counts and source times' })
+      .first()
+      .click()
     const olderObservation = page
       .getByRole('table', { name: 'Device liveness by UTC day' })
       .getByRole('cell', { name: '2025-12-01', exact: true })
