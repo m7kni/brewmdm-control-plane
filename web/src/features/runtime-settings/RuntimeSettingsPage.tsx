@@ -2,7 +2,7 @@ import { DocumentationLink } from '../../components/documentation-link'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
 import { NativeSelect, Input, Textarea } from '@m7kni/ui'
 import { useEffect, useReducer, useState, type Dispatch } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import {
   Badge,
   Button,
@@ -24,13 +24,21 @@ import {
 import { OwnershipSuspension } from '../code-ownership/suspension'
 import { durationUnits, exactSeconds } from '../../components/duration-picker'
 import { useCapabilities } from '../../auth/CapabilityContext'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { useFragmentScroll } from '../../lib/use-fragment-scroll'
 import { enrolPagePath } from '../../lib/user-enrolment'
 import { timeZoneNames } from '../../lib/time-zones'
 import { operatorPreferenceKey } from '../fleet/all-devices-model'
-import { groupEditor } from '../settings-directory/settings-directory'
-import { settingsDirectoryPath } from '../settings-directory/SettingsFinder'
+import {
+  groupEditor,
+  settingEditorHref,
+} from '../settings-directory/settings-directory'
+import {
+  SettingsFinder,
+  settingsDirectoryPath,
+  useSettingsReturn,
+} from '../settings-directory/SettingsFinder'
 import { useConnectorStatus } from '../settings-setup/connector-status'
 import {
   featurePresentation,
@@ -69,7 +77,6 @@ import {
   draftFromValue,
   featureStateLabels,
   followsDefault,
-  groupSettings,
   historyChange,
   intuneConnectionSectionId,
   localHomebrewWritesKey,
@@ -84,23 +91,51 @@ import {
   valueFromDraft,
   type SettingDraft,
 } from './runtime-settings-model'
-import { useUnsavedChanges } from '../../components/unsaved-changes'
+import {
+  UnsavedQuery,
+  useBusyOverlay,
+  useUnsavedChanges,
+} from '../../components/unsaved-changes'
 import './runtime-settings.css'
 
 const defaultApi = createRuntimeSettingsApi()
 
-/**
- * Settings > Features: every runtime setting the server does not need to
- * start, with its shipped default and last change, and every capability this
- * server runs with what still needs setup. The server is the authority for
- * every value and refuses a stale save.
- */
+interface RuntimeRead extends RuntimeSettingsView {
+  readonly checkedAt: string
+}
+
+const connectionTitles = {
+  [intuneConnectionSectionId]: 'Intune connection',
+  'outbound-email': 'Outbound email',
+  'package-storage': 'Package storage',
+  'git-credential': 'Git repository credential',
+  'git-proposal-token': 'Configuration proposal token',
+  'git-webhook': 'Git webhook',
+} as const
+
+type Connection = keyof typeof connectionTitles
+
+function isConnection(value: string): value is Connection {
+  return Object.hasOwn(connectionTitles, value)
+}
+
+const focusOf = (parameters: URLSearchParams, hash = '') =>
+  parameters.get('focus') || hash.slice(1)
+
+function focusHref(anchor: string) {
+  const focus = new URLSearchParams({ focus: anchor })
+  return `/settings/features?${focus}#${anchor}`
+}
+
+/** The status catalogue and the editor for one setting or connection. */
 export function RuntimeSettingsPage({
   api = defaultApi,
 }: {
   readonly api?: RuntimeSettingsApi
 }) {
   const { sessionIdentity } = useCapabilities()
+  const location = useLocation()
+  const focus = focusOf(new URLSearchParams(location.search), location.hash)
   // A different user starts a new page: no edit, and no save still in flight,
   // carries over. The same user's session refresh keeps the page as it is.
   const [owner, setOwner] = useState({
@@ -119,33 +154,64 @@ export function RuntimeSettingsPage({
     }
     setOwner(current)
   }
-  return <UserRuntimeSettings key={current.generation} api={api} />
+  return (
+    <UnsavedQuery.Provider value={focusOf}>
+      <UserRuntimeSettings
+        key={`${current.generation}:${focus}`}
+        api={api}
+        focus={focus}
+      />
+    </UnsavedQuery.Provider>
+  )
 }
 
 /**
- * One user's page. The settings as last read or saved and the unsaved edits
- * live here, above the body a refresh remounts, so a save still lands when the
- * row that sent it is gone.
+ * One operator's current settings view. Reads and saves update the stored
+ * values independently of the unsaved input.
  */
-function UserRuntimeSettings({ api }: { readonly api: RuntimeSettingsApi }) {
+function UserRuntimeSettings({
+  api,
+  focus,
+}: {
+  readonly api: RuntimeSettingsApi
+  readonly focus: string
+}) {
   const { hasCapability } = useCapabilities()
   const mayRead = hasCapability('governance.read')
   const mayWrite = hasCapability('governance.mutate')
   const [work, dispatch] = useReducer(reduceDrafts, emptyDraftState)
   const [settings, setSettings] = useState<readonly RuntimeSetting[]>([])
-  const [adopted, setAdopted] = useState<RuntimeSettingsView | null>(null)
-  const [refresh, setRefresh] = useState(0)
+  const [adopted, setAdopted] = useState<RuntimeRead | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [modified, setModified] = useState(false)
-  const [featureSearch, setFeatureSearch] = useState('')
-  const [featureStatus, setFeatureStatus] = useState('')
-  const clearFeatureFilters = () => {
-    setFeatureSearch('')
-    setFeatureStatus('')
+  const [parameters, setParameters] = useSearchParams()
+  const featureSearch = parameters.get('q') ?? ''
+  const featureStatus = parameters.get('status') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(featureSearch)
+  function updateFilter(name: string, value: string) {
+    const next = new URLSearchParams(parameters)
+    if (value === '') next.delete(name)
+    else next.set(name, value)
+    setParameters(next, {
+      replace: true,
+      ...(name === 'q' ? writeSearch(value) : {}),
+    })
   }
-  const query = useConsoleQuery<RuntimeSettingsView>({
-    key: `runtime-settings-${refresh}`,
-    load: (signal) => api.read(signal),
+  const settingsReturn = useSettingsReturn()
+  const location = useLocation()
+  const connection = isConnection(focus) ? focus : null
+  const linked = settingFromHash(`#${focus}`)
+  const requestedFeature = focus.startsWith('feature-') ? focus.slice(8) : null
+  const index = focus === 'runtime-setting-editors'
+  const usesRuntime = connection === null || connection === 'git-proposal-token'
+  const query = useConsoleQuery<RuntimeRead>({
+    key: 'runtime-settings',
+    load: async (signal) => {
+      const data =
+        mayRead && usesRuntime
+          ? await api.read(signal)
+          : { settings: [], features: [], writeAvailable: false }
+      return { ...data, checkedAt: new Date().toISOString() }
+    },
     missing: 'Runtime settings',
   })
   const view =
@@ -164,12 +230,25 @@ function UserRuntimeSettings({ api }: { readonly api: RuntimeSettingsApi }) {
       writable: view.writeAvailable,
     })
   }
-  const { hash } = useLocation()
-  // The initial runtime read mounts setting rows and moves the connection
-  // editors below them. A failed read still leaves those editors available.
+  const target =
+    linked === null
+      ? undefined
+      : settings.find(({ key }) => `setting-${key}` === linked)
+  const relatedFeatures =
+    view === null ? [] : reconcileFeatures(view.features, settings)
+  const selectedFeature =
+    requestedFeature === null
+      ? undefined
+      : relatedFeatures.find(({ id }) => id === requestedFeature)
+  const browseFeatures =
+    !index &&
+    connection === null &&
+    linked === null &&
+    requestedFeature === null
   useFragmentScroll({
     enabled: mayRead,
-    pending: adopted === null && query.state.status === 'loading',
+    pending:
+      usesRuntime && adopted === null && query.state.status === 'loading',
   })
   useEffect(() => {
     // Losing authority drops the drafts, like a read-only load does.
@@ -177,7 +256,8 @@ function UserRuntimeSettings({ api }: { readonly api: RuntimeSettingsApi }) {
   }, [mayRead, mayWrite])
   const draftCount = unsavedCount(work, settings)
   useUnsavedChanges(mayRead && draftCount > 0)
-  const reload = () => setRefresh((value) => value + 1)
+  useBusyOverlay(mayRead && Object.keys(work.pending).length > 0)
+  const reload = query.reload
 
   async function save(
     setting: RuntimeSetting,
@@ -218,23 +298,27 @@ function UserRuntimeSettings({ api }: { readonly api: RuntimeSettingsApi }) {
   return (
     <ListPage
       eyebrow="Settings"
-      title="Features"
-      description="Review feature status and change runtime settings without a restart."
-      about={
-        <p>
-          Connection settings show when a restart is needed. Changes are
-          recorded in the audit log.
-        </p>
+      title={
+        connection === null
+          ? (target?.label ??
+            selectedFeature?.name ??
+            (index || linked !== null ? 'Runtime settings' : 'Feature status'))
+          : connectionTitles[connection]
+      }
+      description={
+        browseFeatures
+          ? 'Review what this server runs and follow findings to their settings.'
+          : undefined
       }
       filters={
-        mayRead ? (
+        mayRead && browseFeatures ? (
           <FilterBar label="Feature list controls">
             <Field id="runtime-feature-search" label="Search features">
               <input
                 type="search"
-                value={featureSearch}
+                value={searchDraft}
                 onChange={(event) =>
-                  setFeatureSearch(event.currentTarget.value)
+                  updateFilter('q', event.currentTarget.value)
                 }
               />
             </Field>
@@ -242,7 +326,7 @@ function UserRuntimeSettings({ api }: { readonly api: RuntimeSettingsApi }) {
               <NativeSelect
                 value={featureStatus}
                 onChange={(event) =>
-                  setFeatureStatus(event.currentTarget.value)
+                  updateFilter('status', event.currentTarget.value)
                 }
               >
                 <option value="">All statuses</option>
@@ -261,93 +345,46 @@ function UserRuntimeSettings({ api }: { readonly api: RuntimeSettingsApi }) {
       }
       toolbarActions={
         <>
-          <Button
-            variant="secondary"
-            icon="refresh"
-            onClick={() => {
-              setNotice(
-                draftCount === 0
-                  ? null
-                  : `Refreshed. Your ${draftCount} unsaved ${draftCount === 1 ? 'edit was' : 'edits were'} kept; nothing is saved until you press Save.`,
-              )
-              dispatch({ type: 'clear-failures' })
-              reload()
-            }}
-          >
-            Refresh
-          </Button>
-          {mayRead && view !== null && settings.length > 0 && (
-            <Button href="#runtime-setting-editors" variant="secondary">
+          <Link className="ui-inline-link" to={settingsReturn}>
+            {settingsReturn === settingsDirectoryPath
+              ? 'All settings'
+              : 'Back to settings results'}
+          </Link>
+          {mayRead && browseFeatures && view !== null && settings.length > 0 ? (
+            <Link
+              className="ui-inline-link"
+              to={focusHref('runtime-setting-editors')}
+              state={location.state}
+            >
               {view.writeAvailable && mayWrite
                 ? 'Edit runtime settings'
                 : 'View runtime settings'}
+            </Link>
+          ) : null}
+          {mayRead && usesRuntime ? (
+            <Button
+              variant="secondary"
+              icon="refresh"
+              onClick={() => {
+                setNotice(
+                  draftCount === 0
+                    ? null
+                    : `Refreshed. Your ${draftCount} unsaved ${draftCount === 1 ? 'edit was' : 'edits were'} kept; nothing is saved until you press Save.`,
+                )
+                dispatch({ type: 'clear-failures' })
+                reload()
+              }}
+            >
+              Refresh
             </Button>
-          )}
+          ) : null}
         </>
       }
     >
       <div className="grid min-w-0 gap-4">
-        <div id="runtime-controls">
-          {!mayRead ? (
-            <PermissionState capability="governance.read" />
-          ) : (
-            <QueryBoundary
-              state={query.state}
-              subject="runtime settings"
-              capability="governance.read"
-              empty={{
-                when: (data) =>
-                  data.settings.length === 0 && data.features.length === 0,
-                view: (
-                  <EmptyState
-                    title="No runtime settings"
-                    description="This server publishes no runtime settings or features."
-                  />
-                ),
-              }}
-              onRetry={reload}
-            >
-              {(view) => (
-                <FeaturesPanel
-                  features={reconcileFeatures(view.features, settings)}
-                  writable={view.writeAvailable && mayWrite}
-                  search={featureSearch}
-                  status={featureStatus}
-                  onFollowHiddenFeature={clearFeatureFilters}
-                />
-              )}
-            </QueryBoundary>
-          )}
-        </div>
-        <nav
-          aria-label="Find runtime work"
-          className="flex flex-wrap gap-x-4 gap-y-2"
-        >
-          <Link className="ui-inline-link" to={settingsDirectoryPath}>
-            Find a setting
-          </Link>
-          <Link className="ui-inline-link" to="/settings">
-            Commissioning and connector status
-          </Link>
-          {mayRead ? (
-            <>
-              <Link className="ui-inline-link" to="#outbound-email">
-                Outbound email
-              </Link>
-              <Link
-                className="ui-inline-link"
-                to={`#${intuneConnectionSectionId}`}
-              >
-                Intune connection
-              </Link>
-            </>
-          ) : null}
-        </nav>
-        {mayRead &&
-        settings.some((setting) => setting.key === 'enrolmentPage.enabled') ? (
-          <p>
-            <a href={enrolPagePath}>Open the Mac enrolment page</a>
-          </p>
+        {!mayRead ? <PermissionState capability="governance.read" /> : null}
+        {mayRead && browseFeatures ? (
+          <SettingsFinder showDirectory={false} />
         ) : null}
         {notice === null ? null : (
           <p
@@ -378,42 +415,170 @@ function UserRuntimeSettings({ api }: { readonly api: RuntimeSettingsApi }) {
             </Button>
           </div>
         ) : null}
-        {mayRead &&
-        view !== null &&
-        (view.settings.length > 0 || view.features.length > 0) ? (
-          <div id="runtime-setting-editors">
-            <SettingsPanel
-              key={refresh}
-              settings={settings}
-              notices={view.notices ?? {}}
-              writable={view.writeAvailable && mayWrite}
-              work={work}
-              dispatch={dispatch}
-              onSave={(setting, value) => void save(setting, value)}
-              onReset={(setting) => void save(setting, setting.default, true)}
-              api={api}
-              modified={modified}
-              onModified={setModified}
-              linked={settingFromHash(hash)}
-            />
+        {mayRead && usesRuntime ? (
+          <div id="runtime-controls">
+            <QueryBoundary
+              state={query.state}
+              subject="runtime settings"
+              capability="governance.read"
+              empty={{
+                when: (data) =>
+                  data.settings.length === 0 && data.features.length === 0,
+                view: (
+                  <EmptyState
+                    title="No runtime settings"
+                    description="This server publishes no runtime settings or features."
+                  />
+                ),
+              }}
+              onRetry={reload}
+            >
+              {(view) => {
+                const writable = view.writeAvailable && mayWrite
+                if (index)
+                  return (
+                    <div id="runtime-setting-editors">
+                      <Panel>
+                        <h2 className="ui-panel__title">
+                          Find a runtime setting
+                        </h2>
+                        <SettingsFinder />
+                      </Panel>
+                    </div>
+                  )
+                if (connection !== null) return null
+                if (linked !== null && target === undefined)
+                  return (
+                    <EmptyState
+                      title="Setting unavailable"
+                      description="This server did not return this setting."
+                    />
+                  )
+                if (requestedFeature !== null && selectedFeature === undefined)
+                  return (
+                    <EmptyState
+                      title="Feature unavailable"
+                      description="This server did not return this feature."
+                    />
+                  )
+
+                const visibleFeatures =
+                  target !== undefined
+                    ? relatedFeatures.filter(
+                        ({ settingKey }) => settingKey === target.key,
+                      )
+                    : selectedFeature === undefined
+                      ? relatedFeatures
+                      : [selectedFeature]
+                const peers =
+                  target === undefined
+                    ? []
+                    : settings.filter(
+                        (setting) =>
+                          setting.group === target.group &&
+                          setting.key !== target.key,
+                      )
+                return (
+                  <div className="grid min-w-0 gap-4">
+                    {visibleFeatures.length > 0 || browseFeatures ? (
+                      <FeaturesPanel
+                        key={`${featureSearch}:${featureStatus}`}
+                        features={visibleFeatures}
+                        allFeatures={relatedFeatures}
+                        settings={settings}
+                        writable={writable}
+                        search={featureSearch}
+                        checkedAt={view.checkedAt}
+                        editing={target !== undefined}
+                        status={featureStatus}
+                      />
+                    ) : null}
+                    {target === undefined ? null : (
+                      <div id="runtime-setting-editors">
+                        <SettingsPanel
+                          setting={target}
+                          settings={settings}
+                          notices={view.notices ?? {}}
+                          writable={writable}
+                          work={work}
+                          dispatch={dispatch}
+                          onSave={(setting, value) => void save(setting, value)}
+                          onReset={(setting) =>
+                            void save(setting, setting.default, true)
+                          }
+                          api={api}
+                        />
+                      </div>
+                    )}
+                    {target?.key === 'enrolmentPage.enabled' ? (
+                      <a className="ui-inline-link" href={enrolPagePath}>
+                        Open the Mac enrolment page
+                      </a>
+                    ) : null}
+                    {peers.length === 0 ||
+                    groupEditor(target?.group ?? '') !== null ? null : (
+                      <nav
+                        aria-label="Related settings"
+                        className="runtime-settings-peers"
+                      >
+                        <h2>Related settings</h2>
+                        <ul>
+                          {peers.map((setting) => (
+                            <li key={setting.key}>
+                              <Link
+                                to={focusHref(`setting-${setting.key}`)}
+                                state={location.state}
+                              >
+                                {setting.label}
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </nav>
+                    )}
+                    {selectedFeature === undefined ? null : (
+                      <Link
+                        className="ui-inline-link"
+                        to="/settings/features"
+                        state={location.state}
+                      >
+                        View all feature statuses
+                      </Link>
+                    )}
+                  </div>
+                )
+              }}
+            </QueryBoundary>
           </div>
         ) : null}
         {mayRead ? (
           <>
-            <IntuneConnection refresh={refresh} mayWrite={mayWrite} />
-            <OutboundMailPanel writable={mayWrite} />
-            <PackageStoragePanel writable={mayWrite} />
-            <GitCredentialPanel writable={mayWrite} />
-            <GitCredentialPanel
-              key={
-                settings.find(
-                  (setting) => setting.key === 'fleet.git.repository',
-                )?.revision
-              }
-              writable={mayWrite}
-              proposal
-            />
-            <GitWebhookPanel writable={mayWrite} />
+            {connection === intuneConnectionSectionId ? (
+              <IntuneConnection mayWrite={mayWrite} />
+            ) : null}
+            {connection === 'outbound-email' ? (
+              <OutboundMailPanel writable={mayWrite} />
+            ) : null}
+            {connection === 'package-storage' ? (
+              <PackageStoragePanel writable={mayWrite} />
+            ) : null}
+            {connection === 'git-credential' ? (
+              <GitCredentialPanel writable={mayWrite} />
+            ) : null}
+            {connection === 'git-proposal-token' ||
+            target?.key === 'fleet.git.repository' ? (
+              <GitCredentialPanel
+                key={
+                  settings.find(({ key }) => key === 'fleet.git.repository')
+                    ?.revision
+                }
+                writable={mayWrite}
+                proposal
+              />
+            ) : null}
+            {connection === 'git-webhook' ? (
+              <GitWebhookPanel writable={mayWrite} />
+            ) : null}
           </>
         ) : null}
       </div>
@@ -422,6 +587,7 @@ function UserRuntimeSettings({ api }: { readonly api: RuntimeSettingsApi }) {
 }
 
 interface RowsProps {
+  readonly setting: RuntimeSetting
   readonly settings: readonly RuntimeSetting[]
   /** By setting key, what stops a setting from working. */
   readonly notices: Readonly<Record<string, string>>
@@ -432,14 +598,10 @@ interface RowsProps {
   /** Return a setting to following the shipped default. */
   readonly onReset: (setting: RuntimeSetting) => void
   readonly api: RuntimeSettingsApi
-  /** Show only the settings explicitly set. */
-  readonly modified: boolean
-  readonly onModified: (modified: boolean) => void
-  /** The row id the address names, marked so a followed link is seen to land. */
-  readonly linked: string | null
 }
 
 function SettingsPanel({
+  setting,
   settings,
   notices,
   writable,
@@ -448,103 +610,67 @@ function SettingsPanel({
   onSave,
   onReset,
   api,
-  modified,
-  onModified,
-  linked,
 }: RowsProps) {
   const { hasCapability } = useCapabilities()
-  const shown = modified
-    ? settings.filter(
-        (setting) =>
-          `setting-${setting.key}` === linked || !followsDefault(setting),
-      )
-    : settings
+  const { key, group, groupLabel } = setting
+  const editor = groupEditor(group)
   return (
     <Panel>
-      <h2 className="runtime-settings-heading">Settings</h2>
-      <label className="runtime-settings-modified">
-        <input
-          type="checkbox"
-          checked={modified}
-          onChange={(event) => onModified(event.target.checked)}
-        />{' '}
-        Show only settings I have changed
-      </label>
-      {modified && shown.length === 0 ? (
-        <p data-testid="runtime-settings-none-modified">
-          Every setting follows the shipped default.
-        </p>
-      ) : null}
-      {writable ? null : (
-        <p
-          className="runtime-settings-readonly"
-          data-testid="runtime-settings-readonly"
-        >
-          This account can read these settings but not change them.{' '}
-          {hasCapability('governance.mutate')
-            ? 'Changing them needs a signed-in console session.'
-            : 'Changing them needs the governance.mutate permission.'}
-        </p>
-      )}
-      {groupSettings(shown).map((group) => (
-        <section
-          key={group.group}
-          className="runtime-settings-group"
-          aria-label={group.label}
-        >
-          <h3>{group.label}</h3>
-          {group.group === 'account-driven-enrolment' ? (
-            <p>
-              <DocumentationLink href={connectorGuideHrefs.accountDriven}>
-                Check account-driven enrolment setup
-              </DocumentationLink>{' '}
-              for your account domain and directory. On a Mac, open System
-              Settings › General › Device Management. On an iPhone or iPad, open
-              Settings › General › VPN &amp; Device Management. Choose Sign In
-              to Work or School Account.
-            </p>
-          ) : null}
-          {groupEditor(group.group) !== null ? (
-            <p data-testid="runtime-settings-group-editor">
-              <Link to={groupEditor(group.group) ?? ''}>
-                Open {group.label.toLowerCase()}
-              </Link>{' '}
-              to see and change these.
-            </p>
-          ) : null}
-          {(groupEditor(group.group) === null ? group.settings : []).map(
-            (setting) => {
-              const { key } = setting
-              return (
-                // Keyed without the revision: a save that answers while the next
-                // edit is being typed must not remount the control under it.
-                <SettingRow
-                  key={key}
-                  setting={setting}
-                  settings={settings}
-                  notice={notices[key]}
-                  writable={
-                    writable &&
-                    !(key === 'mdm.ade.deviceNameTemplate' && notices[key]) &&
-                    hasCapability(runtimeSettingWriteCapability(key))
-                  }
-                  heldDraft={work.drafts[key]}
-                  conflict={work.conflicts[key]}
-                  failure={work.failures[key] ?? null}
-                  saving={work.pending[key] !== undefined}
-                  linked={linked === `setting-${key}`}
-                  onEdit={(text) => dispatch({ type: 'edit', key, text })}
-                  onUseStored={() => dispatch({ type: 'use-stored', key })}
-                  onKeepEdit={() => dispatch({ type: 'keep-edit', key })}
-                  onSave={(value) => onSave(setting, value)}
-                  onReset={() => onReset(setting)}
-                  api={api}
-                />
-              )
-            },
-          )}
-        </section>
-      ))}
+      <section aria-label={groupLabel}>
+        <h2 className="runtime-settings-heading">{groupLabel}</h2>
+        {group === 'account-driven-enrolment' ? (
+          <p>
+            <DocumentationLink href={connectorGuideHrefs.accountDriven}>
+              Check account-driven enrolment setup
+            </DocumentationLink>{' '}
+            for your account domain and directory. On a Mac, open System
+            Settings › General › Device Management. On an iPhone or iPad, open
+            Settings › General › VPN &amp; Device Management. Choose Sign In to
+            Work or School Account.
+          </p>
+        ) : null}
+        {editor !== null ? (
+          <p id={`setting-${key}`} data-testid="runtime-settings-group-editor">
+            <Link to={editor}>Open {groupLabel.toLowerCase()}</Link> to see and
+            change this setting.
+          </p>
+        ) : (
+          <>
+            {writable ? null : (
+              <p
+                className="runtime-settings-readonly"
+                data-testid="runtime-settings-readonly"
+              >
+                This account can read this setting.{' '}
+                {hasCapability('governance.mutate')
+                  ? 'Changing it needs a signed-in console session.'
+                  : 'Changing it needs the governance.mutate permission.'}
+              </p>
+            )}
+            <SettingRow
+              setting={setting}
+              settings={settings}
+              notice={notices[key]}
+              writable={
+                writable &&
+                !(key === 'mdm.ade.deviceNameTemplate' && notices[key]) &&
+                hasCapability(runtimeSettingWriteCapability(key))
+              }
+              heldDraft={work.drafts[key]}
+              conflict={work.conflicts[key]}
+              failure={work.failures[key] ?? null}
+              saving={work.pending[key] !== undefined}
+              linked
+              onEdit={(text) => dispatch({ type: 'edit', key, text })}
+              onUseStored={() => dispatch({ type: 'use-stored', key })}
+              onKeepEdit={() => dispatch({ type: 'keep-edit', key })}
+              onSave={(value) => onSave(setting, value)}
+              onReset={() => onReset(setting)}
+              api={api}
+            />
+          </>
+        )}
+      </section>
     </Panel>
   )
 }
@@ -831,6 +957,16 @@ function SettingRow({
             >
               Save
             </Button>
+            {changed || !parsed.ok ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={saving}
+                onClick={onUseStored}
+              >
+                Cancel edit
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="ghost"
@@ -1117,39 +1253,62 @@ function DurationControl({
 
 function FeaturesPanel({
   features,
+  allFeatures,
+  settings,
   writable,
   search,
+  checkedAt,
+  editing,
   status,
-  onFollowHiddenFeature,
 }: {
   readonly features: readonly FeatureStatus[]
+  readonly allFeatures: readonly FeatureStatus[]
+  readonly settings: readonly RuntimeSetting[]
   readonly writable: boolean
   readonly search: string
+  readonly checkedAt: string
+  readonly editing: boolean
   readonly status: string
-  readonly onFollowHiddenFeature: () => void
 }) {
+  const location = useLocation()
+  const linkFor = (anchor: string) =>
+    editing ? focusHref(anchor.slice(1)) : `/settings/features${anchor}`
+  const [page, setPage] = useState(0)
+  const pageSize = 8
   // The same reads as Settings > Setup, so a connector has one status.
   const { rows: connectors } = useConnectorStatus('setup')
   const shown = filterFeatureRows(
-    features.map((feature) => ({
-      ...feature,
-      view: featurePresentation(feature, features, connectors, writable),
-    })),
+    features.map((feature) => {
+      const setting = settings.find(({ key }) => key === feature.settingKey)
+      return {
+        ...feature,
+        setting,
+        view: featurePresentation(feature, allFeatures, connectors, writable),
+      }
+    }),
     search,
     status,
   )
+  const current = Math.min(
+    page,
+    Math.max(0, Math.ceil(shown.length / pageSize) - 1),
+  )
+  const first = current * pageSize
   return (
     <div className="runtime-settings-features">
+      <p className="text-ink-muted">
+        Server status read{' '}
+        <Timestamp value={{ kind: 'rfc3339', value: checkedAt }} />
+      </p>
       <Table
         caption="Features on this server"
         rowKey={(row) => row.id}
-        rows={shown}
+        rows={shown.slice(first, first + pageSize)}
         empty={
           features.length === 0
             ? 'No features reported.'
             : 'No features match these filters.'
         }
-        density="dense"
         layout="cards"
         columns={[
           {
@@ -1183,6 +1342,17 @@ function FeaturesPanel({
                     <Badge tone={view.connector.tone}>
                       {view.connector.label}
                     </Badge>
+                    {view.connector.evidence === undefined ? null : (
+                      <span className="block text-ink-muted">
+                        {view.connector.evidence.source}{' '}
+                        <Timestamp
+                          value={{
+                            kind: 'rfc3339',
+                            value: view.connector.evidence.at,
+                          }}
+                        />
+                      </span>
+                    )}
                   </span>
                 )}
               </div>
@@ -1206,33 +1376,26 @@ function FeaturesPanel({
                       >
                         {action.label}
                       </a>
-                    ) : action.href.startsWith('#') ? (
+                    ) : action.href === location.hash ? null : (
                       <Link
                         key={action.href}
-                        to={action.href}
-                        preventScrollReset
-                        onClick={(event) => {
-                          if (
-                            !event.altKey &&
-                            !event.ctrlKey &&
-                            !event.metaKey &&
-                            !event.shiftKey &&
-                            action.href.startsWith('#feature-') &&
-                            !shown.some(
-                              (row) =>
-                                action.href === `#${featureRowId(row.id)}`,
-                            )
-                          )
-                            onFollowHiddenFeature()
-                        }}
+                        to={
+                          action.href.startsWith('#')
+                            ? feature.setting !== undefined &&
+                              action.href.startsWith('#setting-') &&
+                              groupEditor(feature.setting.group) !== null
+                              ? settingEditorHref(feature.setting)
+                              : linkFor(action.href)
+                            : action.href
+                        }
+                        state={location.state}
                       >
                         {action.label}
                       </Link>
-                    ) : (
-                      <Link key={action.href} to={action.href}>
-                        {action.label}
-                      </Link>
                     ),
+                  )}
+                  {feature.setting?.ownership === undefined ? null : (
+                    <OwnershipSummary ownership={feature.setting.ownership} />
                   )}
                   {feature.issue === null ? null : (
                     <span>Tracked in #{feature.issue}</span>
@@ -1242,6 +1405,28 @@ function FeaturesPanel({
           },
         ]}
       />
+      {shown.length <= pageSize ? null : (
+        <nav className="runtime-settings-pages" aria-label="Feature pages">
+          <Button
+            variant="secondary"
+            disabled={current === 0}
+            onClick={() => setPage(current - 1)}
+          >
+            Previous
+          </Button>
+          <p role="status">
+            {first + 1}–{Math.min(first + pageSize, shown.length)} of{' '}
+            {shown.length} features
+          </p>
+          <Button
+            variant="secondary"
+            disabled={first + pageSize >= shown.length}
+            onClick={() => setPage(current + 1)}
+          >
+            Next
+          </Button>
+        </nav>
+      )}
     </div>
   )
 }

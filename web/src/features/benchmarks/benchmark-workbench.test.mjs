@@ -103,6 +103,12 @@ test(selector, { timeout: 60_000 }, async () => {
   let browser
   const olderRead = Promise.withResolvers()
   let catalogueFails = false
+  let largeCatalogue = false
+  const extraRules = Array.from({ length: 30 }, (_, index) => ({
+    ...unsupported,
+    id: `fixture_check_${String(index + 1).padStart(2, '0')}`,
+    path: `rules/fixture_check_${index + 1}.yaml`,
+  }))
   try {
     await server.listen()
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`
@@ -144,8 +150,14 @@ test(selector, { timeout: 60_000 }, async () => {
           },
         })
       }
-      if (url.pathname === `${base}/revisions/${digest}`)
-        return route.fulfill({ json: detail(revision) })
+      if (url.pathname === `${base}/revisions/${digest}`) {
+        const response = detail(revision)
+        if (largeCatalogue) {
+          response.benchmark.rules.push(...extraRules)
+          response.benchmark.counts = { ...release.counts, unsupported: 31 }
+        }
+        return route.fulfill({ json: response })
+      }
       if (url.pathname === `${base}/revisions/${olderDigest}`) {
         await olderRead.promise
         return route.fulfill({ json: detail(olderRevision) })
@@ -268,6 +280,31 @@ test(selector, { timeout: 60_000 }, async () => {
     await expect(search).toBeEditable()
     catalogueFails = false
     await page.getByRole('button', { name: 'Retry' }).click()
+    await expect(firewall).toBeVisible()
+
+    largeCatalogue = true
+    await page.reload()
+    const pages = page.getByRole('group', { name: 'Benchmark rule pages' })
+    await expect(pages).toContainText('Rules 1 to 25 of 32 matching')
+    await expect(
+      table.getByRole('link', { name: extraRules.at(-1).id }),
+    ).toHaveCount(0)
+    await pages.getByRole('button', { name: 'Next page' }).click()
+    await expect(pages).toContainText('Rules 26 to 32 of 32 matching')
+    await expect(
+      table.getByRole('link', { name: extraRules.at(-1).id }),
+    ).toBeVisible()
+    await search.fill('EnableFirewall')
+    await expect(firewall).toBeVisible()
+    await expect(pages).toHaveCount(0)
+    await expect(
+      table.getByRole('cell', { name: /1 Stale, 1 no evidence/u }),
+    ).toBeVisible()
+    await page.getByRole('link', { name: 'Import history' }).click()
+    await expect(imports).toBeVisible()
+    await expect(table).toHaveCount(0)
+    await page.getByRole('link', { name: 'Rule catalogue' }).click()
+    await expect(search).toHaveValue('EnableFirewall')
     await expect(firewall).toBeVisible()
   } finally {
     olderRead.resolve()

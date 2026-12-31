@@ -37,6 +37,26 @@ or create a configuration separately. BrewMDM treats the copy as a new profile
 for delivery to eligible devices, so there is no reinstall choice. The original
 profile and its assignments stay unchanged.
 
+### Review targets before publication
+
+In the builder's targets step, review the direct devices and their platform
+checks. An incompatible direct target blocks a new assignment; remove it or
+choose another configuration. When the platform or version cannot be checked,
+the review shows an unknown result. A platform match is not final eligibility:
+the server also checks the channel, supervision and individual settings.
+
+When you select groups as well as direct devices, saving a revision can request
+direct assignments or withdraw removed declaration assignments before the
+group preview is ready. These changes persist if the preview fails or you leave.
+Review the group preview and publish it in a separate action. Refresh the preview
+if membership changes. Its counts cover the full group preview even when only
+part is visible; direct devices can overlap with the group.
+
+Unknown or conflicting group targets block publication. An Owner can provide
+an audited reason to publish to included targets; unresolved targets retain
+their previous desired state. Apply any pending direct changes and review the
+fresh group preview before using this override.
+
 ### Manage a standing group assignment
 
 On a saved profile's detail page, choose **Assign to a group** and select a
@@ -75,6 +95,21 @@ silently sending the profile by command. For removal, use the
 [device observation rules](../../explainers/withdrawal-and-device-observation.md),
 not the receipt for the request.
 
+### Review a group publication
+
+On a library item's detail page, select the included and excluded groups and
+choose **Review assignment**. Check the named groups, device exceptions,
+counts and expiry before choosing **Publish assignment**. Device exceptions
+take precedence over group exclusions and inclusions. If membership changes,
+cancel and review again. If publication cannot be confirmed, check the
+assignment and review a fresh preview before retrying.
+
+You can also open **Devices > Groups** and choose **Assign items to groups**.
+In its target preview, each item is counted separately. If publication is
+accepted but the latest rollout counts cannot be read, choose **Refresh
+reconciliation** to check progress. If publication cannot be confirmed, check
+published assignments and preview the latest targets before retrying.
+
 ### Download a dispatched profile
 
 Open the device's **Configuration** tab and find **Profile delivery history**.
@@ -97,6 +132,13 @@ BrewMDM checks both the type advertisement and the pinned Apple support rules
 for the target and the keys used. Assignment alone does not put an unsupported
 revision in a device's manifest. Use the [DDM support matrix](../../mdm-declarative-support.md)
 for release and seed eligibility, key restrictions and the evidence behind them.
+
+Diagnostics link an operator-authored declaration to its matching library item
+when that record is available. Use the link to view or edit its assignment,
+then return to **Declaration diagnostics** with the search and sort retained.
+Service-generated records are diagnostics only. If the library cannot be read
+or the matching record is unavailable, the assignment link is not shown;
+refresh the declarations and check library access before trying again.
 
 For a managed app declaration using `AppStoreID` or `BundleID`, set
 `InstallBehavior.License.Assignment` to `Device` or `User` to match the App

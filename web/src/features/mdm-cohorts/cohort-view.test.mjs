@@ -291,8 +291,70 @@ test('assignment readers see published targets without being offered a proposal 
   assert.match(populated, /com\.example\.cohort-http/u)
   assert.match(populated, /Unattended server/u)
   assert.match(populated, /href="\/devices\/groups"/u)
+  choices = structuredClone(choicesFixture)
+  choices.devices[0].name = 'Fixture desktop'
+  choices.workloads[0].exceptions = { [choices.devices[0].id]: false }
+  const exceptions = await read()
+  assert.match(exceptions, /Fixture desktop · Always exclude/u)
+  assert.doesNotMatch(exceptions, /Publish desired revisions/u)
   choices = { ...choicesFixture, workloads: [] }
   const empty = await read()
   assert.match(empty, /No published assignments/u)
   assert.doesNotMatch(empty, /Add a workload|Preview targets/u)
+})
+
+test('accepted publication survives an unavailable status read and consumes its preview', async (t) => {
+  const accepted = await json('./accepted.fixture.json')
+  const previousDocument = globalThis.document
+  globalThis.document = { cookie: '__Host-brewmdm-csrf=test-csrf' }
+  t.after(() => {
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+  })
+  let publications = 0
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    if (path === '/api/v1/mdm/cohorts/sources')
+      return Response.json(choicesFixture)
+    if (path === '/api/v1/mdm/cohorts/previews')
+      return Response.json(previewFixture)
+    if (path === '/api/v1/mdm/cohorts/previews/' + previewFixture.id)
+      return Response.json(pageFixture)
+    if (
+      path ===
+      '/api/v1/mdm/cohorts/previews/' + previewFixture.id + '/publish'
+    ) {
+      publications++
+      return Response.json(accepted)
+    }
+    return new Response(null, { status: 503 })
+  })
+  const render = mountCohortsPage(t, { role: 'custom', ownerAuthority: false })
+  const list = () =>
+    findElement(
+      render(),
+      (node) => typeof node.props?.create?.dialog === 'function',
+    )
+  render()
+  await setImmediate()
+  list()
+    .props.create.dialog({ open: true, close: () => {} })
+    .props.onExisting(choicesFixture.workloads[0].id)
+  findElement(
+    list().props.toolbarActions,
+    (node) => node.props?.children === 'Preview targets',
+  ).props.onClick()
+  await setImmediate()
+  findElement(
+    render(),
+    (node) => node.props?.children === 'Publish desired revisions',
+  ).props.onClick()
+  await setImmediate()
+  const result = renderToStaticMarkup(
+    createElement(MemoryRouter, null, render()),
+  )
+  assert.equal(publications, 1)
+  assert.match(result, /Publication was accepted/u)
+  assert.match(result, /Refresh reconciliation/u)
+  assert.match(result, /Accepted rollout/u)
+  assert.doesNotMatch(result, /Publish desired revisions/u)
 })

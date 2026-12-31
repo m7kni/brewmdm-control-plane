@@ -205,7 +205,7 @@ test('location names lead and the location reference is kept separately', () => 
   assert.match(markup, /<strong>Unnamed Apps and Books location<\/strong>/u)
   assert.match(
     markup,
-    /<summary>Location reference<\/summary><code>1234567<\/code>/u,
+    /<summary>Connection details<\/summary>.*<dt>Location reference<\/dt><dd><code>1234567<\/code><\/dd>/u,
   )
 })
 

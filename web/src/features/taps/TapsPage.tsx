@@ -14,7 +14,8 @@ import {
 } from '../../components'
 import { FilterBar } from '../../components/filter-bar'
 import { useAddressDraft } from '../../lib/use-applied-draft'
-import { consoleHref } from '../../lib/console-links'
+import { useCapabilities } from '../../auth/CapabilityContext'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { downloadVisibleCSV, visibleCSV } from '../packages/software-surface'
 
@@ -35,6 +36,7 @@ export function TapsPage({
 }: {
   readonly client?: OwnerApiClient
 }) {
+  const canReviewAdmission = consoleLinkVisible('policy', useCapabilities())
   const [parameters, setParameters] = useSearchParams()
   const query = useConsoleQuery<ObservedTapPage>({
     key: 'observed-taps',
@@ -87,9 +89,14 @@ export function TapsPage({
       description="Taps named by a package identity in current inventory."
       about={
         <p>
-          Not a managed allowlist - see{' '}
-          <Link to={consoleHref('policy')}>Admission</Link> for admission
-          control.
+          This list shows observed package sources.
+          {canReviewAdmission && (
+            <>
+              {' '}
+              Review allowed sources in{' '}
+              <Link to={consoleHref('policy')}>Admission</Link>.
+            </>
+          )}
         </p>
       }
       filters={

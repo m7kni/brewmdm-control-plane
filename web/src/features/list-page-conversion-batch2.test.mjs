@@ -69,7 +69,7 @@ const pages = [
     file: 'mdm-baseline/MDMBaselinePage.tsx',
     title: 'macOS baseline',
     subtitle:
-      'The macOS security baseline as a rule set: each control with the Macs passing, failing and not yet saying.',
+      'Investigate baseline control results and review published revisions.',
     toolbar: ['toolbarActions=', 'Set tenant bindings'],
     about: true,
   },

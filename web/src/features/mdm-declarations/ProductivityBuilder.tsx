@@ -29,6 +29,11 @@ import {
 import type { MDMDeclarations } from './mdm-declarations-api'
 import { useUnsavedChanges } from '../../components/unsaved-changes'
 
+/** Origin identifies the authoring workflow, independently of the signed-in role. */
+export function isAuthoredDeclaration(item: MDMDeclarations['items'][number]) {
+  return item.origin === 'operator'
+}
+
 const safariKeys = new Set([
   'allowSafari',
   'allowSafariHistoryClearing',
@@ -371,7 +376,7 @@ function Workspace({
             {configured.items
               .filter(
                 (item) =>
-                  item.origin === 'operator' &&
+                  isAuthoredDeclaration(item) &&
                   types.some(
                     (t) =>
                       t.family === 'declaration' && t.payloadType === item.type,

@@ -1,3 +1,4 @@
+import { useBusyOverlay } from '../../components/unsaved-changes'
 import { useState } from 'react'
 import { Button, Panel, QueryBoundary } from '../../components'
 import { IdentifierCopy } from '../../components/identifier-copy'
@@ -137,6 +138,7 @@ export function GitWebhookPanel({ writable }: { writable: boolean }) {
   })
   const [written, setWritten] = useState<GitWebhook | null>(null)
   const [busy, setBusy] = useState(false)
+  useBusyOverlay(busy)
   const [error, setError] = useState('')
   async function save(revision: number, enabled: boolean) {
     setBusy(true)

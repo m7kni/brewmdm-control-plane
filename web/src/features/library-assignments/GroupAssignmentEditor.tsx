@@ -3,7 +3,8 @@ import { Link } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Button, ConfirmWithBlastRadius } from '../../components'
 import * as cohort from '../mdm-cohorts/cohort-api'
-import { overlapPayloadKind } from '../mdm-cohorts/cohort-view'
+import { ExceptionList } from '../mdm-cohorts/ExceptionList'
+import { groupNamesLabel, overlapPayloadKind } from '../mdm-cohorts/cohort-view'
 import { PublishedGroupOverlap } from '../mdm-configuration/SettingOverlapNotice'
 import { assignmentRefusal } from './assignment-guard'
 
@@ -132,14 +133,22 @@ export function GroupAssignmentEditor({
   }
 
   const confirm = async () => {
-    if (confirmation === null || !canEdit || working || several) return
+    if (
+      confirmation === null ||
+      !canEdit ||
+      working ||
+      several ||
+      standingGroupsWithheld ||
+      legacyFleetInUse
+    )
+      return
     setWorking(true)
     try {
       await publish(confirmation)
     } catch {
       setMessage({
         tone: 'fail',
-        text: 'The assignment could not be saved. Refresh the preview and try again.',
+        text: 'Publication could not be confirmed. Check the assignment and review a fresh preview before trying again.',
       })
     } finally {
       setWorking(false)
@@ -172,12 +181,11 @@ export function GroupAssignmentEditor({
         })
         return
       }
-      if (selectedAll) setConfirmation(preview)
-      else await publish(preview)
+      setConfirmation(preview)
     } catch {
       setMessage({
         tone: 'fail',
-        text: 'The assignment could not be saved. Nothing was changed.',
+        text: 'The preview could not be loaded. Nothing was changed.',
       })
     } finally {
       setWorking(false)
@@ -284,7 +292,7 @@ export function GroupAssignmentEditor({
           }
           onClick={() => void save()}
         >
-          Save assignment
+          Review assignment
         </Button>
         {several ? (
           <span role="status">
@@ -301,20 +309,49 @@ export function GroupAssignmentEditor({
       {confirmation === null ? null : (
         <ConfirmWithBlastRadius
           open
-          title="Confirm All devices assignment"
+          title={
+            selectedAll
+              ? 'Confirm All devices assignment'
+              : 'Confirm group assignment'
+          }
           actionLabel="Publish assignment"
-          object={{ kind: 'Target', name: 'All devices (macOS)' }}
+          object={{
+            kind: 'Target',
+            name: groupNamesLabel(choices.groups, [...included]),
+          }}
           blastRadius={`${confirmation.counts.included} included, ${confirmation.counts.add} new, ${confirmation.counts.change} changed and ${confirmation.counts.withdraw} withdrawn in this preview.`}
           impact={{
             kind: 'fleet-change',
             description:
-              'Publish this change to eligible Mac enrolments. Excluded groups and device exceptions still apply.',
+              'Publish the reviewed group changes. Device exceptions take precedence over exclusions and inclusions.',
           }}
           busy={working}
-          confirmDisabled={!canEdit || several}
+          confirmDisabled={
+            !canEdit || several || standingGroupsWithheld || legacyFleetInUse
+          }
           onCancel={() => setConfirmation(null)}
           onConfirm={() => void confirm()}
-        />
+        >
+          <p>
+            Excluded groups · {groupNamesLabel(choices.groups, [...excluded])}
+          </p>
+          <p>
+            {confirmation.counts.excluded} excluded ·{' '}
+            {confirmation.counts.unknown} unknown ·{' '}
+            {confirmation.counts.conflicting} conflicting ·{' '}
+            {confirmation.counts.unchanged} unchanged
+          </p>
+          {existing && Object.keys(existing.exceptions).length > 0 ? (
+            <ExceptionList
+              devices={choices.devices}
+              exceptions={existing.exceptions}
+            />
+          ) : null}
+          <p>
+            Previewed {confirmation.asOf}. Expires {confirmation.expiresAt}.
+            Cancel and review again if membership changes.
+          </p>
+        </ConfirmWithBlastRadius>
       )}
       {payloadKind !== null && reached !== null ? (
         <PublishedGroupOverlap

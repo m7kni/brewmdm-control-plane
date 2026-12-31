@@ -41,6 +41,7 @@ import {
   complianceSelectionParameter,
   postureOutcome,
 } from '../compliance/compliance-model'
+import { consoleLinkVisible } from '../../lib/console-links'
 import { settingHref } from '../runtime-settings/runtime-settings-model'
 import {
   latestExpiryDate,
@@ -124,8 +125,15 @@ function tablePages(fleet: api.Fleet) {
 }
 
 function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
-  const { hash } = useLocation()
-  const { hasCapability, hasFleetCapability } = useCapabilities()
+  const { pathname, search, hash } = useLocation()
+  const location = `${pathname}${search}`
+  const showManagement =
+    hash.startsWith('#posture-rule-') ||
+    hash.startsWith(`#${groupExceptionsAnchor}`) ||
+    hash === `#${updateDelayAnchor('ios')}` ||
+    hash === `#${updateDelayAnchor('macos')}`
+  const session = useCapabilities()
+  const { hasCapability, hasFleetCapability } = session
   const mayReadFleetReport = mayRead && hasCapability('reports.read')
   const mayManage = hasCapability('identity.manage')
   const mayManageUpdateDelay = hasFleetCapability('operations.create')
@@ -315,7 +323,7 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
           'Posture for Apple MDM enrolments.'
         )
       }
-      filters={mayRead ? <PostureListFilters /> : undefined}
+      filters={mayRead && !showManagement ? <PostureListFilters /> : undefined}
       about={
         <>
           Posture is evaluated from MDM security queries and declarative status
@@ -328,9 +336,25 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
       }
       toolbarActions={
         <>
-          <Link className="ui-inline-link" to="/compliance/check-policies">
-            Check policies
+          <Link
+            className="ui-inline-link"
+            to={location}
+            aria-current={!showManagement ? 'page' : undefined}
+          >
+            Device evidence
           </Link>
+          <Link
+            className="ui-inline-link"
+            to={`${location}#${groupExceptionsAnchor}`}
+            aria-current={showManagement ? 'page' : undefined}
+          >
+            Rules and exceptions
+          </Link>
+          {consoleLinkVisible('check-policies', session) ? (
+            <Link className="ui-inline-link" to="/compliance/check-policies">
+              Check policies
+            </Link>
+          ) : null}
           {mayReadFleetReport ? (
             <Link
               className="ui-inline-link"
@@ -360,7 +384,7 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
         </>
       }
       create={
-        fleet !== null && mayManage
+        fleet !== null && mayManage && showManagement
           ? {
               label: 'Grant exception',
               disabled: loading || busy,
@@ -411,25 +435,32 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
           refreshing={loading}
           label="Refreshing device posture"
         >
-          <FleetView
-            fleet={fleet}
-            onPrevious={
-              pageIndex > 0 ? () => setPageIndex(pageIndex - 1) : undefined
-            }
-            onNext={
-              pageIndex + 1 < pages.length
-                ? () => setPageIndex(pageIndex + 1)
-                : nextCursor !== null
-                  ? () => void load({ cursor: nextCursor, first: pages[0]! })
-                  : undefined
-            }
-            mayManage={mayManage}
-            mayManageUpdateDelay={mayManageUpdateDelay}
-            busy={busy || loading}
-            onToggle={(policy, rule) => void toggle(policy, rule)}
-            onSaveDelay={(platform, days) => void saveDelay(platform, days)}
-            onRevokeCohort={(exception) => void revokeCohort(exception)}
-          />
+          {showManagement ? (
+            <PostureManagement
+              fleet={fleet}
+              mayManage={mayManage}
+              mayManageUpdateDelay={mayManageUpdateDelay}
+              busy={busy || loading}
+              onToggle={(policy, rule) => void toggle(policy, rule)}
+              onSaveDelay={(platform, days) => void saveDelay(platform, days)}
+              onRevokeCohort={(exception) => void revokeCohort(exception)}
+            />
+          ) : (
+            <FleetView
+              fleet={fleet}
+              onPrevious={
+                pageIndex > 0 ? () => setPageIndex(pageIndex - 1) : undefined
+              }
+              onNext={
+                pageIndex + 1 < pages.length
+                  ? () => setPageIndex(pageIndex + 1)
+                  : nextCursor !== null
+                    ? () => void load({ cursor: nextCursor, first: pages[0]! })
+                    : undefined
+              }
+              busy={busy || loading}
+            />
+          )}
         </DataRefreshState>
       ) : null}
     </ListPage>
@@ -736,22 +767,12 @@ export function FleetView({
   fleet,
   onPrevious,
   onNext,
-  mayManage,
-  mayManageUpdateDelay = mayManage,
   busy,
-  onToggle,
-  onSaveDelay,
-  onRevokeCohort,
 }: {
   readonly onPrevious?: (() => void) | undefined
   readonly onNext?: (() => void) | undefined
   readonly fleet: api.Fleet
-  readonly mayManage: boolean
-  readonly mayManageUpdateDelay?: boolean
   readonly busy: boolean
-  readonly onToggle: (policy: api.Policy, rule: api.Rule) => void
-  readonly onSaveDelay: (platform: DelayPlatform, days: number) => void
-  readonly onRevokeCohort: (exception: api.CohortExceptionRecord) => void
 }) {
   const { pathname, search, hash } = useLocation()
   const returnTo = `${pathname}${search}${hash}`
@@ -967,6 +988,29 @@ export function FleetView({
           Administrators change both periods in Settings &gt; Features.
         </p>
       </Panel>
+    </>
+  )
+}
+
+export function PostureManagement({
+  fleet,
+  mayManage,
+  mayManageUpdateDelay,
+  busy,
+  onToggle,
+  onSaveDelay,
+  onRevokeCohort,
+}: {
+  readonly fleet: api.Fleet
+  readonly mayManage: boolean
+  readonly mayManageUpdateDelay: boolean
+  readonly busy: boolean
+  readonly onToggle: (policy: api.Policy, rule: api.Rule) => void
+  readonly onSaveDelay: (platform: DelayPlatform, days: number) => void
+  readonly onRevokeCohort: (exception: api.CohortExceptionRecord) => void
+}) {
+  return (
+    <>
       <DeviceGroupExceptionsPanel
         fleet={fleet}
         mayManage={mayManage}

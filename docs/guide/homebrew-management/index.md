@@ -112,10 +112,19 @@ for devices left out at creation. Before retrying, follow the
 ## Declare package lists in Brewfiles
 
 Use **Library > Brewfiles** when you want a reviewable package list for the
-fleet, a group or a device. Saving preserves the authored source and leaves
-published policy unchanged. **Compile and activate** publishes the compiled
-policy for the chosen target. Review that target and the resulting policy,
-not just the saved text.
+fleet, a group or a device. Under **Deployment scope**, choose **Fleet default**,
+**One saved group** or **One device**. The fleet default is selected for a new
+Brewfile and applies to current and future devices where no more specific target
+takes precedence. A group target pins a saved group revision and needs a
+priority; a device target needs a device. Clearing the selected group or device
+leaves the target incomplete. Select **Fleet default** explicitly to target the
+fleet instead. Device targets take precedence over groups, and the higher
+priority wins among groups. A group uses the same Brewfile priority for all its
+Brewfiles.
+
+Saving preserves the authored source and leaves published policy unchanged.
+**Compile and activate** publishes the compiled policy for the chosen target.
+Review that target and the resulting policy, not just the saved text.
 
 Additive mode contributes formula and cask requirements without switching the
 package admission mode. A tap declaration contributes to the allowed taps.
@@ -126,6 +135,16 @@ one Brewfile does not withdraw a requirement still contributed elsewhere, and
 withdrawing a requirement does not remove installed software. See
 [Homebrew containment and uninstall](../../explainers/homebrew-containment-and-uninstall.md)
 for that distinction.
+
+## Set Homebrew variables and proxies
+
+In **Software > Homebrew settings**, choose **New configuration** to publish
+variables and proxies to the fleet or one saved group. **Fleet default** is
+selected for a new configuration. For **One saved group**, select the group
+and review its exact revision. Clearing the group leaves the target incomplete;
+select **Fleet default** explicitly to target the fleet instead. Publishing
+replaces all settings for the selected target. Check **Effective Brew
+configuration state by device** for what each device acknowledged and reported.
 
 ## Read version intent and drift separately
 

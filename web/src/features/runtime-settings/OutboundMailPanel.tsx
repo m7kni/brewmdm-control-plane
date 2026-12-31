@@ -36,7 +36,7 @@ export function OutboundMailPanel({ writable }: { writable: boolean }) {
   return (
     <Panel>
       <h2 id="outbound-email" className="font-semibold">
-        Outbound email
+        Mail connection
       </h2>
       <p>
         <DocumentationLink href={connectorGuideHrefs.outboundEmail}>
@@ -88,6 +88,7 @@ function Connection({
   reload: () => void
 }) {
   const [view, setView] = useState(initial)
+  const [reset, setReset] = useState(0)
   const [transport, setTransport] = useState(
     initial.transport || 'cloudflare-api',
   )
@@ -100,7 +101,7 @@ function Connection({
   const [error, setError] = useState('')
   async function act(
     operation: () => Promise<OutboundMailView>,
-    form?: HTMLFormElement,
+    testForm?: HTMLFormElement,
   ) {
     setBusy(true)
     setError('')
@@ -111,7 +112,7 @@ function Connection({
         draft.clear()
         setTransport(saved.transport || 'cloudflare-api')
       }
-      form?.reset()
+      testForm?.reset()
       setConfirming(false)
     } catch {
       setError(
@@ -126,16 +127,14 @@ function Connection({
     const form = event.currentTarget
     const data = new FormData(form)
     const value = (key: string) => String(data.get(key) ?? '')
-    void act(
-      () =>
-        api.save(view.revision, {
-          transport,
-          fromAddress: value('fromAddress'),
-          fromName: value('fromName'),
-          accountId: value('accountId'),
-          credential: value('credential'),
-        }),
-      form,
+    void act(() =>
+      api.save(view.revision, {
+        transport,
+        fromAddress: value('fromAddress'),
+        fromName: value('fromName'),
+        accountId: value('accountId'),
+        credential: value('credential'),
+      }),
     )
   }
   return (
@@ -170,9 +169,17 @@ function Connection({
         <>
           <form
             onChange={draft.onChange}
+            onReset={(event) => {
+              // A native reset selects the first transport option, even for
+              // a saved SMTP connection. Recreate the saved form instead.
+              event.preventDefault()
+              setReset((value) => value + 1)
+              draft.clear()
+              setTransport(view.transport || 'cloudflare-api')
+            }}
             className="flex min-w-0 flex-col gap-4"
             onSubmit={save}
-            key={view.revision}
+            key={view.revision + '-' + reset}
           >
             <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
               <Field id="mail-transport" label="Transport">
@@ -222,6 +229,11 @@ function Connection({
                 <Button type="submit" disabled={busy}>
                   Save connection
                 </Button>
+                {draft.dirty ? (
+                  <Button type="reset" variant="secondary">
+                    Cancel edit
+                  </Button>
+                ) : null}
               </div>
             </fieldset>
           </form>

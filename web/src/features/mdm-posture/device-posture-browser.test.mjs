@@ -319,14 +319,7 @@ test(
           exact: true,
         })
         await expect(linkedRule).toBeVisible()
-        await expect(loadedDevice).toBeVisible()
-        await expect(loadedDevice).toHaveAttribute(
-          'href',
-          new RegExp(
-            `^/compliance/devices/${fleet.devices[0].enrolmentId}\\?`,
-            'u',
-          ),
-        )
+        await expect(loadedDevice).toHaveCount(0)
         await expect(grant).toBeEnabled()
         await expect(switches.first()).toBeVisible()
 
@@ -335,7 +328,7 @@ test(
         await expect(
           page.getByRole('button', { name: 'Try again' }),
         ).toBeEnabled()
-        await expect(loadedDevice).toBeVisible()
+        await expect(linkedRule).toBeVisible()
         await expect(page.getByText(/session is not permitted/u)).toHaveCount(0)
 
         for (const status of [403, 401]) {
@@ -354,16 +347,26 @@ test(
 
           fleetStatus = 200
           await refresh.click()
-          await expect(loadedDevice).toBeVisible()
+          await expect(linkedRule).toBeVisible()
           await expect(grant).toBeEnabled()
         }
 
         await page
           .getByRole('button', { name: 'Use Auditor fixture session' })
           .click()
-        await expect(loadedDevice).toBeVisible()
+        await expect(linkedRule).toBeVisible()
         await expect(grant).toHaveCount(0)
         await expect(switches).toHaveCount(0)
+        await page.getByRole('link', { name: 'Device evidence' }).click()
+        await expect(loadedDevice).toBeVisible()
+        await expect(loadedDevice).toHaveAttribute(
+          'href',
+          new RegExp(
+            `^/compliance/devices/${fleet.devices[0].enrolmentId}\\?`,
+            'u',
+          ),
+        )
+        await expect(linkedRule).toHaveCount(0)
       },
     )
   },
