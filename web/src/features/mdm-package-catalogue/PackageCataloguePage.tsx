@@ -1194,7 +1194,9 @@ function CatalogueItemPanel({
           aria-label="Signed package record"
         >
           <a href="#signed-package-revisions">Revisions</a>
-          <a href="#signed-package-assignments">Assignments</a>
+          {scoped ? null : (
+            <a href="#signed-package-assignments">Assignments</a>
+          )}
           <a href="#signed-package-results">Delivery results</a>
           {scoped ? null : (
             <a href="#signed-package-self-service">Self-service</a>

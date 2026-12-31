@@ -18769,6 +18769,20 @@ test('software workflows show configured apps before observations and open indep
     name: 'Signed package record',
   })
   await recordViews
+    .getByRole('link', { name: 'Assignments', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#signed-package-assignments$/u)
+  await expect(
+    page.getByRole('heading', { name: 'Assignments', exact: true }),
+  ).toBeInViewport()
+  await recordViews
+    .getByRole('link', { name: 'Self-service', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#signed-package-self-service$/u)
+  await expect(
+    page.getByRole('heading', { name: 'Self-service', exact: true }),
+  ).toBeInViewport()
+  await recordViews
     .getByRole('link', { name: 'Revisions', exact: true })
     .click()
   await expect(page).toHaveURL(/#signed-package-revisions$/u)
