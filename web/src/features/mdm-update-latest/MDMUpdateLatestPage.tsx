@@ -1,6 +1,7 @@
 import { useUnsavedChanges } from '../../components/unsaved-changes'
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useState,
@@ -10,7 +11,10 @@ import {
 import { Link } from 'react-router'
 import { Input, NativeSelect } from '@m7kni/ui'
 import { createOwnerApiClient } from '../../admin-api'
-import { useCapabilities } from '../../auth/CapabilityContext'
+import {
+  CapabilityContext,
+  useCapabilities,
+} from '../../auth/CapabilityContext'
 import {
   Badge,
   Button,
@@ -42,6 +46,7 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { deviceCountText } from '../../lib/device-count-text'
 import { readCSRFCookie } from '../../lib/session-elevation'
 import * as api from './update-latest-api'
@@ -419,6 +424,9 @@ export function HeldDevicesTable({
   readonly devices: readonly api.HeldDevice[]
   readonly names: DeviceNames
 }) {
+  const session = useContext(CapabilityContext)
+  const canOpenEnrolment =
+    session !== null && consoleLinkVisible('mdm-enrolment-detail', session)
   const columns: readonly TableColumn<api.HeldDevice>[] = [
     {
       key: 'deviceId',
@@ -427,7 +435,12 @@ export function HeldDevicesTable({
       render: ({ deviceId }) => {
         const label = deviceLabel(names, deviceId)
         // Keep a row visible even if the response has no addressable enrolment ID.
-        if (deviceId === '' || deviceId === '.' || deviceId === '..')
+        if (
+          !canOpenEnrolment ||
+          deviceId === '' ||
+          deviceId === '.' ||
+          deviceId === '..'
+        )
           return label
         return <Link to={deviceRecordHref('enrolment', deviceId)}>{label}</Link>
       },
@@ -682,9 +695,11 @@ const applicabilityLabels: Readonly<Record<string, string>> = {
 
 function MobileDeviceStatus({
   readiness,
+  canOpenEnrolment,
   canEnableDDM,
 }: {
   readonly readiness: api.BootstrapPreview | null
+  readonly canOpenEnrolment: boolean
   readonly canEnableDDM: boolean
 }) {
   if (readiness === null) return <p>iPhone and iPad status is unavailable.</p>
@@ -695,11 +710,16 @@ function MobileDeviceStatus({
       key: 'name',
       header: 'Device',
       primary: true,
-      render: (device) => (
-        <Link to={`/devices/enrolments/${encodeURIComponent(device.id)}`}>
-          {device.name}
-        </Link>
-      ),
+      render: (device) =>
+        canOpenEnrolment ? (
+          <Link
+            to={consoleHref('mdm-enrolment-detail', { enrolmentId: device.id })}
+          >
+            {device.name}
+          </Link>
+        ) : (
+          device.name
+        ),
     },
     {
       key: 'version',
@@ -892,7 +912,9 @@ function MobilePublicationConfirmation({
 }
 
 export function MDMUpdateLatestPage() {
-  const { hasCapability, sessionIdentity } = useCapabilities()
+  const session = useCapabilities()
+  const { hasCapability, sessionIdentity } = session
+  const canOpenEnrolment = consoleLinkVisible('mdm-enrolment-detail', session)
   const mayRead = hasCapability('operations.read')
   const mayWrite = hasCapability('operations.create')
   const mayPickGroup = mayWrite && hasCapability('device-groups.read')
@@ -982,12 +1004,14 @@ export function MDMUpdateLatestPage() {
   }, [load, mayRead])
 
   const needsNames =
-    view?.roles.some(
+    canOpenEnrolment &&
+    (view?.roles.some(
       (cohort) =>
         cohort.role !== 'ios' &&
         (cohort.heldDevices.length > 0 ||
           cohort.groups.some((group) => group.aheadDeviceIds.length > 0)),
-    ) ?? false
+    ) ??
+      false)
   useEffect(() => {
     if (!needsNames) return
     let current = true
@@ -1381,7 +1405,8 @@ export function MDMUpdateLatestPage() {
             />
             <MobileDeviceStatus
               readiness={readiness}
-              canEnableDDM={mayWrite && hasCapability('fleet.read')}
+              canOpenEnrolment={canOpenEnrolment}
+              canEnableDDM={mayWrite && canOpenEnrolment}
             />
           </div>
         </>
@@ -1426,7 +1451,9 @@ export function MDMUpdateLatestPage() {
                       device.name,
                     ]),
                   )
-                : names
+                : canOpenEnrolment
+                  ? names
+                  : new Map()
             }
             readiness={
               readiness?.roles.find((item) => item.role === selectedCohort.role)

@@ -1,4 +1,6 @@
+import { useCapabilities } from '../../auth/CapabilityContext'
 import { Table } from '../../components'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { firefoxHomepageSchema } from '../mdm-profiles/app-preference'
 import { appManifestCatalogue as catalogue } from './app-manifest-catalogue'
 
@@ -17,18 +19,25 @@ export function AppManifestCatalogue({
 }: {
   readonly apps: readonly AppManifest[]
 }) {
+  const canOpenProfiles = consoleLinkVisible('mdm-profiles', useCapabilities())
+  const profilesHref = consoleHref('mdm-profiles')
   return (
     <>
       <p className="m-0 text-sm text-ink-muted">
-        Browse community preference domains. To use a supported macOS form,{' '}
-        <a className="underline" href="/library/configuration/import">
-          open Import a configuration profile
-        </a>
-        , choose a Mac and select New policy, then New custom preference domain.
-        Choose the app under Preference source. The separate Firefox homepage
-        form requires enterprise policies to be enabled already. Manual JSON
-        remains available. Only an Owner or Admin can add a custom preference
-        domain.
+        Browse community preference domains.{' '}
+        {canOpenProfiles ? (
+          <>
+            To use a supported macOS form,{' '}
+            <a className="underline" href={profilesHref}>
+              open Import a configuration profile
+            </a>
+            , choose a Mac and select New policy, then New custom preference
+            domain. Choose the app under Preference source. The Firefox homepage
+            form requires enterprise policies to be enabled already. Manual JSON
+            remains available.
+          </>
+        ) : null}{' '}
+        Only an Owner or Admin can add a custom preference domain.
       </p>
       <Table<AppManifest>
         caption="App settings"
@@ -40,10 +49,10 @@ export function AppManifestCatalogue({
             key: 'title',
             header: 'App or preference',
             render: (item) =>
-              item.schema === firefoxHomepageSchema ? (
+              canOpenProfiles && item.schema === firefoxHomepageSchema ? (
                 <>
                   <span className="block">{item.title}</span>
-                  <a className="underline" href="/library/configuration/import">
+                  <a className="underline" href={profilesHref}>
                     Open Firefox settings in Configuration profiles
                   </a>
                 </>
