@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from 'react'
+import { useState, type ComponentType } from 'react'
 import { Link, useLocation } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { PageHeader, PermissionState } from '../../components'
@@ -25,12 +25,10 @@ export function ChangeReviewPage() {
   const allowed = consoleLinkVisible('library-change-review', session)
   const [visited, setVisited] = useState<readonly ChangeReviewTool[]>([])
 
-  useEffect(() => {
-    if (active && allowed)
-      setVisited((items) =>
-        items.includes(active) ? items : [...items, active],
-      )
-  }, [active, allowed])
+  // Remember visits from both links and browser history so hidden tools keep
+  // the user's in-memory inputs and results.
+  if (active && allowed && !visited.includes(active))
+    setVisited([...visited, active])
 
   return (
     <div className="grid min-w-0 gap-4">
@@ -63,7 +61,7 @@ export function ChangeReviewPage() {
             ))}
           </nav>
           {changeReviewTools.map(({ id }) => {
-            if (id !== active && !visited.includes(id)) return null
+            if (!visited.includes(id)) return null
             const Tool = tools[id]
             return (
               <div id={id} key={id} className="min-w-0" hidden={active !== id}>

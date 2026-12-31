@@ -1216,18 +1216,6 @@ function BuilderWorkspace({
   const profileKeys = useRef(new Map<string, string>())
 
   useEffect(() => {
-    const controller = new AbortController()
-    listBuilderTypes(controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setTypes(value)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setTypes('failed')
-      })
-    return () => controller.abort()
-  }, [typesAttempt])
-
-  useEffect(() => {
     if (editId === undefined) return
     const controller = new AbortController()
     readBuilderDocument(editId, controller.signal, true)
@@ -1471,30 +1459,41 @@ function BuilderWorkspace({
 
   // Apps supplies an exact managed-app type or a credential family. Only
   // the former can skip the picker. Never guess a missing catalogue entry.
-  const openManagedApp = useEffectEvent((summary: BuilderSummary) =>
-    pick(summary),
-  )
   const openedIntent = useRef(false)
+  const openManagedApp = useEffectEvent(
+    (summaries: readonly BuilderSummary[]) => {
+      if (
+        editId !== undefined ||
+        duplicateId !== undefined ||
+        initialTypeSearch !== managedAppType ||
+        openedIntent.current
+      )
+        return
+      const summary = summaries.find(
+        (entry) =>
+          entry.family === 'declaration' &&
+          entry.class === 'configuration' &&
+          entry.payloadType === managedAppType,
+      )
+      if (!summary) return
+      openedIntent.current = true
+      pick(summary)
+    },
+  )
+
   useEffect(() => {
-    if (
-      editId !== undefined ||
-      duplicateId !== undefined ||
-      initialTypeSearch !== managedAppType ||
-      openedIntent.current ||
-      types === null ||
-      types === 'failed'
-    )
-      return
-    const summary = types.find(
-      (entry) =>
-        entry.family === 'declaration' &&
-        entry.class === 'configuration' &&
-        entry.payloadType === managedAppType,
-    )
-    if (!summary) return
-    openedIntent.current = true
-    openManagedApp(summary)
-  }, [types, initialTypeSearch, editId, duplicateId])
+    const controller = new AbortController()
+    listBuilderTypes(controller.signal)
+      .then((summaries) => {
+        if (controller.signal.aborted) return
+        setTypes(summaries)
+        openManagedApp(summaries)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTypes('failed')
+      })
+    return () => controller.abort()
+  }, [typesAttempt])
 
   const start = (starter: ConfigurationStarter) =>
     pick(
