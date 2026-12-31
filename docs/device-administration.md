@@ -740,15 +740,16 @@ These rules also apply:
 
 ## Security benchmarks
 
-Compliance, Device posture, Benchmarks shows the security benchmarks BrewMDM ships, rule by rule. Each
+**Compliance > Device posture > Benchmarks** shows the security benchmarks BrewMDM ships, rule by rule. Each
 rule is enforceable (a configuration sets it and a posture check confirms it), check only (a posture
-check confirms it) or unsupported, with the reason. A count of rules is not a verdict on a Mac.
+check confirms it) or unsupported, with the reason. Search or filter the rule catalogue and use its
+page controls to see more results. A count of rules is not a verdict on a Mac.
 
 - Import records the benchmark revision as a new version and creates its posture checks as a check
   policy assigned to no group. It needs the same Owner authority as a check policy. Nothing changes
   on a device until you assign the policy to a group. A device in an assigned group is held to that
   policy's checks instead of the platform default, as for any check policy.
-- Imports shows the newest records first. Use Older imports to read back through the history. Each
+- Open **Import history** to see the newest records first. Use **Older imports** to read back through the history. Each
   record shows the check policy revision it created and the one the policy is at now. When they
   differ, an Owner has changed or retired the policy since.
 - A benchmark is reviewed for one major macOS version, with every release of it. A Mac with fresh
