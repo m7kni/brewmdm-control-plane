@@ -1,6 +1,6 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Badge,
@@ -65,6 +65,8 @@ interface BenchmarkRow extends BenchmarkRule {
 }
 
 type RuleSortKey = 'id' | 'disposition'
+const rulesPerPage = 25
+const historyAnchor = '#benchmark-import-history'
 
 type DeviceRead =
   BenchmarkDevice | { revision: string; enrolmentId: string; error: string }
@@ -85,6 +87,12 @@ function firstRevision(catalogue: BenchmarkCatalogue): string | null {
 
 export function BenchmarksPage() {
   const { hasCapability } = useCapabilities()
+  const { pathname, search: urlSearch, hash } = useLocation()
+  const navigate = useNavigate()
+  const onHistory = hash === historyAnchor
+  const catalogueHref = `${pathname}${urlSearch}`
+  const [focusRules, setFocusRules] = useState(false)
+  const [pageIndex, setPageIndex] = useState(0)
   const [catalogue, setCatalogue] = useState<BenchmarkCatalogue | null>(null)
   const [historyCursor, setHistoryCursor] = useState<string | null>(null)
   const [revision, setRevision] = useState<string | null>(null)
@@ -111,6 +119,15 @@ export function BenchmarksPage() {
   // One key per group, kept until the assignment is accepted, so a retry of an
   // unanswered request is a replay and never a second assignment.
   const assignKeys = useRef(new Map<string, string>())
+
+  useEffect(() => {
+    if (!onHistory && focusRules) {
+      rulesSection.current?.focus()
+      setFocusRules(false)
+    }
+    if (hash === '#benchmark-source')
+      document.getElementById('benchmark-source')?.scrollIntoView()
+  }, [onHistory, focusRules, hash, detail])
 
   const retry = useCallback(() => {
     setLoadError(null)
@@ -330,6 +347,11 @@ export function BenchmarksPage() {
       )
     })
   }
+  const ruleCount = shown?.length ?? 0
+  const start =
+    Math.min(pageIndex, Math.max(0, Math.ceil(ruleCount / rulesPerPage) - 1)) *
+    rulesPerPage
+  const end = Math.min(start + rulesPerPage, ruleCount)
   const columns: TableColumn<BenchmarkRow, RuleSortKey>[] = [
     {
       key: 'id',
@@ -401,10 +423,11 @@ export function BenchmarksPage() {
         <Button
           variant="secondary"
           size="sm"
-          disabled={item.revision === revision}
           onClick={() => {
+            if (item.revision !== revision) setPageIndex(0)
             setRevision(item.revision)
-            rulesSection.current?.focus()
+            setFocusRules(true)
+            void navigate(catalogueHref)
           }}
         >
           Show rules
@@ -435,235 +458,302 @@ export function BenchmarksPage() {
           <Link className="ui-inline-link" to="/compliance/check-policies">
             Check policies
           </Link>
-          <a className="ui-inline-link" href="#benchmark-import-history">
+          <Link
+            className="ui-inline-link"
+            to={catalogueHref}
+            aria-current={!onHistory ? 'page' : undefined}
+          >
+            Rule catalogue
+          </Link>
+          <Link
+            className="ui-inline-link"
+            to={`${catalogueHref}${historyAnchor}`}
+            aria-current={onHistory ? 'page' : undefined}
+          >
             Import history
-          </a>
-          {currentDetail !== null ? (
-            <a className="ui-inline-link" href="#benchmark-source">
+          </Link>
+          {!onHistory && currentDetail !== null ? (
+            <Link
+              className="ui-inline-link"
+              to={`${catalogueHref}#benchmark-source`}
+            >
               Benchmark source
-            </a>
+            </Link>
           ) : null}
         </>
       }
       filters={
-        <FilterBar label="Benchmark rule filters">
-          <Field id="benchmark-search" label="Search rules">
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.currentTarget.value)}
-            />
-          </Field>
-          <Field id="benchmark-revision" label="Benchmark">
-            <NativeSelect
-              value={revision ?? ''}
-              onChange={(event) => setRevision(event.currentTarget.value)}
-            >
-              {revision === null ? <option value="">None</option> : null}
-              {(catalogue?.releases ?? []).map((item) => (
-                <option key={item.revision} value={item.revision}>
-                  {item.title}
-                </option>
-              ))}
-              {revision !== null &&
-              catalogue !== null &&
-              summary === undefined ? (
-                <option value={revision}>Imported revision</option>
-              ) : null}
-            </NativeSelect>
-          </Field>
-          <Field id="benchmark-disposition" label="Coverage">
-            <NativeSelect
-              value={disposition}
-              onChange={(event) =>
-                setDisposition(event.currentTarget.value as Disposition | '')
-              }
-            >
-              <option value="">All rules</option>
-              <option value="enforceable">Enforceable</option>
-              <option value="check-only">Check only</option>
-              <option value="unsupported">Unsupported</option>
-            </NativeSelect>
-          </Field>
-          <Field id="benchmark-mac" label="Mac">
-            <NativeSelect
-              value={enrolmentId}
-              onChange={(event) => setEnrolmentId(event.currentTarget.value)}
-            >
-              <option value="">None</option>
-              {macs.map((item) => (
-                <option key={item.enrolmentId} value={item.enrolmentId}>
-                  {`${item.modelFamily ?? 'Mac'} ${item.enrolmentId}`}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-        </FilterBar>
+        !onHistory ? (
+          <FilterBar label="Benchmark rule filters">
+            <Field id="benchmark-search" label="Search rules">
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.currentTarget.value)
+                  setPageIndex(0)
+                }}
+              />
+            </Field>
+            <Field id="benchmark-revision" label="Benchmark">
+              <NativeSelect
+                value={revision ?? ''}
+                onChange={(event) => {
+                  setRevision(event.currentTarget.value)
+                  setPageIndex(0)
+                }}
+              >
+                {revision === null ? <option value="">None</option> : null}
+                {(catalogue?.releases ?? []).map((item) => (
+                  <option key={item.revision} value={item.revision}>
+                    {item.title}
+                  </option>
+                ))}
+                {revision !== null &&
+                catalogue !== null &&
+                summary === undefined ? (
+                  <option value={revision}>Imported revision</option>
+                ) : null}
+              </NativeSelect>
+            </Field>
+            <Field id="benchmark-disposition" label="Coverage">
+              <NativeSelect
+                value={disposition}
+                onChange={(event) => {
+                  setDisposition(event.currentTarget.value as Disposition | '')
+                  setPageIndex(0)
+                }}
+              >
+                <option value="">All rules</option>
+                <option value="enforceable">Enforceable</option>
+                <option value="check-only">Check only</option>
+                <option value="unsupported">Unsupported</option>
+              </NativeSelect>
+            </Field>
+            <Field id="benchmark-mac" label="Mac">
+              <NativeSelect
+                value={enrolmentId}
+                onChange={(event) => setEnrolmentId(event.currentTarget.value)}
+              >
+                <option value="">None</option>
+                {macs.map((item) => (
+                  <option key={item.enrolmentId} value={item.enrolmentId}>
+                    {`${item.modelFamily ?? 'Mac'} ${item.enrolmentId}`}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          </FilterBar>
+        ) : undefined
       }
       toolbarActions={
-        <>
-          <Button
-            disabled={
-              busy || loadError !== null || summary === undefined || live
-            }
-            disabledReason={
-              live
-                ? 'This revision is imported. Retire its check policy to import it again.'
-                : catalogue !== null &&
-                    revision !== null &&
-                    summary === undefined
-                  ? 'BrewMDM does not offer this revision.'
-                  : undefined
-            }
-            onClick={openImport}
-          >
-            Import benchmark
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={
-              busy ||
-              loadError !== null ||
-              summary === undefined ||
-              summary.counts.enforceable === 0 ||
-              !hasCapability('operations.create')
-            }
-            onClick={() => {
-              setGroupIds([])
-              setFormError(null)
-              setAssignOpen(true)
-            }}
-          >
-            Assign configuration
-          </Button>
-        </>
+        !onHistory ? (
+          <>
+            <Button
+              disabled={
+                busy || loadError !== null || summary === undefined || live
+              }
+              disabledReason={
+                live
+                  ? 'This revision is imported. Retire its check policy to import it again.'
+                  : catalogue !== null &&
+                      revision !== null &&
+                      summary === undefined
+                    ? 'BrewMDM does not offer this revision.'
+                    : undefined
+              }
+              onClick={openImport}
+            >
+              Import benchmark
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={
+                busy ||
+                loadError !== null ||
+                summary === undefined ||
+                summary.counts.enforceable === 0 ||
+                !hasCapability('operations.create')
+              }
+              onClick={() => {
+                setGroupIds([])
+                setFormError(null)
+                setAssignOpen(true)
+              }}
+            >
+              Assign configuration
+            </Button>
+          </>
+        ) : undefined
       }
     >
       {notice !== null ? <p role="status">{notice}</p> : null}
-      <section
-        aria-label="Benchmark rules list"
-        ref={rulesSection}
-        tabIndex={-1}
-      >
-        {summary !== undefined || fleetReport !== null || enrolmentId !== '' ? (
-          <p>
-            {summary !== undefined ? (
-              <span>{`Reviewed for ${reviewedVersionText(summary)}. ${summary.counts.enforceable} enforceable, ${summary.counts.checkOnly} check only, ${summary.counts.unsupported} unsupported. `}</span>
-            ) : null}
-            {fleetReport !== null ? (
-              <span>
-                Macs evaluated{' '}
-                <Timestamp
-                  value={{ kind: 'rfc3339', value: fleetReport.asOf }}
-                />
-                .{' '}
-              </span>
-            ) : null}
-            {deviceReport !== null ? (
-              <span>
-                This Mac evaluated{' '}
-                <Timestamp
-                  value={{ kind: 'rfc3339', value: deviceReport.asOf }}
-                />
-                .{' '}
-              </span>
-            ) : null}
-            {enrolmentId !== '' ? (
-              <Link
-                className="ui-inline-link"
-                to={`/devices/enrolments/${enrolmentId}?tab=compliance`}
+      {!onHistory ? (
+        <section
+          aria-label="Benchmark rules list"
+          ref={rulesSection}
+          tabIndex={-1}
+        >
+          {summary !== undefined ||
+          fleetReport !== null ||
+          enrolmentId !== '' ? (
+            <p>
+              {summary !== undefined ? (
+                <span>{`Reviewed for ${reviewedVersionText(summary)}. ${summary.counts.enforceable} enforceable, ${summary.counts.checkOnly} check only, ${summary.counts.unsupported} unsupported. `}</span>
+              ) : null}
+              {fleetReport !== null ? (
+                <span>
+                  Macs evaluated{' '}
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: fleetReport.asOf }}
+                  />
+                  .{' '}
+                </span>
+              ) : null}
+              {deviceReport !== null ? (
+                <span>
+                  This Mac evaluated{' '}
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: deviceReport.asOf }}
+                  />
+                  .{' '}
+                </span>
+              ) : null}
+              {enrolmentId !== '' ? (
+                <Link
+                  className="ui-inline-link"
+                  to={`/devices/enrolments/${enrolmentId}?tab=compliance`}
+                >
+                  Posture and exceptions for this Mac
+                </Link>
+              ) : null}
+            </p>
+          ) : null}
+          {deviceReadAlert}
+          {loadError !== null ? (
+            <ErrorState
+              title="Benchmarks could not be loaded"
+              message={loadError}
+              action={<Button onClick={retry}>Retry</Button>}
+            />
+          ) : catalogue !== null && revision === null ? (
+            <EmptyState
+              title="No benchmark is offered."
+              description="BrewMDM offers no benchmark release, and none has been imported."
+            />
+          ) : shown === undefined ? (
+            <DataLoadingState label="Loading benchmark rules" rows={2} />
+          ) : shown.length === 0 ? (
+            <EmptyState
+              title="No rules."
+              description={
+                query !== ''
+                  ? 'No rules match your search and coverage.'
+                  : disposition !== ''
+                    ? 'No rule of this benchmark has this coverage.'
+                    : 'This benchmark has no rules.'
+              }
+            />
+          ) : (
+            <>
+              <Table
+                caption="Benchmark rules"
+                columns={columns}
+                rows={shown.slice(start, end)}
+                rowKey={(rule) => rule.id}
+                sort={ruleSort}
+                onSortChange={(value) => {
+                  setRuleSort(value)
+                  setPageIndex(0)
+                }}
+                density="dense"
+              />
+              {ruleCount > rulesPerPage ? (
+                <div
+                  role="group"
+                  aria-label="Benchmark rule pages"
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <span role="status">
+                    Rules {start + 1} to {end} of {ruleCount} matching
+                  </span>
+                  <Button
+                    variant="secondary"
+                    disabled={start === 0}
+                    onClick={() => setPageIndex(start / rulesPerPage - 1)}
+                  >
+                    Previous page
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={end === ruleCount}
+                    onClick={() => setPageIndex(start / rulesPerPage + 1)}
+                  >
+                    Next page
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          )}
+        </section>
+      ) : null}
+      {onHistory ? (
+        <section
+          id="benchmark-import-history"
+          aria-labelledby="benchmark-import-heading"
+        >
+          <h2 id="benchmark-import-heading">Import history</h2>
+          {catalogue?.refusedReleases.map((refused) => (
+            <p key={refused.name} role="status">
+              {refusedReleaseText(refused)}
+            </p>
+          ))}
+          {catalogue === null ? (
+            loadError === null ? (
+              <DataLoadingState label="Loading import history" rows={1} />
+            ) : (
+              <ErrorState
+                title="Import history could not be loaded"
+                message={loadError}
+                action={<Button onClick={retry}>Retry</Button>}
+              />
+            )
+          ) : catalogue.imports.length === 0 ? (
+            <p>No benchmark imports on this page.</p>
+          ) : (
+            <Table
+              caption="Imports"
+              columns={importColumns}
+              rows={catalogue.imports}
+              rowKey={(item) => item.id}
+              density="dense"
+            />
+          )}
+          {catalogue !== null &&
+          (historyCursor !== null || catalogue.nextCursor !== null) ? (
+            <div role="group" aria-label="Import history pages">
+              <Button
+                variant="secondary"
+                disabled={historyCursor === null}
+                onClick={() => showHistoryPage(null)}
               >
-                Posture and exceptions for this Mac
-              </Link>
-            ) : null}
-          </p>
-        ) : null}
-        {deviceReadAlert}
-        {loadError !== null ? (
-          <ErrorState
-            title="Benchmarks could not be loaded"
-            message={loadError}
-            action={<Button onClick={retry}>Retry</Button>}
-          />
-        ) : catalogue !== null && revision === null ? (
-          <EmptyState
-            title="No benchmark is offered."
-            description="BrewMDM offers no benchmark release, and none has been imported."
-          />
-        ) : shown === undefined ? (
-          <DataLoadingState label="Loading benchmark rules" rows={2} />
-        ) : shown.length === 0 ? (
-          <EmptyState
-            title="No rules."
-            description={
-              query !== ''
-                ? 'No rules match your search and coverage.'
-                : disposition !== ''
-                  ? 'No rule of this benchmark has this coverage.'
-                  : 'This benchmark has no rules.'
-            }
-          />
-        ) : (
-          <Table
-            caption="Benchmark rules"
-            columns={columns}
-            rows={shown}
-            rowKey={(rule) => rule.id}
-            sort={ruleSort}
-            onSortChange={setRuleSort}
-            density="dense"
-          />
-        )}
-      </section>
-      <section
-        id="benchmark-import-history"
-        aria-labelledby="benchmark-import-heading"
-      >
-        <h2 id="benchmark-import-heading">Import history</h2>
-        {catalogue?.refusedReleases.map((refused) => (
-          <p key={refused.name} role="status">
-            {refusedReleaseText(refused)}
-          </p>
-        ))}
-        {catalogue === null ? (
-          loadError === null ? (
-            <DataLoadingState label="Loading import history" rows={1} />
-          ) : null
-        ) : catalogue.imports.length === 0 ? (
-          <p>No benchmark imports on this page.</p>
-        ) : (
-          <Table
-            caption="Imports"
-            columns={importColumns}
-            rows={catalogue.imports}
-            rowKey={(item) => item.id}
-            density="dense"
-          />
-        )}
-        {catalogue !== null &&
-        (historyCursor !== null || catalogue.nextCursor !== null) ? (
-          <div role="group" aria-label="Import history pages">
-            <Button
-              variant="secondary"
-              disabled={historyCursor === null}
-              onClick={() => showHistoryPage(null)}
-            >
-              Newest imports
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={catalogue.nextCursor === null}
-              onClick={() => {
-                if (catalogue.nextCursor !== null)
-                  showHistoryPage(catalogue.nextCursor)
-              }}
-            >
-              Older imports
-            </Button>
-          </div>
-        ) : null}
-      </section>
-      {currentDetail !== null ? (
+                Newest imports
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={catalogue.nextCursor === null}
+                onClick={() => {
+                  if (catalogue.nextCursor !== null)
+                    showHistoryPage(catalogue.nextCursor)
+                }}
+              >
+                Older imports
+              </Button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+      {!onHistory && currentDetail !== null ? (
         <footer id="benchmark-source">
           <p>{currentDetail.attribution}</p>
           <p>

@@ -590,6 +590,14 @@ export function RemediationPage() {
                 disabled={busy}
                 emptyMessage="No groups are available. Paste group IDs if the group list is unavailable."
               />
+              {groupIds.length > 0 ? (
+                <p>
+                  Selected groups are excluded from future automatic remediation
+                  while their devices are members. The counts above show saved
+                  membership per group. Membership can overlap and a group
+                  entered by ID may have unknown coverage.
+                </p>
+              ) : null}
               <Button
                 type="button"
                 disabled={busy || groupIds.length === 0}

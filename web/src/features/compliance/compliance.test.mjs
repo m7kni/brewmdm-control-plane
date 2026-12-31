@@ -18,9 +18,8 @@ const model = await server.ssrLoadModule(
 const api = await server.ssrLoadModule(
   '/src/features/compliance/compliance-api.ts',
 )
-const { BaselineControlRows, ComplianceOverview } = await server.ssrLoadModule(
-  '/src/features/compliance/CompliancePage.tsx',
-)
+const { BaselineControlRows, ComplianceDestinations, ComplianceOverview } =
+  await server.ssrLoadModule('/src/features/compliance/CompliancePage.tsx')
 const { MDMBaselinePage } = await server.ssrLoadModule(
   '/src/features/mdm-baseline/MDMBaselinePage.tsx',
 )
@@ -502,6 +501,7 @@ function overview(
           sessionIdentity: {},
           capabilities,
         },
+        createElement(ComplianceDestinations),
         createElement(ComplianceOverview, {
           show,
           sources: {
@@ -529,10 +529,15 @@ test('the Overview keeps rule counts but only offers tabs the session can open',
     assert.match(markup, /href="\/devices\?compliance=baseline-drift:failing/u)
     assert.match(markup, /href="\/compliance\/device-posture"/u)
     assert.doesNotMatch(markup, /href="\/compliance\/macos-baseline"/u)
-    for (const [, href] of markup.matchAll(
-      /<a [^>]*href="([^"]+)"[^>]*>Open /gu,
-    )) {
-      const route = manifest.consoleRouteForPath(href.split('?')[0])
+    const links = [...markup.matchAll(/<nav\b[^>]*>[\s\S]*?<\/nav>/gu)].flatMap(
+      ([nav]) => [...nav.matchAll(/<a [^>]*href="([^"]+)"/gu)],
+    )
+    assert.ok(
+      links.length > 0,
+      'the session can open at least the posture destination',
+    )
+    for (const [, href] of links) {
+      const route = manifest.consoleRouteForPath(href.split(/[?#]/u)[0])
       assert.ok(
         route &&
           manifest.consoleRouteVisible(route, (cap) =>
@@ -544,7 +549,7 @@ test('the Overview keeps rule counts but only offers tabs the session can open',
   }
 })
 
-test('the Overview lists every rule set with every rule and a link on each count', () => {
+test('the Overview renders all rule sets in one findings table with each count linked', () => {
   const markup = overview()
   for (const title of [
     'Posture rules',
@@ -553,8 +558,9 @@ test('the Overview lists every rule set with every rule and a link on each count
     'Outdated OS',
     'Baseline drift',
   ])
-    assert.match(markup, new RegExp(`<h2[^>]*>${title}</h2>`, 'u'), title)
-  assert.match(markup, /Counted over 8 devices/u)
+    assert.match(markup, new RegExp(`>${title}</span>`, 'u'), title)
+  assert.equal((markup.match(/<table\b/gu) ?? []).length, 1)
+  assert.match(markup, /8 devices in the loaded scope/u)
   for (const header of ['Passing', 'Failing', 'Unknown'])
     assert.match(markup, new RegExp(`>${header}</th>`, 'u'))
   const links = [
@@ -565,10 +571,7 @@ test('the Overview lists every rule set with every rule and a link on each count
   const rules = [
     ...model
       .complianceRules(postureFleet.policies)
-      .filter(
-        (rule) =>
-          rule.ruleSet !== 'baseline' && rule.ruleSet !== 'unsupported-posture',
-      ),
+      .filter((rule) => rule.ruleSet !== 'unsupported-posture'),
     model.baselineDriftRule,
   ]
   assert.equal(links.length, rules.length * 3)
@@ -678,12 +681,12 @@ test('the rule filter keeps a rule whose count could not be read', () => {
     'failing',
   )
   assert.equal((unread.match(/Unavailable/gu) ?? []).length, 4 * 3)
-  // A set the filter empties says so instead of claiming it has no rules.
+  // A set the filter empties leaves no repeated panel or spurious clear result.
   const none = overview(
     { evidence: { ...evidence, deviating: new Set() } },
     'failing',
   )
-  assert.match(none, /No rule in this set has failing devices\./u)
+  assert.doesNotMatch(none, /compliance=policy-deviations:failing/u)
   assert.doesNotMatch(none, /No rules are listed for this rule set\./u)
   assert.equal(model.ruleFilter('failing'), 'failing')
   assert.equal(model.ruleFilter('passing'), 'all')
@@ -705,40 +708,26 @@ test('a rule set whose evidence could not be read says unavailable instead of co
   )
 })
 
-test('a failed posture read marks its two rule sets unavailable without losing declaration drift', () => {
+test('a failed posture read reports the source once without losing declaration drift', () => {
   const without = overview({
     fleet: null,
     index: null,
     unavailable: new Set(['posture']),
     notes: ['Device posture could not be loaded.'],
   })
-  const panel = (id) =>
-    without.match(
-      new RegExp(`<section[^>]*data-rule-set="${id}"[\\s\\S]*?</section>`, 'u'),
-    )?.[0] ?? ''
-  for (const id of ['posture', 'outdated-os']) {
-    assert.match(
-      panel(id),
-      /Unavailable: device posture could not be loaded/u,
-      id,
-    )
-    assert.doesNotMatch(panel(id), /No rules are listed/u, id)
-  }
-  // The MDM-only Mac does not need a posture verdict or enrolment lookup.
+  assert.equal(
+    (without.match(/Device posture could not be loaded\./gu) ?? []).length,
+    1,
+  )
+  assert.doesNotMatch(without, /compliance=posture\./u)
   assert.match(
-    panel('baseline'),
+    without,
     /compliance=baseline-drift:failing(?:&amp;showHidden=1)?"[^>]*>1<\/a>/u,
   )
-  // The conformance and deviation sets do not depend on posture and still list.
-  assert.doesNotMatch(panel('conformance'), /Unavailable/u)
-  assert.match(panel('conformance'), /No forbidden licence installed/u)
-  assert.match(without, /Device posture could not be loaded\./u)
-  // A posture read that worked with no rules is not "unavailable".
-  const empty = overview({
-    fleet: { ...postureFleet, policies: [] },
-    unavailable: new Set(),
-  })
-  assert.match(empty, /No rules are listed for this rule set\./u)
+  assert.match(without, /No forbidden licence installed/u)
+  const empty = overview({ fleet: { ...postureFleet, policies: [] } })
+  assert.doesNotMatch(empty, /Device posture could not be loaded/u)
+  assert.doesNotMatch(empty, /No rules are listed for this rule set/u)
 })
 
 test('a rule id shared by several platform policies keeps every policy status', () => {

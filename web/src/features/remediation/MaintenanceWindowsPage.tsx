@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NativeSelect } from '@m7kni/ui'
 import { Link } from 'react-router'
 import {
@@ -16,6 +16,7 @@ import {
   type TableSort,
 } from '../../components'
 import { TargetPicker } from '../../components/target-picker'
+import { createDeviceGroupsAPI } from '../fleet/device-groups-api'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { useGroupNames } from '../brew-configuration/brew-configuration-names'
 import {
@@ -75,6 +76,115 @@ function localDateTimeValue(value: string, fixed: boolean): string {
   return new Date(value).toISOString()
 }
 
+const groupsAPI = createDeviceGroupsAPI()
+
+async function readImpact(groupIds: readonly string[]) {
+  const details = await Promise.all(groupIds.map((id) => groupsAPI.read(id)))
+  // The server checks current endpoint memberships. MDM-only enrolments do
+  // not match a group-scoped quiet hours window, and a device in two groups
+  // must only be counted once.
+  return {
+    revisions: details.map(({ revision }) => revision.revision),
+    groups: details.map(({ group, revision }) => ({
+      id: group.id,
+      name: group.name,
+      revision: revision.revision,
+    })),
+    endpoints: new Set(details.flatMap(({ revision }) => revision.endpointIds))
+      .size,
+    mdmOnly: new Set(
+      details.flatMap(({ revision }) =>
+        revision.mdmMembers.map((item) => item.enrolmentId),
+      ),
+    ).size,
+  }
+}
+
+type WindowImpact = Awaited<ReturnType<typeof readImpact>>
+
+function useQuietHoursImpact(groupIds: readonly string[]) {
+  const key = groupIds.join(',')
+  const [refresh, setRefresh] = useState(0)
+  const [result, setResult] = useState<{
+    key: string
+    refresh: number
+    impact: WindowImpact | null
+  } | null>(null)
+  useEffect(() => {
+    if (key === '') return
+    let current = true
+    void readImpact(key.split(',')).then(
+      (impact) => {
+        if (current) setResult({ key, refresh, impact })
+      },
+      () => {
+        if (current) setResult({ key, refresh, impact: null })
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [key, refresh])
+  const loaded = result?.key === key && result.refresh === refresh
+  return {
+    impact: loaded ? result.impact : undefined,
+    refresh: () => setRefresh((value) => value + 1),
+    replace: (impact: WindowImpact | null) =>
+      setResult({ key, refresh, impact }),
+  }
+}
+
+function Population({
+  fleetWide,
+  groupIds,
+  impact,
+}: {
+  readonly fleetWide: boolean
+  readonly groupIds: readonly string[]
+  readonly impact: WindowImpact | null | undefined
+}) {
+  if (fleetWide)
+    return (
+      <p>
+        All current and future devices whose scheduled operations or remediation
+        use quiet hours.
+      </p>
+    )
+  if (groupIds.length === 0)
+    return <p>Choose one or more device groups to review coverage.</p>
+  if (impact === undefined)
+    return <p role="status">Reading current group membership…</p>
+  if (impact === null)
+    return (
+      <p role="status">
+        Group membership is unavailable. Device coverage is unknown.
+      </p>
+    )
+  return (
+    <div>
+      <p role="status">
+        {impact.endpoints} distinct{' '}
+        {impact.endpoints === 1 ? 'endpoint' : 'endpoints'} in the selected
+        groups now.
+        {impact.mdmOnly > 0
+          ? ` ${impact.mdmOnly} MDM-only group ${impact.mdmOnly === 1 ? 'member is' : 'members are'} outside this scope.`
+          : ''}
+      </p>
+      <ul aria-label="Reviewed group membership">
+        {impact.groups.map((group) => (
+          <li key={group.id}>
+            {group.name} (revision {group.revision})
+          </li>
+        ))}
+      </ul>
+      <p>
+        Future members are covered as membership changes. The schedule is
+        checked when work runs.
+      </p>
+    </div>
+  )
+}
+
 type EnabledFilter = '' | 'on' | 'off'
 
 export function MaintenanceWindowsPage() {
@@ -107,7 +217,7 @@ export function MaintenanceWindowsPage() {
   const [weeklyStart, setWeeklyStart] = useState('09:00')
   const [weeklyEnd, setWeeklyEnd] = useState('17:00')
   const [weekdayMask, setWeekdayMask] = useState(0b0111110)
-  const [scopeGroupIds, setScopeGroupIds] = useState('')
+  const [scopeGroupIds, setScopeGroupIds] = useState<readonly string[]>([])
   const [fleetWide, setFleetWide] = useState(true)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -115,16 +225,36 @@ export function MaintenanceWindowsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [rowError, setRowError] = useState<string | null>(null)
   const selected = windows.find((item) => item.id === selectedId)
+  const draftImpact = useQuietHoursImpact(fleetWide ? [] : scopeGroupIds)
+  const existingImpact = useQuietHoursImpact(selected?.scope.groupIds ?? [])
+  const oneOffClock =
+    timeBasis === 'fixed'
+      ? 'operator local time, saved as a UTC instant'
+      : 'each device’s local time'
+  const weeklyClock =
+    timeBasis === 'fixed'
+      ? fixedTimezone.trim() || 'the selected timezone'
+      : 'each device’s local time'
+  const timing =
+    kind === 'one-off'
+      ? oneOffStart === '' || oneOffEnd === ''
+        ? 'Choose a start and end to review timing.'
+        : `${oneOffStart.replace('T', ' ')} to ${oneOffEnd.replace('T', ' ')} in ${oneOffClock}.`
+      : `${
+          weekdays
+            .filter(([, day]) => (weekdayMask & (1 << day)) !== 0)
+            .map(([day]) => day)
+            .join(', ') || 'No days selected'
+        }, ${weeklyStart} to ${weeklyEnd} in ${weeklyClock}.`
+
   const [sort, setSort] = useState<TableSort<'name' | 'schedule'>>({
     key: 'name',
     direction: 'ascending',
   })
 
   const submit = async (close: () => void) => {
-    if (!fleetWide && scopeGroupIds.trim() === '') {
-      setCreateError('Select at least one maintenance group.')
-      return
-    }
+    const preview = draftImpact.impact
+    if (!fleetWide && (scopeGroupIds.length === 0 || !preview)) return
     setBusy(true)
     setNotice(null)
     setCreateError(null)
@@ -134,12 +264,7 @@ export function MaintenanceWindowsPage() {
       timeBasis,
       scope: {
         fleetWide,
-        groupIds: fleetWide
-          ? []
-          : scopeGroupIds
-              .split(',')
-              .map((id) => id.trim())
-              .filter(Boolean),
+        groupIds: fleetWide ? [] : scopeGroupIds,
       },
       ...(kind === 'one-off'
         ? timeBasis === 'fixed'
@@ -161,6 +286,27 @@ export function MaintenanceWindowsPage() {
           }),
     }
     try {
+      if (!fleetWide && preview) {
+        const current = await readImpact(scopeGroupIds).catch(() => null)
+        if (current === null) {
+          draftImpact.replace(null)
+          setCreateError(
+            'Could not recheck current membership. Refresh group coverage before creating the window.',
+          )
+          return
+        }
+        if (
+          current.revisions.some(
+            (revision, index) => revision !== preview.revisions[index],
+          )
+        ) {
+          draftImpact.replace(current)
+          setCreateError(
+            'Group membership changed. Review the updated coverage before creating the window.',
+          )
+          return
+        }
+      }
       await createMaintenanceWindow(input)
       setNotice('Quiet hours created.')
       closeCreate(close)()
@@ -248,6 +394,7 @@ export function MaintenanceWindowsPage() {
           size="sm"
           onClick={() => {
             setRowError(null)
+            existingImpact.refresh()
             setSelectedId(item.id)
           }}
         >
@@ -292,7 +439,7 @@ export function MaintenanceWindowsPage() {
     setWeeklyStart('09:00')
     setWeeklyEnd('17:00')
     setWeekdayMask(0b0111110)
-    setScopeGroupIds('')
+    setScopeGroupIds([])
     setFleetWide(true)
     close()
   }
@@ -359,7 +506,8 @@ export function MaintenanceWindowsPage() {
           <CreateDialog
             open={open}
             title="Create quiet hours"
-            targetsChanged={scopeGroupIds !== ''}
+            targetsChanged={!fleetWide}
+            submitDisabled={!fleetWide && !draftImpact.impact}
             description="Create named quiet hours."
             submitLabel="Create quiet hours"
             busy={busy}
@@ -367,141 +515,174 @@ export function MaintenanceWindowsPage() {
             onClose={closeCreate(close)}
             onSubmit={() => void submit(close)}
           >
-            <Field id="maintenance-window-name" label="Name">
-              <input
-                required
-                maxLength={120}
-                value={name}
-                onChange={(event) => setName(event.currentTarget.value)}
-              />
-            </Field>
-            <Field id="maintenance-window-schedule" label="Schedule">
-              <NativeSelect
-                value={kind}
-                onChange={(event) =>
-                  setKind(event.currentTarget.value as MaintenanceWindowKind)
-                }
-              >
-                <option value="weekly">Recurring weekly</option>
-                <option value="one-off">One-off</option>
-              </NativeSelect>
-            </Field>
-            <Field id="maintenance-window-time-basis" label="Time basis">
-              <NativeSelect
-                value={timeBasis}
-                onChange={(event) =>
-                  setTimeBasis(
-                    event.currentTarget.value as MaintenanceWindowTimeBasis,
-                  )
-                }
-              >
-                <option value="device-local">Device local time</option>
-                <option value="fixed">Fixed timezone/instant</option>
-              </NativeSelect>
-            </Field>
-            {kind === 'one-off' ? (
-              <>
-                <Field id="maintenance-window-one-off-start" label="Start">
-                  <input
-                    required
-                    type="datetime-local"
-                    value={oneOffStart}
-                    onChange={(event) =>
-                      setOneOffStart(event.currentTarget.value)
-                    }
-                  />
-                </Field>
-                <Field id="maintenance-window-one-off-end" label="End">
-                  <input
-                    required
-                    type="datetime-local"
-                    value={oneOffEnd}
-                    onChange={(event) =>
-                      setOneOffEnd(event.currentTarget.value)
-                    }
-                  />
-                </Field>
-              </>
-            ) : (
-              <>
-                <fieldset>
-                  <legend>Days</legend>
-                  {weekdays.map(([label, day]) => (
-                    <label key={label}>
-                      <input
-                        type="checkbox"
-                        checked={(weekdayMask & (1 << day)) !== 0}
-                        onChange={() =>
-                          setWeekdayMask((mask) => mask ^ (1 << day))
-                        }
-                      />{' '}
-                      {label}
-                    </label>
-                  ))}
-                </fieldset>
-                <Field id="maintenance-window-weekly-start" label="Start">
-                  <input
-                    required
-                    type="time"
-                    value={weeklyStart}
-                    onChange={(event) =>
-                      setWeeklyStart(event.currentTarget.value)
-                    }
-                  />
-                </Field>
-                <Field id="maintenance-window-weekly-end" label="End">
-                  <input
-                    required
-                    type="time"
-                    value={weeklyEnd}
-                    onChange={(event) =>
-                      setWeeklyEnd(event.currentTarget.value)
-                    }
-                  />
-                </Field>
-              </>
-            )}
-            {timeBasis === 'fixed' && kind === 'weekly' ? (
-              <Field id="maintenance-window-timezone" label="Timezone">
+            <fieldset className="grid gap-3" disabled={busy}>
+              <Field id="maintenance-window-name" label="Name">
                 <input
                   required
-                  placeholder="Europe/London"
-                  value={fixedTimezone}
-                  onChange={(event) =>
-                    setFixedTimezone(event.currentTarget.value)
-                  }
+                  maxLength={120}
+                  value={name}
+                  onChange={(event) => setName(event.currentTarget.value)}
                 />
               </Field>
-            ) : null}
-            <fieldset>
-              <legend>Scope</legend>
-              <label>
-                <input
-                  type="radio"
-                  name="maintenance-window-scope"
-                  checked={fleetWide}
-                  onChange={() => setFleetWide(true)}
-                />{' '}
-                Fleet-wide
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="maintenance-window-scope"
-                  checked={!fleetWide}
-                  onChange={() => setFleetWide(false)}
-                />{' '}
-                Group IDs
-              </label>
-              {!fleetWide ? (
-                <TargetPicker
-                  label="Quiet hours groups"
-                  kind="group"
-                  selected={scopeGroupIds.split(',').filter(Boolean)}
-                  onChange={(ids) => setScopeGroupIds(ids.join(','))}
-                  disabled={busy}
-                />
+              <Field id="maintenance-window-schedule" label="Schedule">
+                <NativeSelect
+                  value={kind}
+                  onChange={(event) =>
+                    setKind(event.currentTarget.value as MaintenanceWindowKind)
+                  }
+                >
+                  <option value="weekly">Recurring weekly</option>
+                  <option value="one-off">One-off</option>
+                </NativeSelect>
+              </Field>
+              <Field id="maintenance-window-time-basis" label="Time basis">
+                <NativeSelect
+                  value={timeBasis}
+                  onChange={(event) =>
+                    setTimeBasis(
+                      event.currentTarget.value as MaintenanceWindowTimeBasis,
+                    )
+                  }
+                >
+                  <option value="device-local">Device local time</option>
+                  <option value="fixed">Fixed timezone/instant</option>
+                </NativeSelect>
+              </Field>
+              {kind === 'one-off' ? (
+                <>
+                  <Field id="maintenance-window-one-off-start" label="Start">
+                    <input
+                      required
+                      type="datetime-local"
+                      value={oneOffStart}
+                      onChange={(event) =>
+                        setOneOffStart(event.currentTarget.value)
+                      }
+                    />
+                  </Field>
+                  <Field id="maintenance-window-one-off-end" label="End">
+                    <input
+                      required
+                      type="datetime-local"
+                      value={oneOffEnd}
+                      onChange={(event) =>
+                        setOneOffEnd(event.currentTarget.value)
+                      }
+                    />
+                  </Field>
+                </>
+              ) : (
+                <>
+                  <fieldset>
+                    <legend>Days</legend>
+                    {weekdays.map(([label, day]) => (
+                      <label key={label}>
+                        <input
+                          type="checkbox"
+                          checked={(weekdayMask & (1 << day)) !== 0}
+                          onChange={() =>
+                            setWeekdayMask((mask) => mask ^ (1 << day))
+                          }
+                        />{' '}
+                        {label}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <Field id="maintenance-window-weekly-start" label="Start">
+                    <input
+                      required
+                      type="time"
+                      value={weeklyStart}
+                      onChange={(event) =>
+                        setWeeklyStart(event.currentTarget.value)
+                      }
+                    />
+                  </Field>
+                  <Field id="maintenance-window-weekly-end" label="End">
+                    <input
+                      required
+                      type="time"
+                      value={weeklyEnd}
+                      onChange={(event) =>
+                        setWeeklyEnd(event.currentTarget.value)
+                      }
+                    />
+                  </Field>
+                </>
+              )}
+              {timeBasis === 'fixed' && kind === 'weekly' ? (
+                <Field id="maintenance-window-timezone" label="Timezone">
+                  <input
+                    required
+                    placeholder="Europe/London"
+                    value={fixedTimezone}
+                    onChange={(event) =>
+                      setFixedTimezone(event.currentTarget.value)
+                    }
+                  />
+                </Field>
               ) : null}
+              <fieldset>
+                <legend>Scope</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="maintenance-window-scope"
+                    checked={fleetWide}
+                    onChange={() => {
+                      draftImpact.refresh()
+                      setFleetWide(true)
+                    }}
+                  />{' '}
+                  Whole fleet
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="maintenance-window-scope"
+                    checked={!fleetWide}
+                    onChange={() => setFleetWide(false)}
+                  />{' '}
+                  Selected device groups
+                </label>
+                {!fleetWide ? (
+                  <TargetPicker
+                    label="Quiet hours groups"
+                    kind="group"
+                    active={open}
+                    selected={scopeGroupIds}
+                    onChange={(ids) => {
+                      setCreateError(null)
+                      draftImpact.refresh()
+                      setScopeGroupIds(ids)
+                    }}
+                    allowPaste={false}
+                    disabled={busy}
+                  />
+                ) : null}
+              </fieldset>
+              <section aria-label="Quiet hours impact">
+                <h3>Review impact</h3>
+                <p>{timing}</p>
+                <Population
+                  fleetWide={fleetWide}
+                  groupIds={scopeGroupIds}
+                  impact={draftImpact.impact}
+                />
+                {!fleetWide && scopeGroupIds.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={draftImpact.impact === undefined}
+                    onClick={() => {
+                      setCreateError(null)
+                      draftImpact.refresh()
+                    }}
+                  >
+                    Refresh group coverage
+                  </Button>
+                ) : null}
+              </section>
             </fieldset>
           </CreateDialog>
         ),
@@ -602,6 +783,19 @@ export function MaintenanceWindowsPage() {
               />
             </dd>
           </dl>
+          <section aria-label="Quiet hours impact">
+            <h3>Coverage</h3>
+            <Population
+              fleetWide={selected.scope.fleetWide}
+              groupIds={selected.scope.groupIds}
+              impact={existingImpact.impact}
+            />
+            <p>
+              {selected.enabled
+                ? 'Disabling or deleting these quiet hours removes this deferral. Other matching windows still apply.'
+                : 'Enabling these quiet hours defers matching scheduled work during this window.'}
+            </p>
+          </section>
           {rowError !== null ? <p role="alert">{rowError}</p> : null}
         </Dialog>
       ) : null}
