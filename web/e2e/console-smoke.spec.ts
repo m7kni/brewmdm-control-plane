@@ -7482,7 +7482,7 @@ test('Mac agent setup and Pre-authorisations stay out of a non-Owner session', a
 test('Devices opens each enrolment work list without starting enrolment', async ({
   page,
 }) => {
-  await installConsole(page, { applePushSetup: true })
+  await installConsole(page, { applePushSetup: true, groupManager: true })
   await page.route('**/api/v1/mdm/ade-devices', (route) => {
     expect(route.request().method()).toBe('GET')
     return route.fulfill({ json: adePageFixture })
@@ -7503,12 +7503,21 @@ test('Devices opens each enrolment work list without starting enrolment', async 
     })
   })
   await signIn(page)
+  const tabs = page.getByRole('navigation', {
+    name: 'Devices navigation',
+    exact: true,
+  })
   const content = page.locator('#console-content')
   for (const [label, suffix] of [
     ['Automated', 'automated'],
     ['MDM-only enrolments', 'mdm'],
     ['Pre-authorisations', 'pre-authorisations'],
   ]) {
+    if (suffix === 'pre-authorisations') {
+      await expect(
+        tabs.getByRole('link', { name: label, exact: true }),
+      ).toHaveCount(0)
+    }
     await openConsoleTab(page, 'Devices', label)
     await expect(page).toHaveURL(`${localOrigin}/devices/enrolment/${suffix}`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText([label])
@@ -7524,6 +7533,20 @@ test('Devices opens each enrolment work list without starting enrolment', async 
       await expect(
         content.getByRole('table', { name: tableName }),
       ).toBeVisible()
+    }
+    if (suffix === 'pre-authorisations') {
+      await page.reload()
+      await expect(
+        tabs.getByRole('link', { name: 'Move from another MDM', exact: true }),
+      ).toBeVisible()
+      const current = tabs.getByRole('link', { name: label, exact: true })
+      await expect(current).toHaveAttribute('aria-current', 'page')
+      await expect(current).toBeInViewport({ ratio: 1 })
+      const wideViewport = page.viewportSize()
+      if (!wideViewport) throw new Error('Expected a browser viewport')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(current).toBeInViewport({ ratio: 1 })
+      await page.setViewportSize(wideViewport)
     }
   }
   await openConsoleTab(page, 'Devices', 'Add a device')

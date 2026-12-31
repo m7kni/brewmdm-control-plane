@@ -113,15 +113,10 @@ export function SectionTabs() {
   )
   if (visibleTabs.length === 0) return null
 
-  // Keep the current destination named even when a deep link opens a tab
-  // normally under More. Only the sixth slot changes; the displaced tab
-  // remains first in the menu. Match the parent tab for record routes too.
-  const current = visibleTabs.find((tab) => tabIsActive(tab, activeRoute))
+  // The strip and the More menu keep their order across section routes.
   const primaryTabs = visibleTabs.length > 7 ? visibleTabs.slice(0, 6) : visibleTabs
-  if (current !== undefined && !primaryTabs.includes(current)) {
-    primaryTabs.splice(-1, 1, current)
-  }
-  const overflowTabs = visibleTabs.filter((tab) => !primaryTabs.includes(tab))
+  const overflowTabs = visibleTabs.slice(primaryTabs.length)
+  const currentOverflowTab = overflowTabs.find((tab) => tabIsActive(tab, activeRoute))
 
   const tabStrip =
     activeRoute.section === 'Settings'
@@ -129,7 +124,7 @@ export function SectionTabs() {
       : 'console-navigation__tabs'
 
   return (
-    <nav className={tabStrip} aria-label={`${activeRoute.section} navigation`}>
+    <nav className={currentOverflowTab === undefined ? tabStrip : `${tabStrip} console-navigation__tabs--current`} aria-label={`${activeRoute.section} navigation`}>
       <ul className="console-navigation__tab-list">
         {primaryTabs.map((tab) => {
           const active = tabIsActive(tab, activeRoute)
@@ -161,6 +156,11 @@ export function SectionTabs() {
           </li>
         )}
       </ul>
+      {currentOverflowTab !== undefined && (
+        <Link aria-current="page" className={tabLinkClassName(true)} to={currentOverflowTab.path}>
+          {currentOverflowTab.label}
+        </Link>
+      )}
     </nav>
   )
 }

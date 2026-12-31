@@ -89,6 +89,10 @@
   display: none;
 }
 
+.fleet-observations > details[open] {
+  flex-basis: 100%;
+}
+
 .fleet-filters__search {
   position: relative;
   flex: 1 1 13rem;

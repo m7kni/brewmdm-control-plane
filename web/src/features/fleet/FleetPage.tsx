@@ -255,7 +255,7 @@ export function toggleFleetColumn(
     : [...visible, key]
 }
 
-/** Columns in display order, so the table and its export never disagree. */
+/** Order chosen columns consistently across the list and its exports. */
 export function orderedFleetColumns(
   visible: readonly FleetColumnKey[],
 ): readonly FleetColumnKey[] {
@@ -2010,15 +2010,16 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   }
 
   const ringLocked = deviceResult?.readOnlyFields.includes('updateRing')
+  const checkInWindow = showingFleetQuery
+    ? deviceResult?.checkInWindow
+    : undefined
   const deviceTable =
     visibleRows.length > 0 ? (
       <DeviceTable
         canOpenGroup={canOpenGroup}
         fleetSearch={searchParameters.toString()}
         rows={visibleRows}
-        checkInWindow={
-          showingFleetQuery ? deviceResult?.checkInWindow : undefined
-        }
+        checkInWindow={checkInWindow}
         policyAssignmentStates={policyAssignmentStates}
         staleAssignments={staleAssignments}
         canReadRing={canReadRing}
@@ -2069,7 +2070,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           ) : null}
           {consoleLinkVisible('device-details', session) ? (
             <Button variant="secondary" href={consoleHref('device-details')}>
-              Device details
+              Device details CSV
             </Button>
           ) : null}
           {/* Settings navigation is fleet-only, but Diagnostics also offers
@@ -2263,13 +2264,6 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       }
     >
       <div className="fleet-page">
-        {includesAgents && lastRead && (
-          <p>
-            Agent devices last read {lastRead.toLocaleTimeString()}.{' '}
-            {pauseList &&
-              'Updates paused for this selection or multi-page view.'}
-          </p>
-        )}
         {canShowFleetWideEvidence && !linuxOnly ? (
           <MigrationWaveTotals state={waveTotalsQuery.state} />
         ) : null}
@@ -2384,6 +2378,13 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           ? fleetEvidenceFailure('group membership', groupQuery)
           : null}
         <div className="fleet-observations">
+          {includesAgents && lastRead ? (
+            <p className="fleet-muted">
+              Agent devices last read {lastRead.toLocaleTimeString()}.{' '}
+              {pauseList &&
+                'Updates paused for this selection or multi-page view.'}
+            </p>
+          ) : null}
           {countObservation !== null ? (
             <p className="fleet-muted" role="status">
               {countObservation.response.noPolicyAssignedCount} device
@@ -2427,6 +2428,16 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
               />{' '}
               are stale.
             </p>
+          ) : null}
+          {checkInWindow !== undefined &&
+          visibleColumnKeys.includes('lastSeenAt') &&
+          displayedRows.length > 0 ? (
+            <details className="fleet-muted">
+              <summary className="cursor-pointer">
+                How to read check-ins
+              </summary>
+              <FleetCheckInLegend window={checkInWindow} />
+            </details>
           ) : null}
         </div>
         {assignmentFailure !== null ? (
@@ -2620,12 +2631,6 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             Update rings are read-only because changing who can manage devices
             requires fleet-wide access.
           </p>
-        ) : null}
-        {showingFleetQuery &&
-        deviceResult?.checkInWindow !== undefined &&
-        visibleColumnKeys.includes('lastSeenAt') &&
-        displayedRows.length > 0 ? (
-          <FleetCheckInLegend window={deviceResult.checkInWindow} />
         ) : null}
         {activeFleetFailure !== null ? (
           <QueryBoundary
@@ -3729,7 +3734,8 @@ function DeviceTable({
         ),
     },
   }
-  const visibleColumns = orderedFleetColumns(visibleColumnKeys)
+  // Keep the link to each record even if a view omits Name from its exports.
+  const visibleColumns = orderedFleetColumns(['name', ...visibleColumnKeys])
     .filter((key) => canReadRing || key !== 'updateRing')
     .map((key) => columnByKey[key])
   if (canSelect)
@@ -3800,6 +3806,7 @@ function ColumnPicker({
       <summary className={fleetDisclosureClassName}>Columns</summary>
       <div className="fleet-column-picker__menu">
         <p className="fleet-column-picker__title">Visible columns</p>
+        <p className="fleet-muted">Device names stay visible as links.</p>
         {notice !== '' ? <p role="status">{notice}</p> : null}
         {fleetColumnOrder.map((key) => {
           if (key === 'updateRing' && !canReadRing) return null
@@ -3813,7 +3820,7 @@ function ColumnPicker({
                   onChange(toggleFleetColumn(visibleColumnKeys, key))
                 }
               />
-              {fleetColumnLabels[key]}
+              {key === 'name' ? 'Name in CSV' : fleetColumnLabels[key]}
             </label>
           )
         })}

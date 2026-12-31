@@ -284,48 +284,51 @@ test('section tabs follow the matched destination, not URL prefixes', () => {
   }
 })
 
-test('Settings has the nine tenant tabs in order, Setup first, with the eighth onward in More', () => {
-  const markup = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      { initialEntries: ['/settings'] },
+test('Settings keeps its primary tabs in order when opened from an overflow deep link', () => {
+  for (const pathname of ['/settings', '/settings/system']) {
+    const markup = renderToStaticMarkup(
       createElement(
-        CapabilityProvider,
-        {
-          role: 'owner',
-          ownerAuthority: true,
-          sessionIdentity: {},
-          capabilities: [
-            'access.read',
-            'notifications.manage',
-            'governance.read',
-            'endpoint-secrets.manage',
-            'diagnostics.manage',
-            'device.approve',
-          ],
-        },
-        createElement(SectionTabs),
+        MemoryRouter,
+        { initialEntries: [pathname] },
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'owner',
+            ownerAuthority: true,
+            sessionIdentity: {},
+            capabilities: [
+              'access.read',
+              'notifications.manage',
+              'governance.read',
+              'endpoint-secrets.manage',
+              'diagnostics.manage',
+              'device.approve',
+            ],
+          },
+          createElement(SectionTabs),
+        ),
       ),
-    ),
-  )
-  const [primary, overflow] = markup.split('>More<')
-  assert.deepEqual(
-    [...primary.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/gu)].map(
-      ([, href, label]) => [label, href],
-    ),
-    [
-      ['Setup', '/settings'],
-      ['Features', '/settings/features'],
-      ['People and roles', '/settings/people'],
-      ['Authentication', '/settings/authentication'],
-      ['API tokens', '/settings/api-tokens'],
-      ['Notifications', '/settings/notifications'],
-    ],
-  )
-  assert.ok(overflow !== undefined)
-  // Push certificate and service certificates are reached from Setup rows.
-  assert.doesNotMatch(markup, />Push certificate</u)
-  assert.doesNotMatch(markup, />Service certificates</u)
+    )
+    const [primary, overflow] = markup.split('>More<')
+    assert.deepEqual(
+      [...primary.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/gu)].map(
+        ([, href, label]) => [label, href],
+      ),
+      [
+        ['Setup', '/settings'],
+        ['Features', '/settings/features'],
+        ['People and roles', '/settings/people'],
+        ['Authentication', '/settings/authentication'],
+        ['API tokens', '/settings/api-tokens'],
+        ['Notifications', '/settings/notifications'],
+      ],
+      pathname,
+    )
+    assert.ok(overflow !== undefined)
+    // Push certificate and service certificates are reached from Setup rows.
+    assert.doesNotMatch(markup, />Push certificate</u)
+    assert.doesNotMatch(markup, />Service certificates</u)
+  }
   const settingsTabs = consoleRoutes
     .filter(
       (route) =>
