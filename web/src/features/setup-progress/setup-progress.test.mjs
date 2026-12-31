@@ -262,7 +262,7 @@ test('group-scoped setup keeps instructions and local evidence without fleet-onl
   )
   assert.match(
     scoped,
-    /href="\/devices\/enrolments\/[^"]+\?tab=configuration"/u,
+    /href="\/devices\/enrolments\/[^"]+\?tab=configuration&amp;section=packages"/u,
   )
   assert.ok(scoped.includes(model.nextStepText['review-policy']))
 })
@@ -295,7 +295,19 @@ test('every next step that names a page links to it', () => {
     'review-delivery',
   ]) {
     assert.equal(
-      model.nextStepHref(step, { enrolmentId }),
+      model.nextStepHref(
+        step,
+        { enrolmentId },
+        { hasCapability: () => false, deviceGroupScoped: true },
+      ),
+      null,
+    )
+    assert.equal(
+      model.nextStepHref(
+        step,
+        { enrolmentId },
+        { hasCapability: () => true, deviceGroupScoped: false },
+      ),
       `/devices/enrolments/${enrolmentId}?tab=configuration&section=packages`,
     )
   }
