@@ -738,8 +738,11 @@ test(
         })
         await expect(reference).toBeHidden()
         await unnamedRow
-          .getByText('Location reference', { exact: true })
+          .getByText('Connection details', { exact: true })
           .click()
+        await expect(
+          unnamedRow.getByText('Location reference', { exact: true }),
+        ).toBeVisible()
         await expect(reference).toBeVisible()
         await expect(
           page.getByRole('button', { name: 'Register a location' }),
