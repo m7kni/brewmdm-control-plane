@@ -828,6 +828,13 @@ main:has(.fleet-inventory) .console-page-header__description {
   }
 }
 
+/* Keep device names readable inside the horizontally scrolling table. */
+@media (min-width: 40rem) and (max-width: 63.99rem) {
+  .fleet-inventory .fleet-table .console-table__primary {
+    min-width: 10rem;
+  }
+}
+
 /* Compact laptop rows keep short values together and leave variable
    identifiers, group lists and expanded evidence free to wrap. */
 @media (min-width: 64rem) and (pointer: fine) {

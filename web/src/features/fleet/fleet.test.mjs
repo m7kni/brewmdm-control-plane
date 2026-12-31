@@ -11894,3 +11894,23 @@ test('a field that determines device access is read-only beside an editable fiel
   assert.match(markup, /fleet-wide access/)
   assert.doesNotMatch(markup, /Add a tag/)
 })
+
+test('filter edits keep only source depths that still describe the same read', () => {
+  const query = 'search=first&agentPages=2&mdmPages=3&adePages=4&devicePage=2'
+  const common = { sort: 'createdAt', direction: 'desc' }
+  const update = (view, patch) =>
+    fleetFiltersToSearchParams(
+      { ...common, ...patch },
+      new URLSearchParams(view + query),
+    )
+  const local = update('view=triage&', { search: 'second' })
+  assert.equal(local.get('agentPages'), '2')
+  assert.equal(local.get('mdmPages'), '3')
+  assert.equal(local.has('devicePage'), false)
+  const remote = update('', { search: 'second' })
+  for (const key of ['agentPages', 'mdmPages', 'adePages', 'devicePage'])
+    assert.equal(remote.has(key), false)
+  const retired = update('view=triage&', { retired: true })
+  assert.equal(retired.has('agentPages'), false)
+  assert.equal(retired.has('mdmPages'), false)
+})

@@ -907,8 +907,18 @@ function agentFleetQueryKey(
     canReadGroups: String(canReadGroups),
     sessionEpoch: String(sessionEpoch),
   })
+  return agentSourceQuery(searchParameters, fleetQuery)
+}
+
+function agentSourceQuery(
+  searchParameters: URLSearchParams,
+  fleetQuery = new URLSearchParams(),
+): string {
+  // Triage narrows the pages already loaded. Full list uses the source index.
+  const search = searchParameters.get('search')
+  if (searchParameters.get('view') !== 'triage' && search !== null)
+    fleetQuery.set('search', search)
   for (const key of [
-    'search',
     'status',
     'liveness',
     'placement',
@@ -1054,12 +1064,8 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const canReadGroups = hasCapability('device-groups.read')
   const groupID =
     searchParameters.get('group') ?? searchParameters.get('groupId')
-  // Triage searches names within the pages already read, as the historic
-  // view did. Full list searches each source using that source's own index.
-  const agentSearchParameters = new URLSearchParams(searchParameters)
-  if (triage) agentSearchParameters.delete('search')
   const fleetQueryKey = agentFleetQueryKey(
-    agentSearchParameters,
+    searchParameters,
     canReadRing,
     canReadReleases,
     canReadVulnerabilities,
@@ -3038,6 +3044,12 @@ function FleetFilters({
   const [placement, setPlacement] = useState(filters.placement ?? '')
   const searchTimer = useRef<number | null>(null)
   const placementTimer = useRef<number | null>(null)
+  // A continuation can finish while a search or placement edit is waiting.
+  // Commit against the current URL rather than the one at the first keystroke.
+  const applyDraft = useRef(onApply)
+  useLayoutEffect(() => {
+    applyDraft.current = onApply
+  }, [onApply])
 
   // The URL replaces a draft only when the draft is not still being typed and
   // does not already say the same thing, so no keystroke is dropped.
@@ -3062,7 +3074,7 @@ function FleetFilters({
   const update = <Key extends keyof FleetListFilters>(
     key: Key,
     value: FleetListFilters[Key] | undefined,
-  ) => onApply((current) => ({ ...current, [key]: value }))
+  ) => applyDraft.current((current) => ({ ...current, [key]: value }))
 
   const clearAll = () => {
     if (searchTimer.current !== null) window.clearTimeout(searchTimer.current)
@@ -4717,6 +4729,25 @@ export function fleetFiltersToSearchParams(
     parameters.set('sort', filters.sort)
   if (filters.direction !== 'desc')
     parameters.set('direction', filters.direction)
+  // Reset the display page on a filter edit, but replay each source to
+  // its loaded depth if that source still has the same query.
+  const preserve = (key: (typeof sourceDepthParameters)[number]) => {
+    const pages = sourceDepth(current, key)
+    if (pages > 1) parameters.set(key, String(pages))
+  }
+  if (
+    current.has('agentPages') &&
+    agentSourceQuery(current) === agentSourceQuery(parameters)
+  )
+    preserve('agentPages')
+  const sameSearch = current.get('search') === parameters.get('search')
+  const triage = current.get('view') === 'triage'
+  if (
+    (triage || sameSearch) &&
+    current.get('retired') === parameters.get('retired')
+  )
+    preserve('mdmPages')
+  if (!triage && sameSearch) preserve('adePages')
   return parameters
 }
 

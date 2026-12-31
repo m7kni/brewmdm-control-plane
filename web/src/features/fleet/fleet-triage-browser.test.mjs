@@ -397,6 +397,7 @@ function serveInventory(
 for (const colorScheme of ['light', 'dark']) {
   for (const [size, viewport] of [
     ['laptop', { width: 1280, height: 720 }],
+    ['tablet', { width: 820, height: 900 }],
     ['phone', { width: 390, height: 844 }],
   ]) {
     test(
@@ -459,6 +460,16 @@ for (const colorScheme of ['light', 'dark']) {
         t.diagnostic(
           `first row ${bounds[0].top.toFixed(1)} px, ${visible} fully visible rows`,
         )
+        if (size === 'tablet') {
+          const nameWidth = await rows
+            .first()
+            .locator('td.console-table__primary')
+            .evaluate((td) => td.getBoundingClientRect().width)
+          assert.ok(
+            nameWidth >= 160,
+            'Tablet name column is only ' + nameWidth + ' px',
+          )
+        }
         if (size === 'laptop') {
           if (bounds[0].top >= 300)
             t.diagnostic(
@@ -652,6 +663,11 @@ test(
       .click()
     await check(page).toHaveURL(/view=triage&agentPages=2/u)
     const target = page.getByRole('link', { name: 'Lab Mac 09', exact: true })
+    await page
+      .getByRole('searchbox', { name: 'Search', exact: true })
+      .fill('Mac 09')
+    await check(page).toHaveURL(/search=Mac\+09/u)
+    assert.equal(new URL(page.url()).searchParams.get('agentPages'), '2')
     await target.click()
     await page.getByRole('link', { name: 'Back to results' }).click()
     await check(target).toBeFocused()
