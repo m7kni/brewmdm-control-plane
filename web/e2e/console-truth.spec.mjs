@@ -1047,6 +1047,16 @@ test('fleet Auditor navigation keeps Operator and diagnostics writes group-limit
   await expect(options.locator('option[value="fleet"]')).toHaveCount(0)
 })
 
+async function openDeviceDiagnostics(page) {
+  await page
+    .locator('summary')
+    .filter({ hasText: /^More actions$/u })
+    .click()
+  await page
+    .getByRole('link', { name: 'Device diagnostics settings', exact: true })
+    .click()
+}
+
 test('group-limited diagnostics manager can set group and device overrides without fleet defaults', async ({
   page,
 }) => {
@@ -1075,7 +1085,7 @@ test('group-limited diagnostics manager can set group and device overrides witho
     }),
   )
   await page.goto('/devices')
-  await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
+  await openDeviceDiagnostics(page)
   await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
   await expect(
     page.getByText(
@@ -1150,13 +1160,7 @@ test('minimal diagnostics.manage custom role without endpoint.update.read reache
   await expect(
     page.getByRole('link', { name: 'Settings', exact: true }),
   ).toHaveCount(0)
-  await page
-    .locator('summary')
-    .filter({ hasText: /^More actions$/u })
-    .click()
-  await page
-    .getByRole('link', { name: 'Device diagnostics settings', exact: true })
-    .click()
+  await openDeviceDiagnostics(page)
   await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
   await expect(
     page.getByRole('button', { name: 'Set diagnostics levels' }),
