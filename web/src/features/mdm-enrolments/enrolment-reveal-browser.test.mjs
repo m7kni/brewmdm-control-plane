@@ -168,6 +168,9 @@ test(
         await page
           .getByRole('link', { name: 'Configuration', exact: true })
           .click()
+        await page
+          .getByRole('link', { name: 'Locks and recovery', exact: true })
+          .click()
         await expect(
           page.getByRole('button', { name: 'Refresh Activation Lock state' }),
         ).toBeVisible()
@@ -232,6 +235,16 @@ test(
         })
         await expect(reveal).toBeDisabled()
         await dialog.getByLabel('Reason').selectOption(reasonCode)
+        if (button === fileVaultButton) {
+          await page.goBack()
+          const guard = page.getByRole('dialog', {
+            name: 'Discard unsaved changes?',
+          })
+          await expect(guard).toBeVisible()
+          await guard.getByRole('button', { name: 'Keep editing' }).click()
+          await expect(dialog.getByLabel('Reason')).toHaveValue(reasonCode)
+          assert.deepEqual(calls, [])
+        }
         await reveal.click()
         await expect(dialog.getByTestId(valueId)).toHaveText(value)
         if (button === activationButton)
@@ -438,6 +451,9 @@ test(
         )
         await page
           .getByRole('link', { name: 'Configuration', exact: true })
+          .click()
+        await page
+          .getByRole('link', { name: 'Locks and recovery', exact: true })
           .click()
       }
       const footer = page.locator('[data-slot="app-shell-sidebar-footer"]')
@@ -793,6 +809,9 @@ test(
         )
         await page
           .getByRole('link', { name: 'Configuration', exact: true })
+          .click()
+        await page
+          .getByRole('link', { name: 'Locks and recovery', exact: true })
           .click()
         await expect(
           page.getByRole('button', { name: 'Reveal recovery key' }),
