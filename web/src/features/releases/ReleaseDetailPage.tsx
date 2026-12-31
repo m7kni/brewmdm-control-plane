@@ -414,7 +414,7 @@ export function ReleaseDetailPage({
               )
             }
           >
-            Download transition history CSV
+            Download visible CSV
           </Button>
           <ReleaseTransitionHistory release={release} />
         </TabsContent>

@@ -261,7 +261,8 @@ export function createUbuntuUpdatesApiClient(
       ...(method === 'GET' ? consolePollHeaders(options.read?.background) : {}),
     }
     // The browser request contract applies to list, detail and device reads too.
-    const csrf = typeof document !== 'undefined' ? readCSRFCookie(document.cookie) : null
+    const csrf =
+      typeof document !== 'undefined' ? readCSRFCookie(document.cookie) : null
     if (csrf !== null) headers['X-CSRF-Token'] = csrf
     if (method === 'POST') {
       headers['Content-Type'] = 'application/json'

@@ -13,7 +13,10 @@ import {
   Table,
   Timestamp,
 } from '../../components'
-import {consoleAPIErrorIsPermission, toConsoleAPIError} from '../../lib/console-api-error'
+import {
+  consoleAPIErrorIsPermission,
+  toConsoleAPIError,
+} from '../../lib/console-api-error'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
@@ -125,7 +128,7 @@ export function UbuntuUpdatesPage({
     } catch (error) {
       if (requestGeneration !== generation.current) return
       const fault = toConsoleAPIError(error)
-            if (fault && consoleAPIErrorIsPermission(fault)) {
+      if (fault && consoleAPIErrorIsPermission(fault)) {
         setItems([])
         setNextCursor(null)
         setLoadedFilter(null)
@@ -204,7 +207,12 @@ export function UbuntuUpdatesPage({
         />
       ) : (
         <>
-          {hasCurrentError && <p role="alert">The latest read failed. Showing the last loaded runs. Refresh to check the current state.</p>}
+          {hasCurrentError && (
+            <p role="alert">
+              The latest read failed. Showing the last loaded runs. Refresh to
+              check the current state.
+            </p>
+          )}
           <Table
             caption="Authorised Ubuntu 24.04 security update requests"
             columns={[
@@ -283,7 +291,10 @@ export function UbuntuUpdatesPage({
                 key: 'runId',
                 header: 'Run',
                 render: (row) => (
-                  <Link state={{ listState: stateFilter }} to={`/activity/ubuntu-security-updates/${row.runId}`}>
+                  <Link
+                    state={{ listState: stateFilter }}
+                    to={`/activity/ubuntu-security-updates/${row.runId}`}
+                  >
                     View details
                   </Link>
                 ),

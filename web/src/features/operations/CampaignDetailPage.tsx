@@ -1,6 +1,6 @@
 import { useConsolePoll } from '../../lib/use-console-poll'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { Button } from '@m7kni/ui'
 import { actionClassName } from '../../components/action-class-name'
 import {
@@ -10,7 +10,7 @@ import {
   DetailPage,
   Table,
 } from '../../components'
-import { SegmentedMeter } from '../../components/segmented-meter'
+import { operationsReturnHref } from './activity-links'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   ConsoleAPIError,
@@ -25,11 +25,7 @@ import {
   type CampaignV1,
   type OperationsApiClient,
 } from './operations-api'
-import {
-  OperationsPermissionDenied,
-  operationLabel,
-  operationMeterCounts,
-} from './operation-view'
+import { OperationsPermissionDenied, operationLabel } from './operation-view'
 import {
   caskUpgradePolicyLabel,
   operationStatePresentation,
@@ -43,6 +39,11 @@ export function CampaignDetailPage({
   readonly client?: OperationsApiClient
 }) {
   const { campaignId = '' } = useParams()
+  const { state: navigationState } = useLocation()
+  const [parameters] = useSearchParams()
+  const list = new URLSearchParams({ list: 'campaigns' })
+  const cursor = parameters.get('cursor')
+  if (cursor) list.set('cursor', cursor)
   const session = useCapabilities()
   const api = useMemo(() => client ?? createOperationsApiClient(), [client])
   const mayRead = session.hasCapability('operations.read')
@@ -106,13 +107,16 @@ export function CampaignDetailPage({
   if (!mayRead) return <OperationsPermissionDenied title="Campaign detail" />
 
   const returnLink = (
-    <Link
-      className={actionClassName({ variant: 'link' })}
-      data-slot="button"
-      to="/activity"
-    >
-      Back to Operations
-    </Link>
+    <>
+      <Link
+        className={actionClassName({ variant: 'link' })}
+        data-slot="button"
+        to={operationsReturnHref(navigationState)}
+      >
+        Back to Operations
+      </Link>
+      <Link to={consoleHref('operations', undefined, list)}>All campaigns</Link>
+    </>
   )
 
   if (shown === null)
@@ -192,7 +196,7 @@ export function CampaignDetailPage({
         actions={
           <>
             {returnLink}
-            <Link to="/activity?list=campaigns">All campaigns</Link>
+
             <Button
               type="button"
               variant="outline"
@@ -289,12 +293,13 @@ export function CampaignProgress({
   readonly campaign: CampaignV1
   readonly canOpenDevices: boolean
 }) {
-  const [failedOnly, setFailedOnly] = useState(false)
+  const [parameters, setParameters] = useSearchParams()
+  const { state: navigationState } = useLocation()
+  const failedOnly = parameters.get('failed') === '1'
   const batches = failedOnly
     ? campaign.children.filter((child) => child.targetCounts.failed > 0)
     : campaign.children
   const counts = campaign.targetCounts
-  const meter = operationMeterCounts(counts)
   const skipped = skippedTargetsNotice(campaign.targetGroup?.skippedTargets)
   const leftOut = leftOutText(campaign.leftOut)
   const shownTargets = campaign.targets.slice(0, eligibleDevicePreviewLimit)
@@ -320,14 +325,11 @@ export function CampaignProgress({
           and no new batch will start.
         </p>
       ) : null}
-      <SegmentedMeter
-        label="Campaign progress"
-        {...meter}
-        total={meter.total + counts.pending}
-      />
       <p>
-        {counts.succeeded} succeeded · {counts.failed} failed ·{' '}
-        {counts.pending + counts.queued + counts.offered} waiting ·{' '}
+        <strong>
+          {counts.succeeded} succeeded · {counts.failed} failed
+        </strong>{' '}
+        · {counts.pending + counts.queued + counts.offered} waiting ·{' '}
         {counts.acknowledged + counts.running} in progress · {counts.cancelled}{' '}
         cancelled · {counts.expired} expired · {counts.targetAuthorityRevoked}{' '}
         authority revoked
@@ -371,10 +373,22 @@ export function CampaignProgress({
         <input
           type="checkbox"
           checked={failedOnly}
-          onChange={(event) => setFailedOnly(event.target.checked)}
+          onChange={(event) => {
+            const next = new URLSearchParams(parameters)
+            if (event.target.checked) next.set('failed', '1')
+            else next.delete('failed')
+            setParameters(next, { state: navigationState })
+          }}
         />{' '}
         Failed only
       </label>
+      {counts.failed > 0 && (
+        <p>
+          Open a batch to inspect device outcomes and recorded evidence. Select
+          Failed only to focus on failed targets before deciding whether to
+          retry.
+        </p>
+      )}
       {batches.length === 0 ? (
         <p>
           {failedOnly ? 'No batches with failed devices.' : 'No batches yet.'}
@@ -390,7 +404,21 @@ export function CampaignProgress({
               header: 'Device outcomes',
               primary: true,
               render: (child) => (
-                <Link to={`/activity/operations/${child.operationId}`}>
+                <Link
+                  to={consoleHref(
+                    'operation-detail',
+                    { operationId: child.operationId },
+                    failedOnly
+                      ? new URLSearchParams({ state: 'failed' })
+                      : undefined,
+                  )}
+                  state={{
+                    ...navigationState,
+                    campaignId: campaign.campaignId,
+                    failedOnly,
+                    cursor: parameters.get('cursor'),
+                  }}
+                >
                   Stage {child.stageNumber}, batch {child.batchNumber}
                 </Link>
               ),
