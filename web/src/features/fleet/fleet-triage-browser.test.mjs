@@ -810,6 +810,79 @@ test(
   },
 )
 
+for (const fromTriage of [false, true]) {
+  const targetView = fromTriage ? 'Full list' : 'Triage'
+  test(
+    'retained second MDM page round trips into ' + targetView,
+    { timeout: 60000 },
+    async (t) => {
+      const page = await browser.newPage({ serviceWorkers: 'block' })
+      t.after(() => page.close())
+      page.setDefaultTimeout(8000)
+      await serveInventory(page, { readDevices: () => [] })
+      const second = {
+        ...mdm,
+        enrolmentId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+        deviceName: 'Second MDM Mac',
+        serialNumber: 'SECOND-MAC',
+      }
+      let continuations = 0
+      await page.route(
+        (url) => url.pathname === '/api/v1/mdm/enrolments',
+        (route) => {
+          const later =
+            new URL(route.request().url()).searchParams.get('cursor') ===
+            mdm.enrolmentId
+          if (later) continuations++
+          return route.fulfill({
+            json: {
+              ...mdmFixture,
+              enrolments: [later ? second : mdm],
+              nextCursor: later ? null : mdm.enrolmentId,
+            },
+          })
+        },
+      )
+      await page.goto(origin + '/devices' + (fromTriage ? '?view=triage' : ''))
+      await page
+        .getByRole('button', {
+          name: 'Load more MDM-only devices',
+          exact: true,
+        })
+        .click()
+      const target = page.getByRole('link', {
+        name: 'Second MDM Mac',
+        exact: true,
+      })
+      await expect(target).toBeVisible()
+      const views = page.getByRole('navigation', { name: 'Device views' })
+      await views.getByRole('link', { name: targetView, exact: true }).click()
+      await expect(target).toBeVisible()
+      await target.click()
+      const back = page.getByRole('link', { name: 'Back to results' })
+      await expect(back).toHaveAttribute('href', /mdmPages=2/u)
+      await back.click()
+      await expect(target).toBeFocused()
+      await expect(target).toBeInViewport()
+      await expect(
+        views.getByRole('link', { name: targetView, exact: true }),
+      ).toHaveAttribute('aria-current', 'page')
+      assert.equal(continuations, 2)
+      const search = page.getByRole('searchbox', {
+        name: 'Search',
+        exact: true,
+      })
+      await search.fill('Second')
+      await expect(page).toHaveURL(/search=Second/u)
+      const switchLink = views.getByRole('link', {
+        name: fromTriage ? 'Triage' : 'Full list',
+        exact: true,
+      })
+      await expect(switchLink).not.toHaveAttribute('href', /mdmPages/u)
+    },
+  )
+}
+
 test(
   'manual continuation is replayed on returning to a row from that page',
   { timeout: 60_000 },
