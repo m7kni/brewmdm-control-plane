@@ -1761,6 +1761,57 @@ test(
 )
 
 test(
+  'an unassigned profile can be revised without publishing or repeating the import',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?profile-revisions', async (page) => {
+      const button = (name) => page.getByRole('button', { name, exact: true })
+      const evidence = page.locator('html')
+      const save = button('Save without assigning')
+      const link = page.getByRole('link', { name: 'Open saved configuration' })
+      await page.getByLabel('Search types').fill('com.apple.loginwindow')
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await button('Next: targets').click()
+      await save.click()
+      await expect(link).toHaveAttribute(
+        'href',
+        '/library/configuration/profile/' + targetID(5),
+      )
+      await expect(save).toHaveCount(0)
+
+      await button('‹ Configure').click()
+      await page
+        .getByLabel('Name', { exact: true })
+        .fill('Revised sign-in options')
+      await button('Next: targets').click()
+      await expect(save).toBeEnabled()
+      const mac = await targetDevice(page, 'Mac')
+      await mac.check()
+      await expect(save).toHaveCount(0)
+      await expect(button('Publish to 1 device')).toBeEnabled()
+      await mac.uncheck()
+      await button('Review changes').click()
+      await expect(
+        page.getByRole('button', { name: /^Publish to/u }),
+      ).toHaveCount(0)
+      await save.click()
+      await expect(link).toHaveAttribute(
+        'href',
+        '/library/configuration/profile/' + targetID(36),
+      )
+      await expect(save).toHaveCount(0)
+      await expect(evidence).toHaveAttribute('data-saved-revision', '2')
+      await expect(evidence).toHaveAttribute('data-profile-writes', '1')
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
+      await expect(evidence).not.toHaveAttribute('data-direct-delivery', 'true')
+    })
+  },
+)
+
+test(
   'direct delivery reuses the exact bytes of a saved profile revision',
   { timeout: 60_000 },
   async () => {

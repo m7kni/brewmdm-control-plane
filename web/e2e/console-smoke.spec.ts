@@ -2407,6 +2407,21 @@ for (const role of ['owner', 'admin'] as const) {
     await detail.getByRole('checkbox', { name: group.name }).check()
     await detail.getByRole('button', { name: 'Save assignment' }).click()
     await expect(detail).toContainText('revision 3')
+    const scheduleInput = detail.getByLabel('Existing schedule ID')
+    await scheduleInput.fill(schedule)
+    await page.keyboard.press('Escape')
+    const discard = page.getByRole('dialog', {
+      name: 'Discard unsaved changes?',
+    })
+    await discard.getByRole('button', { name: 'Keep editing' }).click()
+    await expect(scheduleInput).toHaveValue(schedule)
+    await detail.getByRole('button', { name: 'Close ' + check.name }).click()
+    await discard.getByRole('button', { name: 'Discard', exact: true }).click()
+    await expect(page).toHaveURL(/\/library\/commands$/u)
+    await expect(discard).toHaveCount(0)
+    await expect(detail).toHaveCount(0)
+    await page.getByRole('button', { name: check.name, exact: true }).click()
+    await expect(scheduleInput).toHaveValue('')
     await detail.getByLabel('Existing schedule ID').fill(schedule)
     await detail.getByRole('button', { name: 'Associate schedule' }).click()
     await expect(
