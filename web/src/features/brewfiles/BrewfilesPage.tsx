@@ -1,3 +1,4 @@
+import { FleetScope, type Scope } from '../library-assignments/FleetScope'
 import { useAddressDraft } from '../../lib/use-applied-draft'
 import { tablePage, TablePageControls } from '../../components/local-table-page'
 import { NativeSelect } from '@m7kni/ui'
@@ -88,6 +89,8 @@ export function BrewfilesPage() {
     setSource,
     authoritative,
     setAuthoritative,
+    scope,
+    setScope,
     groupID,
     setGroupID,
     groupRevision,
@@ -104,8 +107,10 @@ export function BrewfilesPage() {
   const currentGroupRevision = editing
     ? groupRevision
     : String(groupRevisions?.get(groupID) ?? '')
-  const needsGroupRevision =
-    !editing && groupID !== '' && currentGroupRevision === ''
+  const missingTarget =
+    (scope === 'device' && deviceID === '') ||
+    (scope === 'group' &&
+      (groupID === '' || currentGroupRevision === '' || groupPriority === ''))
   function openEditor(item: Brewfile | null) {
     if (item?.ownership?.state === 'code-owned') return
     if (item) revisionDraft.initialize(item)
@@ -183,6 +188,7 @@ export function BrewfilesPage() {
     event.preventDefault()
     if (busy) return
     if (
+      missingTarget ||
       (groupID === '') !== (currentGroupRevision === '') ||
       (groupID === '') !== (groupPriority === '') ||
       (deviceID !== '' && groupID !== '') ||
@@ -193,7 +199,7 @@ export function BrewfilesPage() {
         (!Number.isSafeInteger(Number(groupPriority)) || groupPriority === ''))
     ) {
       setMessage(
-        'Choose one device or provide a saved group ID, positive revision, and explicit priority; leave all blank for the fleet.',
+        'Choose a device or select a saved group with a positive revision and a priority. To target the fleet, select Fleet default.',
       )
       return
     }
@@ -801,54 +807,75 @@ export function BrewfilesPage() {
                 rows={12}
               />
             </label>
-            <p>Leave both target selections empty for the fleet default.</p>
-            <TargetPicker
-              label="Target device"
-              kind="device"
-              single
-              active={createOpen}
-              selected={deviceID === '' ? [] : [deviceID]}
-              onChange={(ids) => setDeviceID(ids[0] ?? '')}
+            <FleetScope
+              scope={scope}
+              allowDevice
+              disabled={busy}
+              onChange={(next) => {
+                setScope(next)
+                setDeviceID('')
+                setGroupID('')
+                setGroupRevision('')
+                setGroupPriority('')
+              }}
             />
-            <TargetPicker
-              label="Saved group"
-              kind="group"
-              single
-              active={createOpen}
-              selected={groupID === '' ? [] : [groupID]}
-              onChange={(ids) => setGroupID(ids[0] ?? '')}
-              onRevisions={setGroupRevisions}
-              onRevision={
-                editing
-                  ? (revision) =>
-                      setGroupRevision(
-                        revision === null ? '' : String(revision),
-                      )
-                  : undefined
-              }
-            />
-            <label>
-              Saved group priority
-              <input
-                type="number"
-                value={groupPriority}
-                onChange={(event) => setGroupPriority(event.target.value)}
+            {scope === 'device' ? (
+              <TargetPicker
+                label="Target device"
+                kind="device"
+                single
+                active={createOpen}
+                selected={deviceID === '' ? [] : [deviceID]}
+                onChange={(ids) => setDeviceID(ids[0] ?? '')}
               />
-            </label>
-            <label>
-              Saved group revision
-              <input
-                type="number"
-                min="1"
-                value={currentGroupRevision}
-                readOnly={!editing}
-                onChange={
-                  editing
-                    ? (event) => setGroupRevision(event.target.value)
-                    : undefined
-                }
-              />
-            </label>
+            ) : null}
+            {scope === 'group' ? (
+              <>
+                <TargetPicker
+                  label="Saved group"
+                  kind="group"
+                  single
+                  active={createOpen}
+                  selected={groupID === '' ? [] : [groupID]}
+                  onChange={(ids) => setGroupID(ids[0] ?? '')}
+                  onRevisions={setGroupRevisions}
+                  onRevision={
+                    editing
+                      ? (revision) =>
+                          setGroupRevision(
+                            revision === null ? '' : String(revision),
+                          )
+                      : undefined
+                  }
+                />
+                <label>
+                  Saved group priority
+                  <input
+                    type="number"
+                    value={groupPriority}
+                    onChange={(event) => setGroupPriority(event.target.value)}
+                  />
+                </label>
+                <label>
+                  Saved group revision
+                  <input
+                    type="number"
+                    min="1"
+                    value={currentGroupRevision}
+                    readOnly={!editing}
+                    onChange={
+                      editing
+                        ? (event) => setGroupRevision(event.target.value)
+                        : undefined
+                    }
+                  />
+                </label>
+                <p className="m-0 text-sm">
+                  Device targets take precedence. Among groups, higher priority
+                  wins.
+                </p>
+              </>
+            ) : null}
             <label>
               <input
                 type="checkbox"
@@ -859,12 +886,10 @@ export function BrewfilesPage() {
             </label>
             <p>
               Supported directives: <code>brew</code>, <code>cask</code>, and{' '}
-              <code>tap</code>. A saved group target is pinned to its chosen
-              revision; leaving device and group blank targets the fleet. A
-              device target wins over groups, and higher group priority wins
-              over lower.
+              <code>tap</code>. Saving creates a draft. Activation is a separate
+              step.
             </p>
-            <Button type="submit" disabled={busy || needsGroupRevision}>
+            <Button type="submit" disabled={busy || missingTarget}>
               {busy ? 'Saving…' : 'Save Brewfile'}
             </Button>
           </form>
@@ -931,6 +956,7 @@ function useBrewfileDraft() {
   const [name, setName] = useState('')
   const [source, setSource] = useState('# Developer tools\n\n')
   const [authoritative, setAuthoritative] = useState(false)
+  const [scope, setScope] = useState<Scope>('fleet')
   const [groupID, setGroupID] = useState('')
   const [groupRevision, setGroupRevision] = useState('')
   const [groupPriority, setGroupPriority] = useState('')
@@ -941,6 +967,9 @@ function useBrewfileDraft() {
     setName(item?.name ?? '')
     setSource(item?.source ?? '# Developer tools\n\n')
     setAuthoritative(item?.authoritative ?? false)
+    setScope(
+      item?.targetGroup ? 'group' : item?.targetDeviceId ? 'device' : 'fleet',
+    )
     setGroupID(item?.targetGroup?.groupId ?? '')
     setGroupRevision(item?.targetGroup ? String(item.targetGroup.revision) : '')
     setGroupPriority(item?.targetGroup ? String(item.targetGroup.priority) : '')
@@ -955,6 +984,8 @@ function useBrewfileDraft() {
     setSource,
     authoritative,
     setAuthoritative,
+    scope,
+    setScope,
     groupID,
     setGroupID,
     groupRevision,

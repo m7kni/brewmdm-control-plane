@@ -35,12 +35,21 @@ test(
       const drawer = page.getByRole('dialog', { name: 'New Brewfile' })
       assert.equal(await unloadBlocked(), false)
 
+      const fleet = drawer.getByRole('radio', { name: 'Fleet default' })
+      const save = drawer.getByRole('button', { name: 'Save Brewfile' })
+      await expect(fleet).toBeChecked()
+      await drawer.getByRole('radio', { name: 'One device' }).check()
+      await expect(save).toBeDisabled()
+      await drawer.getByRole('radio', { name: 'One saved group' }).check()
+      await expect(save).toBeDisabled()
       const priority = drawer.getByLabel('Saved group priority')
       await priority.fill('5')
       await expect.poll(unloadBlocked).toBe(true)
       await priority.fill('')
       await expect.poll(unloadBlocked).toBe(false)
 
+      await fleet.check()
+      await expect(save).toBeEnabled()
       await drawer.getByLabel('Authoritative package admission').check()
       await expect.poll(unloadBlocked).toBe(true)
     } finally {
