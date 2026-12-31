@@ -998,6 +998,7 @@ function ConfigurationPanel(props: {
   readonly summary: ServiceCertificateSummary
   readonly directory: GroupDirectory | undefined
   readonly onQueued: () => Promise<void>
+  readonly canChange: boolean
 }) {
   const { summary } = props
   const { settings } = summary
@@ -1015,6 +1016,12 @@ function ConfigurationPanel(props: {
           </h2>
         </div>
       </header>
+      {props.canChange ? null : (
+        <p>
+          Refresh this configuration before editing, delivering or revoking
+          certificates.
+        </p>
+      )}
       <dl>
         <dt>Revision</dt>
         <dd>
@@ -1231,18 +1238,22 @@ function ConfigurationPanel(props: {
           </tbody>
         </table>
       )}
-      <DeliveryForm
-        slug={summary.slug}
-        channel={summary.channel}
-        deliveries={summary.deliveries}
-        onQueued={props.onQueued}
-      />
-      {summary.deliveries.some((delivery) => revocable(delivery)) ? (
-        <RevocationForm
-          slug={summary.slug}
-          deliveries={summary.deliveries}
-          onRecorded={props.onQueued}
-        />
+      {props.canChange ? (
+        <>
+          <DeliveryForm
+            slug={summary.slug}
+            channel={summary.channel}
+            deliveries={summary.deliveries}
+            onQueued={props.onQueued}
+          />
+          {summary.deliveries.some((delivery) => revocable(delivery)) ? (
+            <RevocationForm
+              slug={summary.slug}
+              deliveries={summary.deliveries}
+              onRecorded={props.onQueued}
+            />
+          ) : null}
+        </>
       ) : null}
     </Panel>
   )
@@ -1404,6 +1415,7 @@ export function MDMServiceCertificatesPage() {
   }
 
   const summaries = list.kind === 'loading' ? undefined : list.items
+  const canChange = list.kind === 'ready' && !refreshing
   return (
     <ListPage
       eyebrow="Settings"
@@ -1453,6 +1465,7 @@ export function MDMServiceCertificatesPage() {
           </Button>
           <Button
             icon="plus"
+            disabled={!canChange}
             onClick={() => {
               setOpeningDraft(JSON.stringify(emptyDraft()))
               setDialogOpen(true)
@@ -1485,9 +1498,9 @@ export function MDMServiceCertificatesPage() {
           items={summaries}
           query={query}
           challengeStatus={challengeStatus}
-          editDisabled={refreshing || list.kind !== 'ready'}
+          editDisabled={!canChange}
           onEdit={(summary) => {
-            if (refreshing) return
+            if (!canChange) return
             const nextDraft = draftFrom(summary)
             setOpeningDraft(JSON.stringify(nextDraft))
             setDraft(nextDraft)
@@ -1500,17 +1513,16 @@ export function MDMServiceCertificatesPage() {
         />
       ) : null}
       <BuiltInCAPanel />
-      {/* The table links here; its filters and sort never unmount these forms. */}
-      {list.kind === 'ready'
-        ? list.items.map((summary) => (
-            <ConfigurationPanel
-              key={summary.id}
-              summary={summary}
-              directory={directory}
-              onQueued={load}
-            />
-          ))
-        : null}
+      {/* Keep every table anchor available while the summaries are readable. */}
+      {summaries?.map((summary) => (
+        <ConfigurationPanel
+          key={summary.id}
+          summary={summary}
+          directory={directory}
+          canChange={canChange}
+          onQueued={load}
+        />
+      ))}
       <CreateDialog
         open={dialogOpen}
         title={editing ? `Edit ${draft.slug}` : 'Configure certificate'}
