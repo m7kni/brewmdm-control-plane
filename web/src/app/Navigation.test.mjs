@@ -111,7 +111,10 @@ test('console landing follows the first permitted sidebar destination', async ()
     assert.equal(firstAccessibleRoute(permits, limited), destination)
   }
   const operationsOnly = (capability) => capability === 'operations.read'
-  assert.equal(shellNavigation('/', operationsOnly)[0]?.href, '/settings/third-party-patcher')
+  assert.equal(
+    shellNavigation('/', operationsOnly)[0]?.href,
+    '/settings/third-party-patcher',
+  )
   assert.equal(firstAccessibleRoute(operationsOnly), '/compliance/os-updates')
   assert.equal(
     firstAccessibleRoute(() => false, false),

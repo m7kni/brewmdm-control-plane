@@ -110,9 +110,10 @@ export function SectionTabs({ narrow = false }: { readonly narrow?: boolean }) {
   }, [pathname])
   if (!activeRoute || activeRoute.section === 'Overview' || isDeviceRecordRoute(activeRoute)) return null
 
+  const canAccessRoute = (route: ConsoleRouteDefinition) =>
+    consoleRouteVisible(route, hasCapability, deviceGroupScoped)
   const destinations = consoleRoutes.filter(
-    (route) => route.section === activeRoute.section && route.navigation && route.tab !== null &&
-      consoleRouteVisible(route, hasCapability, deviceGroupScoped),
+    (route) => route.section === activeRoute.section && route.navigation && route.tab !== null && canAccessRoute(route),
   )
   if (destinations.length === 0) return null
 
