@@ -25,6 +25,7 @@ export interface FeaturePresentation {
   /** The connector's own status, as Settings > Setup shows it. */
   readonly connector: {
     readonly name: string
+    readonly evidence?: ConnectorRow['evidence']
     readonly label: string
     readonly tone: 'success' | 'neutral' | 'warn' | 'outline' | 'danger'
   } | null
@@ -133,6 +134,7 @@ export function featurePresentation(
         ? null
         : {
             name: connector.name,
+            evidence: connector.evidence,
             label: connectorStateLabels[connector.state],
             tone: connectorStateTones[connector.state],
           },

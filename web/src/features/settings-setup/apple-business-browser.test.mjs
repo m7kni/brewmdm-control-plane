@@ -161,7 +161,7 @@ test(
       // prevents the first document from rendering. Never retry the write.
       for (let attempt = 1; ; attempt++) {
         try {
-          await page.goto(`${origin}/settings/all`, {
+          await page.goto(`${origin}/settings/all?q=apple+business`, {
             waitUntil: 'commit',
             timeout: 5_000,
           })

@@ -36,7 +36,7 @@ export function OutboundMailPanel({ writable }: { writable: boolean }) {
   return (
     <Panel>
       <h2 id="outbound-email" className="font-semibold">
-        Outbound email
+        Mail connection
       </h2>
       <p>
         <DocumentationLink href={connectorGuideHrefs.outboundEmail}>
@@ -170,6 +170,10 @@ function Connection({
         <>
           <form
             onChange={draft.onChange}
+            onReset={() => {
+              draft.clear()
+              setTransport(view.transport || 'cloudflare-api')
+            }}
             className="flex min-w-0 flex-col gap-4"
             onSubmit={save}
             key={view.revision}
@@ -222,6 +226,11 @@ function Connection({
                 <Button type="submit" disabled={busy}>
                   Save connection
                 </Button>
+                {draft.dirty ? (
+                  <Button type="reset" variant="secondary">
+                    Cancel edit
+                  </Button>
+                ) : null}
               </div>
             </fieldset>
           </form>

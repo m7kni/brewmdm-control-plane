@@ -509,10 +509,17 @@ test('a planner reaches the Git plan from All settings, linked to its saved conn
     read: 'denied',
   }
   const planner = render(props, ['fleet-config:plan'])
-  assert.match(planner, /<a href="#git-plan">Plan changes from Git<\/a>/u)
-  assert.match(planner, /<div id="git-plan">/u)
   assert.match(
     planner,
+    /href="[^"]*#git-plan"[^>]*>Plan changes from Git<\/a>/u,
+  )
+  assert.doesNotMatch(planner, /id="git-plan"/u)
+  const opened = render({ ...props, at: `${props.at}#git-plan` }, [
+    'fleet-config:plan',
+  ])
+  assert.match(opened, /<div id="git-plan">/u)
+  assert.match(
+    opened,
     /href="\/settings\/features#setting-fleet\.git\.repository"/u,
   )
   assert.doesNotMatch(render(props, ['governance.read']), /git-plan/u)
@@ -1032,16 +1039,24 @@ test('an Owner can reach the offline comparison through All settings', () => {
   }
   for (const at of ['/settings/all', props.at]) {
     const page = render({ ...props, at }, ['fleet-config:plan'])
-    assert.match(page, /href="#compare-exports"[^>]*>Compare Git exports<\/a>/u)
     assert.match(
       page,
-      /<div id="compare-exports"><[^>]+><h2[^>]*>Compare Git exports<\/h2>/u,
+      /href="[^"]*#compare-exports"[^>]*>Compare Git exports<\/a>/u,
     )
-    assert.match(page, /id="git-preprod-export"/u)
-    assert.match(page, /id="git-prod-export"/u)
+    assert.doesNotMatch(page, /id="git-preprod-export"/u)
     assert.doesNotMatch(page, /No matching setting/u)
   }
-  assert.doesNotMatch(render(props, ['governance.read']), /git-preprod-export/u)
+  const opened = render({ ...props, at: `${props.at}#compare-exports` }, [
+    'fleet-config:plan',
+  ])
+  assert.match(opened, /id="git-preprod-export"/u)
+  assert.match(opened, /id="git-prod-export"/u)
+  assert.doesNotMatch(
+    render({ ...props, at: `${props.at}#compare-exports` }, [
+      'governance.read',
+    ]),
+    /git-preprod-export/u,
+  )
 })
 
 test('offline comparison forwards exact files and shows one-sided and empty results', async () => {
@@ -1415,7 +1430,12 @@ test('the directory shows the value in force and its default beside the link', (
 
 test('a read that failed or is not allowed is said, never shown as off', () => {
   const failed = render(
-    { settings: [], writeAvailable: false, read: 'failed' },
+    {
+      at: '/settings/all?q=retain',
+      settings: [],
+      writeAvailable: false,
+      read: 'failed',
+    },
     ['governance.read', 'governance.mutate'],
   )
   assert.match(failed, /unknown, not off/)

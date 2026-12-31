@@ -150,6 +150,7 @@ export function GitCredentialPanel({
             {writable ? (
               <form
                 onChange={draft.onChange}
+                onReset={draft.clear}
                 className="flex min-w-0 flex-col gap-4"
                 onSubmit={(event) => submit(event, revision)}
               >
@@ -177,6 +178,11 @@ export function GitCredentialPanel({
                   <Button type="submit" disabled={busy}>
                     {proposal ? 'Save proposal token' : 'Save token'}
                   </Button>
+                  {draft.dirty ? (
+                    <Button type="reset" variant="secondary">
+                      Cancel edit
+                    </Button>
+                  ) : null}
                   {saved ? (
                     <ConfirmedAction
                       key={revision}

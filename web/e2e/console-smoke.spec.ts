@@ -3433,7 +3433,7 @@ test('Git plan apply confirms named deletions and app removals before submitting
   expect(requests[1]).toEqual(requests[0])
 })
 
-test('All settings shows directory rows before fleet comparisons at desktop width', async ({
+test('All settings starts with categories and opens fleet comparisons on demand', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -3443,17 +3443,29 @@ test('All settings shows directory rows before fleet comparisons at desktop widt
 
   const finder = page.getByRole('searchbox', { name: 'Find a setting' })
   await expect(finder).toHaveValue('')
-  await expect(
-    page.getByRole('link', { name: certificateWarningLabel, exact: true }),
-  ).toBeVisible()
-  const table = page.getByRole('table', {
-    name: 'Enrolment and Apple setup settings',
+  const categories = page.getByRole('navigation', {
+    name: 'Settings categories',
+  })
+  await expect(categories).toBeVisible()
+  const exportLink = page.getByRole('link', {
+    name: 'Compare Git exports',
+    exact: true,
   })
   const exportsHeading = page.getByRole('heading', {
     name: 'Compare Git exports',
     exact: true,
   })
-  await expect(exportsHeading).toBeVisible()
+  await expect(exportsHeading).toHaveCount(0)
+  await finder.fill('APNs')
+  await expect(
+    page.getByRole('link', { name: 'Push certificate', exact: true }),
+  ).toHaveAttribute('href', '/settings/mdm-onboarding')
+  await finder.fill('')
+  await categories.getByRole('link', { name: /^Connections/ }).click()
+  const table = page.getByRole('table', {
+    name: 'Enrolment and Apple setup settings',
+  })
+  await expect(table.locator('tbody tr').first()).toBeInViewport()
   await page.evaluate(async () => {
     await document.fonts.ready
   })
@@ -3465,22 +3477,25 @@ test('All settings shows directory rows before fleet comparisons at desktop widt
       return bounds.top >= 0 && bounds.bottom <= window.innerHeight
     }).length,
   }))
-  const comparisonTop = (await exportsHeading.boundingBox())?.y
-  stdout.write(
-    `settings-directory-density ${JSON.stringify({ ...initial, comparisonTop })}
-`,
-  )
+  stdout.write(`settings-directory-density ${JSON.stringify(initial)}
+`)
   expect(initial.scrollY).toBe(0)
-  expect(initial.firstRowTop).toBeLessThan(comparisonTop ?? 0)
   expect(initial.completeRows).toBeGreaterThan(0)
 
-  await page
-    .getByRole('link', { name: 'Compare Git exports', exact: true })
-    .click()
+  await finder.fill('certificate expiry')
+  await expect(
+    page.getByRole('link', { name: certificateWarningLabel, exact: true }),
+  ).toBeVisible()
+  await finder.fill('')
+  await page.getByRole('link', { name: 'All categories', exact: true }).click()
+  await exportLink.click()
   await expect(exportsHeading).toBeInViewport()
   await expect(page.getByLabel('Preprod export', { exact: true })).toBeVisible()
 
   await finder.fill('github')
+  await page
+    .getByRole('link', { name: 'Compare groups from GitHub', exact: true })
+    .click()
   const repo = page.getByRole('textbox', { name: 'GitHub repository' })
   await repo.fill('fixture-owner/fixture-groups')
   await expect(exportsHeading).toBeHidden()
@@ -3490,10 +3505,13 @@ test('All settings shows directory rows before fleet comparisons at desktop widt
     page.getByRole('link', { name: 'Enrolment profiles', exact: true }),
   ).toHaveAttribute('href', '/devices/enrolment')
   await finder.fill('github')
+  await page
+    .getByRole('link', { name: 'Compare groups from GitHub', exact: true })
+    .click()
   await expect(repo).toHaveValue('fixture-owner/fixture-groups')
   await expect(repo).toBeVisible()
 
-  await page.goto('/settings/all?q=compare+git+exports')
+  await page.goto('/settings/all?q=compare+git+exports#compare-exports')
   await expect(exportsHeading).toBeInViewport()
   await expect(repo).toBeHidden()
 })
@@ -4825,14 +4843,25 @@ test('outbound email uses the Settings layout and keeps its connection states in
   })
 
   await signIn(page)
-  await openConsoleTab(page, 'Settings', 'Features')
-  await expect(page).toHaveURL(/\/settings\/features$/u)
+  await page.goto('/settings/features#package-storage')
+  await expect(
+    page.getByText('Packages are stored in the server’s package directories.'),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Outbound email' }),
+  ).toHaveCount(0)
+  await page.getByRole('link', { name: 'All settings', exact: true }).click()
+  await page
+    .getByRole('searchbox', { name: 'Find a setting' })
+    .fill('outbound email')
+  await page.getByRole('link', { name: 'Outbound email', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\/features#outbound-email$/u)
   await expect(
     page.getByRole('heading', { name: 'Outbound email' }),
   ).toBeVisible()
   await expect(
     page.getByText('Packages are stored in the server’s package directories.'),
-  ).toBeVisible()
+  ).toHaveCount(0)
   await expect(
     page.getByText('No outbound email connection is saved.'),
   ).toBeVisible()
@@ -4887,7 +4916,7 @@ test('outbound email uses the Settings layout and keeps its connection states in
     name: 'Confirm with your identity provider',
   })
   await expect(prompt).toBeVisible()
-  await expect(page).toHaveURL(/\/settings\/features$/u)
+  await expect(page).toHaveURL(/\/settings\/features#outbound-email$/u)
   await prompt.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(refusal).toBeVisible()
   expect(writes).toBe(2)

@@ -23,7 +23,7 @@ export function PackageStoragePanel({ writable }: { writable: boolean }) {
   return (
     <Panel>
       <h2 id="package-storage" className="font-semibold">
-        Package storage
+        Storage configuration
       </h2>
       <p>
         <DocumentationLink href={packageStorageGuideHref}>
@@ -137,6 +137,7 @@ function Storage({
         <>
           <form
             onChange={draft.onChange}
+            onReset={draft.clear}
             className="flex min-w-0 flex-col gap-4"
             onSubmit={save}
             key={view.revision}
@@ -184,6 +185,11 @@ function Storage({
                 <Button type="submit" disabled={busy}>
                   Test and save bucket
                 </Button>
+                {draft.dirty ? (
+                  <Button type="reset" variant="secondary">
+                    Cancel edit
+                  </Button>
+                ) : null}
               </div>
             </fieldset>
           </form>

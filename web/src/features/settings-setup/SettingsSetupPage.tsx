@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { catalogueStatus } from '../fleet/device-beta-policy'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -12,6 +12,7 @@ import {
 } from '../../components'
 import { DocumentationLink } from '../../components/documentation-link'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
+import { UnsavedQuery } from '../../components/unsaved-changes'
 import { useFragmentScroll } from '../../lib/use-fragment-scroll'
 import {
   connectorStateLabels,
@@ -20,7 +21,11 @@ import {
   type ConnectorReads,
   type ConnectorRow,
 } from './connector-status'
-import { SettingsFinder } from '../settings-directory/SettingsFinder'
+import {
+  SettingsFinder,
+  settingsDirectoryPath,
+  useSettingsReturn,
+} from '../settings-directory/SettingsFinder'
 import { appleBusinessSetupSectionId } from '../settings-directory/settings-directory'
 import { AppleBusinessSetup } from './AppleBusinessSetup'
 import { setupConnectorAnchor } from './SetupReturnLink'
@@ -30,10 +35,14 @@ const purpose = {
   'identity-provider': 'Required for console sign-in',
   'ade-token': 'For Automated Device Enrolment only',
   'service-certificates': 'Optional',
-  'enrolment-issuer': 'Signs each device’s enrolment identity',
+  'enrolment-issuer': 'Required for device enrolment',
   'notification-sink': 'Optional',
   'apps-token': 'Optional',
 } as const satisfies Record<ConnectorRow['id'], string>
+
+function requiredConnector(id: ConnectorRow['id']) {
+  return purpose[id].startsWith('Required')
+}
 
 const setupGuides = {
   'push-certificate': connectorGuideHrefs.pushCertificate,
@@ -53,20 +62,14 @@ export function ConnectorStatusTable({
   readonly pushAction?: ReactNode
 }) {
   const [parameters] = useSearchParams()
-  const { hash } = useLocation()
-  useEffect(() => {
-    if (hash.startsWith('#connector-'))
-      document
-        .getElementById(hash.slice(1))
-        ?.scrollIntoView({ block: 'center' })
-  }, [hash])
-  const required = (row: ConnectorRow) => purpose[row.id].startsWith('Required')
   return (
     <Table
       caption="Connector status"
       rowKey={(row) => row.id}
       rows={[...rows].sort(
-        (left, right) => Number(required(right)) - Number(required(left)),
+        (left, right) =>
+          Number(requiredConnector(right.id)) -
+          Number(requiredConnector(left.id)),
       )}
       stickyHeader
       layout="cards"
@@ -273,45 +276,115 @@ function AppleBetaProgrammes({
   )
 }
 
-/** Settings > Setup: every connector a tenant sets up, with its status and one action. */
+function RequiredSetup({ rows }: { readonly rows: readonly ConnectorRow[] }) {
+  const required = rows.filter(({ id }) => requiredConnector(id))
+  if (required.length === 0) return null
+  return (
+    <Panel>
+      <section aria-labelledby="required-setup">
+        <h2 id="required-setup" className="ui-panel__title">
+          Setup checklist
+        </h2>
+        <ul className="settings-setup-checklist">
+          {required.map(({ id, name, state, expiryState }) => (
+            <li key={id}>
+              <Link to={`#${setupConnectorAnchor(id)}`} preventScrollReset>
+                {name}
+              </Link>
+              <Badge tone={connectorStateTones[state]}>
+                {expiryState === 'expired'
+                  ? 'Expired'
+                  : expiryState === 'expiring'
+                    ? 'Expiring'
+                    : connectorStateLabels[state]}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </Panel>
+  )
+}
+
+const setupFocus = (parameters: URLSearchParams) => parameters.get('view') ?? ''
+
+/** Commissioning checklist and independent connector status. */
 export function SettingsSetupPage() {
   const { rows, loading, retryPush, adeToken } = useConnectorStatus('setup')
-  const { hash } = useLocation()
+  const { hash, search } = useLocation()
+  const withView = (view: string) => {
+    const parameters = new URLSearchParams(search)
+    parameters.set('view', view)
+    return `/settings?${parameters}`
+  }
+  const { hasCapability } = useCapabilities()
+  const settingsReturn = useSettingsReturn()
+  const appleBusiness = hash === `#${appleBusinessSetupSectionId}`
   useFragmentScroll({
-    enabled: hash === `#${appleBusinessSetupSectionId}`,
+    enabled: appleBusiness || hash.startsWith('#connector-'),
     pending: loading,
   })
   return (
     <ListPage
       eyebrow="Settings"
-      title="Setup"
-      description="Commission required connections and check optional services."
-      about={
-        <>
-          <p>
-            Each connector shows the status this session can read, any recorded
-            expiry and the next action for it.
-          </p>
-          <p>Use All settings to find everyday controls.</p>
-        </>
+      title={appleBusiness ? 'Apple Business' : 'Setup'}
+      description={
+        appleBusiness
+          ? undefined
+          : 'Check the connections required to get started and the optional services you use.'
       }
-      filters={<SettingsFinder />}
+      toolbarActions={
+        appleBusiness ? (
+          <Link
+            className="ui-inline-link"
+            to={
+              settingsReturn === settingsDirectoryPath
+                ? withView('checklist')
+                : settingsReturn
+            }
+          >
+            {settingsReturn === settingsDirectoryPath
+              ? 'Back to Setup'
+              : 'Back to settings results'}
+          </Link>
+        ) : undefined
+      }
+      filters={appleBusiness ? undefined : <SettingsFinder />}
     >
-      <Panel>
-        <ConnectorStatusTable
-          rows={rows}
-          pushAction={
-            retryPush === undefined ? null : (
-              <Button variant="secondary" onClick={retryPush}>
-                Retry status read
-              </Button>
-            )
-          }
-        />
-      </Panel>
-      <AppleBetaProgrammes read={adeToken} />
-      <AppleBusinessSetup />
-      <OrganisationLink />
+      {appleBusiness ? (
+        <UnsavedQuery.Provider value={setupFocus}>
+          <AppleBusinessSetup />
+          <AppleBetaProgrammes read={adeToken} />
+        </UnsavedQuery.Provider>
+      ) : (
+        <>
+          <RequiredSetup rows={rows} />
+          <Panel>
+            <ConnectorStatusTable
+              rows={rows}
+              pushAction={
+                retryPush === undefined ? null : (
+                  <Button variant="secondary" onClick={retryPush}>
+                    Retry status read
+                  </Button>
+                )
+              }
+            />
+          </Panel>
+          {hasCapability('governance.read') ? (
+            <nav className="settings-setup-related" aria-label="More setup">
+              <Link
+                to={`${withView('apple-business')}#${appleBusinessSetupSectionId}`}
+              >
+                Apple Business connection
+              </Link>
+              <Link to="/settings/organisation">
+                Organisation name and help desk
+              </Link>
+            </nav>
+          ) : null}
+        </>
+      )}
     </ListPage>
   )
 }
