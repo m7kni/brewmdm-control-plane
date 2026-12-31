@@ -8,9 +8,25 @@ reader: operator
 This page covers saved views, device records, groups, scripts, patching, endpoint secrets and security
 benchmarks.
 
+## Console display
+
+Open your account menu and choose **Compact** or **Comfortable** under **Display density**.
+Compact is the default. The choice is saved for your account in this browser and follows you
+across its tabs. If the browser cannot save it, the console says the choice applies only for
+the session. Table row spacing changes on wider screens with a fine pointer.
+
+When a section has more than seven destinations available to you, the first six appear in its
+navigation and the rest are under **More**. When you open one from **More**, its name also appears
+beside or below the menu while the main destinations stay in order.
+
 ## Saved device views
 
 On **Devices > All devices**, use **Saved views** to keep the current filters, sort and columns under a name. The console keeps your views and column choices on the server, so they follow your sign-in to another browser. A link or saved view with its own columns still opens with those columns instead of your defaults.
+
+Use **Columns** to choose the fields in the list and its CSV export. Device names remain visible
+as record links even when **Name in CSV** is not selected. **Download visible CSV** includes the
+displayed rows and selected columns, so it omits names when **Name in CSV** is off. When **Last
+seen** is shown, open **How to read check-ins**, when available, to explain the agent activity strip.
 
 Views start private. Owners and Admins can share a view with all Owners and Admins, who can open it but cannot edit it. Sharing includes the view's search text, not the devices it matches. Opening a view uses the reader's existing fleet permissions.
 
@@ -21,7 +37,7 @@ If this browser has older local preferences, the menu offers **Upload browser pr
 Operators record a custodian, asset tag, department, location and notes for each device, and optional purchasing
 details: purchase date, supplier, order number, warranty end, lease end and purchase price. Dates are calendar
 dates (`YYYY-MM-DD`). The price is an exact decimal amount with no currency symbol. The device record
-edits them one device at a time. **All devices**, then **Device details**, exports and imports them as CSV.
+edits them one device at a time. **All devices**, then **Device details CSV**, exports and imports them as CSV.
 
 - The export lists every active device. Its columns are `serialNumber`, `deviceName`, `custodian`,
   `assetTag`, `department`, `location`, `notes`, `purchaseDate`, `supplier`, `orderNumber`, `warrantyEnd`,
