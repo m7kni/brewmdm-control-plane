@@ -144,6 +144,7 @@ test(
         page.locator('[data-setting-key="fixture.other"]'),
       ).toHaveCount(0)
       await page
+        .getByRole('main')
         .getByRole('link', { name: 'All settings', exact: true })
         .click()
       await page

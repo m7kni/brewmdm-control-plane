@@ -4828,11 +4828,11 @@ test('outbound email uses the Settings layout and keeps its connection states in
       view = {
         ...view,
         state: 'not-tested',
-        revision: 1,
+        revision: writes - 2,
         restartPending: true,
         fromAddress: sender,
-        transport: 'cloudflare-api',
-        accountId: 'fixture-account',
+        transport: writes === 4 ? 'smtp' : 'cloudflare-api',
+        accountId: writes === 4 ? '' : 'fixture-account',
       }
     }
     return route.fulfill({ json: view })
@@ -4850,7 +4850,10 @@ test('outbound email uses the Settings layout and keeps its connection states in
   await expect(
     page.getByRole('heading', { name: 'Outbound email' }),
   ).toHaveCount(0)
-  await page.getByRole('link', { name: 'All settings', exact: true }).click()
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: 'All settings', exact: true })
+    .click()
   await page
     .getByRole('searchbox', { name: 'Find a setting' })
     .fill('outbound email')
@@ -4948,6 +4951,18 @@ test('outbound email uses the Settings layout and keeps its connection states in
     await testMail.click()
     await expect(page.getByText(message, { exact: false })).toBeVisible()
   }
+  await transport.selectOption('smtp')
+  await password.fill(credential)
+  await save.click()
+  await expect(password).toHaveValue('')
+  expect(writes).toBe(4)
+  await expect(transport).toHaveValue('smtp')
+  const cancel = page.getByRole('button', { name: 'Cancel edit' })
+  await expect(cancel).toHaveCount(0)
+  await transport.selectOption('cloudflare-api')
+  await cancel.click()
+  await expect(transport).toHaveValue('smtp')
+  expect(writes).toBe(4)
 })
 
 test('an Owner can reach and save the Intune connection from Settings', async ({

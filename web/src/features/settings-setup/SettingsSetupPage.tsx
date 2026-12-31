@@ -306,7 +306,8 @@ function RequiredSetup({ rows }: { readonly rows: readonly ConnectorRow[] }) {
   )
 }
 
-const setupFocus = (parameters: URLSearchParams) => parameters.get('view') ?? ''
+const setupFocus = (_parameters: URLSearchParams, hash?: string) =>
+  hash === '#' + appleBusinessSetupSectionId ? 'apple-business' : 'checklist'
 
 /** Commissioning checklist and independent connector status. */
 export function SettingsSetupPage() {

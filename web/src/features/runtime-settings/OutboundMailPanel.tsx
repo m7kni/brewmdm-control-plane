@@ -88,6 +88,7 @@ function Connection({
   reload: () => void
 }) {
   const [view, setView] = useState(initial)
+  const [reset, setReset] = useState(0)
   const [transport, setTransport] = useState(
     initial.transport || 'cloudflare-api',
   )
@@ -168,13 +169,17 @@ function Connection({
         <>
           <form
             onChange={draft.onChange}
-            onReset={() => {
+            onReset={(event) => {
+              // A native reset selects the first transport option, even for
+              // a saved SMTP connection. Recreate the saved form instead.
+              event.preventDefault()
+              setReset((value) => value + 1)
               draft.clear()
               setTransport(view.transport || 'cloudflare-api')
             }}
             className="flex min-w-0 flex-col gap-4"
             onSubmit={save}
-            key={view.revision}
+            key={view.revision + '-' + reset}
           >
             <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
               <Field id="mail-transport" label="Transport">

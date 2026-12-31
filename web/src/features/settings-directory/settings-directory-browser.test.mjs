@@ -110,7 +110,7 @@ test(
         detail: 'A representative optional feature.',
         state: index % 2 === 0 ? 'on' : 'unavailable',
         issue: null,
-        settingKey: null,
+        settingKey: index === 0 ? editable.key : null,
       }))
       await context.route('**/*', (route) => {
         const request = route.request()
@@ -181,6 +181,7 @@ test(
       await Promise.all([
         waitForDirectoryRead(),
         page
+          .getByRole('main')
           .getByRole('link', { name: 'All settings', exact: true })
           .click({ timeout: 12_000 }),
       ])
@@ -230,6 +231,28 @@ test(
         .locator('tbody tr')
       await expect(featureRows).toHaveCount(8)
       const featureHeight = await height()
+      // Feature status opens a setting by fragment, without a focus parameter.
+      const action = featureRows
+        .first()
+        .locator('a[href="/settings/features#setting-' + editable.key + '"]')
+      await action.click({ timeout: 6000 })
+      const field = page.getByLabel(editable.label, { exact: true })
+      await field.fill('4')
+      await page.goBack()
+      const guard = page.getByRole('dialog', {
+        name: 'Discard unsaved changes?',
+      })
+      await expect(guard).toBeVisible()
+      await guard.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(guard).toBeHidden()
+      await expect(page).toHaveURL(
+        origin + '/settings/features#setting-' + editable.key,
+      )
+      await expect(field).toHaveValue('4')
+      await page.goBack()
+      await expect(guard).toBeVisible()
+      await guard.getByRole('button', { name: 'Discard', exact: true }).click()
+      await expect(featureRows).toHaveCount(8)
       await content.getByRole('button', { name: 'Next', exact: true }).click()
       await expect(featureRows.first()).toContainText('Sample feature 8')
       await page.goto(`${origin}/settings/features#feature-sample-69`)
