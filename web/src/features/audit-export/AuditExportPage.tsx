@@ -179,7 +179,14 @@ const nilAuditEventId = '00000000-0000-0000-0000-000000000000'
 export function AuditExportRoute() {
   const [parameters] = useSearchParams()
   const { state } = useLocation()
-  const canRead = useCapability('audit.read')
+  const { hasFleetCapability } = useCapabilities()
+  if (!hasFleetCapability('audit.read'))
+    return (
+      <ListPage eyebrow="Activity" title="Audit log">
+        <PermissionState capability="audit.read" />
+      </ListPage>
+    )
+
   const eventId = parameters.get('eventId')
   if (eventId === null) return <AuditExportPage />
   const from = parameters.get('from') ?? ''
@@ -207,7 +214,7 @@ export function AuditExportRoute() {
     <ListPage eyebrow="Activity" title="Audit log">
       <section aria-labelledby="audit-timeline-heading">
         <h2 id="audit-timeline-heading">Event timeline</h2>
-        {canRead && valid ? (
+        {valid ? (
           <ExactAuditEvent
             key={parameters.toString()}
             eventId={eventId}
@@ -218,17 +225,15 @@ export function AuditExportRoute() {
         ) : (
           <p role="alert">Audit event unavailable.</p>
         )}
-        {canRead ? (
-          <Link
-            to={
-              returnQuery
-                ? `${consoleHref('audit-export')}?${returnQuery}`
-                : consoleHref('audit-export')
-            }
-          >
-            {returnQuery ? 'Back to filtered events' : 'Show all events'}
-          </Link>
-        ) : null}
+        <Link
+          to={
+            returnQuery
+              ? `${consoleHref('audit-export')}?${returnQuery}`
+              : consoleHref('audit-export')
+          }
+        >
+          {returnQuery ? 'Back to filtered events' : 'Show all events'}
+        </Link>
       </section>
     </ListPage>
   )
@@ -573,8 +578,8 @@ function AuditEventDetails({
 }
 
 export function AuditExportPage() {
-  const { sessionIdentity, hasCapability } = useCapabilities()
-  const canExport = hasCapability('audit.export')
+  const { sessionIdentity, hasFleetCapability } = useCapabilities()
+  const canExport = hasFleetCapability('audit.export')
   const [scope, setScope] = useState({
     sessionIdentity,
     canExport,
