@@ -222,9 +222,9 @@ export function ReleasesPage({
       description="Agent version rollout by ring."
       about={
         <p>
-          Each rollout is gated on a failure ratio against canary and early. A
-          row carries the state of its worst ring; per-ring counts, causes and
-          the promote and halt actions are on the release record.
+          Each rollout is gated on the failure ratio in its canary and early
+          rings. A release record shows reported outcomes, reasons and
+          transition history for each ring.
         </p>
       }
       actions={
@@ -315,6 +315,7 @@ export function ReleasesPage({
           <>
             <ReleasesTable
               items={rows}
+              listSearch={queryKey}
               sort={sort}
               busy={state === 'loading' || incrementalLoading}
               onSortChange={sortChanged}

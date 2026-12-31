@@ -1,6 +1,6 @@
 import { useLivePage } from '../../lib/use-live-page'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@m7kni/ui'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -25,6 +25,7 @@ import { releaseRollup } from './release-presentation'
 import { listFailure } from '../operations/list-query-state'
 import {
   ReleaseActions,
+  ReleaseOutcomes,
   ReleaseRingBreakdown,
   ReleaseTransitionHistory,
 } from './release-view'
@@ -72,6 +73,11 @@ export function ReleaseDetailPage({
   readonly api?: ReleasesApiClient
 }) {
   const { releaseId } = useParams()
+  const [params, setParams] = useSearchParams()
+  const currentTab = params.get('detailTab') === 'history' ? 'history' : 'rings'
+  const listParams = new URLSearchParams(params)
+  listParams.delete('detailTab')
+  const listSearch = listParams.toString()
   const { hasCapability } = useCapabilities()
   const mayRead = hasCapability('endpoint.update.read')
   const mayManage = hasCapability('endpoint.update.manage')
@@ -175,7 +181,7 @@ export function ReleaseDetailPage({
             ? ` ${consoleAPIErrorMessage(result.cause)}`
             : ''
         setMessage(
-          `Release transition could not be confirmed.${cause} The current release state was reloaded; refresh before deciding whether to retry.`,
+          `Release transition could not be confirmed.${cause} Compare the reloaded ring states and transition history before trying again.`,
         )
       }
     } catch (error) {
@@ -185,7 +191,7 @@ export function ReleaseDetailPage({
           ? consoleAPIErrorMessage(error)
           : 'Unexpected client failure.'
       setMessage(
-        `Release transition could not be confirmed. ${cause} Refresh the release before deciding whether to retry.`,
+        `Release transition could not be confirmed. ${cause} Refresh the release and check transition history before trying again.`,
       )
     } finally {
       if (requests.current.isCurrentTransition(request.control))
@@ -201,7 +207,13 @@ export function ReleaseDetailPage({
       </div>
     )
   const backToReleases = (
-    <Link className="releases-page__back" to="/activity/releases">
+    <Link
+      className="releases-page__back"
+      to={{
+        pathname: '/activity/releases',
+        search: listSearch ? `?${listSearch}` : '',
+      }}
+    >
       Back to Agent releases
     </Link>
   )
@@ -220,7 +232,11 @@ export function ReleaseDetailPage({
     )
   if (loading && release === null)
     return (
-      <DetailPage eyebrow="Activity" title="Release detail">
+      <DetailPage
+        eyebrow="Activity"
+        title="Release detail"
+        actions={backToReleases}
+      >
         <DataLoadingState label="Loading release" />
       </DetailPage>
     )
@@ -247,7 +263,16 @@ export function ReleaseDetailPage({
 
   const rollup = releaseRollup(release)
   return (
-    <Tabs defaultValue="rings">
+    <Tabs
+      value={currentTab}
+      onValueChange={(value) => {
+        if (value !== 'history' && value !== 'rings') return
+        const next = new URLSearchParams(params)
+        if (value === 'history') next.set('detailTab', 'history')
+        else next.delete('detailTab')
+        setParams(next, { replace: true, preventScrollReset: true })
+      }}
+    >
       <DetailPage
         eyebrow="Agent release"
         title={release.version}
@@ -275,31 +300,17 @@ export function ReleaseDetailPage({
                 setPendingTransition('halt')
               }}
             />
-            <Button
-              variant="secondary"
-              disabled={release.transitionHistory.length === 0}
-              onClick={() =>
-                downloadVisibleCSV(
-                  `release-${release.id}-transitions.csv`,
-                  ['Ring', 'From state', 'To state', 'Reason', 'Occurred at'],
-                  release.transitionHistory.map((entry) => [
-                    entry.ring,
-                    entry.fromState,
-                    entry.toState,
-                    entry.reason,
-                    entry.occurredAt,
-                  ]),
-                )
-              }
-            >
-              Download visible CSV
-            </Button>
           </>
         }
         facts={
           <FactList
             label="Release facts"
             items={[
+              {
+                key: 'outcomes',
+                label: 'Reported outcomes',
+                value: <ReleaseOutcomes release={release} />,
+              },
               {
                 key: 'status',
                 label: 'Status',
@@ -386,6 +397,25 @@ export function ReleaseDetailPage({
           <ReleaseRingBreakdown release={release} />
         </TabsContent>
         <TabsContent value="history" className="pt-3">
+          <Button
+            variant="secondary"
+            disabled={release.transitionHistory.length === 0}
+            onClick={() =>
+              downloadVisibleCSV(
+                `release-${release.id}-transitions.csv`,
+                ['Ring', 'From state', 'To state', 'Reason', 'Occurred at'],
+                release.transitionHistory.map((entry) => [
+                  entry.ring,
+                  entry.fromState,
+                  entry.toState,
+                  entry.reason,
+                  entry.occurredAt,
+                ]),
+              )
+            }
+          >
+            Download transition history CSV
+          </Button>
           <ReleaseTransitionHistory release={release} />
         </TabsContent>
       </DetailPage>
