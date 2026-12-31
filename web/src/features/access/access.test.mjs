@@ -1208,6 +1208,10 @@ test('switching Access tabs keeps the read-query identity stable', () => {
     'usersSearch=owner&tab=authorisations',
   )
   assert.equal(accessDataQueryKey(people), accessDataQueryKey(authorisations))
+  assert.equal(
+    accessDataQueryKey(new URLSearchParams('view=activity')),
+    accessDataQueryKey(new URLSearchParams()),
+  )
   assert.notEqual(
     accessDataQueryKey(people),
     accessDataQueryKey(new URLSearchParams('usersSearch=admin&tab=people')),

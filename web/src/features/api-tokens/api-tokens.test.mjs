@@ -1022,6 +1022,10 @@ test(
         await expect(audit).toContainText('Lab Macs')
         await page.getByRole('combobox', { name: 'Event' }).selectOption('use')
         await expect(audit).toContainText('packages:install')
+        // Return from activity and issue a credential before any deferred
+        // Access filters can settle. Its one-time receipt must stay open.
+        await page.clock.install()
+        await page.clock.pauseAt(new Date(Date.now() + 60_000))
         await page.reload()
         await expect(audit).toBeVisible()
         await page.getByRole('button', { name: 'Back to API tokens' }).click()
@@ -1034,13 +1038,25 @@ test(
         const fullExpiry = await drawer
           .getByLabel('Expires at', { exact: true })
           .inputValue()
+        const fullExpiresAt = new Date(`${fullExpiry}Z`).toISOString()
+        await expect(terms).toContainText('Runs agent operations')
+        await expect(
+          terms.locator(`time[datetime="${fullExpiresAt}"]`),
+        ).toHaveCount(1)
+        assert.equal(requests.length, 1)
         await drawer
           .getByRole('button', { name: 'Issue agent credential' })
           .click()
         await expect(receipt).toBeVisible()
+        await page.clock.runFor(1_000)
+        await page.waitForLoadState('networkidle')
+        await expect(
+          receipt.getByText('opaque response placeholder', { exact: true }),
+        ).toBeVisible()
+        assert.equal(requests.length, 2)
         assert.deepEqual(requests[1], {
           name: 'Full automation',
-          expiresAt: new Date(`${fullExpiry}Z`).toISOString(),
+          expiresAt: fullExpiresAt,
           scopes: ['agent:operations'],
         })
         await context.close()
