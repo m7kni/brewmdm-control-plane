@@ -33,17 +33,32 @@ import {
 import { listFailure } from './list-query-state'
 import './operations.css'
 
+function CampaignReturnLinks() {
+  const { state: navigationState } = useLocation()
+  const [parameters] = useSearchParams()
+  const list = new URLSearchParams({ list: 'campaigns' })
+  const cursor = parameters.get('cursor')
+  if (cursor) list.set('cursor', cursor)
+  return (
+    <>
+      <Link
+        className={actionClassName({ variant: 'link' })}
+        data-slot="button"
+        to={operationsReturnHref(navigationState)}
+      >
+        Back to Operations
+      </Link>
+      <Link to={consoleHref('operations', undefined, list)}>All campaigns</Link>
+    </>
+  )
+}
+
 export function CampaignDetailPage({
   client,
 }: {
   readonly client?: OperationsApiClient
 }) {
   const { campaignId = '' } = useParams()
-  const { state: navigationState } = useLocation()
-  const [parameters] = useSearchParams()
-  const list = new URLSearchParams({ list: 'campaigns' })
-  const cursor = parameters.get('cursor')
-  if (cursor) list.set('cursor', cursor)
   const session = useCapabilities()
   const api = useMemo(() => client ?? createOperationsApiClient(), [client])
   const mayRead = session.hasCapability('operations.read')
@@ -106,18 +121,7 @@ export function CampaignDetailPage({
 
   if (!mayRead) return <OperationsPermissionDenied title="Campaign detail" />
 
-  const returnLink = (
-    <>
-      <Link
-        className={actionClassName({ variant: 'link' })}
-        data-slot="button"
-        to={operationsReturnHref(navigationState)}
-      >
-        Back to Operations
-      </Link>
-      <Link to={consoleHref('operations', undefined, list)}>All campaigns</Link>
-    </>
-  )
+  const returnLink = <CampaignReturnLinks />
 
   if (shown === null)
     return (
