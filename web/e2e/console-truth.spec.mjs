@@ -2120,15 +2120,13 @@ test('scoped operator reaches signed packages and sees assigned Macs without fle
   await page.goto('/devices')
   await page.getByRole('link', { name: 'Library' }).click()
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
-  await expect(
-    page.getByRole('button', { name: 'Offered Studio' }),
-  ).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Offered Studio' })).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Add a catalogue item' }),
   ).toHaveCount(0)
   await expect(page.locator('body')).not.toContainText('Hidden Package')
 
-  await page.getByRole('button', { name: 'Offered Studio' }).click()
+  await page.getByRole('link', { name: 'Offered Studio' }).click()
   await expect(page.locator('body')).toContainText(visibleMacId)
   await expect(page.getByRole('button', { name: 'Rename item' })).toHaveCount(0)
   await expect(

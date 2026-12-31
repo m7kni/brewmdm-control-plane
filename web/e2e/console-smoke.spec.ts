@@ -5038,9 +5038,7 @@ test('signed packages show readiness only for the selected System View enrolment
   })
   await signIn(page)
   await openConsoleTab(page, 'Library', 'Signed packages')
-  await page
-    .getByRole('button', { name: item.displayName, exact: true })
-    .click()
+  await page.getByRole('link', { name: item.displayName, exact: true }).click()
   const section = page.getByRole('region', {
     name: `Self-service offers of ${item.displayName}`,
   })
@@ -5219,7 +5217,7 @@ test('signed package retirement confirms only the selected scope and retains his
   await openConsoleTab(page, 'Library', 'Signed packages')
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true })
-  await button(item.displayName).click()
+  await page.getByRole('link', { name: item.displayName, exact: true }).click()
   await expect(
     page.getByRole('heading', { name: item.displayName, exact: true }),
   ).toBeVisible()
@@ -5322,7 +5320,7 @@ test('signed package retirement confirms only the selected scope and retains his
   await expect(button('Review catalogue install')).toBeEnabled()
 
   await openConsoleTab(page, 'Library', 'Signed packages')
-  await button(item.displayName).click()
+  await page.getByRole('link', { name: item.displayName, exact: true }).click()
   const itemDialog = await review('Retire item')
   await expect(itemDialog).toContainText(/all revisions/i)
   await itemDialog
@@ -5382,7 +5380,7 @@ test('an operator reaches the reviewed package check from Library', async ({
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
   const content = page.locator('#console-content')
   await content
-    .getByRole('button', { name: item.displayName, exact: true })
+    .getByRole('link', { name: item.displayName, exact: true })
     .click()
   const request = page.waitForRequest(
     (request) =>
@@ -18379,7 +18377,7 @@ test.describe('cross-domain links follow destination access', () => {
         })
         await openConsoleTab(page, 'Library', 'Signed packages')
         await main(page)
-          .getByRole('button', { name: item.displayName, exact: true })
+          .getByRole('link', { name: item.displayName, exact: true })
           .click()
         const scripts = main(page).getByRole('region', {
           name: 'Scripts',
