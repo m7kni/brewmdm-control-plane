@@ -2127,7 +2127,37 @@ test('scoped operator reaches signed packages and sees assigned Macs without fle
   await expect(page.locator('body')).not.toContainText('Hidden Package')
 
   await page.getByRole('link', { name: 'Offered Studio' }).click()
-  await expect(page.locator('body')).toContainText(visibleMacId)
+  const recordViews = page.getByRole('navigation', {
+    name: 'Signed package record',
+  })
+  await expect(recordViews).toBeVisible()
+  await expect(
+    recordViews.getByRole('link', { name: 'Assignments', exact: true }),
+  ).toHaveCount(0)
+  await expect(
+    recordViews.getByRole('link', { name: 'Self-service', exact: true }),
+  ).toHaveCount(0)
+  await recordViews
+    .getByRole('link', { name: 'Revisions', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#signed-package-revisions$/u)
+  await expect(
+    page.getByRole('heading', { name: 'Package revisions', exact: true }),
+  ).toBeInViewport()
+  await recordViews
+    .getByRole('link', { name: 'Delivery results', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#signed-package-results$/u)
+  await expect(
+    page.getByRole('heading', { name: 'Delivery results on assigned Macs' }),
+  ).toBeInViewport()
+  await page.reload()
+  await expect(page).toHaveURL(/#signed-package-results$/u)
+  await expect(
+    page.getByRole('table', {
+      name: 'Status of Offered Studio on assigned Macs',
+    }),
+  ).toContainText(visibleMacId)
   await expect(page.getByRole('button', { name: 'Rename item' })).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: 'Refresh assignments' }),
