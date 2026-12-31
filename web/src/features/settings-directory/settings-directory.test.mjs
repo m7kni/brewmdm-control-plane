@@ -183,7 +183,7 @@ test('every editor in the directory is a mounted page with its own gate', () => 
   const ids = directory.editorEntries.map(({ id }) => id)
   assert.equal(new Set(ids).size, ids.length)
   for (const entry of directory.editorEntries) {
-    const path = entry.href.split('#')[0]
+    const path = entry.href.split(/[?#]/u)[0]
     const route = consoleRouteForPath(path)
     assert.equal(route?.path, path, entry.id)
     assert.equal(route.path.includes(':'), false, entry.id)
@@ -283,7 +283,7 @@ test('a setting is found by its task or domain, its label first', () => {
     ['retain', '/settings/governance'],
     ['maintenance window', '/compliance/maintenance-windows'],
     ['webhook', '/settings/notifications'],
-    ['weekly digest', '/activity/reports'],
+    ['weekly digest', '/activity/reports?view=schedules'],
     ['smtp', '/settings/features#outbound-email'],
     ['s3 bucket', '/settings/features#package-storage'],
     ['rotate recovery key', '/library/configuration/import'],

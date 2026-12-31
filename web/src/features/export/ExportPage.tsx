@@ -1,6 +1,7 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useMemo, useState } from 'react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
+import { consoleHref } from '../../lib/console-links'
 import {
   Button,
   CreateDialog,
@@ -352,6 +353,25 @@ export function ExportWorkspace({
       eyebrow="Activity"
       title="Saved exports"
       description="Download matching list rows or save a fixed snapshot of a fleet read model."
+      actions={
+        <div className="export-page__links">
+          {hasCapability('reports.read') ? (
+            <Link to={consoleHref('reports')}>Fleet reports</Link>
+          ) : null}
+          {hasFleetCapability('reports.read') ? (
+            <Link to={consoleHref('reports', undefined, { view: 'schedules' })}>
+              Scheduled digests
+            </Link>
+          ) : null}
+          {hasCapability('audit.read') && hasCapability('audit.export') ? (
+            <Link
+              to={consoleHref('audit-export', undefined, { view: 'history' })}
+            >
+              Audit export history
+            </Link>
+          ) : null}
+        </div>
+      }
       about={
         <>
           <p>
@@ -396,7 +416,7 @@ export function ExportWorkspace({
           <CreateDialog
             open={open}
             title="Create export"
-            description="Snapshot the selected read model without active list filters. This is a one-off artifact, not a scheduled report."
+            description="Capture a fresh snapshot of the selected read model across your permitted scope. Active list filters are ignored. CSV dates are in UTC. Saved files expire after seven days. Creation fails if the snapshot does not fit within the server’s artifact size limit."
             submitLabel="Create export"
             busy={busy}
             error={createError === '' ? undefined : createError}

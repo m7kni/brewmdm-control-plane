@@ -15,6 +15,7 @@ import {
   Field,
   FilterBar,
   ListPage,
+  PermissionState,
   Table,
   Timestamp,
   type TableColumn,
@@ -178,7 +179,14 @@ const nilAuditEventId = '00000000-0000-0000-0000-000000000000'
 export function AuditExportRoute() {
   const [parameters] = useSearchParams()
   const { state } = useLocation()
-  const canRead = useCapability('audit.read')
+  const { hasFleetCapability } = useCapabilities()
+  if (!hasFleetCapability('audit.read'))
+    return (
+      <ListPage eyebrow="Activity" title="Audit log">
+        <PermissionState capability="audit.read" />
+      </ListPage>
+    )
+
   const eventId = parameters.get('eventId')
   if (eventId === null) return <AuditExportPage />
   const from = parameters.get('from') ?? ''
@@ -206,7 +214,7 @@ export function AuditExportRoute() {
     <ListPage eyebrow="Activity" title="Audit log">
       <section aria-labelledby="audit-timeline-heading">
         <h2 id="audit-timeline-heading">Event timeline</h2>
-        {canRead && valid ? (
+        {valid ? (
           <ExactAuditEvent
             key={parameters.toString()}
             eventId={eventId}
@@ -217,17 +225,15 @@ export function AuditExportRoute() {
         ) : (
           <p role="alert">Audit event unavailable.</p>
         )}
-        {canRead ? (
-          <Link
-            to={
-              returnQuery
-                ? `${consoleHref('audit-export')}?${returnQuery}`
-                : consoleHref('audit-export')
-            }
-          >
-            {returnQuery ? 'Back to filtered events' : 'Show all events'}
-          </Link>
-        ) : null}
+        <Link
+          to={
+            returnQuery
+              ? `${consoleHref('audit-export')}?${returnQuery}`
+              : consoleHref('audit-export')
+          }
+        >
+          {returnQuery ? 'Back to filtered events' : 'Show all events'}
+        </Link>
       </section>
     </ListPage>
   )
@@ -572,8 +578,8 @@ function AuditEventDetails({
 }
 
 export function AuditExportPage() {
-  const { sessionIdentity, hasCapability } = useCapabilities()
-  const canExport = hasCapability('audit.export')
+  const { sessionIdentity, hasFleetCapability } = useCapabilities()
+  const canExport = hasFleetCapability('audit.export')
   const [scope, setScope] = useState({
     sessionIdentity,
     canExport,
@@ -606,9 +612,26 @@ function SessionAuditExportPage({
   readonly sessionIdentity: object
   readonly canExport: boolean
 }) {
-  const { key: routeKey } = useLocation()
-  const { hasCapability } = useCapabilities()
+  const { hash, key: routeKey, pathname } = useLocation()
+  const { hasCapability, hasFleetCapability } = useCapabilities()
   const [parameters, setParameters] = useSearchParams()
+  const requestedView = parameters.get('view')
+  const view =
+    requestedView === 'history' ||
+    (requestedView === null && hash === '#audit-export-history')
+      ? 'history'
+      : requestedView === 'delivery' ||
+          (requestedView === null && hash === '#audit-stream-heading')
+        ? 'delivery'
+        : 'timeline'
+  const showTimeline = view === 'timeline'
+  const showHistory = view === 'history' && canExport
+  function auditViewHref(next: 'timeline' | 'history' | 'delivery') {
+    const target = new URLSearchParams(parameters)
+    if (next === 'timeline') target.delete('view')
+    else target.set('view', next)
+    return { pathname, search: target.toString() }
+  }
   const api = useMemo(() => createAuditExportApiClient(), [])
   const [currentFormat, setCurrentFormat] = useState<AuditExportFormat>('json')
   const [retainedFormat, setRetainedFormat] =
@@ -772,6 +795,7 @@ function SessionAuditExportPage({
   }
 
   useEffect(() => {
+    if (!showTimeline) return
     const controller = new AbortController()
     const timer = window.setTimeout(
       () => {
@@ -792,9 +816,10 @@ function SessionAuditExportPage({
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [api, peopleSearch, peopleAttempt])
+  }, [api, peopleSearch, peopleAttempt, showTimeline])
 
   useEffect(() => {
+    if (!showTimeline) return
     let active = true
     void api.eventTypes().then(
       (types) => {
@@ -817,9 +842,9 @@ function SessionAuditExportPage({
     return () => {
       active = false
     }
-  }, [api, catalogueAttempt])
+  }, [api, catalogueAttempt, showTimeline])
   useEffect(() => {
-    if (!canExport) return
+    if (!showHistory) return
     let active = true
     void api.list().then(
       (jobs) => {
@@ -841,7 +866,7 @@ function SessionAuditExportPage({
     return () => {
       active = false
     }
-  }, [api, canExport, historyAttempt])
+  }, [api, historyAttempt, showHistory])
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (timelineSearch !== settledSearch) {
@@ -852,6 +877,7 @@ function SessionAuditExportPage({
     return () => window.clearTimeout(timer)
   }, [timelineSearch, settledSearch])
   useEffect(() => {
+    if (!showTimeline) return
     // A server-issued cursor belongs to the query that acquired it. Invalidate
     // it even if the new search is still settling and this effect cannot read.
     if (windowRef.current.query !== timelineQuery)
@@ -921,6 +947,7 @@ function SessionAuditExportPage({
     timelineDevice,
     timelineSearch,
     settledSearch,
+    showTimeline,
     timelineQuery,
     timelinePage,
     timelineAttempt,
@@ -1167,135 +1194,178 @@ function SessionAuditExportPage({
     <ListPage
       eyebrow="Activity"
       title="Audit log"
-      description="Recorded console and device events, with the filters that bound an evidence export."
-      about="Pages use fixed upper and lower event boundaries, not an immutable database snapshot. Retention removals or backdated insertions can change membership."
+      description={
+        view === 'history'
+          ? 'Find and download a previously generated audit file.'
+          : view === 'delivery'
+            ? 'Configure continuous delivery of audit events.'
+            : 'Investigate recorded events and export the evidence in scope.'
+      }
+      about={
+        showTimeline
+          ? 'Pages use fixed upper and lower event boundaries. Retention removals or backdated insertions can change membership.'
+          : undefined
+      }
+      actions={
+        <nav
+          aria-label="Audit workspaces"
+          className="audit-log-export__navigation"
+        >
+          <Link
+            to={auditViewHref('timeline')}
+            aria-current={showTimeline ? 'page' : undefined}
+          >
+            Event timeline
+          </Link>
+          {canExport ? (
+            <>
+              <Link
+                to={auditViewHref('history')}
+                aria-current={showHistory ? 'page' : undefined}
+              >
+                Export history
+              </Link>
+              <Link
+                to={auditViewHref('delivery')}
+                aria-current={view === 'delivery' ? 'page' : undefined}
+              >
+                Log stream destination
+              </Link>
+            </>
+          ) : null}
+        </nav>
+      }
       filters={
-        <FilterBar label="Audit log filters">
-          <Field id="audit-timeline-search" label="Search event names">
-            <input
-              type="search"
-              value={timelineSearchDraft}
-              onChange={(event) => {
-                const next = event.currentTarget.value
-                updateTimelineFilters(
-                  { search: next },
-                  writeTimelineSearch(next),
-                )
-              }}
-            />
-          </Field>
-          <Field id="audit-timeline-category" label="Category">
-            <NativeSelect
-              value={timelineCategory}
-              onChange={(event) => {
-                const category = event.currentTarget.value
-                updateTimelineFilters({
-                  category,
-                  name: auditNamesForCategory(timelineNames, category),
-                })
-              }}
-            >
-              <option value="">All categories</option>
-              {groupedEventTypes.map((group) => (
-                <option key={group.category} value={group.category}>
-                  {group.label}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field id="audit-timeline-from" label="From (UTC)">
-            <input
-              type="date"
-              value={timelineFromDraft}
-              onChange={(event) => {
-                const date = event.currentTarget.value
-                updateTimelineFilters(
-                  { from: date ? `${date}T00:00:00Z` : '' },
-                  writeTimelineFrom(date),
-                )
-              }}
-            />
-          </Field>
-          <Field id="audit-timeline-until" label="Until (UTC, exclusive)">
-            <input
-              type="date"
-              value={timelineUntilDraft}
-              onChange={(event) => {
-                const date = event.currentTarget.value
-                updateTimelineFilters(
-                  { until: date ? `${date}T00:00:00Z` : '' },
-                  writeTimelineUntil(date),
-                )
-              }}
-            />
-          </Field>
-          <Field id="audit-timeline-person-search" label="Find a person">
-            <input
-              type="search"
-              maxLength={50}
-              value={peopleSearch}
-              onChange={(event) => setPeopleSearch(event.currentTarget.value)}
-            />
-          </Field>
-          <Field id="audit-timeline-actor" label="Actor">
-            <NativeSelect
-              value={timelineActorDraft}
-              onChange={(event) =>
-                setTimelineActorDraft(event.currentTarget.value)
+        !showTimeline ? undefined : (
+          <FilterBar label="Audit log filters">
+            <Field id="audit-timeline-search" label="Search event names">
+              <input
+                type="search"
+                value={timelineSearchDraft}
+                onChange={(event) => {
+                  const next = event.currentTarget.value
+                  updateTimelineFilters(
+                    { search: next },
+                    writeTimelineSearch(next),
+                  )
+                }}
+              />
+            </Field>
+            <Field id="audit-timeline-category" label="Category">
+              <NativeSelect
+                value={timelineCategory}
+                onChange={(event) => {
+                  const category = event.currentTarget.value
+                  updateTimelineFilters({
+                    category,
+                    name: auditNamesForCategory(timelineNames, category),
+                  })
+                }}
+              >
+                <option value="">All categories</option>
+                {groupedEventTypes.map((group) => (
+                  <option key={group.category} value={group.category}>
+                    {group.label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field id="audit-timeline-from" label="From (UTC)">
+              <input
+                type="date"
+                value={timelineFromDraft}
+                onChange={(event) => {
+                  const date = event.currentTarget.value
+                  updateTimelineFilters(
+                    { from: date ? `${date}T00:00:00Z` : '' },
+                    writeTimelineFrom(date),
+                  )
+                }}
+              />
+            </Field>
+            <Field id="audit-timeline-until" label="Until (UTC, exclusive)">
+              <input
+                type="date"
+                value={timelineUntilDraft}
+                onChange={(event) => {
+                  const date = event.currentTarget.value
+                  updateTimelineFilters(
+                    { until: date ? `${date}T00:00:00Z` : '' },
+                    writeTimelineUntil(date),
+                  )
+                }}
+              />
+            </Field>
+            <Field id="audit-timeline-person-search" label="Find a person">
+              <input
+                type="search"
+                maxLength={50}
+                value={peopleSearch}
+                onChange={(event) => setPeopleSearch(event.currentTarget.value)}
+              />
+            </Field>
+            <Field id="audit-timeline-actor" label="Actor">
+              <NativeSelect
+                value={timelineActorDraft}
+                onChange={(event) =>
+                  setTimelineActorDraft(event.currentTarget.value)
+                }
+              >
+                <option value="">All actors</option>
+                <option value="system">System</option>
+                {timelineActorDraft &&
+                timelineActorDraft !== 'system' &&
+                !people.some((person) => person.id === timelineActorDraft) ? (
+                  <option value={timelineActorDraft}>
+                    {actorLabel(timelineActorDraft)}
+                  </option>
+                ) : null}
+                {people.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            {peopleResult?.search !== peopleSearch ? (
+              <span>Loading people…</span>
+            ) : peopleResult.failed ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setPeopleResult(null)
+                  setPeopleAttempt((attempt) => attempt + 1)
+                }}
+              >
+                Retry people search
+              </Button>
+            ) : people.length === 0 ? (
+              <span>No matching people.</span>
+            ) : null}
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() =>
+                updateTimelineFilters({ actor: timelineActorDraft })
               }
             >
-              <option value="">All actors</option>
-              <option value="system">System</option>
-              {timelineActorDraft &&
-              timelineActorDraft !== 'system' &&
-              !people.some((person) => person.id === timelineActorDraft) ? (
-                <option value={timelineActorDraft}>
-                  {actorLabel(timelineActorDraft)}
-                </option>
-              ) : null}
-              {people.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          {peopleResult?.search !== peopleSearch ? (
-            <span>Loading people…</span>
-          ) : peopleResult.failed ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setPeopleResult(null)
-                setPeopleAttempt((attempt) => attempt + 1)
-              }}
-            >
-              Retry people search
+              Apply actor
             </Button>
-          ) : people.length === 0 ? (
-            <span>No matching people.</span>
-          ) : null}
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => updateTimelineFilters({ actor: timelineActorDraft })}
-          >
-            Apply actor
-          </Button>
-          {timelineDevice ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => updateTimelineFilters({ device: '' })}
-            >
-              Clear device: {deviceLabel}
-            </Button>
-          ) : null}
-        </FilterBar>
+            {timelineDevice ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => updateTimelineFilters({ device: '' })}
+              >
+                Clear device: {deviceLabel}
+              </Button>
+            ) : null}
+          </FilterBar>
+        )
       }
       toolbarActions={
-        canExport ? (
+        canExport && showTimeline ? (
           <div
             className="audit-log-export"
             role="toolbar"
@@ -1331,10 +1401,9 @@ function SessionAuditExportPage({
               <summary>Export scope</summary>
               <p id="audit-current-export-scope">
                 {currentFormat.toUpperCase()} of matching events across the
-                recent audit window, not just this page. Retained history uses
-                its own time range and event types, not these filters. Both
-                create a file in Export history. Row limits apply and the
-                download reports any truncation.
+                fixed recent timeline window across all pages, up to 10,000
+                rows. Event times are in UTC. This creates a file in Export
+                history for 24 hours. The download reports any truncation.
                 {currentExportScope.category
                   ? ` Category: ${currentExportScope.category}.`
                   : ''}
@@ -1359,7 +1428,7 @@ function SessionAuditExportPage({
         ) : undefined
       }
       create={
-        canExport
+        canExport && showTimeline
           ? {
               label: 'Export retained history',
               dialog: ({ open, close }) => (
@@ -1367,7 +1436,7 @@ function SessionAuditExportPage({
                   open={open}
                   dirty={false}
                   title="Retained-history export"
-                  description="Search all retained audit history within the time range and event types below. Current timeline filters do not apply. Sensitive values are redacted, exports are limited to 10,000 rows, and the download discloses any truncation."
+                  description="Search retained audit events using the time range and event types below. Downloads use UTC and include up to 10,000 rows, with sensitive values redacted. The saved file expires after 24 hours. The download reports any truncation."
                   submitLabel="Create and download export"
                   busy={busy}
                   error={createError}
@@ -1456,6 +1525,10 @@ function SessionAuditExportPage({
                     </Field>
                     {rangePreset === 'custom' ? (
                       <>
+                        <p>
+                          Enter dates and times in{' '}
+                          {Intl.DateTimeFormat().resolvedOptions().timeZone}.
+                        </p>
                         <Field id="audit-export-from" label="From">
                           <input
                             type="datetime-local"
@@ -1483,149 +1556,154 @@ function SessionAuditExportPage({
           : undefined
       }
     >
-      <section aria-labelledby="audit-timeline-heading">
-        <h2 id="audit-timeline-heading">Event timeline</h2>
-        {catalogueFailure ? (
-          <div role="alert">
-            <p>
-              Audit event types could not be loaded.
-              {catalogueFailure.detail ? ` ${catalogueFailure.detail}` : ''}
-            </p>
-            {catalogueFailure.retryable ? (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  setCatalogueFailure(null)
-                  setCatalogueAttempt((attempt) => attempt + 1)
-                }}
-              >
-                Retry event types
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-        <details>
-          <summary>
-            Exact event names
-            {timelineNames.length > 0
-              ? ` (${timelineNames.length} selected)`
-              : ''}
-          </summary>
-          <fieldset>
-            <legend>Exact event names</legend>
-            <p>Leave clear to include all names in the selected category.</p>
-            {groupAuditEventTypes(
-              auditNamesForCategory(eventTypeOptions, timelineCategory),
-            ).map((group) => (
-              <div key={group.category}>
-                <h3>{group.label}</h3>
-                {group.types.map((name) => (
-                  <label key={name}>
-                    <input
-                      type="checkbox"
-                      checked={timelineNames.includes(name)}
-                      onChange={(event) =>
-                        updateTimelineFilters({
-                          name: event.currentTarget.checked
-                            ? [...timelineNames, name]
-                            : timelineNames.filter(
-                                (selected) => selected !== name,
-                              ),
-                        })
-                      }
-                    />{' '}
-                    {auditEventLabel(name)} <code>{name}</code>
-                  </label>
-                ))}
-              </div>
-            ))}
-          </fieldset>
-        </details>
-        {timelineView === 'failed' && timelineFailure !== null ? (
-          <DataErrorState
-            subject="audit events"
-            failure={timelineFailure}
-            capability="audit.read"
-            unchanged="Nothing on the server was changed."
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setTimelineLoading(true)
-                  setTimelineFailure(null)
-                  setTimelineAttempt((attempt) => attempt + 1)
-                }}
-              >
-                Try again
-              </Button>
+      {showTimeline ? (
+        <section aria-labelledby="audit-timeline-heading">
+          <h2 id="audit-timeline-heading">Event timeline</h2>
+          {catalogueFailure ? (
+            <div role="alert">
+              <p>
+                Audit event types could not be loaded.
+                {catalogueFailure.detail ? ` ${catalogueFailure.detail}` : ''}
+              </p>
+              {catalogueFailure.retryable ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setCatalogueFailure(null)
+                    setCatalogueAttempt((attempt) => attempt + 1)
+                  }}
+                >
+                  Retry event types
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          <details>
+            <summary>
+              Exact event names
+              {timelineNames.length > 0
+                ? ` (${timelineNames.length} selected)`
+                : ''}
+            </summary>
+            <fieldset>
+              <legend>Exact event names</legend>
+              <p>Leave clear to include all names in the selected category.</p>
+              {groupAuditEventTypes(
+                auditNamesForCategory(eventTypeOptions, timelineCategory),
+              ).map((group) => (
+                <div key={group.category}>
+                  <h3>{group.label}</h3>
+                  {group.types.map((name) => (
+                    <label key={name}>
+                      <input
+                        type="checkbox"
+                        checked={timelineNames.includes(name)}
+                        onChange={(event) =>
+                          updateTimelineFilters({
+                            name: event.currentTarget.checked
+                              ? [...timelineNames, name]
+                              : timelineNames.filter(
+                                  (selected) => selected !== name,
+                                ),
+                          })
+                        }
+                      />{' '}
+                      {auditEventLabel(name)} <code>{name}</code>
+                    </label>
+                  ))}
+                </div>
+              ))}
+            </fieldset>
+          </details>
+          {timelineView === 'failed' && timelineFailure !== null ? (
+            <DataErrorState
+              subject="audit events"
+              failure={timelineFailure}
+              capability="audit.read"
+              unchanged="Nothing on the server was changed."
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setTimelineLoading(true)
+                    setTimelineFailure(null)
+                    setTimelineAttempt((attempt) => attempt + 1)
+                  }}
+                >
+                  Try again
+                </Button>
+              }
+            />
+          ) : timelineView === 'loading' ? (
+            <DataLoadingState label="Loading audit events" rows={4} />
+          ) : (
+            <AuditTimelineTable
+              items={timeline}
+              onSelect={setSelectedEvent}
+              timelineQuery={timelineQuery}
+            />
+          )}
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={
+              timelineLoading ||
+              timelineSearch !== settledSearch ||
+              timelinePage === 1
             }
-          />
-        ) : timelineView === 'loading' ? (
-          <DataLoadingState label="Loading audit events" rows={4} />
-        ) : (
-          <AuditTimelineTable
-            items={timeline}
-            onSelect={setSelectedEvent}
-            timelineQuery={timelineQuery}
-          />
-        )}
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={
-            timelineLoading ||
-            timelineSearch !== settledSearch ||
-            timelinePage === 1
-          }
-          onClick={() => {
-            setSelectedEvent(null)
-            setTimelineLoading(true)
-            setTimelinePage((page) => page - 1)
-          }}
-        >
-          Previous
-        </Button>
-        <span> Page {timelinePage} </span>
-        {windowTruncated ? (
-          <span>
-            Showing the newest 10,000 events in the selected time range before
-            other filters. Narrow the dates to see older events.
-          </span>
-        ) : null}
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={
-            timelineLoading ||
-            timelineSearch !== settledSearch ||
-            !timelineHasMore ||
-            timelinePage >= 200
-          }
-          onClick={() => {
-            setSelectedEvent(null)
-            setTimelineLoading(true)
-            setTimelinePage((page) => page + 1)
-          }}
-        >
-          Next
-        </Button>
-        {timelinePage >= 200 && timelineHasMore ? (
-          <span>The viewer stops at 10,000 matching rows.</span>
-        ) : null}
-        {selectedEvent ? (
-          <AuditEventDetails
-            event={selectedEvent}
-            close={() => setSelectedEvent(null)}
-            timelineQuery={timelineQuery}
-            from={timelineFrom}
-            until={timelineUntil}
-            filterDevice={(device) => updateTimelineFilters({ device })}
-          />
-        ) : null}
-      </section>
+            onClick={() => {
+              setSelectedEvent(null)
+              setTimelineLoading(true)
+              setTimelinePage((page) => page - 1)
+            }}
+          >
+            Previous
+          </Button>
+          <span> Page {timelinePage} </span>
+          {windowTruncated ? (
+            <span>
+              Showing the newest 10,000 events in the selected time range before
+              other filters. Narrow the dates to see older events.
+            </span>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={
+              timelineLoading ||
+              timelineSearch !== settledSearch ||
+              !timelineHasMore ||
+              timelinePage >= 200
+            }
+            onClick={() => {
+              setSelectedEvent(null)
+              setTimelineLoading(true)
+              setTimelinePage((page) => page + 1)
+            }}
+          >
+            Next
+          </Button>
+          {timelinePage >= 200 && timelineHasMore ? (
+            <span>The viewer stops at 10,000 matching rows.</span>
+          ) : null}
+          {selectedEvent ? (
+            <AuditEventDetails
+              event={selectedEvent}
+              close={() => setSelectedEvent(null)}
+              timelineQuery={timelineQuery}
+              from={timelineFrom}
+              until={timelineUntil}
+              filterDevice={(device) => updateTimelineFilters({ device })}
+            />
+          ) : null}
+        </section>
+      ) : null}
+      {!showTimeline && !canExport ? (
+        <PermissionState capability="audit.export" />
+      ) : null}
       {canExport ? (
         <>
           {error ? <p role="alert">{error}</p> : null}
@@ -1651,62 +1729,63 @@ function SessionAuditExportPage({
               </dl>
             </section>
           ) : null}
-          <section aria-labelledby="audit-export-history">
-            <h2 id="audit-export-history">Export history</h2>
-            <p>
-              Download a previously generated audit file without rerunning its
-              query. The latest 100 jobs remain visible after navigation.
-              Expired files cannot be downloaded.
-            </p>
-            {hasCapability('reports.read') || hasCapability('fleet.read') ? (
+          {showHistory ? (
+            <section aria-labelledby="audit-export-history">
+              <h2 id="audit-export-history">Export history</h2>
               <p>
-                {hasCapability('reports.read') ? (
-                  <>
-                    <Link to={consoleHref('reports')}>Scheduled reports</Link>
-                    {' are recurring fleet deliveries, not audit exports. '}
-                  </>
+                Files record the scope and results saved at creation. Each file
+                expires after 24 hours. History lists the latest 100 jobs and
+                disables downloads of expired files.
+              </p>
+              <nav
+                aria-label="Other report and export workspaces"
+                className="audit-log-export__navigation"
+              >
+                {hasFleetCapability('reports.read') ? (
+                  <Link
+                    to={consoleHref('reports', undefined, {
+                      view: 'schedules',
+                    })}
+                  >
+                    Scheduled digests
+                  </Link>
                 ) : null}
                 {hasCapability('fleet.read') ? (
-                  <>
-                    <Link to={consoleHref('exports')}>Fleet exports</Link>
-                    {
-                      ' contain fleet list rows or saved fleet snapshots, not audit events.'
-                    }
-                  </>
+                  <Link to={consoleHref('exports')}>Saved fleet exports</Link>
                 ) : null}
-              </p>
-            ) : null}
-            {historyError ? (
-              <div role="alert">
-                <p>Export history could not be refreshed. {historyError}</p>
-                <Button
-                  variant="secondary"
-                  onClick={() => setHistoryAttempt((attempt) => attempt + 1)}
-                >
-                  Retry export history
-                </Button>
-              </div>
-            ) : null}
-            <Table
-              caption="Audit export history"
-              columns={historyColumns}
-              rows={historyRows}
-              sort={historySort}
-              onSortChange={setHistorySort}
-              rowKey={(item) => item.id}
-              busy={historyLoading}
-              empty={
-                historyLoading
-                  ? 'Loading audit export history…'
-                  : historyError
-                    ? 'Export history is unavailable.'
-                    : 'No audit export jobs yet.'
-              }
-              stickyHeader
-              layout="cards"
-            />
-          </section>
-          <AuditStreamPanel />
+              </nav>
+              {historyError ? (
+                <div role="alert">
+                  <p>Export history could not be refreshed. {historyError}</p>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setHistoryAttempt((attempt) => attempt + 1)}
+                  >
+                    Retry export history
+                  </Button>
+                </div>
+              ) : null}
+              <Table
+                caption="Audit export history"
+                columns={historyColumns}
+                rows={historyRows}
+                sort={historySort}
+                onSortChange={setHistorySort}
+                rowKey={(item) => item.id}
+                busy={historyLoading}
+                empty={
+                  historyLoading
+                    ? 'Loading audit export history…'
+                    : historyError
+                      ? 'Export history is unavailable.'
+                      : 'No audit export jobs yet.'
+                }
+                stickyHeader
+                layout="cards"
+              />
+            </section>
+          ) : null}
+          {view === 'delivery' ? <AuditStreamPanel /> : null}
         </>
       ) : null}
     </ListPage>

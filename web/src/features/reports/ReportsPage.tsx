@@ -26,6 +26,8 @@ import {
   Badge,
   Button,
   ConfirmWithBlastRadius,
+  Dialog,
+  FactList,
   CreateDialog,
   DataErrorState,
   DataLoadingState,
@@ -74,6 +76,9 @@ import {
   reportDocumentPage,
   reportErrorMessage,
   reportKinds,
+  reportPreviewColumns,
+  reportPreviewSummary,
+  reportQuestions,
   reportLocalTimeZone,
   reportRunInZone,
   reportScheduleCadence,
@@ -127,6 +132,22 @@ export function ReportsPage() {
     null,
   )
   const [parameters, setParameters] = useSearchParams()
+  const { pathname } = useLocation()
+  const view = parameters.get('view')
+  const showSchedules =
+    view === 'schedules' ||
+    (view === null &&
+      [
+        'scheduleSearch',
+        'scheduleType',
+        'scheduleSort',
+        'scheduleDirection',
+      ].some((key) => parameters.has(key)))
+  function reportViewHref(next: 'preview' | 'schedules') {
+    const target = new URLSearchParams(parameters)
+    target.set('view', next)
+    return { pathname, search: target.toString() }
+  }
   // Read the type and its title scope from the same history entry.
   const linkedType = parameters.get('type')
   const type =
@@ -196,7 +217,7 @@ export function ReportsPage() {
     useState<ReportSchedule | null>(null)
 
   useEffect(() => {
-    if (!mayManage) return
+    if (!mayManage || !showSchedules) return
     let current = true
     api
       .listRecipients()
@@ -211,7 +232,7 @@ export function ReportsPage() {
     return () => {
       current = false
     }
-  }, [api, mayManage, recipientsRead])
+  }, [api, mayManage, recipientsRead, showSchedules])
 
   const loadMetadata = useCallback(async () => {
     if (!mayRead) return
@@ -389,13 +410,23 @@ export function ReportsPage() {
   useEffect(() => {
     const wasScoped = previousTitleId.current !== undefined
     previousTitleId.current = titleId
-    if (type === 'title-patch' && (titleId !== undefined || wasScoped))
+    if (
+      !showSchedules &&
+      type === 'title-patch' &&
+      (titleId !== undefined || wasScoped)
+    )
       void loadReport()
-  }, [loadReport, titleId, type])
+  }, [loadReport, showSchedules, titleId, type])
   useEffect(() => {
-    if (metadata !== null && !deviceGroupScoped)
+    if (metadata !== null && showSchedules && !deviceGroupScoped)
       void loadSchedules(undefined, false, scheduleFilters)
-  }, [deviceGroupScoped, loadSchedules, metadata, scheduleFilters])
+  }, [
+    deviceGroupScoped,
+    loadSchedules,
+    metadata,
+    scheduleFilters,
+    showSchedules,
+  ])
 
   if (!mayRead)
     return (
@@ -571,7 +602,7 @@ export function ReportsPage() {
       ) : null}
       {reportState === 'partial-failed' && displayedDocument !== null ? (
         <ErrorState
-          message={'Report refresh is partial' + '. ' + reportMessage}
+          message={`Report refresh is partial. ${reportMessage}`}
           action={
             <Button
               variant="outline"
@@ -607,13 +638,41 @@ export function ReportsPage() {
     <ListPage
       eyebrow="Activity"
       title="Fleet reports"
-      description="Generate a point-in-time account of fleet state, then export the same facts for further analysis."
+      description={
+        showSchedules
+          ? 'Manage when recurring fleet reports are delivered and who receives them.'
+          : 'Review a point-in-time account of fleet state and export report data for further analysis.'
+      }
+      actions={
+        <nav
+          aria-label="Fleet report workspaces"
+          className="reports-page__actions"
+        >
+          <Link
+            to={reportViewHref('preview')}
+            aria-current={!showSchedules ? 'page' : undefined}
+          >
+            Report preview
+          </Link>
+          {!deviceGroupScoped ? (
+            <Link
+              to={reportViewHref('schedules')}
+              aria-current={showSchedules ? 'page' : undefined}
+            >
+              Scheduled digests
+            </Link>
+          ) : null}
+          {hasCapability('fleet.read') ? (
+            <Link to={consoleHref('exports')}>Saved exports</Link>
+          ) : null}
+        </nav>
+      }
       about={
         <>
           <p>
-            View report generates an on-demand preview. A full export does not
-            use the preview's row filters. Scheduled digests are recurring email
-            deliveries, not exports of this preview.
+            View report generates an on-demand preview. Full CSV uses the report
+            selection and its complete schema. Scheduled digests send fresh
+            reports by email on their own schedule.
           </p>
           {deviceGroupScoped ? (
             <p>
@@ -624,137 +683,144 @@ export function ReportsPage() {
         </>
       }
       filters={
-        <form
-          className="reports-page__toolbar"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void loadReport()
-          }}
-        >
-          {requestedUnavailableType !== null ? (
-            <p className="reports-page__status" role="status">
-              {reportTypeLabels[requestedUnavailableType]} is unavailable for
-              this session.
-              {requestedUnavailableType === 'patch-compliance'
-                ? ' Patch compliance requires fleet-wide access.'
-                : ' It requires its supporting read capability.'}
-            </p>
-          ) : null}
-          {deviceGroupScoped && unavailableTypes.length > 0 ? (
-            <p className="reports-page__status">
-              Unavailable report types:{' '}
-              {unavailableTypes
-                .map((item) =>
-                  item === 'patch-compliance'
-                    ? `${reportTypeLabels[item]} (fleet-wide only)`
-                    : reportTypeLabels[item],
-                )
-                .join(', ')}
-              .
-            </p>
-          ) : null}
-          <div className="reports-page__controls">
-            <Field id="report-type" label="Report type">
-              <NativeSelect
-                value={type}
-                onChange={(event) => {
-                  const target = new URLSearchParams(parameters)
-                  target.set('type', event.target.value)
-                  target.delete('titleId')
-                  setParameters(target)
-                }}
-              >
-                {metadata.types.map((item) => (
-                  <option key={item} value={item}>
-                    {reportTypeLabels[item]}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
-            {type === 'title-patch' || type === 'custom-attributes' ? null : (
-              <Field id="report-window" label="Window">
+        showSchedules ? undefined : (
+          <form
+            className="reports-page__toolbar"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void loadReport()
+            }}
+          >
+            {requestedUnavailableType !== null ? (
+              <p className="reports-page__status" role="status">
+                {reportTypeLabels[requestedUnavailableType]} is unavailable for
+                this session.
+                {requestedUnavailableType === 'patch-compliance'
+                  ? ' Patch compliance requires fleet-wide access.'
+                  : ' It requires its supporting read capability.'}
+              </p>
+            ) : null}
+            {deviceGroupScoped && unavailableTypes.length > 0 ? (
+              <p className="reports-page__status">
+                Unavailable report types:{' '}
+                {unavailableTypes
+                  .map((item) =>
+                    item === 'patch-compliance'
+                      ? `${reportTypeLabels[item]} (fleet-wide only)`
+                      : reportTypeLabels[item],
+                  )
+                  .join(', ')}
+                .
+              </p>
+            ) : null}
+            <div className="reports-page__controls">
+              <Field id="report-type" label="Report type">
                 <NativeSelect
-                  value={windowSeconds}
-                  onChange={(event) =>
-                    setWindowSeconds(Number(event.target.value))
-                  }
+                  value={type}
+                  onChange={(event) => {
+                    const target = new URLSearchParams(parameters)
+                    target.set('type', event.target.value)
+                    target.delete('titleId')
+                    setParameters(target)
+                  }}
                 >
-                  {reportWindowOptions(metadata).map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
+                  {metadata.types.map((item) => (
+                    <option key={item} value={item}>
+                      {reportTypeLabels[item]}
                     </option>
                   ))}
                 </NativeSelect>
               </Field>
-            )}
-          </div>
-          <div className="reports-page__actions">
-            <Button
-              variant="primary"
-              type="submit"
-              disabled={reportState === 'loading'}
-            >
-              {reportState === 'loading' ? 'Generating…' : 'View report'}
-            </Button>
-            <Button
-              variant="secondary"
-              aria-describedby="report-full-export-scope"
-              onClick={() => void exportCSV()}
-              disabled={
-                exporting ||
-                reportState === 'loading' ||
-                (type === 'title-patch' && displayedDocument === null)
-              }
-            >
-              {exporting ? 'Exporting…' : 'Export full report CSV'}
-            </Button>
-            {titleId !== undefined ? (
-              <Link to={titleReportLink(parameters)}>Back to all titles</Link>
-            ) : null}
-            {type === 'title-patch' ? (
+              {type === 'title-patch' || type === 'custom-attributes' ? null : (
+                <Field id="report-window" label="Window">
+                  <NativeSelect
+                    value={windowSeconds}
+                    onChange={(event) =>
+                      setWindowSeconds(Number(event.target.value))
+                    }
+                  >
+                    {reportWindowOptions(metadata).map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              )}
+            </div>
+            <div className="reports-page__actions">
+              <Button
+                variant="primary"
+                type="submit"
+                disabled={reportState === 'loading'}
+              >
+                {reportState === 'loading' ? 'Generating…' : 'View report'}
+              </Button>
               <Button
                 variant="secondary"
                 aria-describedby="report-full-export-scope"
+                onClick={() => void exportCSV()}
                 disabled={
-                  displayedDocument === null ||
-                  displayedDocument.nextCursor !== undefined ||
-                  reportState === 'loading'
+                  exporting ||
+                  reportState === 'loading' ||
+                  (type === 'title-patch' && displayedDocument === null)
                 }
-                onClick={() => {
-                  if (displayedDocument === null) return
-                  downloadBlob(
-                    new Blob([JSON.stringify(displayedDocument, null, 2)], {
-                      type: 'application/json',
-                    }),
-                    'title-patch.json',
-                  )
-                }}
               >
-                Export full report JSON
+                {exporting ? 'Exporting…' : 'Export full report CSV'}
               </Button>
+              {titleId !== undefined ? (
+                <Link to={titleReportLink(parameters)}>Back to all titles</Link>
+              ) : null}
+              {type === 'title-patch' ? (
+                <Button
+                  variant="secondary"
+                  aria-describedby="report-full-export-scope"
+                  disabled={
+                    displayedDocument === null ||
+                    displayedDocument.nextCursor !== undefined ||
+                    reportState === 'loading'
+                  }
+                  onClick={() => {
+                    if (displayedDocument === null) return
+                    downloadBlob(
+                      new Blob([JSON.stringify(displayedDocument, null, 2)], {
+                        type: 'application/json',
+                      }),
+                      'title-patch.json',
+                    )
+                  }}
+                >
+                  Export full report JSON
+                </Button>
+              ) : null}
+            </div>
+            {exportMessage !== '' ? (
+              <p
+                className="reports-page__status reports-page__status--error"
+                role="alert"
+              >
+                CSV export failed. {exportMessage}
+              </p>
             ) : null}
-          </div>
-          {exportMessage !== '' ? (
-            <p
-              className="reports-page__status reports-page__status--error"
-              role="alert"
-            >
-              CSV export failed. {exportMessage}
+            <p id="report-full-export-scope" className="reports-page__status">
+              {type === 'title-patch'
+                ? 'JSON downloads this snapshot. CSV takes a fresh snapshot of the same selection. Neither uses table filters or paging.'
+                : type === 'custom-attributes'
+                  ? 'CSV takes a fresh snapshot of reported values, without preview filters or paging.'
+                  : 'Generates a fresh CSV for the selected report type and window, without preview filters or paging. The result can differ from the preview.'}{' '}
+              CSV uses every export field, encodes dates and times in UTC and
+              downloads directly without saving an artifact in export history.
+              Each preview response is bounded by{' '}
+              {metadata.limits.maximumRowsPerReport.toLocaleString()} rows and{' '}
+              {metadata.limits.maximumExportBytes.toLocaleString()} bytes. Full
+              CSV reads the retained source data available at export time.
             </p>
-          ) : null}
-          <p id="report-full-export-scope" className="reports-page__status">
-            {type === 'title-patch'
-              ? 'JSON downloads this snapshot. CSV takes a fresh snapshot of the same selection. Neither uses table filters or paging.'
-              : type === 'custom-attributes'
-                ? 'CSV takes a fresh snapshot of reported values, without preview filters or paging.'
-                : 'Generates a fresh CSV for the selected report type and window, without preview filters or paging. The result can differ from the preview.'}{' '}
-            CSV dates and times are in UTC.
-          </p>
-        </form>
+          </form>
+        )
       }
     >
-      {showReport ? reportPanel : null}
-      {deviceGroupScoped ? (
+      {!showSchedules && showReport ? reportPanel : null}
+      {!showSchedules ? null : deviceGroupScoped ? (
         <Panel>
           <header className="ui-panel__header">
             <div className="ui-panel__heading">
@@ -810,7 +876,7 @@ export function ReportsPage() {
           }
         />
       )}
-      {pendingScheduleDeletion === null ? null : (
+      {!showSchedules || pendingScheduleDeletion === null ? null : (
         <ConfirmWithBlastRadius
           open
           title="Delete scheduled digest?"
@@ -900,11 +966,6 @@ export async function settleCurrentReportRequest<T>(
 }
 
 function reportEmptyState(document: ReportDocument) {
-  if (document.rows.length > 0)
-    return {
-      title: 'No matching report rows',
-      description: 'Try a broader search or a different record type.',
-    }
   if (document.type === 'custom-attributes')
     return {
       title: 'No custom attribute observations to report',
@@ -970,69 +1031,116 @@ export function ReportDocumentView({
       : values
   }, [isTitlePatch, queryKey, scopedTitle])
   const [searchDraft, writeSearch] = useAddressDraft(filters.search)
-  const columns = reportVisibleColumns(document, filters.kind)
+  const showAllColumns = parameters.get('reportColumns') === 'all'
+  const columns = showAllColumns
+    ? reportVisibleColumns(document, filters.kind)
+    : reportPreviewColumns(document, filters.kind)
   const page = reportDocumentPage(document, filters)
-  const tableColumns: readonly TableColumn<Record<string, string>, string>[] =
-    columns.map((key) => ({
+  const summary = reportPreviewSummary(document)
+  const [selectedRow, setSelectedRow] = useState<{
+    readonly document: ReportDocument
+    readonly queryKey: string
+    readonly row: Record<string, string>
+    readonly raw: Readonly<Record<string, unknown>>
+  } | null>(null)
+  const detail =
+    selectedRow?.document === document && selectedRow.queryKey === queryKey
+      ? selectedRow
+      : null
+  const present = (value: string | undefined) =>
+    value !== undefined && value !== '' && value !== '—'
+  const cell = (key: string, row: Record<string, string>) => {
+    if (
+      isTitlePatch &&
+      row.kind === 'title' &&
+      key === 'assignedTargets' &&
+      present(row.titleId)
+    )
+      return (
+        <Link to={titleReportLink(parameters, row.titleId)}>
+          View {row[key]} assigned
+        </Link>
+      )
+    if (
+      key === 'enrolmentId' &&
+      canOpenEnrolment &&
+      present(row.enrolmentId) &&
+      row.enrolmentId !== '.' &&
+      row.enrolmentId !== '..'
+    )
+      return (
+        <Link
+          to={deviceRecordHref('enrolment', row.enrolmentId!, undefined, {
+            returnTo: `${pathname}${search}`,
+          })}
+        >
+          {row.enrolmentId}
+        </Link>
+      )
+    if (
+      key === 'bundleId' &&
+      isTitlePatch &&
+      (row.kind === 'ios-app' || row.kind === 'ios-app-device') &&
+      canBlockApp &&
+      row.bundleId &&
+      blockableBundleId(row.bundleId)
+    )
+      return (
+        <>
+          {row.bundleId} ·{' '}
+          <Link
+            to={appBlockHref(
+              row.bundleId,
+              row.kind === 'ios-app-device' ? row.enrolmentId : undefined,
+            )}
+          >
+            Block app
+          </Link>
+        </>
+      )
+    if (
+      key === 'package' &&
+      canOpenPackage &&
+      present(row.package) &&
+      (row.packageKind === 'formula' || row.packageKind === 'cask')
+    )
+      return (
+        <Link
+          to={consoleHref('package-detail', {
+            packageId: `${row.packageKind}~${row.package}`,
+          })}
+        >
+          {row.package}
+        </Link>
+      )
+    return reportCell(key, row[key] ?? '—', row.valueType)
+  }
+  const tableColumns: readonly TableColumn<Record<string, string>, string>[] = [
+    ...columns.map((key, index) => ({
       key,
       header: reportColumnLabel(key),
+      primary: index === 0,
       sortKey: key,
-      render: (row) =>
-        isTitlePatch &&
-        row.kind === 'title' &&
-        key === 'assignedTargets' &&
-        row.titleId ? (
-          <Link to={titleReportLink(parameters, row.titleId)}>
-            View {row[key]} assigned
-          </Link>
-        ) : isTitlePatch &&
-          (row.kind === 'assigned-mac' || row.kind === 'ios-app-device') &&
-          key === 'enrolmentId' &&
-          canOpenEnrolment &&
-          row.enrolmentId &&
-          row.enrolmentId !== '.' &&
-          row.enrolmentId !== '..' ? (
-          <Link
-            to={deviceRecordHref('enrolment', row.enrolmentId, undefined, {
-              returnTo: `${pathname}${search}`,
-            })}
-          >
-            {row.enrolmentId}
-          </Link>
-        ) : isTitlePatch &&
-          (row.kind === 'ios-app' || row.kind === 'ios-app-device') &&
-          key === 'bundleId' &&
-          canBlockApp &&
-          row.bundleId &&
-          blockableBundleId(row.bundleId) ? (
-          <>
-            {row.bundleId} ·{' '}
-            <Link
-              to={appBlockHref(
-                row.bundleId,
-                row.kind === 'ios-app-device' ? row.enrolmentId : undefined,
-              )}
-            >
-              Block app
-            </Link>
-          </>
-        ) : isTitlePatch &&
-          row.kind === 'brew-package' &&
-          canOpenPackage &&
-          key === 'package' &&
-          row.packageKind &&
-          row.package ? (
-          <Link
-            to={consoleHref('package-detail', {
-              packageId: `${row.packageKind}~${row.package}`,
-            })}
-          >
-            {row.package}
-          </Link>
-        ) : (
-          reportCell(key, row[key] ?? '—', row.valueType)
-        ),
-    }))
+      render: (row: Record<string, string>) => cell(key, row),
+    })),
+    {
+      key: 'details',
+      header: 'Evidence',
+      hideable: false,
+      render: (row) => (
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            const raw = page.rawRows[page.rows.indexOf(row)]
+            if (raw) setSelectedRow({ row, raw, document, queryKey })
+          }}
+        >
+          Row details
+        </Button>
+      ),
+    },
+  ]
   function setFilters(next: ReportDocumentFilters, options?: NavigateOptions) {
     setParameters(
       reportDocumentFiltersToSearchParams(next, parameters),
@@ -1041,6 +1149,16 @@ export function ReportDocumentView({
   }
   return (
     <div className="reports-page__form">
+      <h3 className="reports-page__question">
+        {reportQuestions[document.type]}
+      </h3>
+      <p className="reports-page__status">
+        {document.rows.length.toLocaleString()}{' '}
+        {document.rows.length === 1 ? 'row' : 'rows'} loaded.{' '}
+        {page.total.toLocaleString()} {page.total === 1 ? 'matches' : 'match'}{' '}
+        the current preview filters. Preview timestamps use{' '}
+        {reportLocalTimeZone()}.
+      </p>
       {!document.availability.complete ? (
         <section
           className="reports-page__notice"
@@ -1072,7 +1190,8 @@ export function ReportDocumentView({
           </strong>
           <p>
             The report has more. Search, filters and sorting cover the loaded
-            rows only. The full report CSV has every row.
+            rows only. Full CSV generates a fresh report from retained source
+            data.
           </p>
           <Button variant="secondary" size="sm" onClick={onLoadMore}>
             Load more rows
@@ -1099,6 +1218,9 @@ export function ReportDocumentView({
           </>
         )}
       </p>
+      {summary !== null ? (
+        <p className="reports-page__status">{summary}</p>
+      ) : null}
       {isAttributeInventory ? (
         <p className="reports-page__status">
           This snapshot shows the latest reported observations for active Macs,
@@ -1296,11 +1418,35 @@ export function ReportDocumentView({
         </Field>
       </FilterBar>
       {page.total === 0 ? (
-        <EmptyState {...reportEmptyState(document)} />
+        document.rows.length === 0 ? (
+          <EmptyState {...reportEmptyState(document)} />
+        ) : (
+          <EmptyState
+            title="No rows match these preview filters"
+            description="Change the search or record type to review more loaded rows."
+          />
+        )
       ) : (
         <>
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-pressed={showAllColumns}
+            onClick={() => {
+              const next = new URLSearchParams(parameters)
+              if (showAllColumns) next.delete('reportColumns')
+              else next.set('reportColumns', 'all')
+              setParameters(next)
+            }}
+          >
+            Show all columns
+          </Button>
           <Table
-            caption={`${reportTypeLabels[document.type]} report`}
+            caption={
+              isTitlePatch
+                ? reportTypeLabels[document.type]
+                : `${reportTypeLabels[document.type]} report`
+            }
             columns={tableColumns}
             rows={page.rows}
             rowKey={(row) => JSON.stringify(row)}
@@ -1337,7 +1483,13 @@ export function ReportDocumentView({
               className="reports-page__status"
             >
               {page.rows.length} {page.rows.length === 1 ? 'row' : 'rows'} on
-              this page, using the displayed columns of this generated report.
+              this page, using the displayed columns and current filter and sort
+              order.{' '}
+              {filters.sort !== '' &&
+              reportColumnVocabulary[document.type].includes(filters.sort)
+                ? `Sorted by ${reportColumnLabel(filters.sort)} (${filters.direction}).`
+                : 'Uses report order.'}{' '}
+              Times in CSV are UTC.
             </p>
             <Button
               variant="secondary"
@@ -1359,6 +1511,24 @@ export function ReportDocumentView({
             </Button>
           </div>
         </>
+      )}
+      {detail === null ? null : (
+        <Dialog
+          open
+          portal
+          title="Report row details"
+          onClose={() => setSelectedRow(null)}
+        >
+          <FactList
+            label="Report row fields"
+            items={reportColumnVocabulary[document.type]
+              .filter((key) => Object.hasOwn(detail.raw, key))
+              .map((key) => ({
+                label: reportColumnLabel(key),
+                value: cell(key, detail.row),
+              }))}
+          />
+        </Dialog>
       )}
     </div>
   )

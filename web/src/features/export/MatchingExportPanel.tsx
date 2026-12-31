@@ -227,8 +227,9 @@ function MatchingExportPanel({ api, initial, expired }: MatchingExportProps) {
   return (
     <>
       <p>
-        Export matching rows across all pages, up to the server limit. This CSV
-        is not saved in export history.
+        Read current matching rows across all list pages, up to the server
+        limit. The prepared CSV uses UTC and is available here until you change
+        the selection or leave the workspace.
       </p>
       {model === 'devices' ? (
         <p>

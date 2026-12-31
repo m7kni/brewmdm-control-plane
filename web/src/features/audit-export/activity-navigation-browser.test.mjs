@@ -12,7 +12,7 @@ const exportPath = '/api/v1/audit-events/export'
 const digest = 'a'.repeat(64)
 
 // Drive the mounted console and its real links. Only the HTTP edge is faked.
-async function withConsole(capabilities, api, exercise) {
+async function withConsole(capabilities, api, exercise, session = {}) {
   const server = await preview({
     preview: { host: '127.0.0.1', port: 0, strictPort: true },
   })
@@ -47,6 +47,7 @@ async function withConsole(capabilities, api, exercise) {
             capabilities,
             idleExpiresAt: '2099-01-01T01:00:00Z',
             absoluteExpiresAt: '2099-01-01T02:00:00Z',
+            ...session,
           },
         })
       }
@@ -69,6 +70,154 @@ function auditEvent(eventType, id, actorUserId = null) {
     occurredAt: '2026-11-26T09:11:12.123456Z',
   }
 }
+
+const scopedAuditAssignment = {
+  id: '22222222-2222-4222-8222-222222222222',
+  role: 'auditor',
+  limited: true,
+  capabilities: ['fleet.read', 'audit.read'],
+}
+
+for (const [name, capabilities, session, address] of [
+  [
+    'a reader without an Audit grant',
+    ['fleet.read'],
+    { role: 'operator', ownerAuthority: false },
+    auditPath,
+  ],
+  [
+    'an Auditor with a group-scoped grant',
+    scopedAuditAssignment.capabilities,
+    {
+      role: 'auditor',
+      ownerAuthority: false,
+      deviceGroupScoped: true,
+      assignments: [scopedAuditAssignment],
+    },
+    auditPath,
+  ],
+  [
+    'a scoped Auditor opening a legacy exact-event bookmark',
+    scopedAuditAssignment.capabilities,
+    {
+      role: 'auditor',
+      ownerAuthority: false,
+      deviceGroupScoped: true,
+      assignments: [scopedAuditAssignment],
+    },
+    '/audit-export?eventId=33333333-3333-4333-8333-333333333333',
+  ],
+]) {
+  test(`Audit refuses ${name} before protected reads`, async () => {
+    const auditRequests = []
+    await withConsole(
+      capabilities,
+      (url) => {
+        if (!url.pathname.startsWith('/api/v1/audit-events/')) return
+        auditRequests.push(url.pathname)
+        return { status: 403 }
+      },
+      async (page, origin) => {
+        await page.goto(origin + address)
+        if (address.startsWith('/audit-export?'))
+          await expect(page).toHaveURL(
+            origin + auditPath + new URL(address, origin).search,
+          )
+        const denied = page
+          .locator('#console-content')
+          .getByRole('status')
+          .filter({ hasText: 'audit.read' })
+        await expect
+          .poll(
+            async () =>
+              auditRequests.length > 0
+                ? auditRequests.slice()
+                : (await denied.isVisible())
+                  ? []
+                  : null,
+            {
+              message:
+                'a denied Audit bookmark must not start a protected read',
+            },
+          )
+          .toEqual([])
+        await expect(denied).toBeVisible()
+      },
+      session,
+    )
+  })
+}
+
+test('a fleet Audit reader with scoped operations can read events without export or delivery', async () => {
+  const event = auditEvent('operation.created', 'fixture-event')
+  const exportReads = []
+  await withConsole(
+    ['fleet.read', 'audit.read', 'operations.read'],
+    (url) => {
+      if (url.pathname === timelinePath)
+        return {
+          json: {
+            items: [event],
+            hasMore: false,
+            windowTruncated: false,
+            windowToken: 'fixture-window',
+            nextCursor: '',
+          },
+        }
+      if (url.pathname === '/api/v1/audit-events/people')
+        return { json: { items: [] } }
+      if (url.pathname === '/api/v1/audit-events/export-event-types')
+        return { json: { items: [event.eventType] } }
+      if (url.pathname.startsWith('/api/v1/audit-events/')) {
+        exportReads.push(url.pathname)
+        return { status: 403 }
+      }
+    },
+    async (page, origin) => {
+      await page.goto(origin + auditPath)
+      await expect(
+        page.getByRole('table', { name: 'Audit event timeline' }),
+      ).toContainText('Operation created')
+      for (const view of ['history', 'delivery']) {
+        await page.goto(`${origin}${auditPath}?view=${view}`)
+        const denied = page
+          .locator('#console-content')
+          .getByRole('status')
+          .filter({ hasText: 'audit.export' })
+        await expect
+          .poll(
+            async () =>
+              exportReads.length > 0
+                ? exportReads.slice()
+                : (await denied.isVisible())
+                  ? []
+                  : null,
+            {
+              message: `a reader without export authority must not start an Audit ${view} read`,
+            },
+          )
+          .toEqual([])
+        await expect(denied).toBeVisible()
+        const views = page.getByRole('navigation', { name: 'Audit workspaces' })
+        await expect(views.locator('a[href*="view="]')).toHaveCount(0)
+      }
+    },
+    {
+      role: 'auditor',
+      ownerAuthority: false,
+      deviceGroupScoped: true,
+      assignments: [
+        { ...scopedAuditAssignment, limited: false },
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          role: 'operator',
+          limited: true,
+          capabilities: ['fleet.read', 'operations.read'],
+        },
+      ],
+    },
+  )
+})
 
 test(
   'the Audit log shows local command outcomes from the reporting device',
@@ -417,7 +566,7 @@ test(
         await page.getByText('Export scope', { exact: true }).click()
         await expect(scope).toBeVisible()
         await expect(scope).toContainText('Search: operation.')
-        await expect(scope).toContainText('not just this page')
+        await expect(scope).toContainText('across all pages, up to 10,000 rows')
         await page.getByText('Export scope', { exact: true }).click()
 
         await rows
@@ -737,22 +886,22 @@ describe('mounted audit export completion', { timeout: 90_000 }, () => {
     }, '?holdInitialTimeline')
   })
 
-  test('a history re-download survives the first timeline token', async () => {
+  test('a history re-download is independent of the timeline and stays busy until completion', async () => {
     await withAuditFixture(async (page) => {
-      await expect(currentExport(page)).toBeDisabled()
+      await expect(currentExport(page)).toHaveCount(0)
       await historyDownload(page).click()
       await assertRequest(page, 'fixture-job')
-      await releaseFirstTimeline(page)
-      const stayedBusy = await historyDownload(page).isDisabled()
+      assert.deepEqual(
+        await page.evaluate(() =>
+          window.auditFixture.reads.map(({ kind }) => kind),
+        ),
+        ['history'],
+      )
+      await expect(historyDownload(page)).toBeDisabled()
       await page.evaluate(() => window.auditFixture.release())
       await assertSaved(page)
-      assert.equal(
-        stayedBusy,
-        true,
-        'the pending download must keep its busy state',
-      )
       await expect(historyDownload(page)).toBeEnabled()
-    }, '?holdInitialTimeline')
+    }, '?openHistory&holdInitialTimeline')
   })
 
   test('a retained-history failure remains visible after the first timeline token', async () => {
@@ -838,7 +987,7 @@ describe('mounted audit export completion', { timeout: 90_000 }, () => {
       await assertRequest(page, 'fixture-fresh-job')
       await page.evaluate(() => window.auditFixture.release())
       await expect(receipt(page)).toBeVisible()
-    }, '?holdReplacementReads')
+    }, '?openHistory&holdReplacementReads')
   })
 
   test('a replacement session cannot submit the old retained-history draft', async () => {
@@ -869,50 +1018,62 @@ describe('mounted audit export completion', { timeout: 90_000 }, () => {
     }, '?holdReplacementReads')
   })
 
-  test('late timeline and history reads cannot populate the replacement session', async () => {
-    await withAuditFixture(async (page) => {
-      const readKinds = (collection, session) =>
-        page.evaluate(
-          ([collection, session]) =>
-            window.auditFixture[collection]
-              .filter((read) => read.session === session)
-              .map(({ kind }) => kind)
-              .sort(),
-          [collection, session],
-        )
-      await expect
-        .poll(() => readKinds('reads', 'first'))
-        .toEqual(['history', 'timeline'])
-      await replaceSession(page)
-      await page.evaluate(() => window.auditFixture.releaseInitialReads())
-      await expect
-        .poll(() => readKinds('settledReads', 'first'))
-        .toEqual(['history', 'timeline'])
-      assert.equal(
-        await page.evaluate(
-          () =>
-            window.auditFixture.settledReads.find(
-              (read) => read.kind === 'timeline' && read.session === 'first',
-            )?.aborted,
-        ),
-        true,
-        'replacement must retire the pending timeline read',
+  for (const kind of ['timeline', 'history']) {
+    test(`a late ${kind} read cannot populate the replacement session`, async () => {
+      const showingHistory = kind === 'history'
+      await withAuditFixture(
+        async (page) => {
+          const readKinds = (collection, session) =>
+            page.evaluate(
+              ([collection, session]) =>
+                window.auditFixture[collection]
+                  .filter((read) => read.session === session)
+                  .map(({ kind }) => kind),
+              [collection, session],
+            )
+          await expect.poll(() => readKinds('reads', 'first')).toEqual([kind])
+          await replaceSession(page)
+          await page.evaluate(() => window.auditFixture.releaseInitialReads())
+          await expect
+            .poll(() => readKinds('settledReads', 'first'))
+            .toEqual([kind])
+          if (!showingHistory) {
+            assert.equal(
+              await page.evaluate(
+                () =>
+                  window.auditFixture.settledReads.find(
+                    (read) =>
+                      read.kind === 'timeline' && read.session === 'first',
+                  )?.aborted,
+              ),
+              true,
+              'replacement must retire the pending timeline read',
+            )
+            await expect(currentExport(page)).toBeDisabled()
+          }
+          await expect(oldActor(page)).toHaveCount(0)
+          await expect(historyDownload(page)).toHaveCount(0)
+          await expect.poll(() => readKinds('reads', 'second')).toEqual([kind])
+          await page.evaluate(() =>
+            window.auditFixture.releaseReplacementReads(),
+          )
+          if (showingHistory) {
+            await expect(
+              page.getByRole('cell', { name: 'fixture-replacement-user' }),
+            ).toBeVisible()
+            await expect(
+              page.getByRole('cell', { name: 'fixture-user', exact: true }),
+            ).toHaveCount(0)
+          } else {
+            await expect(replacementActor(page)).toBeVisible()
+            await expect(oldActor(page)).toHaveCount(0)
+            await expect(currentExport(page)).toBeEnabled()
+          }
+        },
+        `?holdInitialReads&holdReplacementReads${showingHistory ? '&openHistory' : ''}`,
       )
-      await expect(oldActor(page)).toHaveCount(0)
-      await expect(historyDownload(page)).toHaveCount(0)
-      await expect(currentExport(page)).toBeDisabled()
-      await expect
-        .poll(() => readKinds('reads', 'second'))
-        .toEqual(['history', 'timeline'])
-      await page.evaluate(() => window.auditFixture.releaseReplacementReads())
-      await expect(
-        page.getByRole('cell', { name: 'fixture-replacement-user' }),
-      ).toBeVisible()
-      await expect(replacementActor(page)).toBeVisible()
-      await expect(oldActor(page)).toHaveCount(0)
-      await expect(currentExport(page)).toBeEnabled()
-    }, '?holdInitialReads&holdReplacementReads')
-  })
+    })
+  }
 
   test('current export cannot save after exact session replacement', async () => {
     await withAuditFixture(async (page) => {
@@ -966,7 +1127,7 @@ describe('mounted audit export completion', { timeout: 90_000 }, () => {
         page.getByRole('heading', { name: 'Outside audit' }),
       ).toBeVisible()
       await assertSuppressed(page)
-    })
+    }, '?openHistory')
   })
 
   test('the previous exact window cannot save after applying a different actor', async () => {
@@ -1818,7 +1979,7 @@ for (const theme of ['light', 'dark']) {
           await expect(
             page.locator('#audit-current-export-scope'),
           ).toContainText(
-            'JSON of matching events across the recent audit window, not just this page.',
+            'JSON of matching events across the fixed recent timeline window across all pages, up to 10,000 rows.',
           )
           await expect(
             page.locator('#audit-current-export-scope'),
@@ -1834,20 +1995,31 @@ for (const theme of ['light', 'dark']) {
             name: 'Retained-history export',
           })
           await expect(retainedDialog).toContainText(
-            'Current timeline filters do not apply.',
+            'using the time range and event types below.',
           )
           await retainedDialog
             .getByRole('button', { name: 'Cancel', exact: true })
             .click()
 
+          const auditViews = page.getByRole('navigation', {
+            name: 'Audit workspaces',
+          })
           const historySection = page.getByRole('region', {
             name: 'Audit export history',
           })
+          await expect(historySection).toHaveCount(0)
+          await auditViews.getByRole('link', { name: 'Export history' }).click()
           await expect(
-            page.getByText('Scheduled reports are recurring fleet deliveries'),
-          ).toBeVisible()
+            page.getByRole('region', { name: 'Event timeline' }),
+          ).toHaveCount(0)
           await expect(
-            page.getByText('Fleet exports contain fleet list rows'),
+            page.getByRole('link', { name: 'Scheduled digests' }),
+          ).toHaveAttribute('href', '/activity/reports?view=schedules')
+          await expect(
+            page.getByRole('link', { name: 'Saved fleet exports' }),
+          ).toHaveAttribute('href', '/activity/exports')
+          await expect(
+            page.getByText(/Each file expires after 24 hours/u),
           ).toBeVisible()
           await expect(
             historySection.getByText('Filtered timeline'),
@@ -1862,6 +2034,17 @@ for (const theme of ['light', 'dark']) {
             historySection.getByRole('button', { name: 'Download CSV' }),
           ).toBeDisabled()
 
+          await auditViews
+            .getByRole('link', { name: 'Log stream destination' })
+            .click()
+          await expect(
+            page.getByRole('heading', { name: 'Log stream destination' }),
+          ).toBeVisible()
+          await expect(historySection).toHaveCount(0)
+          await expect(auditSearch).toHaveCount(0)
+          await auditViews.getByRole('link', { name: 'Event timeline' }).click()
+          await expect(category).toHaveValue('operation')
+          await expect(auditSearch).toHaveValue('operation')
           const timeline = page.getByRole('region', { name: 'Event timeline' })
           await timeline
             .getByRole('button', { name: 'View', exact: true })

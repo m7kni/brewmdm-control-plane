@@ -9,6 +9,7 @@ import roles from '../../e2e/fixtures/role-capabilities.json' with { type: 'json
 
 const id = '22222222-2222-4222-8222-222222222222'
 const empty = { items: [], nextCursor: null }
+const auditDelivery = '/activity/audit-export?view=delivery'
 const active = {
   schemaVersion: 1,
   state: 'active',
@@ -122,7 +123,14 @@ async function mount(t, routePath, source, json, scoped = false) {
     (r) => new URL(r.url()).pathname === source,
   )
   await page.goto(origin + routePath)
-  await (await response).finished()
+  await Promise.all([
+    response.then((read) => read.finished()),
+    routePath === auditDelivery
+      ? expect(
+          page.getByRole('link', { name: 'Log stream destination' }),
+        ).toHaveAttribute('aria-current', 'page')
+      : undefined,
+  ])
   return page
 }
 
@@ -138,7 +146,7 @@ for (const [route, path, body] of [
     '/device-enrollment/claims',
     empty,
   ],
-  ['/activity/audit-export', '/audit-events/stream', null],
+  [auditDelivery, '/audit-events/stream', null],
 ]) {
   test(
     `a slow ${path} poll survives later timer ticks`,
@@ -172,7 +180,7 @@ test(
   async (t) => {
     const page = await mount(
       t,
-      '/activity/audit-export',
+      auditDelivery,
       '/api/v1/audit-events/stream',
       null,
     )
@@ -439,7 +447,7 @@ test('reading the audit destination does not erase a failed change', async (t) =
   const { source, stream } = auditDestination()
   const page = await mount(
     t,
-    '/activity/audit-export',
+    auditDelivery,
     source,
     new Map([[source, stream]]),
   )
@@ -460,7 +468,7 @@ test('reading the audit destination does not erase a failed change', async (t) =
 
 test('a slow audit read cannot undo a pause', async (t) => {
   const { source, stream } = auditDestination()
-  const page = await mount(t, '/activity/audit-export', source, stream)
+  const page = await mount(t, auditDelivery, source, stream)
   await page.route('**' + source + '/pause', (route) =>
     route.fulfill({ json: { ...stream, state: 'paused' } }),
   )
