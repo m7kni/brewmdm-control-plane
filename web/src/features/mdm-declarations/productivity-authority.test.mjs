@@ -95,7 +95,11 @@ test(
             })
           case '/api/v1/mdm/builder/library':
             return route.fulfill({
-              json: { status: 'empty', readAt: declarations.readAt, items: [] },
+              json: {
+                status: 'complete',
+                readAt: declarations.readAt,
+                items: [libraryEntry],
+              },
             })
           case '/api/v1/mdm/declarations':
             return route.fulfill({
@@ -119,7 +123,7 @@ test(
       const openBuilder = async () => {
         await expect(
           page.getByRole('link', {
-            name: `Edit assignment for ${storedDeclaration.identifier}`,
+            name: `${capabilities.includes('operations.create') ? 'Edit' : 'View'} assignment for ${libraryEntry.name}`,
           }),
         ).toBeVisible()
         await page.getByRole('button', { name: 'New configuration' }).click()
