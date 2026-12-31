@@ -888,7 +888,19 @@ window.fetch = async (input, init) => {
                     serialNumber: null,
                   },
                 ]
-              : enrolments,
+              : fixtureMode === 'two-macs' ||
+                  fixtureMode === 'profile-revisions'
+                ? [
+                    enrolments[0],
+                    {
+                      ...enrolments[0],
+                      enrolmentId: id(2),
+                      deviceName: 'Second Mac',
+                      serialNumber: null,
+                      osVersion: '15.0',
+                    },
+                  ]
+                : enrolments,
         nextCursor: null,
       })
     }
@@ -983,17 +995,17 @@ window.fetch = async (input, init) => {
       return Response.json({
         id: id(14),
         asOf: date,
-        expiresAt: '2026-01-01T00:01:00Z',
+        expiresAt: '2099-01-01T00:01:00Z',
         total: 2,
         publishable: true,
         counts: {
-          included: 1,
-          excluded: 1,
+          included: previewAttempts > 2 ? 0 : 1,
+          excluded: previewAttempts > 2 ? 2 : 1,
           unknown: 0,
           conflicting: 0,
-          add: 1,
+          add: previewAttempts > 2 ? 0 : 1,
           change: 0,
-          withdraw: 0,
+          withdraw: previewAttempts > 2 ? 1 : 0,
           unchanged: 1,
         },
       })
@@ -1002,7 +1014,11 @@ window.fetch = async (input, init) => {
       if ((!previewRetry && !groupOnly) || previewed.length !== 1) break
       return Response.json({
         items: [
-          { enrolmentId: id(20), class: 'included', delta: 'add' },
+          {
+            enrolmentId: id(20),
+            class: previewAttempts > 2 ? 'excluded' : 'included',
+            delta: previewAttempts > 2 ? 'withdraw' : 'add',
+          },
           { enrolmentId: id(1), class: 'excluded', delta: 'unchanged' },
         ].map((row) => ({
           ...row,

@@ -197,7 +197,8 @@ import {
   taskName,
   typeMatchesTaskSearch,
 } from './task-picker'
-import { targetPlatforms } from './target-platforms'
+import { groupNamesLabel } from '../mdm-cohorts/cohort-view'
+import { platformCheck, targetPlatforms } from './target-platforms'
 import { AppBlockWorkspace } from './AppBlockWorkspace'
 import { blockableBundleId, canDraftAppBlock } from './app-block'
 import {
@@ -2950,6 +2951,8 @@ export function TargetsStep({
       : JSON.stringify([
           saved.sourceId,
           saved.fingerprint,
+          saved.revisionId,
+          [...devices].sort(),
           [...saved.enrolmentIds].sort(),
           workloadId,
           [...include].sort(),
@@ -3068,16 +3071,39 @@ export function TargetsStep({
       !current.page.complete ||
       current.page.items.length < current.page.total ||
       current.preview.counts.unknown + current.preview.counts.conflicting > 0)
-  const groupNames = (ids: readonly string[]) =>
-    ids
-      .map((id) => groups.find((group) => group.id === id)?.name ?? id)
-      .join(', ') || 'None'
+  const groupNames = (ids: readonly string[]) => groupNamesLabel(groups, ids)
+  const byId = new Map(knownEnrolments.map((row) => [row.enrolmentId, row]))
+  const deviceContext = (id: string) => {
+    const row = byId.get(id)
+    if (!row || enrolmentLabel(row) === id) return id
+    return enrolmentLabel(row) + ' (' + id + ')'
+  }
+  const checks = devices.map((id) => ({
+    id,
+    ...platformCheck(byId.get(id), type.support),
+  }))
+  const incompatible = checks.filter((check) => check.status === 'incompatible')
+  const unknown = checks.filter((check) => check.status === 'unknown')
+  const matches = checks.length - incompatible.length - unknown.length
+  // Withdrawing a declaration does not send a new assignment to the retained devices.
+  const changesDirect =
+    saved === null ||
+    pending ||
+    devices.some((id) => !saved.enrolmentIds.includes(id))
+  const platformBlocked = changesDirect && incompatible.length > 0
+  const writesBeforePreview = grouped && (changesDirect || removed.length > 0)
+  const partialPage =
+    current !== null &&
+    (!current.page.complete ||
+      current.page.nextCursor !== '' ||
+      current.page.items.length < current.page.total)
 
   // Without groups the click assigns exactly the ticked devices. With
   // groups and no preview on screen yet, the click saves and assigns the
   // ticked devices only, then puts the preview on screen; the cohort publish
   // waits for a second click on that preview.
   const act = async (overrideReason: string) => {
+    if (platformBlocked) return
     // A refusal from an earlier click is not this click's outcome.
     onRetry()
     setWorking(true)
@@ -3132,7 +3158,7 @@ export function TargetsStep({
       onDraftChange({ ...draft, seeded: workloadId, edited: false })
       setPublished({
         revision: source.revisionId,
-        count: reach,
+        count: current.preview.counts.included,
         evidenceHref: detailPath({ kind: source.kind, id: source.sourceId }),
         groups: {
           payloadKind: source.kind,
@@ -3178,6 +3204,7 @@ export function TargetsStep({
     !working &&
     !computing &&
     !blocked &&
+    !platformBlocked &&
     !missingGroupInclude &&
     (!grouped || loadedChoices !== null) &&
     directRefusal === null &&
@@ -3198,13 +3225,19 @@ export function TargetsStep({
     !grouped &&
     !pending &&
     devices.every((id) => saved?.enrolmentIds.includes(id))
-  const actLabel = saveForGroup
-    ? 'Save and preview group'
-    : removed.length === 0
-      ? `Publish to ${deviceCountText(reach)}`
-      : withdrawOnly
-        ? `Withdraw from ${deviceCountText(removed.length)}`
-        : `Publish to ${deviceCountText(reach)}, withdraw from ${removed.length}`
+  const actLabel = platformBlocked
+    ? 'Resolve incompatible targets'
+    : writesBeforePreview && !saveForGroup
+      ? 'Apply direct changes and preview group'
+      : partialPage
+        ? 'Publish group preview'
+        : saveForGroup
+          ? 'Save and preview group'
+          : removed.length === 0
+            ? `Publish to ${deviceCountText(reach)}`
+            : withdrawOnly
+              ? `Withdraw from ${deviceCountText(removed.length)}`
+              : `Publish to ${deviceCountText(reach)}, withdraw from ${removed.length}`
   const rows =
     current === null
       ? []
@@ -3246,13 +3279,40 @@ export function TargetsStep({
         </Button>
         <Button
           disabled={!canAct}
-          aria-describedby={blocked ? 'publish-blocked' : undefined}
+          aria-describedby={
+            platformBlocked
+              ? 'target-incompatible'
+              : blocked
+                ? 'publish-blocked'
+                : writesBeforePreview
+                  ? 'before-preview'
+                  : undefined
+          }
           onClick={() => void act('')}
         >
           {actLabel}
         </Button>
       </Header>
       {editing ? null : <Steps step="targets" />}
+      {platformBlocked ? (
+        <p role="alert" id="target-incompatible" className="m-0 px-6 py-3">
+          Remove incompatible direct targets or choose another configuration.
+          Supported platforms include {osFloors(type.support) || 'none listed'}.
+        </p>
+      ) : null}
+      {writesBeforePreview ? (
+        <p id="before-preview" className="m-0 px-6 py-3">
+          {changesDirect ? 'This saves the revision. ' : null}
+          {changesDirect && devices.length > 0
+            ? `Direct assignments are requested for ${deviceCountText(devices.length)} before group review. `
+            : null}
+          {removed.length > 0
+            ? `This withdraws ${deviceCountText(removed.length)} before group review. `
+            : null}
+          These changes persist if the preview fails or you leave. Group
+          publication needs a separate action.
+        </p>
+      ) : null}
       {relayProblem === null ? null : (
         <p role="status" className="m-0 px-6 py-3">
           {relayProblem}
@@ -3440,7 +3500,7 @@ export function TargetsStep({
             does not withdraw its earlier request.
           </p>
           <p className="m-0 break-words font-mono text-sm">
-            {priorProfileEnrolments.join(', ')}
+            {priorProfileEnrolments.map(deviceContext).join(', ')}
           </p>
         </section>
       )}
@@ -3462,6 +3522,34 @@ export function TargetsStep({
             </span>
           ) : null}
         </div>
+        <div className="flex flex-col gap-1 rounded border border-border p-3 text-sm">
+          <strong>Direct targets</strong>
+          <p role="status" className="m-0">
+            {checks.length} selected · {matches} platform{' '}
+            {matches === 1 ? 'match' : 'matches'} · {incompatible.length}{' '}
+            incompatible · {unknown.length} unknown
+          </p>
+          {checks.length === 0 ? (
+            <p className="m-0">No direct devices selected.</p>
+          ) : (
+            <p className="m-0 text-ink-muted">
+              The server checks final eligibility, including channels,
+              supervision and individual settings.
+            </p>
+          )}
+          {checks
+            .filter((item) => item.status !== 'match')
+            .map((item) => (
+              <p className="m-0 break-words" key={item.id}>
+                {deviceContext(item.id)} · {item.reason}
+              </p>
+            ))}
+          {removed.length > 0 ? (
+            <p className="m-0 break-words">
+              Withdraw from {removed.map(deviceContext).join(', ')}
+            </p>
+          ) : null}
+        </div>
         <FactList
           label="Intended scope"
           items={[
@@ -3479,10 +3567,10 @@ export function TargetsStep({
             },
             {
               label: 'Checked direct enrolments',
-              value: devices.join(', ') || 'None',
+              value: devices.map(deviceContext).join(', ') || 'None',
             },
             {
-              label: 'Eligible platforms',
+              label: 'Schema platforms',
               value: osFloors(type.support) || 'Not specified by the schema',
             },
             {
@@ -3585,6 +3673,34 @@ export function TargetsStep({
         ) : null}
         {counts !== undefined && current !== null ? (
           <>
+            <div className="flex flex-wrap items-center gap-3">
+              <strong>Group changes</strong>
+              <span>
+                {counts.add} new · {counts.change} changed · {counts.withdraw}{' '}
+                withdrawn · {counts.unchanged} unchanged
+              </span>
+              <span>
+                Expires{' '}
+                <Timestamp
+                  value={{ kind: 'rfc3339', value: current.preview.expiresAt }}
+                />
+              </span>
+              <Button
+                variant="secondary"
+                disabled={working || computing || saved === null}
+                onClick={() => {
+                  if (saved !== null) void runPreview(saved)
+                }}
+              >
+                Refresh group preview
+              </Button>
+            </div>
+            {partialPage ? (
+              <p className="m-0">
+                Only part of this preview is visible. Counts cover the full
+                group preview. Direct devices may overlap.
+              </p>
+            ) : null}
             <dl className="m-0 flex flex-wrap gap-6">
               {(
                 [
@@ -3637,7 +3753,14 @@ export function TargetsStep({
                 <tbody>
                   {rows.map((row) => (
                     <tr key={`${row.deviceId}:${row.workloadId}`}>
-                      <td className="font-mono">{row.deviceId}</td>
+                      <td>
+                        {byId.has(row.enrolmentId) ? (
+                          <div>
+                            {enrolmentLabel(byId.get(row.enrolmentId)!)}
+                          </div>
+                        ) : null}
+                        <span className="font-mono">{row.deviceId}</span>
+                      </td>
                       <td>
                         <StatusWord
                           status={outcomeStatus(row.class)}
@@ -3653,7 +3776,9 @@ export function TargetsStep({
                             ? 'Not included'
                             : 'Unresolved'}
                       </td>
-                      <td>{row.reasons.at(-1)?.detail ?? ''}</td>
+                      <td>
+                        {row.delta} {row.reasons.at(-1)?.detail ?? ''}
+                      </td>
                       <td className="font-mono">
                         {row.sources
                           .map((s) => `${s.kind} ${s.freshness}`)
@@ -3726,7 +3851,13 @@ export function TargetsStep({
               {owner ? (
                 <Button
                   variant="secondary"
-                  disabled={working || computing || reason.trim() === ''}
+                  disabled={
+                    platformBlocked ||
+                    writesBeforePreview ||
+                    working ||
+                    computing ||
+                    reason.trim() === ''
+                  }
                   onClick={() => void act(reason.trim())}
                 >
                   {`Publish to ${counts.included}, leave ${counts.unknown + counts.conflicting} out`}
@@ -3747,7 +3878,7 @@ export function TargetsStep({
                 : revisionText(published.revision)}{' '}
               {published.groups === null
                 ? `saved and assigned to ${deviceCountText(published.count)}`
-                : `saved; cohort publication accepted for a preview scope of ${deviceCountText(published.count)}`}
+                : `saved; cohort publication accepted for a group preview of ${deviceCountText(published.count)}`}
             </div>
             <div className="text-sm text-ink-muted">
               This confirms intent, not delivery or application. Check delivery
