@@ -3173,14 +3173,15 @@ function FleetFilters({
           <Icon name="search" />
           <Input
             id="fleet-search"
-            type="search"
-            value={search}
-            onChange={(event) => updateSearch(event.target.value)}
-            placeholder={
+            title={
               triageFilter === undefined
                 ? 'Name, model, serial, ID, or device details'
                 : 'Device name'
             }
+            type="search"
+            value={search}
+            onChange={(event) => updateSearch(event.target.value)}
+            placeholder={triageFilter === undefined ? 'Search' : 'Device name'}
           />
         </label>
         {triageFilter === undefined ? null : (

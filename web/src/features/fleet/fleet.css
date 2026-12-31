@@ -730,6 +730,15 @@
     position: relative;
   }
 
+  .fleet-filters:not(:has(.fleet-filters__more[open])) .fleet-filters__search {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  .fleet-filters .fleet-views {
+    flex: 1;
+  }
+
   .fleet-tools {
     position: static;
   }
@@ -803,5 +812,36 @@
       [data-label='Last seen']
     ) {
     order: 3;
+  }
+}
+
+/* Compact laptop rows keep short values together and leave variable
+   identifiers, group lists and expanded evidence free to wrap. */
+@media (min-width: 64rem) and (pointer: fine) {
+  html[data-density='compact'] .fleet-inventory .fleet-table {
+    & :is([data-slot='table-cell'], [data-slot='table-head']) {
+      padding-inline: var(--space-1);
+      font-size: var(--font-size-sm);
+      vertical-align: middle;
+    }
+
+    & [data-slot='table-cell'] {
+      padding-block: calc(var(--space-1) / 2);
+      line-height: 1.35;
+    }
+
+    & .console-table__primary {
+      width: auto;
+      min-width: 12ch;
+    }
+
+    &
+      :is(
+        [data-label='Last seen'] time,
+        [data-label='Compliance'] span,
+        [data-label='OS version'] .ui-machine-value
+      ) {
+      white-space: nowrap;
+    }
   }
 }

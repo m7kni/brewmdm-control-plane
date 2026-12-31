@@ -341,6 +341,7 @@ function ShellFrame() {
           <>
             {!deviceGroupScoped && <HealthBanner />}
             <Breadcrumbs recordTitle={recordTitle} />
+            <SectionTabs narrow />
             <SetupReturnLink />
             {tabDestination !== null && (
               <div className="console-v2-shell__section-heading">
@@ -350,7 +351,6 @@ function ShellFrame() {
                 {!hasPageHeader && <PageHeader title={tabDestination.label} />}
               </div>
             )}
-            <SectionTabs narrow />
             {tabDestination !== null && (
               <div
                 className="console-v2-shell__page-actions"

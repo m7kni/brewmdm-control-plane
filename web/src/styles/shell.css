@@ -166,6 +166,7 @@
 
 .platform-health-banner__dismiss {
   align-self: flex-start;
+  white-space: nowrap;
   margin-inline-start: auto;
   padding: calc(var(--space-1) / 2) var(--space-2);
   color: inherit;
@@ -353,27 +354,12 @@
   outline-offset: calc(-1 * var(--console-focus-width));
 }
 
-/* Keep the narrow destination picker level when switching pages. */
 .console-v2-shell__section-heading {
-  --console-description-lines: 1;
   margin-block-end: var(--space-3);
 }
 
-.console-v2-shell__section-heading .console-page-header {
-  min-block-size: calc(
-    var(--console-title-space, var(--space-12)) +
-      var(--console-description-lines) * 1.5em + var(--space-1)
-  );
-  align-content: flex-start;
-  align-items: flex-start;
-}
-
 .console-v2-shell__section-heading .console-page-header__description {
-  display: -webkit-box;
   max-width: none;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--console-description-lines);
 }
 
 .console-v2-shell__page-actions:not(:empty) {
@@ -386,8 +372,6 @@ html[data-density='compact'] .console-v2-shell {
 }
 
 html[data-density='compact'] .console-v2-shell__section-heading {
-  /* Leave room for a two-line title on a phone. */
-  --console-title-space: calc(var(--space-8) + var(--space-2));
   margin-block-end: var(--space-1);
 }
 
@@ -408,15 +392,6 @@ html[data-density='compact'] .console-page-header__title {
 }
 
 @media (width >= 56rem) {
-  .console-v2-shell__section-heading .console-page-header {
-    min-block-size: auto;
-  }
-
-  .console-v2-shell__section-heading .console-page-header__description {
-    display: block;
-    overflow: visible;
-  }
-
   html[data-density='compact'] .console-navigation a {
     min-height: calc(var(--space-6) + var(--space-1));
   }
@@ -428,17 +403,7 @@ html[data-density='compact'] .console-page-header__title {
   }
 }
 
-@media (max-width: 63.99rem) {
-  .console-v2-shell__section-heading {
-    --console-description-lines: 2;
-  }
-}
-
 @media (max-width: 39.99rem) {
-  .console-v2-shell__section-heading {
-    --console-description-lines: 3;
-  }
-
   /* A shortcut hint means nothing on a touch screen, and without it the
      header controls fit one row. */
   .console-v2-shell [data-slot='app-shell-search'] kbd {

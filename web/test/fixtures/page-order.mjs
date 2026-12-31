@@ -112,6 +112,7 @@ export function testPageOrder(chromium, width) {
             sideways:
               document.querySelector('main').scrollWidth -
               document.querySelector('main').clientWidth,
+            titleTop: box(title)?.top,
             titleBottom: box(title)?.bottom,
             tabsTop: box(nav).top,
             navRight: box(nav).right,
@@ -130,16 +131,11 @@ export function testPageOrder(chromium, width) {
           faults.push(path + ' rail overlaps content')
         if (layout.navOverflow > 0) faults.push(path + ' navigation clipped')
         if (layout.headings !== 1) faults.push(`${path}: headings`)
-        if (narrow && layout.titleBottom > layout.tabsTop) {
-          faults.push(`${path}: title below tabs`)
+        if (narrow && layout.titleTop < layout.tabsBottom - 1) {
+          faults.push(`${path}: picker overlaps title`)
         }
-        if (
-          layout.actions.some(
-            (top) =>
-              top < (narrow ? layout.tabsBottom : layout.titleBottom) - 1,
-          )
-        ) {
-          faults.push(`${path}: actions above tabs`)
+        if (layout.actions.some((top) => top < layout.titleBottom - 1)) {
+          faults.push(`${path}: actions above the title`)
         }
         if (layout.sideways > 0) {
           faults.push(`${path}: scrolls sideways by ${layout.sideways} px`)

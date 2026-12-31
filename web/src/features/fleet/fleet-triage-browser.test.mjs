@@ -230,7 +230,9 @@ test(
     await check(
       page.getByRole('link', { name: 'Triage Mac', exact: true }),
     ).toBeVisible()
-    const search = page.getByPlaceholder(
+    const search = page.getByRole('searchbox', { name: 'Search', exact: true })
+    await expect(search).toHaveAttribute(
+      'title',
       'Name, model, serial, ID, or device details',
     )
     await search.click()
@@ -411,7 +413,7 @@ for (const colorScheme of ['light', 'dark']) {
             empty
               ? []
               : ordinaryDevices
-                  .slice(0, 8)
+                  .slice(0, 18)
                   .map((row, index) =>
                     long && index === 0
                       ? { ...row, deviceName: longDeviceName }
@@ -472,7 +474,10 @@ for (const colorScheme of ['light', 'dark']) {
             bounds[0].top < 300,
             `first row begins at ${bounds[0].top}px`,
           )
-          assert.ok(visible >= 5, `only ${visible} rows are visible`)
+          await check(
+            table.locator('tbody tr').first().locator('td').last(),
+          ).toBeInViewport({ ratio: 1 })
+          assert.ok(visible >= 12, `only ${visible} rows are visible`)
         }
         const ensureNoPageOverflow = () =>
           check
