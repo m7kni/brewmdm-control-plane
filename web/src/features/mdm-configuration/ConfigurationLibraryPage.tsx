@@ -23,6 +23,7 @@ import {
   type TableColumn,
   type TableSort,
 } from '../../components'
+import { listBuilderTypes } from '../mdm-declarations/builder-api'
 import { consoleHref } from '../../lib/console-links'
 import { ConfigurationGroups } from './ConfigurationGroups'
 import { LibraryProfileImport } from './LibraryProfileImport'
@@ -52,6 +53,7 @@ import {
 } from './library-presentation'
 import {
   libraryCountText,
+  schemaPlatforms,
   libraryRows,
   libraryViewFromParameters,
   libraryViewParameters,
@@ -109,6 +111,7 @@ export function NoConfigurationPermission() {
 function libraryColumns(
   groups: AssignedGroupsState,
   librarySearch: string,
+  platforms: ReadonlyMap<LibraryItem, string>,
 ): readonly TableColumn<LibraryItem, LibrarySortKey>[] {
   return [
     {
@@ -133,6 +136,9 @@ function libraryColumns(
             {kind.sub !== null ? (
               <span className="text-ink-muted"> {kind.sub}</span>
             ) : null}
+            <span className="block text-xs text-ink-muted">
+              {platforms.get(item) ?? 'Platform unknown'}
+            </span>
           </span>
         )
       },
@@ -146,7 +152,14 @@ function libraryColumns(
       key: 'revisionId',
       header: 'Revision',
       render: (item) => (
-        <span className="font-mono">{revisionText(item.revisionId)}</span>
+        <Link
+          className="font-mono ui-inline-link"
+          to={detailPath(item) + '#revisions'}
+          state={{ librarySearch }}
+          aria-label={`Revisions for ${displayName(item)}, current ${revisionText(item.revisionId)}`}
+        >
+          {revisionText(item.revisionId)}
+        </Link>
       ),
     },
     {
@@ -176,7 +189,15 @@ function libraryColumns(
     {
       key: 'layerAssignments',
       header: 'Assigned to',
-      render: (item) => assignedText(item),
+      render: (item) => (
+        <Link
+          className="ui-inline-link"
+          to={detailPath(item) + '#assignments'}
+          state={{ librarySearch }}
+        >
+          {assignedText(item)}
+        </Link>
+      ),
     },
     {
       key: 'worst',
@@ -236,7 +257,21 @@ export function ConfigurationLibraryView({
     state.kind === 'loaded' && state.library.items.length > 0
       ? state.library
       : null
-  const rows = loaded === null ? [] : libraryRows(loaded.items, view)
+  const [platforms, setPlatforms] = useState<ReadonlyMap<LibraryItem, string>>(
+    new Map(),
+  )
+  useEffect(() => {
+    if (!loaded) return
+    const controller = new AbortController()
+    void listBuilderTypes(controller.signal)
+      .then((types) => {
+        if (!controller.signal.aborted)
+          setPlatforms(schemaPlatforms(loaded.items, types))
+      })
+      .catch(() => {}) // The library stays available if catalogue metadata is withheld.
+    return () => controller.abort()
+  }, [loaded])
+  const rows = loaded === null ? [] : libraryRows(loaded.items, view, platforms)
   return (
     <ListPage
       eyebrow="Library"
@@ -304,11 +339,24 @@ export function ConfigurationLibraryView({
           library={loaded}
           librarySearch={location.search}
           rows={rows}
+          platforms={platforms}
           sort={view.sort}
           onSortChange={(sort) => update({ sort })}
         />
       )}
       <div className="flex flex-wrap gap-4 px-6 py-3 text-sm">
+        <Link
+          className="ui-inline-link"
+          to="/library/configuration/new?family=profile"
+        >
+          New profile
+        </Link>
+        <Link
+          className="ui-inline-link"
+          to="/library/configuration/new?family=declaration"
+        >
+          New declaration
+        </Link>
         <Link className="ui-inline-link" to={consoleHref('mdm-declarations')}>
           Declaration diagnostics
         </Link>
@@ -392,12 +440,14 @@ function LoadedLibrary({
   library,
   librarySearch,
   rows,
+  platforms,
   sort,
   onSortChange,
 }: {
   readonly library: Library
   readonly librarySearch: string
   readonly rows: readonly LibraryItem[]
+  readonly platforms: ReadonlyMap<LibraryItem, string>
   readonly sort: TableSort<LibrarySortKey>
   readonly onSortChange: (sort: TableSort<LibrarySortKey>) => void
 }) {
@@ -412,7 +462,7 @@ function LoadedLibrary({
       ) : null}
       <Table
         caption="Configurations"
-        columns={libraryColumns(groups, librarySearch)}
+        columns={libraryColumns(groups, librarySearch, platforms)}
         rows={rows}
         rowKey={(item) => `${item.kind}:${item.id}`}
         sort={sort}

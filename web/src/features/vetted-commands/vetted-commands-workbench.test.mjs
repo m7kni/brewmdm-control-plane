@@ -94,9 +94,15 @@ test(
         },
         { fixtureOrigin: origin, refusal: clipboardRefusal },
       )
+      const writes = []
       await page.route('**/*', async (route) => {
         const request = route.request()
         const url = new URL(request.url())
+        if (url.origin === origin && request.method() === 'POST') {
+          writes.push({ path: url.pathname, body: request.postDataJSON() })
+          if (url.pathname === '/api/v1/vetted-commands')
+            return route.fulfill({ status: 201, json: check })
+        }
         if (url.origin !== origin || request.method() !== 'GET')
           return route.abort()
         switch (url.pathname) {
@@ -296,6 +302,33 @@ test(
       await expect(createButton).toBeVisible()
       await expect(table).toHaveCount(0)
       await expect(loading).toHaveCount(0)
+      await createButton.click()
+      await create
+        .getByRole('textbox', { name: 'Name', exact: true })
+        .fill('Sample check')
+      const devices = create.getByRole('group', { name: 'Target devices' })
+      await devices.getByText('Paste identifiers').click()
+      await devices.getByRole('textbox').fill(device.id)
+      await devices.getByRole('button', { name: 'Validate and add' }).click()
+      await expect(create).toContainText(
+        'Sample check · doctor · 1 selected · No schedule',
+      )
+      await create
+        .getByRole('button', { name: 'Save check', exact: true })
+        .click()
+      await expect(create).toHaveCount(0)
+      expect(writes).toEqual([
+        {
+          path: '/api/v1/vetted-commands',
+          body: {
+            name: 'Sample check',
+            description: '',
+            subcommand: 'doctor',
+            targetEndpointIds: [device.id],
+            target: null,
+          },
+        },
+      ])
     } finally {
       firstRead.resolve()
       await browser?.close()

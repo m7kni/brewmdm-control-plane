@@ -2401,3 +2401,102 @@ test(
     })
   },
 )
+
+test(
+  'Library creation intent opens the selected app editor, credential family, profiles or declarations',
+  { timeout: 60000 },
+  async () => {
+    await withTargetBuilder('?intent-app', async (page) => {
+      await expect(
+        page.getByRole('heading', { name: 'New Managed app' }),
+      ).toBeVisible()
+      const id = page.getByLabel('Identifier', { exact: true })
+      await id.fill('com.example.intent')
+      await page.getByRole('button', { name: '‹ Choose type' }).click()
+      await page.getByRole('button', { name: 'Resume draft' }).click()
+      await expect(id).toHaveValue('com.example.intent')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      const mac = await targetDevice(page, 'Mac')
+      await mac.check()
+      await page.getByRole('button', { name: 'Review changes' }).click()
+      const review = page.getByRole('region', {
+        name: 'Preview before publish',
+      })
+      await expect(review).toBeFocused()
+      await expect(
+        review.getByRole('button', { name: 'Publish to 1 device' }),
+      ).toBeEnabled()
+      await review.getByRole('button', { name: 'Back to scope' }).click()
+      await expect(
+        page.getByRole('region', { name: 'Assignment scope' }),
+      ).toBeFocused()
+      await expect(mac).toBeChecked()
+      await page.getByRole('button', { name: /Configure/u }).click()
+      await expect(id).toHaveValue('com.example.intent')
+    })
+    for (const [intent, family, type] of [
+      ['credential', 'Credential assets', 'SCEP credential'],
+      ['profile', 'Profile payloads', 'Login Window'],
+      ['declaration', 'Configurations', 'Safari settings'],
+    ]) {
+      await withTargetBuilder('?intent-' + intent, async (page) => {
+        await expect(
+          page.getByRole('button', { name: family, pressed: true }),
+        ).toBeVisible()
+        await expect(page.getByRole('table', { name: family })).toContainText(
+          type,
+        )
+        await expect(
+          page.getByRole('region', { name: 'Starting points' }),
+        ).toHaveCount(0)
+      })
+    }
+  },
+)
+
+test(
+  'Library import error keeps the file for correction and sends no target',
+  { timeout: 60000 },
+  async () => {
+    await withTargetBuilder('?intent-import', async (page) => {
+      await page.getByRole('button', { name: 'Import a profile' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Import profile' })
+      const input = dialog.getByLabel('Unsigned mobileconfig file')
+      await input.setInputFiles({
+        name: 'invalid.mobileconfig',
+        mimeType: 'application/xml',
+        buffer: Buffer.from('<invalid/>'),
+      })
+      await dialog.getByRole('button', { name: 'Save to library' }).click()
+      await expect(dialog).toContainText(
+        'The profile could not be saved to the library.',
+      )
+      assert.deepEqual(
+        JSON.parse(await page.locator('html').getAttribute('data-import-body')),
+        { profile: Buffer.from('<invalid/>').toString('base64') },
+      )
+      await expect(input).toHaveValue(/invalid\.mobileconfig$/u)
+    })
+  },
+)
+
+test('Library support intersects complete profile payloads and leaves gaps unknown', async () => {
+  const { schemaPlatforms } = await server.ssrLoadModule(
+    '/src/features/mdm-configuration/library-view.ts',
+  )
+  const profiles = [['a', 'b'], ['a', 'unknown'], []].map((payloadTypes) => ({
+    kind: 'profile',
+    payloadTypes,
+  }))
+  const schema = (payloadType, os) => ({
+    family: 'profile',
+    payloadType,
+    support: os.map((OS) => ({ OS, Introduced: '13' })),
+  })
+  const result = schemaPlatforms(profiles, [
+    schema('a', ['iOS', 'macOS']),
+    schema('b', ['macOS']),
+  ])
+  assert.equal(result.get(profiles[0]), 'macOS')
+  assert.equal(result.size, 1)
+})
