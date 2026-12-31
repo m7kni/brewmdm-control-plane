@@ -1893,10 +1893,10 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     groupID === null
       ? loadedRows.length
       : loadedRows.filter(belongsToScope).length
-  // Triage has always started with both identity sources. Keep the table
-  // unavailable on a failed first read, while refreshes can retain old rows.
+  // Mixed triage waits for both identities. A failed MDM read cannot block
+  // an agent-only view where that source and its retry control are absent.
   const triageReady =
-    showingFleetQuery && (appleMDMDisabled || mdmPager.data !== null)
+    showingFleetQuery && (!includesMDMOnly || mdmPager.data !== null)
   const { rows: displayedRows, hiddenCount } = triage
     ? { rows: triageReady ? scopedRows : [], hiddenCount: 0 }
     : applyInactivityVisibility(reconcileDeviceListRows(scopedRows), showHidden)
@@ -2482,7 +2482,11 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     >
       <div className="fleet-page fleet-inventory">
         <p className="fleet-inventory__count" role="status">
-          {readsPending && loadedCount === 0 ? 'Reading devices…' : resultCount}
+          {triage && !triageReady && readsIncomplete
+            ? 'Matching devices unavailable'
+            : readsPending && (loadedCount === 0 || (triage && !triageReady))
+              ? 'Reading devices…'
+              : resultCount}
           {readsIncomplete
             ? ' · Incomplete results'
             : readsPending
