@@ -18490,3 +18490,115 @@ test.describe('cross-domain links follow destination access', () => {
     })
   }
 })
+
+test('package categories explain absent data and retry service failures without losing the package filter', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const base = '/api/v1/inventory/homebrew/package-rollups'
+  let categoryStatus = 404
+  await page.route(
+    (url) => url.pathname === base || url.pathname === `${base}/detail`,
+    (route) => {
+      const url = new URL(route.request().url())
+      const kind = url.searchParams.get('kind') === 'cask' ? 'cask' : 'formula'
+      const identity = `homebrew/${kind === 'cask' ? 'cask' : 'core'}/fixture-${kind}`
+      if (url.pathname.endsWith('/detail'))
+        return route.fulfill({
+          json: { kind, identity, devices: [], truncated: false },
+        })
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              kind,
+              identity,
+              devicesInstalled: 2,
+              outdatedDevices: 1,
+              installation: 'explicit',
+              dependencyCount: 0,
+              dependentCount: 0,
+              asOf: activationAt,
+            },
+          ],
+          truncated: false,
+        },
+      })
+    },
+  )
+  await page.route('**/api/v1/package-taxonomy/tags', (route) =>
+    route.fulfill({ json: { items: [] } }),
+  )
+  await page.route('**/api/v1/package-taxonomy/packages/*/*', (route) => {
+    const segments = new URL(route.request().url()).pathname.split('/')
+    const kind = segments.at(-2)
+    const identity = decodeURIComponent(segments.at(-1) ?? '')
+    if (categoryStatus === 404)
+      return route.fulfill({
+        status: 404,
+        json: {
+          error: 'not-found',
+          cause: 'The requested resource was not found.',
+          retryable: false,
+        },
+      })
+    if (categoryStatus === 503)
+      return route.fulfill({
+        status: 503,
+        json: {
+          error: 'unavailable',
+          cause: 'A required service is unavailable.',
+          retryable: true,
+        },
+      })
+    return route.fulfill({
+      json: {
+        kind,
+        identity,
+        automaticTags: ['fixture-category'],
+        tags: ['fixture-category'],
+        overridden: false,
+      },
+    })
+  })
+
+  for (const kind of ['formula', 'cask']) {
+    categoryStatus = 404
+    const list = `/software?kind=${kind}&search=fixture&outdated=true&sort=asOf&direction=desc#results`
+    await page.goto(list)
+    const inventory = page.getByRole('table', { name: 'Fleet packages' })
+    await inventory
+      .getByRole('link', { name: new RegExp(`fixture-${kind}`, 'u') })
+      .click()
+    const categories = page
+      .getByRole('heading', { name: 'Categories', exact: true })
+      .locator('..')
+    await expect(
+      categories.getByText('No category record is available for this package.'),
+      'a documented taxonomy 404 is an empty category state',
+    ).toBeVisible()
+    await expect(
+      categories.getByRole('button', { name: 'Try again' }),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole('heading', { name: 'Installed versions' }),
+    ).toBeVisible()
+
+    categoryStatus = 503
+    await page.reload()
+    await expect(
+      categories.getByText('The package categories could not be loaded'),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Installed versions' }),
+    ).toBeVisible()
+    categoryStatus = 200
+    await categories.getByRole('button', { name: 'Try again' }).click()
+    await expect(
+      categories.getByRole('list', { name: 'Package categories' }),
+    ).toContainText('fixture-category')
+    await page.getByRole('link', { name: 'Back to packages' }).click()
+    await expect(page).toHaveURL(new URL(list, localOrigin).href)
+    await expect(page.locator('#package-search')).toHaveValue('fixture')
+  }
+})
