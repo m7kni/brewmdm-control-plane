@@ -1,10 +1,11 @@
 import { NativeSelect } from '@m7kni/ui'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Badge,
   Button,
   CreateDialog,
   ErrorState,
+  FactList,
   Field,
   FilterBar,
   ListPage,
@@ -20,6 +21,7 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { accessLost } from '../../lib/use-live-page'
 import { BuiltInCAPanel, builtInCAAnchor } from './BuiltInCAPanel'
 import {
   checklistOptions,
@@ -606,7 +608,11 @@ function errorMessage(caught: unknown, fallback: string): string {
 
 type ListState =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'failed'; readonly message: string }
+  | {
+      readonly kind: 'failed'
+      readonly message: string
+      readonly items?: readonly ServiceCertificateSummary[]
+    }
   | {
       readonly kind: 'ready'
       readonly items: readonly ServiceCertificateSummary[]
@@ -966,6 +972,28 @@ function ConfigurationTable({
   )
 }
 
+function latestInstallation(deliveries: readonly ServiceCertificateDelivery[]) {
+  return deliveries
+    .flatMap(({ installedAt }) =>
+      installedAt === undefined ? [] : [installedAt],
+    )
+    .sort((left, right) => Date.parse(right) - Date.parse(left))[0]
+}
+
+function firstExpiry(deliveries: readonly ServiceCertificateDelivery[]) {
+  return deliveries
+    .flatMap(({ expiresAt }) => (expiresAt === undefined ? [] : [expiresAt]))
+    .sort((left, right) => Date.parse(left) - Date.parse(right))[0]
+}
+
+function DeliveryTime({ value }: { readonly value?: string }) {
+  return value === undefined ? (
+    'Not recorded'
+  ) : (
+    <Timestamp value={{ kind: 'rfc3339', value }} />
+  )
+}
+
 function ConfigurationPanel(props: {
   readonly summary: ServiceCertificateSummary
   readonly directory: GroupDirectory | undefined
@@ -993,8 +1021,16 @@ function ConfigurationPanel(props: {
           {summary.revision}, saved{' '}
           <Timestamp value={{ kind: 'rfc3339', value: summary.updatedAt }} />
         </dd>
-        <dt>Delivered on</dt>
+        <dt>Affected service</dt>
         <dd>{channelTextFor(summary.channel)}</dd>
+        <dt>Latest recorded installation</dt>
+        <dd>
+          <DeliveryTime value={latestInstallation(summary.deliveries)} />
+        </dd>
+        <dt>Earliest recorded expiry</dt>
+        <dd>
+          <DeliveryTime value={firstExpiry(summary.deliveries)} />
+        </dd>
         <dt>Group assignment</dt>
         <dd>
           {summary.groupAssignment &&
@@ -1212,6 +1248,13 @@ function ConfigurationPanel(props: {
   )
 }
 
+const certificateSteps = [
+  'Purpose',
+  'Subject and scope',
+  'Advanced settings',
+  'Review',
+] as const
+
 export function MDMServiceCertificatesPage() {
   const [list, setList] = useState<ListState>({ kind: 'loading' })
   const [query, setQuery] = useState('')
@@ -1225,6 +1268,19 @@ export function MDMServiceCertificatesPage() {
   // the list itself (Try again re-reads), so no stale row stays editable.
   const [refreshing, setRefreshing] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [step, setStep] = useState(0)
+  const [openingDraft, setOpeningDraft] = useState(() =>
+    JSON.stringify(emptyDraft()),
+  )
+  const stepHeading = useRef<HTMLHeadingElement>(null)
+  const reviewing = step === certificateSteps.length - 1
+  function goToStep(next: number) {
+    setError('')
+    setStep(next)
+  }
+  useEffect(() => {
+    if (dialogOpen && step > 0) stepHeading.current?.focus()
+  }, [dialogOpen, step])
   const [directory, setDirectory] = useState<GroupDirectory>()
   const [directoryFailed, setDirectoryFailed] = useState(false)
   const [groupIds, setGroupIds] = useState<readonly string[]>([])
@@ -1258,13 +1314,17 @@ export function MDMServiceCertificatesPage() {
     try {
       setList({ kind: 'ready', items: await listServiceCertificates() })
     } catch (caught) {
-      setList({
+      setList((previous) => ({
         kind: 'failed',
+        items:
+          accessLost(caught) || previous.kind === 'loading'
+            ? undefined
+            : previous.items,
         message: errorMessage(
           caught,
           'Service certificate configurations could not be loaded.',
         ),
-      })
+      }))
     }
   }, [])
   useEffect(() => {
@@ -1325,6 +1385,7 @@ export function MDMServiceCertificatesPage() {
       setGroupIds([])
       setPublish(false)
       setEditing(false)
+      setStep(0)
       setDialogOpen(false)
       setSaved(`Saved ${summary.slug} as revision ${summary.revision}.`)
       setRefreshing(true)
@@ -1342,6 +1403,7 @@ export function MDMServiceCertificatesPage() {
     }
   }
 
+  const summaries = list.kind === 'loading' ? undefined : list.items
   return (
     <ListPage
       eyebrow="Settings"
@@ -1389,7 +1451,13 @@ export function MDMServiceCertificatesPage() {
           <Button variant="outline" onClick={() => void load()}>
             Refresh status
           </Button>
-          <Button icon="plus" onClick={() => setDialogOpen(true)}>
+          <Button
+            icon="plus"
+            onClick={() => {
+              setOpeningDraft(JSON.stringify(emptyDraft()))
+              setDialogOpen(true)
+            }}
+          >
             Configure certificate
           </Button>
         </>
@@ -1400,7 +1468,11 @@ export function MDMServiceCertificatesPage() {
       {list.kind === 'loading' ? <Skeleton /> : null}
       {list.kind === 'failed' ? (
         <ErrorState
-          message={list.message}
+          message={
+            summaries?.length
+              ? `${list.message} Showing the last recorded configurations.`
+              : list.message
+          }
           action={
             <Button variant="outline" size="sm" onClick={() => void load()}>
               Try again
@@ -1408,15 +1480,17 @@ export function MDMServiceCertificatesPage() {
           }
         />
       ) : null}
-      {list.kind === 'ready' ? (
+      {summaries !== undefined ? (
         <ConfigurationTable
-          items={list.items}
+          items={summaries}
           query={query}
           challengeStatus={challengeStatus}
-          editDisabled={refreshing}
+          editDisabled={refreshing || list.kind !== 'ready'}
           onEdit={(summary) => {
             if (refreshing) return
-            setDraft(draftFrom(summary))
+            const nextDraft = draftFrom(summary)
+            setOpeningDraft(JSON.stringify(nextDraft))
+            setDraft(nextDraft)
             setGroupIds(summary.groupAssignment?.groupIds ?? [])
             setPublish(false)
             setEditing(true)
@@ -1440,21 +1514,19 @@ export function MDMServiceCertificatesPage() {
       <CreateDialog
         open={dialogOpen}
         title={editing ? `Edit ${draft.slug}` : 'Configure certificate'}
-        description={
-          <>
-            An external issuer’s challenge or client identifier reaches a device
-            only when its profile is delivered. BrewMDM seals the saved value.
-            Template values can use <code>{'{{serial_number}}'}</code>,{' '}
-            <code>{'{{hardware_udid}}'}</code> and{' '}
-            <code>{'{{enrolment_id}}'}</code>.
-          </>
+        submitLabel={reviewing ? 'Save configuration' : 'Continue'}
+        dirty={
+          dialogOpen && (JSON.stringify(draft) !== openingDraft || publish)
         }
-        submitLabel="Save configuration"
         busy={busy}
         error={error === '' ? undefined : error}
-        onSubmit={() => void submit()}
+        onSubmit={() => {
+          if (reviewing) void submit()
+          else goToStep(step + 1)
+        }}
         onClose={() => {
           setDialogOpen(false)
+          setStep(0)
           setDraft(emptyDraft())
           setGroupIds([])
           setPublish(false)
@@ -1462,461 +1534,574 @@ export function MDMServiceCertificatesPage() {
           setError('')
         }}
       >
-        <fieldset>
-          <legend>Group assignment</legend>
-          {directory ? (
-            <>
-              <Checkbox
-                label="Publish this revision to groups"
-                checked={publish}
-                onChange={setPublish}
-              />
-              {publish ? (
-                <>
-                  <p>
-                    Devices receive this revision when they join a selected
-                    group. Clear all selections to withdraw the group
-                    assignment.
-                  </p>
-                  {!directory.complete ? (
-                    <p>
-                      Only part of the group directory could be loaded. Existing
-                      selections are kept.
-                    </p>
-                  ) : null}
-                  {directory.groups.length === 0 && groupIds.length === 0 ? (
-                    <p>No device groups found.</p>
-                  ) : null}
-                  {checklistOptions(directory, groupIds).map(({ id, name }) => (
-                    <Checkbox
-                      key={id}
-                      label={
-                        directory.groups.some((group) => group.id === id)
-                          ? name
-                          : `${name} (${id})`
-                      }
-                      checked={groupIds.includes(id)}
-                      onChange={(checked) =>
-                        setGroupIds((current) =>
-                          checked
-                            ? [...current, id]
-                            : current.filter((value) => value !== id),
-                        )
-                      }
-                    />
-                  ))}
-                </>
-              ) : null}
-            </>
-          ) : directoryFailed ? (
-            <p role="alert">
-              Device groups could not be loaded.{' '}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void loadGroups()}
+        <nav aria-label="Certificate setup steps">
+          <ol className="flex flex-wrap gap-2">
+            {certificateSteps.map((label, index) => (
+              <li
+                key={label}
+                aria-current={step === index ? 'step' : undefined}
               >
-                Try again
-              </Button>
-            </p>
-          ) : (
-            <p>Loading device groups…</p>
-          )}
-        </fieldset>
-        <fieldset>
-          <legend>Certificate authority</legend>
-          {editing ? null : (
-            <TextField
-              id="service-certificate-slug"
-              label="Name"
-              name="slug"
-              hint="Lowercase letters, digits and hyphens"
-              draft={draft}
-              onChange={update}
-            />
-          )}
-          <TextField
-            id="service-certificate-display-name"
-            label="Display name"
-            name="displayName"
-            draft={draft}
-            onChange={update}
-          />
-          <Field
-            id="service-certificate-issuer"
-            label="Issuer"
-            hint={issuerChoiceHints[issuerChoice]}
-          >
-            <NativeSelect
-              name="issuer"
-              value={issuerChoice}
-              onChange={(event) =>
-                update(
-                  changeIssuer(
-                    draft,
-                    event.currentTarget.value as IssuerChoice,
-                  ),
-                )
-              }
-            >
-              {Object.entries(issuerChoiceLabels).map(([value, label]) => (
-                <option key={value} value={value}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={step === index ? 'secondary' : 'ghost'}
+                  disabled={busy}
+                  onClick={() => goToStep(index)}
+                >
                   {label}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          {draft.builtIn ? (
-            <p>{channelText}</p>
-          ) : (
-            <>
+                </Button>
+              </li>
+            ))}
+          </ol>
+        </nav>
+        <h3 ref={stepHeading} tabIndex={-1} className="ui-panel__title">
+          {certificateSteps[step]}
+        </h3>
+        {step === 0 ? (
+          <>
+            <p>
+              Choose the certificate authority and where this identity is
+              delivered.
+            </p>
+            <fieldset>
+              <legend>Certificate authority</legend>
+              {editing ? null : (
+                <TextField
+                  id="service-certificate-slug"
+                  label="Name"
+                  name="slug"
+                  hint="Lowercase letters, digits and hyphens"
+                  draft={draft}
+                  onChange={update}
+                />
+              )}
               <TextField
-                id="service-certificate-issuer-owner"
-                label="Issuer owner"
-                name="issuerOwner"
-                hint="Who operates this CA, for example your PKI team or a hosted CA service"
+                id="service-certificate-display-name"
+                label="Display name"
+                name="displayName"
                 draft={draft}
                 onChange={update}
               />
               <Field
-                id="service-certificate-channel"
-                label="Deliver to"
-                hint={channelTextFor(draft.channel)}
+                id="service-certificate-issuer"
+                label="Issuer"
+                hint={issuerChoiceHints[issuerChoice]}
               >
                 <NativeSelect
-                  name="channel"
-                  value={draft.channel}
+                  name="issuer"
+                  value={issuerChoice}
                   onChange={(event) =>
-                    update({
-                      channel: event.currentTarget.value as DeliveryChannel,
-                      recoveryBoundaryAcknowledged: false,
-                    })
+                    update(
+                      changeIssuer(
+                        draft,
+                        event.currentTarget.value as IssuerChoice,
+                      ),
+                    )
                   }
                 >
-                  <option value="device">Device channel</option>
-                  <option value="user">Mac user channel (user keychain)</option>
+                  {Object.entries(issuerChoiceLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
                 </NativeSelect>
               </Field>
-              <TextField
-                id="service-certificate-ca-url"
-                label={
-                  draft.issuer === 'acme' ? 'ACME directory URL' : 'CA URL'
-                }
-                name="caUrl"
-                draft={draft}
-                onChange={update}
-              />
-              <TextField
-                id="service-certificate-challenge"
-                label={
-                  draft.issuer === 'acme' ? 'Client identifier' : 'Challenge'
-                }
-                name="challenge"
-                hint={
-                  draft.stored &&
-                  !draft.stored.builtIn &&
-                  (draft.stored.issuer ?? 'scep') === draft.issuer
-                    ? 'Leave blank to keep the saved value'
-                    : undefined
-                }
-                draft={draft}
-                onChange={update}
-              />
-            </>
-          )}
-        </fieldset>
-        <fieldset>
-          <legend>Subject and alternative names</legend>
-          <TextField
-            id="service-certificate-cn"
-            label="Common name (CN)"
-            name="commonName"
-            draft={draft}
-            onChange={update}
-          />
-          <TextField
-            id="service-certificate-o"
-            label="Organisation (O)"
-            name="organisation"
-            draft={draft}
-            onChange={update}
-          />
-          <TextField
-            id="service-certificate-ou"
-            label="Organisational unit (OU)"
-            name="organisationalUnit"
-            draft={draft}
-            onChange={update}
-          />
-          <TextField
-            id="service-certificate-dns"
-            label="DNS name"
-            name="dnsName"
-            draft={draft}
-            onChange={update}
-          />
-          <TextField
-            id="service-certificate-rfc822"
-            label="Email (RFC 822) name"
-            name="rfc822Name"
-            draft={draft}
-            onChange={update}
-          />
-          <TextField
-            id="service-certificate-uri"
-            label="URI"
-            name="uniformResourceIdentifier"
-            draft={draft}
-            onChange={update}
-          />
-          <TextField
-            id="service-certificate-upn"
-            label="NT principal name"
-            name="ntPrincipalName"
-            draft={draft}
-            onChange={update}
-          />
-        </fieldset>
-        <fieldset>
-          <legend>Key and renewal</legend>
-          {builtInACME ? (
+              {draft.builtIn ? (
+                <p>{channelText}</p>
+              ) : (
+                <>
+                  <TextField
+                    id="service-certificate-issuer-owner"
+                    label="Issuer owner"
+                    name="issuerOwner"
+                    hint="Who operates this CA, for example your PKI team or a hosted CA service"
+                    draft={draft}
+                    onChange={update}
+                  />
+                  <Field
+                    id="service-certificate-channel"
+                    label="Deliver to"
+                    hint={channelTextFor(draft.channel)}
+                  >
+                    <NativeSelect
+                      name="channel"
+                      value={draft.channel}
+                      onChange={(event) =>
+                        update({
+                          channel: event.currentTarget.value as DeliveryChannel,
+                          recoveryBoundaryAcknowledged: false,
+                        })
+                      }
+                    >
+                      <option value="device">Device channel</option>
+                      <option value="user">
+                        Mac user channel (user keychain)
+                      </option>
+                    </NativeSelect>
+                  </Field>
+                  <TextField
+                    id="service-certificate-ca-url"
+                    label={
+                      draft.issuer === 'acme' ? 'ACME directory URL' : 'CA URL'
+                    }
+                    name="caUrl"
+                    draft={draft}
+                    onChange={update}
+                  />
+                  <TextField
+                    id="service-certificate-challenge"
+                    label={
+                      draft.issuer === 'acme'
+                        ? 'Client identifier'
+                        : 'Challenge'
+                    }
+                    name="challenge"
+                    hint={
+                      draft.stored &&
+                      !draft.stored.builtIn &&
+                      (draft.stored.issuer ?? 'scep') === draft.issuer
+                        ? 'Leave blank to keep the saved value'
+                        : undefined
+                    }
+                    draft={draft}
+                    onChange={update}
+                  />
+                </>
+              )}
+            </fieldset>
+
+            {draft.builtIn ? null : (
+              <p>
+                The external issuer’s challenge or client identifier is sealed
+                when saved and sent to devices when their profiles are
+                delivered.
+              </p>
+            )}
+          </>
+        ) : null}
+        {step === 1 ? (
+          <>
             <p>
-              The device uses a hardware-bound elliptic curve key and attests it
-              with Apple Managed Device Attestation.
+              Use <code>{'{{serial_number}}'}</code>,{' '}
+              <code>{'{{hardware_udid}}'}</code> or{' '}
+              <code>{'{{enrolment_id}}'}</code> to identify each device in the
+              certificate subject.
             </p>
-          ) : draft.issuer === 'acme' ? (
-            <>
-              <Field id="service-certificate-acme-key-type" label="Key type">
-                <NativeSelect
-                  value={draft.acmeKeyType}
-                  onChange={(event) => {
-                    const acmeKeyType = event.currentTarget.value as ACMEKeyType
-                    update({
-                      acmeKeyType,
-                      keySize: acmeKeyType === 'RSA' ? '2048' : '256',
-                      ...(acmeKeyType === 'RSA'
-                        ? { hardwareBound: false, attest: false }
-                        : {}),
-                    })
-                  }}
-                >
-                  <option value="ECSECPrimeRandom">Elliptic curve</option>
-                  <option value="RSA">RSA</option>
-                </NativeSelect>
-              </Field>
-              {draft.acmeKeyType === 'ECSECPrimeRandom' ? (
+            <fieldset>
+              <legend>Subject and alternative names</legend>
+              <TextField
+                id="service-certificate-cn"
+                label="Common name (CN)"
+                name="commonName"
+                draft={draft}
+                onChange={update}
+              />
+              <TextField
+                id="service-certificate-o"
+                label="Organisation (O)"
+                name="organisation"
+                draft={draft}
+                onChange={update}
+              />
+              <TextField
+                id="service-certificate-ou"
+                label="Organisational unit (OU)"
+                name="organisationalUnit"
+                draft={draft}
+                onChange={update}
+              />
+              <TextField
+                id="service-certificate-dns"
+                label="DNS name"
+                name="dnsName"
+                draft={draft}
+                onChange={update}
+              />
+              <TextField
+                id="service-certificate-rfc822"
+                label="Email (RFC 822) name"
+                name="rfc822Name"
+                draft={draft}
+                onChange={update}
+              />
+              <TextField
+                id="service-certificate-uri"
+                label="URI"
+                name="uniformResourceIdentifier"
+                draft={draft}
+                onChange={update}
+              />
+              <TextField
+                id="service-certificate-upn"
+                label="NT principal name"
+                name="ntPrincipalName"
+                draft={draft}
+                onChange={update}
+              />
+            </fieldset>
+            <fieldset>
+              <legend>Group assignment</legend>
+              {directory ? (
                 <>
                   <Checkbox
-                    label="Hardware-bound key (Secure Enclave; macOS 14 or later on a Mac)"
-                    checked={draft.hardwareBound}
-                    onChange={(checked) =>
-                      update({
-                        hardwareBound: checked,
-                        ...(checked
-                          ? draft.keySize === '521'
-                            ? { keySize: '256' }
-                            : {}
-                          : { attest: false }),
-                      })
-                    }
+                    label="Publish this revision to groups"
+                    checked={publish}
+                    onChange={setPublish}
                   />
-                  {draft.hardwareBound ? (
+                  {publish ? (
+                    <>
+                      <p>
+                        Devices receive this revision when they join a selected
+                        group. Clear all selections to withdraw the group
+                        assignment.
+                      </p>
+                      {!directory.complete ? (
+                        <p>
+                          Only part of the group directory could be loaded.
+                          Existing selections are kept.
+                        </p>
+                      ) : null}
+                      {directory.groups.length === 0 &&
+                      groupIds.length === 0 ? (
+                        <p>No device groups found.</p>
+                      ) : null}
+                      {checklistOptions(directory, groupIds).map(
+                        ({ id, name }) => (
+                          <Checkbox
+                            key={id}
+                            label={
+                              directory.groups.some((group) => group.id === id)
+                                ? name
+                                : `${name} (${id})`
+                            }
+                            checked={groupIds.includes(id)}
+                            onChange={(checked) =>
+                              setGroupIds((current) =>
+                                checked
+                                  ? [...current, id]
+                                  : current.filter((value) => value !== id),
+                              )
+                            }
+                          />
+                        ),
+                      )}
+                    </>
+                  ) : null}
+                </>
+              ) : directoryFailed ? (
+                <p role="alert">
+                  Device groups could not be loaded.{' '}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void loadGroups()}
+                  >
+                    Try again
+                  </Button>
+                </p>
+              ) : (
+                <p>Loading device groups…</p>
+              )}
+            </fieldset>
+          </>
+        ) : null}
+        {step === 2 ? (
+          <>
+            <fieldset>
+              <legend>Key and renewal</legend>
+              {builtInACME ? (
+                <p>
+                  The device uses a hardware-bound elliptic curve key and
+                  attests it with Apple Managed Device Attestation.
+                </p>
+              ) : draft.issuer === 'acme' ? (
+                <>
+                  <Field
+                    id="service-certificate-acme-key-type"
+                    label="Key type"
+                  >
+                    <NativeSelect
+                      value={draft.acmeKeyType}
+                      onChange={(event) => {
+                        const acmeKeyType = event.currentTarget
+                          .value as ACMEKeyType
+                        update({
+                          acmeKeyType,
+                          keySize: acmeKeyType === 'RSA' ? '2048' : '256',
+                          ...(acmeKeyType === 'RSA'
+                            ? { hardwareBound: false, attest: false }
+                            : {}),
+                        })
+                      }}
+                    >
+                      <option value="ECSECPrimeRandom">Elliptic curve</option>
+                      <option value="RSA">RSA</option>
+                    </NativeSelect>
+                  </Field>
+                  {draft.acmeKeyType === 'ECSECPrimeRandom' ? (
+                    <>
+                      <Checkbox
+                        label="Hardware-bound key (Secure Enclave; macOS 14 or later on a Mac)"
+                        checked={draft.hardwareBound}
+                        onChange={(checked) =>
+                          update({
+                            hardwareBound: checked,
+                            ...(checked
+                              ? draft.keySize === '521'
+                                ? { keySize: '256' }
+                                : {}
+                              : { attest: false }),
+                          })
+                        }
+                      />
+                      {draft.hardwareBound ? (
+                        <Checkbox
+                          label="Attest the device and key (Managed Device Attestation)"
+                          checked={draft.attest}
+                          onChange={(checked) => update({ attest: checked })}
+                        />
+                      ) : null}
+                    </>
+                  ) : null}
+                  <TextField
+                    id="service-certificate-acme-eku"
+                    label="Extended key usage OIDs"
+                    name="extendedKeyUsage"
+                    hint="Comma-separated, for example 1.3.6.1.5.5.7.3.2 for client authentication"
+                    draft={draft}
+                    onChange={update}
+                  />
+                </>
+              ) : null}
+              <Field id="service-certificate-key-size" label="Key size">
+                <NativeSelect
+                  value={draft.keySize}
+                  onChange={(event) =>
+                    update({ keySize: event.currentTarget.value })
+                  }
+                >
+                  {keySizeOptions(draft).map((size) => (
+                    <option key={size} value={size}>
+                      {draft.issuer === 'acme' && draft.acmeKeyType !== 'RSA'
+                        ? `P-${size}`
+                        : `${size}-bit RSA`}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              {builtInACME ? (
+                <p>Key usage is signing for TLS client authentication.</p>
+              ) : (
+                <Field id="service-certificate-key-usage" label="Key usage">
+                  <NativeSelect
+                    value={draft.keyUsage}
+                    onChange={(event) =>
+                      update({ keyUsage: event.currentTarget.value })
+                    }
+                  >
+                    <option value="5">Signing and encryption</option>
+                    <option value="1">Signing</option>
+                    <option value="4">Encryption (no Wi-Fi or VPN)</option>
+                  </NativeSelect>
+                </Field>
+              )}
+              <TextField
+                id="service-certificate-validity"
+                label="Certificate validity (days)"
+                name="validityDays"
+                hint={
+                  draft.builtIn
+                    ? 'Requested validity'
+                    : 'The validity your CA issues'
+                }
+                draft={draft}
+                onChange={update}
+              />
+              <TextField
+                id="service-certificate-window"
+                label="Renewal window (days)"
+                name="renewalWindowDays"
+                hint="Renew in place this many days before expiry"
+                draft={draft}
+                onChange={update}
+              />
+            </fieldset>
+            <fieldset>
+              <legend>Trust</legend>
+              <Field
+                id="service-certificate-trust-anchors"
+                label="Trusted root certificates (PEM)"
+                hint="Self-signed CA certificates with basic constraints. A root installed by MDM is trusted for all TLS on the device, not only for this CA and Wi-Fi. To replace one, add the new root first, deliver, then remove the old one."
+              >
+                <textarea
+                  name="trustAnchorsPem"
+                  rows={6}
+                  spellCheck={false}
+                  value={draft.trustAnchorsPem}
+                  onChange={(event) =>
+                    update({ trustAnchorsPem: event.currentTarget.value })
+                  }
+                />
+              </Field>
+            </fieldset>
+            <fieldset>
+              <legend>Networks that use the identity</legend>
+              <Checkbox
+                label="Wi-Fi (EAP-TLS)"
+                checked={draft.wifiEnabled}
+                onChange={(checked) => update({ wifiEnabled: checked })}
+              />
+              {draft.wifiEnabled ? (
+                <>
+                  <TextField
+                    id="service-certificate-ssid"
+                    label="SSID"
+                    name="ssid"
+                    draft={draft}
+                    onChange={update}
+                  />
+                  <Checkbox
+                    label="Hidden network"
+                    checked={draft.hidden}
+                    onChange={(checked) => update({ hidden: checked })}
+                  />
+                  <Checkbox
+                    label="Join automatically"
+                    checked={draft.autoJoin}
+                    onChange={(checked) => update({ autoJoin: checked })}
+                  />
+                  <TextField
+                    id="service-certificate-trusted-server-names"
+                    label="Trusted server names"
+                    name="trustedServerNames"
+                    hint="Comma-separated; * is a wildcard"
+                    draft={draft}
+                    onChange={update}
+                  />
+                  {draft.channel === 'device' ? (
                     <Checkbox
-                      label="Attest the device and key (Managed Device Attestation)"
-                      checked={draft.attest}
-                      onChange={(checked) => update({ attest: checked })}
+                      label="This Wi-Fi is the device’s only management route"
+                      checked={draft.soleManagementRoute}
+                      onChange={(checked) =>
+                        update({
+                          soleManagementRoute: checked,
+                          recoveryBoundaryAcknowledged: false,
+                        })
+                      }
                     />
                   ) : null}
                 </>
               ) : null}
-              <TextField
-                id="service-certificate-acme-eku"
-                label="Extended key usage OIDs"
-                name="extendedKeyUsage"
-                hint="Comma-separated, for example 1.3.6.1.5.5.7.3.2 for client authentication"
-                draft={draft}
-                onChange={update}
+              <Checkbox
+                label="VPN (IKEv2, certificate)"
+                checked={draft.vpnEnabled}
+                onChange={(checked) => update({ vpnEnabled: checked })}
               />
-            </>
-          ) : null}
-          <Field id="service-certificate-key-size" label="Key size">
-            <NativeSelect
-              value={draft.keySize}
-              onChange={(event) =>
-                update({ keySize: event.currentTarget.value })
-              }
-            >
-              {keySizeOptions(draft).map((size) => (
-                <option key={size} value={size}>
-                  {draft.issuer === 'acme' && draft.acmeKeyType !== 'RSA'
-                    ? `P-${size}`
-                    : `${size}-bit RSA`}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          {builtInACME ? (
-            <p>Key usage is signing for TLS client authentication.</p>
-          ) : (
-            <Field id="service-certificate-key-usage" label="Key usage">
-              <NativeSelect
-                value={draft.keyUsage}
-                onChange={(event) =>
-                  update({ keyUsage: event.currentTarget.value })
-                }
-              >
-                <option value="5">Signing and encryption</option>
-                <option value="1">Signing</option>
-                <option value="4">Encryption (no Wi-Fi or VPN)</option>
-              </NativeSelect>
-            </Field>
-          )}
-          <TextField
-            id="service-certificate-validity"
-            label="Certificate validity (days)"
-            name="validityDays"
-            hint={
-              draft.builtIn
-                ? 'Requested validity'
-                : 'The validity your CA issues'
-            }
-            draft={draft}
-            onChange={update}
-          />
-          <TextField
-            id="service-certificate-window"
-            label="Renewal window (days)"
-            name="renewalWindowDays"
-            hint="Renew in place this many days before expiry"
-            draft={draft}
-            onChange={update}
-          />
-        </fieldset>
-        <fieldset>
-          <legend>Trust</legend>
-          <Field
-            id="service-certificate-trust-anchors"
-            label="Trusted root certificates (PEM)"
-            hint="Self-signed CA certificates with basic constraints. A root installed by MDM is trusted for all TLS on the device, not only for this CA and Wi-Fi. To replace one, add the new root first, deliver, then remove the old one."
-          >
-            <textarea
-              name="trustAnchorsPem"
-              rows={6}
-              spellCheck={false}
-              value={draft.trustAnchorsPem}
-              onChange={(event) =>
-                update({ trustAnchorsPem: event.currentTarget.value })
-              }
+              {draft.vpnEnabled ? (
+                <>
+                  <TextField
+                    id="service-certificate-vpn-name"
+                    label="VPN name"
+                    name="vpnName"
+                    draft={draft}
+                    onChange={update}
+                  />
+                  <TextField
+                    id="service-certificate-vpn-remote"
+                    label="Server address"
+                    name="remoteAddress"
+                    draft={draft}
+                    onChange={update}
+                  />
+                  <TextField
+                    id="service-certificate-vpn-remote-id"
+                    label="Remote identifier"
+                    name="remoteIdentifier"
+                    draft={draft}
+                    onChange={update}
+                  />
+                  <TextField
+                    id="service-certificate-vpn-local-id"
+                    label="Local identifier"
+                    name="localIdentifier"
+                    draft={draft}
+                    onChange={update}
+                  />
+                </>
+              ) : null}
+            </fieldset>
+          </>
+        ) : null}
+        {reviewing ? (
+          <>
+            <FactList
+              label="Configuration review"
+              items={[
+                {
+                  label: 'Name',
+                  value: draft.displayName || draft.slug || null,
+                },
+                { label: 'Issuer', value: issuerChoiceLabels[issuerChoice] },
+                { label: 'Delivery', value: channelTextFor(draft.channel) },
+                {
+                  label: 'Group assignment',
+                  value: publish
+                    ? groupIds.length === 0
+                      ? 'Withdraw group assignment'
+                      : groupIds
+                          .map(
+                            (id) =>
+                              directory?.groups.find((group) => group.id === id)
+                                ?.name ?? id,
+                          )
+                          .join(', ')
+                    : 'Keep current group assignment',
+                },
+                {
+                  label: 'Subject common name',
+                  value: draft.commonName || null,
+                },
+                {
+                  label: 'Renewal window',
+                  value: draft.renewalWindowDays
+                    ? `${draft.renewalWindowDays} days before expiry`
+                    : null,
+                },
+                {
+                  label: 'Networks',
+                  value:
+                    [
+                      draft.wifiEnabled ? 'Wi-Fi' : '',
+                      draft.vpnEnabled ? 'VPN' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' and ') || 'None selected',
+                },
+              ]}
             />
-          </Field>
-        </fieldset>
-        <fieldset>
-          <legend>Networks that use the identity</legend>
-          <Checkbox
-            label="Wi-Fi (EAP-TLS)"
-            checked={draft.wifiEnabled}
-            onChange={(checked) => update({ wifiEnabled: checked })}
-          />
-          {draft.wifiEnabled ? (
-            <>
-              <TextField
-                id="service-certificate-ssid"
-                label="SSID"
-                name="ssid"
-                draft={draft}
-                onChange={update}
-              />
-              <Checkbox
-                label="Hidden network"
-                checked={draft.hidden}
-                onChange={(checked) => update({ hidden: checked })}
-              />
-              <Checkbox
-                label="Join automatically"
-                checked={draft.autoJoin}
-                onChange={(checked) => update({ autoJoin: checked })}
-              />
-              <TextField
-                id="service-certificate-trusted-server-names"
-                label="Trusted server names"
-                name="trustedServerNames"
-                hint="Comma-separated; * is a wildcard"
-                draft={draft}
-                onChange={update}
-              />
-              {draft.channel === 'device' ? (
+            {acknowledgementRequired(draft) ? (
+              <div
+                role="note"
+                data-testid="service-certificate-recovery-boundary-form"
+              >
+                <Badge tone="warn" dot>
+                  {recoveryBoundaryName}
+                </Badge>
+                <p>
+                  {leavesRecoveryBoundary(draft)
+                    ? leavingBoundaryText
+                    : recoveryBoundaryText}
+                </p>
                 <Checkbox
-                  label="This Wi-Fi is the device’s only management route"
-                  checked={draft.soleManagementRoute}
+                  label="I understand the recovery boundary"
+                  checked={draft.recoveryBoundaryAcknowledged}
                   onChange={(checked) =>
-                    update({
-                      soleManagementRoute: checked,
-                      recoveryBoundaryAcknowledged: false,
-                    })
+                    update({ recoveryBoundaryAcknowledged: checked })
                   }
                 />
-              ) : null}
-            </>
-          ) : null}
-          <Checkbox
-            label="VPN (IKEv2, certificate)"
-            checked={draft.vpnEnabled}
-            onChange={(checked) => update({ vpnEnabled: checked })}
-          />
-          {draft.vpnEnabled ? (
-            <>
-              <TextField
-                id="service-certificate-vpn-name"
-                label="VPN name"
-                name="vpnName"
-                draft={draft}
-                onChange={update}
-              />
-              <TextField
-                id="service-certificate-vpn-remote"
-                label="Server address"
-                name="remoteAddress"
-                draft={draft}
-                onChange={update}
-              />
-              <TextField
-                id="service-certificate-vpn-remote-id"
-                label="Remote identifier"
-                name="remoteIdentifier"
-                draft={draft}
-                onChange={update}
-              />
-              <TextField
-                id="service-certificate-vpn-local-id"
-                label="Local identifier"
-                name="localIdentifier"
-                draft={draft}
-                onChange={update}
-              />
-            </>
-          ) : null}
-        </fieldset>
-        {acknowledgementRequired(draft) ? (
-          <div
-            role="note"
-            data-testid="service-certificate-recovery-boundary-form"
-          >
-            <Badge tone="warn" dot>
-              {recoveryBoundaryName}
-            </Badge>
-            <p>
-              {leavesRecoveryBoundary(draft)
-                ? leavingBoundaryText
-                : recoveryBoundaryText}
-            </p>
-            <Checkbox
-              label="I understand the recovery boundary"
-              checked={draft.recoveryBoundaryAcknowledged}
-              onChange={(checked) =>
-                update({ recoveryBoundaryAcknowledged: checked })
-              }
-            />
-          </div>
+              </div>
+            ) : null}
+          </>
         ) : null}
       </CreateDialog>
     </ListPage>

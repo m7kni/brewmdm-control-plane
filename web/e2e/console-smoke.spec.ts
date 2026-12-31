@@ -14041,6 +14041,7 @@ test('Settings saves and reopens an attested built-in ACME configuration', async
   await expect(
     page.getByRole('button', { name: 'Download chain' }),
   ).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Configure certificate' }).click()
   const dialog = page.getByRole('dialog', { name: 'Configure certificate' })
   const issuer = dialog.getByRole('combobox', { name: 'Issuer', exact: true })
@@ -14059,9 +14060,21 @@ test('Settings saves and reopens an attested built-in ACME configuration', async
   await dialog
     .getByRole('textbox', { name: 'Display name' })
     .fill(input.displayName)
+  await expect(dialog.getByRole('heading', { name: 'Purpose' })).toBeVisible()
+  await expect(
+    dialog.getByRole('textbox', { name: 'Common name (CN)' }),
+  ).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(
+    dialog.getByRole('heading', { name: 'Subject and scope' }),
+  ).toBeFocused()
   await dialog
     .getByRole('textbox', { name: 'Common name (CN)' })
     .fill(input.subject[0]!.value)
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(
+    dialog.getByRole('heading', { name: 'Advanced settings' }),
+  ).toBeFocused()
   await dialog.getByRole('combobox', { name: 'Key size' }).selectOption('384')
   await dialog
     .getByRole('textbox', { name: 'Certificate validity (days)' })
@@ -14069,6 +14082,20 @@ test('Settings saves and reopens an attested built-in ACME configuration', async
   await dialog
     .getByRole('textbox', { name: 'Renewal window (days)' })
     .fill('14')
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(dialog.getByRole('heading', { name: 'Review' })).toBeFocused()
+  const review = dialog.locator('dl[aria-label="Configuration review"]')
+  await expect(review).toContainText(input.displayName)
+  await expect(review).toContainText('14 days before expiry')
+  await expect(review).not.toContainText('stale-external-identifier')
+  await expect(dialog.locator('input[type=password]')).toHaveCount(0)
+  await dialog
+    .getByRole('button', { name: 'Advanced settings', exact: true })
+    .click()
+  await expect(dialog.getByRole('combobox', { name: 'Key size' })).toHaveValue(
+    '384',
+  )
+  await dialog.getByRole('button', { name: 'Review', exact: true }).click()
   await dialog.getByRole('button', { name: 'Save configuration' }).click()
   await expect(page.getByText(`Saved ${slug} as revision 1.`)).toBeVisible()
   await page.getByRole('button', { name: `Edit ${slug}` }).click()
@@ -14076,6 +14103,9 @@ test('Settings saves and reopens an attested built-in ACME configuration', async
   await expect(
     edit.getByRole('combobox', { name: 'Issuer', exact: true }),
   ).toHaveValue('built-in-acme')
+  await edit
+    .getByRole('button', { name: 'Advanced settings', exact: true })
+    .click()
   await expect(edit.getByRole('combobox', { name: 'Key size' })).toHaveValue(
     '384',
   )

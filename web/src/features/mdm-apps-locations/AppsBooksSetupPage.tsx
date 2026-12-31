@@ -1,7 +1,7 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams, type NavigateOptions } from 'react-router'
-import { OwnerApiError } from '../../admin-api'
+import { createOwnerApiClient, OwnerApiError } from '../../admin-api'
 import { useCapability } from '../../auth/CapabilityContext'
 import {
   Badge,
@@ -10,6 +10,7 @@ import {
   DataErrorState,
   DataLoadingState,
   ErrorState,
+  FactList,
   Field,
   FilterBar,
   ListPage,
@@ -20,6 +21,9 @@ import {
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
 import { DocumentationLink } from '../../components/documentation-link'
+import { accessLost } from '../../lib/use-live-page'
+import { useConsoleQuery, type QueryState } from '../../lib/use-console-query'
+import type { AppsCatalogueRead } from '../mdm-apps-catalogue/apps-catalogue-api'
 import { useAddressDraft } from '../../lib/use-applied-draft'
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
@@ -70,14 +74,51 @@ function locationName(location: AppsLocation): string {
     : 'Unnamed Apps and Books location'
 }
 
+const catalogue = createOwnerApiClient().appsCatalogue
+
+function CatalogueEvidence({
+  state,
+  unitId,
+}: {
+  readonly state?: QueryState<AppsCatalogueRead | null>
+  readonly unitId: string
+}) {
+  if (state === undefined) return 'Unavailable for this account'
+  if (state.status === 'loading') return 'Reading catalogue status…'
+  if (
+    state.status === 'error' ||
+    (state.status === 'partial' && accessLost(state.failure))
+  )
+    return 'Catalogue status unavailable'
+  const asset = state.data?.libraries.find(
+    (library) => library.unitId === unitId,
+  )?.asset
+  if (!asset?.snapshot)
+    return asset?.latestAttempt ? 'No successful read recorded' : 'Not recorded'
+  return (
+    <>
+      <Timestamp
+        value={{ kind: 'rfc3339', value: asset.snapshot.recordedAt }}
+      />
+      {state.status === 'partial' || asset.latestAttempt?.outcome !== 'recorded'
+        ? ' (last known)'
+        : ''}
+    </>
+  )
+}
+
 export function AppsLocationsTable({
   locations,
   canRegister,
+  catalogueState,
+  onInspect,
   onFinish,
   onRenew,
 }: {
   readonly locations: readonly AppsLocation[]
   readonly canRegister: boolean
+  readonly catalogueState?: QueryState<AppsCatalogueRead | null>
+  readonly onInspect?: () => void
   readonly onFinish: (libraryUid: string) => void
   readonly onRenew: (location: AppsLocation) => void
 }) {
@@ -103,6 +144,7 @@ export function AppsLocationsTable({
       onSortChange={setSort}
       density="dense"
       stickyHeader
+      layout="cards"
       columns={[
         {
           key: 'displayName',
@@ -112,9 +154,33 @@ export function AppsLocationsTable({
           render: (row) => (
             <div className="flex min-w-0 flex-col gap-1">
               <strong>{locationName(row)}</strong>
-              <details>
-                <summary>Location reference</summary>
-                <code>{row.libraryUid}</code>
+              <details
+                onToggle={(event) => {
+                  if (event.currentTarget.open) onInspect?.()
+                }}
+              >
+                <summary>Connection details</summary>
+                <FactList
+                  items={[
+                    {
+                      label: 'Location reference',
+                      value: <code>{row.libraryUid}</code>,
+                    },
+                    {
+                      label: 'Affected service',
+                      value: 'App and book catalogue and licences',
+                    },
+                    {
+                      label: 'Last successful catalogue read',
+                      value: (
+                        <CatalogueEvidence
+                          state={catalogueState}
+                          unitId={row.unitId}
+                        />
+                      ),
+                    },
+                  ]}
+                />
               </details>
               <span className="text-ink-soft">{stateDetails[row.state]}</span>
             </div>
@@ -419,7 +485,18 @@ export function AppsBooksSetupPage({
   const [result, setResult] = useState<Result | null>(null)
   const [revision, setRevision] = useState(0)
   const [drawer, setDrawer] = useState<string | null>(null)
-  const [renewal, setRenewal] = useState<AppsLocation | null>(null)
+  const [renewal, setRenewal] = useState<{
+    location: AppsLocation
+    asOf?: string
+  } | null>(null)
+  const mayReadCatalogue = useCapability('fleet.read')
+  const [inspecting, setInspecting] = useState(false)
+  const catalogueQuery = useConsoleQuery<AppsCatalogueRead | null>({
+    key: `apps-location-catalogue-${inspecting && mayReadCatalogue}`,
+    load: () =>
+      inspecting && mayReadCatalogue ? catalogue.read() : Promise.resolve(null),
+    missing: 'Apps and Books catalogue observation',
+  })
   const [receipt, setReceipt] = useState<
     (AppsLocationReceipt & { renewed: boolean }) | null
   >(null)
@@ -447,8 +524,13 @@ export function AppsBooksSetupPage({
       (error: unknown) => {
         // A failed re-read keeps the last status, so an open form and its
         // failure stay on screen.
-        if (current)
-          setResult((last) => ({ revision, value: last?.value, error }))
+        if (!current) return
+        if (accessLost(error)) setRenewal(null)
+        setResult((last) => ({
+          revision,
+          value: accessLost(error) ? undefined : last?.value,
+          error,
+        }))
       },
     )
     return () => {
@@ -470,7 +552,7 @@ export function AppsBooksSetupPage({
   const openRenewal = (location: AppsLocation) => {
     setReceipt(null)
     setDrawer(null)
-    setRenewal(location)
+    setRenewal({ location, asOf: result?.value?.asOf })
   }
   // Without previously recorded rows a failed refresh must not look empty.
   const lastRead = result?.value
@@ -538,6 +620,12 @@ export function AppsBooksSetupPage({
                 row.libraryUid.toLowerCase().includes(needle)),
           )}
           canRegister={canRegister}
+          catalogueState={mayReadCatalogue ? catalogueQuery.state : undefined}
+          onInspect={() => {
+            if (inspecting && catalogueQuery.state.status === 'error')
+              catalogueQuery.reload()
+            else setInspecting(true)
+          }}
           onFinish={open}
           onRenew={openRenewal}
         />
@@ -660,9 +748,10 @@ export function AppsBooksSetupPage({
           discardsOnClose
         >
           <RenewLocationForm
-            key={renewal.unitId}
+            key={renewal.location.unitId}
             api={api}
-            location={renewal}
+            location={renewal.location}
+            readAt={renewal.asOf}
             onRenewed={(value) => {
               setReceipt({ ...value, renewed: true })
               setRenewal(null)
