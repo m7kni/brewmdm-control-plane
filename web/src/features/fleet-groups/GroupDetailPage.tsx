@@ -21,7 +21,10 @@ import {
 
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { CreateDrawer } from '../../components/create-drawer'
-import { useBusyOverlay } from '../../components/unsaved-changes'
+import {
+  useBusyOverlay,
+  useUnsavedChanges,
+} from '../../components/unsaved-changes'
 import { SendCompanionNotice } from '../fleet/CompanionNotices'
 import {
   deviceListPlatformLabels,
@@ -128,6 +131,9 @@ function LayerPriority({ groupId }: { readonly groupId: string }) {
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
   useBusyOverlay(saving)
+  useUnsavedChanges(
+    read !== null && read !== 'failed' && draft !== String(read.priority ?? ''),
+  )
   const [key, setKey] = useState(() => crypto.randomUUID())
   useEffect(() => {
     let active = true
@@ -264,7 +270,12 @@ function GroupManagement({
         {label}
       </Button>
       {open ? (
-        <CreateDrawer open title={label} onClose={() => setOpen(false)}>
+        <CreateDrawer
+          open
+          discardsOnClose
+          title={label}
+          onClose={() => setOpen(false)}
+        >
           {children}
         </CreateDrawer>
       ) : null}

@@ -824,6 +824,25 @@ test(
     const target = page.getByLabel('Where should this change apply?')
     await expect(target).toHaveValue('prod')
     await target.selectOption('base')
+    const prompt = page.getByRole('dialog', {
+      name: 'Discard unsaved changes?',
+    })
+    for (const dismiss of [
+      () => page.keyboard.press('Escape'),
+      () => page.mouse.click(10, 10),
+      () =>
+        page
+          .getByRole('button', { name: 'Close Group ownership and Git' })
+          .click(),
+    ]) {
+      await dismiss()
+      await expect(prompt).toBeVisible()
+      await prompt.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(prompt).toBeHidden()
+      await expect(name).toHaveValue('New group name')
+      await expect(target).toHaveValue('base')
+    }
+    assert.equal(requests.length, 0)
     const submit = page.getByRole('button', { name: 'Open pull request' })
     for (const reason of [
       'The Git branch has changed.',
