@@ -328,6 +328,13 @@ export function SettingsSetupPage() {
   return (
     <ListPage
       eyebrow="Settings"
+      about={
+        <p>
+          Required steps depend on the services you use. Check the last
+          successful read before renewing a connection. Optional services can
+          stay unconfigured.
+        </p>
+      }
       title={appleBusiness ? 'Apple Business' : 'Setup'}
       description={
         appleBusiness

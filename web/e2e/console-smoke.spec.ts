@@ -17906,7 +17906,7 @@ test.describe('settings truth', () => {
         },
       })
     })
-    await page.goto('/settings/features')
+    await page.goto('/settings/features#intune-connection')
     const panel = page.getByRole('region', { name: 'Intune connection' })
     await panel.getByLabel('Tenant ID').fill(tenant)
     await panel.getByLabel('Application ID').fill(application)
@@ -17935,7 +17935,7 @@ test.describe('settings truth', () => {
         ? route.fulfill({ json: directoryStorage })
         : route.fulfill({ status: 503 }),
     )
-    await page.goto('/settings/features')
+    await page.goto('/settings/features#package-storage')
     const bucket = page.locator('#package-bucket-name')
     await bucket.fill('draft-bucket')
     await page.locator('#package-bucket-region').fill('west')
@@ -17963,7 +17963,7 @@ test.describe('settings truth', () => {
     page,
   }) => {
     await installRetirementCandidateHandlers(page)
-    await page.goto('/settings/features')
+    await page.goto('/settings/features#git-credential')
     const input = page.locator('#git-token')
     await input.fill(crypto.randomUUID())
     await openConsoleTab(page, 'Settings', 'Setup')
@@ -17985,7 +17985,7 @@ test.describe('settings truth', () => {
     })
     await expect(keep).toBeHidden()
     await expect(input).toBeVisible()
-    await expect(page).toHaveURL(/\/settings\/features$/u)
+    await expect(page).toHaveURL(/\/settings\/features#git-credential$/u)
   })
   for (const selector of [
     '#mail-credential',
@@ -18009,7 +18009,13 @@ test.describe('settings truth', () => {
             },
           }),
         )
-        await page.goto('/settings/features')
+        const editor =
+          selector === '#mail-credential'
+            ? 'outbound-email'
+            : selector === '#git-token'
+              ? 'git-credential'
+              : 'git-proposal-token'
+        await page.goto('/settings/features#' + editor)
         const input = page.locator(selector)
         await input.fill(crypto.randomUUID())
         await openConsoleTab(page, 'Settings', 'Setup')
@@ -18041,7 +18047,7 @@ test.describe('settings truth', () => {
     await page.route('**/api/v1/settings/package-storage', (route) =>
       route.fulfill({ json: view }),
     )
-    await page.goto('/settings/features')
+    await page.goto('/settings/features#package-storage')
     await expect(
       page.getByText(/This change is saved but not in use/u),
     ).toBeVisible()
