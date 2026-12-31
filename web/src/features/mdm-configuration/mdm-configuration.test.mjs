@@ -203,7 +203,7 @@ test(
       const include = editor.getByRole('checkbox', {
         name: 'All devices (macOS)',
       })
-      const save = editor.getByRole('button', { name: 'Save assignment' })
+      const save = editor.getByRole('button', { name: 'Review assignment' })
       await expect(include).toBeChecked()
       await expect(save).toBeDisabled()
       await editor.getByText('Excluded groups', { exact: true }).click()
@@ -213,6 +213,7 @@ test(
         name: 'Confirm All devices assignment',
       })
       await expect(confirmation).toContainText('1 included, 1 new')
+      await expect(confirmation).toContainText('Excluded groups · Pilot ring')
       await confirmation.getByRole('button', { name: 'Cancel' }).click()
       await expect(confirmation).toHaveCount(0)
       await expect(save).toBeEnabled()
@@ -223,6 +224,41 @@ test(
       await expect(confirmation).toHaveCount(0)
       await expect(include).toBeChecked()
       await expect(save).toBeDisabled()
+    })
+  },
+)
+
+test(
+  'Library detail reviews a named group before sending the publication',
+  { timeout: 60000 },
+  async () => {
+    await withTargetBuilder('?named-assignment', async (page) => {
+      const evidence = page.locator('html')
+      await page
+        .getByRole('link', { name: 'Delivery evidence for Fixture profile' })
+        .click()
+      await page.getByText('Edit assignments', { exact: true }).click()
+      const editor = page.getByRole('group', { name: 'Assigned groups' })
+      await editor
+        .getByRole('checkbox', { name: 'All devices (macOS)' })
+        .uncheck()
+      await editor
+        .getByRole('checkbox', { name: 'Pilot ring', exact: true })
+        .check()
+      await editor.getByRole('button', { name: 'Review assignment' }).click()
+      const confirmation = page.getByRole('dialog', {
+        name: 'Confirm group assignment',
+      })
+      await expect(confirmation).toContainText('Pilot ring')
+      await expect(confirmation).toContainText(
+        '1 excluded · 0 unknown · 0 conflicting',
+      )
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
+      await confirmation
+        .getByRole('button', { name: 'Publish assignment' })
+        .click()
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '1')
+      await expect(confirmation).toHaveCount(0)
     })
   },
 )

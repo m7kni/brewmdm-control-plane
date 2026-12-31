@@ -149,7 +149,8 @@ const newPath = '/library/configuration/new'
 const libraryPath = '/library?search=Fixture+profile'
 const editPath = `/library/configuration/declaration/${source}/edit`
 const sessionIdentity = {}
-const allDevicesScenario = fixtureMode === 'all-devices'
+const namedAssignment = fixtureMode === 'named-assignment'
+const allDevicesScenario = fixtureMode === 'all-devices' || namedAssignment
 const startersAnomalyScenario = fixtureMode === 'starters-anomaly'
 const pickerRetry = fixtureMode === 'picker-retry'
 const startersScenario =
@@ -172,7 +173,8 @@ let previewAttempts = 0
 let publicationAttempts = 0
 const directTargets: unknown[] = []
 const retryEvidence = document.documentElement.dataset
-if (previewRetry || groupOnly) retryEvidence.publicationAttempts = '0'
+if (allDevicesScenario || previewRetry || groupOnly)
+  retryEvidence.publicationAttempts = '0'
 if (startersScenario) {
   retryEvidence.declarationWrites = '0'
   retryEvidence.profileWrites = '0'
@@ -977,9 +979,11 @@ window.fetch = async (input, init) => {
       }
       if (
         JSON.stringify(workload.includeGroups) !==
-          JSON.stringify([groupOnly ? group.id : builtIn.id]) ||
+          JSON.stringify([
+            groupOnly || namedAssignment ? group.id : builtIn.id,
+          ]) ||
         JSON.stringify(workload.excludeGroups) !==
-          JSON.stringify(groupOnly ? [] : [group.id])
+          JSON.stringify(groupOnly || namedAssignment ? [] : [group.id])
       )
         break
       if (previewRetry) {
@@ -1040,7 +1044,10 @@ window.fetch = async (input, init) => {
         complete: true,
       })
     case `/api/v1/mdm/cohorts/previews/${id(14)}/publish`:
-      if ((previewRetry || groupOnly) && init?.method === 'POST')
+      if (
+        (allDevicesScenario || previewRetry || groupOnly) &&
+        init?.method === 'POST'
+      )
         retryEvidence.publicationAttempts = String(++publicationAttempts)
       if (
         (!groupOnly && !allDevicesScenario) ||

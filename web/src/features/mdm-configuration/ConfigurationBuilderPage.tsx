@@ -197,6 +197,7 @@ import {
   taskName,
   typeMatchesTaskSearch,
 } from './task-picker'
+import { ExceptionList } from '../mdm-cohorts/ExceptionList'
 import { groupNamesLabel } from '../mdm-cohorts/cohort-view'
 import { platformCheck, targetPlatforms } from './target-platforms'
 import { AppBlockWorkspace } from './AppBlockWorkspace'
@@ -3626,13 +3627,16 @@ export function TargetsStep({
         existing !== undefined &&
         (existing.roles.length > 0 ||
           Object.keys(existing.exceptions).length > 0) ? (
-          <p className="m-0 text-sm text-ink-muted">
-            Existing cohort filters also apply:{' '}
+          <div className="text-sm text-ink-muted">
+            Existing cohort filters ·{' '}
             {existing.roles.length > 0
               ? `roles ${existing.roles.join(', ')}`
               : 'all roles'}
-            , {Object.keys(existing.exceptions).length} device exceptions.
-          </p>
+            <ExceptionList
+              devices={loadedChoices?.devices ?? []}
+              exceptions={existing.exceptions}
+            />
+          </div>
         ) : null}
         {computing ? <p role="status">Computing group preview</p> : null}
         {grouped && previewFailed !== null ? (
