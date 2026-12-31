@@ -16564,7 +16564,7 @@ test('Secrets sets and rotates a device value and deletes only the confirmed row
   await devices.getByRole('textbox').fill(device.id)
   await devices.getByRole('button', { name: 'Validate and add' }).click()
   await expect(create.getByText(/has no automatic expiry/u)).toBeVisible()
-  const scope = create.locator('[aria-label="Endpoint secret scope"]')
+  const scope = create.locator('[aria-label="Device secret scope"]')
   await expect(scope.getByText('Direct device targets')).toBeVisible()
   await expect(scope.locator('dd').first()).toHaveText('1')
   await expect(create.getByLabel('Value', { exact: true })).toHaveAttribute(

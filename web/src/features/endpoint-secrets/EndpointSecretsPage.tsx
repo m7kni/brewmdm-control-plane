@@ -561,7 +561,7 @@ export function EndpointSecretsPage() {
                 emptyMessage="No groups are available. Paste identifiers if the group list is unavailable."
               />
               <FactList
-                label="Endpoint secret scope"
+                label="Device secret scope"
                 items={[
                   {
                     key: 'devices',
