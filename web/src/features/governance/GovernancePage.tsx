@@ -780,7 +780,8 @@ export function GovernancePage() {
       <PageHeader
         eyebrow="Settings"
         title="Governance"
-        description="Review policy and operating limits, and check current quota and maintenance health."
+        description="Review operating limits and check service health."
+        about="Policy and limits covers retention and export commitments. Operational health shows quota use and maintenance results. You can move between these views without losing a draft."
       />
       <nav
         aria-label="Governance views"
