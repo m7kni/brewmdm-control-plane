@@ -330,20 +330,29 @@ export function testRouteWalk(chromium, group) {
 
       if (group === 'devices and settings')
         await t.test(
-          'the sparkline legend follows the last-seen column',
+          'the sparkline guide opens on demand when the last-seen column is visible',
           async () => {
             await follow({ href: '/devices' })
             const legend = page.getByText(
               'Tall ticks show observed agent activity',
             )
+            const guide = page.getByText('How to read check-ins', {
+              exact: true,
+            })
             const columns = page.locator('.fleet-column-picker')
             await columns.locator('summary').click()
             const lastSeen = columns.getByRole('checkbox', {
               name: 'Last seen',
             })
             await lastSeen.check()
+            await columns.locator('summary').click()
+            await expect(guide).toBeVisible()
+            await expect(legend).toBeHidden()
+            await guide.click()
             await expect(legend).toBeVisible()
+            await columns.locator('summary').click()
             await lastSeen.uncheck()
+            await expect(guide).toHaveCount(0)
             await expect(legend).toHaveCount(0)
           },
         )

@@ -11516,7 +11516,7 @@ test('a refused details save keeps the typed values and offers no retry that dro
   assert.doesNotMatch(saved, /could not be saved/)
 })
 
-test('Devices retains the right source rows and their identity columns under URL filters', async (t) => {
+test('Devices retains record links and selected CSV columns under URL filters without Name', async (t) => {
   const agent = {
     ...(await fleetAgentFixture()),
     assignedUser: 'Fixture Mac Operator',
@@ -11543,8 +11543,7 @@ test('Devices retains the right source rows and their identity columns under URL
     supervised: false,
   }
   const ade = adeRecord('RklYVFVSRS1BREU', 'FIXTURE-ADE', 'Mac mini')
-  const columnQuery =
-    '?columns=name,model,assignedUser,assetTag,department,location'
+  const columnQuery = '?columns=model,assignedUser,assetTag,department,location'
   const agentRequests = []
   let navigate
   const render = mountReadPage(
@@ -11654,6 +11653,31 @@ test('Devices retains the right source rows and their identity columns under URL
   const waiting = deviceRow(unfiltered, links.ade)
   assert.match(waiting, />Mac mini</u)
   assert.equal([...waiting.matchAll(/>Not applicable</gu)].length, 4)
+
+  const downloads = []
+  t.mock.method(URL, 'createObjectURL', (blob) => {
+    downloads.push(blob)
+    return 'blob:fixture'
+  })
+  globalThis.document.createElement = () => ({
+    style: {},
+    click() {},
+    remove() {},
+  })
+  globalThis.document.body = { appendChild() {} }
+  clickLabel(render().props.toolbarActions, 'Download visible CSV')
+  assert.equal(downloads.length, 1)
+  const csv = await downloads[0].text()
+  assert.equal(
+    csv.split('\r\n')[0],
+    '"Model","Assigned user","Asset tag","Department","Location"',
+  )
+  assert.ok(
+    csv.includes(
+      '"iPhone 16","Fixture Phone Operator","FIXTURE-PHONE","Engineering","South room"',
+    ),
+  )
+  assert.ok(!csv.includes('Fixture test phone'))
 
   for (const [query, visible] of [
     ['osVersion=26.1', 'phone'],

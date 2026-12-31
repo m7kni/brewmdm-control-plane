@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { MDMTypedDeviceFacts, MDMTypedItem } from '../../admin-api'
-import { IdentifierCopy, Panel, Table, Timestamp } from '../../components'
+import { IdentifierCopy, Panel, Timestamp } from '../../components'
+import { DeviceResultsTable } from '../../components/device-results-table'
 
 const typedFactLabels: Readonly<Record<string, string>> = {
   'device.operating-system.version': 'OS version',
@@ -254,9 +255,20 @@ function TypedFact({
             : String(item.value)}
         </p>
       ) : (
-        <Table
+        <DeviceResultsTable
           caption={`${label} entries`}
           rows={records}
+          searchText={(record) =>
+            Object.entries(record)
+              .filter(
+                ([key, value]) =>
+                  key !== 'observedAt' &&
+                  key !== 'reportId' &&
+                  typeof value !== 'object',
+              )
+              .map(([, value]) => String(value))
+              .join(' ')
+          }
           rowKey={(record) => record.identifier}
           empty={
             item.state === 'reported'

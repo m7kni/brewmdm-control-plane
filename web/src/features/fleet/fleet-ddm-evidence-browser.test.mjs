@@ -171,6 +171,70 @@ async function expectObservation(scope, report) {
 }
 
 test(
+  'Fleet DDM evidence: browse and search a large device report through its final entry',
+  { timeout: 60_000 },
+  async (t) => {
+    const enrolment = {
+      ...currentDDM.enrolment,
+      deviceName: 'Background task lab Mac',
+      platform: 'macos',
+      modelFamily: 'Mac',
+      supervised: true,
+      osVersion: '26.0',
+      lastSeenAt: latest.observedAt,
+    }
+    const count = 2375
+    const finalPath = '/Library/LaunchDaemons/com.example.fixture.final.plist'
+    const registrations = Array.from({ length: count }, (_, index) => ({
+      identifier: `fixture-task-${String(index + 1).padStart(4, '0')}`,
+      uid: 0,
+      path:
+        index + 1 === count
+          ? finalPath
+          : '/Library/LaunchDaemons/com.example.fixture.task.plist',
+      state: 'enabled',
+      type: 'daemon',
+      ...(index + 1 === count ? later : before),
+    }))
+    const document = withReportedFacts(
+      getDevice.ddmFacts.deviceFacts,
+      { 'services.background-task': registrations },
+      latest,
+    )
+    const { facts } = await openFleetInventory(t, enrolment, document, latest)
+    const tasks = facts.getByRole('region', {
+      name: 'services.background-task',
+      exact: true,
+    })
+    const table = tasks.getByRole('table', {
+      name: 'services.background-task entries',
+    })
+    const first = table.getByRole('cell', { name: 'fixture-task-0001' })
+    const last = table.getByRole('row').filter({ hasText: 'fixture-task-2375' })
+    await expect(first).toBeVisible()
+    await expect(last).toHaveCount(0)
+    await expect(tasks.getByText(/of 2375$/u)).toBeVisible()
+
+    await tasks.getByRole('button', { name: 'Next page' }).click()
+    await expect(first).toHaveCount(0)
+    await tasks.getByRole('button', { name: 'Previous page' }).click()
+    await expect(first).toBeVisible()
+
+    const search = tasks.getByRole('searchbox', { name: 'Search results' })
+    await search.fill('missing-fixture-path')
+    await expect(table.getByText('No results match your search.')).toBeVisible()
+    await search.fill('FIXTURE.FINAL')
+    await expect(last.getByText(finalPath, { exact: true })).toBeVisible()
+    await expectObservation(last, later)
+    await expect(
+      tasks.getByRole('button', { name: 'Next page' }),
+    ).toBeDisabled()
+    await search.clear()
+    await expect(first).toBeVisible()
+  },
+)
+
+test(
   'Fleet DDM evidence: a system-channel LDAP account links to its declaration until the account is removed',
   { timeout: 60_000 },
   async (t) => {

@@ -922,7 +922,10 @@ export function HealthStrip({
     >
       <Icon name="triangle-alert" size={18} />
       <div>
-        <h2 id="platform-health-title">Platform health needs attention</h2>
+        <div className="platform-health-banner__heading">
+          <h2 id="platform-health-title">Platform health needs attention</h2>
+          <Link to="/settings/system">Open System settings</Link>
+        </div>
         <ul>
           {health.map((condition) => (
             <li key={condition.id}>
@@ -970,7 +973,6 @@ export function HealthStrip({
             </li>
           )}
         </ul>
-        <Link to="/settings/system">Open System settings</Link>
       </div>
       {onDismiss === undefined ? null : (
         <button
