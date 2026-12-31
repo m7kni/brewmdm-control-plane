@@ -149,17 +149,22 @@ const newPath = '/library/configuration/new'
 const libraryPath = '/library?search=Fixture+profile'
 const editPath = `/library/configuration/declaration/${source}/edit`
 const sessionIdentity = {}
-const allDevicesScenario = fixtureMode === 'all-devices'
+const namedAssignment = fixtureMode === 'named-assignment'
+const allDevicesScenario = fixtureMode === 'all-devices' || namedAssignment
 const startersAnomalyScenario = fixtureMode === 'starters-anomaly'
 const pickerRetry = fixtureMode === 'picker-retry'
 const startersScenario =
-  fixtureMode === 'starters' || startersAnomalyScenario || pickerRetry
+  fixtureMode === 'starters' ||
+  fixtureMode === 'firewall-targets' ||
+  startersAnomalyScenario ||
+  pickerRetry
 let typesFailed = false
 let enrolmentsFailed = false
 let anomalyResolved = false
 const directProfileRetry = fixtureMode === 'direct-profile-retry'
+const blockedDirect = fixtureMode === 'blocked-direct'
 const profileRevisions =
-  fixtureMode === 'profile-revisions' || directProfileRetry
+  blockedDirect || fixtureMode === 'profile-revisions' || directProfileRetry
 const groupOnly =
   fixtureMode === 'group-only' ||
   fixtureMode === 'no-group-read' ||
@@ -169,7 +174,8 @@ let previewAttempts = 0
 let publicationAttempts = 0
 const directTargets: unknown[] = []
 const retryEvidence = document.documentElement.dataset
-if (previewRetry || groupOnly) retryEvidence.publicationAttempts = '0'
+if (allDevicesScenario || previewRetry || groupOnly)
+  retryEvidence.publicationAttempts = '0'
 if (startersScenario) {
   retryEvidence.declarationWrites = '0'
   retryEvidence.profileWrites = '0'
@@ -872,7 +878,32 @@ window.fetch = async (input, init) => {
                   serialNumber: 'FIXTURE-GROUP-SERIAL',
                 },
               ]
-            : enrolments,
+            : fixtureMode === 'firewall-targets'
+              ? [
+                  { ...enrolments[0], osVersion: '15.1' },
+                  { ...mobile, modelFamily: 'iPhone' },
+                  {
+                    ...enrolments[0],
+                    enrolmentId: id(33),
+                    platform: null,
+                    modelFamily: null,
+                    deviceName: 'Unknown device',
+                    serialNumber: null,
+                  },
+                ]
+              : fixtureMode === 'two-macs' ||
+                  fixtureMode === 'profile-revisions'
+                ? [
+                    enrolments[0],
+                    {
+                      ...enrolments[0],
+                      enrolmentId: id(2),
+                      deviceName: 'Second Mac',
+                      serialNumber: null,
+                      osVersion: '15.0',
+                    },
+                  ]
+                : enrolments,
         nextCursor: null,
       })
     }
@@ -949,9 +980,11 @@ window.fetch = async (input, init) => {
       }
       if (
         JSON.stringify(workload.includeGroups) !==
-          JSON.stringify([groupOnly ? group.id : builtIn.id]) ||
+          JSON.stringify([
+            groupOnly || namedAssignment ? group.id : builtIn.id,
+          ]) ||
         JSON.stringify(workload.excludeGroups) !==
-          JSON.stringify(groupOnly ? [] : [group.id])
+          JSON.stringify(groupOnly || namedAssignment ? [] : [group.id])
       )
         break
       if (previewRetry) {
@@ -959,6 +992,10 @@ window.fetch = async (input, init) => {
         if (previewAttempts === 1) return new Response(null, { status: 503 })
       }
       previewed = workloads
+      if (blockedDirect)
+        retryEvidence.previewCount = String(
+          Number(retryEvidence.previewCount ?? 0) + 1,
+        )
       if (groupOnly) retryEvidence.previewSource = workload.sourceId
       if (profileRevisions && assigned.length > 0)
         retryEvidence.reusedWorkload = String(
@@ -967,17 +1004,17 @@ window.fetch = async (input, init) => {
       return Response.json({
         id: id(14),
         asOf: date,
-        expiresAt: '2026-01-01T00:01:00Z',
+        expiresAt: '2099-01-01T00:01:00Z',
         total: 2,
-        publishable: true,
+        publishable: !blockedDirect,
         counts: {
-          included: 1,
-          excluded: 1,
-          unknown: 0,
+          included: previewAttempts > 2 ? 0 : 1,
+          excluded: blockedDirect ? 0 : previewAttempts > 2 ? 2 : 1,
+          unknown: blockedDirect ? 1 : 0,
           conflicting: 0,
-          add: 1,
+          add: previewAttempts > 2 ? 0 : 1,
           change: 0,
-          withdraw: 0,
+          withdraw: previewAttempts > 2 ? 1 : 0,
           unchanged: 1,
         },
       })
@@ -986,8 +1023,16 @@ window.fetch = async (input, init) => {
       if ((!previewRetry && !groupOnly) || previewed.length !== 1) break
       return Response.json({
         items: [
-          { enrolmentId: id(20), class: 'included', delta: 'add' },
-          { enrolmentId: id(1), class: 'excluded', delta: 'unchanged' },
+          {
+            enrolmentId: id(20),
+            class: previewAttempts > 2 ? 'excluded' : 'included',
+            delta: previewAttempts > 2 ? 'withdraw' : 'add',
+          },
+          {
+            enrolmentId: id(1),
+            class: blockedDirect ? 'unknown' : 'excluded',
+            delta: 'unchanged',
+          },
         ].map((row) => ({
           ...row,
           deviceId: row.enrolmentId,
@@ -1008,7 +1053,10 @@ window.fetch = async (input, init) => {
         complete: true,
       })
     case `/api/v1/mdm/cohorts/previews/${id(14)}/publish`:
-      if ((previewRetry || groupOnly) && init?.method === 'POST')
+      if (
+        (allDevicesScenario || previewRetry || groupOnly) &&
+        init?.method === 'POST'
+      )
         retryEvidence.publicationAttempts = String(++publicationAttempts)
       if (
         (!groupOnly && !allDevicesScenario) ||
@@ -1474,7 +1522,7 @@ function render(identity: object) {
   root.render(
     <CapabilityProvider
       role={walk || groupOnly ? humanRoles.Admin : 'custom'}
-      ownerAuthority={startersScenario}
+      ownerAuthority={startersScenario || blockedDirect}
       capabilities={
         fixtureMode === 'block-app' ||
         fixtureMode === 'block-app-fleet' ||
