@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Badge,
@@ -15,6 +15,7 @@ import {
   Timestamp,
 } from '../../components'
 import { actionClassName } from '../../components/action-class-name'
+import {consoleAPIErrorIsPermission, toConsoleAPIError} from '../../lib/console-api-error'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
@@ -108,6 +109,7 @@ export function UbuntuUpdateDetailPage({
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
+  const listState = useLocation().state?.listState
   const generation = useRef(0)
   const inFlight = useRef(0)
 
@@ -127,6 +129,11 @@ export function UbuntuUpdateDetailPage({
           },
           (err: unknown) => {
             if (seq !== generation.current) return
+            const fault = toConsoleAPIError(err)
+            if (fault && consoleAPIErrorIsPermission(fault)) {
+              setDetail(null)
+              setConfirmCancel(false)
+            }
             setErrorState({
               runId: targetRunId,
               message: ubuntuErrorMessage(err, 'read'),
@@ -175,7 +182,7 @@ export function UbuntuUpdateDetailPage({
     <Link
       className={actionClassName({ variant: 'link' })}
       data-slot="button"
-      to="/activity/ubuntu-security-updates"
+      to={typeof listState === 'string' && listState !== '' ? '/activity/ubuntu-security-updates?' + new URLSearchParams({state:listState}) : '/activity/ubuntu-security-updates'}
     >
       Back to Ubuntu security updates
     </Link>

@@ -13,6 +13,7 @@ import {
   Table,
   Timestamp,
 } from '../../components'
+import {consoleAPIErrorIsPermission, toConsoleAPIError} from '../../lib/console-api-error'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
@@ -48,6 +49,7 @@ export function UbuntuUpdatesPage({
   const [loadedFilter, setLoadedFilter] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [errorFilter, setErrorFilter] = useState<string | null>(null)
+  const [deniedFilter, setDeniedFilter] = useState<string | null>(null)
   const generation = useRef(0)
   const inFlight = useRef(0)
 
@@ -66,9 +68,17 @@ export function UbuntuUpdatesPage({
             setNextCursor(result.nextCursor)
             setLoadedFilter(filter)
             setErrorFilter(null)
+            setDeniedFilter(null)
           },
-          () => {
+          (error: unknown) => {
             if (seq !== generation.current) return
+            const fault = toConsoleAPIError(error)
+            if (fault && consoleAPIErrorIsPermission(fault)) {
+              setItems([])
+              setNextCursor(null)
+              setLoadedFilter(null)
+              setDeniedFilter(filter)
+            }
             setErrorFilter(filter)
           },
         )
@@ -111,8 +121,16 @@ export function UbuntuUpdatesPage({
       if (requestGeneration !== generation.current) return
       setItems((prev) => [...prev, ...result.items])
       setNextCursor(result.nextCursor)
-    } catch {
+      setErrorFilter(null)
+    } catch (error) {
       if (requestGeneration !== generation.current) return
+      const fault = toConsoleAPIError(error)
+            if (fault && consoleAPIErrorIsPermission(fault)) {
+        setItems([])
+        setNextCursor(null)
+        setLoadedFilter(null)
+        setDeniedFilter(filter)
+      }
       setErrorFilter(filter)
     } finally {
       if (requestGeneration === generation.current) setLoadingMore(false)
@@ -162,6 +180,8 @@ export function UbuntuUpdatesPage({
     >
       {loading ? (
         <DataLoadingState label="Loading Ubuntu security updates" rows={4} />
+      ) : deniedFilter === stateFilter ? (
+        <p role="alert">You are not permitted to read these update runs.</p>
       ) : hasCurrentError && visibleItems.length === 0 ? (
         <DataErrorState
           subject="Ubuntu security updates"
@@ -184,6 +204,7 @@ export function UbuntuUpdatesPage({
         />
       ) : (
         <>
+          {hasCurrentError && <p role="alert">The latest read failed. Showing the last loaded runs. Refresh to check the current state.</p>}
           <Table
             caption="Authorised Ubuntu 24.04 security update requests"
             columns={[
@@ -262,7 +283,7 @@ export function UbuntuUpdatesPage({
                 key: 'runId',
                 header: 'Run',
                 render: (row) => (
-                  <Link to={`/activity/ubuntu-security-updates/${row.runId}`}>
+                  <Link state={{ listState: stateFilter }} to={`/activity/ubuntu-security-updates/${row.runId}`}>
                     View details
                   </Link>
                 ),
