@@ -818,24 +818,33 @@ function MembersTab({
       header: 'Device',
       primary: true,
       sortKey: 'name',
-      render: (row) =>
-        canOpenDevices ? (
+      render: (row) => {
+        if (!canOpenDevices) return row.name
+        const context = [
+          row.logicalName ? `Logical name: ${row.logicalName}` : '',
+          (sameNames.get(row.name.trim().toLowerCase()) ?? 0) > 1
+            ? row.disambiguator
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        const description = `group-member-context-${row.key}`
+        return (
           <>
-            <Link to={row.path}>{row.name}</Link>
-            {row.logicalName ? (
-              <small className="group-record__device-context">
-                Logical name: {row.logicalName}
-              </small>
-            ) : null}
-            {(sameNames.get(row.name.trim().toLowerCase()) ?? 0) > 1 ? (
-              <small className="group-record__device-context">
-                {row.disambiguator}
+            <Link
+              to={row.path}
+              aria-describedby={context ? description : undefined}
+            >
+              {row.name}
+            </Link>
+            {context ? (
+              <small className="group-record__device-context" id={description}>
+                {context}
               </small>
             ) : null}
           </>
-        ) : (
-          row.name
-        ),
+        )
+      },
     },
     {
       key: 'source',

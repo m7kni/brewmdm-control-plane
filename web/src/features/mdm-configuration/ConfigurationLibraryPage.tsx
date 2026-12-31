@@ -390,7 +390,7 @@ function LibraryFilters({
       </label>
       <Input
         id="configuration-search"
-        className="font-mono"
+        className="font-mono sm:w-64"
         placeholder="Name, identifier or platform"
         value={query}
         onChange={(event) => onChange({ search: event.target.value })}
@@ -414,6 +414,7 @@ function LibraryFilters({
       </label>
       <NativeSelect
         id="configuration-state"
+        className="sm:w-40"
         value={view.state ?? ''}
         onChange={(event) =>
           onChange({
@@ -454,7 +455,10 @@ function LoadedLibrary({
   const { state: groups } = useAssignedGroups()
   return (
     <>
-      <StatStrip stats={statCells(libraryStats(library.items))} />
+      <StatStrip
+        stats={statCells(libraryStats(library.items))}
+        className="grid grid-cols-3 [&>*]:px-2 [&>*]:py-2 sm:[&>*]:px-3"
+      />
       {library.status === 'partial' ? (
         <p role="status" className="px-6 py-2 text-sm">
           <StatusWord status="warn" note="partial" />

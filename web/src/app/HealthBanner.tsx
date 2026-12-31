@@ -888,7 +888,9 @@ export function HealthPill({
       aria-label={`Platform health ${count || readState === 'checked' ? state.label : state.label.toLowerCase()}${note ? ' ' + note : ''}, open System settings`}
     >
       <StatusWord {...state} />
-      {note ? <span className="platform-health-pill__note">{note}</span> : null}
+      {note ? (
+        <span className="platform-health-pill__note">{` ${note}`}</span>
+      ) : null}
     </Link>
   )
 }

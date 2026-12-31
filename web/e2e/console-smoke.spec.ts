@@ -8244,7 +8244,10 @@ test('Dashboard returns to the same policy evidence for a current Mac with stale
     page.getByText('Homebrew operation boundary', { exact: true }),
   ).toBeVisible()
   await page.getByRole('link', { name: 'Back to results', exact: true }).click()
-  await expect(page).toHaveURL(localOrigin + '/#policy-deviations')
+  await expect(page).toHaveURL(
+    localOrigin + '/#policy-deviation-agent-' + device.id,
+  )
+  await expect(mac).toBeFocused()
   await expect(mac).toBeInViewport()
   await expect(review).toContainText('Homebrew')
 })
@@ -14575,6 +14578,25 @@ test('service certificate configurations use the initial 1440 × 900 viewport', 
   await expect(search).toBeInViewport({ ratio: 0.999 })
   await expect(create).toBeInViewport({ ratio: 0.999 })
 
+  await page.setViewportSize({ width: 390, height: 844 })
+  const officeRow = rows.filter({
+    has: page.getByRole('link', {
+      name: 'Office network (office-network)',
+      exact: true,
+    }),
+  })
+  await expect(officeRow).toBeVisible()
+  await expect(table.getByRole('button', { name: 'Revision' })).toBeVisible()
+  await expect(officeRow.locator('td').nth(1)).toHaveAttribute(
+    'data-label',
+    'Revision',
+  )
+  await expect(edit).toBeVisible()
+  expect(
+    await table.evaluate((el) => el.getBoundingClientRect().right),
+  ).toBeLessThanOrEqual(390)
+  await page.setViewportSize({ width: 1440, height: 900 })
+
   const caLink = page.getByRole('link', { name: 'Built-in CA', exact: true })
   await expect(caLink).toBeInViewport({ ratio: 0.999 })
   await caLink.click()
@@ -16801,6 +16823,34 @@ test('profile deployment results survive a device evidence round trip', async ({
   await expect(
     page.getByRole('table', { name: 'Profile delivery receipts' }),
   ).toContainText(receipt.status)
+})
+
+test('the longest software navigation keeps every section accessible on a laptop', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await installConsole(page, { signedInOwner: true })
+  await page.goto('/software')
+  const nav = page.getByRole('navigation', { name: 'Sections', exact: true })
+  const active = nav.getByRole('link', { name: 'Packages', exact: true })
+  const last = nav.getByRole('link', { name: 'Homebrew settings', exact: true })
+  await expect(active).toHaveAttribute('aria-current', 'page')
+  await expect(last).toHaveCount(1)
+  for (const label of ['Overview', 'Activity', 'Settings']) {
+    await expect(
+      nav.getByRole('link', { name: label, exact: true }),
+    ).toBeInViewport({ ratio: 1 })
+  }
+  await last.focus()
+  await expect(last).toBeInViewport({ ratio: 1 })
+  await expect(
+    nav.getByRole('link', { name: 'Overview', exact: true }),
+  ).toBeInViewport({ ratio: 1 })
+  await expect(
+    page.locator('#console-session-panel .session-menu__summary'),
+  ).toBeInViewport({
+    ratio: 0.99,
+  })
 })
 
 test('the side rail changes section without reloading the console', async ({
@@ -19173,6 +19223,13 @@ test('software workflows show configured apps before observations and open indep
   })
   await page.goto('/')
   await openConsoleSection(page, 'Software')
+  const relatedSoftware = page.getByRole('button', {
+    name: 'Related software',
+    exact: true,
+  })
+  await expect(relatedSoftware).toHaveAttribute('aria-expanded', 'false')
+  await relatedSoftware.click()
+  await expect(relatedSoftware).toHaveAttribute('aria-expanded', 'true')
   const workflows = page.getByRole('navigation', { name: 'Software workflows' })
   await expect(
     workflows.getByRole('link', { name: 'Installed', exact: true }),
@@ -19586,9 +19643,12 @@ test('quiet hours reviews named current members and requires review after a memb
   })
   await page.goto('/')
   await openConsoleSection(page, 'Compliance')
+  const related = page.getByRole('button', { name: 'Related compliance pages' })
+  await related.click()
+  await expect(related).toHaveAttribute('aria-expanded', 'true')
   await page
     .getByRole('navigation', { name: 'Compliance management' })
-    .getByRole('link', { name: 'Quiet hours' })
+    .getByRole('link', { name: 'Manage quiet hours', exact: true })
     .click()
   await page.getByRole('button', { name: 'Create quiet hours' }).click()
   const dialog = page.getByRole('dialog', { name: 'Create quiet hours' })

@@ -589,12 +589,12 @@ test('the policy count and attention finding link to the same admitted devices f
   const readback = review(markup)
   assert.deepEqual(renderedLinks(readback), [
     {
-      href: `/devices/${dual}?tab=compliance&returnTo=%2F%23policy-deviations`,
+      href: `/devices/${dual}?tab=compliance&returnTo=%2F%23policy-deviation-agent-${dual}`,
       text: 'Dual Mac',
     },
     {
-      href: `/devices/enrolments/${mdm}?tab=compliance&returnTo=%2F%23policy-deviations`,
-      text: `iPad · ${mdm}`,
+      href: `/devices/enrolments/${mdm}?tab=compliance&returnTo=%2F%23policy-deviation-enrolment-${mdm}#device-posture`,
+      text: 'iPad',
     },
   ])
   const rows = Array.from(

@@ -1,0 +1,30 @@
+.ade-filters__toggle,
+.ade-filters__applied {
+  display: none;
+}
+
+.ade-filters__additional {
+  display: contents;
+}
+
+@media (max-width: 39.99rem) {
+  .ade-filters__toggle {
+    display: inline-flex;
+  }
+
+  .ade-filters__additional[data-expanded='false'] {
+    display: none;
+  }
+
+  .ade-filters__applied {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--color-fg-soft);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+  }
+}

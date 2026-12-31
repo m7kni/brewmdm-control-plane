@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import {
   createOwnerApiClient,
   type DashboardManagementCounts,
@@ -47,6 +47,7 @@ import {
 import { consoleHref } from '../../lib/console-links'
 import { declarationFocusPrefix } from '../../lib/ddm-declaration-evidence'
 import { hasCurrentMaintenanceFailure } from '../../lib/maintenance-health'
+import { useFragmentScroll } from '../../lib/use-fragment-scroll'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import {
   connectorStateLabels,
@@ -586,16 +587,13 @@ function policyDeviationHref(
   return dashboardDeviceLists.policyDeviation
 }
 
-const policyDeviceColumns: readonly TableColumn<DashboardPolicyDevice>[] = [
-  {
-    key: 'name',
-    header: 'Device',
-    primary: true,
-    render: (device) =>
-      device.source === 'enrolment'
-        ? `${device.name} · ${device.id}`
-        : device.name,
-  },
+const policyResultAnchorPrefix = 'policy-deviation-'
+
+function policyResultAnchor(device: DashboardPolicyDevice): string {
+  return `${policyResultAnchorPrefix}${device.source}-${device.id}`
+}
+
+const policyEvidenceColumns: readonly TableColumn<DashboardPolicyDevice>[] = [
   {
     key: 'source',
     header: 'Policy failure',
@@ -618,15 +616,75 @@ function PolicyDeviationReview({
 }: {
   readonly tile: FleetDashboard['policyDeviation']
 }) {
-  if (tile?.devices === undefined || tile.devices.length === 0) return null
+  const { hash, key } = useLocation()
+  const focusedReturn = useRef<string | null>(null)
+  const devices = tile?.devices
+  useFragmentScroll({
+    enabled: hash === '#policy-deviations',
+    pending: devices === undefined,
+  })
+  useEffect(() => {
+    if (
+      !hash.startsWith(`#${policyResultAnchorPrefix}`) ||
+      focusedReturn.current === key
+    )
+      return
+    const link = document.getElementById(hash.slice(1))
+    if (!(link instanceof HTMLAnchorElement)) return
+    focusedReturn.current = key
+    link.focus({ preventScroll: true })
+    link.scrollIntoView({ block: 'center', inline: 'nearest' })
+  }, [devices, hash, key])
+  if (tile === undefined || devices === undefined || devices.length === 0)
+    return null
+
+  const names = new Map<string, number>()
+  for (const { name } of devices) {
+    const label = name.trim().toLowerCase()
+    names.set(label, (names.get(label) ?? 0) + 1)
+  }
+  const columns: readonly TableColumn<DashboardPolicyDevice>[] = [
+    {
+      key: 'name',
+      header: 'Device',
+      primary: true,
+      render: (device) => {
+        const anchor = policyResultAnchor(device)
+        const reference =
+          (names.get(device.name.trim().toLowerCase()) ?? 0) > 1
+            ? `${device.source === 'agent' ? 'Agent record' : 'Enrolment'} ${device.id.slice(-12)}`
+            : null
+        const record = deviceRecordHref(
+          device.source,
+          device.id,
+          'compliance',
+          {
+            returnTo: `/#${anchor}`,
+          },
+        )
+        return (
+          <Link
+            id={anchor}
+            className="dashboard-policy-result"
+            to={device.homebrew ? record : `${record}#device-posture`}
+          >
+            <span>{device.name}</span>
+            {reference === null ? null : <small>{reference}</small>}
+          </Link>
+        )
+      },
+    },
+    ...policyEvidenceColumns,
+  ]
+
   return (
     <section id="policy-deviations">
       <Panel>
         <h2 className="ui-panel__title">Devices with policy deviations</h2>
-        {tile.devices.length < tile.count ? (
+        {devices.length < tile.count ? (
           <p role="status">
-            Showing the latest {tile.devices.length} of {tile.count} devices
-            with recorded deviations.{' '}
+            Showing the latest {devices.length} of {tile.count} devices with
+            recorded deviations.{' '}
             <Link to={dashboardDeviceLists.policyDeviation}>
               Review Homebrew policy deviations
             </Link>
@@ -638,15 +696,11 @@ function PolicyDeviationReview({
         ) : null}
         <Table
           caption="Devices with recorded policy deviations"
-          columns={policyDeviceColumns}
-          rows={tile.devices}
-          rowKey={(device) => `${device.source}:${device.id}`}
-          rowHref={(device) =>
-            deviceRecordHref(device.source, device.id, 'compliance', {
-              returnTo: '/#policy-deviations',
-            })
-          }
+          columns={columns}
+          rows={devices}
+          rowKey={policyResultAnchor}
           density="dense"
+          layout="cards"
         />
       </Panel>
     </section>

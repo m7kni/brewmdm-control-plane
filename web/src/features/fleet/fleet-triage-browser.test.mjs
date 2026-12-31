@@ -694,6 +694,189 @@ for (const colorScheme of ['light', 'dark']) {
 }
 
 test(
+  'fresh inventory record links keep filtered paging without copying unrelated parameters',
+  { timeout: 60_000 },
+  async (t) => {
+    const source = await browser.newPage({ serviceWorkers: 'block' })
+    const fresh = await browser.newPage({ serviceWorkers: 'block' })
+    t.after(() => Promise.all([source.close(), fresh.close()]))
+    const check = expect.configure({ timeout: 10_000 })
+    const options = {
+      readDevices: (url) =>
+        url.searchParams.has('cursor')
+          ? { items: ordinaryDevices.slice(20), nextCursor: null }
+          : { items: ordinaryDevices.slice(0, 20), nextCursor: 'fixture-next' },
+    }
+    await serveInventory(source, options)
+    const freshReads = await serveInventory(fresh, options)
+    const url = `${origin}/devices?view=triage&search=Lab+Mac&sort=name&direction=asc&unrelated=discard&cursor=not-a-return-cursor&user=out-of-scope&adePages=25`
+    await source.goto(url)
+    await source.getByRole('button', { name: 'Next page', exact: true }).click()
+    const targetId = ordinaryDevices[26].id
+    const target = source.getByRole('link', { name: 'Lab Mac 27', exact: true })
+    await check(target).toBeVisible()
+    const record = new URL(await target.getAttribute('href'), origin)
+    assert.equal(record.pathname, `/devices/${targetId}`)
+    const expected = `/devices?view=triage&search=Lab+Mac&sort=name&direction=asc&devicePage=2#fleet-row-agent%3A${targetId}`
+    assert.equal(
+      record.searchParams.get('returnTo'),
+      expected,
+      'a copied result link retains only the authorised filter, sort, page and target',
+    )
+    assert.deepEqual([...record.searchParams.keys()], ['returnTo'])
+
+    await fresh.goto(record.href)
+    const detail = fresh.locator('.device-record')
+    await check(detail).toBeVisible()
+    const back = detail.getByRole('link', { name: 'Back to results' })
+    await check(back).toHaveAttribute('href', expected)
+    await back.click()
+    const restored = fresh.getByRole('link', {
+      name: 'Lab Mac 27',
+      exact: true,
+    })
+    await check(restored).toBeFocused()
+    await check(restored).toBeInViewport()
+    await check(fresh).toHaveURL(`${origin}${expected}`)
+    assert.equal(
+      freshReads.filter(
+        ([, path, search]) =>
+          path === '/api/v1/devices' &&
+          new URLSearchParams(search).get('cursor') === 'fixture-next',
+      ).length,
+      1,
+    )
+
+    const outside = new URL(record)
+    outside.searchParams.set(
+      'returnTo',
+      '//outside.invalid/devices?search=Lab+Mac',
+    )
+    await fresh.goto(outside.href)
+    await check(detail).toBeVisible()
+    await check(back).toHaveCount(0)
+
+    await fresh.route(`${origin}/api/v1/devices/${targetId}`, (route) =>
+      route.fulfill({ status: 403, json: { error: 'forbidden' } }),
+    )
+    await fresh.goto(record.href)
+    await check(
+      fresh
+        .getByRole('alert')
+        .filter({ hasText: /device/u })
+        .first(),
+    ).toBeVisible()
+    await check(detail).toHaveCount(0)
+    await check(back).toHaveCount(0)
+  },
+)
+
+for (const view of ['', 'view=triage&']) {
+  test(
+    `fresh inventory record links restore explicit columns alone (${view ? 'Triage' : 'All devices'})`,
+    { timeout: 60_000 },
+    async (t) => {
+      const source = await browser.newPage({ serviceWorkers: 'block' })
+      const fresh = await browser.newPage({ serviceWorkers: 'block' })
+      t.after(() => Promise.all([source.close(), fresh.close()]))
+      const check = expect.configure({ timeout: 10_000 })
+      await serveInventory(source)
+      await serveInventory(fresh)
+      const target = (page) =>
+        page.getByRole('link', { name: 'Lab Mac 03', exact: true })
+      const id = ordinaryDevices[2].id
+      const base = `${origin}/devices?${view}columns=`
+      await source.goto(base + 'unknown,,invalid')
+      await check(target(source)).toHaveAttribute('href', `/devices/${id}`)
+
+      await source.goto(base + 'platform,lastSeenAt')
+      const record = new URL(await target(source).getAttribute('href'), origin)
+      await fresh.goto(record.href)
+      const expected = `/devices?${view}columns=platform%2ClastSeenAt#fleet-row-agent%3A${id}`
+      const back = fresh.getByRole('link', { name: 'Back to results' })
+      await check(back).toHaveAttribute('href', expected)
+      await back.click()
+      await check(fresh).toHaveURL(origin + expected)
+      await check(target(fresh)).toBeFocused()
+      await check(target(fresh)).toBeInViewport()
+      const row = fresh.getByRole('row').filter({ has: target(fresh) })
+      await check(row.locator('[data-label="Platform"]')).toBeVisible()
+      await check(row.locator('[data-label="Last seen"]')).toBeVisible()
+      await check(row.locator('[data-label="Management"]')).toHaveCount(0)
+
+      await source.goto(
+        base + 'platform,unknown,platform,lastSeenAt&unrelated=omit',
+      )
+      await check(target(source)).toHaveAttribute(
+        'href',
+        record.pathname + record.search,
+      )
+    },
+  )
+}
+
+test(
+  'fresh inventory record links keep manual source depth while ordinary links stay short',
+  { timeout: 60_000 },
+  async (t) => {
+    const source = await browser.newPage({ serviceWorkers: 'block' })
+    const fresh = await browser.newPage({ serviceWorkers: 'block' })
+    t.after(() => Promise.all([source.close(), fresh.close()]))
+    const check = expect.configure({ timeout: 10_000 })
+    const options = {
+      readDevices: (url) =>
+        url.searchParams.has('cursor')
+          ? { items: ordinaryDevices.slice(8, 9), nextCursor: null }
+          : { items: ordinaryDevices.slice(0, 8), nextCursor: 'manual-next' },
+    }
+    await serveInventory(source, options)
+    const reads = await serveInventory(fresh, options)
+    const first = source.getByRole('link', { name: 'Lab Mac 01', exact: true })
+    for (const path of [
+      '/devices',
+      '/devices?search=++',
+      '/devices?view=triage',
+    ]) {
+      await source.goto(origin + path)
+      await check(first).toHaveAttribute('href', `/devices/${firstDeviceId}`)
+    }
+
+    await source
+      .getByRole('button', { name: 'Load more devices', exact: true })
+      .click()
+    const targetId = ordinaryDevices[8].id
+    const target = source.getByRole('link', { name: 'Lab Mac 09', exact: true })
+    await check(target).toBeVisible()
+    const record = new URL(await target.getAttribute('href'), origin)
+    const expected = `/devices?view=triage&agentPages=2#fleet-row-agent%3A${targetId}`
+    assert.equal(
+      record.searchParams.get('returnTo'),
+      expected,
+      'a copied result link retains the loaded page depth without an opaque cursor',
+    )
+    await fresh.goto(record.href)
+    await check(
+      fresh.getByRole('link', { name: 'Back to results' }),
+    ).toHaveAttribute('href', expected)
+    await fresh.getByRole('link', { name: 'Back to results' }).click()
+    const restored = fresh.getByRole('link', {
+      name: 'Lab Mac 09',
+      exact: true,
+    })
+    await check(restored).toBeFocused()
+    await check(restored).toBeInViewport()
+    assert.equal(
+      reads.filter(
+        ([, path, search]) =>
+          path === '/api/v1/devices' &&
+          new URLSearchParams(search).get('cursor') === 'manual-next',
+      ).length,
+      1,
+    )
+  },
+)
+
+test(
   'Triage shares controls, preserves legacy scope and saves a preset',
   { timeout: 60_000 },
   async (t) => {
@@ -856,11 +1039,25 @@ for (const fromTriage of [false, true]) {
       })
       await expect(target).toBeVisible()
       const views = page.getByRole('navigation', { name: 'Device views' })
-      await views.getByRole('link', { name: targetView, exact: true }).click()
+      const switchView = views.getByRole('link', {
+        name: targetView,
+        exact: true,
+      })
+      // The same row exists before and after both transitions. Verify that
+      // the pager and then the destination view have committed before opening it.
+      await expect(switchView).toHaveAttribute('href', /[?&]mdmPages=2(?:&|$)/u)
+      await switchView.click()
+      await expect(switchView).toHaveAttribute('aria-current', 'page')
       await expect(target).toBeVisible()
+      const view = fromTriage ? '' : 'view=triage&'
+      const expected = `/devices?${view}mdmPages=2#fleet-row-mdm%3A${second.enrolmentId}`
+      await expect(target).toHaveAttribute(
+        'href',
+        `/devices/enrolments/${second.enrolmentId}?${new URLSearchParams({ returnTo: expected })}`,
+      )
       await target.click()
       const back = page.getByRole('link', { name: 'Back to results' })
-      await expect(back).toHaveAttribute('href', /mdmPages=2/u)
+      await expect(back).toHaveAttribute('href', expected)
       await back.click()
       await expect(target).toBeFocused()
       await expect(target).toBeInViewport()

@@ -1,6 +1,17 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+} from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
-import { NativeSelect, NativeSelectOption } from '@m7kni/ui'
+import {
+  Button as DisclosureButton,
+  NativeSelect,
+  NativeSelectOption,
+} from '@m7kni/ui'
 import { createOwnerApiClient, OwnerApiError } from '../../admin-api'
 import { CapabilityContext } from '../../auth/CapabilityContext'
 import { ConsoleAPIError } from '../../lib/console-api-error'
@@ -60,6 +71,7 @@ import { AddToWaveDialog } from '../migration-waves/AddToWaveDialog'
 import { DeviceManagedAppRequests } from '../requests/DeviceManagedAppRequests'
 import { DeviceBetaPolicy, type BetaPolicyAPI } from './device-beta-policy'
 import { AppleBusinessDeviceLookup } from './apple-business-activity-action'
+import './ade-filters.css'
 
 function Time({ value }: { readonly value: string | null }) {
   return value === null ? (
@@ -237,14 +249,18 @@ function observedProfile(device: ADEDevice) {
 function ADEFilterControls({
   page,
   draft,
+  filters,
   onDraft,
   onApply,
 }: {
   readonly page: ADEFilteredPage | null
   readonly draft: ADEFilters
+  readonly filters: ADEFilters
   readonly onDraft: (filters: ADEFilters) => void
   readonly onApply: (filters: ADEFilters) => void
 }) {
+  const additionalId = useId()
+  const [additional, setAdditional] = useState(false)
   const update = (key: keyof ADEFilters, value: string) =>
     onDraft({ ...draft, [key]: value })
   const rows = page?.devices ?? []
@@ -256,10 +272,38 @@ function ADEFilterControls({
   }
   const models = distinctOptions(rows.flatMap((device) => device.model ?? []))
   const count = page?.fleetNoProfileCount
+  const assignmentOptions = Object.entries(assignmentLabels).map(
+    ([value, label]) => ({ value, label }),
+  )
+  const enrolmentOptions = [
+    { value: 'enrolled', label: 'Enrolled' },
+    { value: 'awaiting', label: 'Awaiting enrolment' },
+  ]
+  const active = [
+    ['Serial number', filters.serial.trim()],
+    [
+      'Assignment state',
+      assignmentOptions.find(({ value }) => value === filters.assignment)
+        ?.label ?? filters.assignment,
+    ],
+    [
+      'ADE enrolment',
+      enrolmentOptions.find(({ value }) => value === filters.enrolment)
+        ?.label ?? filters.enrolment,
+    ],
+    [
+      'Profile',
+      filters.profile === 'none'
+        ? 'No profile'
+        : filters.profile.replace(/^profile:/u, ''),
+    ],
+    ['Model', filters.model],
+  ].filter(([, value]) => value !== '')
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
+        setAdditional(false)
         onApply(draft)
       }}
     >
@@ -271,72 +315,86 @@ function ADEFilterControls({
             onChange={(event) => update('serial', event.currentTarget.value)}
           />
         </Field>
-        <DeviceFilter
-          label="Assignment state"
-          all="All assignment states"
-          value={draft.assignment}
-          options={Object.entries(assignmentLabels).map(([value, label]) => ({
-            value,
-            label,
-          }))}
-          onChange={(value) => update('assignment', value)}
-        />
-        <DeviceFilter
-          label="ADE enrolment"
-          all="All enrolment states"
-          value={draft.enrolment}
-          options={[
-            { value: 'enrolled', label: 'Enrolled' },
-            { value: 'awaiting', label: 'Awaiting enrolment' },
-          ]}
-          onChange={(value) => update('enrolment', value)}
-        />
-        <Field id="ade-filter-profile" label="Profile UUID" hint="Exact match">
-          <input
-            list="ade-profile-suggestions"
-            disabled={draft.profile === 'none'}
-            value={
-              draft.profile.startsWith('profile:')
-                ? draft.profile.slice('profile:'.length)
-                : ''
-            }
-            onChange={(event) =>
-              update(
-                'profile',
-                event.currentTarget.value
-                  ? `profile:${event.currentTarget.value}`
-                  : '',
-              )
-            }
+        <DisclosureButton
+          type="button"
+          variant="outline"
+          className="ade-filters__toggle"
+          aria-expanded={additional}
+          aria-controls={additionalId}
+          onClick={() => setAdditional((open) => !open)}
+        >
+          Additional filters
+        </DisclosureButton>
+        <div
+          id={additionalId}
+          className="ade-filters__additional"
+          data-expanded={additional}
+        >
+          <DeviceFilter
+            label="Assignment state"
+            all="All assignment states"
+            value={draft.assignment}
+            options={assignmentOptions}
+            onChange={(value) => update('assignment', value)}
           />
-        </Field>
-        <datalist id="ade-profile-suggestions">
-          {[...profileNames].map(([uuid, name]) => (
-            <option key={uuid} value={uuid} label={name} />
-          ))}
-        </datalist>
-        <label>
-          <input
-            type="checkbox"
-            checked={draft.profile === 'none'}
-            onChange={(event) =>
-              update('profile', event.currentTarget.checked ? 'none' : '')
-            }
-          />{' '}
-          {count == null ? 'No profile' : `No profile (${count})`}
-        </label>
-        <Field id="ade-filter-model" label="Model" hint="Exact match">
-          <input
-            list="ade-model-suggestions"
-            value={draft.model}
-            onChange={(event) => update('model', event.currentTarget.value)}
+          <DeviceFilter
+            label="ADE enrolment"
+            all="All enrolment states"
+            value={draft.enrolment}
+            options={enrolmentOptions}
+            onChange={(value) => update('enrolment', value)}
           />
-        </Field>
-        <datalist id="ade-model-suggestions">
-          {models.map(({ value }) => (
-            <option key={value} value={value} />
-          ))}
-        </datalist>
+          <Field
+            id="ade-filter-profile"
+            label="Profile UUID"
+            hint="Exact match"
+          >
+            <input
+              list="ade-profile-suggestions"
+              disabled={draft.profile === 'none'}
+              value={
+                draft.profile.startsWith('profile:')
+                  ? draft.profile.slice('profile:'.length)
+                  : ''
+              }
+              onChange={(event) =>
+                update(
+                  'profile',
+                  event.currentTarget.value
+                    ? `profile:${event.currentTarget.value}`
+                    : '',
+                )
+              }
+            />
+          </Field>
+          <datalist id="ade-profile-suggestions">
+            {[...profileNames].map(([uuid, name]) => (
+              <option key={uuid} value={uuid} label={name} />
+            ))}
+          </datalist>
+          <label>
+            <input
+              type="checkbox"
+              checked={draft.profile === 'none'}
+              onChange={(event) =>
+                update('profile', event.currentTarget.checked ? 'none' : '')
+              }
+            />{' '}
+            {count == null ? 'No profile' : `No profile (${count})`}
+          </label>
+          <Field id="ade-filter-model" label="Model" hint="Exact match">
+            <input
+              list="ade-model-suggestions"
+              value={draft.model}
+              onChange={(event) => update('model', event.currentTarget.value)}
+            />
+          </Field>
+          <datalist id="ade-model-suggestions">
+            {models.map(({ value }) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
+        </div>
         <Button type="submit" variant="secondary">
           Apply filters
         </Button>
@@ -345,12 +403,22 @@ function ADEFilterControls({
           variant="secondary"
           onClick={() => {
             onDraft(emptyFilters)
+            setAdditional(false)
             onApply(emptyFilters)
           }}
         >
           Clear filters
         </Button>
       </FilterBar>
+      {active.length === 0 ? null : (
+        <ul className="ade-filters__applied" aria-label="Applied ADE filters">
+          {active.map(([label, value]) => (
+            <li key={label}>
+              {label}: {value}
+            </li>
+          ))}
+        </ul>
+      )}
     </form>
   )
 }
@@ -933,6 +1001,7 @@ export function ADEDevicesBody({
           <ADEFilterControls
             page={page}
             draft={draft}
+            filters={filters}
             onDraft={setDraft}
             onApply={apply}
           />

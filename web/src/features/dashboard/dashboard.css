@@ -21,6 +21,18 @@
 
 .dashboard-page__header p,
 .dashboard-panel__description,
+.dashboard-policy-result {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-policy-result small {
+  display: block;
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-xs);
+}
+
 .dashboard-observation {
   margin: 0;
 }

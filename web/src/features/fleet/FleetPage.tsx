@@ -163,6 +163,10 @@ import {
   type TriageComplianceCoverage,
   type TriageFilter,
 } from './fleet-triage-model'
+import {
+  deviceRecordHref,
+  parseDeviceRecordHref,
+} from '../device-record/device-record-addressing'
 import './fleet.css'
 
 export { EndpointUpdateVariantBadge } from '../endpoint-update-variant'
@@ -2172,11 +2176,45 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const checkInWindow = showingFleetQuery
     ? deviceResult?.checkInWindow
     : undefined
+  // Rebuild the return only from controls this session can use and pages that
+  // have finished loading. The API cursors stay with their source readers.
+  const initialReturn = triage
+    ? new URLSearchParams({ view: 'triage' })
+    : new URLSearchParams()
+  if (triage && triageFilter !== 'all')
+    initialReturn.set('filter', triageFilter)
+  const returnQuery = fleetFiltersToSearchParams(fleetFilters, initialReturn)
+  if (fleetFilters.search?.trim() === '') returnQuery.delete('search')
+  if (!triage && showHidden) returnQuery.set('showHidden', '1')
+  if (sortAcrossPages && displayPage > 1)
+    returnQuery.set(sortedDisplayPageParam, String(displayPage))
+  for (const [source, depth] of [
+    [
+      'agentPages',
+      includesAgents && showingFleetQuery
+        ? Math.min(restoreAgentPages, pagesRead)
+        : 1,
+    ],
+    [
+      'mdmPages',
+      includesMDMOnly ? Math.min(restoreMDMPages, mdmPager.pagesRead) : 1,
+    ],
+    [
+      'adePages',
+      includesADE ? Math.min(restoreADEPages, adePager.pagesRead) : 1,
+    ],
+  ] as const)
+    if (depth > 1) returnQuery.set(source, String(depth))
+  const linkedColumns = parseFleetColumns(searchParameters.get('columns'))
+  if (linkedColumns.length > 0)
+    returnQuery.set('columns', linkedColumns.join(','))
+  const canShareReturn = returnQuery.size > (triage ? 1 : 0)
   const deviceTable =
     visibleRows.length > 0 ? (
       <DeviceTable
         canOpenGroup={canOpenGroup}
-        fleetSearch={searchParameters.toString()}
+        fleetSearch={returnQuery.toString()}
+        canShareReturn={canShareReturn}
         triage={triage}
         triageCoverage={triageCoverage}
         matchingRows={displayedRows}
@@ -3626,6 +3664,7 @@ function agentCell(
 function DeviceTable({
   canOpenGroup,
   fleetSearch,
+  canShareReturn,
   triage,
   triageCoverage,
   matchingRows,
@@ -3647,6 +3686,7 @@ function DeviceTable({
 }: {
   readonly canOpenGroup: boolean
   readonly fleetSearch: string
+  readonly canShareReturn: boolean
   readonly triage: boolean
   readonly triageCoverage: TriageComplianceCoverage
   readonly matchingRows: readonly AllDevicesRow[]
@@ -3694,6 +3734,13 @@ function DeviceTable({
       render: (row) => {
         const anchor = `fleet-row-${encodeURIComponent(row.key)}`
         const returnTo = `/devices${fleetSearch ? `?${fleetSearch}` : ''}#${anchor}`
+        const record = canShareReturn ? parseDeviceRecordHref(row.href) : null
+        const href =
+          record === null
+            ? row.href
+            : deviceRecordHref(record.source, record.id, record.tab, {
+                returnTo,
+              })
         const logicalName = rowLogicalName(row)
         const sameName =
           (nameCounts.get(row.name.trim().toLocaleLowerCase()) ?? 0) > 1
@@ -3716,7 +3763,7 @@ function DeviceTable({
             <Link
               id={anchor}
               className="fleet-table__device-link"
-              to={row.href}
+              to={href}
               state={{ fleetSearch, fleetReturnTo: returnTo }}
               title={row.name}
               aria-describedby={context ? `${anchor}-context` : undefined}

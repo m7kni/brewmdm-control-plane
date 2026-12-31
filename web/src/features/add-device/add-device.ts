@@ -134,3 +134,57 @@ export function addDeviceHref(selection: AddDeviceSelection): string {
     method: selection.platform === undefined ? undefined : selection.method,
   })
 }
+
+const setupReturnPaths = new Set([
+  consoleHref('mdm-onboarding'),
+  consoleHref('organisation'),
+  consoleHref('runtime-settings'),
+])
+
+function explicitAddDeviceSelection(
+  parameters: URLSearchParams,
+  platformKey: string,
+  methodKey: string,
+): AddDeviceSelection | null {
+  const platformValues = parameters.getAll(platformKey)
+  const methodValues = parameters.getAll(methodKey)
+  if (platformValues.length !== 1 || methodValues.length !== 1) return null
+  const platform = addDevicePlatforms.find(
+    ({ id }) => id === platformValues[0],
+  )?.id
+  if (platform === undefined) return null
+  const method = methodsForPlatform(platform).find(
+    (value) => value === methodValues[0],
+  )
+  return method === undefined ? null : { platform, method }
+}
+
+/** Carry only the method chosen on Add a device into supported setup pages. */
+export function addDeviceSetupHref(href: string, search: string): string {
+  const path = href.split(/[?#]/u, 1)[0]
+  if (path === undefined || !setupReturnPaths.has(path)) return href
+  const selected = explicitAddDeviceSelection(
+    new URLSearchParams(search),
+    'platform',
+    'method',
+  )
+  if (selected?.platform === undefined || selected.method === undefined)
+    return href
+  const url = new URL(href, 'https://console.invalid')
+  url.searchParams.set('fromPlatform', selected.platform)
+  url.searchParams.set('fromMethod', selected.method)
+  return `${url.pathname}${url.search}${url.hash}`
+}
+
+export function addDeviceSelectionFromSetup(
+  pathname: string,
+  search: string,
+): AddDeviceSelection | null {
+  return setupReturnPaths.has(pathname)
+    ? explicitAddDeviceSelection(
+        new URLSearchParams(search),
+        'fromPlatform',
+        'fromMethod',
+      )
+    : null
+}

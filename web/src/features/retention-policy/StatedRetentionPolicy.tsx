@@ -278,7 +278,12 @@ function StatedRetentionPolicyEditor({
         }}
       >
         {policy !== null ? (
-          <div className="stated-retention__table-wrap">
+          <div
+            className="stated-retention__table-wrap"
+            role="region"
+            aria-label="Retention periods by data class"
+            tabIndex={0}
+          >
             <table>
               <thead>
                 <tr>

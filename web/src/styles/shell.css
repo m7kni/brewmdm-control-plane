@@ -157,6 +157,19 @@
   content: '';
 }
 
+/* Keep the eight sections and account controls reachable even when the
+   active section contains more links than fit on a laptop. */
+.console-navigation .console-navigation__tabs {
+  max-height: max(
+    8rem,
+    calc(100dvh - 8 * (var(--row-table) + var(--space-1)) - 11rem)
+  );
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-fg-on-nav) 50%, transparent)
+    transparent;
+}
+
 .console-navigation .console-navigation__tab-list {
   padding-left: var(--space-2);
   margin: var(--space-1) 0 var(--space-2) var(--space-5);

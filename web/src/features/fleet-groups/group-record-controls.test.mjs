@@ -551,6 +551,13 @@ test(
           await expect(
             members.locator(`a[href="/devices/${zebraId}"]`),
           ).toHaveText('Lab Mac')
+          for (const id of [alpineId, zebraId]) {
+            const link = members.locator(`a[href="/devices/${id}"]`)
+            await expect(
+              link,
+              'a keyboard user can distinguish same-name member links',
+            ).toHaveAccessibleDescription(`Agent record ${id.slice(-8)}`)
+          }
           await checkInitialDensity(
             t,
             `Members ${scheme}`,

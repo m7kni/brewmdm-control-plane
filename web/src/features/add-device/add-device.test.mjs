@@ -341,13 +341,16 @@ test('the Mac sign-in method links to the standalone portal and respects Setting
   assert.match(markup, /href="\/enrol"/)
   assert.match(
     markup,
-    /href="\/settings\/features#setting-enrolmentPage\.enabled"/,
+    /href="\/settings\/features\?fromPlatform=mac&amp;fromMethod=portal#setting-enrolmentPage\.enabled"/,
   )
   assert.match(
     markup,
-    /href="\/settings\/features#setting-mdm\.accountDriven\.mac"/,
+    /href="\/settings\/features\?fromPlatform=mac&amp;fromMethod=portal#setting-mdm\.accountDriven\.mac"/,
   )
-  assert.match(markup, /href="\/settings\/organisation"/)
+  assert.match(
+    markup,
+    /href="\/settings\/organisation\?fromPlatform=mac&amp;fromMethod=portal"/,
+  )
   assert.doesNotMatch(markup, /Download macOS enrolment profile/)
 
   const approver = render(query, approverCapabilities)
@@ -374,7 +377,7 @@ test('Mac and iPhone or iPad device enrolment link to the personal device list w
       ...ownerCapabilities,
       'governance.read',
     ]),
-    /href="\/settings\/features#setting-mdm\.accountDriven\.mac"/,
+    /href="\/settings\/features\?fromPlatform=mac&amp;fromMethod=profile#setting-mdm\.accountDriven\.mac"/,
   )
   assert.doesNotMatch(
     render('?platform=mac&method=profile', ownerCapabilities),
@@ -400,7 +403,7 @@ test('Account-driven enrolment shows platform sign-in steps and matching setting
   assert.doesNotMatch(macWithSettings, /VPN &amp; Device Management/)
   assert.match(
     macWithSettings,
-    /href="\/settings\/features#setting-mdm\.accountDriven\.mac"/,
+    /href="\/settings\/features\?fromPlatform=mac&amp;fromMethod=account-driven#setting-mdm\.accountDriven\.mac"/,
   )
   assert.doesNotMatch(
     macWithSettings,
@@ -445,11 +448,11 @@ test('Account-driven enrolment shows platform sign-in steps and matching setting
   assert.doesNotMatch(iosWithSettings, /System Settings ›/)
   assert.match(
     iosWithSettings,
-    /href="\/settings\/features#setting-mdm\.accountDriven\.iphone"/,
+    /href="\/settings\/features\?fromPlatform=ios&amp;fromMethod=account-driven#setting-mdm\.accountDriven\.iphone"/,
   )
   assert.match(
     iosWithSettings,
-    /href="\/settings\/features#setting-mdm\.accountDriven\.ipad"/,
+    /href="\/settings\/features\?fromPlatform=ios&amp;fromMethod=account-driven#setting-mdm\.accountDriven\.ipad"/,
   )
   assert.doesNotMatch(iosWithSettings, /setting-mdm\.accountDriven\.mac/)
   assert.doesNotMatch(iosWithSettings, /href="[^"]*\/mdm\/v1\/account-driven/)
@@ -539,7 +542,29 @@ test(
       }
       return route.fulfill({ status: 404, json: { error: 'not-found' } })
     })
-    await page.goto(`${origin}/devices/enrolment?platform=mac&method=profile`)
+    await page.goto(`${origin}/devices/enrolment`)
+    const platforms = page.getByRole('group', { name: 'Platform', exact: true })
+    const mac = platforms.getByRole('link', { name: 'Mac', exact: true })
+    await expect(mac).toHaveAccessibleDescription('macOS computers.')
+    await expect(mac).toHaveText('Mac')
+    // The whole choice, including its separate description, is clickable.
+    const summary = platforms.getByText('macOS computers.', { exact: true })
+    await summary.scrollIntoViewIfNeeded()
+    const box = await summary.boundingBox()
+    assert.ok(box)
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(page).toHaveURL(
+      `${origin}/devices/enrolment?platform=mac&method=profile`,
+    )
+    await expect(mac).toHaveAttribute('aria-current', 'true')
+    const profile = page
+      .getByRole('group', { name: 'Method', exact: true })
+      .getByRole('link', { name: 'Manual MDM profile', exact: true })
+    await expect(profile).toHaveText('Manual MDM profile')
+    await expect(profile).toHaveAccessibleDescription(
+      'Download an enrolment profile and install it on the device.',
+    )
+
     await expect(page.getByRole('heading', { level: 1 })).toHaveText([
       'Add a device',
     ])
