@@ -541,6 +541,7 @@ export function VettedCommandsPage() {
           <Dialog
             key={check.id}
             open
+            closesByQuery
             dirty={scheduleID !== ''}
             title={check.name}
             onClose={() => setSelectedId(null)}

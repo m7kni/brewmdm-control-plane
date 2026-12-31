@@ -30,6 +30,8 @@ export type DialogProps = {
   // Omit for ordinary fields. Pass the editor state for multi-step forms,
   // or false for transient searches and comparisons.
   readonly dirty?: boolean
+  /** The route guard confirms a close that changes the UnsavedQuery identity. */
+  readonly closesByQuery?: boolean
   /** Mixed forms compare their picker state separately from the visible fields. */
   readonly targetsChanged?: boolean
   readonly onClose: () => void
@@ -60,6 +62,7 @@ export function Dialog(props: DialogProps) {
 
 function OpenDialog({
   dirty,
+  closesByQuery = false,
   targetsChanged,
   title,
   children,
@@ -80,6 +83,7 @@ function OpenDialog({
   )
   const { requestClose, question } = useOverlayDismissal({
     open: true,
+    closesByQuery,
     dirty: dirty ?? (targetsChanged || edited),
     busy,
     onClose,

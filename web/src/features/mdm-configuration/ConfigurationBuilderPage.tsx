@@ -3269,14 +3269,14 @@ export function TargetsStep({
             : devices.filter((id) => !saved.enrolmentIds.includes(id)).length,
         )
       : null
-  // A new declaration needs a direct enrolment on its first save. Only
-  // the library import permits a new profile without any assignment.
-  const unassignedProfile =
-    !grouped &&
-    devices.length === 0 &&
+  // A new declaration needs a direct enrolment. A profile can be imported
+  // or replaced without delivery, including before a group preview.
+  const saveProfileOnly =
     type.family === 'profile' &&
     canSaveProfile &&
-    saved === null
+    devices.length === 0 &&
+    (saved === null || (pending && saved.kind === 'profile'))
+  const unassignedProfile = !grouped && saveProfileOnly
   const saveOnly = async () => {
     const result = await onSave([])
     if (result === null) return
@@ -3284,13 +3284,7 @@ export function TargetsStep({
     // Saving a declaration revision leaves any scope edits pending.
     if (unassignedProfile) onDraftChange({ ...draft, edited: false })
   }
-  const saveForGroup =
-    grouped &&
-    !missingGroupInclude &&
-    (saved === null || (pending && saved.kind === 'profile')) &&
-    devices.length === 0 &&
-    type.family === 'profile' &&
-    canSaveProfile
+  const saveForGroup = grouped && !missingGroupInclude && saveProfileOnly
   const canAct =
     relayProblem === null &&
     !busy &&
