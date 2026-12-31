@@ -3966,6 +3966,11 @@ test('Automated profiles assigns only the selected devices and opens that change
       const body = request.postDataJSON()
       writes.push(body)
       changeId = body.changeId
+      if (writes.length === 1)
+        return route.fulfill({
+          status: 403,
+          json: { error: 'step-up-required' },
+        })
       return route.fulfill({
         status: 202,
         json: {
@@ -4007,12 +4012,29 @@ test('Automated profiles assigns only the selected devices and opens that change
       .getByRole('checkbox', { name: new RegExp(device.serial) })
       .check()
   expect(writes).toEqual([])
+  const review = drawer.getByRole('region', { name: 'Assignment review' })
+  await expect(review).toContainText(profile.profileName)
+  await expect(review).toContainText('2 selected')
+  await assign.click()
+  const prompt = page.getByRole('dialog', {
+    name: 'Confirm with your identity provider',
+  })
+  await expect(prompt).toBeVisible()
+  await prompt.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(review).toBeVisible()
+  await expect(assign).toBeEnabled()
+  expect(writes).toHaveLength(1)
   await assign.click()
   const result = page.getByRole('dialog', { name: 'Change result' })
   await expect(result).toContainText('accepted 1 of 2 selected devices')
-  expect(writes).toEqual([
-    { changeId, deviceIds: selected.map(({ id }) => id) },
-  ])
+  await expect(
+    result.getByRole('heading', { name: 'Assignment receipt' }),
+  ).toBeVisible()
+  await expect(
+    result.getByRole('heading', { name: 'Device observation' }),
+  ).toBeVisible()
+  const request = { changeId, deviceIds: selected.map(({ id }) => id) }
+  expect(writes).toEqual([request, request])
 })
 
 test('Automated profiles filters the current page without hiding enrolment evidence', async ({

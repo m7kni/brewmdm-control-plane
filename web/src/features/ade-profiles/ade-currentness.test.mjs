@@ -250,6 +250,21 @@ mounted(
     await expect(
       page.getByRole('textbox', { name: 'Profile name' }),
     ).toHaveValue('Copy of Office Macs')
+    const drawer = page.getByRole('dialog')
+    const panes = drawer.getByRole('group', {
+      name: 'Setup Assistant panes to skip',
+    })
+    const advanced = drawer
+      .locator('summary')
+      .filter({ hasText: 'Setup Assistant panes to skip' })
+    await expect(panes).toBeHidden()
+    await advanced.click()
+    await expect(panes).toBeVisible()
+    await panes.getByRole('checkbox').first().check()
+    await advanced.click()
+    const review = drawer.getByRole('region', { name: 'Profile review' })
+    await expect(review).toContainText('Setup Assistant panes skipped')
+    await expect(review).toContainText('1')
     await button(page, 'Create profile').click()
     const change = {
       ...snapshot.changes.find(({ kind }) => kind === 'define'),

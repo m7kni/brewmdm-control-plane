@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Input, NativeSelect } from '@m7kni/ui'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -78,13 +78,17 @@ export function MigrationWavePage({
   readonly api?: MigrationWavesAPI
 }) {
   const { waveId = '' } = useParams()
+  const [parameters] = useSearchParams()
+  const list = parameters.get('show') === 'closed' ? 'closed' : undefined
   const { state, reload } = useConsoleQuery({
     key: `migration-wave:${waveId}`,
     load: (signal) => api.read(waveId, signal),
     missing: 'The latest migration wave',
   })
   const back = (
-    <Link to={consoleHref('migration-waves')}>Move from another MDM</Link>
+    <Link to={consoleHref('migration-waves', undefined, { show: list })}>
+      Move from another MDM
+    </Link>
   )
   const body = (
     <QueryBoundary
@@ -182,6 +186,10 @@ export function MigrationWaveView({
       }
     >
       <WaveReadiness wave={wave} />
+      <p className="text-ink-soft">
+        Check-in is confirmed from device enrolment evidence. A device row opens
+        its enrolment when a matching record is available.
+      </p>
       {open && canAskApple && serverId !== null ? (
         <WaveActivities
           wave={wave}

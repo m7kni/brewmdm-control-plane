@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { NativeSelect } from '@m7kni/ui'
-import { useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -64,7 +64,8 @@ export function MovingPaths({ canManage }: { readonly canManage: boolean }) {
       </p>
       <p>
         <strong>Enrol by hand.</strong> For any other device, remove the old
-        management, then enrol it in BrewMDM.
+        management, then choose a method in{' '}
+        <Link to={consoleHref('fleet-enrollment')}>Add a device</Link>.
       </p>
       <p>
         {canManage
@@ -91,7 +92,15 @@ export function MigrationWavesBody({
   const { hasCapability } = useCapabilities()
   const navigate = useNavigate()
   const canManage = hasCapability('device-groups.manage')
-  const [closed, setClosed] = useState(false)
+  const [parameters, setParameters] = useSearchParams()
+  const { state: navigationState } = useLocation()
+  const closed = parameters.get('show') === 'closed'
+  function setClosed(next: boolean) {
+    const query = new URLSearchParams(parameters)
+    if (next) query.set('show', 'closed')
+    else query.delete('show')
+    setParameters(query, { replace: true, state: navigationState })
+  }
   const { state, reload } = useConsoleQuery({
     key: `migration-waves:${closed ? 'closed' : 'open'}`,
     load: (signal) => api.list(closed, signal),
@@ -174,7 +183,11 @@ export function MigrationWavesBody({
             rows={waves}
             rowKey={(wave) => wave.id}
             rowHref={(wave) =>
-              consoleHref('migration-wave-detail', { waveId: wave.id })
+              consoleHref(
+                'migration-wave-detail',
+                { waveId: wave.id },
+                { show: closed ? 'closed' : undefined },
+              )
             }
           />
         )}

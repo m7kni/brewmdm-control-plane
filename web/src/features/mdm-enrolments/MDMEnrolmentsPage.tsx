@@ -1,7 +1,9 @@
 import { useCallback, useState, type ReactNode } from 'react'
+import { useLocation, useSearchParams } from 'react-router'
 
 import { useCapability } from '../../auth/CapabilityContext'
 import { Button } from '../../components'
+import { UnsavedQuery } from '../../components/unsaved-changes'
 import { CreateDrawer } from '../../components/create-drawer'
 import { consoleHref } from '../../lib/console-links'
 import { ListActions } from '../enrolment-hub/BulkBar'
@@ -11,6 +13,11 @@ import { InactiveRetirementSection } from './InactiveRetirementSection'
 import { IssuedProfilesSection } from './IssuedProfilesSection'
 import { MDMFleetSection } from './MDMFleetSection'
 import { RebindRefusalsSection } from './RebindRefusalsSection'
+
+const enrolmentWork = (parameters: URLSearchParams) =>
+  parameters.get('work') ?? ''
+
+type EnrolmentWork = 'retire' | 'refusals' | 'correlation' | 'issued'
 
 // This tab lists device enrolments without a linked BrewMDM agent.
 // Devices > Add a device owns the profile downloads. The review actions open
@@ -23,16 +30,18 @@ export function MDMEnrolmentsBody({
   const mayManageIdentity = useCapability('identity.manage')
   // Add a device needs device.approve; without it the link would bounce back.
   const mayAddDevice = useCapability('device.approve')
-  const [drawer, setDrawer] = useState<
-    'retire' | 'refusals' | 'correlation' | 'issued' | null
-  >(null)
-  // Without the server's inactive retirement route the action is withdrawn,
-  // as the section itself was before it became a list action.
+  const [parameters, setParameters] = useSearchParams()
+  const { state } = useLocation()
+  const requested = enrolmentWork(parameters)
   const [retirementAbsent, setRetirementAbsent] = useState(false)
-  const onRetirementAbsent = useCallback(() => {
-    setRetirementAbsent(true)
-    setDrawer((current) => (current === 'retire' ? null : current))
-  }, [])
+  const onRetirementAbsent = useCallback(() => setRetirementAbsent(true), [])
+  const drawer = requested === 'retire' && retirementAbsent ? '' : requested
+  function setDrawer(value: EnrolmentWork | null) {
+    const next = new URLSearchParams(parameters)
+    if (value === null) next.delete('work')
+    else next.set('work', value)
+    setParameters(next, { replace: true, state })
+  }
 
   return (
     <MDMFleetSection
@@ -64,10 +73,11 @@ export function MDMEnrolmentsBody({
         </ListActions>
       }
       overlays={
-        <>
+        <UnsavedQuery value={enrolmentWork}>
           <CreateDrawer
             open={drawer === 'correlation'}
             title="Correlation review"
+            closesByQuery
             onClose={() => setDrawer(null)}
           >
             {drawer === 'correlation' ? <CorrelationReviewSection /> : null}
@@ -95,9 +105,9 @@ export function MDMEnrolmentsBody({
             title="Refused re-enrolments"
             onClose={() => setDrawer(null)}
           >
-            <RebindRefusalsSection />
+            {drawer === 'refusals' ? <RebindRefusalsSection /> : null}
           </CreateDrawer>
-        </>
+        </UnsavedQuery>
       }
     />
   )
