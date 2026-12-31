@@ -352,7 +352,7 @@ test('a reports-only role opens aggregate posture without an enrolment link', as
           type: 'compliance-posture',
           window: { start: '2026-08-07T10:10:00Z', end: at },
           generatedAt: at,
-          availability: { complete: true },
+          availability: { complete: true, notice: '' },
           rows: [
             { kind: 'summary', compliant: 4, nonCompliant: 2, unknown: 1 },
           ],
@@ -367,9 +367,11 @@ test('a reports-only role opens aggregate posture without an enrolment link', as
       await page
         .getByRole('button', { name: 'View report', exact: true })
         .click()
-      const aggregate = page.getByRole('table', { name: 'Compliance posture' })
+      const aggregate = page.getByRole('table', {
+        name: 'Compliance posture report',
+      })
       await expect(
-        aggregate.getByRole('cell', { name: 'summary', exact: true }),
+        aggregate.getByRole('cell', { name: /^summary$/iu }),
       ).toBeVisible()
       await expect(
         page.getByText('Current device posture', { exact: false }),

@@ -22,6 +22,9 @@ const {
 } = await server.ssrLoadModule(
   '/src/features/custom-attributes/CustomAttributesPage.tsx',
 )
+const { CapabilityProvider } = await server.ssrLoadModule(
+  '/src/auth/CapabilityContext.tsx',
+)
 const {
   CustomAttributeScriptEditor,
   followsSettingsSchedule,
@@ -464,15 +467,24 @@ test('the script editor shows the current script and links to its schedule', () 
     createElement(
       MemoryRouter,
       null,
-      createElement(CustomAttributeScriptEditor, {
-        definition,
-        definitions: [definition],
-        revision: 9,
-        disabled: false,
-        onClose() {},
-        onPublished() {},
-        onReload() {},
-      }),
+      createElement(
+        CapabilityProvider,
+        {
+          role: 'custom',
+          ownerAuthority: false,
+          sessionIdentity: {},
+          capabilities: ['governance.read'],
+        },
+        createElement(CustomAttributeScriptEditor, {
+          definition,
+          definitions: [definition],
+          revision: 9,
+          disabled: false,
+          onClose() {},
+          onPublished() {},
+          onReload() {},
+        }),
+      ),
     ),
   )
   assert.match(html, /Edit the script for Cycle count/)
