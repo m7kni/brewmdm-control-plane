@@ -1338,8 +1338,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const includesAgents =
     fleetFilters.management !== 'mdm' &&
     fleetFilters.management !== 'ade-pending'
-  const mdmListState =
-    !triage && fleetFilters.retired === true ? 'retired' : 'active'
+  const mdmListState = fleetFilters.retired === true ? 'retired' : 'active'
   // Give React's compiler an explicitly primitive dependency for both pagers.
   const fleetSearch =
     fleetFilters.search === undefined
@@ -1799,7 +1798,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       platform: fleetFilters.platform,
       management: fleetFilters.management,
       liveness: fleetFilters.liveness,
-      retired: triage ? undefined : fleetFilters.retired,
+      retired: fleetFilters.retired,
       user: fleetFilters.user,
       ...(fleetFilters.osVersion?.trim()
         ? { osVersion: fleetFilters.osVersion }
@@ -4131,6 +4130,11 @@ function DeviceTable({
           <input
             type="checkbox"
             aria-label={`Select ${row.name}`}
+            aria-describedby={
+              (nameCounts.get(row.name.trim().toLocaleLowerCase()) ?? 0) > 1
+                ? `fleet-row-${encodeURIComponent(row.key)}-context`
+                : undefined
+            }
             checked={checked}
             disabled={unavailable || busy}
             onChange={() =>

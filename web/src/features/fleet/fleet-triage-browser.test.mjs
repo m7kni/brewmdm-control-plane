@@ -343,7 +343,13 @@ function serveInventory(
         }
         case '/api/v1/mdm/enrolments':
           return route.fulfill({
-            json: { ...mdmFixture, enrolments: mdmDevices },
+            json: {
+              ...mdmFixture,
+              enrolments: mdmDevices.filter(
+                (item) =>
+                  item.state === (url.searchParams.get('state') ?? 'active'),
+              ),
+            },
           })
         case '/api/v1/mdm/ade-devices':
           return route.fulfill({
@@ -600,6 +606,15 @@ test(
     await check(page).toHaveURL(
       new RegExp(`/devices/${ordinaryDevices[26].id}(?:[?]|$)`, 'u'),
     )
+    const tabs = page
+      .getByRole('navigation', { name: 'Device record tabs' })
+      .getByRole('link')
+    await check(tabs.first()).toBeVisible()
+    await check(tabs.nth(1)).toBeVisible()
+    const top = await tabs.evaluateAll((items) =>
+      items.slice(0, 2).map((item) => item.getBoundingClientRect().top),
+    )
+    assert.equal(top[0], top[1], 'the first two record tabs must share a line')
     const back = page.getByRole('link', { name: 'Back to results' })
     await check(back).toHaveAttribute(
       'href',
@@ -680,6 +695,12 @@ test(
       )
     }
     const checks = table.getByRole('checkbox', { name: 'Select Lab workbench' })
+    await check(checks).toHaveCount(2)
+    for (const [index, device] of duplicates.entries()) {
+      await check(checks.nth(index)).toHaveAccessibleDescription(
+        `${device.facts.serialNumber} · Record ${device.id.slice(-12)}`,
+      )
+    }
     await checks.first().check()
     await check(checks.first()).toBeChecked()
     await page
@@ -703,5 +724,51 @@ test(
     const csv = await readFile(await (await downloaded).path(), 'utf8')
     assert.match(csv, /Lab workbench/u)
     assert.equal(csv.trimEnd().split('\n').length, 2)
+  },
+)
+
+test(
+  'Retired only keeps the same MDM scope when switching from Full list to Triage',
+  { timeout: 60000 },
+  async (t) => {
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    t.after(() => page.close())
+    const retired = {
+      ...mdm,
+      enrolmentId: '61616161-6161-4161-8161-616161616161',
+      deviceName: 'Archived Mac',
+      state: 'retired',
+    }
+    const requests = await serveInventory(page, {
+      mdmDevices: [mdm, retired],
+      readDevices: () => [],
+    })
+    await page.goto(origin + '/devices?retired=true')
+    const archived = page.getByRole('link', {
+      name: 'Archived Mac',
+      exact: true,
+    })
+    const active = page.getByRole('link', { name: mdm.deviceName, exact: true })
+    await expect(archived).toBeVisible()
+    await expect(active).toHaveCount(0)
+    await page
+      .getByRole('navigation', { name: 'Device views' })
+      .getByRole('link', { name: 'Triage', exact: true })
+      .click()
+    await expect(
+      page.getByRole('table', { name: 'Devices by follow-up priority' }),
+    ).toBeVisible()
+    await expect(archived).toBeVisible()
+    await expect(active).toHaveCount(0)
+    const reads = requests.filter(
+      ([, path]) => path === '/api/v1/mdm/enrolments',
+    )
+    assert.ok(reads.length > 0)
+    assert.ok(
+      reads.every(
+        ([, , search]) =>
+          new URLSearchParams(search).get('state') === 'retired',
+      ),
+    )
   },
 )
