@@ -251,49 +251,44 @@ test(
 )
 
 test(
-  'console fragments: scrolling takes over while settings load',
+  'console fragments: package storage opens without reading or mounting runtime editors',
   { timeout: 30_000 },
   async (t) => {
     const page = await consolePage(t)
-    await page.goto(`${origin}/settings/all?q=Package+storage`)
-    const settings = Promise.withResolvers()
-    try {
-      await page.route(`**${runtimePath}`, async (route) => {
-        await settings.promise
-        await route.fulfill({ json: runtime })
-      })
-      await follow(
-        page,
-        page.getByRole('link', { name: 'Package storage', exact: true }),
-        '/settings/features#package-storage',
-      )
-      const content = page.getByRole('main').locator('#console-content')
-      const anchor = mainAnchor(page, 'package-storage')
-      await expect(anchor).toBeVisible()
-      await expect(mainAnchor(page, 'setting-fixture.switch')).toHaveCount(0)
-      await content.hover({ position: { x: 30, y: 100 } })
-      const contentTop = () =>
-        content.evaluate((element) => element.getBoundingClientRect().top)
-      const before = await contentTop()
-      await page.mouse.wheel(0, 100)
-      await expect.poll(contentTop).toBeLessThan(before)
-      settings.resolve()
-      await expect(mainAnchor(page, 'setting-fixture.switch')).toBeVisible()
-      await expect(anchor).not.toBeInViewport()
-    } finally {
-      settings.resolve()
-    }
+    await page.goto(`${origin}/settings/all?q=fixture+policy+switch`)
+    await expect(
+      page.getByRole('link', { name: runtimeSetting.label, exact: true }),
+    ).toBeVisible()
+    await page
+      .getByRole('searchbox', { name: 'Find a setting' })
+      .fill('Package storage')
+    const reads = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === runtimePath) reads.push(request)
+    })
+    await follow(
+      page,
+      page.getByRole('link', { name: 'Package storage', exact: true }),
+      '/settings/features#package-storage',
+    )
+    await expect(mainAnchor(page, 'package-storage')).toBeInViewport()
+    await expect(
+      page.getByText(
+        'Packages are stored in the server’s package directories.',
+      ),
+    ).toBeVisible()
+    await expect(mainAnchor(page, 'setting-fixture.switch')).toHaveCount(0)
+    expect(reads).toHaveLength(0)
   },
 )
 
 test(
-  'console fragments: a feature link still reveals a default setting in the changed-only view',
+  'console fragments: a feature link still opens a default setting on its own',
   { timeout: 30_000 },
   async (t) => {
     const page = await consolePage(t)
     await page.goto(`${origin}/settings/features#feature-fixture-policy`)
     await expect(mainAnchor(page, 'feature-fixture-policy')).toBeInViewport()
-    await page.getByLabel('Show only settings I have changed').check()
     const row = mainAnchor(page, 'setting-fixture.switch')
     await expect(row).toHaveCount(0)
     await follow(
@@ -302,5 +297,7 @@ test(
       '/settings/features#setting-fixture.switch',
     )
     await expect(row).toBeInViewport()
+    await expect(row).toContainText('Following the shipped default')
+    await expect(mainAnchor(page, 'package-storage')).toHaveCount(0)
   },
 )

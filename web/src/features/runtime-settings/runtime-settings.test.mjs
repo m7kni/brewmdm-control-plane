@@ -7,7 +7,7 @@ import { createServer } from 'vite'
 
 const server = await createServer({
   appType: 'custom',
-  server: { middlewareMode: true },
+  server: { hmr: false, middlewareMode: true },
 })
 const api = await server.ssrLoadModule(
   '/src/features/runtime-settings/runtime-settings-api.ts',
@@ -31,7 +31,7 @@ const { CapabilityProvider } = await server.ssrLoadModule(
   '/src/auth/CapabilityContext.tsx',
 )
 
-test('ongoing settings lead the page and connection deep links do not depend on reading them', () => {
+test('a connection deep link opens only its editor before the runtime list is read', () => {
   const render = (capabilities) =>
     renderToStaticMarkup(
       createElement(
@@ -50,19 +50,13 @@ test('ongoing settings lead the page and connection deep links do not depend on 
       ),
     )
   const markup = render(['governance.read'])
-  const settings = markup.indexOf('id="runtime-controls"')
-  const mail = markup.indexOf('id="outbound-email"')
-  assert.ok(settings >= 0 && settings < mail)
-  assert.match(markup, /Search features/)
-  assert.ok(markup.indexOf('Search features') < settings)
-  assert.ok(markup.indexOf('Find runtime work') > settings)
-  assert.doesNotMatch(render([]), /Search features/)
-  assert.match(markup, /href="\/settings\/features#outbound-email"/)
-  assert.match(markup, /href="\/settings\/features#intune-connection"/)
+  assert.match(markup, /id="outbound-email"/)
+  assert.match(markup, /href="\/settings\/all"/)
   assert.doesNotMatch(
-    render([]),
-    /href="\/settings\/features#outbound-email"|id="outbound-email"/,
+    markup,
+    /id="(?:runtime-controls|intune-connection|package-storage)"/,
   )
+  assert.doesNotMatch(render([]), /id="outbound-email"/)
 })
 
 test.after(async () => {
@@ -461,10 +455,7 @@ test('the Features table is fed from the settings as saved on the page', async (
   const source = await import('node:fs/promises').then((fs) =>
     fs.readFile(new URL('./RuntimeSettingsPage.tsx', import.meta.url), 'utf8'),
   )
-  assert.match(
-    source,
-    /features=\{reconcileFeatures\(view\.features, settings\)\}/,
-  )
+  assert.match(source, /reconcileFeatures\(view\.features, settings\)/)
   assert.match(
     source,
     /setSettings\(\(current\) => replaceSetting\(current, saved\)\)/,

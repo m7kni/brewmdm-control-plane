@@ -13,9 +13,10 @@ const noNames: ReadonlyMap<string, string> = new Map()
  * a failed or partial read leaves the identifier showing, and never hides the
  * configuration facts the page reads separately.
  */
-export function useEndpointNames(): ReadonlyMap<string, string> {
+export function useEndpointNames(needed = true): ReadonlyMap<string, string> {
   const [names, setNames] = useState(noNames)
   useEffect(() => {
+    if (!needed) return
     let active = true
     async function load() {
       const found = new Map<string, string>()
@@ -34,8 +35,8 @@ export function useEndpointNames(): ReadonlyMap<string, string> {
     return () => {
       active = false
     }
-  }, [])
-  return names
+  }, [needed])
+  return needed ? names : noNames
 }
 
 export function useGroupNames(needed = true): ReadonlyMap<string, string> {

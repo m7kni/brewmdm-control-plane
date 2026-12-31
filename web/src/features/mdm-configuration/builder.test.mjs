@@ -2423,6 +2423,31 @@ test('preview names platforms only for targeted enrolments and counts missing fa
   assert.deepEqual(targetPlatforms(enrolments, []), { known: [], unknown: 0 })
 })
 
+test('platform checks respect iOS schema support, version boundaries and missing facts', async () => {
+  const { platformCheck } = await server.ssrLoadModule(
+    '/src/features/mdm-configuration/target-platforms.ts',
+  )
+  const rows = [
+    { OS: 'iOS', Introduced: '16.2', Removed: '18.0' },
+    { OS: 'macOS', Introduced: 'n/a' },
+  ]
+  const check = (platform, osVersion) =>
+    platformCheck({ platform, osVersion }, rows).status
+  assert.equal(check('ios', '16.1.9'), 'incompatible')
+  assert.equal(check('ios', '16.2'), 'match')
+  assert.equal(check('ios', '17.10'), 'match')
+  assert.equal(check('ios', '18'), 'incompatible')
+  assert.equal(check('macos', '15.1'), 'incompatible')
+  assert.equal(check('ios', null), 'unknown')
+  assert.equal(check('ios', 'not reported'), 'unknown')
+  assert.equal(check(null, '15.1'), 'unknown')
+  assert.equal(platformCheck(undefined, rows).status, 'unknown')
+  assert.equal(
+    platformCheck({ platform: 'ios', osVersion: '16.2' }, []).status,
+    'unknown',
+  )
+})
+
 test('more than 64 direct targets are refused before saving', () => {
   assert.equal(presentation.maximumDirectTargets, 64)
   assert.equal(presentation.directTargetsRefusal(0), null)
@@ -3384,14 +3409,14 @@ test('TargetsStep gates blocked-preview Owner override on ownerAuthority', async
   }
 
   const nonOwner = await renderFor(false)
-  assert.match(nonOwner, /1 targets are unknown, so publish is blocked/)
+  assert.match(nonOwner, /Publication blocked · 1 unknown · 0 conflicting/)
   assert.doesNotMatch(
     nonOwner,
-    /Owner override:|id="override-reason"|Publish to 1, leave 1 out/,
+    /Owner override|id="override-reason"|Publish to 1, leave 1 out/,
   )
 
   const owner = await renderFor(true)
-  assert.match(owner, /Owner override:/)
+  assert.match(owner, /Owner override publishes/)
   assert.match(owner, /id="override-reason"/)
   assert.match(owner, /Publish to 1, leave 1 out/)
 })

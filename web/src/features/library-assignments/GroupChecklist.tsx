@@ -62,6 +62,12 @@ export function GroupChecklist({
     )
   const options = checklistOptions(directory.directory, assigned)
   const changed = !sameGroups([...selected], assigned)
+  const added = options.filter(
+    (group) => selected.has(group.id) && !assigned.includes(group.id),
+  )
+  const removed = options.filter(
+    (group) => assigned.includes(group.id) && !selected.has(group.id),
+  )
   const toggle = (id: string, on: boolean) => {
     const next = new Set(selected)
     if (on) next.add(id)
@@ -125,6 +131,19 @@ export function GroupChecklist({
         options.filter(({ id }) => selected.has(id)),
         !canEdit || working,
       )}
+      <div className="text-sm" role="status">
+        {selected.size === 0
+          ? 'No groups selected.'
+          : selected.size === 1
+            ? '1 group selected.'
+            : `${selected.size} groups selected.`}
+        {added.length > 0 ? (
+          <div>Add to {added.map((group) => group.name).join(', ')}</div>
+        ) : null}
+        {removed.length > 0 ? (
+          <div>Remove from {removed.map((group) => group.name).join(', ')}</div>
+        ) : null}
+      </div>
       <p className="m-0 text-sm text-ink-muted">{withdrawal}</p>
       <div className="flex flex-wrap items-center gap-3">
         <Button

@@ -18,6 +18,21 @@ const panel = await server.ssrLoadModule(
 const { renderToStaticMarkup } = await import('react-dom/server')
 const { createElement } = await import('react')
 const { MemoryRouter } = await import('react-router')
+const { CapabilityProvider } = await server.ssrLoadModule(
+  '/src/auth/CapabilityContext.tsx',
+)
+const withAccess = (element, capabilities, deviceGroupScoped = false) =>
+  createElement(
+    CapabilityProvider,
+    {
+      role: 'custom',
+      ownerAuthority: false,
+      sessionIdentity: {},
+      capabilities,
+      deviceGroupScoped,
+    },
+    element,
+  )
 test.after(async () => server.close())
 
 const deviceId = '11111111-1111-4111-8111-111111111111'
@@ -281,26 +296,36 @@ test('a holder links to their own devices and is named beside their account', ()
     presentation.directoryHolderName(current),
     'Sam Smith (sam.one@example.test)',
   )
-  const html = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(panel.DeviceDirectoryPanel, {
-        directory: {
-          holder: 'user',
-          current,
-          history: [
-            assignment({
-              id: '33333333-3333-4333-8333-333333333333',
-              directoryUserId: '66666666-6666-4666-8666-666666666666',
-              endedAt: '2026-11-28T10:00:00Z',
-              endReason: 'reassigned',
-            }),
-          ],
-        },
-      }),
-    ),
-  )
+  const holderPanel = (scoped) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        withAccess(
+          createElement(panel.DeviceDirectoryPanel, {
+            directory: {
+              holder: 'user',
+              current,
+              history: [
+                assignment({
+                  id: '33333333-3333-4333-8333-333333333333',
+                  directoryUserId: '66666666-6666-4666-8666-666666666666',
+                  endedAt: '2026-11-28T10:00:00Z',
+                  endReason: 'reassigned',
+                }),
+              ],
+            },
+          }),
+          ['fleet.metadata.read'],
+          scoped,
+        ),
+      ),
+    )
+  const html = holderPanel(false)
+  const scoped = holderPanel(true)
+  assert.match(scoped, /Sam Smith/u)
+  assert.match(scoped, /Earlier directory assignments/u)
+  assert.doesNotMatch(scoped, /href="\/devices\/users\//u)
   for (const id of [
     '55555555-5555-4555-8555-555555555555',
     '66666666-6666-4666-8666-666666666666',

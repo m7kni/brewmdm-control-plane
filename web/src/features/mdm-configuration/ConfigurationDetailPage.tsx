@@ -620,6 +620,14 @@ export function ConfigurationDetail({
     evidence?.focus({ preventScroll: true })
   }, [openDeliveryEvidence])
   // Keep the destination fixed; only the originating list query is restored.
+  const declarationSearch =
+    hasNavigationState &&
+    'declarationSearch' in navigationState &&
+    typeof navigationState.declarationSearch === 'string' &&
+    (navigationState.declarationSearch === '' ||
+      navigationState.declarationSearch.startsWith('?'))
+      ? navigationState.declarationSearch
+      : null
   const librarySearch =
     hasNavigationState &&
     'librarySearch' in navigationState &&
@@ -711,9 +719,18 @@ export function ConfigurationDetail({
   return (
     <DetailPage
       eyebrow={
-        <Button variant="ghost" href={`/library${librarySearch}`}>
-          ‹ Configuration
-        </Button>
+        declarationSearch === null ? (
+          <Button variant="ghost" href={`/library${librarySearch}`}>
+            ‹ Configuration
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            href={`/library/declarations${declarationSearch}`}
+          >
+            ‹ Declaration diagnostics
+          </Button>
+        )
       }
       title={displayName(item)}
       actions={

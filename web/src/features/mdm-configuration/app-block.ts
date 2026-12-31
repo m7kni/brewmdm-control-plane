@@ -1,3 +1,4 @@
+import { atLeast, versionPattern } from './target-platforms'
 import type { MDMFleetEnrolment } from '../../admin-api'
 import { consoleHref } from '../../lib/console-links'
 import type { BuilderType } from '../mdm-declarations/builder-api'
@@ -33,8 +34,6 @@ export function canDraftGroupAppBlock(
   return canDraftAppBlock(has) && has('device-groups.read')
 }
 
-const versionPattern = /^\d+(?:\.\d+)*$/u
-
 // Use the pinned field support, not the broader App Settings declaration
 // support: macOS app blocking takes a signing identifier, not a bundle ID.
 export function appBlockFloor(type: BuilderType): string | undefined {
@@ -66,16 +65,6 @@ export function appBlockFloor(type: BuilderType): string | undefined {
     if (floor === undefined || atLeast(introduced, floor)) floor = introduced
   }
   return floor
-}
-
-function atLeast(version: string, floor: string): boolean {
-  const actual = version.split('.').map(Number)
-  const required = floor.split('.').map(Number)
-  for (let i = 0; i < Math.max(actual.length, required.length); i++) {
-    const delta = (actual[i] ?? 0) - (required[i] ?? 0)
-    if (delta !== 0) return delta > 0
-  }
-  return true
 }
 
 export function appBlockTargetReason(

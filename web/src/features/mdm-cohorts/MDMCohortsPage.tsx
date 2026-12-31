@@ -22,9 +22,9 @@ import {
 import { distinctTargetLabels } from './cohort-view'
 import { consoleHref } from '../../lib/console-links'
 import * as api from './cohort-api'
+import { ExceptionList } from './ExceptionList'
 import {
   countLabel,
-  exceptionsLabel,
   groupNamesLabel,
   kindLabel,
   overlapPayloadKind,
@@ -421,7 +421,12 @@ export function MDMCohortsPage() {
     {
       key: 'id',
       header: 'Per-device exceptions',
-      render: (row) => exceptionsLabel(row.workload.exceptions),
+      render: (row) => (
+        <ExceptionList
+          devices={choices?.devices ?? []}
+          exceptions={row.workload.exceptions}
+        />
+      ),
     },
   ]
   const noSources =
@@ -777,7 +782,9 @@ export function MDMCohortsPage() {
                   </p>
                 )}
                 <p>
-                  As of {preview.asOf}. Expires {preview.expiresAt}.
+                  As of {preview.asOf}. Expires {preview.expiresAt}. Refresh the
+                  preview if membership changes. Each workload is counted
+                  separately.
                 </p>
                 <Table
                   caption="Target counts"
@@ -812,11 +819,34 @@ export function MDMCohortsPage() {
                       }
                       onClick={() =>
                         void run(async (current) => {
-                          const value = await api.publish(preview.id, override)
+                          // A submission consumes this review, including its override.
+                          // A stale proposal must be previewed again before another write.
+                          setPreview(null)
+                          setOverride('')
+                          setTargetPage(null)
+                          setDetail(null)
+                          let value: api.Publication
+                          try {
+                            value = await api.publish(preview.id, override)
+                          } catch {
+                            if (current())
+                              setError(
+                                'Publication could not be confirmed. Check published assignments and preview the latest targets before trying again.',
+                              )
+                            return
+                          }
                           if (!current()) return
                           setPublished(overlapTargets())
-                          const accepted = await api.publication(value.id)
-                          if (current()) setPublication(accepted)
+                          setPublication(value)
+                          try {
+                            const accepted = await api.publication(value.id)
+                            if (current()) setPublication(accepted)
+                          } catch {
+                            if (current())
+                              setError(
+                                'Publication was accepted. The latest rollout counts could not be read. Refresh reconciliation to check progress.',
+                              )
+                          }
                         })
                       }
                     >
