@@ -91,7 +91,7 @@ export function BenchmarksPage() {
   const navigate = useNavigate()
   const onHistory = hash === historyAnchor
   const catalogueHref = `${pathname}${urlSearch}`
-  const [focusRules, setFocusRules] = useState(false)
+  const focusRules = useRef(false)
   const [pageIndex, setPageIndex] = useState(0)
   const [catalogue, setCatalogue] = useState<BenchmarkCatalogue | null>(null)
   const [historyCursor, setHistoryCursor] = useState<string | null>(null)
@@ -121,13 +121,13 @@ export function BenchmarksPage() {
   const assignKeys = useRef(new Map<string, string>())
 
   useEffect(() => {
-    if (!onHistory && focusRules) {
-      rulesSection.current?.focus()
-      setFocusRules(false)
+    if (!onHistory && focusRules.current && rulesSection.current) {
+      rulesSection.current.focus()
+      focusRules.current = false
     }
     if (hash === '#benchmark-source')
       document.getElementById('benchmark-source')?.scrollIntoView()
-  }, [onHistory, focusRules, hash, detail])
+  }, [onHistory, hash, detail])
 
   const retry = useCallback(() => {
     setLoadError(null)
@@ -426,7 +426,7 @@ export function BenchmarksPage() {
           onClick={() => {
             if (item.revision !== revision) setPageIndex(0)
             setRevision(item.revision)
-            setFocusRules(true)
+            focusRules.current = true
             void navigate(catalogueHref)
           }}
         >

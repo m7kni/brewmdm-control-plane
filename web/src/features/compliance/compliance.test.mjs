@@ -488,6 +488,7 @@ function overview(
     'operations.read',
     'conformance.read',
   ],
+  selected = undefined,
 ) {
   return renderToStaticMarkup(
     createElement(
@@ -504,6 +505,7 @@ function overview(
         createElement(ComplianceDestinations),
         createElement(ComplianceOverview, {
           show,
+          selected,
           sources: {
             rows,
             index,
@@ -518,6 +520,55 @@ function overview(
     ),
   )
 }
+
+test('agent-only findings use each device’s own posture and evidence time', () => {
+  const second = '77777777-7777-4777-8777-777777777777'
+  const fleet = {
+    ...postureFleet,
+    devices: [mac.deviceId, second].map((deviceId, i) => ({
+      ...macStale,
+      enrolmentId: '',
+      deviceId,
+      verdict: {
+        ...macStale.verdict,
+        rules: macStale.verdict.rules.map((r) =>
+          r.ruleId === 'storage-encryption' && i
+            ? {
+                ...r,
+                state: 'evaluation-error',
+                evidence: [
+                  { ...r.evidence[0], observedAt: '2026-10-29T07:00:00Z' },
+                ],
+              }
+            : r,
+        ),
+      },
+    })),
+  }
+  const markup = overview(
+    {
+      fleet,
+      index: complianceIndex(fleet),
+      rows: fleet.devices.map((d, i) => ({
+        ...agentRow(d.deviceId),
+        name: 'Agent ' + (i + 1),
+        lastSeenValue: null,
+        platformValue: 'macos',
+      })),
+    },
+    undefined,
+    undefined,
+    { key: 'posture.storage-encryption', outcome: 'unknown' },
+  )
+  const tableRows = [...markup.matchAll(/<tr\b[^>]*>.*?<\/tr>/gu)].map(
+    ([row]) => row,
+  )
+  const stale = tableRows.find((row) => row.includes('Agent 1'))
+  assert.ok(stale, 'the stale agent must be present')
+  assert.match(stale, /Stale/u)
+  assert.match(stale, /2026-10-29T06:00:00/u)
+  assert.doesNotMatch(stale, /2026-10-29T07:00:00/u)
+})
 
 test('the Overview keeps rule counts but only offers tabs the session can open', () => {
   for (const capabilities of [
