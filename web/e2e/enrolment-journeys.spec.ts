@@ -8,7 +8,10 @@ const at = '2026-10-15T10:00:00Z'
 const expiry = '2026-10-15T10:10:00Z'
 const id = '11111111-1111-4111-8111-111111111111'
 
-async function installEnrolmentFixture(page: Page) {
+async function installEnrolmentFixture(
+  page: Page,
+  { retirementAvailable = true } = {},
+) {
   const writes: string[] = []
   await page.route('**/*', (route) => {
     const request = route.request()
@@ -59,20 +62,22 @@ async function installEnrolmentFixture(page: Page) {
         },
       })
     if (url.pathname === '/api/v1/mdm/inactive-retirement/settings')
-      return route.fulfill({
-        json: {
-          schemaVersion: 1,
-          minimumDays: 1,
-          maximumDays: 365,
-          settings: {
-            thresholdDays: 0,
-            excludedGroupIds: [],
-            revision: 0,
-            updatedAt: null,
-            updatedByOwnerUserId: null,
-          },
-        },
-      })
+      return retirementAvailable
+        ? route.fulfill({
+            json: {
+              schemaVersion: 1,
+              minimumDays: 1,
+              maximumDays: 365,
+              settings: {
+                thresholdDays: 0,
+                excludedGroupIds: [],
+                revision: 0,
+                updatedAt: null,
+                updatedByOwnerUserId: null,
+              },
+            },
+          })
+        : route.fulfill({ status: 404 })
     const response = consoleAnswer(url.pathname, url)
     return response === undefined
       ? route.fulfill({ status: 503 })
@@ -205,5 +210,28 @@ test('closing a retained retirement draft does not ask to discard it or block un
     .getByRole('button', { name: 'Retire inactive enrolments', exact: true })
     .click()
   await expect(days).toHaveValue('45')
+  expect(writes).toEqual([])
+})
+
+test('MDM-only enrolments stays usable when inactive retirement is unavailable', async ({
+  page,
+}) => {
+  const writes = await installEnrolmentFixture(page, {
+    retirementAvailable: false,
+  })
+  const unavailable = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname ===
+        '/api/v1/mdm/inactive-retirement/settings' && response.status() === 404,
+  )
+  await page.goto('/devices/enrolment/mdm')
+  await unavailable
+  await expect(
+    page.getByRole('button', { name: 'Retire inactive enrolments' }),
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('table', { name: 'MDM-only device enrolments' }),
+    'The enrolment inventory remains visible after the retirement settings 404',
+  ).toBeVisible()
   expect(writes).toEqual([])
 })
