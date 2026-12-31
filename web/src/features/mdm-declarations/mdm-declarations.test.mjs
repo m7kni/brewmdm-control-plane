@@ -645,7 +645,7 @@ test('page retains read-only presentation for all four roles and explicitly refu
           sessionIdentity: {},
           capabilities: readRoles[role],
         },
-        createElement(MDMDeclarationsPage),
+        createElement(MemoryRouter, null, createElement(MDMDeclarationsPage)),
       ),
     )
     assert.match(markup, /MDM declarations/u)
@@ -661,7 +661,7 @@ test('page retains read-only presentation for all four roles and explicitly refu
         sessionIdentity: {},
         capabilities: [],
       },
-      createElement(MDMDeclarationsPage),
+      createElement(MemoryRouter, null, createElement(MDMDeclarationsPage)),
     ),
   )
   assert.match(refused, /not permitted to read declarations/u)
