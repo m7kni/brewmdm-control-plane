@@ -5164,9 +5164,7 @@ test('signed packages show readiness only for the selected System View enrolment
   })
   await signIn(page)
   await openConsoleTab(page, 'Software', 'Signed packages')
-  await page
-    .getByRole('button', { name: item.displayName, exact: true })
-    .click()
+  await page.getByRole('link', { name: item.displayName, exact: true }).click()
   const section = page.getByRole('region', {
     name: `Self-service offers of ${item.displayName}`,
   })
@@ -5345,7 +5343,7 @@ test('signed package retirement confirms only the selected scope and retains his
   await openConsoleTab(page, 'Software', 'Signed packages')
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true })
-  await button(item.displayName).click()
+  await page.getByRole('link', { name: item.displayName, exact: true }).click()
   await expect(
     page.getByRole('heading', { name: item.displayName, exact: true }),
   ).toBeVisible()
@@ -5452,7 +5450,7 @@ test('signed package retirement confirms only the selected scope and retains his
   await expect(button('Review catalogue install')).toBeEnabled()
 
   await openConsoleTab(page, 'Software', 'Signed packages')
-  await button(item.displayName).click()
+  await page.getByRole('link', { name: item.displayName, exact: true }).click()
   const itemDialog = await review('Retire item')
   await expect(itemDialog).toContainText(/all revisions/i)
   await itemDialog
@@ -5516,7 +5514,7 @@ test('an operator reaches the reviewed package check from Library', async ({
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
   const content = page.locator('#console-content')
   await content
-    .getByRole('button', { name: item.displayName, exact: true })
+    .getByRole('link', { name: item.displayName, exact: true })
     .click()
   const request = page.waitForRequest(
     (request) =>
@@ -18794,7 +18792,7 @@ test.describe('cross-domain links follow destination access', () => {
         })
         await openConsoleTab(page, 'Software', 'Signed packages')
         await main(page)
-          .getByRole('button', { name: item.displayName, exact: true })
+          .getByRole('link', { name: item.displayName, exact: true })
           .click()
         const scripts = main(page).getByRole('region', {
           name: 'Scripts',
@@ -18904,6 +18902,331 @@ test.describe('cross-domain links follow destination access', () => {
       })
     })
   }
+})
+
+test('package categories explain absent data and retry service failures without losing the package filter', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const base = '/api/v1/inventory/homebrew/package-rollups'
+  let categoryStatus = 404
+  await page.route(
+    (url) => url.pathname === base || url.pathname === `${base}/detail`,
+    (route) => {
+      const url = new URL(route.request().url())
+      const kind = url.searchParams.get('kind') === 'cask' ? 'cask' : 'formula'
+      const identity = `homebrew/${kind === 'cask' ? 'cask' : 'core'}/fixture-${kind}`
+      if (url.pathname.endsWith('/detail'))
+        return route.fulfill({
+          json: { kind, identity, devices: [], truncated: false },
+        })
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              kind,
+              identity,
+              devicesInstalled: 2,
+              outdatedDevices: 1,
+              installation: 'explicit',
+              dependencyCount: 0,
+              dependentCount: 0,
+              asOf: activationAt,
+            },
+          ],
+          truncated: false,
+        },
+      })
+    },
+  )
+  await page.route('**/api/v1/package-taxonomy/tags', (route) =>
+    route.fulfill({ json: { items: [] } }),
+  )
+  await page.route('**/api/v1/package-taxonomy/packages/*/*', (route) => {
+    const segments = new URL(route.request().url()).pathname.split('/')
+    const kind = segments.at(-2)
+    const identity = decodeURIComponent(segments.at(-1) ?? '')
+    if (categoryStatus === 404)
+      return route.fulfill({
+        status: 404,
+        json: {
+          error: 'not-found',
+          cause: 'The requested resource was not found.',
+          retryable: false,
+        },
+      })
+    if (categoryStatus === 503)
+      return route.fulfill({
+        status: 503,
+        json: {
+          error: 'unavailable',
+          cause: 'A required service is unavailable.',
+          retryable: true,
+        },
+      })
+    return route.fulfill({
+      json: {
+        kind,
+        identity,
+        automaticTags: ['fixture-category'],
+        tags: ['fixture-category'],
+        overridden: false,
+      },
+    })
+  })
+
+  for (const kind of ['formula', 'cask']) {
+    categoryStatus = 404
+    const list = `/software?kind=${kind}&search=fixture&outdated=true&sort=asOf&direction=desc#results`
+    await page.goto(list)
+    const inventory = page.getByRole('table', { name: 'Fleet packages' })
+    await inventory
+      .getByRole('link', { name: new RegExp(`fixture-${kind}`, 'u') })
+      .click()
+    const categories = page
+      .getByRole('heading', { name: 'Categories', exact: true })
+      .locator('..')
+    await expect(
+      categories.getByText('No category record is available for this package.'),
+      'a documented taxonomy 404 is an empty category state',
+    ).toBeVisible()
+    await expect(
+      categories.getByRole('button', { name: 'Try again' }),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole('heading', { name: 'Installed versions' }),
+    ).toBeVisible()
+
+    categoryStatus = 503
+    await page.reload()
+    await expect(
+      categories.getByText('The package categories could not be loaded'),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Installed versions' }),
+    ).toBeVisible()
+    categoryStatus = 200
+    await categories.getByRole('button', { name: 'Try again' }).click()
+    await expect(
+      categories.getByRole('list', { name: 'Package categories' }),
+    ).toContainText('fixture-category')
+    await page.getByRole('link', { name: 'Back to packages' }).click()
+    await expect(page).toHaveURL(new URL(list, localOrigin).href)
+    await expect(page.locator('#package-search')).toHaveValue('fixture')
+  }
+})
+
+test('software workflows show configured apps before observations and open independent signed package records', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await installConsole(page, { signedInOwner: true })
+  const app = {
+    id: '13500000-0000-4000-8000-000000000011',
+    identifier: 'com.example.fixture.mobile',
+    displayName: 'Fixture mobile app',
+    source: 'app-store',
+    appStoreId: '123456',
+    bundleId: null,
+  }
+  const [library] = retainedAppsFixture.libraries
+  const source = library!.asset.snapshot!
+  let firstUse = true
+  await page.route('**/api/v1/mdm/apps-catalogue', (route) =>
+    route.fulfill({
+      json: firstUse
+        ? {
+            status: 'no-library',
+            asOf: activationAt,
+            libraries: [],
+            iosApps: [],
+          }
+        : {
+            ...retainedAppsFixture,
+            iosApps: [app],
+            libraries: [
+              {
+                ...library,
+                asset: {
+                  ...library!.asset,
+                  snapshot: {
+                    ...source,
+                    rows: source.rows.map((row, index) =>
+                      index === 0
+                        ? {
+                            ...row,
+                            adamId: app.appStoreId,
+                            bundleIdentifier: null,
+                          }
+                        : row,
+                    ),
+                  },
+                },
+              },
+            ],
+          },
+    }),
+  )
+  const item = packageItemFixture.item
+  const signedPath = '/api/v1/mdm/package-catalogue'
+  let listTruncated = false
+  let promoted = false
+  await page.route(`**${signedPath}`, (route) =>
+    route.fulfill({
+      json: {
+        ...packageCatalogueFixture,
+        truncated: listTruncated,
+        items: listTruncated
+          ? [
+              {
+                ...item,
+                id: '13500000-0000-4000-8000-000000000012',
+                displayName: 'Other signed tool',
+              },
+            ]
+          : [item],
+      },
+    }),
+  )
+  await page.route(`**${signedPath}/items/${item.id}`, (route) => {
+    const replacement = packageItemFixture.revisions[0]!
+    return route.fulfill({
+      json: !promoted
+        ? packageItemFixture
+        : {
+            ...packageItemFixture,
+            item: {
+              ...item,
+              activeRevision: {
+                id: replacement.id,
+                number: replacement.number,
+                targetVersion: replacement.targetVersion,
+                packageSha256: replacement.packageSha256,
+                minimumMacOS: replacement.minimumMacOS,
+                minimumMacOSSource: replacement.minimumMacOSSource,
+              },
+            },
+            revisions: packageItemFixture.revisions.map((revision) => ({
+              ...revision,
+              active: revision.id === replacement.id,
+              approval:
+                revision.id === replacement.id
+                  ? packageItemFixture.revisions[1]!.approval
+                  : revision.approval,
+            })),
+          },
+    })
+  })
+  await page.goto('/')
+  await openConsoleSection(page, 'Software')
+  const workflows = page.getByRole('navigation', { name: 'Software workflows' })
+  await expect(
+    workflows.getByRole('link', { name: 'Installed', exact: true }),
+  ).toHaveAttribute('aria-current', 'page')
+  await expect(
+    workflows.getByRole('link', { name: 'Software requests' }),
+  ).toHaveAttribute('href', '/software/requests')
+  await expect(
+    workflows.getByRole('link', { name: 'Homebrew policy', exact: true }),
+  ).toHaveAttribute('href', '/software/admission')
+  await workflows.getByRole('link', { name: 'Updates', exact: true }).click()
+  await expect(page).toHaveURL(
+    new URL('/software?outdated=true', localOrigin).href,
+  )
+  await workflows
+    .getByRole('link', { name: 'Managed software', exact: true })
+    .click()
+  await expect(
+    page.getByText(
+      'No managed app declarations are assigned to iPhone or iPad.',
+    ),
+  ).toBeVisible()
+  await expect(
+    page.getByText(/No Apps and Books library is registered/u),
+  ).toBeVisible()
+  firstUse = false
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  const apps = page.getByRole('table', {
+    name: 'Configured iPhone and iPad apps',
+  })
+  const configured = apps.getByRole('row').filter({ hasText: app.displayName })
+  await expect(configured).toContainText('Assigned declaration')
+  await expect(configured).toContainText('App Store')
+  await expect(page.locator('table').first()).toHaveAccessibleName(
+    'Configured iPhone and iPad apps',
+  )
+  await expect(configured.locator('time:visible')).toHaveAttribute(
+    'datetime',
+    new Date(source.recordedAt).toISOString(),
+  )
+  await configured.getByText('Licence records (1)', { exact: true }).click()
+  await expect(configured).toContainText('Available 0')
+  await expect(configured).not.toContainText('Installed')
+
+  await page
+    .getByRole('link', { name: 'Browse signed Mac packages', exact: true })
+    .click()
+  const search = page.getByLabel('Search catalogue items')
+  await search.fill('Example')
+  const catalogue = page.getByRole('table', { name: 'Catalogue items' })
+  const entry = catalogue.getByRole('link', { name: item.displayName })
+  await expect(entry).toHaveAttribute(
+    'href',
+    new RegExp(`search=Example&item=${item.id}`, 'u'),
+  )
+  const filtered = page.url()
+  await entry.click()
+  await expect(
+    page.getByRole('heading', { name: item.displayName, level: 1 }),
+  ).toBeVisible()
+  await expect(catalogue).toHaveCount(0)
+  const recordViews = page.getByRole('navigation', {
+    name: 'Signed package record',
+  })
+  await recordViews
+    .getByRole('link', { name: 'Assignments', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#signed-package-assignments$/u)
+  await expect(
+    page.getByRole('heading', { name: 'Assignments', exact: true }),
+  ).toBeInViewport()
+  await recordViews
+    .getByRole('link', { name: 'Self-service', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#signed-package-self-service$/u)
+  await expect(
+    page.getByRole('heading', { name: 'Self-service', exact: true }),
+  ).toBeInViewport()
+  await recordViews
+    .getByRole('link', { name: 'Revisions', exact: true })
+    .click()
+  await expect(page).toHaveURL(/#signed-package-revisions$/u)
+  await expect(page.locator('#signed-package-revisions')).toBeVisible()
+  await expect(
+    page.getByText('Active catalogue version: 1.2.3 (revision 1)', {
+      exact: true,
+    }),
+  ).toBeVisible()
+
+  listTruncated = true
+  promoted = true
+  await page.reload()
+  await expect(
+    page.getByRole('heading', { name: item.displayName, level: 1 }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('Active catalogue version: 1.2.3 (revision 2)', {
+      exact: true,
+    }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('Active catalogue version: 1.2.3 (revision 1)', {
+      exact: true,
+    }),
+  ).toHaveCount(0)
+  await page.getByRole('link', { name: 'Back to signed packages' }).click()
+  await expect(page).toHaveURL(filtered)
+  await expect(search).toHaveValue('Example')
 })
 
 test('compliance investigates evidence, returns to a finding and opens management separately', async ({

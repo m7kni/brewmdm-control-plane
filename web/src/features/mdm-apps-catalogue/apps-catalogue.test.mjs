@@ -209,7 +209,7 @@ test('rendered copy distinguishes recorded, partial, unavailable and missing wit
     assert.doesNotMatch(markup, /Currently available|up to date|\bfresh\b/iu)
 })
 
-test('recorded asset rows precede an empty library and the configured iOS apps', () => {
+test('configured apps precede recorded asset rows and an empty library', () => {
   const read = structuredClone(captures.twoLibraries)
   const { snapshot } = read.libraries[0].asset
   snapshot.rows = []
@@ -222,7 +222,10 @@ test('recorded asset rows precede an empty library and the configured iOS apps',
   const configured = markup.indexOf('Configured iPhone and iPad apps')
   assert.ok(populated >= 0, 'a recorded asset with licence facts is present')
   assert.ok(empty > populated, 'the empty library follows the recorded row')
-  assert.ok(configured > populated, 'configured apps follow the recorded row')
+  assert.ok(
+    configured >= 0 && configured < populated,
+    'configured apps precede the recorded row',
+  )
 })
 
 test('configured iOS apps are listed without a token and only match qualified licence observations', () => {

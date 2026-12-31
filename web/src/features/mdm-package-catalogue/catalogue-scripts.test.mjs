@@ -79,7 +79,7 @@ async function open(t, query) {
 // openItem starts at the catalogue list and opens the item as a person does.
 async function openItem(t, query = '') {
   const { page, button, requests } = await open(t, query)
-  await button('Example Tool').click()
+  await page.getByRole('link', { name: 'Example Tool', exact: true }).click()
   const section = page.getByRole('region', { name: 'Scripts', exact: true })
   await expect(section).toBeVisible()
   return { page, button, section, requests }

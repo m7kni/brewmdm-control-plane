@@ -275,7 +275,7 @@ async function fixture(
         .click()
       await expect(page).toHaveURL(/\/library\/signed-packages$/u)
       await page
-        .getByRole('button', { name: detail.item.displayName, exact: true })
+        .getByRole('link', { name: detail.item.displayName, exact: true })
         .click()
       await expect(
         page.getByRole('heading', {

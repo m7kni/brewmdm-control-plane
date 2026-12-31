@@ -71,8 +71,21 @@ export function createPackageTaxonomyApi(
     async record(
       kind: 'formula' | 'cask',
       identity: string,
-    ): Promise<PackageTaxonomyRecord> {
-      return parseRecord(await get(packageTaxonomyPath(kind, identity)))
+    ): Promise<PackageTaxonomyRecord | null> {
+      try {
+        return parseRecord(await get(packageTaxonomyPath(kind, identity)))
+      } catch (error) {
+        // The package taxonomy route sends this error when its catalogue
+        // has no row for an otherwise valid package identity.
+        if (
+          error instanceof ConsoleAPIError &&
+          error.cause.kind === 'http-status' &&
+          error.cause.status === 404 &&
+          error.cause.code === 'not-found'
+        )
+          return null
+        throw error
+      }
     },
     async setOverride(
       kind: 'formula' | 'cask',

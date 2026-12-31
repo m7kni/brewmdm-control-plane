@@ -147,7 +147,7 @@ export function SelfServiceOffersSection({
   }
   return (
     <section aria-label={`Self-service offers of ${itemName}`}>
-      <h3>Self-service</h3>
+      <h3 id="signed-package-self-service">Self-service</h3>
       {!deviceGroupScoped && hasCapability('fleet.read') ? (
         <p>
           <Link to={consoleHref('requests')}>View managed app requests</Link>

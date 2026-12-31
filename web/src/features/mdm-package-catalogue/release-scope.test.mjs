@@ -53,6 +53,16 @@ async function openFixture(t, { staging = 403, refresh = '' } = {}) {
     `${origin}/test/fixtures/catalogue-release-scope.fixture.html?staging=${staging}&refresh=${refresh}`,
   )
   const button = (name) => page.getByRole('button', { name, exact: true })
+  const back = () =>
+    page.getByRole('link', { name: 'Back to signed packages' }).click()
+  const changeScope = async (name) => {
+    if (name === 'First fixture item' || name === 'Second fixture item') {
+      await back()
+      await page.getByRole('link', { name, exact: true }).click()
+    } else {
+      await button(name).click()
+    }
+  }
   const check = button('Check upstream version')
   const reviewedSource = page
     .getByRole('heading', { name: 'Reviewed release source' })
@@ -93,6 +103,8 @@ async function openFixture(t, { staging = 403, refresh = '' } = {}) {
   return {
     page,
     button,
+    back,
+    changeScope,
     check,
     reviewedSource,
     result,
@@ -115,10 +127,10 @@ for (const { name, change, restore } of cases) {
       await view.release(1)
       await view.expectObserved(1)
 
-      await view.button(change).click()
+      await view.changeScope(change)
       await expect(view.reviewedSource).not.toContainText('1.23.45')
       await expect(view.reviewedSource.locator('time')).toHaveCount(0)
-      if (restore) await view.button(restore).click()
+      if (restore) await view.changeScope(restore)
       await expect(view.result).toHaveText('Not checked in this view.')
     },
   )
@@ -129,13 +141,13 @@ for (const { name, change, restore } of cases) {
     async (t) => {
       const view = await openFixture(t)
       await view.start()
-      await view.button(change).click()
+      await view.changeScope(change)
       // Keep this check independent of the already-rendered case. Resolve while
       // the originating scope is gone, then look for the delivered value.
       await view.release(1)
       await expect(view.reviewedSource).not.toContainText('1.23.45')
       await expect(view.reviewedSource.locator('time')).toHaveCount(0)
-      if (restore) await view.button(restore).click()
+      if (restore) await view.changeScope(restore)
       await expect(view.result).toHaveText('Not checked in this view.')
       await expect(view.check).toBeEnabled()
 
@@ -150,7 +162,8 @@ test(
   'adding a custom item asks for the package first and confirms the selected inventory version',
   { timeout: 60_000 },
   async (t) => {
-    const { page, button } = await openFixture(t)
+    const { page, button, back } = await openFixture(t)
+    await back()
     const dialog = page.getByRole('dialog', { name: 'Add a catalogue item' })
     await expect(dialog).not.toBeVisible()
     await button('Add a catalogue item').click()
@@ -201,7 +214,8 @@ test(
   'a rejected create shows its reason in the open dialog, not behind it',
   { timeout: 60_000 },
   async (t) => {
-    const { page, button } = await openFixture(t)
+    const { page, button, back } = await openFixture(t)
+    await back()
     await button('Add a catalogue item').click()
     const dialog = page.getByRole('dialog', { name: 'Add a catalogue item' })
     await dialog.getByLabel('Reviewed title').selectOption('fixture-title-0')
@@ -223,7 +237,7 @@ test(
   'the selected catalogue item can be renamed from its detail',
   { timeout: 60_000 },
   async (t) => {
-    const { page, button } = await openFixture(t)
+    const { page, button, back } = await openFixture(t)
     const heading = (name) => page.getByRole('heading', { name, exact: true })
     await expect(heading('First fixture item')).toBeVisible()
     await button('Withdraw check capability').click()
@@ -237,7 +251,10 @@ test(
     await dialog.getByRole('button', { name: 'Save name' }).click()
     await expect(dialog).not.toBeVisible()
     await expect(heading('Renamed fixture item')).toBeVisible()
-    await expect(button('Renamed fixture item')).toBeVisible()
+    await back()
+    await expect(
+      page.getByRole('link', { name: 'Renamed fixture item', exact: true }),
+    ).toBeVisible()
   },
 )
 

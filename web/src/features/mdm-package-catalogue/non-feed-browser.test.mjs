@@ -258,7 +258,7 @@ test(
       const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
       await refresh.click()
       await page
-        .getByRole('button', { name: item.displayName, exact: true })
+        .getByRole('link', { name: item.displayName, exact: true })
         .click()
       await expect(page.getByText(unavailable, { exact: true })).toBeVisible()
       await expect(
@@ -352,8 +352,16 @@ test(
         name: 'Import a package revision from the vendor',
       })
       await page.reload({ waitUntil: 'commit' })
-      for (const control of [add, approve, uploadForm, importForm])
+      for (const control of [approve, uploadForm, importForm])
         await expect(control).toBeVisible()
+      const back = page.getByRole('link', { name: 'Back to signed packages' })
+      const itemLink = page.getByRole('link', {
+        name: item.displayName,
+        exact: true,
+      })
+      await back.click()
+      await expect(add).toBeVisible()
+      await itemLink.click()
       await uploadForm.locator('input[type=file]').setInputFiles({
         name: 'fixture.pkg',
         mimeType: 'application/octet-stream',
@@ -371,8 +379,12 @@ test(
       await expect(
         page.getByRole('button', { name: 'Retire item', exact: true }),
       ).toBeVisible()
-      for (const control of [add, approve, uploadForm, importForm])
+      for (const control of [approve, uploadForm, importForm])
         await expect(control).toHaveCount(0)
+      await back.click()
+      await expect(itemLink).toBeVisible()
+      await expect(add).toHaveCount(0)
+      await itemLink.click()
 
       // The decision response precedes the list refresh. A queued install
       // must not offer another decision, even if that refresh fails.
