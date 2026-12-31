@@ -197,7 +197,10 @@ function accessQueryParameters(
 
 export function accessDataQueryKey(parameters: URLSearchParams): string {
   const dataParameters = new URLSearchParams(parameters)
+  // Tab and token activity navigation only select local panels. Reloading
+  // Access when those controls settle can discard a newly issued receipt.
   dataParameters.delete('tab')
+  dataParameters.delete('view')
   return dataParameters.toString()
 }
 
