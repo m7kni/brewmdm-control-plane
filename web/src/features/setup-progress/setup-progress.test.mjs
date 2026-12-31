@@ -241,6 +241,16 @@ test('every next step that names a page links to it', () => {
     ].includes(step)
     assert.equal(href === null, atTheMac, step)
   }
+  for (const step of [
+    'send-agent-package',
+    'review-agent-package',
+    'review-delivery',
+  ]) {
+    assert.equal(
+      model.nextStepHref(step, { enrolmentId }),
+      `/devices/enrolments/${enrolmentId}?tab=configuration&section=packages`,
+    )
+  }
 })
 
 // #3418: the fresh-Mac sequence words every code the server can send.

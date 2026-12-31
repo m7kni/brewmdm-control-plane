@@ -24,7 +24,9 @@ export function FileVaultRecoverySettingsLink({
   return (
     <Button
       variant="secondary"
-      href={deviceRecordHref('enrolment', enrolmentId, 'configuration')}
+      href={deviceRecordHref('enrolment', enrolmentId, 'configuration', {
+        section: 'recovery',
+      })}
     >
       Open FileVault recovery settings
     </Button>

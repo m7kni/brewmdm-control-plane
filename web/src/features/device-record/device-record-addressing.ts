@@ -43,13 +43,15 @@ export function deviceRecordHref(
   source: DeviceRecordSource,
   id: string,
   tab?: DeviceRecordTabId,
-  context?: { readonly returnTo: string },
+  context?: { readonly returnTo?: string; readonly section?: string },
 ): string {
   if (!isAddressableId(source, id))
     throw new RangeError('The device record id cannot be addressed.')
   const path = `${sourcePaths[source]}/${encodeURIComponent(id)}`
   const parameters = new URLSearchParams()
   if (tab !== undefined) parameters.set('tab', tab)
+  if (tab === 'configuration' && context?.section !== undefined)
+    parameters.set('section', context.section)
   const returnTo = deviceRecordReturnTo(context?.returnTo ?? null)
   if (returnTo !== null) parameters.set('returnTo', returnTo)
   return parameters.size === 0 ? path : `${path}?${parameters}`

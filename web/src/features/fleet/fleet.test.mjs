@@ -58,7 +58,7 @@ const { ConsoleAPIError, consoleAPIErrorMessage } = await server.ssrLoadModule(
 const { createOwnerApiClient, loadDeviceWorkspace, OwnerApiError } =
   await server.ssrLoadModule('/src/admin-api.ts')
 
-test('the FileVault entry resolves to the correlated Mac enrolment configuration', async () => {
+test('the FileVault entry opens Locks and recovery on the correlated Mac enrolment', async () => {
   const { consoleRoutes } = await server.ssrLoadModule(
     '/src/app/route-manifest.ts',
   )
@@ -88,7 +88,7 @@ test('the FileVault entry resolves to the correlated Mac enrolment configuration
   const router = createMemoryRouter(
     consoleRoutes.map(({ id, path }) => ({ id, path })),
     {
-      initialEntries: [href],
+      initialEntries: [href.replaceAll('&amp;', '&')],
     },
   )
   try {
@@ -97,6 +97,10 @@ test('the FileVault entry resolves to the correlated Mac enrolment configuration
     assert.equal(
       new URLSearchParams(router.state.location.search).get('tab'),
       'configuration',
+    )
+    assert.equal(
+      new URLSearchParams(router.state.location.search).get('section'),
+      'recovery',
     )
   } finally {
     router.dispose()

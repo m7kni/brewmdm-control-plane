@@ -1,3 +1,4 @@
+import { deviceRecordHref } from '../device-record/device-record-addressing'
 import type {
   SequenceReason,
   SequenceState,
@@ -218,6 +219,14 @@ export function nextStepHref(
     case 'send-agent-package':
     case 'review-agent-package':
     case 'review-delivery':
+      return deviceRecordHref(
+        'enrolment',
+        progress.enrolmentId,
+        'configuration',
+        {
+          section: 'packages',
+        },
+      )
     case 'review-configuration':
       return `${record}?tab=configuration`
     case 'review-match':

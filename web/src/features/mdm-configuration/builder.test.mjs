@@ -2392,7 +2392,7 @@ test('direct user assignments retain their own enrolment evidence without device
   }
   assert.ok(
     markup.includes(
-      `/devices/enrolments/${device.enrolmentId}?tab=configuration`,
+      `/devices/enrolments/${device.enrolmentId}?tab=configuration&amp;section=declarations`,
     ),
   )
 })

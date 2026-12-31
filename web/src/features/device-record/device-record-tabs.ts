@@ -73,10 +73,12 @@ export function canonicalDeviceRecordSearch(
   const parameters = new URLSearchParams(search)
   const values = parameters.getAll('tab')
   const tab = recordTabAt(search, hash)
-  if (values.length === 1 && values[0] === tab) return null
+  const section = parameters.has('section')
+    ? null
+    : legacyConfigurationSection(parameters)
+  if (values.length === 1 && values[0] === tab && section === null) return null
   const next = new URLSearchParams(deviceRecordTabSearch(search, tab))
-  if (parameters.get('tab') === 'declarations' && !next.has('section'))
-    next.set('section', 'declarations')
+  if (section !== null) next.set('section', section)
   return `?${next}`
 }
 
@@ -156,6 +158,17 @@ export function recordTabAt(search: string, hash: string): DeviceRecordTabId {
     : deviceRecordTabFromSearchParams(new URLSearchParams(search))
 }
 
+function legacyConfigurationSection(
+  parameters: URLSearchParams,
+): string | null {
+  const tab = parameters.get('tab')
+  if (tab === 'declarations') return 'declarations'
+  // Old delivery links named the attempt before the tab had sections.
+  if (tab === 'configuration' && parameters.get('packageDelivery'))
+    return 'packages'
+  return null
+}
+
 export function recordSectionAt(search: string, hash: string): string | null {
   const parameters = new URLSearchParams(search)
   const anchoredSection = Object.hasOwn(configurationSectionsByAnchor, hash)
@@ -166,6 +179,6 @@ export function recordSectionAt(search: string, hash: string): string | null {
   return (
     anchoredSection ??
     parameters.get('section') ??
-    (parameters.get('tab') === 'declarations' ? 'declarations' : null)
+    legacyConfigurationSection(parameters)
   )
 }

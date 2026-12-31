@@ -691,7 +691,7 @@ test('declaration status rows link to the device record through deviceRecordHref
   assert.match(markup, /Device evidence unavailable/u)
   assert.ok(
     markup.includes(
-      deviceRecordHref('enrolment', assignment.enrolmentId, 'configuration'),
+      `/devices/enrolments/${assignment.enrolmentId}?tab=configuration&amp;section=declarations`,
     ),
   )
 })

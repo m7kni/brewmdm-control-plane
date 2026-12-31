@@ -211,7 +211,7 @@ export function DeclarationDetails({
                       'enrolment',
                       assignment.enrolmentId,
                       'configuration',
-                      returnContext,
+                      { ...returnContext, section: 'declarations' },
                     )}
                   >
                     Open the enrolment record for {assignment.enrolmentId}
