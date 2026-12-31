@@ -136,6 +136,11 @@ None of the fixtures below verifies the resulting device behaviour.
   enrolment record has no user-channel selector. An inactive enrolment does
   not show current DDM status.
 
+Typed fact lists with more than 25 entries show 25 per page. Use **Search results**
+to filter identifiers and scalar reported values without regard to case, and **Previous page**
+or **Next page** to browse the matches. The search does not include nested values, observation
+times or report IDs.
+
 | Apple status family | Where to look and what the report means |
 | --- | --- |
 | OS, identifiers and model | **Typed device facts > Operating system** and **Device identity and model**. Use the reported OS version and build, not the configured target. Apple withholds serial number and UDID under User Enrollment. |
