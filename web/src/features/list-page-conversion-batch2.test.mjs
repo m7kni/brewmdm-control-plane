@@ -18,7 +18,7 @@ const pages = [
     file: 'commands/CommandsPage.tsx',
     title: 'Homebrew commands',
     subtitle:
-      'Run an allowlisted read-only command against selected devices and capture its output.',
+      'Run read-only Homebrew commands and inspect each target’s reported outcome.',
     toolbar: ['filters=', 'New Homebrew command', '<CreateDialog'],
   },
   {
@@ -38,8 +38,7 @@ const pages = [
   {
     file: 'command-analytics/CommandAnalyticsPage.tsx',
     title: 'Command analytics',
-    subtitle:
-      'What real users type locally, aggregated per device and time window.',
+    subtitle: 'Observed local commands grouped by device and time window.',
     toolbar: ['filters=', 'Export command analytics'],
     about: true,
   },
