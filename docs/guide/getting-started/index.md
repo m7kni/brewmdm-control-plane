@@ -17,6 +17,8 @@ For a Linux-only fleet, follow stages 1 to 3 and then [enrol a Linux machine](#e
 
 The Dashboard **Needs attention** panel links to pending software requests and automatic remediation halted by a failure when your permissions allow those reads. Counts can be lower bounds when a list has more pages or a read fails. A manual remediation pause is not a failure halt.
 
+Dashboard findings link to the relevant evidence when it is available. **Lifecycle history** links to retired devices, revoked agents and previous triage, including inactive records. Expand **Device counts, package details and observation sources** for the detailed breakdowns. In **Daily trends**, each row has its own scale; grey marks show missing days and amber marks show unknown counts. Expand **Daily counts and source times** for the table.
+
 ## The stages at a glance
 
 | Stage | You have done it when | Detail |
