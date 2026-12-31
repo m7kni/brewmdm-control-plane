@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Badge, Button, ListPage, Table, Timestamp } from '../../components'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/session-elevation'
 import { reportUnauthenticated } from '../../lib/session-signal'
@@ -160,14 +160,18 @@ function ReferenceFilter({
 }
 
 export function FleetCertificatesPage() {
-  const { hasCapability } = useCapabilities()
+  const session = useCapabilities()
+  const { hasCapability } = session
   const [params] = useSearchParams()
   const query = params.toString()
   return hasCapability('fleet.read') ? (
     <CertificateResults
       key={query}
       query={query}
-      mayReadWarningSetting={hasCapability('governance.read')}
+      mayReadWarningSetting={consoleLinkVisible('runtime-settings', session)}
+      mayOpenEnrolments={consoleLinkVisible('mdm-enrolment-detail', session)}
+      mayOpenInventory={consoleLinkVisible('fleet', session)}
+      sessionIdentity={session.sessionIdentity}
     />
   ) : (
     <ListPage title="Certificates">
@@ -179,24 +183,37 @@ export function FleetCertificatesPage() {
 function CertificateResults({
   query,
   mayReadWarningSetting,
+  mayOpenEnrolments,
+  mayOpenInventory,
+  sessionIdentity,
 }: {
   readonly query: string
   readonly mayReadWarningSetting: boolean
+  readonly mayOpenEnrolments: boolean
+  readonly mayOpenInventory: boolean
+  readonly sessionIdentity: object
 }) {
   const [params, setParams] = useSearchParams()
-  const [page, setPage] = useState<CertificatePage | 'failed' | null>(null)
+  const [read, setRead] = useState<{
+    readonly session: object
+    readonly result: CertificatePage | 'failed'
+  } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const page = read?.session === sessionIdentity ? read.result : null
   useEffect(() => {
     const controller = new AbortController()
     void loadPage(query, controller.signal).then(
       (result) => {
-        if (!controller.signal.aborted) setPage(result)
+        if (!controller.signal.aborted)
+          setRead({ session: sessionIdentity, result })
       },
       () => {
-        if (!controller.signal.aborted) setPage('failed')
+        if (!controller.signal.aborted)
+          setRead({ session: sessionIdentity, result: 'failed' })
       },
     )
     return () => controller.abort()
-  }, [query])
+  }, [query, sessionIdentity, attempt])
 
   function showPage(cursor: string | null) {
     const next = new URLSearchParams(params)
@@ -217,7 +234,18 @@ function CertificateResults({
   return (
     <ListPage
       title="Certificates"
-      description="Reported by enrolled devices, soonest expiry first."
+      description="Reported certificates, soonest expiry first."
+      toolbarActions={
+        ['state', 'issuer', 'profile'].some((key) => params.has(key)) ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setParams(new URLSearchParams())}
+          >
+            Clear filters
+          </Button>
+        ) : undefined
+      }
       filters={
         <form
           className="fleet-certificate-filters"
@@ -235,7 +263,7 @@ function CertificateResults({
           }}
         >
           <label>
-            State
+            Expiry state
             <NativeSelect name="state" defaultValue={params.get('state') ?? ''}>
               <option value="">All states</option>
               {Object.entries(states).map(([value, state]) => (
@@ -278,7 +306,18 @@ function CertificateResults({
       {page === null ? (
         <p role="status">Loading certificates…</p>
       ) : page === 'failed' ? (
-        <p role="alert">Could not load certificates.</p>
+        <div>
+          <p role="alert">Could not load certificates.</p>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setRead(null)
+              setAttempt((current) => current + 1)
+            }}
+          >
+            Retry certificates
+          </Button>
+        </div>
       ) : (
         <>
           <FleetCertificateTable
@@ -287,6 +326,8 @@ function CertificateResults({
               params.has(key),
             )}
             onFilter={filterByReference}
+            mayOpenEnrolments={mayOpenEnrolments}
+            mayOpenInventory={mayOpenInventory}
           />
           {params.has('cursor') ? (
             <Button onClick={() => showPage(null)}>First page</Button>
@@ -303,10 +344,14 @@ function CertificateResults({
 export function FleetCertificateTable({
   items,
   filtered = false,
+  mayOpenEnrolments = true,
+  mayOpenInventory = true,
   onFilter,
 }: {
   readonly items: readonly Row[]
   readonly filtered?: boolean
+  readonly mayOpenEnrolments?: boolean
+  readonly mayOpenInventory?: boolean
   readonly onFilter: (field: 'issuer' | 'profile', value: string) => void
 }) {
   return (
@@ -322,7 +367,9 @@ export function FleetCertificateTable({
           <>
             No device has reported a certificate yet. Check that a device has
             enrolled and reported its inventory.{' '}
-            <Link to={consoleHref('fleet')}>Review devices</Link>
+            {mayOpenInventory ? (
+              <Link to={consoleHref('fleet')}>Review devices</Link>
+            ) : null}
           </>
         )
       }
@@ -331,20 +378,31 @@ export function FleetCertificateTable({
           key: 'enrolmentId',
           header: 'Enrolment',
           primary: true,
-          render: (row) => (
-            <Link
-              to={`/devices/enrolments/${encodeURIComponent(row.enrolmentId)}`}
-              title={row.enrolmentId}
-            >
-              {mdmEnrolmentName(row)}
-              {secondaryName(mdmEnrolmentName(row), row) ? (
-                <>
-                  <br />
-                  <small>Logical name: {row.logicalName}</small>
-                </>
-              ) : null}
-            </Link>
-          ),
+          render: (row) => {
+            const name = mdmEnrolmentName(row)
+            const logical = secondaryName(name, row)
+            const label = (
+              <>
+                {name}
+                {logical ? (
+                  <>
+                    <br />
+                    <small>Logical name: {logical}</small>
+                  </>
+                ) : null}
+              </>
+            )
+            return mayOpenEnrolments ? (
+              <Link
+                to={`/devices/enrolments/${encodeURIComponent(row.enrolmentId)}`}
+                title={row.enrolmentId}
+              >
+                {label}
+              </Link>
+            ) : (
+              label
+            )
+          },
         },
         {
           key: 'subjectCommonName',

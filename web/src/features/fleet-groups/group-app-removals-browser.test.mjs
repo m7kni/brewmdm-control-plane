@@ -260,6 +260,9 @@ test(
       'a priority conflict reloads the revision before a deliberate retry',
       async () => {
         await page.goto(`${origin}/devices/groups/${staticGroup.id}`)
+        await page
+          .getByRole('button', { name: 'Edit profile layer priority' })
+          .click()
         const input = page.getByLabel('Configuration priority', { exact: true })
         const savePriority = page.getByRole('button', { name: 'Save priority' })
         await expect(input).toBeVisible()
@@ -276,6 +279,9 @@ test(
         ])
         priorityAllowed = false
         await page.reload()
+        await page
+          .getByRole('button', { name: 'Edit profile layer priority' })
+          .click()
         await expect(
           page.getByText('Configuration priority', { exact: true }),
         ).toBeVisible()
@@ -381,11 +387,12 @@ test(
       gate = pending.promise
       t.after(() => pending.resolve())
       await page.goto(`${origin}/devices/groups`)
-      await page.getByRole('button', { name: 'New group', exact: true }).click()
-      const drawer = page.getByRole('dialog', { name: 'New group' })
+      await page
+        .getByRole('button', { name: `Revise group ${dynamicGroup.name}` })
+        .click()
+      const drawer = page.getByRole('dialog', { name: 'Revise group' })
       const choice = (name) =>
         drawer.getByRole('combobox', { name, exact: true })
-      await choice('Action').selectOption(dynamicGroup.id)
       await expect(choice('Predicate value')).toHaveValue('ios')
       await choice('Predicate value').selectOption('macos')
       const saveRule = drawer.getByRole('button', {
@@ -428,12 +435,9 @@ test(
         saved.length = 0
         await page.goto(`${origin}/devices/groups`)
         await page
-          .getByRole('button', { name: 'New group', exact: true })
+          .getByRole('button', { name: `Revise group ${staticGroup.name}` })
           .click()
-        const drawer = page.getByRole('dialog', { name: 'New group' })
-        await drawer
-          .getByRole('combobox', { name: 'Action', exact: true })
-          .selectOption(staticGroup.id)
+        const drawer = page.getByRole('dialog', { name: 'Revise group' })
         await drawer
           .getByRole('button', { name: 'Remove Loan phone 1' })
           .click()

@@ -155,6 +155,7 @@ test(
     })
 
     await page.goto(`${origin}/devices/groups/${groupId}`)
+    await page.getByRole('button', { name: 'Configure agent rollout' }).click()
     const rows = page
       .getByRole('table', { name: 'Automatic agent enrolments' })
       .getByRole('row')
@@ -186,6 +187,9 @@ test(
         role + ' sees the installer action only with settings access',
         async () => {
           await page.reload()
+          await page
+            .getByRole('button', { name: 'Configure agent rollout' })
+            .click()
           await expect(page.getByText(/Not ready\./).first()).toBeVisible()
           const approve = page.getByRole('link', {
             name: 'Approve one in Settings',

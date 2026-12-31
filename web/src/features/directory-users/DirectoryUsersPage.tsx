@@ -74,6 +74,7 @@ function DirectoryUsersView({
   readonly onDenied: () => void
 }) {
   const canOpenDevices = useCapability('fleet.read')
+  const canAssign = useCapability('fleet.metadata.manage')
   const canRead = session !== null
   const saved =
     session === null ? undefined : directoryListControls.get(session)
@@ -188,7 +189,11 @@ function DirectoryUsersView({
           {state === 'ready' && users.length === 0 ? (
             <EmptyState
               action={
-                search === '' && canOpenDevices ? (
+                search && search === draft.trim() ? (
+                  <Button variant="secondary" onClick={() => setDraft('')}>
+                    Clear search
+                  </Button>
+                ) : search === '' && canOpenDevices ? (
                   <Link to={consoleHref('fleet')}>Open All devices</Link>
                 ) : undefined
               }
@@ -199,8 +204,10 @@ function DirectoryUsersView({
               }
               description={
                 search === ''
-                  ? 'Assign a device to a directory user on its device record.'
-                  : 'No directory user with a device matches this search.'
+                  ? canAssign && canOpenDevices
+                    ? 'Assign a device to a directory user from its device record.'
+                    : 'Directory users appear here after a device has been assigned to them.'
+                  : 'No directory user with an assignment matches this search.'
               }
             />
           ) : null}

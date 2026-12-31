@@ -20,6 +20,7 @@ import {
 } from 'react-router'
 
 import { useCapabilities } from '../../auth/CapabilityContext'
+import { CreateDrawer } from '../../components/create-drawer'
 import { SendCompanionNotice } from '../fleet/CompanionNotices'
 import {
   deviceListPlatformLabels,
@@ -30,6 +31,7 @@ import {
 import {
   Button,
   DataErrorState,
+  IdentifierCopy,
   ErrorState,
   FactList,
   Field,
@@ -64,6 +66,7 @@ import {
   mdmRosterKey,
 } from '../fleet/group-roster'
 import '../fleet/fleet.css'
+import './group-record.css'
 import { AgentRolloutPanel } from './AgentRolloutPanel'
 import { GitGroupProposal } from './GitGroupProposal'
 import { GroupAddDevices } from './GroupAddDevices'
@@ -240,6 +243,82 @@ function LayerPriority({ groupId }: { readonly groupId: string }) {
   )
 }
 
+function GroupManagement({
+  label,
+  children,
+}: {
+  readonly label: string
+  readonly children: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        onClick={() => setOpen(true)}
+      >
+        {label}
+      </Button>
+      {open ? (
+        <CreateDrawer open title={label} onClose={() => setOpen(false)}>
+          {children}
+        </CreateDrawer>
+      ) : null}
+    </>
+  )
+}
+
+function useRecordAssignments(
+  groupId: string,
+  revision: number | undefined,
+  enabled: boolean,
+) {
+  const { sessionIdentity, capabilities } = useCapabilities()
+  const capabilityKey = capabilities.join(' ')
+  const readKey = JSON.stringify([groupId, revision, capabilityKey])
+  const [attempt, setAttempt] = useState(0)
+  const [read, setRead] = useState<{
+    key: string
+    session: object
+    attempt: number
+    value: AssignedItemsResult | 'failed'
+  } | null>(null)
+  useEffect(() => {
+    if (!enabled || revision === undefined) return
+    let active = true
+    const publish = (value: AssignedItemsResult | 'failed') => {
+      if (active)
+        setRead({ key: readKey, session: sessionIdentity, attempt, value })
+    }
+    void loadAssignedItems(groupId).then(publish, () => publish('failed'))
+    return () => {
+      active = false
+    }
+  }, [groupId, revision, enabled, readKey, sessionIdentity, attempt])
+  return {
+    value:
+      enabled &&
+      read?.key === readKey &&
+      read.session === sessionIdentity &&
+      read.attempt === attempt
+        ? read.value
+        : null,
+    refresh: () => setAttempt((value) => value + 1),
+  }
+}
+
+function assignmentCountLabel(
+  assignments: AssignedItemsResult | 'failed' | null,
+): string {
+  if (assignments === null) return 'Reading'
+  if (assignments === 'failed') return 'Unavailable'
+  if (assignments.restricted || assignments.truncated)
+    return `${assignments.items.length} visible`
+  return String(assignments.items.length)
+}
+
 /**
  * One group, three tabs: who is in it, what is assigned to it, and how its
  * membership changed. Every tab reads through an existing contract.
@@ -261,6 +340,13 @@ export function GroupDetailPage({
   } | null>(null)
   const [failedGroupId, setFailedGroupId] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
+  const assignments = useRecordAssignments(
+    groupId,
+    loaded?.groupId === groupId
+      ? loaded.result.group.currentRevision
+      : undefined,
+    canReadGroup && consoleLinkVisible(tabRoutes.assigned, session),
+  )
 
   useEffect(() => {
     if (!canReadGroup) return
@@ -319,7 +405,10 @@ export function GroupDetailPage({
   const { group } = loaded.result
   const linuxOnly = hasCapability('fleet.read') && linuxOnlyGroup(loaded.result)
   return (
-    <section className="console-page" aria-labelledby="fleet-group-heading">
+    <section
+      className="console-page group-record"
+      aria-labelledby="fleet-group-heading"
+    >
       <PageHeader
         eyebrow="Group"
         title={<span id="fleet-group-heading">{group.name}</span>}
@@ -328,9 +417,15 @@ export function GroupDetailPage({
             <span className="text-sm text-ink-muted">
               <OwnershipSummary ownership={null} />
             </span>
-          ) : undefined
+          ) : (
+            <span className="text-sm text-ink-muted">
+              {group.ownership.state === 'code-owned'
+                ? 'Managed in code'
+                : 'Ownership suspended'}
+            </span>
+          )
         }
-        description={group.description ?? 'No description provided.'}
+        description={group.description ?? undefined}
         about={
           <>
             {tab === 'assigned' ? (
@@ -377,46 +472,86 @@ export function GroupDetailPage({
                 targetName={group.name}
               />
             )}
+            {tab === 'members' && (
+              <GroupManagement
+                label="Configure agent rollout"
+                key={`rollout-${group.id}`}
+              >
+                <AgentRolloutPanel groupId={groupId} linuxOnly={linuxOnly} />
+              </GroupManagement>
+            )}
+            {hasCapability('operations.read') &&
+            !appleMDMDisabled &&
+            !linuxOnly ? (
+              <GroupManagement
+                label="Edit profile layer priority"
+                key={`priority-${group.id}`}
+              >
+                <LayerPriority
+                  key={`${group.id}:${group.ownership?.version ?? 0}:${group.ownership?.state ?? ''}`}
+                  groupId={group.id}
+                />
+              </GroupManagement>
+            ) : null}
+            {group.ownership !== null ? (
+              <GroupManagement
+                label="Group ownership and Git"
+                key={`ownership-${group.id}`}
+              >
+                <Panel>
+                  <OwnershipSummary ownership={group.ownership} />
+                  {group.kind === 'dynamic' &&
+                  group.ownership.state === 'code-owned' &&
+                  hasCapability('fleet-config:apply') ? (
+                    <GitGroupProposal key={group.id} groupId={group.id} />
+                  ) : null}
+                  <OwnershipSuspension
+                    key={group.id}
+                    resourceClass="group"
+                    resourceId={group.id}
+                    ownership={group.ownership}
+                    onSuspended={async (ownership) => {
+                      setLoaded((current) =>
+                        current?.groupId === groupId
+                          ? {
+                              ...current,
+                              result: {
+                                ...current.result,
+                                group: { ...current.result.group, ownership },
+                              },
+                            }
+                          : current,
+                      )
+                      const next = await defaultAPI.read(groupId)
+                      setLoaded({ groupId, result: next })
+                    }}
+                  />
+                </Panel>
+              </GroupManagement>
+            ) : null}
           </>
         }
       />
-      {hasCapability('operations.read') && !appleMDMDisabled && !linuxOnly ? (
-        <LayerPriority
-          key={`${group.id}:${group.ownership?.version ?? 0}:${group.ownership?.state ?? ''}`}
-          groupId={group.id}
-        />
-      ) : null}
-      {group.ownership !== null ? (
-        <Panel>
-          <OwnershipSummary ownership={group.ownership} />
-          {group.kind === 'dynamic' &&
-          group.ownership.state === 'code-owned' &&
-          hasCapability('fleet-config:apply') ? (
-            <GitGroupProposal key={group.id} groupId={group.id} />
-          ) : null}
-          <OwnershipSuspension
-            key={group.id}
-            resourceClass="group"
-            resourceId={group.id}
-            ownership={group.ownership}
-            onSuspended={async (ownership) => {
-              setLoaded((current) =>
-                current?.groupId === groupId
-                  ? {
-                      ...current,
-                      result: {
-                        ...current.result,
-                        group: { ...current.result.group, ownership },
-                      },
-                    }
-                  : current,
-              )
-              const next = await defaultAPI.read(groupId)
-              setLoaded({ groupId, result: next })
-            }}
-          />
-        </Panel>
-      ) : null}
+      <dl className="group-record__summary">
+        <div>
+          <dt>Members</dt>
+          <dd>{group.memberCount}</dd>
+        </div>
+        {consoleLinkVisible(tabRoutes.assigned, session) ? (
+          <div>
+            <dt>Assigned items</dt>
+            <dd>{assignmentCountLabel(assignments.value)}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>Membership</dt>
+          <dd>{groupKindLabel(group.kind)}</dd>
+        </div>
+        <div>
+          <dt>Revision</dt>
+          <dd>{group.currentRevision}</dd>
+        </div>
+      </dl>
       <nav
         className="console-navigation__tabs min-w-0"
         aria-label="Group sections"
@@ -438,9 +573,6 @@ export function GroupDetailPage({
             ))}
         </ul>
       </nav>
-      {tab === 'members' ? (
-        <AgentRolloutPanel groupId={groupId} linuxOnly={linuxOnly} />
-      ) : null}
       {tab === 'members' ? (
         <MembersTab
           key={groupId}
@@ -493,6 +625,8 @@ export function GroupDetailPage({
           linuxOnly={linuxOnly}
           key={groupId}
           groupId={groupId}
+          assignments={assignments.value}
+          retryAssignments={assignments.refresh}
           onMissing={() => {
             setLoaded((current) =>
               current?.groupId === groupId ? null : current,
@@ -513,6 +647,7 @@ export function GroupDetailPage({
 
 type MemberRow = {
   readonly logicalName?: string | undefined
+  readonly disambiguator?: string
   readonly key: string
   readonly path: string
   readonly name: string
@@ -621,6 +756,7 @@ function MembersTab({
           : (entry?.platform ?? 'Unknown'),
       liveness: entry?.liveness ?? 'Unknown',
       source: 'Agent',
+      disambiguator: `Agent record ${id.slice(-8)}`,
       directory: evidence.get(id),
     }
   })
@@ -639,13 +775,24 @@ function MembersTab({
         platform === null ? 'Unknown' : deviceListPlatformLabels[platform],
       liveness: 'Not applicable',
       source: 'MDM only',
+      disambiguator: info?.serialNumber ?? `Enrolment ${enrolmentId.slice(-8)}`,
       directory: evidence.get(mdmRosterKey(enrolmentId)),
     })
   }
+  const sameNames = new Map<string, number>()
+  for (const row of rows) {
+    const label = row.name.trim().toLowerCase()
+    sameNames.set(label, (sameNames.get(label) ?? 0) + 1)
+  }
   const visible = rows.filter((row) =>
-    [row.name, row.logicalName, row.platform, row.source, row.liveness].some(
-      (field) => field?.toLowerCase().includes(search.term),
-    ),
+    [
+      row.name,
+      row.logicalName,
+      row.platform,
+      row.source,
+      row.liveness,
+      canOpenDevices ? row.disambiguator : undefined,
+    ].some((field) => field?.toLowerCase().includes(search.term)),
   )
   const columns: readonly TableColumn<
     MemberRow,
@@ -654,16 +801,21 @@ function MembersTab({
     {
       key: 'name',
       header: 'Device',
+      primary: true,
       sortKey: 'name',
       render: (row) =>
         canOpenDevices ? (
           <>
             <Link to={row.path}>{row.name}</Link>
             {row.logicalName ? (
-              <>
-                <br />
-                <small>Logical name: {row.logicalName}</small>
-              </>
+              <small className="group-record__device-context">
+                Logical name: {row.logicalName}
+              </small>
+            ) : null}
+            {(sameNames.get(row.name.trim().toLowerCase()) ?? 0) > 1 ? (
+              <small className="group-record__device-context">
+                {row.disambiguator}
+              </small>
             ) : null}
           </>
         ) : (
@@ -724,10 +876,12 @@ function MembersTab({
   ]
   return (
     <Panel>
-      <h2>Members</h2>
+      <h2 className="sr-only">Members</h2>
       {canManage && canOpenDevices && adding ? (
         <GroupAddDevices
           existing={roster}
+          groupName={group.name}
+          revision={revision.revision}
           busy={busy}
           stale={stale}
           failure={failure}
@@ -746,12 +900,6 @@ function MembersTab({
       {notice === '' ? null : <p role="status">{notice}</p>}
       {removals.checking}
       {removals.dialog}
-      <p>
-        {group.memberCount === 1
-          ? '1 device is a member of this group at revision '
-          : `${group.memberCount} devices are members of this group at revision `}
-        {revision.revision}.
-      </p>
       {group.kind === 'dynamic' ? (
         <p className="ui-text-secondary">
           Membership comes from the published roster.
@@ -815,6 +963,7 @@ function MembersTab({
         }
       />
       <Table
+        layout="cards"
         caption="Group members"
         columns={columns}
         rows={order(visible)}
@@ -991,46 +1140,21 @@ function AssignedItemsTab({
   groupId,
   canDelete,
   onMissing,
+  assignments,
+  retryAssignments,
 }: {
   readonly groupId: string
+  readonly assignments: AssignedItemsResult | 'failed' | null
+  readonly retryAssignments: () => void
   readonly linuxOnly: boolean
   readonly currentRevision: number
   readonly canDelete: boolean
   readonly onMissing: () => void
 }) {
   const session = useCapabilities()
-  const { capabilities, sessionIdentity, appleMDMDisabled } = session
+  const { appleMDMDisabled } = session
   const { search, sort, setSort, order } =
     useGroupListView(assignmentSortValues)
-  const capabilityKey = capabilities.join(' ')
-  const [loaded, setLoaded] = useState<{
-    readonly capabilityKey: string
-    readonly sessionIdentity: object
-    readonly value: AssignedItemsResult | 'failed'
-  } | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  // Remounted on group changes. Hide previous rows immediately if the
-  // browser session or its authority changes while this tab is open.
-  const assignments =
-    loaded?.sessionIdentity === sessionIdentity &&
-    loaded.capabilityKey === capabilityKey
-      ? loaded.value
-      : null
-  useEffect(() => {
-    let active = true
-    void loadAssignedItems(groupId).then(
-      (value) => {
-        if (active) setLoaded({ capabilityKey, sessionIdentity, value })
-      },
-      () => {
-        if (active)
-          setLoaded({ capabilityKey, sessionIdentity, value: 'failed' })
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [groupId, capabilityKey, sessionIdentity, attempt])
   const visible =
     assignments === null || assignments === 'failed'
       ? []
@@ -1041,6 +1165,13 @@ function AssignedItemsTab({
             assignedItemRelationLabel(item.relation),
           ].some((field) => field.toLowerCase().includes(search.term)),
         )
+  const duplicateLabels = new Map<string, number>()
+  for (const item of assignments === null || assignments === 'failed'
+    ? []
+    : assignments.items) {
+    const label = `${item.kind}:${item.name.trim().toLowerCase()}`
+    duplicateLabels.set(label, (duplicateLabels.get(label) ?? 0) + 1)
+  }
   const columns: readonly TableColumn<
     AssignedItem,
     keyof typeof assignmentSortValues
@@ -1054,10 +1185,21 @@ function AssignedItemsTab({
         const route = assignedItemLinkRoutes[item.kind]
         const visible =
           route === undefined || consoleLinkVisible(route, session)
-        return path === null || !visible ? (
-          item.name
-        ) : (
-          <Link to={path}>{item.name}</Link>
+        return (
+          <>
+            {path === null || !visible ? (
+              item.name
+            ) : (
+              <Link to={path}>{item.name}</Link>
+            )}
+            {(duplicateLabels.get(
+              `${item.kind}:${item.name.trim().toLowerCase()}`,
+            ) ?? 0) > 1 ? (
+              <small className="group-record__device-context">
+                Ref {item.id.slice(-8)}
+              </small>
+            ) : null}
+          </>
         )
       },
     },
@@ -1101,13 +1243,7 @@ function AssignedItemsTab({
         <ErrorState
           message="Assigned items could not be loaded."
           action={
-            <Button
-              variant="outline"
-              onClick={() => {
-                setLoaded(null)
-                setAttempt((value) => value + 1)
-              }}
-            >
+            <Button variant="outline" onClick={retryAssignments}>
               Try again
             </Button>
           }
@@ -1394,7 +1530,15 @@ function HistoryTab({
     {
       key: 'createdByUserId',
       header: 'Saved by',
-      render: (row) => <code>{row.createdByUserId}</code>,
+      render: (row) => (
+        <details>
+          <summary>Actor reference</summary>
+          <IdentifierCopy
+            label="actor identifier"
+            value={row.createdByUserId}
+          />
+        </details>
+      ),
     },
   ]
   return (

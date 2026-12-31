@@ -29,6 +29,7 @@ import {
 import { createOwnerApiClient } from '../../admin-api'
 import {
   DevicePicker,
+  Dialog,
   EmptyState,
   ErrorState,
   Button,
@@ -226,6 +227,8 @@ export function DeviceGroupsPanel({
   // Mount the picker on first use and retain its search and selected names
   // when the drawer closes with an unfinished draft.
   const [drawer, setDrawer] = useState<'unused' | 'open' | 'closed'>('unused')
+  const [switchTo, setSwitchTo] = useState<string | null>(null)
+  const [revisionReadFailed, setRevisionReadFailed] = useState(false)
   const createOpen = drawer === 'open'
   const [ownershipGroupID, setOwnershipGroupID] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -247,6 +250,7 @@ export function DeviceGroupsPanel({
     ReturnType<typeof groupMemberOptions>
   >([])
   const [mutationMessage, setMutationMessage] = useState('')
+  const [listNotice, setListNotice] = useState('')
   const [mutationBusy, setMutationBusy] = useState(false)
   const [dynamicOptions, setDynamicOptions] = useState<
     readonly DynamicPredicateOption[]
@@ -259,20 +263,22 @@ export function DeviceGroupsPanel({
     description: '',
   })
   const [originalRule, setOriginalRule] = useState<DynamicRule | null>(null)
-  useUnsavedChanges(
-    canManage &&
-      (createStep !== null ||
-        name !== savedDetails.name ||
-        description !== savedDetails.description ||
-        (originalRule !== null &&
-          JSON.stringify(originalRule) !== JSON.stringify(dynamicRule)) ||
-        roster.length !== savedRoster.length ||
-        roster.some((id, index) => id !== savedRoster[index])),
-  )
+  const dirtyDraft =
+    createStep !== null ||
+    name !== savedDetails.name ||
+    description !== savedDetails.description ||
+    (originalRule !== null &&
+      JSON.stringify(originalRule) !== JSON.stringify(dynamicRule)) ||
+    roster.length !== savedRoster.length ||
+    roster.some((id, index) => id !== savedRoster[index])
+  useUnsavedChanges(canManage && dirtyDraft)
   const [dynamicMessage, setDynamicMessage] = useState('')
   const [dynamicOptionsMessage, setDynamicOptionsMessage] = useState('')
   const [dynamicBusy, setDynamicBusy] = useState(false)
   const [previewMessage, setPreviewMessage] = useState('')
+  const [previewMembers, setPreviewMembers] = useState<
+    ReturnType<typeof groupMemberOptions>
+  >([])
   const canEditRule =
     showRuleControls &&
     (creatingRule || dynamicRuleEditable) &&
@@ -421,13 +427,24 @@ export function DeviceGroupsPanel({
             ),
           },
         ]),
-    ...(canReadDiagnostics || canOpenFleet
+    ...(canReadDiagnostics || canOpenFleet || canManage
       ? [
           {
             key: 'diagnostics' as const,
             header: 'Actions',
             render: (group: DeviceGroup) => (
               <div className="fleet-actions">
+                {canManage && group.ownership?.state !== 'code-owned' ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy || createStep !== null}
+                    onClick={() => openEditor(group.id)}
+                  >
+                    Revise group<span className="sr-only"> {group.name}</span>
+                  </Button>
+                ) : null}
                 {canOpenFleet ? (
                   <Link
                     to={consoleHref('fleet', undefined, { groupId: group.id })}
@@ -488,6 +505,20 @@ export function DeviceGroupsPanel({
       initialDirection: 'descending',
     },
   ]
+  function showEditor(groupID: string) {
+    if (editingID !== groupID) void chooseGroup(groupID)
+    setDrawer('open')
+  }
+
+  function openEditor(groupID: string) {
+    if (groupID === '' && createStep !== null) {
+      setDrawer('open')
+      return
+    }
+    if (groupID !== editingID && dirtyDraft) setSwitchTo(groupID)
+    else showEditor(groupID)
+  }
+
   async function chooseGroup(groupID: string) {
     const generation = ++revisionRequest.current
     setOriginalRule(null)
@@ -496,6 +527,8 @@ export function DeviceGroupsPanel({
     setLoadedOwnership(null)
     setDynamicRuleEditable(false)
     setPreviewMessage('')
+    setPreviewMembers([])
+    setRevisionReadFailed(false)
     setDynamicMessage('')
     setMutationMessage('')
     if (groupID === '') {
@@ -554,7 +587,7 @@ export function DeviceGroupsPanel({
         } else {
           setDynamicRuleEditable(false)
           setDynamicMessage(
-            'The saved dynamic rule could not be loaded. Editing is disabled to prevent overwriting it. Re-select the group to retry.',
+            'The saved dynamic rule could not be loaded. Reload the revision before editing the rule.',
           )
         }
       }
@@ -563,7 +596,7 @@ export function DeviceGroupsPanel({
       setMutationMessage(
         `The current group revision could not be loaded. ${error instanceof ConsoleAPIError ? consoleAPIErrorMessage(error) : 'The browser could not complete the request.'}`,
       )
-      setEditingID('')
+      setRevisionReadFailed(true)
       setSavedDetails({ name: '', description: '' })
       setSavedRoster([])
       setName('')
@@ -588,6 +621,7 @@ export function DeviceGroupsPanel({
     if (
       creating ||
       managed ||
+      revisionReadFailed ||
       mutationBusy ||
       dynamicBusy ||
       validRule === null
@@ -629,10 +663,19 @@ export function DeviceGroupsPanel({
     const generation = revisionRequest.current
     setDynamicBusy(true)
     setPreviewMessage('')
+    setPreviewMembers([])
     try {
-      const { counts, unknownReasons } = await client.previewRule(rule)
+      const { counts, unknownReasons, endpointIds } =
+        await client.previewRule(rule)
       if (generation !== revisionRequest.current) return
       setPreviewMessage(dynamicPreviewMessage(counts, unknownReasons))
+      const readOne = pickerSource.readOne
+      if (!canOpenFleet || readOne === undefined) return
+      const items = await Promise.all(
+        endpointIds.slice(0, 8).map((id) => readOne(id).catch(() => null)),
+      )
+      if (generation !== revisionRequest.current) return
+      setPreviewMembers(items.filter((item) => item !== null))
     } catch (error) {
       if (generation !== revisionRequest.current) return
       setPreviewMessage(
@@ -650,14 +693,13 @@ export function DeviceGroupsPanel({
       setEditingRevision(result.revision.revision)
       const count =
         result.revision.endpointIds.length + result.revision.mdmMembers.length
-      setDynamicMessage(
-        `${
-          result.changed
-            ? `Published membership revision ${result.revision.revision}.`
-            : `Membership is unchanged at revision ${result.revision.revision}.`
-        } Matched ${count} device${count === 1 ? '' : 's'}.`,
-      )
-      return true
+      const message = `${
+        result.changed
+          ? `Published membership revision ${result.revision.revision}.`
+          : `Membership is unchanged at revision ${result.revision.revision}.`
+      } Matched ${count} device${count === 1 ? '' : 's'}.`
+      setDynamicMessage(message)
+      return message
     } catch (error) {
       setDynamicMessage(
         `${failure} ${error instanceof ConsoleAPIError ? consoleAPIErrorMessage(error) : 'The browser could not complete the request.'}`,
@@ -666,7 +708,14 @@ export function DeviceGroupsPanel({
     }
   }
   async function evaluateDynamicRule() {
-    if (creating || managed || mutationBusy || dynamicBusy) return
+    if (
+      creating ||
+      managed ||
+      revisionReadFailed ||
+      mutationBusy ||
+      dynamicBusy
+    )
+      return
     setDynamicBusy(true)
     setDynamicMessage('')
     try {
@@ -686,6 +735,7 @@ export function DeviceGroupsPanel({
     if (
       submitting.current ||
       managed ||
+      revisionReadFailed ||
       mutationBusy ||
       dynamicBusy ||
       name.trim() === '' ||
@@ -757,13 +807,16 @@ export function DeviceGroupsPanel({
               return
             }
           }
-          if (
-            await evaluateSavedRule(
-              groupID,
-              'Rule saved, but membership could not be evaluated. Try again to evaluate the saved rule without creating another group.',
-            )
+          const membership = await evaluateSavedRule(
+            groupID,
+            'Rule saved, but membership could not be evaluated. Try again to evaluate the saved rule without creating another group.',
           )
+          if (membership) {
             setCreateStep(null)
+            setListNotice(`Created ${name.trim()}. ${membership}`)
+            setDrawer('closed')
+            void chooseGroup('')
+          }
         } finally {
           await load()
         }
@@ -791,7 +844,13 @@ export function DeviceGroupsPanel({
         setHadMDMMembers(enrolmentIds.length > 0)
       }
       setSavedDetails({ name, description })
-      setMutationMessage('Saved group revision.')
+      if (creating) {
+        setListNotice(`Created ${name.trim()}.`)
+        setDrawer('closed')
+        void chooseGroup('')
+      } else {
+        setMutationMessage('Saved group revision.')
+      }
       await load()
     } catch (error) {
       setMutationMessage(groupRevisionSaveFailureMessage(error))
@@ -807,33 +866,38 @@ export function DeviceGroupsPanel({
         <>
           <CreateDrawer
             open={createOpen}
-            title="New group"
+            title={creating ? 'New group' : 'Revise group'}
             busy={busy}
             onClose={() => setDrawer('closed')}
           >
             <form onSubmit={(event) => void submit(event)}>
-              <Field id="device-group-editing" label="Action">
-                <NativeSelect
-                  value={editingID}
-                  disabled={busy || createStep !== null}
-                  onChange={(event) => void chooseGroup(event.target.value)}
+              {creating ? null : revisionReadFailed ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void chooseGroup(editingID)}
                 >
-                  <NativeSelectOption value="">
-                    Create a new group
-                  </NativeSelectOption>
-                  {editingID !== '' &&
-                  !items.some((group) => group.id === editingID) ? (
-                    <NativeSelectOption value={editingID}>
-                      Revise {name}
-                    </NativeSelectOption>
-                  ) : null}
-                  {items.map((group) => (
-                    <NativeSelectOption key={group.id} value={group.id}>
-                      Revise {group.name}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Field>
+                  Retry revision
+                </Button>
+              ) : editingRevision !== null ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    Editing {savedDetails.name}, revision {editingRevision}.
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      if (dirtyDraft) setSwitchTo(editingID)
+                      else void chooseGroup(editingID)
+                    }}
+                  >
+                    Reload revision
+                  </Button>
+                </div>
+              ) : null}
               {!creating ? null : (
                 <Field id="device-group-kind" label="Group kind">
                   <NativeSelect
@@ -908,6 +972,7 @@ export function DeviceGroupsPanel({
                       setOriginalRule(originalRule ?? dynamicRule)
                       setDynamicRule(rule)
                       setPreviewMessage('')
+                      setPreviewMembers([])
                     }}
                     disabled={
                       managed ||
@@ -945,6 +1010,7 @@ export function DeviceGroupsPanel({
                   managed ||
                   busy ||
                   name.trim() === '' ||
+                  revisionReadFailed ||
                   (creatingRule &&
                     createStep !== 'evaluate' &&
                     validRule === null)
@@ -962,10 +1028,25 @@ export function DeviceGroupsPanel({
                 <Button
                   variant="secondary"
                   type="button"
-                  disabled={managed || busy || validRule === null}
+                  disabled={
+                    managed || busy || revisionReadFailed || validRule === null
+                  }
                   onClick={() => void saveDynamicRule()}
                 >
                   {dynamicBusy ? 'Working…' : 'Save dynamic rule'}
+                </Button>
+              ) : null}
+              {!creating &&
+              !dynamicRuleEditable &&
+              !revisionReadFailed &&
+              editingRevision !== null ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy || dirtyDraft}
+                  onClick={() => void chooseGroup(editingID)}
+                >
+                  Reload rule
                 </Button>
               ) : null}
               {showRuleControls && client.previewRule !== undefined ? (
@@ -982,7 +1063,7 @@ export function DeviceGroupsPanel({
                 <Button
                   variant="secondary"
                   type="button"
-                  disabled={managed || busy}
+                  disabled={managed || busy || revisionReadFailed}
                   onClick={() => void evaluateDynamicRule()}
                 >
                   Evaluate membership
@@ -1004,13 +1085,67 @@ export function DeviceGroupsPanel({
               {!showRuleControls || previewMessage === '' ? null : (
                 <p role="status">{previewMessage}</p>
               )}
+              {previewMembers.length === 0 ? null : (
+                <section aria-label="Sample matching devices">
+                  <p>Sample devices that match the draft rule</p>
+                  <ul>
+                    {previewMembers.map(
+                      ({ identifier, name: deviceName, serialNumber }) => (
+                        <li key={identifier}>
+                          {deviceName} ·{' '}
+                          {serialNumber ||
+                            `Agent record ${identifier.slice(-8)}`}
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </section>
+              )}
             </form>
           </CreateDrawer>
+          {switchTo === null ? null : (
+            <Dialog
+              open
+              title="Switch group editor?"
+              onClose={() => setSwitchTo(null)}
+              actions={
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setSwitchTo(null)}
+                  >
+                    Keep draft
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      if (switchTo === editingID) void chooseGroup(editingID)
+                      else {
+                        setCreateStep(null)
+                        showEditor(switchTo)
+                      }
+                      setSwitchTo(null)
+                    }}
+                  >
+                    Discard draft and switch
+                  </Button>
+                </>
+              }
+            >
+              <p>
+                {switchTo === editingID
+                  ? 'Reloading this revision discards the unsaved draft.'
+                  : 'Switching to another group editor discards the unsaved draft.'}
+              </p>
+            </Dialog>
+          )}
           {removals.dialog}
         </>
       ) : null}
       <div className="console-list-page__toolbar">
         <div className="console-list-page__filters">
+          {listNotice ? <p role="status">{listNotice}</p> : null}
           <GroupSearch search={search} sort={sort} updateView={updateView} />
         </div>
         <div className="console-list-page__actions">
@@ -1076,7 +1211,7 @@ export function DeviceGroupsPanel({
               }}
             />
             {canManage ? (
-              <Button onClick={() => setDrawer('open')}>New group</Button>
+              <Button onClick={() => openEditor('')}>New group</Button>
             ) : null}
           </>
         </div>
