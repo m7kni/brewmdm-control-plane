@@ -12480,6 +12480,40 @@ test('a static group member can be added by serial and changed from its device r
   await expect(
     membership.getByRole('button', { name: `Remove from ${dynamic.name}` }),
   ).toHaveCount(0)
+  // The same membership is visible to the scoped reader, without a
+  // route to the fleet-wide editor or any write controls.
+  const scopedSession = async (route: import('@playwright/test').Route) => {
+    const capabilities = ['fleet.read', 'device-groups.read']
+    await route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: {
+        ...owner,
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        capabilities,
+        assignments: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            customRoleId: '22222222-2222-4222-8222-222222222222',
+            limited: true,
+            capabilities,
+          },
+        ],
+      },
+    })
+  }
+  await page.route('**/api/v1/session', scopedSession)
+  await page.reload()
+  await expect(membership).toContainText(dynamic.name)
+  await expect(membership).toContainText(group().name)
+  await expect(membership.locator('a[href^="/devices/groups/"]')).toHaveCount(0)
+  await expect(
+    membership.getByRole('button', { name: /^Remove from/ }),
+  ).toHaveCount(0)
+  await page.unroute('**/api/v1/session', scopedSession)
+  await page.reload()
+  await expect(pilot).toBeVisible()
   const removal = page.getByRole('dialog', { name: 'This change removes apps' })
   for (const choice of ['Cancel', 'Save and remove apps']) {
     await membership
@@ -12982,6 +13016,49 @@ test('MDM-only Software shows the app report through record navigation and typed
   await expect(
     panel.getByText('Reported empty list.', { exact: true }),
   ).toHaveCount(0)
+})
+
+test('limited readers see the import and observed taps without unusable cross-domain links', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  let capabilities = ['fleet.metadata.read']
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: { ...owner, role: 'custom', ownerAuthority: false, capabilities },
+    }),
+  )
+  const main = page.getByRole('main')
+  await page.goto('/devices/details')
+  await expect(
+    main.getByRole('heading', { name: 'Device details', exact: true }),
+  ).toBeVisible()
+  await expect(page.locator('#console-content a[href="/devices"]')).toHaveCount(
+    0,
+  )
+  capabilities = ['fleet.read']
+  await page.goto('/software/taps')
+  const open = main.getByRole('button', { name: 'About this page' })
+  await open.click()
+  await expect(
+    page.getByText(/This list shows observed package sources/u),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Admission', exact: true }),
+  ).toHaveCount(0)
+  capabilities = ['fleet.read', 'policy.read', 'fleet.metadata.read']
+  await page.reload()
+  await open.click()
+  await expect(
+    page.getByRole('link', { name: 'Admission', exact: true }).last(),
+  ).toHaveAttribute('href', '/software/admission')
+  await page.goto('/devices/details')
+  await expect(
+    page
+      .locator('#console-content')
+      .getByRole('link', { name: 'All devices', exact: true }),
+  ).toHaveAttribute('href', '/devices')
 })
 
 async function installScopedLinkSession(page: Page, scoped: boolean) {
