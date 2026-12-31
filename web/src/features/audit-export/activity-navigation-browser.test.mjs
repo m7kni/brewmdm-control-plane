@@ -1841,6 +1841,8 @@ for (const theme of ['light', 'dark']) {
           await expect(page).toHaveURL(
             /\/activity\?.*state=active.*search=tree/u,
           )
+          const filteredOperations = page.url()
+          const operationPath = `/activity/operations/${treeOperationId}`
           await expect(
             page.getByRole('link', { name: /Install homebrew\/core\/tree/ }),
           ).toBeVisible()
@@ -1861,6 +1863,12 @@ for (const theme of ['light', 'dark']) {
             page.getByText(
               'Partial failure: some targets completed successfully and others did not.',
             ),
+          ).toBeVisible()
+          await page
+            .getByText('Operation record and CSV', { exact: true })
+            .click()
+          await expect(
+            page.locator('#operation-target-export-scope'),
           ).toBeVisible()
           await expect(
             page.locator('#operation-target-export-scope'),
@@ -1907,13 +1915,18 @@ for (const theme of ['light', 'dark']) {
           const succeededRow = outcomes
             .locator('tbody tr')
             .filter({ hasText: deviceId })
-          await succeededRow
-            .getByRole('link', {
-              name: 'Check observed state in device software',
-            })
-            .click()
+          const softwareLink = succeededRow.getByRole('link', {
+            name: 'Check observed state in device software',
+          })
+          await softwareLink.click()
           await expect(page).toHaveURL(
-            `${origin}/devices/${deviceId}?tab=software&inventorySearch=homebrew%2Fcore%2Ftree&inventoryKind=formula`,
+            `${origin}/devices/${deviceId}?` +
+              new URLSearchParams({
+                tab: 'software',
+                inventorySearch: 'homebrew/core/tree',
+                inventoryKind: 'formula',
+                returnTo: operationPath,
+              }),
           )
           await expect(root).toHaveAttribute('data-theme', theme)
           await expect(
@@ -1947,9 +1960,24 @@ for (const theme of ['light', 'dark']) {
             `${origin}/activity/operations/${treeOperationId}`,
           )
           await page.getByRole('link', { name: 'Back to Operations' }).click()
-          await expect(page).toHaveURL(
-            /\/activity\?.*state=active.*search=tree/u,
-          )
+          await expect(page).toHaveURL(filteredOperations)
+          await expect(listState).toHaveValue('active')
+          await expect(listSearch).toHaveValue('tree')
+
+          await page
+            .getByRole('link', { name: /Install homebrew\/core\/tree/ })
+            .click()
+          await softwareLink.click()
+          const deviceTabs = page.getByRole('navigation', {
+            name: 'Device record tabs',
+          })
+          await deviceTabs
+            .getByRole('link', { name: 'Activity', exact: true })
+            .click()
+          await page.getByRole('link', { name: 'Back to results' }).click()
+          await expect(page).toHaveURL(origin + operationPath)
+          await page.getByRole('link', { name: 'Back to Operations' }).click()
+          await expect(page).toHaveURL(filteredOperations)
           await expect(listState).toHaveValue('active')
           await expect(listSearch).toHaveValue('tree')
 
@@ -2065,10 +2093,46 @@ for (const theme of ['light', 'dark']) {
           await expect(page).toHaveURL(
             `${origin}/activity/operations/${treeOperationId}`,
           )
+          await succeededRow
+            .getByRole('link', { name: `View device activity for ${deviceId}` })
+            .click()
+          const deviceActivityAddress =
+            `${origin}/devices/${deviceId}?` +
+            new URLSearchParams({
+              tab: 'activity',
+              deviceOperationsSearch: treeOperationId,
+              returnTo: operationPath,
+            })
+          await expect(page).toHaveURL(deviceActivityAddress)
+          await expect(page.getByLabel('Search operations')).toHaveValue(
+            treeOperationId,
+          )
+          await deviceTabs
+            .getByRole('link', { name: 'Software', exact: true })
+            .click()
+          await page.getByRole('link', { name: 'Back to results' }).click()
+          await expect(page).toHaveURL(origin + operationPath)
           await page.getByRole('link', { name: 'Back to Audit log' }).click()
           await expect(page).toHaveURL(
             /\/activity\/audit-export\?.*category=operation.*search=operation/u,
           )
+
+          const copiedDevice = await page.context().newPage()
+          try {
+            await copiedDevice.goto(deviceActivityAddress)
+            await copiedDevice
+              .getByRole('link', { name: 'Back to results' })
+              .click()
+            await expect(copiedDevice).toHaveURL(origin + operationPath)
+            await expect(
+              copiedDevice.getByRole('link', { name: 'Back to Audit log' }),
+            ).toHaveCount(0)
+            await expect(
+              copiedDevice.getByRole('link', { name: 'Back to Operations' }),
+            ).toHaveAttribute('href', '/activity')
+          } finally {
+            await copiedDevice.close()
+          }
           await expect(category).toHaveValue('operation')
           await expect(auditSearch).toHaveValue('operation')
 

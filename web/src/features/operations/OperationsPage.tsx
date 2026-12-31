@@ -1,3 +1,4 @@
+import { listQueryKey } from '../../lib/url-parameters'
 import { useConsolePoll } from '../../lib/use-console-poll'
 import {
   Button as PublishedButton,
@@ -821,9 +822,15 @@ export function operationVisibleCSVValue(
 }
 
 export function operationListQueryKey(parameters: URLSearchParams): string {
-  return ['state', 'endpointId', 'from', 'to', 'search', 'sort', 'direction']
-    .map((key) => `${key}=${parameters.get(key) ?? ''}`)
-    .join('&')
+  return listQueryKey(parameters, [
+    'state',
+    'endpointId',
+    'from',
+    'to',
+    'search',
+    'sort',
+    'direction',
+  ])
 }
 
 export function operationListRequestIsCurrent(

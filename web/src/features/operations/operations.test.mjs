@@ -470,6 +470,21 @@ test('a list read maps onto the shared query state without blanking or inventing
   )
 })
 
+test('operation search keeps literal punctuation and cannot add a different sort', () => {
+  const search = 'C++ & R&D &sort=createdAt'
+  const key = operationListQueryKey(
+    new URLSearchParams({ search, sort: 'packageIdentity', direction: 'asc' }),
+  )
+  assert.deepEqual(
+    operationListFiltersFromSearchParams(new URLSearchParams(key)),
+    {
+      search,
+      sort: 'packageIdentity',
+      direction: 'asc',
+    },
+  )
+})
+
 test('endpoint search is independent of the operation list request key', () => {
   const before = new URLSearchParams(
     'state=active&search=tree&endpointSearch=Lab',
@@ -1765,7 +1780,7 @@ test('target evidence distinguishes agent acceptance, completion and refusal fro
   const row = (state) => {
     const result = markup
       .match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)
-      ?.find((html) => html.includes(`>fixture-${state}</code>`))
+      ?.find((html) => html.includes(`>fixture-${state}</a></code>`))
     assert.ok(result, `expected the target row for ${state}`)
     return result
   }
@@ -1857,7 +1872,8 @@ test('operation target dispositions stay visible without access to the narrowed 
   const withoutFleet = render(false)
   assert.doesNotMatch(withoutFleet, /href="\/devices\//)
   assert.match(withoutFleet, /Disposition: Failed<\/span>/)
-  assert.match(markup, /ui-machine-value[^>]*>endpoint-a<\/code>/)
+  assert.match(withoutFleet, /ui-machine-value[^>]*>endpoint-a<\/code>/)
+  assert.match(markup, /ui-machine-value[^>]*><a[^>]*>endpoint-a<\/a><\/code>/)
   assert.match(markup, /Disposition: Failed<\/span>/)
   assert.match(
     markup,
@@ -2071,7 +2087,7 @@ test('an operation record offers a return to the filtered list while it loads', 
   )
   assert.match(
     markup,
-    /href="\/activity\?state=active&amp;search=fixture&amp;columns=operationId%2Cstate"[^>]*>Back to Operations/,
+    /<a aria-label="Back to Operations"[^>]*href="\/activity\?state=active&amp;search=fixture&amp;columns=operationId%2Cstate"/,
   )
 })
 
@@ -2086,6 +2102,45 @@ test('the return path from an operation keeps every list filter and ignores fore
   assert.equal(operationsReturnHref({ operationListQuery: 7 }), '/activity')
   assert.equal(operationsReturnHref(null), '/activity')
   assert.equal(operationsReturnHref(undefined), '/activity')
+})
+
+test('a device round trip restores only the matching operation’s permitted Activity filters', async () => {
+  const { activityOriginAfterDevice, operationDeviceReturn } =
+    await server.ssrLoadModule('/src/features/operations/activity-links.ts')
+  const address = '/activity/operations/fixture?state=failed'
+  const origin = {
+    auditTimelineQuery:
+      'name=operation.created&name=operation.cancelled&category=operation&eventId=discard&unrelated=discard',
+    operationListQuery:
+      'state=active&endpointSearch=fixture&sort=createdAt&columns=state%2CoperationId&create=1&unrelated=discard',
+    unrelated: { discard: true },
+  }
+
+  const audit = operationDeviceReturn(address, origin, true)
+  assert.deepEqual(audit, {
+    returnTo: address,
+    auditTimelineQuery:
+      'name=operation.created&name=operation.cancelled&category=operation',
+  })
+  assert.deepEqual(activityOriginAfterDevice(address, audit), {
+    operationListQuery: undefined,
+    auditTimelineQuery: audit.auditTimelineQuery,
+  })
+  assert.equal(
+    activityOriginAfterDevice('/activity/operations/other', audit),
+    undefined,
+  )
+  assert.equal(
+    activityOriginAfterDevice('/devices', { ...audit, returnTo: '/devices' }),
+    undefined,
+  )
+
+  const list = operationDeviceReturn(address, origin, false)
+  assert.deepEqual(list, {
+    returnTo: address,
+    operationListQuery:
+      'state=active&endpointSearch=fixture&sort=createdAt&columns=state%2CoperationId',
+  })
 })
 
 function operationDetailFrom(state, capabilities) {
@@ -2128,7 +2183,7 @@ test('an operation opened from the audit timeline returns to the filtered audit 
   )
   assert.match(
     markup,
-    /href="\/activity\/audit-export\?search=operation&amp;name=operation\.created"[^>]*>Back to Audit log/,
+    /<a aria-label="Back to Audit log"[^>]*href="\/activity\/audit-export\?search=operation&amp;name=operation\.created"/,
   )
   assert.doesNotMatch(markup, /Back to Operations/)
 })
@@ -2138,7 +2193,10 @@ test('an operation opened from the audit timeline falls back to Operations witho
     { auditTimelineQuery: 'search=operation' },
     ['operations.read'],
   )
-  assert.match(markup, /href="\/activity"[^>]*>Back to Operations/)
+  assert.match(
+    markup,
+    /<a aria-label="Back to Operations"[^>]*href="\/activity"/,
+  )
   assert.doesNotMatch(markup, /Back to Audit log/)
 })
 

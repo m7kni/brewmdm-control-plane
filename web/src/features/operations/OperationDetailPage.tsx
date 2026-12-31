@@ -1,4 +1,4 @@
-import { operationsReturnHref } from './activity-links'
+import { operationDeviceReturn, operationsReturnHref } from './activity-links'
 import { useConsolePoll } from '../../lib/use-console-poll'
 import {
   useCallback,
@@ -38,6 +38,7 @@ import {
 import {
   OperationRetryError,
   buildRetryOperationRequest,
+  campaignPresentation,
   canCancelOperation,
   canRetryOperation,
   collectRetryableOperationTargets,
@@ -62,6 +63,7 @@ import {
   OperationDetailPanels,
   OperationFacts,
   OperationNotFound,
+  OperationStateBadge,
   OperationTargetFilters,
   OperationsPermissionDenied,
   operationLabel,
@@ -316,6 +318,11 @@ export function OperationDetailPage({
 
   if (!mayRead) return <OperationsPermissionDenied title="Operation detail" />
   const origin: unknown = navigationState
+  const displayedOperation =
+    operationId === undefined
+      ? null
+      : retainOperationForRoute(operation, operationId)
+  const campaign = displayedOperation?.campaign
   const auditQuery =
     hasCapability('audit.read') &&
     origin !== null &&
@@ -324,23 +331,35 @@ export function OperationDetailPage({
     typeof origin.auditTimelineQuery === 'string'
       ? new URLSearchParams(origin.auditTimelineQuery)
       : null
-  const campaignId =
+  // An operation's own record names its campaign. The URL only carries
+  // the view and queue position to restore after visiting a device.
+  const campaignView = parameters.get('campaignView')
+  const hasCampaignView = campaignView === 'failed' || campaignView === 'all'
+  const pendingCampaignId =
+    displayedOperation === null &&
     origin !== null &&
     typeof origin === 'object' &&
     'campaignId' in origin &&
     canonicalUUID(origin.campaignId)
       ? origin.campaignId
       : undefined
+  const campaignId = hasCampaignView
+    ? (campaign?.campaignId ?? pendingCampaignId)
+    : undefined
+  const fromCampaign = campaignId !== undefined
+  const campaignCursor = parameters.get('campaignCursor')
   const campaignQuery = new URLSearchParams()
-  if (campaignId && origin !== null && typeof origin === 'object') {
-    if ('failedOnly' in origin && origin.failedOnly === true)
-      campaignQuery.set('failed', '1')
-    if ('cursor' in origin && canonicalUUID(origin.cursor))
-      campaignQuery.set('cursor', origin.cursor)
+  if (fromCampaign) {
+    if (campaignView === 'failed') campaignQuery.set('failed', '1')
+    if (canonicalUUID(campaignCursor))
+      campaignQuery.set('cursor', campaignCursor)
   }
+  const returnDestination =
+    auditQuery !== null ? 'Audit log' : campaignId ? 'campaign' : 'Operations'
   const returnLink = (
     <Link
-      className={actionClassName({ variant: 'link' })}
+      aria-label={`Back to ${returnDestination}`}
+      className={`${actionClassName({ variant: 'link', size: 'sm' })} operations-page__back-link`}
       data-slot="button"
       state={campaignId ? navigationState : undefined}
       to={
@@ -351,16 +370,11 @@ export function OperationDetailPage({
             : operationsReturnHref(navigationState)
       }
     >
-      {auditQuery !== null
-        ? 'Back to Audit log'
-        : campaignId
-          ? 'Back to campaign'
-          : 'Back to Operations'}
+      <span aria-hidden="true">←</span> {returnDestination}
     </Link>
   )
   if (operationId === undefined)
     return <OperationNotFound returnLink={returnLink} />
-  const displayedOperation = retainOperationForRoute(operation, operationId)
   if (state === 'loading' && displayedOperation === null)
     return (
       <DetailPage
@@ -550,48 +564,77 @@ export function OperationDetailPage({
     }
   }
 
+  function operationViewQuery(filters: OperationTargetListFilters) {
+    const query = operationTargetFiltersToSearchParams(filters)
+    if (fromCampaign && hasCampaignView) {
+      query.set('campaignView', campaignView)
+      if (canonicalUUID(campaignCursor))
+        query.set('campaignCursor', campaignCursor)
+    }
+    return query
+  }
+
   function applyTargetFilters(filters: OperationTargetListFilters) {
-    setParameters(operationTargetFiltersToSearchParams(filters), {
+    setParameters(operationViewQuery(filters), {
       state: navigationState,
+      preventScrollReset: true,
     })
   }
+
+  const deviceReturnTo = consoleHref(
+    'operation-detail',
+    { operationId: loadedOperation.operationId },
+    operationViewQuery({
+      ...targetFilters,
+      sort: parameters.has('sort') ? targetFilters.sort : undefined,
+      direction: parameters.has('direction')
+        ? targetFilters.direction
+        : undefined,
+    }),
+  )
 
   return (
     <>
       <DetailPage
         eyebrow="Activity"
         title="Operation detail"
-        description="Follow recorded target outcomes and redacted diagnostics. Software observations come from inventory in the device record, not from these outcomes."
+        description={
+          <span className="operations-page__detail-description">
+            <span>
+              {operationLabel(loadedOperation.operation.kind)}{' '}
+              <span className="ui-machine-value">
+                {loadedOperation.operation.target.identity}
+              </span>
+            </span>
+            <OperationStateBadge
+              operation={loadedOperation}
+              showPrefix={false}
+            />
+            {campaign === undefined ? null : (
+              <Link
+                className="operations-page__link"
+                state={fromCampaign ? navigationState : undefined}
+                to={consoleHref(
+                  'campaign-detail',
+                  { campaignId: campaign.campaignId },
+                  fromCampaign ? campaignQuery : undefined,
+                )}
+              >
+                {campaignPresentation(campaign)}
+              </Link>
+            )}
+          </span>
+        }
+        about={
+          <p>
+            Target outcomes show what the operation service recorded. An
+            acknowledgement confirms receipt by the device agent. Open the
+            device software inventory to check what was observed on the device.
+          </p>
+        }
         actions={
           <>
             {returnLink}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || loadedOperation.targets.length === 0}
-              aria-describedby="operation-target-export-scope"
-              onClick={() =>
-                downloadVisibleCSV(
-                  `operation-${loadedOperation.operationId}-targets.csv`,
-                  ['Endpoint ID', 'State', 'Attempts', 'Disposition'],
-                  loadedOperation.targets.map((target) => [
-                    target.endpointId,
-                    target.state,
-                    target.attemptCount,
-                    target.terminalDisposition,
-                  ]),
-                )
-              }
-            >
-              Download visible CSV
-            </Button>
-            <span
-              id="operation-target-export-scope"
-              className="operations-page__muted"
-            >
-              Loaded targets only: device ID, state, attempts and disposition.
-              Not diagnostic output.
-            </span>
             <OperationDetailActions
               operation={loadedOperation}
               canCancel={mayCancel}
@@ -607,7 +650,6 @@ export function OperationDetailPage({
             />
           </>
         }
-        facts={<OperationFacts operation={loadedOperation} />}
       >
         {retriedFromOperationId === null ? null : (
           <p className="operations-page__status" role="status">
@@ -620,18 +662,53 @@ export function OperationDetailPage({
             .{createdLeftOut === null ? '' : ` ${createdLeftOut}`}
           </p>
         )}
-        {lastUpdated === null ? null : (
-          <p className="operations-page__status" role="status">
-            Outcomes last read from the operation service{' '}
-            <Timestamp
-              value={{ kind: 'rfc3339', value: lastUpdated.toISOString() }}
-            />
-            {busy ? ' · Refreshing' : ''}
-            {(loadedOperation.state === 'terminal' ||
-              loadedOperation.state === 'cancelled') &&
-              ' · Updates stopped because the operation has ended.'}
-          </p>
-        )}
+        <div className="operations-page__receipt-row">
+          {lastUpdated === null ? null : (
+            <p className="operations-page__status" role="status">
+              Outcomes last read{' '}
+              <Timestamp
+                value={{ kind: 'rfc3339', value: lastUpdated.toISOString() }}
+              />
+              {busy ? ' · Refreshing' : ''}
+              {(loadedOperation.state === 'terminal' ||
+                loadedOperation.state === 'cancelled') &&
+                ' · Updates stopped because the operation has ended.'}
+            </p>
+          )}
+          <details className="operations-page__receipt">
+            <summary>Operation record and CSV</summary>
+            <div className="operations-page__receipt-content">
+              <OperationFacts operation={loadedOperation} />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || loadedOperation.targets.length === 0}
+                aria-describedby="operation-target-export-scope"
+                onClick={() =>
+                  downloadVisibleCSV(
+                    `operation-${loadedOperation.operationId}-targets.csv`,
+                    ['Endpoint ID', 'State', 'Attempts', 'Disposition'],
+                    loadedOperation.targets.map((target) => [
+                      target.endpointId,
+                      target.state,
+                      target.attemptCount,
+                      target.terminalDisposition,
+                    ]),
+                  )
+                }
+              >
+                Download visible CSV
+              </Button>
+              <span
+                id="operation-target-export-scope"
+                className="operations-page__muted"
+              >
+                Loaded targets only: device ID, state, attempts and disposition.
+                Not diagnostic output.
+              </span>
+            </div>
+          </details>
+        </div>
         {message ? (
           <p
             className="operations-page__status"
@@ -644,6 +721,11 @@ export function OperationDetailPage({
         <OperationDetailPanels
           operation={loadedOperation}
           mayReadFleet={hasCapability('fleet.read')}
+          deviceReturn={operationDeviceReturn(
+            deviceReturnTo,
+            navigationState,
+            hasCapability('audit.read'),
+          )}
           canRetry={mayCreate}
           targetSort={targetSort}
           targetBusy={targetLoading || state === 'loading'}

@@ -3,6 +3,7 @@ import { useEffect, type ReactNode, type Ref } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import { Badge, EmptyState, IdentifierCopy } from '../../components'
+import { activityOriginAfterDevice } from '../operations/activity-links'
 import {
   deviceRecordHref,
   deviceRecordReturnTo,
@@ -132,7 +133,14 @@ export function DeviceRecordFrame({
   return (
     <div className="device-record">
       <header className="device-record__summary">
-        {returnTo === null ? null : <Link to={returnTo}>Back to results</Link>}
+        {returnTo === null ? null : (
+          <Link
+            to={returnTo}
+            state={activityOriginAfterDevice(returnTo, location.state)}
+          >
+            Back to results
+          </Link>
+        )}
         <div className="device-record__header">
           <div className="device-record__identity">
             <h1

@@ -1729,6 +1729,18 @@ test(
         writes.map((write) => write.method),
         ['POST', 'PUT', 'PUT', 'POST'],
       )
+      const searchRequest = page.waitForRequest((request) => {
+        const url = new URL(request.url())
+        return (
+          url.pathname === '/api/v1/report-schedules' &&
+          url.searchParams.has('search')
+        )
+      })
+      await page.locator('#report-schedule-search').fill('R&D + support')
+      assert.equal(
+        new URL((await searchRequest).url()).searchParams.get('search'),
+        'R&D + support',
+      )
     } finally {
       try {
         await browser?.close()
@@ -2934,10 +2946,27 @@ test(
       await expect(titleScope).toBeVisible()
       const drillURL = page.url()
       assert.equal(new URL(drillURL).searchParams.get('titleId'), title.titleId)
+      const kinds = page.getByLabel('Record type', { exact: true })
+      await expect(kinds).toHaveValue('assigned-mac')
+      assert.deepEqual(await kinds.locator('option').allTextContents(), [
+        'title',
+        'assigned-mac',
+      ])
+      await expect(
+        page.getByRole('button', { name: /^Record type: /u }),
+      ).toHaveCount(0)
 
       await selection.selectOption('software-inventory')
       await expect(page).toHaveURL(/\btype=software-inventory\b/u)
-      assert.equal(new URL(page.url()).searchParams.has('titleId'), false)
+      for (const name of [
+        'titleId',
+        'reportKind',
+        'reportSort',
+        'reportPage',
+        'reportDirection',
+      ]) {
+        assert.equal(new URL(page.url()).searchParams.has(name), false, name)
+      }
       await expect(titleScope).toHaveCount(0)
       await view.click()
       await expect(inventory).toBeVisible()
@@ -3194,12 +3223,14 @@ test(
         ...late,
         deviceID: 'later-device',
         deviceName: 'Later Mac',
+        package: 'homebrew/core/curl C++ & R&D',
         daysOverdue: 9,
       }
       const current = {
         ...late,
         deviceID: 'current-device',
         deviceName: 'Current Mac',
+        package: 'homebrew/core/curl C',
         evidence: 'reporting',
       }
       const results = {
@@ -3424,8 +3455,19 @@ test(
         return route.fulfill({ json: { ...results[type], type, window } })
       })
 
-      await page.goto(`${origin}/activity/reports`)
-      await expect(page.locator('#report-type')).toBeVisible()
+      await page.goto(
+        `${origin}/activity/reports?type=compliance-posture&reportKind=overdue-finding`,
+      )
+      await expect(page.locator('#report-type')).toHaveValue(
+        'compliance-posture',
+      )
+      await page
+        .getByRole('button', { name: 'View report', exact: true })
+        .click()
+      await expect(page.locator('#report-kind')).toHaveValue('')
+      await expect(
+        page.getByRole('button', { name: /^Record type: /u }),
+      ).toHaveCount(0)
       for (const [type, [question, caption, detailField]] of Object.entries(
         captions,
       )) {
@@ -3491,6 +3533,19 @@ test(
       await expect(table.getByRole('columnheader')).toHaveCount(7)
 
       await page.getByLabel('Record type').selectOption('overdue-finding')
+      const search = page.locator('#report-search')
+      await search.fill('homebrew/core/curl C++ & R&D')
+      await expect(previewRows).toHaveCount(1)
+      await expect(previewRows.first()).toContainText('Later Mac')
+      const [literalExport] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Download visible CSV' }).click(),
+      ])
+      const literalRows = readFileSync(await literalExport.path(), 'utf8')
+        .trimEnd()
+        .split('\n')
+      assert.equal(literalRows.length, 2)
+      assert.ok(literalRows[1].includes('homebrew/core/curl C++ & R&D'))
       await page
         .getByRole('searchbox', { name: 'Search', exact: true })
         .fill('stopped-reporting')

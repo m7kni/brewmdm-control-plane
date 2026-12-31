@@ -13,3 +13,13 @@ export function changedParameters(
   }
   return next
 }
+
+/** Stable, round-trippable request key for the controls owned by one list. */
+export function listQueryKey(
+  parameters: URLSearchParams,
+  keys: readonly string[],
+): string {
+  const query = new URLSearchParams()
+  for (const key of keys) query.set(key, parameters.get(key) ?? '')
+  return query.toString()
+}

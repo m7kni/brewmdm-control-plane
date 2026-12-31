@@ -1,4 +1,5 @@
 import { useUnsavedChanges } from '../../components/unsaved-changes'
+import type { OperationDeviceReturn } from './activity-links'
 import { skippedTargetsNotice } from '../../lib/skipped-targets'
 import {
   Button as PublishedButton,
@@ -982,11 +983,7 @@ export function operationFactItems(
     {
       key: 'state',
       label: 'State',
-      value: (
-        <Badge dot tone={operationStateTone(operation)}>
-          Operation: {operationStatePresentation(operation)}
-        </Badge>
-      ),
+      value: <OperationStateBadge operation={operation} />,
     },
     {
       key: 'created',
@@ -1040,16 +1037,25 @@ export function operationFactItems(
           {
             key: 'campaign',
             label: 'Campaign',
-            value: (
-              <Link
-                to={`/activity/campaigns/${encodeURIComponent(operation.campaign.campaignId)}`}
-              >
-                {campaignPresentation(operation.campaign)}
-              </Link>
-            ),
+            value: campaignPresentation(operation.campaign),
           },
         ]),
   ]
+}
+
+export function OperationStateBadge({
+  operation,
+  showPrefix = true,
+}: {
+  readonly operation: OperationSummaryV1
+  readonly showPrefix?: boolean
+}) {
+  return (
+    <Badge dot tone={operationStateTone(operation)}>
+      {showPrefix ? 'Operation: ' : ''}
+      {operationStatePresentation(operation)}
+    </Badge>
+  )
 }
 
 export function OperationFacts({
@@ -1120,6 +1126,7 @@ export function OperationDetailActions({
 export function OperationDetailPanels({
   operation,
   mayReadFleet,
+  deviceReturn,
   canRetry = false,
   targetSort,
   targetBusy,
@@ -1130,6 +1137,7 @@ export function OperationDetailPanels({
 }: {
   readonly operation: OperationDetailV1
   readonly mayReadFleet: boolean
+  readonly deviceReturn?: OperationDeviceReturn
   readonly canRetry?: boolean
   readonly targetSort: TableSort<OperationTargetListSort>
   readonly targetBusy: boolean
@@ -1141,33 +1149,17 @@ export function OperationDetailPanels({
   readonly onRetryTarget?: (target: OperationTargetV1) => void
 }) {
   return (
-    <>
-      <Panel>
-        <header className="ui-panel__header">
-          <div className="ui-panel__heading">
-            <p className="ui-panel__eyebrow">Progress</p>
-            <h2 className="ui-panel__title">Target progress</h2>
-          </div>
-        </header>
-        <OperationTargetProgress operation={operation} />
-      </Panel>
+    <Panel padding="var(--space-3)" style={{ gap: 'var(--space-2)' }}>
+      <h2 className="ui-panel__title">Target outcomes</h2>
+      <OperationTargetProgress operation={operation} compact />
       {targetControls}
-      <Panel>
-        <header className="ui-panel__header">
-          <div className="ui-panel__heading">
-            <p className="ui-panel__eyebrow">Targets</p>
-            <h2 className="ui-panel__title">Target outcomes</h2>
-          </div>
-        </header>
-        <p>
-          A device acknowledgement is not a result. A completed operation is not
-          an independent observation of what is installed.
-        </p>
+      <div className="operations-page__outcomes-table">
         <Table
           caption="Operation target outcomes"
           columns={targetColumns(
             operation,
             mayReadFleet,
+            deviceReturn,
             canRetry &&
               onRetryTarget !== undefined &&
               canRetryOperation(operation)
@@ -1187,8 +1179,8 @@ export function OperationDetailPanels({
           stickyHeader
           layout="cards"
         />
-      </Panel>
-    </>
+      </div>
+    </Panel>
   )
 }
 
@@ -1197,6 +1189,7 @@ const targetColumns = (
     readonly operation: Pick<OperationDetailV1['operation'], 'target'>
   },
   mayReadFleet: boolean,
+  deviceReturn?: OperationDeviceReturn,
   retry?: {
     readonly busy: boolean
     readonly onRetryTarget: (target: OperationTargetV1) => void
@@ -1207,41 +1200,42 @@ const targetColumns = (
     header: 'Device',
     primary: true,
     render: (target) => (
-      <span>
+      <IdentifierCopy
+        variant="ghost"
+        label="device ID"
+        value={target.endpointId}
+      >
         {mayReadFleet ? (
-          <>
-            <Link
-              className="operations-page__link"
-              to={consoleHref(
-                'fleet-device',
-                { deviceId: target.endpointId },
-                {
-                  tab: 'activity',
-                  deviceOperationsSearch: operation.operationId,
-                },
-              )}
-            >
-              View device activity
-            </Link>{' '}
-          </>
+          <Link
+            className="operations-page__link"
+            aria-label={`View device activity for ${target.endpointId}`}
+            state={deviceReturn}
+            to={consoleHref(
+              'fleet-device',
+              { deviceId: target.endpointId },
+              {
+                tab: 'activity',
+                deviceOperationsSearch: operation.operationId,
+                returnTo: deviceReturn?.returnTo,
+              },
+            )}
+          >
+            {target.endpointId}
+          </Link>
         ) : null}
-        <IdentifierCopy
-          variant="ghost"
-          label="device ID"
-          value={target.endpointId}
-        />
-      </span>
+      </IdentifierCopy>
     ),
     sortKey: 'endpointId',
   },
   {
     key: 'state',
-    header: 'State',
+    header: 'Outcome',
     render: (target) => (
       <div>
         <OperationTargetOutcome target={target} />
         {mayReadFleet ? (
           <Link
+            state={deviceReturn}
             to={consoleHref(
               'fleet-device',
               { deviceId: target.endpointId },
@@ -1249,6 +1243,7 @@ const targetColumns = (
                 tab: 'software',
                 inventorySearch: operation.operation.target.identity,
                 inventoryKind: operation.operation.target.kind,
+                returnTo: deviceReturn?.returnTo,
               },
             )}
           >
@@ -1280,7 +1275,7 @@ const targetColumns = (
   },
   {
     key: 'outputManifest',
-    header: 'Output projection',
+    header: 'Diagnostics',
     render: (target) => (
       <div className="operations-page__output">
         <p>{outputManifestPresentation(target.outputManifest)}</p>
@@ -1371,7 +1366,7 @@ export function OperationTargetFilters({
         ? undefined
         : {
             key: 'disposition',
-            label: `Disposition: ${terminalDisposition}`,
+            label: `Disposition: ${terminalDispositionPresentation(terminalDisposition as NonNullable<OperationTargetListFilters['terminalDisposition']>)}`,
             onRemove: () => {
               setTerminalDisposition('')
               onApply({
@@ -1385,31 +1380,17 @@ export function OperationTargetFilters({
   ).filter((filter): filter is FilterBarChip => filter !== undefined)
 
   return (
-    <Panel>
-      <header className="ui-panel__header">
-        <div className="ui-panel__heading">
-          <p className="ui-panel__eyebrow">Target controls</p>
-          <h2 className="ui-panel__title">Filter target outcomes</h2>
-        </div>
-      </header>
-      <FilterBar
-        label="Operation target controls"
-        activeFilters={activeFilters}
-        onClear={() => {
-          setSearch('')
-          setState('')
-          setTerminalDisposition('')
-          onApply({ sort: 'endpointId', direction: 'asc' })
-        }}
-      >
-        <Field id="operation-target-filter-search" label="Search device IDs">
-          <Input
-            value={search}
-            disabled={busy}
-            autoComplete="off"
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </Field>
+    <FilterBar
+      label="Operation target controls"
+      activeFilters={activeFilters}
+      onClear={() => {
+        setSearch('')
+        setState('')
+        setTerminalDisposition('')
+        onApply({ sort: 'endpointId', direction: 'asc' })
+      }}
+    >
+      <div className="operations-page__target-state-filter">
         <Field id="operation-target-filter-state" label="Target state">
           <NativeSelect
             value={state}
@@ -1445,57 +1426,72 @@ export function OperationTargetFilters({
             </NativeSelectOption>
           </NativeSelect>
         </Field>
-        <Field
-          id="operation-target-filter-disposition"
-          label="Terminal disposition"
-        >
-          <NativeSelect
-            value={terminalDisposition}
-            disabled={busy}
-            onChange={(event) => {
-              const next = event.target.value
-              setTerminalDisposition(next)
-              onApply({
-                ...filters,
-                terminalDisposition:
-                  next === ''
-                    ? undefined
-                    : (next as NonNullable<
-                        OperationTargetListFilters['terminalDisposition']
-                      >),
-                cursor: undefined,
-              })
-            }}
+      </div>
+      <details className="operations-page__advanced-target-filters">
+        <summary>Advanced filters</summary>
+        <div className="operations-page__advanced-target-grid">
+          <Field id="operation-target-filter-search" label="Search device IDs">
+            <Input
+              value={search}
+              disabled={busy}
+              autoComplete="off"
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </Field>
+          <Field
+            id="operation-target-filter-disposition"
+            label="Terminal disposition"
           >
-            <NativeSelectOption value="">All dispositions</NativeSelectOption>
-            <NativeSelectOption value="succeeded">
-              Completed successfully
-            </NativeSelectOption>
-            <NativeSelectOption value="failed">Failed</NativeSelectOption>
-            <NativeSelectOption value="requester-ended">
-              Requester no longer has access
-            </NativeSelectOption>
-            <NativeSelectOption value="authority-revoked">
-              Authority revoked
-            </NativeSelectOption>
-            <NativeSelectOption value="authority-revoked-postcondition-unavailable">
-              Authority revoked, postcondition unavailable
-            </NativeSelectOption>
-            <NativeSelectOption value="cancelled">Cancelled</NativeSelectOption>
-            <NativeSelectOption value="expired">Expired</NativeSelectOption>
-            <NativeSelectOption value="attempts-exhausted">
-              Attempts exhausted
-            </NativeSelectOption>
-            <NativeSelectOption value="policy-changed">
-              Policy changed or version ceiling
-            </NativeSelectOption>
-            <NativeSelectOption value="policy-unavailable">
-              Policy unavailable
-            </NativeSelectOption>
-          </NativeSelect>
-        </Field>
-      </FilterBar>
-    </Panel>
+            <NativeSelect
+              value={terminalDisposition}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value
+                setTerminalDisposition(next)
+                onApply({
+                  ...filters,
+                  terminalDisposition:
+                    next === ''
+                      ? undefined
+                      : (next as NonNullable<
+                          OperationTargetListFilters['terminalDisposition']
+                        >),
+                  cursor: undefined,
+                })
+              }}
+            >
+              <NativeSelectOption value="">All dispositions</NativeSelectOption>
+              <NativeSelectOption value="succeeded">
+                Completed successfully
+              </NativeSelectOption>
+              <NativeSelectOption value="failed">Failed</NativeSelectOption>
+              <NativeSelectOption value="requester-ended">
+                Requester no longer has access
+              </NativeSelectOption>
+              <NativeSelectOption value="authority-revoked">
+                Authority revoked
+              </NativeSelectOption>
+              <NativeSelectOption value="authority-revoked-postcondition-unavailable">
+                Authority revoked, postcondition unavailable
+              </NativeSelectOption>
+              <NativeSelectOption value="cancelled">
+                Cancelled
+              </NativeSelectOption>
+              <NativeSelectOption value="expired">Expired</NativeSelectOption>
+              <NativeSelectOption value="attempts-exhausted">
+                Attempts exhausted
+              </NativeSelectOption>
+              <NativeSelectOption value="policy-changed">
+                Policy changed or version ceiling
+              </NativeSelectOption>
+              <NativeSelectOption value="policy-unavailable">
+                Policy unavailable
+              </NativeSelectOption>
+            </NativeSelect>
+          </Field>
+        </div>
+      </details>
+    </FilterBar>
   )
 }
 
@@ -1537,14 +1533,28 @@ export function operationMeterCounts(
 
 export function OperationTargetProgress({
   operation,
+  compact = false,
 }: {
   readonly operation: OperationSummaryV1
+  readonly compact?: boolean
 }) {
   const counts = operation.targetCounts
   const unrun =
     counts.cancelled + counts.expired + counts.targetAuthorityRevoked
   const mixed = counts.succeeded > 0 && counts.failed + unrun > 0
   const meter = operationMeterCounts(counts)
+  const progress =
+    meter.total === 0 ? null : (
+      <>
+        <p>
+          Share of active and finished targets with a result, including failures
+        </p>
+        <SegmentedMeter
+          label={`Target progress for operation ${operation.operationId}`}
+          {...meter}
+        />
+      </>
+    )
   return (
     <div className="operations-page__target-summary">
       <p>
@@ -1553,17 +1563,13 @@ export function OperationTargetProgress({
         </strong>{' '}
         · {meter.total - counts.succeeded - counts.failed} pending
       </p>
-      {meter.total > 0 && (
-        <>
-          <p>
-            Share of active and finished targets with a result, including
-            failures
-          </p>
-          <SegmentedMeter
-            label={`Target progress for operation ${operation.operationId}`}
-            {...meter}
-          />
-        </>
+      {progress === null || !compact ? (
+        progress
+      ) : (
+        <details className="operations-page__target-progress">
+          <summary>Progress</summary>
+          {progress}
+        </details>
       )}
       {counts.queued + counts.offered + counts.acknowledged + counts.running >
       0 ? (
