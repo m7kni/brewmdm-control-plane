@@ -31,6 +31,7 @@ import { BrowserSavedViewsMenu } from '../../components/saved-views-menu'
 import { PackageFleetHistory } from './PackageFleetHistory'
 import { useCapability } from '../../auth/CapabilityContext'
 import { SoftwareSourceLinks } from './SoftwareSourceLinks'
+import { SoftwareWorkflows } from './SoftwareWorkflows'
 import { downloadVisibleCSV, visibleCSV } from './software-surface'
 import { MatchingExportButton } from '../export/MatchingExportPanel'
 import {
@@ -762,6 +763,11 @@ export function PackagesPage() {
       <div className="packages-page">
         {canReadFleet ? (
           <>
+            <SoftwareWorkflows
+              kind={kind}
+              search={search}
+              outdatedOnly={outdatedOnly}
+            />
             <SoftwareSourceLinks
               source="packages"
               search={search}

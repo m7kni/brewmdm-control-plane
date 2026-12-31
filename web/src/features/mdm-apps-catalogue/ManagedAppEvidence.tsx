@@ -6,7 +6,13 @@ import {
   type MDMFleetEnrolmentDetail,
   type MDMTypedRecord,
 } from '../../admin-api'
-import { Field, QueryBoundary, Timestamp } from '../../components'
+import {
+  FactList,
+  Field,
+  IdentifierCopy,
+  QueryBoundary,
+  Timestamp,
+} from '../../components'
 import { consoleHref } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
@@ -229,11 +235,48 @@ export function ManagedAppEvidence({ app }: { readonly app: CatalogueIOSApp }) {
               </p>
             )
           const targets = declaration.assignments
+          const latest = targets.reduce<string | null>(
+            (current, assignment) => {
+              const observed = assignment.reported?.observedAt ?? null
+              return observed !== null &&
+                (current === null || Date.parse(observed) > Date.parse(current))
+                ? observed
+                : current
+            },
+            null,
+          )
           const target = targets.find(
             ({ enrolmentId }) => enrolmentId === selected,
           )
           return (
             <>
+              <FactList
+                label="Managed app declaration"
+                items={[
+                  {
+                    label: 'Configured revision',
+                    value:
+                      declaration.revisionId === null ? (
+                        'Unavailable'
+                      ) : (
+                        <IdentifierCopy
+                          value={declaration.revisionId}
+                          label="revision ID"
+                        />
+                      ),
+                  },
+                  { label: 'Assignments in this read', value: targets.length },
+                  {
+                    label: 'Latest declaration report in this read',
+                    value:
+                      latest === null ? (
+                        'No report in the loaded targets'
+                      ) : (
+                        <Timestamp value={{ kind: 'rfc3339', value: latest }} />
+                      ),
+                  },
+                ]}
+              />
               {declaration.assignmentsStatus === 'partial' ? (
                 <p>Only some targets are listed.</p>
               ) : null}

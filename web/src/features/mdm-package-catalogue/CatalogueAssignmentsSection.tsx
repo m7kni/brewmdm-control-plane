@@ -492,7 +492,7 @@ export function CatalogueAssignmentsSection({
     <section aria-label={`Assignments of ${itemName}`}>
       {!scoped && (
         <>
-          <h3>Assignments</h3>
+          <h3 id="signed-package-assignments">Assignments</h3>
           {assignments.kind === 'loading' ? (
             <DataLoadingState label="Loading assignments" rows={2} />
           ) : assignments.kind === 'failed' ? (

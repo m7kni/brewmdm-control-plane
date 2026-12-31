@@ -479,29 +479,30 @@ function IOSApps({
   const sourceName = (app: CatalogueIOSApp) =>
     app.source === 'app-store' ? 'App Store' : 'Custom app'
   const needle = (view?.search ?? '').trim().toLowerCase()
-  const rows = read.iosApps.filter(
-    (app) =>
-      [
-        app.displayName,
-        app.identifier,
-        sourceName(app),
-        app.appStoreId,
-        app.bundleId,
-      ].some((value) => value?.toLowerCase().includes(needle)) ||
-      (app.appStoreId !== null &&
-        byStoreID
-          .get(app.appStoreId)
-          ?.some(({ row }) =>
-            row.bundleIdentifier?.toLowerCase().includes(needle),
-          )),
-  )
+  const rows = read.iosApps
+    .filter(
+      (app) =>
+        [
+          app.displayName,
+          app.identifier,
+          sourceName(app),
+          app.appStoreId,
+          app.bundleId,
+        ].some((value) => value?.toLowerCase().includes(needle)) ||
+        (app.appStoreId !== null &&
+          byStoreID
+            .get(app.appStoreId)
+            ?.some(({ row }) =>
+              row.bundleIdentifier?.toLowerCase().includes(needle),
+            )),
+    )
+    .map((app) => ({ ...app, platform: 'iPhone or iPad', assignment: null }))
   return (
     <Panel>
       <h2 className="ui-panel__title">iPhone and iPad apps</h2>
       <p>
-        App declarations assigned to iPhone or iPad. Licence records match by
-        App Store ID and are shown separately for each library and pricing
-        record. They do not show app installations.
+        App declarations assigned to an active iPhone or iPad. Open report
+        history for device evidence and configuration details.
       </p>
       <Table
         caption="Configured iPhone and iPad apps"
@@ -517,8 +518,20 @@ function IOSApps({
           },
           { key: 'source', header: 'Source', render: sourceName },
           {
+            key: 'platform',
+            header: 'Platform',
+            render: (app) => app.platform,
+          },
+          {
+            key: 'assignment',
+            header: 'Assignment',
+            render: (app) => (
+              <Link to={appConfigurationHref(app)}>Assigned declaration</Link>
+            ),
+          },
+          {
             key: 'appStoreId',
-            header: 'Licence counts (reported)',
+            header: 'Latest licence observation',
             render: (app) => {
               if (app.appStoreId === null) return 'No App Store ID to match'
               const observations = byStoreID.get(app.appStoreId)
@@ -530,55 +543,72 @@ function IOSApps({
                   ? 'No matching asset on the recorded pages; coverage is incomplete or the latest refresh failed.'
                   : 'No matching asset on the recorded pages.'
               }
+              const latest = observations.reduce(
+                (current, { snapshot }) =>
+                  Date.parse(snapshot.recordedAt) > Date.parse(current)
+                    ? snapshot.recordedAt
+                    : current,
+                observations[0]!.snapshot.recordedAt,
+              )
               return (
-                <ul>
-                  {observations.map(({ library, snapshot, row }) => {
-                    const { libraryUid } = snapshot.source
-                    const name = library.displayName?.trim()
-                    const sharedName =
-                      name &&
-                      observations.some(
-                        (other) =>
-                          other.library.unitId !== library.unitId &&
-                          other.library.displayName?.trim() === name,
-                      )
-                    const label = sharedName
-                      ? `${name} (library ${libraryUid})`
-                      : name || libraryUid
-                    return (
-                      <li
-                        key={JSON.stringify([library.unitId, row.pricingParam])}
-                      >
-                        <Link
-                          title={libraryUid}
-                          to={consoleHref('mdm-apps-catalogue', undefined, {
-                            unit: library.unitId,
-                            asset: row.adamId,
-                            pricing: row.pricingParam,
-                            ...filters,
-                          })}
-                        >
-                          {label} ({row.pricingParam})
-                        </Link>
-                        : {licenceCapacity(row)} · Assigned{' '}
-                        {count(row.assignedCount)}
-                        {' · '}
-                        <Timestamp
-                          value={{
-                            kind: 'rfc3339',
-                            value: snapshot.recordedAt,
-                          }}
-                        />
-                        {library.asset.latestAttempt?.outcome === 'unavailable'
-                          ? ' · Latest refresh unavailable'
-                          : null}
-                        {library.asset.coverage === 'partial'
-                          ? ' · Partial'
-                          : null}
-                      </li>
-                    )
-                  })}
-                </ul>
+                <>
+                  <Timestamp value={{ kind: 'rfc3339', value: latest }} />
+                  <details>
+                    <summary>Licence records ({observations.length})</summary>
+                    <ul>
+                      {observations.map(({ library, snapshot, row }) => {
+                        const { libraryUid } = snapshot.source
+                        const name = library.displayName?.trim()
+                        const sharedName =
+                          name &&
+                          observations.some(
+                            (other) =>
+                              other.library.unitId !== library.unitId &&
+                              other.library.displayName?.trim() === name,
+                          )
+                        const label = sharedName
+                          ? `${name} (library ${libraryUid})`
+                          : name || libraryUid
+                        return (
+                          <li
+                            key={JSON.stringify([
+                              library.unitId,
+                              row.pricingParam,
+                            ])}
+                          >
+                            <Link
+                              title={libraryUid}
+                              to={consoleHref('mdm-apps-catalogue', undefined, {
+                                unit: library.unitId,
+                                asset: row.adamId,
+                                pricing: row.pricingParam,
+                                ...filters,
+                              })}
+                            >
+                              {label} ({row.pricingParam})
+                            </Link>
+                            : {licenceCapacity(row)} · Assigned{' '}
+                            {count(row.assignedCount)}
+                            {' · '}
+                            <Timestamp
+                              value={{
+                                kind: 'rfc3339',
+                                value: snapshot.recordedAt,
+                              }}
+                            />
+                            {library.asset.latestAttempt?.outcome ===
+                            'unavailable'
+                              ? ' · Latest refresh unavailable'
+                              : null}
+                            {library.asset.coverage === 'partial'
+                              ? ' · Partial'
+                              : null}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </details>
+                </>
               )
             },
           },
@@ -641,6 +671,7 @@ export function AppsCatalogueObservation({
 
   return (
     <>
+      <IOSApps read={read} view={view} canBlock={canBlock} />
       {libraries.map((library) => (
         <Panel key={library.unitId}>
           <AssetObservation
@@ -657,7 +688,6 @@ export function AppsCatalogueObservation({
           </section>
         </Panel>
       ))}
-      <IOSApps read={read} view={view} canBlock={canBlock} />
       {read.status === 'no-library' ? (
         <DataEmptyState
           kind="no-data"
@@ -1531,7 +1561,7 @@ export function AppsCataloguePage({ api }: { readonly api: AppsCatalogueAPI }) {
   return (
     <ListPage
       title="Apps"
-      description="Managed iPhone and iPad app assignments, device report history and Apps and Books licence observations. This is not installed app inventory."
+      description="Managed app declarations for iPhone and iPad, licence observations and device report history."
       about={
         <>
           <p>

@@ -8,10 +8,17 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from 'react'
 import { CataloguePresentationSection } from './CataloguePresentationSection'
 export { CataloguePresentationPreview } from './CataloguePresentationSection'
-import { useSearchParams, type NavigateOptions } from 'react-router'
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+  type NavigateOptions,
+} from 'react-router'
 import { SoftwareSourceLinks } from '../packages/SoftwareSourceLinks'
 import { OwnerApiError } from '../../admin-api'
 import type { ConsoleCapability } from '../../auth-client'
@@ -24,15 +31,15 @@ import {
   DataEmptyState,
   DataErrorState,
   DataLoadingState,
+  DetailPage,
   Field,
+  FactList,
   FilterBar,
   IdentifierCopy,
   ListPage,
-  Panel,
   RefreshButton,
   Table,
   Timestamp,
-  type TableSort,
   type TableSortDirection,
 } from '../../components'
 import { AccessMessage } from '../access/access-presentation'
@@ -428,12 +435,33 @@ export function PackageCataloguePage({
   const [catalogue, setCatalogue] = useState<Load<Catalogue>>({
     kind: 'loading',
   })
-  // The open item and the search live in the URL, so a link opens the item.
+  const { pathname, hash } = useLocation()
+  const navigate = useNavigate()
+  // An item address opens a record independently of the filtered catalogue.
   const [parameters, setParameters] = useSearchParams()
   const selected = parameters.get('item')
   const search = parameters.get('search') ?? ''
   const [searchDraft, writeSearch] = useAddressDraft(search)
-  const [sort, setSort] = useState<TableSort<'displayName'> | null>(null)
+  const direction = parameters.get('direction')
+  const sort =
+    direction === 'asc' || direction === 'desc'
+      ? {
+          key: 'displayName' as const,
+          direction:
+            direction === 'asc'
+              ? ('ascending' as const)
+              : ('descending' as const),
+        }
+      : null
+  const itemHref = (id: string | null) => {
+    const target = new URLSearchParams(parameters)
+    if (id === null) target.delete('item')
+    else target.set('item', id)
+    const search = target.toString()
+    const fragment =
+      id === null && hash.startsWith('#signed-package-') ? '' : hash
+    return `${pathname}${search === '' ? '' : `?${search}`}${fragment}`
+  }
   const setParameter = (
     key: string,
     value: string,
@@ -445,12 +473,11 @@ export function PackageCataloguePage({
       else next.set(key, value)
       return next
     }, options)
-  const setSelected = (id: string) => setParameter('item', id)
+  const setSelected = (id: string) => void navigate(itemHref(id))
   const [refreshes, setRefreshes] = useState(0)
-  const [message, setMessage] = useState<{
-    readonly text: string
-    readonly failed: boolean
-  } | null>(null)
+  const [createdItem, setCreatedItem] = useState<
+    readonly [id: string, name: string] | null
+  >(null)
   const releaseScope = useMemo(
     () =>
       canRead && canAssign && selected !== null
@@ -563,235 +590,216 @@ export function PackageCataloguePage({
         created={(item) => {
           close()
           setSelected(item.id)
-          setMessage({
-            text: `${item.displayName} is in the catalogue.`,
-            failed: false,
-          })
+          setCreatedItem([item.id, item.displayName])
           void load()
         }}
       />
     ) : null
-  return (
-    <>
-      <ListPage
-        title="Signed packages"
-        eyebrow="Library"
-        description="Managed signed Mac packages, self-service offers and delivery results for assigned Macs. This is not a list of installed software."
-        about={
-          <p>
-            Each upload is verified on this server before it becomes a revision:
-            its signature, its Developer ID Installer chain to a trusted root
-            and publisher team, and every file digest inside it. Revisions never
-            change. An approved revision becomes active on promotion. An Owner
-            can allow automatic promotion on verified reviewed imports for an
-            item.
-          </p>
-        }
-        filters={
-          <FilterBar
-            label="Catalogue filters"
-            activeFilters={
-              search === ''
-                ? []
-                : [
-                    {
-                      key: 'search',
-                      label: `Search: ${search}`,
-                      onRemove: () => setParameter('search', ''),
-                    },
-                  ]
-            }
-          >
-            <Field id={`${formId}-search`} label="Search catalogue items">
-              <input
-                value={searchDraft}
-                onChange={(event) => {
-                  const next = event.currentTarget.value
-                  setParameter('search', next, {
-                    replace: true,
-                    ...writeSearch(next),
-                  })
-                }}
-              />
-            </Field>
-          </FilterBar>
-        }
-        toolbarActions={
-          <RefreshButton
-            onClick={() => {
-              void load()
-              setRefreshes((value) => value + 1)
-            }}
-          />
-        }
-        create={
-          canChange && catalogue.kind === 'ready'
-            ? { label: 'Add a catalogue item', dialog: addDialog }
-            : undefined
-        }
-      >
-        <SoftwareSourceLinks source="mdm-package-catalogue" search={search} />
-        {catalogue.kind === 'loading' ? (
-          <DataLoadingState label="Loading the package catalogue" rows={3} />
-        ) : catalogue.kind === 'failed' ? (
-          <DataErrorState
-            subject="package catalogue"
-            unchanged="Nothing is shown until it loads."
-            action={
-              <Button variant="secondary" onClick={() => void load()}>
-                Retry the package catalogue
-              </Button>
-            }
-          />
-        ) : (
+  const refresh = () => {
+    void load()
+    setRefreshes((value) => value + 1)
+  }
+  if (selected !== null)
+    return (
+      <CatalogueItemPanel
+        key={selected}
+        api={api}
+        itemId={selected}
+        actions={
           <>
-            {catalogue.value.admission.state === 'unavailable' ? (
-              <AccessMessage failed={false}>
-                Package admission is not enabled on this server: it was started
-                without package storage or a trust policy. The catalogue can be
-                read, but nothing can be added.
-              </AccessMessage>
-            ) : null}
-            {catalogue.value.items.length === 0 ? (
-              <DataEmptyState
-                kind="no-data"
-                subject="catalogue items"
-                description={
-                  deviceGroupScoped
-                    ? 'No approved signed packages are assigned or offered to your permitted Macs.'
-                    : 'Add an item to host its signed package.'
-                }
-              />
-            ) : shown.length === 0 ? (
-              <DataEmptyState
-                kind="no-matches"
-                subject="catalogue items"
-                description="The catalogue holds other items. Clear the search to see them."
-                clearFiltersAction={
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setParameter('search', '')}
-                  >
-                    Show every catalogue item
-                  </Button>
-                }
-              />
-            ) : (
-              <Table
-                caption="Catalogue items"
-                rows={shown}
-                rowKey={(row) => row.id}
-                sort={sort}
-                onSortChange={setSort}
-                empty="No catalogue items."
-                layout="cards"
-                columns={[
-                  {
-                    key: 'displayName',
-                    header: 'Item',
-                    sortKey: 'displayName',
-                    primary: true,
-                    render: (row: CatalogueItem) => (
-                      <Button
-                        variant="secondary"
-                        aria-pressed={selected === row.id}
-                        onClick={() => {
-                          setSelected(row.id)
-                          setMessage(null)
-                        }}
-                      >
-                        {row.displayName}
-                      </Button>
-                    ),
-                  },
-                  {
-                    key: 'installerIdentifier',
-                    header: 'Installer identifier',
-                    render: (row: CatalogueItem) => (
-                      <span className="ui-machine-value">
-                        {row.installerIdentifier}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'publisherTeamId',
-                    header: 'Publisher team',
-                    render: (row: CatalogueItem) => row.publisherTeamId,
-                  },
-                  {
-                    key: 'targetBundleIdentifier',
-                    header: 'Inventory target',
-                    render: (row: CatalogueItem) => (
-                      <>
-                        <span className="ui-machine-value">
-                          {row.targetBundleIdentifier}
-                        </span>{' '}
-                        ({versionFieldText[row.targetVersionField]})
-                      </>
-                    ),
-                  },
-                  {
-                    key: 'activeRevision',
-                    header: 'Active revision',
-                    render: (row: CatalogueItem) =>
-                      row.retiredAt !== null ? (
-                        <Badge tone="neutral">Retired</Badge>
-                      ) : row.activeRevision === null ? (
-                        'None promoted'
-                      ) : (
-                        `Revision ${row.activeRevision.number}, version ${row.activeRevision.targetVersion}`
-                      ),
-                  },
-                ]}
-              />
-            )}
-            {catalogue.value.truncated ? (
-              <p>Only the first catalogue items are shown.</p>
-            ) : null}
+            <Link to={itemHref(null)}>Back to signed packages</Link>
+            <RefreshButton onClick={refresh} />
           </>
+        }
+        search={search}
+        catalogueRetry={
+          catalogue.kind === 'failed' ? () => void load() : undefined
+        }
+        curatedTitles={curatedTitles}
+        catalogueItems={catalogue.kind === 'ready' ? catalogue.value.items : []}
+        catalogueItemsComplete={
+          catalogue.kind === 'ready' && !catalogue.value.truncated
+        }
+        canChange={canChange}
+        canManage={canManage}
+        canManageScripts={hasFleetCapability(
+          'software.manage',
+          'scripts.manage',
+          'scripts.run',
+          'fleet.read',
         )}
-        {message === null || selected !== null ? null : (
-          <AccessMessage failed={message.failed}>{message.text}</AccessMessage>
-        )}
-      </ListPage>
-      {selected === null ? null : (
-        <CatalogueItemPanel
-          key={selected}
-          api={api}
-          itemId={selected}
-          curatedTitles={curatedTitles}
-          catalogueItems={
-            catalogue.kind === 'ready' ? catalogue.value.items : []
+        canReadScriptOutput={hasCapability('scripts.run')}
+        scriptLibrary={scriptLibrary}
+        canPresent={canAssign && available}
+        canAssign={canAssign}
+        canRetry={canRetry}
+        scoped={deviceGroupScoped}
+        canSetCuratedPolicy={canAssign && administrativeAuthority}
+        notice={
+          createdItem?.[0] === selected
+            ? { text: `${createdItem[1]} is in the catalogue.`, failed: false }
+            : null
+        }
+        refreshes={refreshes}
+        releaseCheck={releaseCheck}
+        sessionIdentity={sessionIdentity}
+        onCheckRelease={checkRelease}
+        acceptCatalogueFailure={acceptItemFailure}
+        onChanged={() => void load()}
+      />
+    )
+  return (
+    <ListPage
+      title="Signed packages"
+      eyebrow="Software"
+      description="Review signed Mac packages, self-service offers and delivery results for assigned Macs."
+      about={
+        <p>
+          Each upload is verified on this server before it becomes a revision:
+          its signature, its Developer ID Installer chain to a trusted root and
+          publisher team, and every file digest inside it. Revisions never
+          change. An approved revision becomes active on promotion. An Owner can
+          allow automatic promotion on verified reviewed imports for an item.
+        </p>
+      }
+      filters={
+        <FilterBar
+          label="Catalogue filters"
+          activeFilters={
+            search === ''
+              ? []
+              : [
+                  {
+                    key: 'search',
+                    label: `Search: ${search}`,
+                    onRemove: () => setParameter('search', ''),
+                  },
+                ]
           }
-          catalogueItemsComplete={
-            catalogue.kind === 'ready' && !catalogue.value.truncated
+        >
+          <Field id={`${formId}-search`} label="Search catalogue items">
+            <input
+              value={searchDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                setParameter('search', next, {
+                  replace: true,
+                  ...writeSearch(next),
+                })
+              }}
+            />
+          </Field>
+        </FilterBar>
+      }
+      toolbarActions={<RefreshButton onClick={refresh} />}
+      create={
+        canChange && catalogue.kind === 'ready'
+          ? { label: 'Add a catalogue item', dialog: addDialog }
+          : undefined
+      }
+    >
+      <SoftwareSourceLinks source="mdm-package-catalogue" search={search} />
+      {catalogue.kind === 'loading' ? (
+        <DataLoadingState label="Loading the package catalogue" rows={3} />
+      ) : catalogue.kind === 'failed' ? (
+        <DataErrorState
+          subject="package catalogue"
+          unchanged="Nothing is shown until it loads."
+          action={
+            <Button variant="secondary" onClick={() => void load()}>
+              Retry the package catalogue
+            </Button>
           }
-          canChange={canChange}
-          canManage={canManage}
-          canManageScripts={hasFleetCapability(
-            'software.manage',
-            'scripts.manage',
-            'scripts.run',
-            'fleet.read',
-          )}
-          canReadScriptOutput={hasCapability('scripts.run')}
-          scriptLibrary={scriptLibrary}
-          canPresent={canAssign && available}
-          canAssign={canAssign}
-          canRetry={canRetry}
-          scoped={deviceGroupScoped}
-          canSetCuratedPolicy={canAssign && administrativeAuthority}
-          notice={message}
-          refreshes={refreshes}
-          releaseCheck={releaseCheck}
-          sessionIdentity={sessionIdentity}
-          onCheckRelease={checkRelease}
-          acceptCatalogueFailure={acceptItemFailure}
-          onChanged={() => void load()}
         />
+      ) : (
+        <>
+          {catalogue.value.admission.state === 'unavailable' ? (
+            <AccessMessage failed={false}>
+              Package admission is not enabled on this server: it was started
+              without package storage or a trust policy. The catalogue can be
+              read, but nothing can be added.
+            </AccessMessage>
+          ) : null}
+          {catalogue.value.items.length === 0 ? (
+            <DataEmptyState
+              kind="no-data"
+              subject="catalogue items"
+              description={
+                deviceGroupScoped
+                  ? 'No approved signed packages are assigned or offered to your permitted Macs.'
+                  : 'Add an item to host its signed package.'
+              }
+            />
+          ) : shown.length === 0 ? (
+            <DataEmptyState
+              kind="no-matches"
+              subject="catalogue items"
+              description="The catalogue holds other items. Clear the search to see them."
+              clearFiltersAction={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setParameter('search', '')}
+                >
+                  Show every catalogue item
+                </Button>
+              }
+            />
+          ) : (
+            <Table
+              caption="Catalogue items"
+              rows={shown.map((row) => ({ ...row, platform: 'macOS' }))}
+              rowKey={(row) => row.id}
+              sort={sort}
+              onSortChange={(value) =>
+                setParameter(
+                  'direction',
+                  value.direction === 'ascending' ? 'asc' : 'desc',
+                )
+              }
+              rowHref={(row) => itemHref(row.id)}
+              empty="No catalogue items."
+              layout="cards"
+              columns={[
+                {
+                  key: 'displayName',
+                  header: 'Item',
+                  sortKey: 'displayName',
+                  primary: true,
+                  render: (row: CatalogueItem) => row.displayName,
+                },
+                {
+                  key: 'platform',
+                  header: 'Platform',
+                  render: (row) => row.platform,
+                },
+                {
+                  key: 'deliveryRoute',
+                  header: 'Delivery route',
+                  render: (row: CatalogueItem) =>
+                    deliveryRouteText[row.deliveryRoute],
+                },
+                {
+                  key: 'activeRevision',
+                  header: 'Active revision',
+                  render: (row: CatalogueItem) =>
+                    row.retiredAt !== null ? (
+                      <Badge tone="neutral">Retired</Badge>
+                    ) : row.activeRevision === null ? (
+                      'None promoted'
+                    ) : (
+                      `Revision ${row.activeRevision.number}, version ${row.activeRevision.targetVersion}`
+                    ),
+                },
+              ]}
+            />
+          )}
+          {catalogue.value.truncated ? (
+            <p>Only the first catalogue items are shown.</p>
+          ) : null}
+        </>
       )}
-    </>
+    </ListPage>
   )
 }
 
@@ -807,6 +815,9 @@ function packageMacOSMinimum({
 function CatalogueItemPanel({
   api,
   itemId,
+  actions,
+  search,
+  catalogueRetry,
   curatedTitles,
   catalogueItems,
   catalogueItemsComplete,
@@ -830,6 +841,9 @@ function CatalogueItemPanel({
 }: {
   readonly api: PackageCatalogueAPI
   readonly itemId: string
+  readonly actions: ReactNode
+  readonly search: string
+  readonly catalogueRetry?: (() => void) | undefined
   readonly curatedTitles: readonly CuratedTitle[]
   readonly catalogueItems: readonly CatalogueItem[]
   readonly catalogueItemsComplete: boolean
@@ -854,6 +868,7 @@ function CatalogueItemPanel({
   readonly onChanged: () => void
 }) {
   const headingId = useId()
+  const { hash } = useLocation()
   const fileId = useId()
   const sourceUrlId = useId()
   const sourceDigestId = useId()
@@ -903,6 +918,10 @@ function CatalogueItemPanel({
       latestRead.current += 1
     }
   }, [load, refreshes])
+  useEffect(() => {
+    if (detail.kind !== 'ready' || !hash.startsWith('#signed-package-')) return
+    document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [detail.kind, hash])
   const showOlder = async (before: number) => {
     if (busy) return
     const read = latestRead.current
@@ -1086,13 +1105,14 @@ function CatalogueItemPanel({
   }
   if (detail.kind === 'loading')
     return (
-      <Panel>
+      <DetailPage title="Signed package" actions={actions}>
+        <SoftwareSourceLinks source="mdm-package-catalogue" search={search} />
         <DataLoadingState label="Loading the catalogue item" rows={3} />
-      </Panel>
+      </DetailPage>
     )
   if (detail.kind === 'failed')
     return (
-      <Panel>
+      <DetailPage title="Signed package" actions={actions}>
         <DataErrorState
           subject="catalogue item"
           unchanged="Nothing is shown until it loads."
@@ -1102,7 +1122,7 @@ function CatalogueItemPanel({
             </Button>
           }
         />
-      </Panel>
+      </DetailPage>
     )
   const { item, revisions, promotions } = detail.value
   const itemRetired = item.retiredAt !== null
@@ -1160,10 +1180,80 @@ function CatalogueItemPanel({
   )
   const curatedTitle = reviewedTitle?.releaseSource ? reviewedTitle : undefined
   const number = new Map(revisions.map((r) => [r.id, r.number]))
+  const activeRevision = revisions.find(
+    (revision) => revision.id === item.activeRevision?.id,
+  )
   return (
-    <Panel>
+    <DetailPage
+      eyebrow="Signed packages"
+      title={<span id={headingId}>{item.displayName}</span>}
+      actions={actions}
+      tabs={
+        <nav
+          className="flex flex-wrap gap-3"
+          aria-label="Signed package record"
+        >
+          <a href="#signed-package-revisions">Revisions</a>
+          <a href="#signed-package-assignments">Assignments</a>
+          <a href="#signed-package-results">Delivery results</a>
+          {scoped ? null : (
+            <a href="#signed-package-self-service">Self-service</a>
+          )}
+        </nav>
+      }
+      facts={
+        <>
+          <FactList
+            label="Package status"
+            items={[
+              { label: 'Platform', value: 'macOS' },
+              {
+                label: 'Delivery route',
+                value: deliveryRouteText[item.deliveryRoute],
+              },
+              ...(activeRevision === undefined
+                ? []
+                : [
+                    {
+                      label: 'Package source',
+                      value:
+                        activeRevision.sourceUrl === null
+                          ? 'Hosted by BrewMDM'
+                          : 'Vendor HTTPS URL',
+                    },
+                    {
+                      label: 'Active package verified',
+                      value: (
+                        <Timestamp
+                          value={{
+                            kind: 'rfc3339',
+                            value: activeRevision.verification.verifiedAt,
+                          }}
+                        />
+                      ),
+                    },
+                  ]),
+            ]}
+          />
+          <p>
+            Active catalogue version:{' '}
+            {item.activeRevision === null
+              ? 'none promoted'
+              : `${item.activeRevision.targetVersion} (revision ${item.activeRevision.number})`}
+          </p>
+        </>
+      }
+    >
       <section aria-labelledby={headingId}>
-        <h2 id={headingId}>{item.displayName}</h2>
+        {catalogueRetry ? (
+          <p role="status">
+            The catalogue list could not be refreshed. This record has its own
+            read.{' '}
+            <Button variant="secondary" onClick={catalogueRetry}>
+              Retry the package catalogue
+            </Button>
+          </p>
+        ) : null}
         {canAssign && (
           <CatalogueRenameAction
             displayName={item.displayName}
@@ -1193,17 +1283,46 @@ function CatalogueItemPanel({
             Retire item
           </Button>
         )}
-        <IdentifierCopy value={itemId} label="catalogue item ID" />
+        <details>
+          <summary>Package identifiers</summary>
+          <FactList
+            label="Package identifiers"
+            items={[
+              {
+                label: 'Catalogue item',
+                value: (
+                  <IdentifierCopy value={itemId} label="catalogue item ID" />
+                ),
+              },
+              {
+                label: 'Installer identifier',
+                value: (
+                  <IdentifierCopy
+                    value={item.installerIdentifier}
+                    label="installer identifier"
+                  />
+                ),
+              },
+              { label: 'Publisher team', value: item.publisherTeamId },
+              {
+                label: 'Inventory target',
+                value: (
+                  <>
+                    {item.targetBundleIdentifier} (
+                    {versionFieldText[item.targetVersionField]})
+                  </>
+                ),
+              },
+            ]}
+          />
+        </details>
         {item.retiredAt !== null && (
           <p>
             <Badge tone="neutral">Retired</Badge>{' '}
             <Timestamp value={{ kind: 'rfc3339', value: item.retiredAt }} />
           </p>
         )}
-        <p>
-          Delivery route: {deliveryRouteText[item.deliveryRoute]}.{' '}
-          {deliveryRouteHelp[item.deliveryRoute]}
-        </p>
+        <p>{deliveryRouteHelp[item.deliveryRoute]}</p>
         {(item.deliveryRoute === 'patcher' || item.patcherLabel !== null) && (
           <>
             <p>
@@ -1227,12 +1346,6 @@ function CatalogueItemPanel({
             )}
           </>
         )}
-        <p>
-          Active catalogue version:{' '}
-          {item.activeRevision === null
-            ? 'none promoted'
-            : `${item.activeRevision.targetVersion} (revision ${item.activeRevision.number})`}
-        </p>
         {item.activeRevision !== null && (
           <p>
             Active revision macOS minimum:{' '}
@@ -1251,6 +1364,7 @@ function CatalogueItemPanel({
             package to a Mac below it.
           </p>
         )}
+        <h3 id="signed-package-revisions">Package revisions</h3>
         <Table
           caption={`Revisions of ${item.displayName}`}
           rows={revisions}
@@ -1711,6 +1825,6 @@ function CatalogueItemPanel({
           />
         )}
       </section>
-    </Panel>
+    </DetailPage>
   )
 }

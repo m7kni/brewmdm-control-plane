@@ -1568,7 +1568,7 @@ test(
         })
         await expect(link).toHaveAttribute('href', '/library/signed-packages')
         await link.click()
-        const item = page.getByRole('button', {
+        const item = page.getByRole('link', {
           name: signedItem.item.displayName,
           exact: true,
         })
@@ -1626,9 +1626,11 @@ test(
           table.getByRole('row').filter({ hasText: 'Manual' }),
         ).toContainText('9.8.7 (unchanged)')
         await expect(table.getByText('Installer not verified')).toHaveCount(2)
-        await expect(page.getByRole('row').filter({ has: item })).toContainText(
-          'Revision 1, version 1.2.3',
-        )
+        await expect(
+          page.getByText('Active catalogue version: 1.2.3 (revision 1)', {
+            exact: true,
+          }),
+        ).toBeVisible()
       },
       overrides,
     )
@@ -1699,7 +1701,7 @@ testInBothThemes(
         ).toHaveAttribute('href', '/software?search=missing+fixture')
         await search.fill(signedItem.item.displayName)
         await page
-          .getByRole('button', {
+          .getByRole('link', {
             name: signedItem.item.displayName,
             exact: true,
           })
@@ -2120,7 +2122,7 @@ test(
       async (page) => {
         const openItem = () =>
           page
-            .getByRole('button', { name: detail.item.displayName, exact: true })
+            .getByRole('link', { name: detail.item.displayName, exact: true })
             .click()
         const openLabel = () =>
           page
@@ -2214,7 +2216,7 @@ test(
       { theme: 'light', entry: '/library/signed-packages' },
       async (page) => {
         await page
-          .getByRole('button', { name: detail.item.displayName, exact: true })
+          .getByRole('link', { name: detail.item.displayName, exact: true })
           .click()
         await expect(
           page.getByText('App Auto-Patch label: example-fixture'),
