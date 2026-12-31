@@ -288,6 +288,9 @@ test('adding a second report keeps the first selection and protects the schedule
     route.fulfill({ json: { items: [], nextCursor: null } }),
   )
   await page.goto('/activity/reports')
+  await page
+    .getByRole('link', { name: 'Scheduled digests', exact: true })
+    .click()
   await page.getByRole('button', { name: 'New digest schedule' }).click()
   const types = page.locator('#report-schedule-types')
   await expect(types).toHaveValues(['software-inventory'])
