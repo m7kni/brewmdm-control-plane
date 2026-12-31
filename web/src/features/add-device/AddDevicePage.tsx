@@ -6,6 +6,7 @@ import type { AuthClient } from '../../auth-client'
 import { PageHeader, Panel } from '../../components'
 import { DocumentationLink } from '../../components/documentation-link'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
+import { useFragmentScroll } from '../../lib/use-fragment-scroll'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
 import { enrolPagePath } from '../../lib/user-enrolment'
 import {
@@ -64,6 +65,7 @@ function EnrolmentWork() {
   const { hasCapability, hasFleetCapability, linuxEnrolmentDisabled } =
     useCapabilities()
   const visible = visibleEnrolmentHubTabs(hasCapability)
+  const canIssueProfiles = hasFleetCapability('identity.manage')
   const tasks = enrolmentTasks.flatMap<{ href: string; label: string }>(
     ({ id, label }) => {
       if (id === 'preauthorisations' && linuxEnrolmentDisabled) return []
@@ -73,6 +75,16 @@ function EnrolmentWork() {
         : [{ href: destination.path, label }]
     },
   )
+  if (hasFleetCapability('device.approve'))
+    tasks.unshift({
+      href: `${addDeviceHref({ platform: 'mac', method: 'agent' })}#enrolment-requests`,
+      label: 'Agent enrolment requests',
+    })
+  if (canIssueProfiles && visible.some((tab) => tab.id === 'profiles'))
+    tasks.push({
+      href: consoleHref('mdm-enrolments', undefined, { work: 'issued' }),
+      label: 'Issued profiles',
+    })
   if (
     visible.some((tab) => tab.id === 'profiles') &&
     hasFleetCapability('mdm.enrolment-links.manage')
@@ -97,13 +109,17 @@ function EnrolmentWork() {
 export function AddDevicePage({ client }: { readonly client: AuthClient }) {
   const [parameters] = useSearchParams()
   const { platform, method } = parseAddDeviceSelection(parameters)
+  useFragmentScroll({
+    enabled: platform === 'mac' && method === 'agent',
+    pending: false,
+  })
 
   return (
     <div className="console-page add-device">
       <PageHeader
         eyebrow="Devices"
         title="Add a device"
-        description="Choose the kind of device, then how it enrols. To monitor existing enrolments, open a work list."
+        description="Start an enrolment, review requests and issued items, or follow an automated enrolment or move."
       />
       <EnrolmentWork />
       <ChoiceGroup
@@ -215,7 +231,11 @@ function AgentMethod({ client }: { readonly client: AuthClient }) {
   const canApprove = useCapability('device.approve')
   return (
     <Panel>
-      <section className="add-device__panel" aria-labelledby="add-device-agent">
+      <section
+        id="enrolment-requests"
+        className="add-device__panel"
+        aria-labelledby="add-device-agent"
+      >
         <h2 id="add-device-agent">Enrol a Mac with the agent</h2>
         <EnrollmentClaimQueue
           client={client}
@@ -239,6 +259,18 @@ function agentInstallerNote() {
   )
 }
 
+function VerifyAgentCheckIn() {
+  return consoleLinkVisible('fleet', useCapabilities()) ? (
+    <p>
+      After approval, check the device’s first agent report in{' '}
+      <Link to={consoleHref('fleet', undefined, { platform: 'macos' })}>
+        All devices
+      </Link>
+      . Agent approval and MDM enrolment are recorded separately.
+    </p>
+  ) : null
+}
+
 function agentEnrollmentIntroduction(mode: AgentEnrollmentMode | undefined) {
   if (mode === 'interactive')
     return (
@@ -260,6 +292,7 @@ function agentEnrollmentIntroduction(mode: AgentEnrollmentMode | undefined) {
           .
         </p>
         {agentInstallerNote()}
+        <VerifyAgentCheckIn />
         <h3>Waiting for approval</h3>
         <p>
           Macs that completed enrolment proof and are waiting for a name and
@@ -301,6 +334,7 @@ function agentEnrollmentIntroduction(mode: AgentEnrollmentMode | undefined) {
         </>
       )}
       {agentInstallerNote()}
+      <VerifyAgentCheckIn />
       <h3>Review existing claims</h3>
       <p>Macs that completed enrolment proof can still be reviewed below.</p>
     </>
@@ -362,12 +396,9 @@ function AccountDrivenSettingLinks({
       <>
         {' '}
         Check which option you offer in{' '}
-        <Link
-          className="ui-inline-link"
-          to={settingHref('mdm.accountDriven.mac')}
-        >
+        <EnrolmentWorkLink to={settingHref('mdm.accountDriven.mac')}>
           Mac enrolment settings
-        </Link>
+        </EnrolmentWorkLink>
         .
       </>
     )
@@ -376,19 +407,13 @@ function AccountDrivenSettingLinks({
     <>
       {' '}
       Check which option you offer in{' '}
-      <Link
-        className="ui-inline-link"
-        to={settingHref('mdm.accountDriven.iphone')}
-      >
+      <EnrolmentWorkLink to={settingHref('mdm.accountDriven.iphone')}>
         iPhone enrolment settings
-      </Link>{' '}
+      </EnrolmentWorkLink>{' '}
       or{' '}
-      <Link
-        className="ui-inline-link"
-        to={settingHref('mdm.accountDriven.ipad')}
-      >
+      <EnrolmentWorkLink to={settingHref('mdm.accountDriven.ipad')}>
         iPad enrolment settings
-      </Link>
+      </EnrolmentWorkLink>
       .
     </>
   )
@@ -478,8 +503,9 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
             For devices without a linked BrewMDM agent, open{' '}
             <EnrolmentWorkLink to={consoleHref('mdm-enrolments')}>
               MDM-only enrolments
-            </EnrolmentWorkLink>
-            .
+            </EnrolmentWorkLink>{' '}
+            after the device has checked in. Downloading a profile only issues
+            it.
           </p>
         ) : null}
       </section>
@@ -513,17 +539,14 @@ function PortalMethod() {
         {mayReadSettings ? (
           <p>
             Check whether the page is open and who can use it in{' '}
-            <Link
-              className="ui-inline-link"
-              to={settingHref('enrolmentPage.enabled')}
-            >
+            <EnrolmentWorkLink to={settingHref('enrolmentPage.enabled')}>
               Features
-            </Link>
+            </EnrolmentWorkLink>
             . Set the name and help desk details people see after signing in
             under{' '}
-            <Link className="ui-inline-link" to={consoleHref('organisation')}>
+            <EnrolmentWorkLink to={consoleHref('organisation')}>
               Organisation
-            </Link>
+            </EnrolmentWorkLink>
             .
           </p>
         ) : null}
@@ -600,9 +623,8 @@ function AccountDrivenMethod({
   )
 }
 
-// Automated enrolment starts in Apple Business. Connecting the server token
-// is deliberately not in the console, so this only explains and links to the
-// records the last ADE sync found.
+// Apple Business assigns the device to this service; local lists show the
+// last sync, while completed enrolment comes from device evidence.
 function AutomatedMethod({ platform }: { readonly platform: ApplePlatform }) {
   const mayReadEnrolments = consoleLinkVisible('ade-devices', useCapabilities())
   const name = deviceNames[platform].many
@@ -614,8 +636,8 @@ function AutomatedMethod({ platform }: { readonly platform: ApplePlatform }) {
       >
         <h2 id="add-device-automated">Automated enrolment for {name}</h2>
         <p>
-          Assign the device to this server in Apple Business and it enrols
-          during setup.
+          Assign the device to this server in Apple Business, then assign an
+          enrolment profile before the device reaches Setup Assistant.
         </p>
         <p>
           To connect or renew a server token, an Owner can choose Manage ADE
@@ -627,7 +649,7 @@ function AutomatedMethod({ platform }: { readonly platform: ApplePlatform }) {
             <EnrolmentWorkLink to={consoleHref('ade-devices')}>
               Automated
             </EnrolmentWorkLink>
-            .
+            . Check the device record for confirmed enrolment after setup.
           </p>
         ) : null}
       </section>

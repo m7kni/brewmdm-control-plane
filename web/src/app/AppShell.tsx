@@ -38,6 +38,7 @@ import {
 } from './HealthBanner'
 import { ShellHealthReadsProvider } from './shell-health-reads'
 import { ShellHelp } from './ShellHelp'
+import { AddDeviceReturnLink } from '../features/add-device/AddDeviceReturnLink'
 import { SetupReturnLink } from '../features/settings-setup/SetupReturnLink'
 import { ShellReleaseVersion } from './ShellReleaseVersion'
 import { complianceDevicesHref } from '../features/compliance/compliance-model'
@@ -340,6 +341,7 @@ function ShellFrame() {
             {!deviceGroupScoped && <HealthBanner />}
             <Breadcrumbs recordTitle={recordTitle} />
             <SetupReturnLink />
+            <AddDeviceReturnLink />
             {tabDestination !== null && (
               <div className="console-v2-shell__section-heading">
                 {/* The outlet supplies the real title and controls. Denied
