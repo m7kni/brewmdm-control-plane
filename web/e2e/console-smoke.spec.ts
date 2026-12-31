@@ -18669,3 +18669,357 @@ test.describe('cross-domain links follow destination access', () => {
     })
   }
 })
+
+test('compliance investigates evidence, returns to a finding and opens management separately', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const [failed, stale] = postureFleetFixture.devices.slice(1, 3)
+  const contact = '2026-10-30T11:50:00Z'
+  const record = (enrolmentId: string, deviceName: string) => ({
+    ...mdmDetailFixture,
+    enrolment: {
+      ...mdmDetailFixture.enrolment,
+      enrolmentId,
+      deviceName,
+      lastSeenAt: contact,
+      correlation: 'uncorrelated',
+    },
+  })
+  await installMDMSoftwareFixture(page, [
+    record(failed!.enrolmentId, 'Fixture failed Mac'),
+    record(stale!.enrolmentId, 'Fixture stale Mac'),
+  ])
+  await page.route(
+    (url) => url.pathname === '/api/v1/posture/devices',
+    (route) => route.fulfill({ json: postureFleetFixture }),
+  )
+  await page.route(`**/api/v1/posture/devices/${stale!.enrolmentId}`, (route) =>
+    route.fulfill({
+      json: {
+        ...postureDeviceFixture,
+        device: {
+          ...postureDeviceFixture.device,
+          ...stale,
+          deviceName: 'Fixture stale Mac',
+        },
+        exceptions: [],
+      },
+    }),
+  )
+  await page.route('**/api/v1/mdm/declaration-drift', (route) =>
+    route.fulfill({
+      json: { readAt: postureFleetFixture.asOf, items: [], nextCursor: null },
+    }),
+  )
+  const groupId = '13500000-0000-4000-8000-000000000001'
+  await page.route('**/api/v1/device-groups', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: groupId,
+            name: 'Fixture lab',
+            ownership: null,
+            description: null,
+            kind: 'static',
+            currentRevision: 3,
+            memberCount: 2,
+            endpointCount: 0,
+            createdAt: activationAt,
+            updatedAt: activationAt,
+          },
+        ],
+        nextCursor: null,
+      },
+    }),
+  )
+  let previewRevision = 3
+  await page.route(
+    `**/api/v1/posture/cohort-exceptions/preview/${groupId}`,
+    (route) =>
+      route.fulfill({
+        json: {
+          schemaVersion: 1,
+          groupId,
+          groupRevision: previewRevision,
+          memberCount: previewRevision - 1,
+        },
+      }),
+  )
+  const firstRevision = '2026.10.1'
+  const nextRevision = '2026.11.1'
+  const digest = `sha256:${'a'.repeat(64)}`
+  await page.route('**/api/v1/mdm/baseline/bindings', (route) =>
+    route.fulfill({
+      json: { format: 'brewmdm.macos-baseline.bindings.v1', revisions: [] },
+    }),
+  )
+  await page.route('**/api/v1/mdm/baseline/revisions', (route) =>
+    route.fulfill({
+      json: {
+        format: 'brewmdm.macos-baseline.revisions.v1',
+        revisions: [
+          { revision: firstRevision, digest },
+          { revision: nextRevision, digest },
+        ],
+      },
+    }),
+  )
+  const diff =
+    '{"changes":[{"control":"fixture-firewall","before":false,"after":true}]}'
+  await page.route(
+    `**/api/v1/mdm/baseline/revisions/${firstRevision}/diff/${nextRevision}`,
+    (route) =>
+      route.fulfill({
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Disposition': `attachment; filename="brewmdm-macos-baseline-diff-${firstRevision}-to-${nextRevision}.json"`,
+        },
+        body: diff,
+      }),
+  )
+
+  await page.goto('/')
+  await openConsoleSection(page, 'Compliance')
+  const findings = page.getByRole('table', {
+    name: 'Compliance findings by rule',
+  })
+  const search = page.getByRole('searchbox', { name: 'Search rules' })
+  await search.fill('FileVault')
+  await page
+    .getByRole('combobox', { name: 'Show rules' })
+    .selectOption('failing')
+  const rule = findings.getByRole('row').filter({ hasText: 'FileVault on' })
+  await expect(findings.locator('tbody tr')).toHaveCount(1)
+  await expect(rule).toContainText('1 failed')
+  await expect(rule).toContainText('1 stale')
+  await expect(rule.locator('time')).toHaveAttribute(
+    'datetime',
+    '2026-10-30T12:00:00.000Z',
+  )
+  const filtered = page.url()
+  await rule
+    .getByRole('link', { name: 'Inspect unknown devices for FileVault on' })
+    .click()
+  const drill = page.getByRole('table', {
+    name: 'Unknown devices for FileVault on',
+  })
+  const staleDevice = drill
+    .getByRole('row')
+    .filter({ hasText: 'Fixture stale Mac' })
+  await expect(staleDevice.getByRole('cell', { name: /^Stale/u })).toBeVisible()
+  await expect(staleDevice.locator('time').first()).toHaveAttribute(
+    'datetime',
+    new Date(contact).toISOString(),
+  )
+  await expect(staleDevice.locator('time').last()).toHaveAttribute(
+    'datetime',
+    '2026-10-29T06:00:00.000Z',
+  )
+  const drillHref = page.url()
+  await staleDevice.getByRole('link', { name: 'Fixture stale Mac' }).click()
+  await expect(page).toHaveURL(
+    new RegExp(
+      `/devices/enrolments/${stale!.enrolmentId}\\?.*#posture-result-storage-encryption$`,
+      'u',
+    ),
+  )
+  await page.getByRole('link', { name: 'Back to results' }).click()
+  await expect(page).toHaveURL(drillHref)
+  await expect(staleDevice).toBeVisible()
+  await page.getByRole('link', { name: 'Back to findings' }).click()
+  await expect(page).toHaveURL(filtered)
+  await expect(search).toHaveValue('FileVault')
+
+  await page
+    .getByRole('navigation', { name: 'Compliance investigation' })
+    .getByRole('link', { name: 'macOS baseline' })
+    .click()
+  await page.getByRole('link', { name: 'Published revisions' }).click()
+  await page.getByRole('button', { name: 'Show diff' }).click()
+  await expect(page.getByTestId('baseline-diff')).toHaveText(diff)
+  await page.getByLabel('From revision').selectOption(nextRevision)
+  await expect(page.getByTestId('baseline-diff')).toHaveCount(0)
+
+  await page.goto('/compliance?rules=failing')
+  await page
+    .getByRole('navigation', { name: 'Compliance management' })
+    .getByRole('link', { name: 'Exceptions' })
+    .click()
+  await expect(
+    page.getByRole('table', { name: 'Devices', exact: true }),
+  ).toHaveCount(0)
+  await page
+    .getByRole('button', { name: 'Grant exception', exact: true })
+    .click()
+  const exception = page.getByRole('dialog', {
+    name: 'Grant a device group exception',
+  })
+  await exception
+    .getByLabel('Device group', { exact: true })
+    .selectOption({ label: 'Fixture lab' })
+  await expect(exception).toContainText(
+    /revision 3.*2 distinct MDM enrolments/u,
+  )
+  previewRevision = 4
+  await exception.getByRole('button', { name: 'Refresh membership' }).click()
+  await expect(exception).toContainText(
+    /revision 4.*3 distinct MDM enrolments/u,
+  )
+  await exception.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Discard unsaved changes?' })
+    .getByRole('button', { name: 'Discard', exact: true })
+    .click()
+  await page.getByRole('link', { name: 'Device evidence' }).click()
+  await expect(
+    page.getByRole('table', { name: 'Devices', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Grant exception' }),
+  ).toHaveCount(0)
+})
+
+test('quiet hours reviews named current members and requires review after a membership change', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await installConsole(page, { signedInOwner: true })
+  const groupIds = [
+    '13500000-0000-4000-8000-000000000001',
+    '13500000-0000-4000-8000-000000000002',
+  ]
+  const names = ['Fixture phones', 'Fixture lab Macs']
+  const enrolmentId = '13500000-0000-4000-8000-000000000003'
+  let currentRevision = 1
+  let restricted = false
+  const group = (index: number) => ({
+    id: groupIds[index],
+    name: names[index],
+    ownership: null,
+    description: null,
+    kind: 'static',
+    currentRevision: index === 1 ? currentRevision : 1,
+    memberCount: index === 1 ? currentRevision : 1,
+    endpointCount: index === 1 ? currentRevision : 0,
+    createdAt: activationAt,
+    updatedAt: activationAt,
+  })
+  await page.route('**/api/v1/device-groups', (route) =>
+    route.fulfill({
+      json: { items: [group(0), group(1)], nextCursor: null },
+    }),
+  )
+  for (const [index, id] of groupIds.entries()) {
+    await page.route(`**/api/v1/device-groups/${id}`, (route) => {
+      if (restricted)
+        return route.fulfill({ status: 403, json: { error: 'forbidden' } })
+      const details = group(index)
+      return route.fulfill({
+        json: {
+          result: {
+            group: details,
+            replayed: false,
+            revision: {
+              groupId: id,
+              revision: details.currentRevision,
+              name: details.name,
+              description: null,
+              membershipDigest: 'A'.repeat(43),
+              endpointIds:
+                index === 0
+                  ? []
+                  : currentRevision === 1
+                    ? [device.id]
+                    : [device.id, '13500000-0000-4000-8000-000000000004'],
+              mdmMembers: index === 0 ? [{ enrolmentId, source: 'mdm' }] : [],
+              createdByUserId: owner.userId,
+              createdAt: activationAt,
+            },
+          },
+        },
+      })
+    })
+  }
+  let saved:
+    | {
+        name: string
+        scope: { fleetWide: boolean; groupIds: string[] }
+      }
+    | undefined
+  let writes = 0
+  let items: unknown[] = []
+  await page.route('**/api/v1/maintenance-windows', async (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({ json: { items } })
+    writes++
+    saved = route.request().postDataJSON() as typeof saved
+    const window = {
+      fixedTimezone: '',
+      fixedStart: '',
+      fixedEnd: '',
+      localStart: '',
+      localEnd: '',
+      ...route.request().postDataJSON(),
+      id: '13500000-0000-4000-8000-000000000005',
+      enabled: true,
+      createdAt: activationAt,
+      updatedAt: activationAt,
+    }
+    items = [window]
+    return route.fulfill({ status: 201, json: { window } })
+  })
+  await page.goto('/')
+  await openConsoleSection(page, 'Compliance')
+  await page
+    .getByRole('navigation', { name: 'Compliance management' })
+    .getByRole('link', { name: 'Quiet hours' })
+    .click()
+  await page.getByRole('button', { name: 'Create quiet hours' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create quiet hours' })
+  const submit = dialog.getByRole('button', {
+    name: 'Create quiet hours',
+    exact: true,
+  })
+  const review = dialog.getByRole('region', { name: 'Quiet hours impact' })
+  await expect(review).toContainText('All current and future devices')
+  await dialog.getByLabel('Name', { exact: true }).fill('Fixture freeze')
+  await dialog.getByRole('radio', { name: 'Selected device groups' }).check()
+  await dialog.getByRole('checkbox', { name: 'Select Fixture phones' }).check()
+  await expect(review).toContainText('0 distinct agent-managed devices')
+  await expect(review).toContainText('1 MDM-only group member is outside')
+  await dialog
+    .getByRole('checkbox', { name: 'Select Fixture lab Macs' })
+    .check()
+  await expect(review).toContainText(
+    '1 distinct agent-managed device in the selected groups now',
+  )
+  await expect(review).toContainText('09:00 to 17:00')
+
+  restricted = true
+  await dialog.getByRole('button', { name: 'Refresh group coverage' }).click()
+  await expect(review).toContainText('Device coverage is unknown')
+  await expect(submit).toBeDisabled()
+  expect(writes).toBe(0)
+
+  restricted = false
+  await dialog.getByRole('button', { name: 'Refresh group coverage' }).click()
+  await expect(review).toContainText('Fixture lab Macs (revision 1)')
+  currentRevision = 2
+  await submit.click()
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Group membership changed',
+  )
+  await expect(review).toContainText('2 distinct agent-managed devices')
+  expect(writes).toBe(0)
+
+  await submit.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(
+    page.getByRole('table', { name: 'Configured quiet hours' }),
+  ).toContainText('Fixture freeze')
+  expect(writes).toBe(1)
+  expect(saved?.scope).toEqual({ fleetWide: false, groupIds })
+})

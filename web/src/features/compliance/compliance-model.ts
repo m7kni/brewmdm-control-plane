@@ -350,7 +350,7 @@ export function postureOutcome(state: RuleState): ComplianceOutcome | null {
   }
 }
 
-function postureStateOf(
+export function postureStateOf(
   rule: string,
   row: AllDevicesRow,
   index: ComplianceIndex | null,

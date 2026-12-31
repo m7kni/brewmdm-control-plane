@@ -101,6 +101,7 @@ export function deviceRecordReturnTo(value: string | null): string | null {
     return null
   if (
     url.pathname !== '/compliance/device-posture' &&
+    url.pathname !== '/compliance' &&
     !(
       url.pathname === '/activity/reports' &&
       url.searchParams.get('type') === 'title-patch'

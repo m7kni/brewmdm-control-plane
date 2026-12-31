@@ -1327,8 +1327,25 @@ test('the fleet OS currency finding keeps the named result alongside the unset s
       setting,
       `/compliance/device-posture#posture-${platform}-update-delay-setting`,
     )
+    assert.doesNotMatch(
+      markup,
+      /<h2 id="posture-(?:ios|macos)-update-delay-setting">/u,
+    )
+    const settings = render(
+      fleetPage.PostureManagement,
+      {
+        fleet,
+        mayManage: false,
+        mayManageUpdateDelay: false,
+        busy: false,
+        onToggle: () => {},
+        onSaveDelay: () => {},
+        onRevokeCohort: () => {},
+      },
+      setting,
+    )
     assert.ok(
-      markup.includes(`<h2 id="posture-${platform}-update-delay-setting">`),
+      settings.includes(`<h2 id="posture-${platform}-update-delay-setting">`),
     )
     const configured = renderDelay(0).cell
     assert.match(configured, /#posture-result-os-current/u)
@@ -1550,7 +1567,7 @@ test('update delay forms open for fleet-wide Operators and stay read-only for sc
             sessionIdentity: {},
             capabilities: ['fleet.read', 'operations.create'],
           },
-          createElement(fleetPage.FleetView, {
+          createElement(fleetPage.PostureManagement, {
             fleet: sampleFleet,
             mayManage,
             mayManageUpdateDelay,
