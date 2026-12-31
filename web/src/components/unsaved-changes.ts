@@ -14,15 +14,19 @@ const emit = () => {
 export const hasUnsavedChanges = () => entries.size > 0
 
 /**
- * What a query string keeps mounted, for editors opened or reset by search
- * parameters. A value that changes means the editor is lost.
+ * What a URL keeps mounted, for editors opened or reset by search parameters
+ * or a fragment. A value that changes means the editor is lost.
  */
-export type QueryIdentity = (query: URLSearchParams) => string
+export type QueryIdentity = (query: URLSearchParams, hash?: string) => string
 
 /** Editors inside take their query identity from the nearest provider. */
 export const UnsavedQuery = createContext<QueryIdentity | null>(null)
 
-type Place = { readonly pathname: string; readonly search: string }
+type Place = {
+  readonly pathname: string
+  readonly search: string
+  readonly hash?: string
+}
 
 // Drawers and dialogs with a request in flight. While one is, leaving waits and
 // the question about unsaved input comes after.
@@ -41,7 +45,9 @@ export function leavingLosesInput(from: Place, to: Place) {
   const before = new URLSearchParams(from.search)
   const after = new URLSearchParams(to.search)
   return identities.some(
-    (identity) => identity !== null && identity(before) !== identity(after),
+    (identity) =>
+      identity !== null &&
+      identity(before, from.hash) !== identity(after, to.hash),
   )
 }
 
@@ -84,7 +90,7 @@ export function useBusyOverlay(busy: boolean) {
 
 /**
  * Says this editor holds input that leaving would lose. Leaving the page or
- * reloading then asks first, and so does a query change that alters the
+ * reloading then asks first, and so does a URL change that alters the
  * editor's `UnsavedQuery` identity.
  */
 export function useUnsavedChanges(dirty: boolean, message?: string) {

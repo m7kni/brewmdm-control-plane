@@ -119,7 +119,8 @@ function isConnection(value: string): value is Connection {
   return Object.hasOwn(connectionTitles, value)
 }
 
-const focusOf = (parameters: URLSearchParams) => parameters.get('focus') ?? ''
+const focusOf = (parameters: URLSearchParams, hash = '') =>
+  parameters.get('focus') || hash.slice(1)
 
 function focusHref(anchor: string) {
   const focus = new URLSearchParams({ focus: anchor })
@@ -134,8 +135,7 @@ export function RuntimeSettingsPage({
 }) {
   const { sessionIdentity } = useCapabilities()
   const location = useLocation()
-  const focus =
-    focusOf(new URLSearchParams(location.search)) || location.hash.slice(1)
+  const focus = focusOf(new URLSearchParams(location.search), location.hash)
   // A different user starts a new page: no edit, and no save still in flight,
   // carries over. The same user's session refresh keeps the page as it is.
   const [owner, setOwner] = useState({

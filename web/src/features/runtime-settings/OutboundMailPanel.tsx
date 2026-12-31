@@ -100,7 +100,7 @@ function Connection({
   const [error, setError] = useState('')
   async function act(
     operation: () => Promise<OutboundMailView>,
-    form?: HTMLFormElement,
+    testForm?: HTMLFormElement,
   ) {
     setBusy(true)
     setError('')
@@ -111,7 +111,7 @@ function Connection({
         draft.clear()
         setTransport(saved.transport || 'cloudflare-api')
       }
-      form?.reset()
+      testForm?.reset()
       setConfirming(false)
     } catch {
       setError(
@@ -126,16 +126,14 @@ function Connection({
     const form = event.currentTarget
     const data = new FormData(form)
     const value = (key: string) => String(data.get(key) ?? '')
-    void act(
-      () =>
-        api.save(view.revision, {
-          transport,
-          fromAddress: value('fromAddress'),
-          fromName: value('fromName'),
-          accountId: value('accountId'),
-          credential: value('credential'),
-        }),
-      form,
+    void act(() =>
+      api.save(view.revision, {
+        transport,
+        fromAddress: value('fromAddress'),
+        fromName: value('fromName'),
+        accountId: value('accountId'),
+        credential: value('credential'),
+      }),
     )
   }
   return (
