@@ -183,6 +183,16 @@ test(
 
     const detailURL = `${origin}/test/fixtures/script-timeout.fixture.html?role=admin&entry=${encodeURIComponent(`/library/scripts/${scriptId}`)}`
     await page.goto(detailURL)
+    const sections = page.getByRole('navigation', { name: 'Script sections' })
+    for (const [label, id] of [
+      ['Assigned groups', 'script-assignments'],
+      ['Revisions', 'script-revisions'],
+      ['Scheduled work', 'script-schedules'],
+      ['Run history', 'script-runs'],
+    ]) {
+      await sections.getByRole('link', { name: label }).click()
+      await expect(page.locator('#' + id)).toBeFocused()
+    }
 
     await expect(
       page.getByText('PARAM_CERT_PATH', { exact: true }),

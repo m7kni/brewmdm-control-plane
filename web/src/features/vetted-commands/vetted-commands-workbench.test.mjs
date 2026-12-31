@@ -194,6 +194,16 @@ test(
       await openCheck.click()
       const detail = page.getByRole('dialog', { name: check.name })
       await expect(detail.getByText(check.description)).toBeVisible()
+      const sections = detail.getByRole('navigation', {
+        name: 'Check sections',
+      })
+      await sections.getByRole('link', { name: 'Schedules' }).click()
+      await expect(detail.locator('#check-schedules')).toBeFocused()
+      await sections.getByRole('link', { name: 'Run history' }).click()
+      await expect(page).toHaveURL(
+        origin + '/library/commands?check=' + checkId + '#check-runs',
+      )
+      await expect(detail.locator('#check-runs')).toBeFocused()
       await expect(
         detail.getByText(`Scheduled receipt (${scheduleId})`, { exact: false }),
       ).toBeVisible()
