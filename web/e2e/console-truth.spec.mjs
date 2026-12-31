@@ -288,7 +288,9 @@ test('first Mac setup leads from the dashboard through push to a manual profile'
   await expect(setup).toBeVisible()
   await expect
     .soft(page.locator('body'))
-    .toContainText('For your first Mac, set up Apple push')
+    .toContainText(
+      'For a Mac, set up Apple push, then go to Enrolment > Add a device.',
+    )
   await expect
     .soft(page.locator('body'))
     .toContainText('Apple push does not need this key')

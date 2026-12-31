@@ -251,6 +251,14 @@ export function testRouteWalk(chromium, group) {
       }
 
       const follow = async ({ href, menu }) => {
+        // The dashboard keeps individual package links in the breakdown.
+        const breakdown = page
+          .locator('details.dashboard-breakdowns:not([open])')
+          .filter({
+            has: page.locator('a[href="' + href + '"]'),
+          })
+        if ((await breakdown.count()) > 0)
+          await breakdown.locator('summary').first().click()
         if (menu) {
           await openMenu(menu)
           await menus[menu].link(href).click({ timeout: 5000 })
