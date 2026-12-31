@@ -1715,6 +1715,52 @@ test(
 )
 
 test(
+  'a blocked group still permits a direct change before a fresh preview',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?blocked-direct', async (page) => {
+      const click = (name) =>
+        page.getByRole('button', { name, exact: true }).click()
+      const evidence = page.locator('html')
+      await page.getByLabel('Search types').fill('com.apple.loginwindow')
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await click('Next: targets')
+      const group = page.getByRole('checkbox', {
+        name: 'Pilot ring',
+        exact: true,
+      })
+      await group.check()
+      await click('Save and preview group')
+      await expect(evidence).toHaveAttribute('data-preview-source', targetID(5))
+      const mac = await targetDevice(page, 'Mac')
+      await mac.check()
+      await expect(evidence).toHaveAttribute('data-preview-count', '2')
+      await expect(page.getByText(/Publication blocked/u)).toBeVisible()
+      const direct = page.getByRole('button', {
+        name: 'Apply direct changes and preview group',
+      })
+      await expect(direct).toBeEnabled()
+      const override = page.getByRole('button', {
+        name: 'Publish to 1, leave 1 out',
+      })
+      await expect(override).toBeDisabled()
+      await direct.click()
+      await expect(evidence).toHaveAttribute('data-direct-delivery', 'true')
+      await expect(evidence).toHaveAttribute('data-preview-count', '3')
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
+      await expect(override).toBeDisabled()
+      await page
+        .getByLabel('Reason', { exact: true })
+        .fill('Excluded device is under review')
+      await expect(override).toBeEnabled()
+    })
+  },
+)
+
+test(
   'direct delivery reuses the exact bytes of a saved profile revision',
   { timeout: 60_000 },
   async () => {

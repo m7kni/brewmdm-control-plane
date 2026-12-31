@@ -162,8 +162,9 @@ let typesFailed = false
 let enrolmentsFailed = false
 let anomalyResolved = false
 const directProfileRetry = fixtureMode === 'direct-profile-retry'
+const blockedDirect = fixtureMode === 'blocked-direct'
 const profileRevisions =
-  fixtureMode === 'profile-revisions' || directProfileRetry
+  blockedDirect || fixtureMode === 'profile-revisions' || directProfileRetry
 const groupOnly =
   fixtureMode === 'group-only' ||
   fixtureMode === 'no-group-read' ||
@@ -991,6 +992,10 @@ window.fetch = async (input, init) => {
         if (previewAttempts === 1) return new Response(null, { status: 503 })
       }
       previewed = workloads
+      if (blockedDirect)
+        retryEvidence.previewCount = String(
+          Number(retryEvidence.previewCount ?? 0) + 1,
+        )
       if (groupOnly) retryEvidence.previewSource = workload.sourceId
       if (profileRevisions && assigned.length > 0)
         retryEvidence.reusedWorkload = String(
@@ -1001,11 +1006,11 @@ window.fetch = async (input, init) => {
         asOf: date,
         expiresAt: '2099-01-01T00:01:00Z',
         total: 2,
-        publishable: true,
+        publishable: !blockedDirect,
         counts: {
           included: previewAttempts > 2 ? 0 : 1,
-          excluded: previewAttempts > 2 ? 2 : 1,
-          unknown: 0,
+          excluded: blockedDirect ? 0 : previewAttempts > 2 ? 2 : 1,
+          unknown: blockedDirect ? 1 : 0,
           conflicting: 0,
           add: previewAttempts > 2 ? 0 : 1,
           change: 0,
@@ -1023,7 +1028,11 @@ window.fetch = async (input, init) => {
             class: previewAttempts > 2 ? 'excluded' : 'included',
             delta: previewAttempts > 2 ? 'withdraw' : 'add',
           },
-          { enrolmentId: id(1), class: 'excluded', delta: 'unchanged' },
+          {
+            enrolmentId: id(1),
+            class: blockedDirect ? 'unknown' : 'excluded',
+            delta: 'unchanged',
+          },
         ].map((row) => ({
           ...row,
           deviceId: row.enrolmentId,
@@ -1513,7 +1522,7 @@ function render(identity: object) {
   root.render(
     <CapabilityProvider
       role={walk || groupOnly ? humanRoles.Admin : 'custom'}
-      ownerAuthority={startersScenario}
+      ownerAuthority={startersScenario || blockedDirect}
       capabilities={
         fixtureMode === 'block-app' ||
         fixtureMode === 'block-app-fleet' ||
