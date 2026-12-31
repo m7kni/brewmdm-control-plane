@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -257,7 +258,7 @@ const emptyTargetDraft: TargetDraft = { include: [], exclude: [] }
 
 // These parameters choose which workspace is mounted.
 const workspaceIdentity = (query: URLSearchParams) =>
-  ['blockApp', 'enrolment', 'duplicateProfile', 'duplicate']
+  ['blockApp', 'enrolment', 'duplicateProfile', 'duplicate', 'type', 'family']
     .map((key) => query.get(key) ?? '')
     .join('\n')
 
@@ -310,6 +311,8 @@ function BuilderRoute() {
   }
   return (
     <NewBuilderWorkspace
+      key={workspaceIdentity(parameters)}
+      initialFamily={parameters.get('family') ?? ''}
       duplicateId={parameters.get('duplicate') ?? undefined}
       initialTypeSearch={parameters.get('type') ?? ''}
     />
@@ -324,9 +327,11 @@ function NewProfileCopy({ id }: { readonly id: string }) {
 function NewBuilderWorkspace({
   duplicateId,
   initialTypeSearch,
+  initialFamily,
 }: {
   readonly duplicateId?: string
   readonly initialTypeSearch: string
+  readonly initialFamily: string
 }) {
   const { sessionIdentity } = useCapabilities()
   const [relaySelected, setRelaySelected] = useState(false)
@@ -344,6 +349,7 @@ function NewBuilderWorkspace({
       key={`${scope.key}:${duplicateId ?? ''}`}
       duplicateId={duplicateId}
       initialTypeSearch={initialTypeSearch}
+      initialFamily={initialFamily}
       onRelaySelected={setRelaySelected}
     />
   )
@@ -386,10 +392,10 @@ function Steps({
     ['pick', '1 Choose what to build'],
     [
       'configure',
-      singleDevice ? '2 Choose device and configure' : '2 Configure',
+      singleDevice ? '2 Choose device and configure' : '2 Settings',
     ],
   ]
-  if (!singleDevice) steps.push(['targets', '3 Targets and preview'])
+  if (!singleDevice) steps.push(['targets', '3 Scope and review'])
   return (
     <ol className="m-0 flex list-none flex-wrap gap-4 border-b border-border px-6 py-3 text-sm">
       {steps.map(([id, label]) => (
@@ -618,6 +624,15 @@ export function Picker({
       label: 'Profile payloads',
       items: profiles,
     },
+    {
+      id: 'credentials',
+      label: 'Credential assets',
+      items: declarations.filter(
+        (t) =>
+          t.class === 'asset' &&
+          Object.hasOwn(credentialAssetKinds, t.payloadType),
+      ),
+    },
     { id: 'app-settings', label: 'App settings', items: [] },
   ]
   const needle = query.trim().toLowerCase()
@@ -626,14 +641,17 @@ export function Picker({
   const shown =
     needle === ''
       ? active.items
-      : offered.filter((t) => typeMatchesTaskSearch(t, needle))
+      : (family === 'credentials' ? active.items : offered).filter((t) =>
+          typeMatchesTaskSearch(t, needle),
+        )
   const apps =
-    appOnly || active.id === 'all' || needle !== ''
+    family !== 'credentials' &&
+    (appOnly || active.id === 'all' || needle !== '')
       ? matchingAppManifests(needle)
       : []
   return (
     <div className="flex flex-col gap-3 px-6 py-4">
-      {needle === '' ? (
+      {needle === '' && active.id === 'tasks' ? (
         <section
           aria-labelledby="builder-starters"
           className="flex flex-col gap-2 border-b border-border pb-4"
@@ -669,6 +687,12 @@ export function Picker({
           </div>
         </section>
       ) : null}
+      {family === 'credentials' ? (
+        <p className="m-0 text-sm">
+          Choose the credential asset that the app will reference. Review its
+          settings and scope before publishing.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <label htmlFor="builder-type-search">Search types</label>
         <Input
@@ -693,7 +717,10 @@ export function Picker({
         {families
           .filter(
             (f) =>
-              f.items.length > 0 || f.id === 'all' || f.id === 'app-settings',
+              f.items.length > 0 ||
+              f.id === family ||
+              f.id === 'all' ||
+              f.id === 'app-settings',
           )
           .map((f) => (
             <PublishedButton
@@ -990,11 +1017,13 @@ function BuilderWorkspace({
   editId,
   duplicateId,
   initialTypeSearch = '',
+  initialFamily = '',
   onRelaySelected,
 }: {
   readonly editId?: string
   readonly duplicateId?: string
   readonly initialTypeSearch?: string
+  readonly initialFamily?: string
   readonly onRelaySelected?: (selected: boolean) => void
 }) {
   const navigate = useNavigate()
@@ -1021,8 +1050,18 @@ function BuilderWorkspace({
     editId === undefined && duplicateId === undefined ? 'pick' : 'configure',
   )
   const [pickerView, setPickerView] = useState<PickerView>({
-    query: initialTypeSearch,
-    family: 'tasks',
+    query:
+      initialTypeSearch === 'com.apple.asset.credential.'
+        ? ''
+        : initialTypeSearch,
+    family:
+      initialTypeSearch === 'com.apple.asset.credential.'
+        ? 'credentials'
+        : initialFamily === 'profile'
+          ? 'profiles'
+          : initialFamily === 'declaration'
+            ? 'declarations'
+            : 'tasks',
   })
   const [type, setType] = useState<BuilderType | null>(null)
   const [pppc, setPPPC] = useState(false)
@@ -1175,18 +1214,6 @@ function BuilderWorkspace({
   // One key per (profile body, enrolment): a retry after a partial failure
   // replays the uploads that already succeeded instead of sending them again.
   const profileKeys = useRef(new Map<string, string>())
-
-  useEffect(() => {
-    const controller = new AbortController()
-    listBuilderTypes(controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setTypes(value)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setTypes('failed')
-      })
-    return () => controller.abort()
-  }, [typesAttempt])
 
   useEffect(() => {
     if (editId === undefined) return
@@ -1429,6 +1456,44 @@ function BuilderWorkspace({
           )
       })
   }
+
+  // Apps supplies an exact managed-app type or a credential family. Only
+  // the former can skip the picker. Never guess a missing catalogue entry.
+  const openedIntent = useRef(false)
+  const openManagedApp = useEffectEvent(
+    (summaries: readonly BuilderSummary[]) => {
+      if (
+        editId !== undefined ||
+        duplicateId !== undefined ||
+        initialTypeSearch !== managedAppType ||
+        openedIntent.current
+      )
+        return
+      const summary = summaries.find(
+        (entry) =>
+          entry.family === 'declaration' &&
+          entry.class === 'configuration' &&
+          entry.payloadType === managedAppType,
+      )
+      if (!summary) return
+      openedIntent.current = true
+      pick(summary)
+    },
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    listBuilderTypes(controller.signal)
+      .then((summaries) => {
+        if (controller.signal.aborted) return
+        setTypes(summaries)
+        openManagedApp(summaries)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTypes('failed')
+      })
+    return () => controller.abort()
+  }, [typesAttempt])
 
   const start = (starter: ConfigurationStarter) =>
     pick(
@@ -1940,7 +2005,17 @@ function BuilderWorkspace({
               ‹ Configuration
             </Button>
           }
-          title="New configuration"
+          title={
+            pickerView.family === 'credentials'
+              ? 'New credential asset'
+              : pickerView.family === 'profiles'
+                ? 'New profile'
+                : pickerView.family === 'declarations'
+                  ? 'New declaration'
+                  : pickerView.query === managedAppType
+                    ? 'New managed app'
+                    : 'New configuration'
+          }
         >
           <Button variant="ghost" href="/library">
             Cancel
@@ -2110,11 +2185,7 @@ function BuilderWorkspace({
           editId === undefined ? `New ${type.title}` : `Edit ${identifier}`
         }
       >
-        {editId === undefined ? (
-          <Button variant="secondary" disabled>
-            Save without assigning
-          </Button>
-        ) : (
+        {editId === undefined ? null : (
           <Button
             variant="ghost"
             href={detailPath({ kind: 'declaration', id: editId })}
@@ -2862,6 +2933,8 @@ export function TargetsStep({
   ) => Promise<Saved | null>
   readonly onRetry: () => void
 }) {
+  const reviewRef = useRef<HTMLElement>(null)
+  const scopeRef = useRef<HTMLElement>(null)
   const canAssignGroup = useCanAssignProfileToGroup()
   const {
     list: enrolments,
@@ -2880,6 +2953,7 @@ export function TargetsStep({
   const [computingKey, setComputingKey] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [working, setWorking] = useState(false)
+  const [savedOnly, setSavedOnly] = useState<string | null>(null)
   const [published, setPublished] = useState<{
     revision: string | null
     count: number
@@ -3110,6 +3184,7 @@ export function TargetsStep({
     // A refusal from an earlier click is not this click's outcome.
     onRetry()
     setWorking(true)
+    setSavedOnly(null)
     setPublished(null)
     let source = saved
     try {
@@ -3194,13 +3269,22 @@ export function TargetsStep({
             : devices.filter((id) => !saved.enrolmentIds.includes(id)).length,
         )
       : null
-  const saveForGroup =
-    grouped &&
-    !missingGroupInclude &&
-    (saved === null || (pending && saved.kind === 'profile')) &&
-    devices.length === 0 &&
+  // A new declaration needs a direct enrolment. A profile can be imported
+  // or replaced without delivery, including before a group preview.
+  const saveProfileOnly =
     type.family === 'profile' &&
-    canSaveProfile
+    canSaveProfile &&
+    devices.length === 0 &&
+    (saved === null || (pending && saved.kind === 'profile'))
+  const unassignedProfile = !grouped && saveProfileOnly
+  const saveOnly = async () => {
+    const result = await onSave([])
+    if (result === null) return
+    setSavedOnly(result.sourceId)
+    // Saving a declaration revision leaves any scope edits pending.
+    if (unassignedProfile) onDraftChange({ ...draft, edited: false })
+  }
+  const saveForGroup = grouped && !missingGroupInclude && saveProfileOnly
   const canAct =
     relayProblem === null &&
     !busy &&
@@ -3269,33 +3353,8 @@ export function TargetsStep({
         }
         title={title}
       >
-        <Button
-          variant="secondary"
-          disabled={
-            !editing ||
-            busy ||
-            working ||
-            type.family !== 'declaration' ||
-            !pending
-          }
-          onClick={() => void onSave([])}
-        >
-          Save without assigning
-        </Button>
-        <Button
-          disabled={!canAct}
-          aria-describedby={
-            platformBlocked
-              ? 'target-incompatible'
-              : writesBeforePreview
-                ? 'before-preview'
-                : blocked
-                  ? 'publish-blocked'
-                  : undefined
-          }
-          onClick={() => void act('')}
-        >
-          {actLabel}
+        <Button variant="secondary" onClick={() => reviewRef.current?.focus()}>
+          Review changes
         </Button>
       </Header>
       {editing ? null : <Steps step="targets" />}
@@ -3336,583 +3395,664 @@ export function TargetsStep({
           <StatusWord status="warn" /> {withdrawNote(removed.length)}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-6 px-6 py-4">
-        {directOnly ? (
-          <p className="m-0 text-sm text-ink-muted">
-            Relays with protected headers can only be assigned to individual
-            devices.
-          </p>
-        ) : (
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <div className="font-medium">Fleet groups</div>
-            {type.family === 'profile' && grouped ? (
-              <p className="m-0">
-                Group previews here cover Macs.{' '}
-                {canAssignGroup
-                  ? 'For iPhones and iPads, open the saved profile and choose Assign to a group.'
-                  : 'Ask an administrator to assign the saved profile to iPhones and iPads.'}
-                {saved?.kind === 'profile' && !pending ? (
-                  <>
-                    {' '}
-                    <Link
-                      className="ui-inline-link"
-                      to={detailPath({ kind: 'profile', id: saved.sourceId })}
-                    >
-                      Open saved profile
-                    </Link>
-                  </>
-                ) : null}
-              </p>
-            ) : null}
-            {choices === 'failed' ? (
-              <ErrorState message={groupsFailedMessage} />
-            ) : null}
-            <label className="sr-only" htmlFor="target-group-search">
-              Search groups
-            </label>
-            <Input
-              id="target-group-search"
-              placeholder="Search groups"
-              value={groupQuery}
-              onChange={(event) => setGroupQuery(event.target.value)}
-            />
-            {shownGroups.map((group) => (
-              <label key={group.id} className="flex items-baseline gap-2">
-                <input
-                  type="checkbox"
-                  checked={include.includes(group.id)}
-                  disabled={
-                    busy ||
-                    working ||
-                    (selectedAll && group.id !== cohort.allMacOSDevices)
-                  }
-                  onChange={(event) =>
-                    onDraftChange({
-                      ...draft,
-                      edited: true,
-                      include: event.target.checked
-                        ? group.id === cohort.allMacOSDevices
-                          ? [group.id]
-                          : [...include, group.id]
-                        : include.filter((id) => id !== group.id),
-                    })
-                  }
-                />
-                <span>{group.name}</span>
+      <div className="grid min-w-0 items-start gap-4 px-6 py-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <section
+          ref={scopeRef}
+          tabIndex={-1}
+          aria-label="Assignment scope"
+          className="flex min-w-0 flex-col gap-4"
+        >
+          <h2 className="m-0 text-base font-semibold">Scope</h2>
+          {directOnly ? (
+            <p className="m-0 text-sm text-ink-muted">
+              Relays with protected headers can only be assigned to individual
+              devices.
+            </p>
+          ) : (
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <div className="font-medium">Fleet groups</div>
+              {type.family === 'profile' && grouped ? (
+                <p className="m-0">
+                  Group previews here cover Macs.{' '}
+                  {canAssignGroup
+                    ? 'For iPhones and iPads, open the saved profile and choose Assign to a group.'
+                    : 'Ask an administrator to assign the saved profile to iPhones and iPads.'}
+                  {saved?.kind === 'profile' && !pending ? (
+                    <>
+                      {' '}
+                      <Link
+                        className="ui-inline-link"
+                        to={detailPath({ kind: 'profile', id: saved.sourceId })}
+                      >
+                        Open saved profile
+                      </Link>
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
+              {choices === 'failed' ? (
+                <ErrorState message={groupsFailedMessage} />
+              ) : null}
+              <label className="sr-only" htmlFor="target-group-search">
+                Search groups
               </label>
-            ))}
-            {missingGroupInclude && (
-              <p role="status" className="m-0">
-                Choose an include group or All devices before excluding groups.
-              </p>
-            )}
-            {shownGroups
-              .filter((group) => group.id !== cohort.allMacOSDevices)
-              .map((group) => (
-                <label
-                  key={`exclude-${group.id}`}
-                  className="flex items-baseline gap-2"
-                >
+              <Input
+                id="target-group-search"
+                placeholder="Search groups"
+                value={groupQuery}
+                onChange={(event) => setGroupQuery(event.target.value)}
+              />
+              {shownGroups.map((group) => (
+                <label key={group.id} className="flex items-baseline gap-2">
                   <input
                     type="checkbox"
-                    checked={exclude.includes(group.id)}
+                    checked={include.includes(group.id)}
+                    disabled={
+                      busy ||
+                      working ||
+                      (selectedAll && group.id !== cohort.allMacOSDevices)
+                    }
                     onChange={(event) =>
                       onDraftChange({
                         ...draft,
                         edited: true,
-                        exclude: event.target.checked
-                          ? [...exclude, group.id]
-                          : exclude.filter((id) => id !== group.id),
+                        include: event.target.checked
+                          ? group.id === cohort.allMacOSDevices
+                            ? [group.id]
+                            : [...include, group.id]
+                          : include.filter((id) => id !== group.id),
                       })
                     }
                   />
-                  <span>Exclude: {group.name}</span>
+                  <span>{group.name}</span>
                 </label>
               ))}
-          </div>
-        )}
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="font-medium">Individual devices</div>
-          {enrolments === null ? <p role="status">Loading devices…</p> : null}
-          {enrolments === 'failed' ? (
-            <EnrolmentsLoadFailure retry={retryEnrolments} />
-          ) : null}
-          {knownEnrolments.length > 0 ? (
-            <div>
-              <label htmlFor="builder-device-search">
-                Search individual devices
-              </label>
-              <Input
-                id="builder-device-search"
-                type="search"
-                value={deviceQuery}
-                onChange={(event) => setDeviceQuery(event.target.value)}
-              />
+              {missingGroupInclude && (
+                <p role="status" className="m-0">
+                  Choose an include group or All devices before excluding
+                  groups.
+                </p>
+              )}
+              {shownGroups
+                .filter((group) => group.id !== cohort.allMacOSDevices)
+                .map((group) => (
+                  <label
+                    key={`exclude-${group.id}`}
+                    className="flex items-baseline gap-2"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={exclude.includes(group.id)}
+                      onChange={(event) =>
+                        onDraftChange({
+                          ...draft,
+                          edited: true,
+                          exclude: event.target.checked
+                            ? [...exclude, group.id]
+                            : exclude.filter((id) => id !== group.id),
+                        })
+                      }
+                    />
+                    <span>Exclude: {group.name}</span>
+                  </label>
+                ))}
             </div>
-          ) : null}
-          {enrolments !== null &&
-          enrolments !== 'failed' &&
-          visibleEnrolments.length === 0 ? (
-            <p role="status">
-              {knownEnrolments.length === 0
-                ? 'No active MDM enrolments are listed.'
-                : 'No listed devices match this search.'}
-            </p>
-          ) : null}
-          {visibleEnrolments.map((enrolment) => (
-            <label
-              key={enrolment.enrolmentId}
-              className="flex flex-wrap items-baseline gap-2"
-            >
-              <input
-                type="checkbox"
-                checked={devices.includes(enrolment.enrolmentId)}
-                disabled={busy || working}
-                onChange={(event) =>
-                  onDraftChange({
-                    ...draft,
-                    edited: true,
-                    devices: event.target.checked
-                      ? [...devices, enrolment.enrolmentId]
-                      : devices.filter((id) => id !== enrolment.enrolmentId),
-                  })
-                }
-              />
-              <span>{enrolmentLabel(enrolment)}</span>
-              <span className="text-sm text-ink-muted">include</span>
-              <span className="font-mono text-sm text-ink-muted">
-                {enrolmentDetail(enrolment)}
-              </span>
-            </label>
-          ))}
-          <DevicesTruncatedNote truncated={enrolmentsTruncated} />
-          {directRefusal !== null ? (
-            <ErrorState message={directRefusal} />
-          ) : null}
-        </div>
-      </div>
-      {priorProfileEnrolments.length === 0 ? null : (
-        <section
-          aria-labelledby="prior-profile-heading"
-          className="flex flex-col gap-2 px-6 py-3"
-        >
-          <h2 id="prior-profile-heading" className="m-0 text-sm font-semibold">
-            Prior profile delivery requests
-          </h2>
-          <p className="m-0 text-sm text-ink-muted">
-            Earlier delivery requests were accepted for these enrolments. This
-            is not proof of delivery or installation. Unticking an enrolment
-            does not withdraw its earlier request.
-          </p>
-          <p className="m-0 break-words font-mono text-sm">
-            {priorProfileEnrolments.map(deviceContext).join(', ')}
-          </p>
-        </section>
-      )}
-      <section
-        aria-labelledby="preview-heading"
-        className="flex flex-col gap-2 px-6 py-3"
-      >
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h2 id="preview-heading" className="m-0 text-sm font-semibold">
-            Preview before publish
-          </h2>
-          {current !== null ? (
-            <span className="font-mono text-sm text-ink-muted">
-              Cohort preview computed{' '}
-              <Timestamp
-                value={{ kind: 'rfc3339', value: current.preview.asOf }}
-              />
-              , preview token pv {current.preview.id.slice(0, 8)}
-            </span>
-          ) : null}
-        </div>
-        <div className="flex flex-col gap-1 rounded border border-border p-3 text-sm">
-          <strong>Direct targets</strong>
-          <p role="status" className="m-0">
-            {checks.length} selected · {matches} platform{' '}
-            {matches === 1 ? 'match' : 'matches'} · {incompatible.length}{' '}
-            incompatible · {unknown.length} unknown
-          </p>
-          {checks.length === 0 ? (
-            <p className="m-0">No direct devices selected.</p>
-          ) : (
-            <p className="m-0 text-ink-muted">
-              The server checks final eligibility, including channels,
-              supervision and individual settings.
-            </p>
           )}
-          {checks
-            .filter((item) => item.status !== 'match')
-            .map((item) => (
-              <p className="m-0 break-words" key={item.id}>
-                {deviceContext(item.id)} · {item.reason}
-              </p>
-            ))}
-          {removed.length > 0 ? (
-            <p className="m-0 break-words">
-              Withdraw from {removed.map(deviceContext).join(', ')}
-            </p>
-          ) : null}
-        </div>
-        <FactList
-          label="Intended scope"
-          items={[
-            {
-              label: 'Configuration type',
-              value: configurationTypeLabel(type),
-            },
-            {
-              label: 'Included groups',
-              value: groupNames(directOnly ? [] : include),
-            },
-            {
-              label: 'Excluded groups',
-              value: groupNames(directOnly ? [] : exclude),
-            },
-            {
-              label: 'Checked direct enrolments',
-              value: devices.map(deviceContext).join(', ') || 'None',
-            },
-            {
-              label: 'Schema platforms',
-              value: osFloors(type.support) || 'Not specified by the schema',
-            },
-            {
-              label: 'Platforms in scope',
-              value: (
-                <>
-                  {platforms.known.join(', ') ||
-                    (devices.length === 0 && !grouped
-                      ? 'None selected'
-                      : 'None known')}
-                  {platforms.unknown > 0
-                    ? `; unknown on ${platforms.unknown} targets`
-                    : ''}
-                  {incompleteGroupPreview
-                    ? '; group scope not fully known'
-                    : ''}
-                </>
-              ),
-            },
-            ...(hasNewDirect
-              ? [
-                  {
-                    label:
-                      type.family === 'profile'
-                        ? 'Profile draft channel'
-                        : 'New direct assignment channel',
-                    value: 'Device',
-                  },
-                ]
-              : []),
-            ...(retainedDeclaration !== null && retained.length > 0
-              ? [
-                  {
-                    label: 'Retained direct assignment channels',
-                    value: (
-                      <RetainedDeclarationChannels
-                        key={retainedDeclaration.sourceId}
-                        sourceId={retainedDeclaration.sourceId}
-                        enrolmentIds={retained}
-                      />
-                    ),
-                  },
-                ]
-              : []),
-          ]}
-        />
-        <p className="m-0 text-sm text-ink-muted">
-          Scope is intent, not delivery. Group exclusions do not remove
-          separately selected direct devices. Within the group preview,
-          precedence is device exception, then exclude, then include.
-        </p>
-        {!directOnly &&
-        existing !== undefined &&
-        (existing.roles.length > 0 ||
-          Object.keys(existing.exceptions).length > 0) ? (
-          <div className="text-sm text-ink-muted">
-            Existing cohort filters ·{' '}
-            {existing.roles.length > 0
-              ? `roles ${existing.roles.join(', ')}`
-              : 'all roles'}
-            <ExceptionList
-              devices={loadedChoices?.devices ?? []}
-              exceptions={existing.exceptions}
-            />
-          </div>
-        ) : null}
-        {computing ? <p role="status">Computing group preview</p> : null}
-        {grouped && previewFailed !== null ? (
-          <div className="flex flex-col gap-1">
-            {previewFailed.saved === null ? (
-              <ErrorState message={failedMessage} />
-            ) : (
-              <ErrorState
-                title={[
-                  'Revision',
-                  previewFailed.saved.revisionId === null
-                    ? ''
-                    : revisionText(previewFailed.saved.revisionId),
-                  previewFailed.saved.kind === 'profile'
-                    ? `saved; delivery requested for ${deviceCountText(previewFailed.saved.assigned)}`
-                    : `saved and assigned to ${deviceCountText(previewFailed.saved.assigned)}`,
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                message={withCode(
-                  'The group preview or publication could not be confirmed.',
-                  previewFailed.code,
-                )}
-              />
-            )}
-            {previewable && saved !== null ? (
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="font-medium">Individual devices</div>
+            {enrolments === null ? <p role="status">Loading devices…</p> : null}
+            {enrolments === 'failed' ? (
+              <EnrolmentsLoadFailure retry={retryEnrolments} />
+            ) : null}
+            {knownEnrolments.length > 0 ? (
               <div>
-                <Button
-                  variant="secondary"
-                  disabled={working || computing}
-                  onClick={() => void runPreview(saved)}
-                >
-                  Retry group preview
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {counts !== undefined && current !== null ? (
-          <>
-            <div className="flex flex-wrap items-center gap-3">
-              <strong>Group changes</strong>
-              <span>
-                {counts.add} new · {counts.change} changed · {counts.withdraw}{' '}
-                withdrawn · {counts.unchanged} unchanged
-              </span>
-              <span>
-                Expires{' '}
-                <Timestamp
-                  value={{ kind: 'rfc3339', value: current.preview.expiresAt }}
-                />
-              </span>
-              <Button
-                variant="secondary"
-                disabled={working || computing || saved === null}
-                onClick={() => {
-                  if (saved !== null) void runPreview(saved)
-                }}
-              >
-                Refresh group preview
-              </Button>
-            </div>
-            {partialPage ? (
-              <p className="m-0">
-                Only part of this preview is visible. Counts cover the full
-                group preview. Direct devices may overlap.
-              </p>
-            ) : null}
-            <dl className="m-0 flex flex-wrap gap-6">
-              {(
-                [
-                  ['Included', counts.included],
-                  ['Excluded', counts.excluded],
-                  ['Unknown', counts.unknown],
-                  ['Conflicting', counts.conflicting],
-                ] as const
-              ).map(([label, value]) => (
-                <div key={label}>
-                  <dt className="font-mono text-xs uppercase text-ink-muted">
-                    {label}
-                  </dt>
-                  <dd className="m-0 text-2xl font-semibold">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <div
-              className="overflow-x-auto"
-              role="region"
-              aria-label="Preview targets"
-              tabIndex={0}
-            >
-              <table className="w-full text-sm">
-                <caption className="sr-only">Preview targets</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className="text-left">
-                      Device
-                    </th>
-                    <th scope="col" className="text-left">
-                      Outcome
-                    </th>
-                    <th scope="col" className="text-left">
-                      Channel
-                    </th>
-                    <th scope="col" className="text-left">
-                      Reason
-                    </th>
-                    <th scope="col" className="text-left">
-                      Source freshness
-                    </th>
-                    {routeColumn ? (
-                      <th scope="col" className="text-left">
-                        Predicted route
-                      </th>
-                    ) : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={`${row.deviceId}:${row.workloadId}`}>
-                      <td>
-                        {byId.has(row.enrolmentId) ? (
-                          <div>
-                            {enrolmentLabel(byId.get(row.enrolmentId)!)}
-                          </div>
-                        ) : null}
-                        <span className="font-mono">{row.deviceId}</span>
-                      </td>
-                      <td>
-                        <StatusWord
-                          status={outcomeStatus(row.class)}
-                          note={row.class}
-                        />
-                      </td>
-                      <td>
-                        {row.class === 'included'
-                          ? enrolmentChannel(
-                              enrolmentTypes.get(row.enrolmentId),
-                            )
-                          : row.class === 'excluded'
-                            ? 'Not included'
-                            : 'Unresolved'}
-                      </td>
-                      <td>
-                        {row.delta} {row.reasons.at(-1)?.detail ?? ''}
-                      </td>
-                      <td className="font-mono">
-                        {row.sources
-                          .map((s) => `${s.kind} ${s.freshness}`)
-                          .join(', ')}
-                      </td>
-                      {routeColumn ? (
-                        <td className="font-mono">
-                          {String(
-                            (row as unknown as Record<string, unknown>)
-                              .profileRouteReason ?? 'none',
-                          )}
-                        </td>
-                      ) : null}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="m-0 text-sm text-ink-muted">
-              Showing {rows.length} of {current.page.total}. Unknown and
-              conflicting rows sort first. Channels come from matching fleet
-              enrolments, not the group preview itself.
-            </p>
-          </>
-        ) : null}
-        {blocked && counts !== undefined ? (
-          <section
-            aria-labelledby="override-heading"
-            className="flex flex-col gap-2 border border-border p-4"
-          >
-            <div id="publish-blocked">
-              <StatusWord status="warn" />{' '}
-              <span id="override-heading">
-                Publication blocked · {counts.unknown} unknown ·{' '}
-                {counts.conflicting} conflicting.
-              </span>{' '}
-              {writesBeforePreview
-                ? 'Apply direct changes first. This group preview will be replaced before publication.'
-                : 'Refresh the facts or correct the enrolments.'}
-            </div>
-            {owner ? (
-              <>
-                <div className="text-sm text-ink-muted">
-                  Owner override publishes to the included targets. Unresolved
-                  targets retain their previous desired state. Your reason is
-                  kept in the audit log.
-                </div>
-                <label
-                  htmlFor="override-reason"
-                  className="text-sm text-ink-muted"
-                >
-                  Reason
+                <label htmlFor="builder-device-search">
+                  Search individual devices
                 </label>
                 <Input
-                  id="override-reason"
-                  disabled={writesBeforePreview || working || computing}
-                  placeholder={`Why it is safe to leave these ${counts.unknown + counts.conflicting} out for now`}
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
+                  id="builder-device-search"
+                  type="search"
+                  value={deviceQuery}
+                  onChange={(event) => setDeviceQuery(event.target.value)}
                 />
-              </>
+              </div>
             ) : null}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                disabled={working || computing || saved === null}
-                onClick={() => {
-                  if (saved !== null) void runPreview(saved)
-                }}
+            {enrolments !== null &&
+            enrolments !== 'failed' &&
+            visibleEnrolments.length === 0 ? (
+              <p role="status">
+                {knownEnrolments.length === 0
+                  ? 'No active MDM enrolments are listed.'
+                  : 'No listed devices match this search.'}
+              </p>
+            ) : null}
+            {visibleEnrolments.map((enrolment) => (
+              <label
+                key={enrolment.enrolmentId}
+                className="flex flex-wrap items-baseline gap-2"
               >
-                Refresh facts
-              </Button>
-              {owner ? (
-                <Button
-                  variant="secondary"
-                  disabled={
-                    platformBlocked ||
-                    writesBeforePreview ||
-                    working ||
-                    computing ||
-                    reason.trim() === ''
+                <input
+                  type="checkbox"
+                  checked={devices.includes(enrolment.enrolmentId)}
+                  disabled={busy || working}
+                  onChange={(event) =>
+                    onDraftChange({
+                      ...draft,
+                      edited: true,
+                      devices: event.target.checked
+                        ? [...devices, enrolment.enrolmentId]
+                        : devices.filter((id) => id !== enrolment.enrolmentId),
+                    })
                   }
-                  onClick={() => void act(reason.trim())}
-                >
-                  {`Publish to ${counts.included}, leave ${counts.unknown + counts.conflicting} out`}
-                </Button>
-              ) : null}
-            </div>
-          </section>
-        ) : null}
-        {published !== null ? (
-          <div
-            role="status"
-            className="flex flex-col gap-1 border border-border p-4"
-          >
-            <div>
-              Revision{' '}
-              {published.revision === null
-                ? ''
-                : revisionText(published.revision)}{' '}
-              {published.groups === null
-                ? `saved and assigned to ${deviceCountText(published.count)}`
-                : `saved; cohort publication accepted for a group preview of ${deviceCountText(published.count)}`}
-            </div>
-            <div className="text-sm text-ink-muted">
-              This confirms intent, not delivery or application. Check delivery
-              evidence for device reports.
-            </div>
-            <div>
-              <Button variant="secondary" href={published.evidenceHref}>
-                View delivery evidence
-              </Button>
-            </div>
-            {saved !== null ? (
-              <SettingOverlapNotice
-                kind={saved.kind}
-                identifier={identifier}
-                enrolmentIds={saved.enrolmentIds}
-              />
-            ) : null}
-            {published.groups !== null ? (
-              <PublishedGroupOverlap target={published.groups} />
+                />
+                <span>{enrolmentLabel(enrolment)}</span>
+                <span className="text-sm text-ink-muted">include</span>
+                <span className="font-mono text-sm text-ink-muted">
+                  {enrolmentDetail(enrolment)}
+                </span>
+              </label>
+            ))}
+            <DevicesTruncatedNote truncated={enrolmentsTruncated} />
+            {directRefusal !== null ? (
+              <ErrorState message={directRefusal} />
             ) : null}
           </div>
-        ) : null}
-      </section>
+        </section>
+        <div className="min-w-0">
+          {priorProfileEnrolments.length === 0 ? null : (
+            <section
+              aria-labelledby="prior-profile-heading"
+              className="flex flex-col gap-2 px-6 py-3"
+            >
+              <h2
+                id="prior-profile-heading"
+                className="m-0 text-sm font-semibold"
+              >
+                Prior profile delivery requests
+              </h2>
+              <p className="m-0 text-sm text-ink-muted">
+                Earlier delivery requests were accepted for these enrolments.
+                This is not proof of delivery or installation. Unticking an
+                enrolment does not withdraw its earlier request.
+              </p>
+              <p className="m-0 break-words font-mono text-sm">
+                {priorProfileEnrolments.map(deviceContext).join(', ')}
+              </p>
+            </section>
+          )}
+          <section
+            ref={reviewRef}
+            tabIndex={-1}
+            aria-labelledby="preview-heading"
+            className="flex min-w-0 flex-col gap-3 rounded border border-border p-4"
+          >
+            <div className="flex flex-wrap items-baseline gap-3">
+              <h2 id="preview-heading" className="m-0 text-sm font-semibold">
+                Preview before publish
+              </h2>
+              {current !== null ? (
+                <span className="font-mono text-sm text-ink-muted">
+                  Cohort preview computed{' '}
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: current.preview.asOf }}
+                  />
+                  , preview token pv {current.preview.id.slice(0, 8)}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-col gap-1 rounded border border-border p-3 text-sm">
+              <strong>Direct targets</strong>
+              <p role="status" className="m-0">
+                {checks.length} selected · {matches} platform{' '}
+                {matches === 1 ? 'match' : 'matches'} · {incompatible.length}{' '}
+                incompatible · {unknown.length} unknown
+              </p>
+              {checks.length === 0 ? (
+                <p className="m-0">No direct devices selected.</p>
+              ) : (
+                <p className="m-0 text-ink-muted">
+                  The server checks final eligibility, including channels,
+                  supervision and individual settings.
+                </p>
+              )}
+              {checks
+                .filter((item) => item.status !== 'match')
+                .map((item) => (
+                  <p className="m-0 break-words" key={item.id}>
+                    {deviceContext(item.id)} · {item.reason}
+                  </p>
+                ))}
+              {removed.length > 0 ? (
+                <p className="m-0 break-words">
+                  Withdraw from {removed.map(deviceContext).join(', ')}
+                </p>
+              ) : null}
+            </div>
+            <FactList
+              label="Intended scope"
+              items={[
+                {
+                  label: 'Configuration type',
+                  value: configurationTypeLabel(type),
+                },
+                {
+                  label: 'Included groups',
+                  value: groupNames(directOnly ? [] : include),
+                },
+                {
+                  label: 'Excluded groups',
+                  value: groupNames(directOnly ? [] : exclude),
+                },
+                {
+                  label: 'Checked direct enrolments',
+                  value: devices.map(deviceContext).join(', ') || 'None',
+                },
+                {
+                  label: 'Schema platforms',
+                  value:
+                    osFloors(type.support) || 'Not specified by the schema',
+                },
+                {
+                  label: 'Platforms in scope',
+                  value: (
+                    <>
+                      {platforms.known.join(', ') ||
+                        (devices.length === 0 && !grouped
+                          ? 'None selected'
+                          : 'None known')}
+                      {platforms.unknown > 0
+                        ? `; unknown on ${platforms.unknown} targets`
+                        : ''}
+                      {incompleteGroupPreview
+                        ? '; group scope not fully known'
+                        : ''}
+                    </>
+                  ),
+                },
+                ...(hasNewDirect
+                  ? [
+                      {
+                        label:
+                          type.family === 'profile'
+                            ? 'Profile draft channel'
+                            : 'New direct assignment channel',
+                        value: 'Device',
+                      },
+                    ]
+                  : []),
+                ...(retainedDeclaration !== null && retained.length > 0
+                  ? [
+                      {
+                        label: 'Retained direct assignment channels',
+                        value: (
+                          <RetainedDeclarationChannels
+                            key={retainedDeclaration.sourceId}
+                            sourceId={retainedDeclaration.sourceId}
+                            enrolmentIds={retained}
+                          />
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+            <p className="m-0 text-sm text-ink-muted">
+              Scope is intent, not delivery. Group exclusions do not remove
+              separately selected direct devices. Within the group preview,
+              precedence is device exception, then exclude, then include.
+            </p>
+            {!directOnly &&
+            existing !== undefined &&
+            (existing.roles.length > 0 ||
+              Object.keys(existing.exceptions).length > 0) ? (
+              <div className="text-sm text-ink-muted">
+                Existing cohort filters ·{' '}
+                {existing.roles.length > 0
+                  ? `roles ${existing.roles.join(', ')}`
+                  : 'all roles'}
+                <ExceptionList
+                  devices={loadedChoices?.devices ?? []}
+                  exceptions={existing.exceptions}
+                />
+              </div>
+            ) : null}
+            {computing ? <p role="status">Computing group preview</p> : null}
+            {grouped && previewFailed !== null ? (
+              <div className="flex flex-col gap-1">
+                {previewFailed.saved === null ? (
+                  <ErrorState message={failedMessage} />
+                ) : (
+                  <ErrorState
+                    title={[
+                      'Revision',
+                      previewFailed.saved.revisionId === null
+                        ? ''
+                        : revisionText(previewFailed.saved.revisionId),
+                      previewFailed.saved.kind === 'profile'
+                        ? `saved; delivery requested for ${deviceCountText(previewFailed.saved.assigned)}`
+                        : `saved and assigned to ${deviceCountText(previewFailed.saved.assigned)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    message={withCode(
+                      'The group preview or publication could not be confirmed.',
+                      previewFailed.code,
+                    )}
+                  />
+                )}
+                {previewable && saved !== null ? (
+                  <div>
+                    <Button
+                      variant="secondary"
+                      disabled={working || computing}
+                      onClick={() => void runPreview(saved)}
+                    >
+                      Retry group preview
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {counts !== undefined && current !== null ? (
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <strong>Group changes</strong>
+                  <span>
+                    {counts.add} new · {counts.change} changed ·{' '}
+                    {counts.withdraw} withdrawn · {counts.unchanged} unchanged
+                  </span>
+                  <span>
+                    Expires{' '}
+                    <Timestamp
+                      value={{
+                        kind: 'rfc3339',
+                        value: current.preview.expiresAt,
+                      }}
+                    />
+                  </span>
+                  <Button
+                    variant="secondary"
+                    disabled={working || computing || saved === null}
+                    onClick={() => {
+                      if (saved !== null) void runPreview(saved)
+                    }}
+                  >
+                    Refresh group preview
+                  </Button>
+                </div>
+                {partialPage ? (
+                  <p className="m-0">
+                    Only part of this preview is visible. Counts cover the full
+                    group preview. Direct devices may overlap.
+                  </p>
+                ) : null}
+                <dl className="m-0 flex flex-wrap gap-6">
+                  {(
+                    [
+                      ['Included', counts.included],
+                      ['Excluded', counts.excluded],
+                      ['Unknown', counts.unknown],
+                      ['Conflicting', counts.conflicting],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="font-mono text-xs uppercase text-ink-muted">
+                        {label}
+                      </dt>
+                      <dd className="m-0 text-2xl font-semibold">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div
+                  className="overflow-x-auto"
+                  role="region"
+                  aria-label="Preview targets"
+                  tabIndex={0}
+                >
+                  <table className="w-full text-sm">
+                    <caption className="sr-only">Preview targets</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" className="text-left">
+                          Device
+                        </th>
+                        <th scope="col" className="text-left">
+                          Outcome
+                        </th>
+                        <th scope="col" className="text-left">
+                          Channel
+                        </th>
+                        <th scope="col" className="text-left">
+                          Reason
+                        </th>
+                        <th scope="col" className="text-left">
+                          Source freshness
+                        </th>
+                        {routeColumn ? (
+                          <th scope="col" className="text-left">
+                            Predicted route
+                          </th>
+                        ) : null}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr key={`${row.deviceId}:${row.workloadId}`}>
+                          <td>
+                            {byId.has(row.enrolmentId) ? (
+                              <div>
+                                {enrolmentLabel(byId.get(row.enrolmentId)!)}
+                              </div>
+                            ) : null}
+                            <span className="font-mono">{row.deviceId}</span>
+                          </td>
+                          <td>
+                            <StatusWord
+                              status={outcomeStatus(row.class)}
+                              note={row.class}
+                            />
+                          </td>
+                          <td>
+                            {row.class === 'included'
+                              ? enrolmentChannel(
+                                  enrolmentTypes.get(row.enrolmentId),
+                                )
+                              : row.class === 'excluded'
+                                ? 'Not included'
+                                : 'Unresolved'}
+                          </td>
+                          <td>
+                            {row.delta} {row.reasons.at(-1)?.detail ?? ''}
+                          </td>
+                          <td className="font-mono">
+                            {row.sources
+                              .map((s) => `${s.kind} ${s.freshness}`)
+                              .join(', ')}
+                          </td>
+                          {routeColumn ? (
+                            <td className="font-mono">
+                              {String(
+                                (row as unknown as Record<string, unknown>)
+                                  .profileRouteReason ?? 'none',
+                              )}
+                            </td>
+                          ) : null}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="m-0 text-sm text-ink-muted">
+                  Showing {rows.length} of {current.page.total}. Unknown and
+                  conflicting rows sort first. Channels come from matching fleet
+                  enrolments, not the group preview itself.
+                </p>
+              </>
+            ) : null}
+            {blocked && counts !== undefined ? (
+              <section
+                aria-labelledby="override-heading"
+                className="flex flex-col gap-2 border border-border p-4"
+              >
+                <div id="publish-blocked">
+                  <StatusWord status="warn" />{' '}
+                  <span id="override-heading">
+                    Publication blocked · {counts.unknown} unknown ·{' '}
+                    {counts.conflicting} conflicting.
+                  </span>{' '}
+                  {writesBeforePreview
+                    ? 'Apply direct changes first. This group preview will be replaced before publication.'
+                    : 'Refresh the facts or correct the enrolments.'}
+                </div>
+                {owner ? (
+                  <>
+                    <div className="text-sm text-ink-muted">
+                      Owner override publishes to the included targets.
+                      Unresolved targets retain their previous desired state.
+                      Your reason is kept in the audit log.
+                    </div>
+                    <label
+                      htmlFor="override-reason"
+                      className="text-sm text-ink-muted"
+                    >
+                      Reason
+                    </label>
+                    <Input
+                      id="override-reason"
+                      disabled={writesBeforePreview || working || computing}
+                      placeholder={`Why it is safe to leave these ${counts.unknown + counts.conflicting} out for now`}
+                      value={reason}
+                      onChange={(event) => setReason(event.target.value)}
+                    />
+                  </>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    disabled={working || computing || saved === null}
+                    onClick={() => {
+                      if (saved !== null) void runPreview(saved)
+                    }}
+                  >
+                    Refresh facts
+                  </Button>
+                  {owner ? (
+                    <Button
+                      variant="secondary"
+                      disabled={
+                        platformBlocked ||
+                        writesBeforePreview ||
+                        working ||
+                        computing ||
+                        reason.trim() === ''
+                      }
+                      onClick={() => void act(reason.trim())}
+                    >
+                      {`Publish to ${counts.included}, leave ${counts.unknown + counts.conflicting} out`}
+                    </Button>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+            {type.family === 'declaration' &&
+            saved === null &&
+            devices.length === 0 ? (
+              <p className="m-0 text-sm text-ink-muted">
+                A new declaration requires at least one direct device. The first
+                save assigns it to those devices.
+              </p>
+            ) : null}
+            {unassignedProfile ? (
+              <p className="m-0 text-sm text-ink-muted">
+                Save to the library now and choose the devices later. No
+                delivery will be requested.
+              </p>
+            ) : null}
+            {savedOnly !== null ? (
+              <p role="status">
+                Revision saved without changing assignments.{' '}
+                <Link
+                  className="ui-inline-link"
+                  to={detailPath({ kind: type.family, id: savedOnly })}
+                >
+                  Open saved configuration
+                </Link>
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+              <Button variant="ghost" onClick={() => scopeRef.current?.focus()}>
+                Back to scope
+              </Button>
+              {unassignedProfile ||
+              (editing && type.family === 'declaration') ? (
+                <Button
+                  variant={unassignedProfile ? 'primary' : 'secondary'}
+                  disabled={busy || working || (!unassignedProfile && !pending)}
+                  onClick={() => void saveOnly()}
+                >
+                  Save without assigning
+                </Button>
+              ) : null}
+              {unassignedProfile ||
+              (savedOnly !== null &&
+                !canAct &&
+                devices.length === 0 &&
+                !grouped) ? null : (
+                <Button
+                  disabled={!canAct}
+                  aria-describedby={
+                    platformBlocked
+                      ? 'target-incompatible'
+                      : writesBeforePreview
+                        ? 'before-preview'
+                        : blocked
+                          ? 'publish-blocked'
+                          : undefined
+                  }
+                  onClick={() => void act('')}
+                >
+                  {actLabel}
+                </Button>
+              )}
+            </div>
+            {published !== null ? (
+              <div
+                role="status"
+                className="flex flex-col gap-1 border border-border p-4"
+              >
+                <div>
+                  Revision{' '}
+                  {published.revision === null
+                    ? ''
+                    : revisionText(published.revision)}{' '}
+                  {published.groups === null
+                    ? `saved and assigned to ${deviceCountText(published.count)}`
+                    : `saved; cohort publication accepted for a group preview of ${deviceCountText(published.count)}`}
+                </div>
+                <div className="text-sm text-ink-muted">
+                  This confirms intent, not delivery or application. Check
+                  delivery evidence for device reports.
+                </div>
+                <div>
+                  <Button variant="secondary" href={published.evidenceHref}>
+                    View delivery evidence
+                  </Button>
+                </div>
+                {saved !== null ? (
+                  <SettingOverlapNotice
+                    kind={saved.kind}
+                    identifier={identifier}
+                    enrolmentIds={saved.enrolmentIds}
+                  />
+                ) : null}
+                {published.groups !== null ? (
+                  <PublishedGroupOverlap target={published.groups} />
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+        </div>
+      </div>
     </div>
   )
 }

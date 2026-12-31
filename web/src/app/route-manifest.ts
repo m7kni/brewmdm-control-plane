@@ -11,6 +11,7 @@ export interface ConsoleRouteDefinition {
   readonly legacyPath: string
   readonly testPath: string
   readonly label: string
+  readonly searchTerms?: string
   readonly navigation: boolean
   readonly section: ConsoleSection
   readonly rail: boolean
@@ -64,6 +65,7 @@ export const consoleRoutes = [
   { id: 'vetted-commands', path: '/library/commands', testPath: '/library/commands', label: 'Commands', navigation: true, section: 'Library', rail: false, tab: 'vetted-commands', capability: 'commands.read', legacyPath: '/vetted-commands' },
   { id: 'managed-scripts', path: '/library/scripts', testPath: '/library/scripts', label: 'Scripts', navigation: true, section: 'Library', rail: false, tab: 'managed-scripts', capability: 'scripts.run', workspace: 'table', shellTitleWhenDenied: true, deviceGroupScoped: true, legacyPath: '/library/scripts' },
   { id: 'managed-script-detail', path: '/library/scripts/:scriptId', testPath: '/library/scripts/11111111-1111-4111-8111-111111111111', label: 'Script detail', navigation: false, section: 'Library', rail: false, tab: 'managed-scripts', capability: 'scripts.run', workspace: 'page', shellTitleWhenDenied: true, deviceGroupScoped: true, legacyPath: '/library/scripts/:scriptId' },
+  { id: 'library-change-review', path: '/library/change-review', testPath: '/library/change-review', label: 'Change review', searchTerms: 'git plan git comparison compare git exports compare groups from github plan changes from git fleet configuration', navigation: true, section: 'Library', rail: false, tab: 'library-change-review', capability: 'fleet-config:plan', legacyPath: '/library/change-review', workspace: 'page' },
   { id: 'mdm-declarations', path: '/library/declarations', testPath: '/library/declarations', label: 'Declarations', navigation: false, section: 'Library', rail: false, tab: 'mdm-configuration', capability: 'fleet.read', legacyPath: '/fleet/mdm-declarations', workspace: 'page' },
   { id: 'packages', path: '/software', testPath: '/software', label: 'Packages', navigation: true, section: 'Software', rail: true, tab: 'packages', capability: 'fleet.read', legacyPath: '/packages' },
   { id: 'mdm-package-catalogue', path: '/library/signed-packages', testPath: '/library/signed-packages', label: 'Signed packages', navigation: true, section: 'Software', rail: false, tab: 'mdm-package-catalogue', capability: 'fleet.read', deviceGroupScoped: true, legacyPath: '/library/signed-packages' },

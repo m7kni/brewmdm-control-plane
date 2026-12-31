@@ -41,6 +41,7 @@ compares the first two columns with the manifest. The third column is the page a
 | `vetted-commands` | Library | 3 |
 | `managed-scripts` | Library | 3/5, script library and upload |
 | `managed-script-detail` | Library | 4/5, revisions, assignments and runs |
+| `library-change-review` | Library | 5, compare changes and review a plan |
 | `mdm-declarations` | Library | 3/4, embedded 5 |
 | `packages` | Software | 3 |
 | `mdm-package-catalogue` | Software | 3/5, signed packages |

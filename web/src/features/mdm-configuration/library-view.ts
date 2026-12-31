@@ -1,3 +1,4 @@
+import type { BuilderSummary } from '../mdm-declarations/builder-api'
 import type { TableSort, TableSortDirection } from '../../components'
 import type { LibraryItem, LibraryWord } from './builder-client'
 import {
@@ -77,11 +78,16 @@ function sortText(item: LibraryItem, key: 'name' | 'kind'): string {
 export function libraryRows(
   items: readonly LibraryItem[],
   view: LibraryView,
+  platforms?: ReadonlyMap<LibraryItem, string>,
 ): readonly LibraryItem[] {
   const shown = items.filter(
     (item) =>
       matchesKind(item, view.kind) &&
-      matchesSearch(item, view.search) &&
+      (matchesSearch(item, view.search) ||
+        platforms
+          ?.get(item)
+          ?.toLowerCase()
+          .includes(view.search.trim().toLowerCase())) &&
       (view.state === null || item.worst === view.state),
   )
   const { key, direction } = view.sort
@@ -110,4 +116,35 @@ export function libraryCountText(
   sort: TableSort<LibrarySortKey>,
 ): string {
   return `${shown} of ${total}, ${orderText[sort.key][sort.direction]}`
+}
+
+// A multi-payload profile must support a platform across every payload.
+// Missing metadata is not evidence of a platform. The server still checks
+// versions, channels, individual keys and each enrolment at assignment.
+export function schemaPlatforms(
+  items: readonly LibraryItem[],
+  types: readonly BuilderSummary[],
+): ReadonlyMap<LibraryItem, string> {
+  const supported = new Map(
+    types.map((type) => [
+      type.family + ':' + type.payloadType,
+      new Set(
+        type.support
+          .filter((row) => row.Introduced && row.Introduced !== 'n/a')
+          .map((row) => row.OS),
+      ),
+    ]),
+  )
+  const result = new Map<LibraryItem, string>()
+  for (const item of items) {
+    const payloads = item.kind === 'profile' ? item.payloadTypes : [item.type]
+    const sets = payloads.map((type) => supported.get(item.kind + ':' + type))
+    const first = sets[0]
+    if (!first) continue
+    const common = [...first]
+      .filter((os) => sets.every((set) => set?.has(os)))
+      .map((os) => (os === 'iOS' ? 'iOS/iPadOS' : os))
+    if (common.length > 0) result.set(item, common.join(', '))
+  }
+  return result
 }

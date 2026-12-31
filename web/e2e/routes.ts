@@ -70,6 +70,7 @@ export const consoleRoutes = [
   '/compliance/maintenance-windows',
   '/devices/groups/assignments',
   '/library',
+  '/library/change-review',
   '/library/configuration/new',
   '/library/configuration/declaration/11111111-1111-4111-8111-111111111111',
   '/library/configuration/declaration/11111111-1111-4111-8111-111111111111/edit',
@@ -125,6 +126,7 @@ export const consoleRouteHeadings: ReadonlyMap<string, string> = new Map<
   ['/devices/automated/QUNUSVZF', 'ADE device'],
   ['/devices/groups/assignments', 'Group assignments'],
   ['/library', 'Configuration'],
+  ['/library/change-review', 'Change review'],
   ['/library/configuration/new', 'New configuration'],
   [
     '/library/configuration/declaration/11111111-1111-4111-8111-111111111111',

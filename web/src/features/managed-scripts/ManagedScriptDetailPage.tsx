@@ -1,3 +1,4 @@
+import { LibrarySections } from '../mdm-configuration/LibrarySections'
 import { useId, useMemo, useState } from 'react'
 import { NativeSelect, Input } from '@m7kni/ui'
 import { Link, useParams } from 'react-router'
@@ -898,6 +899,11 @@ function ScriptDetail({
 
   return (
     <DetailPage
+      eyebrow={
+        <Link to="/library/scripts" className="ui-inline-link">
+          ‹ Scripts
+        </Link>
+      }
       title={script.name}
       description={script.description === '' ? undefined : script.description}
       actions={
@@ -998,6 +1004,15 @@ function ScriptDetail({
       }
     >
       <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
+        <LibrarySections
+          label="Script sections"
+          items={{
+            'script-assignments': 'Assigned groups',
+            'script-revisions': 'Revisions',
+            ...(archived ? {} : { 'script-schedules': 'Scheduled work' }),
+            'script-runs': 'Run history',
+          }}
+        />
         {notice === '' ? null : (
           <p role="status" aria-live="polite" className="ui-text-secondary">
             {notice}
@@ -1073,41 +1088,45 @@ function ScriptDetail({
           <RunRequestReceipts requests={receipts} />
         ) : null}
 
-        <ScriptAssignmentsEditor
-          key={[
-            archived,
-            script.executionContext,
-            script.latestRevision,
-            ...script.assignmentList.map(
-              (item) =>
-                `${item.groupId}:${item.frequency}:${item.intervalSeconds ?? ''}:${item.retryCount}`,
-            ),
-            ...(archived ? [] : (script.previousAssignments ?? [])).map(
-              (item) =>
-                `prev:${item.groupId}:${item.frequency}:${item.intervalSeconds ?? ''}:${item.retryCount}`,
-            ),
-          ].join(',')}
-          canEdit={canManage}
-          scopedRunner={deviceGroupScoped && !canManage}
-          approvedForRun={script.latestRevisionApproved}
-          libraryOnly={!runsOnMacs(script)}
-          runAs={script.executionContext}
-          approvedRevision={script.latestRevision}
-          scriptId={script.id}
-          archived={archived}
-          assignments={archived ? [] : script.assignmentList}
-          previousAssignments={
-            archived ? [] : (script.previousAssignments ?? [])
-          }
-          client={client}
-          onSaved={(message) => {
-            setNotice(message)
-            void reload()
-          }}
-        />
-
+        <div id="script-assignments" className="scroll-mt-16" tabIndex={-1}>
+          <ScriptAssignmentsEditor
+            key={[
+              archived,
+              script.executionContext,
+              script.latestRevision,
+              ...script.assignmentList.map(
+                (item) =>
+                  `${item.groupId}:${item.frequency}:${item.intervalSeconds ?? ''}:${item.retryCount}`,
+              ),
+              ...(archived ? [] : (script.previousAssignments ?? [])).map(
+                (item) =>
+                  `prev:${item.groupId}:${item.frequency}:${item.intervalSeconds ?? ''}:${item.retryCount}`,
+              ),
+            ].join(',')}
+            canEdit={canManage}
+            scopedRunner={deviceGroupScoped && !canManage}
+            approvedForRun={script.latestRevisionApproved}
+            libraryOnly={!runsOnMacs(script)}
+            runAs={script.executionContext}
+            approvedRevision={script.latestRevision}
+            scriptId={script.id}
+            archived={archived}
+            assignments={archived ? [] : script.assignmentList}
+            previousAssignments={
+              archived ? [] : (script.previousAssignments ?? [])
+            }
+            client={client}
+            onSaved={(message) => {
+              setNotice(message)
+              void reload()
+            }}
+          />
+        </div>
         <Panel>
           <section
+            id="script-revisions"
+            className="scroll-mt-16"
+            tabIndex={-1}
             aria-label="Immutable revisions"
             style={{ display: 'grid', gap: 'var(--space-3)' }}
           >
@@ -1152,33 +1171,36 @@ function ScriptDetail({
         </Panel>
 
         {!archived ? (
-          <ScheduledRunsPanel
-            scriptId={script.id}
-            client={client}
-            refreshToken={runsRefresh}
-            onCancelled={(message) => {
-              setNotice(message)
-              setRunsRefresh((value) => value + 1)
-            }}
-          />
+          <div id="script-schedules" className="scroll-mt-16" tabIndex={-1}>
+            <ScheduledRunsPanel
+              scriptId={script.id}
+              client={client}
+              refreshToken={runsRefresh}
+              onCancelled={(message) => {
+                setNotice(message)
+                setRunsRefresh((value) => value + 1)
+              }}
+            />
+          </div>
         ) : null}
 
-        <ScriptRunsPanel
-          scope={{ kind: 'script', scriptId: script.id }}
-          client={client}
-          script={
-            archived
-              ? { ...script, archivedAt: script.archivedAt ?? 'archived' }
-              : script
-          }
-          canRun={runnable}
-          refreshToken={runsRefresh}
-          onQueued={(message, requests) => {
-            setReceipts(requests)
-            setNotice(message)
-          }}
-        />
-
+        <div id="script-runs" className="scroll-mt-16" tabIndex={-1}>
+          <ScriptRunsPanel
+            scope={{ kind: 'script', scriptId: script.id }}
+            client={client}
+            script={
+              archived
+                ? { ...script, archivedAt: script.archivedAt ?? 'archived' }
+                : script
+            }
+            canRun={runnable}
+            refreshToken={runsRefresh}
+            onQueued={(message, requests) => {
+              setReceipts(requests)
+              setNotice(message)
+            }}
+          />
+        </div>
         <CreateDialog
           open={revising}
           title={`New revision for ${script.name}`}

@@ -250,7 +250,7 @@ export function ManagedScriptsPage({
       title="Scripts"
       description={
         canManage
-          ? 'Write scripts that run on Macs, as root or as the signed-in user. Approve each revision for the groups or Macs that run it.'
+          ? 'Executable scripts run on Macs as root or as the signed-in user. Publishing creates a revision. Approve it separately for its targets.'
           : deviceGroupScoped
             ? 'Open an approved script to see its runs and run it on Macs in your scope.'
             : 'Open a script to read it, see its runs and run an approved revision on Macs.'
@@ -296,7 +296,7 @@ export function ManagedScriptsPage({
                 <CreateDialog
                   open={open}
                   title="Upload script"
-                  description="Creates revision 1 of a new managed script. Revisions are immutable and audited."
+                  description="Create revision 1 without running it. Review and approve group assignments separately. Every revision is immutable and audited."
                   submitLabel="Create script"
                   busy={saving}
                   error={saveError || undefined}

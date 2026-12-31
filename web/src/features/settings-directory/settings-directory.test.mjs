@@ -18,19 +18,22 @@ const directory = await server.ssrLoadModule(
 const { Directory } = await server.ssrLoadModule(
   '/src/features/settings-directory/SettingsDirectoryPage.tsx',
 )
+const { ChangeReviewPage } = await server.ssrLoadModule(
+  '/src/features/library-change-review/ChangeReviewPage.tsx',
+)
 const { ComparisonResult, refreshComparison } = await server.ssrLoadModule(
-  '/src/features/settings-directory/GitComparison.tsx',
+  '/src/features/library-change-review/GitComparison.tsx',
 )
 const { AdoptGroups, GitPlanResultView, planFile, prepareGitPlan } =
-  await server.ssrLoadModule('/src/features/settings-directory/GitPlan.tsx')
+  await server.ssrLoadModule('/src/features/library-change-review/GitPlan.tsx')
 const { OwnershipSummary, parseOwnership } = await server.ssrLoadModule(
   '/src/features/code-ownership/ownership.tsx',
 )
 const { ApplyGitPlanView, applyGitPlan } = await server.ssrLoadModule(
-  '/src/features/settings-directory/GitApply.tsx',
+  '/src/features/library-change-review/GitApply.tsx',
 )
 const { GitRefreshView, readGitRefresh } = await server.ssrLoadModule(
-  '/src/features/settings-directory/GitRefresh.tsx',
+  '/src/features/library-change-review/GitRefresh.tsx',
 )
 const { gitCredentialRequest } = await server.ssrLoadModule(
   '/src/features/runtime-settings/GitCredentialPanel.tsx',
@@ -39,7 +42,7 @@ const { GitWebhookView, gitWebhookRequest } = await server.ssrLoadModule(
   '/src/features/runtime-settings/GitWebhookPanel.tsx',
 )
 const { ExportComparisonResult, compareExports } = await server.ssrLoadModule(
-  '/src/features/settings-directory/ExportComparison.tsx',
+  '/src/features/library-change-review/ExportComparison.tsx',
 )
 const { SettingsFinder } = await server.ssrLoadModule(
   '/src/features/settings-directory/SettingsFinder.tsx',
@@ -484,45 +487,70 @@ test('Settings search opens profile issuance and MDM-only enrolment records sepa
   )
 })
 
-test('Git comparison is available only to a planner under All settings', () => {
-  const props = {
-    at: '/settings/all?q=github',
-    settings: [],
-    writeAvailable: false,
-    read: 'denied',
-  }
-  assert.match(
-    render(props, ['fleet-config:plan']),
-    /Compare groups from GitHub/,
+function renderChangeReview(at, capabilities, deviceGroupScoped = false) {
+  return renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      { initialEntries: [at] },
+      createElement(
+        CapabilityProvider,
+        {
+          role: 'custom',
+          ownerAuthority: false,
+          sessionIdentity: {},
+          capabilities,
+          deviceGroupScoped,
+        },
+        createElement(ChangeReviewPage),
+      ),
+    ),
   )
+}
+
+test('Git comparison opens in Library only for a fleet-wide planner', () => {
+  const at = '/library/change-review#compare-groups'
+  assert.equal(
+    consoleRouteForPath('/library/change-review')?.section,
+    'Library',
+  )
+  const allowed = renderChangeReview(at, ['fleet-config:plan'])
+  assert.match(allowed, /id="compare-groups"/u)
+  assert.match(allowed, />Compare groups from GitHub<\/h2>/u)
+  for (const denied of [
+    renderChangeReview(at, ['governance.read']),
+    renderChangeReview(at, ['fleet-config:plan'], true),
+  ])
+    assert.doesNotMatch(denied, /id="compare-groups"/u)
   assert.doesNotMatch(
-    render(props, ['governance.read']),
-    /Compare groups from GitHub/,
+    render(
+      {
+        at: '/settings/all?q=github',
+        settings: [],
+        writeAvailable: false,
+        read: 'ready',
+      },
+      ['fleet-config:plan'],
+    ),
+    /Compare groups from GitHub/u,
   )
 })
 
-test('a planner reaches the Git plan from All settings, linked to its saved connection', () => {
-  const props = {
-    at: '/settings/all?q=apply%20from%20git',
-    settings: [],
-    writeAvailable: false,
-    read: 'denied',
-  }
-  const planner = render(props, ['fleet-config:plan'])
+test('a Git plan keeps its saved connection link after moving to Change review', () => {
+  const at = '/library/change-review#git-plan'
+  const planner = renderChangeReview(at, ['fleet-config:plan'])
   assert.match(
     planner,
-    /href="[^"]*#git-plan"[^>]*>Plan changes from Git<\/a>/u,
+    /href="\/library\/change-review#git-plan"[^>]*>Plan changes from Git<\/a>/u,
   )
-  assert.doesNotMatch(planner, /id="git-plan"/u)
-  const opened = render({ ...props, at: `${props.at}#git-plan` }, [
-    'fleet-config:plan',
-  ])
-  assert.match(opened, /<div id="git-plan">/u)
+  assert.match(planner, /<div id="git-plan"/u)
   assert.match(
-    opened,
+    planner,
     /href="\/settings\/features#setting-fleet\.git\.repository"/u,
   )
-  assert.doesNotMatch(render(props, ['governance.read']), /git-plan/u)
+  assert.doesNotMatch(
+    renderChangeReview(at, ['governance.read']),
+    /id="git-plan"/u,
+  )
 })
 
 test('a Git plan shows its changes and downloads only what the server planned', async () => {
@@ -1025,36 +1053,30 @@ test('a webhook secret is kept only from the answer that creates it', async () =
   )
 })
 
-test('an Owner can reach the offline comparison through All settings', () => {
+test('offline comparison forms open only from their own Library tool', () => {
   const finder = renderToStaticMarkup(
     createElement(MemoryRouter, null, createElement(SettingsFinder)),
   )
   assert.match(finder, /href="\/settings\/all"[^>]*>All settings<\/a>/u)
   assert.equal(consoleRouteForPath('/settings/all')?.id, 'settings-directory')
-  const props = {
-    at: '/settings/all?q=compare%20git%20exports',
-    settings: [],
-    writeAvailable: false,
-    read: 'ready',
-  }
-  for (const at of ['/settings/all', props.at]) {
-    const page = render({ ...props, at }, ['fleet-config:plan'])
-    assert.match(
-      page,
-      /href="[^"]*#compare-exports"[^>]*>Compare Git exports<\/a>/u,
-    )
-    assert.doesNotMatch(page, /id="git-preprod-export"/u)
-    assert.doesNotMatch(page, /No matching setting/u)
-  }
-  const opened = render({ ...props, at: `${props.at}#compare-exports` }, [
+  const path = '/library/change-review'
+  const tools = renderChangeReview(path, ['fleet-config:plan'])
+  assert.match(
+    tools,
+    /href="\/library\/change-review#compare-exports"[^>]*>Compare Git exports<\/a>/u,
+  )
+  assert.doesNotMatch(tools, /id="git-preprod-export"/u)
+  const comparison = renderChangeReview(path + '#compare-exports', [
     'fleet-config:plan',
   ])
-  assert.match(opened, /id="git-preprod-export"/u)
-  assert.match(opened, /id="git-prod-export"/u)
+  assert.match(
+    comparison,
+    /<div id="compare-exports"[^>]*><[^>]+><h2[^>]*>Compare Git exports<\/h2>/u,
+  )
+  assert.match(comparison, /id="git-preprod-export"/u)
+  assert.match(comparison, /id="git-prod-export"/u)
   assert.doesNotMatch(
-    render({ ...props, at: `${props.at}#compare-exports` }, [
-      'governance.read',
-    ]),
+    renderChangeReview(path + '#compare-exports', ['governance.read']),
     /git-preprod-export/u,
   )
 })
@@ -1849,7 +1871,7 @@ test('code ownership names who applied: a person, or an API token', () => {
       ),
     )
   // Only a person who may prepare a plan is sent to the Git plan.
-  const link = /href="\/settings\/all#git-plan"/u
+  const link = /href="\/library\/change-review#git-plan"/u
   const applied = { ...owned, tokenId: id }
   assert.match(html(applied, ['fleet-config:plan']), link)
   assert.doesNotMatch(html(applied, ['governance.read']), link)

@@ -34,6 +34,19 @@ const declaration = {
   support: [],
 }
 const envelope = { format: 'brewmdm.mdm-builder/v1', appleRevision: 'fixture' }
+const managedApp = {
+  ...declaration,
+  schema: 'app.managed',
+  payloadType: 'com.apple.configuration.app.managed',
+  title: 'Managed app',
+}
+const credential = {
+  ...declaration,
+  class: 'asset',
+  schema: 'credential.scep',
+  payloadType: 'com.apple.asset.credential.scep',
+  title: 'SCEP credential',
+}
 const appSettings = {
   ...declaration,
   schema: 'app.settings',
@@ -62,7 +75,10 @@ const blockGroup = {
 const blockRequirements = appSettings.support
 const blockDevice = { enrolmentId: id(2) }
 const fixtureMode = location.search.slice(1)
-const walk = fixtureMode === 'walk'
+const intent = fixtureMode.startsWith('intent-')
+  ? fixtureMode.slice('intent-'.length)
+  : ''
+const walk = fixtureMode === 'walk' || intent !== ''
 const deferBlockSave =
   fixtureMode === 'block-session-replaced' ||
   fixtureMode === 'block-cookie-replaced'
@@ -518,9 +534,11 @@ window.fetch = async (input, init) => {
       }
       return Response.json({
         ...envelope,
-        types: startersScenario
-          ? [...starterTypes, privacyType, profile, declaration]
-          : [profile, declaration],
+        types: intent
+          ? [profile, declaration, managedApp, credential]
+          : startersScenario
+            ? [...starterTypes, privacyType, profile, declaration]
+            : [profile, declaration],
       })
     case `/api/v1/mdm/builder/types/profile/${privacyType.schema}`:
       if (!startersScenario) break
@@ -783,6 +801,10 @@ window.fetch = async (input, init) => {
         ...envelope,
         type: { ...declaration, fields: [] },
       })
+    case '/api/v1/mdm/builder/types/declaration/app.managed':
+      return Response.json({ ...envelope, type: { ...managedApp, fields: [] } })
+    case '/api/v1/mdm/builder/types/declaration/credential.scep':
+      return Response.json({ ...envelope, type: { ...credential, fields: [] } })
     case '/api/v1/mdm/builder/types/declaration/app.settings':
       return Response.json({
         ...envelope,
@@ -1140,6 +1162,13 @@ window.fetch = async (input, init) => {
       return Response.json(receipt, { status: 201 })
     }
     case '/api/v1/mdm/profiles':
+      if (intent === 'import' && init?.method === 'POST') {
+        retryEvidence.importBody = String(init.body)
+        return Response.json(
+          { error: 'invalid-request', cause: 'invalid-profile' },
+          { status: 400 },
+        )
+      }
       if (startersScenario && init?.method === 'POST') {
         const body = JSON.parse(String(init.body)) as {
           enrolmentId?: string
@@ -1234,6 +1263,7 @@ window.fetch = async (input, init) => {
         )
           break
         profilePublished = true
+        if (intent === 'profile') retryEvidence.unassignedProfile = 'true'
         if (groupOnly) {
           currentGroupProfile = body.profile
         }
@@ -1490,17 +1520,23 @@ const router = createMemoryRouter(
     : childRoutes,
   {
     initialEntries: [
-      fixtureMode === 'block-app-fleet'
-        ? '/library/configuration/new?blockApp=com.example.synthetic'
-        : blockMode
-          ? `/devices/enrolments/${id(2)}?tab=software`
-          : fixtureMode === 'edit'
-            ? editPath
-            : deadlineScenario || walk
-              ? '/library'
-              : profilePublished
-                ? libraryPath
-                : newPath,
+      intent === 'app'
+        ? newPath + '?type=' + managedApp.payloadType
+        : intent === 'credential'
+          ? newPath + '?type=com.apple.asset.credential.'
+          : intent === 'profile' || intent === 'declaration'
+            ? newPath + '?family=' + intent
+            : fixtureMode === 'block-app-fleet'
+              ? '/library/configuration/new?blockApp=com.example.synthetic'
+              : blockMode
+                ? `/devices/enrolments/${id(2)}?tab=software`
+                : fixtureMode === 'edit'
+                  ? editPath
+                  : deadlineScenario || walk
+                    ? '/library'
+                    : profilePublished
+                      ? libraryPath
+                      : newPath,
     ],
   },
 )

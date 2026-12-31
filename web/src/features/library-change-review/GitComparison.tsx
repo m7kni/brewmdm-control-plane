@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import { Button, Field, Panel, Table } from '../../components'
 import { readCSRFCookie } from '../../lib/session-elevation'
+import { GitPlanLink } from './GitPlanLink'
 import { MemberChanges, validMembers, type Members } from './GitPlan'
 
 type Source = {
@@ -331,9 +332,9 @@ export function GitComparison() {
     <Panel>
       <h2 className="ui-panel__title">Compare groups from GitHub</h2>
       <p>
-        Read-only, for this page only. Use a public repository without
-        credentials or sensitive data. Nothing is applied. To change this
-        installation, use Plan changes from Git.
+        Use a public repository without credentials or sensitive data. This
+        comparison is read-only. To change this installation, use{' '}
+        <GitPlanLink />.
       </p>
       <details>
         <summary>Repository layout</summary>
