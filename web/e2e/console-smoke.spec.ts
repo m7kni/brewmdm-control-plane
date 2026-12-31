@@ -3697,7 +3697,7 @@ test('an operator signs in, moves through the shell and opens a device record', 
   await expect(page).toHaveURL(/cursor=fixture-next/u)
   await expectFullFingerprint('c'.repeat(64))
   await page
-    .getByRole('combobox', { name: 'State', exact: true })
+    .getByRole('combobox', { name: 'Expiry state', exact: true })
     .selectOption('expiring')
   await page.getByLabel('Issuer', { exact: true }).fill('1'.repeat(64))
   await page
@@ -12769,7 +12769,10 @@ for (const { name, colorScheme, width, height } of [
       name: 'Certificate filters',
       exact: true,
     })
-    const state = content.getByRole('combobox', { name: 'State', exact: true })
+    const state = content.getByRole('combobox', {
+      name: 'Expiry state',
+      exact: true,
+    })
     const issuer = content.getByLabel('Issuer', { exact: true })
     const profile = content.getByLabel('Certificate profile', { exact: true })
     const nextPage = content.getByRole('button', {
