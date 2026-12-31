@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { FleetTrends } from '../dashboard/fleet-trends'
+import type { Device } from '../mdm-posture/posture-api'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import {
   deviceListPlatformLabels,
@@ -630,22 +631,29 @@ function FindingDevices({
           sources.index,
           sources.evidence,
         )
-  const byEnrolment = new Map(
-    sources.fleet?.devices.map((device) => [device.enrolmentId, device]),
-  )
+  const byEnrolment = new Map<string, Device>()
+  const byAgent = new Map<string, Device>()
+  for (const device of sources.fleet?.devices ?? []) {
+    if (device.enrolmentId !== '') byEnrolment.set(device.enrolmentId, device)
+    // The verdict index removes ambiguous agent identities. Use the same
+    // scope for evidence, including agent-only rows with no enrolment ID.
+    if (
+      device.deviceId !== null &&
+      sources.index?.byDeviceId.has(device.deviceId)
+    )
+      byAgent.set(device.deviceId, device)
+  }
   const ruleId = selected.key.startsWith('posture.')
     ? selected.key.slice('posture.'.length)
     : null
   const postureResult = (device: AllDevicesRow) => {
-    const id =
+    const posture =
       device.agent !== null
-        ? sources.index?.byDeviceId.get(device.agent.id)?.enrolmentId
-        : device.enrolmentId
-    return id === null || id === undefined
-      ? undefined
-      : byEnrolment
-          .get(id)
-          ?.verdict.rules.find((result) => result.ruleId === ruleId)
+        ? byAgent.get(device.agent.id)
+        : device.enrolmentId === null
+          ? undefined
+          : byEnrolment.get(device.enrolmentId)
+    return posture?.verdict.rules.find((result) => result.ruleId === ruleId)
   }
   return (
     <section aria-labelledby="finding-devices">
