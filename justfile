@@ -115,7 +115,7 @@ golangci_version := "v2.16.0"
 # renovate: datasource=go depName=github.com/sqlc-dev/sqlc
 sqlc_version := "v1.32.0"
 # renovate: datasource=github-releases depName=jdx/arbitre
-arbitre_version := "3.2.0"
+arbitre_version := "3.3.0"
 # just: the runner image carries it and is the only pin CI checks (workflows assert that just is
 # the image's copy, not a version). This value drives cloud setup and fmt-check's local warning.
 just_version := "1.58.0"
@@ -163,26 +163,26 @@ _install-arbitre dest:
         Linux-x86_64)
             os=linux
             arch=amd64
-            tar_sha256="6773f6aa86ec80d1a613f2b5e27e93ba54100581e36499bdffa4df9325d055f3"
-            bin_sha256="8426d63c5c2cb69fbe6409685f76f45595321d6850953b9fdd15175c10517065"
+            tar_sha256="56bae65c472f5ab3ce72501dbd3d8fa335a78d7f2148f01c1de57de71f437c76"
+            bin_sha256="7a578c6c7424ba44013b3f133840a83d8d6531a9d7ab69cbf229a5c5edb10b4e"
             ;;
         Linux-aarch64 | Linux-arm64)
             os=linux
             arch=arm64
-            tar_sha256="3e2674a588bcec47047b0a722b144e0712b04f93f629ad6ee4b0234356c37894"
-            bin_sha256="b29687d486680c60fbd9157bacdbd12ceef3e4d36011541faefd18908561b64a"
+            tar_sha256="dde2ec0c77df98965b725c4d2a244210db5bbfb3035395019affb64f917344c4"
+            bin_sha256="a2d160f72ede9a6ca880c0455ab8b9d41e570e4c15ad34001a74900b18d3654f"
             ;;
         Darwin-x86_64)
             os=darwin
             arch=amd64
-            tar_sha256="7ecc7a5ddd94ab933d98d04c0f44cbc09497742201720644562634e39223b437"
-            bin_sha256="5fd43f4ad114d675069209bb7d72f15ef5e83f3b405c7afa075c0486976dd9fb"
+            tar_sha256="d9b4bc014b491b5c7a355b38d3f4c0376f0ea4543e8b4a77f350b13c2145a380"
+            bin_sha256="0e47e49353c4426760e22a57d5ecd99500923e231c8ce22c510494cbc8dcbf5d"
             ;;
         Darwin-arm64)
             os=darwin
             arch=arm64
-            tar_sha256="0350a73ab4ee32768699dcdf3d0d89c098061762304cc693d5ae707a78a295d8"
-            bin_sha256="98299c06c30795610a697243b90f20935a6b585dcf6f411cc320d47b2da1f7dc"
+            tar_sha256="1b3df942e12039887fdfc53af27da50b88769629afad7bb32287e235a58133f5"
+            bin_sha256="85b584a6bc44b449ba7e80e0c45040ba09e1563975964f6d0ed2819c87d21055"
             ;;
         *)
             printf 'no pinned arbitre %s checksum for os=%s arch=%s; install arbitre manually\n' "$version" "$(uname -s)" "$(uname -m)" >&2
