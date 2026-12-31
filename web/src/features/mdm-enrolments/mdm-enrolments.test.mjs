@@ -80,7 +80,7 @@ function refusal(action, status) {
   )
 }
 
-test('logical names preserve explicit clears and send by default only for eligible supervised devices', () => {
+test('logical names preserve explicit clears and device rename eligibility follows the server', () => {
   const detail = {
     enrolment: {
       state: 'active',
@@ -94,19 +94,16 @@ test('logical names preserve explicit clears and send by default only for eligib
     reported: 'Desk',
     logical: null,
     canSend: true,
-    sendByDefault: true,
   })
   const device = { name: 'Agent', logicalName: 'Workstation' }
   assert.deepEqual(logicalNameState({ device, detail }), {
     reported: 'Agent',
     logical: 'Workstation',
     canSend: false,
-    sendByDefault: false,
   })
   assert.equal(logicalNameState({ device }).canSend, false)
   assert.equal(
-    logicalNameState({ detail: { ...detail, settingsCommands: null } })
-      .sendByDefault,
+    logicalNameState({ detail: { ...detail, settingsCommands: null } }).canSend,
     false,
   )
   assert.equal(
@@ -123,8 +120,11 @@ test('logical names preserve explicit clears and send by default only for eligib
       detail: {
         ...detail,
         enrolment: { ...detail.enrolment, supervised: null },
+        settingsCommands: {
+          actions: [{ action: 'device-name', available: false }],
+        },
       },
-    }).sendByDefault,
+    }).canSend,
     false,
   )
 })
@@ -2588,17 +2588,20 @@ test('a User Enrollment device is marked personally owned and explains the app i
   )
 })
 
-test('enrolment overview exposes the logical name editor only to metadata managers', () => {
+test('enrolment overview starts in inspection and offers name editing only to metadata managers', () => {
   const detail = recordDetail()
   detail.enrolment.logicalName = 'Studio desk'
-  assert.match(renderRecord(detail), /Logical name: Studio desk/)
-  assert.doesNotMatch(renderRecord(detail), /Save logical name/)
+  const reader = renderRecord(detail)
+  assert.match(reader, /Logical name: Studio desk/u)
+  assert.doesNotMatch(reader, />Edit name<\/button>|Save logical name/u)
   const manager = renderRecord(detail, '', [
     'fleet.read',
     'fleet.metadata.manage',
   ])
-  assert.match(manager, /Save logical name/)
-  assert.match(manager, /value="Studio desk"/)
+  assert.match(manager, /Logical name: Studio desk/u)
+  assert.match(manager, />Edit name<\/button>/u)
+  assert.doesNotMatch(manager, /Save logical name|Review device rename/u)
+  assert.equal(logicalNameState({ detail }).logical, 'Studio desk')
 })
 
 test('unsupervised mobile power actions are disabled and explain why', () => {
@@ -2780,12 +2783,19 @@ test('the strip shows the newer of the typed OS fact and the MDM inventory OSVer
   )
 })
 
-test('the fact strip is the enrolment state, last contact, OS version and inventory evidence', () => {
+test('the fact strip separates enrolment, check-in, OS version, inventory, posture and policy state', () => {
   const model = recordModel.enrolmentRecordModel(recordDetail())
   assert.ok(model.facts.length > 0 && model.facts.length <= 6)
   assert.deepEqual(
     model.facts.map((fact) => fact.label),
-    ['State', 'Last contact', 'OS version', 'MDM inventory'],
+    [
+      'Enrolment state',
+      'MDM check-in',
+      'OS version',
+      'MDM inventory evidence',
+      'MDM posture',
+      'MDM policy state',
+    ],
   )
 })
 
@@ -3183,19 +3193,34 @@ test('every section the base enrolment page showed is rendered under one of the 
     const tab = model.tabs.find((item) => item.id === section.tab)
     assert.ok(tab?.applicability.applicable, `${section.id} is on a dead tab`)
   }
-  // Rendering agrees with the enumeration, tab by tab.
+  // Inspect each address, including sections that mount only when selected.
   const rendered = new Set()
   for (const tab of tabNames.map((name) => name.toLowerCase())) {
-    const markup = renderRecord(full, `?tab=${tab}`)
-    const found = [...markup.matchAll(/data-enrolment-section="([^"]+)"/g)].map(
-      (match) => match[1],
-    )
-    assert.deepEqual(
-      found,
-      sections.filter((section) => section.tab === tab).map((s) => s.id),
-      tab,
-    )
-    for (const id of found) rendered.add(id)
+    const tabSections = sections.filter((section) => section.tab === tab)
+    const destinations =
+      tab === 'configuration'
+        ? recordModel.enrolmentRecordGroups.configuration.map(
+            ({ id, sections: members }) => ({
+              search: `?tab=configuration&section=${id}`,
+              expected: tabSections.filter(({ id: section }) =>
+                members.includes(section),
+              ),
+            }),
+          )
+        : [{ search: `?tab=${tab}`, expected: tabSections }]
+    for (const { search, expected } of destinations) {
+      const found = [
+        ...renderRecord(full, search).matchAll(
+          /data-enrolment-section="([^"]+)"/gu,
+        ),
+      ].map(([, id]) => id)
+      assert.deepEqual(
+        found,
+        expected.map(({ id }) => id),
+        search,
+      )
+      for (const id of found) rendered.add(id)
+    }
   }
   for (const id of baseSectionIds) assert.ok(rendered.has(id), id)
 })
@@ -3376,17 +3401,25 @@ test('MDM-only Configuration offers enablement and shows the device’s declarat
     agentPackages: [],
   }
   const off = { ...iphone, declarativeChannel: channel }
-  const configuration = '?tab=configuration'
+  const declarations = '?tab=configuration&section=declarations'
   const enable = /<button[^>]*>Enable declarative management<\/button>/u
   const sync = /<button[^>]*>Sync current declarations<\/button>/u
   const anchor = /id="declarative-management"/u
-  const offMarkup = renderRecord(off, configuration, capabilities)
+  const offMarkup = renderRecord(off, declarations, capabilities)
   assert.match(offMarkup, anchor)
   assert.match(offMarkup, enable)
   assert.doesNotMatch(offMarkup, sync)
-  assert.doesNotMatch(renderRecord(off, configuration), enable)
+  assert.doesNotMatch(renderRecord(off, declarations), enable)
   assert.doesNotMatch(renderRecord(off, '?tab=overview', capabilities), anchor)
-  assert.doesNotMatch(renderRecord(iphone, configuration, capabilities), enable)
+  assert.doesNotMatch(
+    renderRecord(off, '?tab=configuration', capabilities),
+    anchor,
+  )
+  assert.match(
+    renderRecord(off, '#declarative-management', capabilities),
+    enable,
+  )
+  assert.doesNotMatch(renderRecord(iphone, declarations, capabilities), enable)
   const unsupported = {
     ...off,
     declarativeChannel: {
@@ -3395,13 +3428,13 @@ test('MDM-only Configuration offers enablement and shows the device’s declarat
     },
   }
   assert.doesNotMatch(
-    renderRecord(unsupported, configuration, capabilities),
+    renderRecord(unsupported, declarations, capabilities),
     enable,
   )
   assert.doesNotMatch(
     renderRecord(
       { ...off, enrolment: { ...iphone.enrolment, state: 'retired' } },
-      configuration,
+      declarations,
       capabilities,
     ),
     enable,
@@ -3430,7 +3463,7 @@ test('MDM-only Configuration offers enablement and shows the device’s declarat
       ],
     },
   }
-  const activeMarkup = renderRecord(active, configuration, capabilities)
+  const activeMarkup = renderRecord(active, declarations, capabilities)
   assert.match(activeMarkup, sync)
   assert.doesNotMatch(activeMarkup, enable)
   assert.match(activeMarkup, /com\.example\.fixture\.configuration/u)
@@ -3490,7 +3523,8 @@ test('a Mac record links to catalogue install and keeps package URL entry behind
   const overview = renderRecord(detail, '?tab=overview', capabilities)
   assert.match(overview, /href="[^"]+\?tab=configuration[^"]*"/u)
   assert.doesNotMatch(overview, /aria-label="Install from catalogue"/u)
-  const configuration = renderRecord(detail, '?tab=configuration', capabilities)
+  const packages = '?tab=configuration&section=packages'
+  const configuration = renderRecord(detail, packages, capabilities)
   assert.match(
     configuration,
     /data-enrolment-section="package-delivery"[\s\S]*?aria-label="Install from catalogue"/u,
@@ -3500,15 +3534,11 @@ test('a Mac record links to catalogue install and keeps package URL entry behind
     /<details><summary>Advanced: install from a package URL<\/summary><form aria-label="Deliver a signed package from a URL"/u,
   )
   assert.doesNotMatch(
-    renderRecord(detail, '?tab=configuration'),
+    renderRecord(detail, packages),
     /aria-label="Install from catalogue"/u,
   )
   // An Operator installs approved software, but sends nothing from an address.
-  const operator = renderRecord(
-    detail,
-    '?tab=configuration',
-    roleCapabilities.operator,
-  )
+  const operator = renderRecord(detail, packages, roleCapabilities.operator)
   assert.match(operator, /aria-label="Install from catalogue"/u)
   assert.doesNotMatch(
     operator,
@@ -4732,7 +4762,8 @@ test('a Mac record reaches setup tasks on Overview and fresh-Mac Homebrew delive
     overview,
     /data-enrolment-section="setup-progress"[\s\S]*?Setup tasks/u,
   )
-  const configuration = renderRecord(detail, '?tab=configuration', [
+  const packages = '?tab=configuration&section=packages'
+  const configuration = renderRecord(detail, packages, [
     'fleet.read',
     'operations.create',
     'software.manage',
@@ -4747,7 +4778,7 @@ test('a Mac record reaches setup tasks on Overview and fresh-Mac Homebrew delive
     /href="\/settings\/features#setting-mdm\.homebrewInstaller\.pin"/u,
   )
   assert.doesNotMatch(
-    renderRecord(detail, '?tab=configuration', ['fleet.read']),
+    renderRecord(detail, packages, ['fleet.read']),
     /aria-label="Fresh-Mac and BrewMDM agent delivery"/u,
   )
 })
@@ -4758,17 +4789,25 @@ test('the enrolment record carries the beta policy with its serial number filled
     ...base,
     enrolment: { ...base.enrolment, serialNumber: 'SYNTHETICBETA01' },
   }
-  const configuration = renderRecord(detail, '?tab=configuration')
+  const configuration = renderRecord(
+    detail,
+    '?tab=configuration&section=packages',
+  )
   assert.match(configuration, /data-enrolment-section="beta-policy"/)
   assert.match(configuration, /Serial number (<!-- -->)?SYNTHETICBETA01/)
   assert.doesNotMatch(configuration, /Device serial number/)
   assert.doesNotMatch(
-    renderRecord(detail, '?tab=configuration', ['fleet.read'], 'reader'),
+    renderRecord(
+      detail,
+      '?tab=configuration&section=packages',
+      ['fleet.read'],
+      'reader',
+    ),
     /Apple beta policy/,
   )
 })
 
-test('the grouped record tabs hold every section and link to each group', () => {
+test('configuration selects one addressable section and activity keeps its group jump links', () => {
   const full = recordDetail({
     installedApplications: installedApplicationsFixture,
   })
@@ -4779,26 +4818,50 @@ test('the grouped record tabs hold every section and link to each group', () => 
     const members = groups.flatMap((group) => group.sections)
     for (const section of sections.filter((item) => item.tab === tab))
       assert.ok(members.includes(section.id), `${section.id} has no group`)
-    const markup = renderRecord(full, `?tab=${tab}`)
-    for (const { id, title } of groups) {
-      assert.match(markup, new RegExp(`id="record-group-${id}"`, 'u'))
-      assert.match(
-        markup,
-        new RegExp(`<a href="#record-group-${id}">${title}</a>`, 'u'),
-      )
-    }
+  }
+
+  const configuration = renderRecord(full, '?tab=configuration')
+  assert.match(configuration, /aria-label="Configuration sections"/u)
+  const mountedGroups = (markup) =>
+    [...markup.matchAll(/id="record-group-([^"]+)"/gu)].map(([, id]) => id)
+  assert.deepEqual(mountedGroups(configuration), ['assignments'])
+  for (const { id, title } of recordModel.enrolmentRecordGroups.configuration) {
+    assert.match(
+      configuration,
+      new RegExp(
+        `<a[^>]*href="/devices/enrolments/${enrolmentId}\\?tab=configuration&amp;section=${id}"[^>]*>${title}</a>`,
+        'u',
+      ),
+    )
+    assert.deepEqual(
+      mountedGroups(renderRecord(full, `?tab=configuration&section=${id}`)),
+      [id],
+    )
+  }
+
+  const activity = renderRecord(full, '?tab=activity')
+  for (const { id, title } of recordModel.enrolmentRecordGroups.activity) {
+    assert.match(activity, new RegExp(`id="record-group-${id}"`, 'u'))
+    assert.match(
+      activity,
+      new RegExp(`<a href="#record-group-${id}">${title}</a>`, 'u'),
+    )
   }
   assert.doesNotMatch(
     renderRecord(full, '?tab=overview'),
     /record-group-|On this tab/u,
   )
-  // A personally owned device has one configuration group, so no link bar.
-  const owned = renderRecord(
-    recordDetail({ personallyOwned: true }),
-    '?tab=configuration',
-  )
-  assert.match(owned, /id="record-group-profiles"/u)
-  assert.doesNotMatch(owned, /record-group-recovery|On this tab/u)
+
+  const personal = recordDetail({ personallyOwned: true })
+  for (const id of ['packages', 'recovery']) {
+    const markup = renderRecord(personal, `?tab=configuration&section=${id}`)
+    assert.deepEqual(mountedGroups(markup), ['assignments'])
+    const links = markup.match(
+      /<nav[^>]*aria-label="Configuration sections"[^>]*>[\s\S]*?<\/nav>/u,
+    )?.[0]
+    assert.ok(links)
+    assert.doesNotMatch(links, /href="[^"]+section=(packages|recovery)"/u)
+  }
 })
 
 test('a revealed password warns when the Mac has not confirmed a change', () => {
