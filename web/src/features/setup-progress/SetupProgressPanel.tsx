@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import { Link } from 'react-router'
 import {
   Badge,
@@ -270,7 +271,7 @@ function NextStep({
   readonly row: SetupTask
   readonly progress: SetupProgress
 }) {
-  const href = nextStepHref(row.nextStep, progress)
+  const href = nextStepHref(row.nextStep, progress, useCapabilities())
   const text =
     row.state === 'expired' && row.nextStep === 'review-catalogue'
       ? 'Check the package and its assignment before retrying.'

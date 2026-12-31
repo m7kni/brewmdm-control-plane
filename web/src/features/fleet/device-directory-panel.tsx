@@ -10,7 +10,7 @@ import {
   Timestamp,
   type TableColumn,
 } from '../../components'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import {
   createAccessApiClient,
   type AccessUserPage,
@@ -45,6 +45,9 @@ export function DeviceDirectoryPanel({
   readonly message?: string
 }) {
   const capabilities = useContext(CapabilityContext)
+  const mayOpenUser =
+    capabilities !== null &&
+    consoleLinkVisible('directory-user-detail', capabilities)
   const [userName, setUserName] = useState('')
   const [busy, setBusy] = useState(false)
   const actions = directoryActions(directory)
@@ -68,7 +71,12 @@ export function DeviceDirectoryPanel({
     {
       key: 'kind',
       header: 'Holder',
-      render: (item) => <DirectoryHolder assignment={item} />,
+      render: (item) =>
+        mayOpenUser ? (
+          <DirectoryHolder assignment={item} />
+        ) : (
+          directoryHolderName(item)
+        ),
     },
     {
       key: 'source',
@@ -110,7 +118,7 @@ export function DeviceDirectoryPanel({
         <Badge tone={summary.tone}>{summary.title}</Badge>
       </p>
       <p data-testid="device-directory-detail">{summary.detail}</p>
-      {directory.current?.directoryUserId ? (
+      {mayOpenUser && directory.current?.directoryUserId ? (
         <p>
           <Link
             to={consoleHref('directory-user-detail', {
