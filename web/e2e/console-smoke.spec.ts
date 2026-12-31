@@ -14144,11 +14144,13 @@ test('service certificate configurations use the initial 1440 × 900 viewport', 
       }
     },
   )
+  let failRefresh = false
   let firstRun = false
   await page.route(
     (url) => url.pathname === certificateAPI,
     (route) => {
       expect(route.request().method()).toBe('GET')
+      if (failRefresh) return route.fulfill({ status: 503 })
       return route.fulfill({
         json: {
           format: 'brewmdm.mdm-service-certificates.v1',
@@ -14273,6 +14275,26 @@ test('service certificate configurations use the initial 1440 × 900 viewport', 
   await expect(
     page.getByText('https://ca.example.test/scep', { exact: true }).first(),
   ).toBeVisible()
+
+  failRefresh = true
+  await page.getByRole('button', { name: 'Refresh status' }).click()
+  await expect(
+    page.getByText(/Showing the last recorded configurations/),
+  ).toBeVisible()
+  await expect(officeNetwork).toBeVisible()
+  await officeNetwork.click()
+  await expect(
+    page.getByRole('heading', { name: 'Office network', exact: true }),
+  ).toBeInViewport()
+  await expect(
+    page.getByText('https://ca.example.test/scep', { exact: true }).first(),
+  ).toBeVisible()
+  await expect(edit).toBeDisabled()
+  await expect(create).toBeDisabled()
+  failRefresh = false
+  await page.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(edit).toBeEnabled()
+  await expect(create).toBeEnabled()
 
   firstRun = true
   await page.reload()
