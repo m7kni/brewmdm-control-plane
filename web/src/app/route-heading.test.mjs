@@ -38,6 +38,7 @@ const answers = {
     scope: 'general',
     capabilities: [
       'fleet.read',
+      'fleet-config:plan',
       'operations.read',
       'device-groups.read',
       'device.approve',
@@ -70,6 +71,11 @@ const answers = {
 // Each of these pages draws its own heading. `ready` is content only the page
 // draws, so that a page still loading is not mistaken for a passing one.
 const routes = [
+  {
+    path: '/library/change-review',
+    title: 'Change review',
+    ready: /^Compare Git exports$/u,
+  },
   {
     path: '/library/configuration/import',
     title: 'Import a configuration profile',
