@@ -3672,6 +3672,11 @@ function DeviceTable({
         >
       >
     >
+  // In a mixed result make both freshness states explicit. A current-only
+  // list can keep its ordinary rows compact without repeating a badge.
+  const compareFreshness = matchingRows.some(
+    (row) => row.agent?.facts?.status === 'stale',
+  )
   const nameCounts = new Map<string, number>()
   for (const row of matchingRows) {
     const key = row.name.trim().toLocaleLowerCase()
@@ -3785,10 +3790,21 @@ function DeviceTable({
               </span>
             ) : (
               <span>
-                <span className="ui-machine-value">
+                <span
+                  className="ui-machine-value"
+                  title={fleetDeviceFactsStatusLabel(device.facts.status)}
+                >
                   {fleetDeviceFactsLabel(device.platform, device.facts)}
                 </span>{' '}
-                {device.facts.status === 'current' ? null : (
+                {device.facts.status === 'current' ? (
+                  compareFreshness ? (
+                    <StatusWord
+                      status="ok"
+                      label={fleetDeviceFactsStatusLabel(device.facts.status)}
+                      quiet
+                    />
+                  ) : null
+                ) : (
                   <StatusWord
                     status="warn"
                     warning="age"
