@@ -883,7 +883,7 @@ window.fetch = async (input, init) => {
                     ...enrolments[0],
                     enrolmentId: id(33),
                     platform: null,
-                    modelFamily: 'Unidentified',
+                    modelFamily: null,
                     deviceName: 'Unknown device',
                     serialNumber: null,
                   },

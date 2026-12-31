@@ -1894,7 +1894,7 @@ test(
         '0',
       )
       await phone.uncheck()
-      const unknown = await targetDevice(page, 'Unidentified')
+      const unknown = page.getByRole('checkbox', { name: /Unknown device/u })
       await unknown.check()
       await expect(review).toContainText(
         '2 selected · 1 platform match · 0 incompatible · 1 unknown',
