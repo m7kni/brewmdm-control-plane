@@ -1,3 +1,4 @@
+import { FleetScope, type Scope } from '../library-assignments/FleetScope'
 import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams, type NavigateOptions } from 'react-router'
@@ -141,6 +142,7 @@ export function BrewConfigurationPage() {
   const [publishError, setPublishError] = useState<string | null>(null)
   const [published, setPublished] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [scope, setScope] = useState<Scope>('fleet')
   const [groupID, setGroupID] = useState('')
   const [groupRevision, setGroupRevision] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -157,7 +159,9 @@ export function BrewConfigurationPage() {
       ? { groupId: groupID, revision: Number(groupRevision) }
       : null
   const targetIncomplete =
-    (groupID !== '' || groupRevision !== '') && target === null
+    scope === 'group'
+      ? target === null
+      : scope !== 'fleet' || groupID !== '' || groupRevision !== ''
   const numericInvalid = integerSettings.some(
     ({ name, minimum, maximum }) =>
       integers[name] !== undefined &&
@@ -167,6 +171,7 @@ export function BrewConfigurationPage() {
   )
   const revise = (item: BrewConfigurationSet) => {
     setSource(item)
+    setScope(item.targetGroup ? 'group' : 'fleet')
     setGroupID(item.targetGroup?.groupId ?? '')
     setGroupRevision(String(item.targetGroup?.revision ?? ''))
     setSelected(
@@ -189,6 +194,7 @@ export function BrewConfigurationPage() {
   const resetDraft = () => {
     setSource(null)
     setProxy({})
+    setScope('fleet')
     setGroupID('')
     setGroupRevision('')
     setSelected(new Set())
@@ -196,6 +202,7 @@ export function BrewConfigurationPage() {
     setPublishError(null)
   }
   const submit = async (close: () => void) => {
+    if (targetIncomplete || publishing) return
     const settings: BrewConfigurationSetting[] = booleanSettings
       .filter((name) => selected.has(name))
       .map((name) => ({ name, value: true }))
@@ -580,7 +587,7 @@ export function BrewConfigurationPage() {
                       ? `Revise configuration ${source.revision}`
                       : 'New configuration'
                   }
-                  description="Publishing replaces all settings for the selected target. Leave the group and revision empty for the fleet default."
+                  description="Publishing replaces all settings for the selected target."
                   submitLabel="Publish configuration"
                   busy={publishing}
                   submitDisabled={
@@ -593,26 +600,41 @@ export function BrewConfigurationPage() {
                   }}
                   onSubmit={() => void submit(close)}
                 >
-                  <TargetPicker
-                    label="Saved group"
-                    kind="group"
-                    single
-                    selected={groupID === '' ? [] : [groupID]}
-                    onChange={(ids) => setGroupID(ids[0] ?? '')}
-                    onRevision={(revision) =>
-                      setGroupRevision(
-                        revision === null ? '' : String(revision),
-                      )
-                    }
+                  <FleetScope
+                    scope={scope}
+                    disabled={publishing}
+                    onChange={(next) => {
+                      setScope(next)
+                      setGroupID('')
+                      setGroupRevision('')
+                    }}
                   />
-                  <label className="brew-configuration__target">
-                    Exact saved-group revision
-                    <input
-                      inputMode="numeric"
-                      value={groupRevision}
-                      onChange={(event) => setGroupRevision(event.target.value)}
-                    />
-                  </label>
+                  {scope === 'group' ? (
+                    <>
+                      <TargetPicker
+                        label="Saved group"
+                        kind="group"
+                        single
+                        selected={groupID === '' ? [] : [groupID]}
+                        onChange={(ids) => setGroupID(ids[0] ?? '')}
+                        onRevision={(revision) =>
+                          setGroupRevision(
+                            revision === null ? '' : String(revision),
+                          )
+                        }
+                      />
+                      <label className="brew-configuration__target">
+                        Exact saved-group revision
+                        <input
+                          inputMode="numeric"
+                          value={groupRevision}
+                          onChange={(event) =>
+                            setGroupRevision(event.target.value)
+                          }
+                        />
+                      </label>
+                    </>
+                  ) : null}
                   <ProxySettings proxy={proxy} onChange={setProxy} />
                   <fieldset className="brew-configuration__settings">
                     <legend>Boolean settings</legend>

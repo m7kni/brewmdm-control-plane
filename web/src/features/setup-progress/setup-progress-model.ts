@@ -1,4 +1,5 @@
 import { deviceRecordHref } from '../device-record/device-record-addressing'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import type {
   SequenceReason,
   SequenceState,
@@ -210,12 +211,22 @@ export function sequenceStepDetail(step: SequenceStep): string {
 export function nextStepHref(
   step: SetupNextStep,
   progress: Pick<SetupProgress, 'enrolmentId'>,
+  session: Parameters<typeof consoleLinkVisible>[1],
 ): string | null {
-  const record = `/devices/enrolments/${encodeURIComponent(progress.enrolmentId)}`
+  const record = (tab: 'configuration' | 'overview') =>
+    consoleLinkVisible('mdm-enrolment-detail', session)
+      ? consoleHref(
+          'mdm-enrolment-detail',
+          { enrolmentId: progress.enrolmentId },
+          { tab },
+        )
+      : null
   switch (step) {
     case 're-enrol':
     case 'approve-agent':
-      return '/devices/enrolment'
+      return consoleLinkVisible('fleet-enrollment', session)
+        ? consoleHref('fleet-enrollment')
+        : null
     case 'send-agent-package':
     case 'review-agent-package':
     case 'review-delivery':
@@ -228,14 +239,18 @@ export function nextStepHref(
         },
       )
     case 'review-configuration':
-      return `${record}?tab=configuration`
+      return record('configuration')
     case 'review-match':
     case 'request-inventory':
-      return `${record}?tab=overview`
+      return record('overview')
     case 'review-policy':
-      return '/software/admission'
+      return consoleLinkVisible('policy', session)
+        ? consoleHref('policy')
+        : null
     case 'review-catalogue':
-      return '/library/signed-packages'
+      return consoleLinkVisible('mdm-package-catalogue', session)
+        ? consoleHref('mdm-package-catalogue')
+        : null
     default:
       return null
   }

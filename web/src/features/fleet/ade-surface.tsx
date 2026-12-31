@@ -986,13 +986,17 @@ export function ADEDevicesBody({
               </span>
             </>
           ) : null}
-          {canManage && api.onboarding ? (
-            <ADETokenOnboarding api={api.onboarding} onChanged={refresh} />
-          ) : null}
           {canManageAppleBusiness ? <AppleBusinessDeviceLookup /> : null}
         </>
       }
     >
+      {canManage && api.onboarding ? (
+        <ADETokenOnboarding
+          api={api.onboarding}
+          onChanged={refresh}
+          sync={page?.sync}
+        />
+      ) : null}
       {manageRefused ? (
         <p role="alert">
           Your session was refused permission to assign profiles. Nothing was

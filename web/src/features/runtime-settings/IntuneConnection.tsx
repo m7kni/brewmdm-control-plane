@@ -97,15 +97,9 @@ async function request(body?: object, signal?: AbortSignal) {
 }
 
 /** Settings entry for the read-only Microsoft Graph connection. */
-export function IntuneConnection({
-  refresh,
-  mayWrite,
-}: {
-  readonly refresh: number
-  readonly mayWrite: boolean
-}) {
+export function IntuneConnection({ mayWrite }: { readonly mayWrite: boolean }) {
   const query = useConsoleQuery({
-    key: `intune-connection-${refresh}`,
+    key: 'intune-connection',
     load: (signal) => request(undefined, signal),
   })
   const [saving, setSaving] = useState(false)
@@ -182,8 +176,8 @@ export function IntuneConnection({
     'Stops new inventory reads and removes the current imported view. Retained records and bindings are not deleted.'
   return (
     <Panel>
-      <section aria-labelledby={intuneConnectionSectionId}>
-        <h2 id={intuneConnectionSectionId}>Intune connection</h2>
+      <section aria-label="Intune connection">
+        <h2 id={intuneConnectionSectionId}>Connection status</h2>
         <p>
           Read managed device and group metadata from Intune. This connection
           does not write to Microsoft Graph.{' '}
@@ -191,6 +185,14 @@ export function IntuneConnection({
             Connection setup and restart instructions
           </DocumentationLink>
         </p>
+        <Button
+          variant="secondary"
+          icon="refresh"
+          onClick={query.reload}
+          disabled={saving || draft.dirty}
+        >
+          Refresh
+        </Button>
         <p role="status">
           {connection === null
             ? query.state.status === 'loading' ||
@@ -199,6 +201,11 @@ export function IntuneConnection({
               : 'Connection status is unknown. Refresh to try again.'
             : labels[connection.state]}
         </p>
+        {query.state.status === 'partial' ? (
+          <p className="text-ink-muted">
+            Last known state {labels[query.state.data.state]}.
+          </p>
+        ) : null}
         {connection !== null ? (
           <>
             <p>
@@ -250,6 +257,7 @@ export function IntuneConnection({
                 ) : null}
                 <form
                   onChange={draft.onChange}
+                  onReset={draft.clear}
                   key={
                     conflict
                       ? 'draft'
@@ -305,6 +313,11 @@ export function IntuneConnection({
                         ? 'Connect Intune'
                         : 'Save and rotate credentials'}
                     </Button>
+                    {draft.dirty && !conflict ? (
+                      <Button type="reset" variant="secondary">
+                        Cancel edit
+                      </Button>
+                    ) : null}
                     {connection.connectionId === null ? null : (
                       <Button
                         variant="secondary"

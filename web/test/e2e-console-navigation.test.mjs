@@ -17,6 +17,7 @@ const specs = specFiles(e2e)
 
 test('the ordinary e2e suite contains only the smoke', () => {
   assert.deepEqual(specs, [
+    'apple-connections.spec.ts',
     'console-smoke.spec.ts',
     'console-truth.spec.mjs',
     'dialog-drafts.spec.ts',

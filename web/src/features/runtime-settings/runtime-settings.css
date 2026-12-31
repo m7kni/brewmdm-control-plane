@@ -91,3 +91,20 @@
 .runtime-settings-features td {
   white-space: normal;
 }
+
+.runtime-settings-peers ul,
+.runtime-settings-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.runtime-settings-pages {
+  justify-content: flex-end;
+  margin-block-start: var(--space-3);
+}
+
+.runtime-setting__actions {
+  flex-wrap: wrap;
+}

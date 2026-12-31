@@ -10,6 +10,21 @@ const server = await createServer({
   appType: 'custom',
   server: { hmr: false, middlewareMode: true },
 })
+const { CapabilityProvider } = await server.ssrLoadModule(
+  '/src/auth/CapabilityContext.tsx',
+)
+const withAccess = (element, capabilities, deviceGroupScoped = false) =>
+  createElement(
+    CapabilityProvider,
+    {
+      role: 'custom',
+      ownerAuthority: false,
+      sessionIdentity: {},
+      capabilities,
+      deviceGroupScoped,
+    },
+    element,
+  )
 test.after(() => server.close())
 const api = await server.ssrLoadModule(
   '/src/features/setup-progress/setup-progress-api.ts',
@@ -163,18 +178,22 @@ test('the software line names the item, both versions and how many are required'
   )
 })
 
-function view(read) {
+function view(read, scoped = false) {
   return renderToStaticMarkup(
     createElement(
       MemoryRouter,
       null,
-      createElement(panel.SetupProgressView, {
-        read,
-        refreshing: false,
-        onRefresh: () => {
-          throw new Error('Rendering must not read')
-        },
-      }),
+      withAccess(
+        createElement(panel.SetupProgressView, {
+          read,
+          refreshing: false,
+          onRefresh: () => {
+            throw new Error('Rendering must not read')
+          },
+        }),
+        ['fleet.read', 'policy.read', 'device.approve'],
+        scoped,
+      ),
     ),
   )
 }
@@ -223,6 +242,31 @@ test('a Mac managed through MDM only shows its tasks and waits for no agent', ()
   )
 })
 
+test('group-scoped setup keeps instructions and local evidence without fleet-only links', () => {
+  const read = {
+    kind: 'ready',
+    progress: progress({
+      enrolment: { nextStep: 're-enrol' },
+      agent: { nextStep: 'approve-agent' },
+      policy: { nextStep: 'review-policy' },
+      software: { nextStep: 'review-delivery' },
+    }),
+  }
+  const permitted = view(read)
+  assert.match(permitted, /href="\/devices\/enrolment"/u)
+  assert.match(permitted, /href="\/software\/admission"/u)
+  const scoped = view(read, true)
+  assert.doesNotMatch(
+    scoped,
+    /href="\/(?:devices\/enrolment"|software\/admission")/u,
+  )
+  assert.match(
+    scoped,
+    /href="\/devices\/enrolments\/[^"]+\?tab=configuration"/u,
+  )
+  assert.ok(scoped.includes(model.nextStepText['review-policy']))
+})
+
 test('loading and failure never show a task as done', () => {
   for (const kind of ['loading', 'failed'])
     assert.doesNotMatch(view({ kind }), />Done</)
@@ -231,7 +275,11 @@ test('loading and failure never show a task as done', () => {
 
 test('every next step that names a page links to it', () => {
   for (const step of api.setupNextSteps) {
-    const href = model.nextStepHref(step, { enrolmentId })
+    const href = model.nextStepHref(
+      step,
+      { enrolmentId },
+      { hasCapability: () => true, deviceGroupScoped: false },
+    )
     const atTheMac = [
       'none',
       'wait',

@@ -891,7 +891,7 @@ test(
         })
         const page = await context.newPage()
         page.setDefaultTimeout(10_000)
-        await page.goto(`${origin}/settings/all`)
+        await page.goto(`${origin}/settings/all?q=api+tokens`)
         await page
           .getByRole('link', {
             name: 'API tokens and agent credentials',
@@ -1115,7 +1115,7 @@ test(
       })
       const page = await context.newPage()
       page.setDefaultTimeout(10_000)
-      await page.goto(`${origin}/settings/all`)
+      await page.goto(`${origin}/settings/all?q=api+tokens`)
       await page
         .getByRole('link', {
           name: 'API tokens and agent credentials',

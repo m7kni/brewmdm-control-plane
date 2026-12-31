@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { Input } from '@m7kni/ui'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -13,6 +13,7 @@ import {
   type TableSort,
 } from '../../components'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
+import { useFragmentScroll } from '../../lib/use-fragment-scroll'
 import { useAddressDraft } from '../../lib/use-applied-draft'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
@@ -21,7 +22,11 @@ import {
   type RuntimeSettingsApi,
   type RuntimeSettingsView,
 } from '../runtime-settings/runtime-settings-api'
-import { displayValue } from '../runtime-settings/runtime-settings-model'
+import {
+  displayValue,
+  followsDefault,
+  provenance,
+} from '../runtime-settings/runtime-settings-model'
 import {
   changeable,
   editorEntries,
@@ -29,6 +34,8 @@ import {
   matchingEntries,
   readableEntries,
   runtimeEntries,
+  settingArea,
+  settingAreas,
   type SettingDomain,
   type SettingEntry,
 } from './settings-directory'
@@ -38,6 +45,50 @@ import { GitPlan } from './GitPlan'
 import './settings-directory.css'
 
 const defaultApi = createRuntimeSettingsApi()
+
+const gitTools = [
+  {
+    id: 'compare-exports',
+    label: 'Compare Git exports',
+    description: 'Compare exported fleet configuration across environments.',
+    keywords:
+      'git exports preprod prod comparison group ade profile assignment',
+    View: ExportComparison,
+  },
+  {
+    id: 'compare-groups',
+    label: 'Compare groups from GitHub',
+    description:
+      'Compare the dynamic groups declared for different environments.',
+    keywords:
+      'git github repository preprod prod configuration comparison plan',
+    View: GitComparison,
+  },
+  {
+    id: 'git-plan',
+    label: 'Plan changes from Git',
+    description:
+      'Preview or apply changes from the saved configuration repository.',
+    keywords:
+      'git github repository apply preprod prod synchronise adopt group',
+    View: GitPlan,
+  },
+] as const
+
+const gitEntries = gitTools.map(
+  ({ id, label, description, keywords }): SettingEntry => ({
+    id,
+    domain: 'other',
+    label,
+    description,
+    keywords,
+    scope: 'Selected environments',
+    href: `#${id}`,
+    capability: null,
+    writeCapability: null,
+    settingKey: null,
+  }),
+)
 
 /**
  * Settings > All settings: every setting this session can read, by the task an
@@ -96,6 +147,7 @@ export function Directory({
 }) {
   const { hasCapability } = useCapabilities()
   const [parameters, setParameters] = useSearchParams()
+  const location = useLocation()
   const query = parameters.get('q') ?? ''
   const [queryDraft, writeQuery] = useAddressDraft(query)
   function setQuery(next: string) {
@@ -104,66 +156,62 @@ export function Directory({
     else search.set('q', next)
     setParameters(search, { replace: true, ...writeQuery(next) })
   }
+  const modified = parameters.get('modified') === 'only'
+  const [modifiedDraft, writeModified] = useAddressDraft(modified)
+  const modifiedKeys = modified
+    ? new Set(
+        settings
+          .filter((setting) => !followsDefault(setting))
+          .map(({ key }) => key),
+      )
+    : null
+  const canPlan = hasCapability('fleet-config:plan', 'fleet')
   const entries = readableEntries(
-    [...runtimeEntries(settings), ...editorEntries],
+    [
+      ...runtimeEntries(settings),
+      ...editorEntries,
+      ...(canPlan ? gitEntries : []),
+    ],
     hasCapability,
   )
-  const shown = query.trim() === '' ? entries : matchingEntries(query, entries)
-  const canPlan = hasCapability('fleet-config:plan', 'fleet')
-  const showGit =
-    canPlan &&
-    'compare groups from github repository preprod prod environment fleet configuration plan'.includes(
-      query.trim().toLowerCase(),
-    )
-  const showExports =
-    canPlan &&
-    query
-      .trim()
-      .toLowerCase()
-      .split(/\s+/u)
-      .every((word) =>
-        'compare git exports fleet configuration ade profiles groups assignments preprod prod'.includes(
-          word,
-        ),
-      )
-  const showGitPlan =
-    canPlan &&
-    query
-      .trim()
-      .toLowerCase()
-      .split(/\s+/u)
-      .every((word) =>
-        'plan changes apply adopt existing groups from git github repository environment preprod prod sync'.includes(
-          word,
-        ),
-      )
-  // Following a link here from another page does not scroll by itself. The
-  // settings above the section grow when they are first read, and Safari
-  // before 27 does not keep the section in place then.
-  const { hash, key: visit } = useLocation()
-  const settled = read !== 'loading'
-  useEffect(() => {
-    if (showGitPlan && hash === '#git-plan')
-      document.getElementById('git-plan')?.scrollIntoView()
-  }, [showGitPlan, hash, visit, settled])
-  const count =
-    shown.length + Number(showGit) + Number(showExports) + Number(showGitPlan)
+  const area = settingAreas.find(({ id }) => id === parameters.get('area'))
+  const searching = query.trim() !== ''
+  const candidates =
+    modifiedKeys === null
+      ? entries
+      : entries.filter(
+          ({ settingKey }) =>
+            settingKey !== null && modifiedKeys.has(settingKey),
+        )
+  const shown = searching
+    ? matchingEntries(query, candidates)
+    : modified && area === undefined
+      ? candidates
+      : candidates.filter((entry) => settingArea(entry) === area?.id)
+
+  const activeTool = canPlan
+    ? gitTools.find(({ id }) => location.hash === `#${id}`)
+    : undefined
+  // A search can hide an open comparison without dropping its form or files.
+  const [openedTools, setOpenedTools] = useState<readonly string[]>([])
+  if (activeTool !== undefined && !openedTools.includes(activeTool.id))
+    setOpenedTools([...openedTools, activeTool.id])
+  useFragmentScroll({ enabled: activeTool !== undefined, pending: false })
+
+  const count = shown.length
   const noun = count === 1 ? 'setting' : 'settings'
   const incomplete = read === 'failed' || read === 'partial'
   return (
     <ListPage
       eyebrow="Settings"
       title="All settings"
-      description="Find a setting by what you want to do. Each one opens the page that edits it."
+      description="Search all settings or open a category to find the setting you need."
       toolbarActions={
-        <>
-          {showExports ? (
-            <a href="#compare-exports">Compare Git exports</a>
-          ) : null}
-          {showGit ? (
-            <a href="#compare-groups">Compare groups from GitHub</a>
-          ) : null}
-          {showGitPlan ? <a href="#git-plan">Plan changes from Git</a> : null}
+        activeTool !== undefined ? (
+          <Link to={`${location.pathname}${location.search}`}>
+            Back to all settings
+          </Link>
+        ) : (
           <Link
             to={consoleHref('settings-setup', undefined, {
               q: query || undefined,
@@ -171,17 +219,37 @@ export function Directory({
           >
             Back to Setup
           </Link>
-        </>
+        )
       }
       filters={
-        <Field id="settings-directory-search" label="Find a setting">
-          <Input
-            type="search"
-            value={queryDraft}
-            placeholder="For example Lost Mode, quiet hours or sign-in"
-            onChange={(event) => setQuery(event.currentTarget.value)}
-          />
-        </Field>
+        <div className="settings-directory-controls">
+          <Field id="settings-directory-search" label="Find a setting">
+            <Input
+              type="search"
+              value={queryDraft}
+              placeholder="For example Lost Mode, quiet hours or sign-in"
+              onChange={(event) => setQuery(event.currentTarget.value)}
+            />
+          </Field>
+          {read === 'denied' ? null : (
+            <label>
+              <input
+                type="checkbox"
+                checked={modifiedDraft}
+                onChange={(event) => {
+                  const next = new URLSearchParams(parameters)
+                  if (event.currentTarget.checked) next.set('modified', 'only')
+                  else next.delete('modified')
+                  setParameters(next, {
+                    replace: true,
+                    ...writeModified(event.currentTarget.checked),
+                  })
+                }}
+              />{' '}
+              Show only explicitly set values
+            </label>
+          )}
+        </div>
       }
     >
       {incomplete ? (
@@ -202,57 +270,115 @@ export function Directory({
           are not listed.
         </p>
       ) : null}
-      {!incomplete || count > 0 ? (
+      {activeTool === undefined &&
+      (searching || modified || area !== undefined) &&
+      (!incomplete || count > 0) ? (
         <p role="status" data-testid="settings-directory-count">
           {read === 'loading'
             ? 'Reading settings.'
             : `${count}${incomplete ? ' available' : ''} ${noun}`}
         </p>
       ) : null}
-      {shown.length > 0 ? (
-        <div className="settings-directory">
-          {entriesByDomain(shown).map((domain) => (
-            <Panel key={domain.id}>
-              <section aria-label={domain.label}>
-                <h2 className="ui-panel__title">{domain.label}</h2>
-                <DomainTable
-                  domain={domain.id}
-                  label={domain.label}
-                  entries={domain.entries}
-                  settings={settings}
-                  writeAvailable={writeAvailable}
-                />
-              </section>
-            </Panel>
-          ))}
-        </div>
-      ) : !showGit &&
-        !showExports &&
-        !showGitPlan &&
-        (read === 'ready' || read === 'denied') ? (
-        <EmptyState
-          title="No matching setting"
-          description="Try another word for the task, or clear the search."
-          action={
-            <Button variant="secondary" onClick={() => setQuery('')}>
-              Clear search
-            </Button>
-          }
-        />
+      {activeTool === undefined ? (
+        !searching && !modified && area === undefined ? (
+          <>
+            <nav
+              className="settings-area-grid"
+              aria-label="Settings categories"
+            >
+              {settingAreas
+                .filter(({ id }) =>
+                  entries.some((entry) => settingArea(entry) === id),
+                )
+                .map(({ id, label, description }) => (
+                  <Link
+                    key={id}
+                    className="settings-area-link"
+                    to={consoleHref('settings-directory', undefined, {
+                      area: id,
+                    })}
+                  >
+                    <strong>{label}</strong>
+                    <span>{description}</span>
+                  </Link>
+                ))}
+            </nav>
+            {canPlan ? (
+              <nav
+                className="settings-setup-related"
+                aria-label="Configuration from Git"
+              >
+                {gitTools.map(({ id, label }) => (
+                  <Link key={id} to={`#${id}`}>
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {!searching && area !== undefined ? (
+              <div className="settings-area-heading">
+                <h2>{area.label}</h2>
+                <Link
+                  className="ui-inline-link"
+                  to={consoleHref('settings-directory')}
+                >
+                  All categories
+                </Link>
+              </div>
+            ) : null}
+            {shown.length > 0 ? (
+              <div className="settings-directory">
+                {entriesByDomain(shown).map((domain) => (
+                  <Panel key={domain.id}>
+                    <section aria-label={domain.label}>
+                      <h2 className="ui-panel__title">{domain.label}</h2>
+                      <DomainTable
+                        domain={domain.id}
+                        label={domain.label}
+                        entries={domain.entries}
+                        settings={settings}
+                        writeAvailable={writeAvailable}
+                      />
+                    </section>
+                  </Panel>
+                ))}
+              </div>
+            ) : read === 'ready' || read === 'denied' ? (
+              <EmptyState
+                title={
+                  searching
+                    ? 'No matching setting'
+                    : modified
+                      ? 'No explicitly set values'
+                      : 'No available settings in this category'
+                }
+                description={
+                  searching ? 'Try a different search term.' : undefined
+                }
+                action={
+                  searching ? (
+                    <Button variant="secondary" onClick={() => setQuery('')}>
+                      Clear search
+                    </Button>
+                  ) : null
+                }
+              />
+            ) : null}
+          </>
+        )
       ) : null}
-      {canPlan ? (
-        <>
-          <div id="compare-exports" hidden={!showExports}>
-            <ExportComparison />
-          </div>
-          <div id="compare-groups" hidden={!showGit}>
-            <GitComparison />
-          </div>
-          <div id="git-plan" hidden={!showGitPlan}>
-            <GitPlan />
-          </div>
-        </>
-      ) : null}
+      {canPlan
+        ? gitTools
+            .filter(({ id }) => openedTools.includes(id))
+            .map(({ id, View }) => (
+              <div key={id} id={id} hidden={activeTool?.id !== id}>
+                <View />
+              </div>
+            ))
+        : null}
     </ListPage>
   )
 }
@@ -287,6 +413,7 @@ function DomainTable({
   readonly writeAvailable: boolean
 }) {
   const { hasCapability } = useCapabilities()
+  const { pathname, search } = useLocation()
   const [parameters, setParameters] = useSearchParams()
   const parameter = `sort.${domain}`
   const sort = readSort(parameters.get(parameter))
@@ -333,7 +460,16 @@ function DomainTable({
           primary: true,
           render: (row) => (
             <div className="flex min-w-0 flex-col gap-1">
-              <Link to={row.href}>{row.label}</Link>
+              <Link
+                to={
+                  row.href.startsWith('#')
+                    ? `${pathname}${search}${row.href}`
+                    : row.href
+                }
+                state={{ settingsReturn: search }}
+              >
+                {row.label}
+              </Link>
               <span className="text-ink-soft">{row.description}</span>
             </div>
           ),
@@ -361,6 +497,9 @@ function DomainTable({
                     ? 'Default'
                     : `Default: ${displayValue(setting, setting.default)}`}
                 </span>
+                {followsDefault(setting) ? null : (
+                  <span className="text-ink-muted">{provenance(setting)}</span>
+                )}
               </div>
             )
           },
