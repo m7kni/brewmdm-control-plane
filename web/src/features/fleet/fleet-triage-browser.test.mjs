@@ -1039,11 +1039,25 @@ for (const fromTriage of [false, true]) {
       })
       await expect(target).toBeVisible()
       const views = page.getByRole('navigation', { name: 'Device views' })
-      await views.getByRole('link', { name: targetView, exact: true }).click()
+      const switchView = views.getByRole('link', {
+        name: targetView,
+        exact: true,
+      })
+      // The same row exists before and after both transitions. Verify that
+      // the pager and then the destination view have committed before opening it.
+      await expect(switchView).toHaveAttribute('href', /[?&]mdmPages=2(?:&|$)/u)
+      await switchView.click()
+      await expect(switchView).toHaveAttribute('aria-current', 'page')
       await expect(target).toBeVisible()
+      const view = fromTriage ? '' : 'view=triage&'
+      const expected = `/devices?${view}mdmPages=2#fleet-row-mdm%3A${second.enrolmentId}`
+      await expect(target).toHaveAttribute(
+        'href',
+        `/devices/enrolments/${second.enrolmentId}?${new URLSearchParams({ returnTo: expected })}`,
+      )
       await target.click()
       const back = page.getByRole('link', { name: 'Back to results' })
-      await expect(back).toHaveAttribute('href', /mdmPages=2/u)
+      await expect(back).toHaveAttribute('href', expected)
       await back.click()
       await expect(target).toBeFocused()
       await expect(target).toBeInViewport()
