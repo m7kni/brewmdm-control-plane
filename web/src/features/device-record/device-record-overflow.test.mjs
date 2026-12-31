@@ -279,38 +279,58 @@ function renderRecord(detail, search = '?tab=overview') {
   )
 }
 
-test('Request inventory stays visible beside Actions and follows the server answer', () => {
-  const available = renderRecord(enrolmentDetail())
-  const header = available.split('</header>')[0]
-  assert.match(
-    header,
-    /<button[^>]*>Request inventory<\/button>[\s\S]*?<button[^>]*>Refresh enrolment<\/button>[\s\S]*?aria-expanded="false"[^>]*>Actions<\/button>/u,
+function closedDeviceActions(markup) {
+  const [header, afterHeader] = markup.split('</header>')
+  const trigger = header.match(
+    /<button[^>]*aria-controls="([^"]+)"[^>]*aria-expanded="false"[^>]*>Actions<\/button>/u,
   )
-  assert.doesNotMatch(
-    header.match(/<button[^>]*>Request inventory<\/button>/u)[0],
-    /\sdisabled(?:=|\s|>)/u,
+  assert.ok(trigger, 'the Actions button controls a closed panel')
+  const panelStart = `<div id="${trigger[1]}" hidden="" data-enrolment-actions`
+  const panelEnd = afterHeader.indexOf('<nav')
+  assert.ok(panelEnd > 0)
+  const panel = afterHeader.slice(0, panelEnd)
+  assert.ok(panel.includes(panelStart), 'the controlled panel is hidden')
+  return { header, panel }
+}
+
+test('Request inventory is a queued command and follows the server answer', () => {
+  const { header, panel } = closedDeviceActions(renderRecord(enrolmentDetail()))
+  const request = /<button[^>]*>Request inventory<\/button>/u
+  assert.match(header, /<button[^>]*>Refresh enrolment<\/button>/u)
+  assert.doesNotMatch(header, request)
+  const queued = panel.match(
+    /<section[^>]*aria-label="Queued commands"[^>]*>[\s\S]*?<\/section>/u,
+  )?.[0]
+  assert.ok(queued)
+  const available = queued.match(request)?.[0]
+  assert.ok(available)
+  assert.doesNotMatch(available, /\sdisabled(?:=|\s|>)/u)
+  const refused = closedDeviceActions(
+    renderRecord(
+      enrolmentDetail({
+        actions: [
+          { action: 'inventory', available: false, reason: 'Not now.' },
+        ],
+      }),
+    ),
   )
-  const refused = renderRecord(
-    enrolmentDetail({
-      actions: [{ action: 'inventory', available: false, reason: 'Not now.' }],
-    }),
-  )
-  assert.match(
-    refused
-      .split('</header>')[0]
-      .match(/<button[^>]*>Request inventory<\/button>/u)[0],
-    /\sdisabled=""/u,
-  )
+  const disabled = refused.panel.match(request)?.[0]
+  assert.ok(disabled)
+  assert.match(disabled, /\sdisabled=""/u)
+  assert.match(disabled, /aria-describedby="reason-inventory"/u)
+  assert.match(refused.panel, /id="reason-inventory">Not now\.<\/p>/u)
 })
 
-test('the destructive actions stay in the Actions panel, which is closed until opened', () => {
-  const markup = renderRecord(enrolmentDetail())
-  const panel = markup.match(
-    /<div[^>]*hidden[^>]*data-enrolment-actions[^>]*>[\s\S]*?<\/section>/u,
-  )
-  assert.ok(panel)
-  assert.match(panel[0], />Erase<\/button>/u)
-  assert.match(panel[0], />Request inventory<\/button>/u)
+test('destructive commands stay in their own section inside the closed Actions panel', () => {
+  const { header, panel } = closedDeviceActions(renderRecord(enrolmentDetail()))
+  const erase = />Erase<\/button>/u
+  const destructive = panel.match(
+    /<section[^>]*aria-label="Destructive and recovery commands"[^>]*>[\s\S]*?<\/section>/u,
+  )?.[0]
+  assert.ok(destructive)
+  assert.match(destructive, erase)
+  assert.doesNotMatch(header, erase)
+  assert.doesNotMatch(destructive, />Request inventory<\/button>/u)
 })
 
 test('the Overview lists device checks and recent activity; other tabs do not', () => {

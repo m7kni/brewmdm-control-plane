@@ -189,14 +189,6 @@ export function DeviceActionsMenu({
                     >
                       {refreshing ? 'Refreshing device…' : 'Refresh device'}
                     </Button>
-                    {inventoryEnrolmentId !== null ? (
-                      <InventoryRequestLink
-                        key={inventoryEnrolmentId}
-                        api={api}
-                        enrolmentId={inventoryEnrolmentId}
-                        onFollow={close}
-                      />
-                    ) : null}
                     {linux && hasCapability('operations.create') ? (
                       <Button
                         variant="secondary"
@@ -204,15 +196,6 @@ export function DeviceActionsMenu({
                         onClick={close}
                       >
                         Manage formulae
-                      </Button>
-                    ) : null}
-                    {!linux && hasCapability('operations.create') ? (
-                      <Button
-                        variant="secondary"
-                        href={`/activity?create=1&targetEndpointId=${encodeURIComponent(deviceId)}`}
-                        onClick={close}
-                      >
-                        Run operation
                       </Button>
                     ) : null}
                     {hasCapability('policy.read') ? (
@@ -224,17 +207,53 @@ export function DeviceActionsMenu({
                         Explain effective policy
                       </Button>
                     ) : null}
-                    {linux ? null : (
-                      <Button
-                        variant="secondary"
-                        href={`/devices/${encodeURIComponent(deviceId)}?tab=configuration`}
-                        onClick={close}
-                      >
-                        Review MDM declarations
-                      </Button>
-                    )}
+                    {!linux &&
+                    !appleMDMDisabled &&
+                    hasCapability('fleet.read') ? (
+                      <>
+                        <Button
+                          variant="secondary"
+                          href={`/devices/${encodeURIComponent(deviceId)}/effective-configuration`}
+                          onClick={close}
+                        >
+                          Effective configuration
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          href={`/devices/${encodeURIComponent(deviceId)}?tab=configuration&section=declarations`}
+                          onClick={close}
+                        >
+                          Review MDM declarations
+                        </Button>
+                      </>
+                    ) : null}
                   </div>
                 </section>
+                {inventoryEnrolmentId !== null ||
+                (!linux && hasCapability('operations.create')) ? (
+                  <section aria-label="Queued commands">
+                    <h2 className="fleet-section__title">Queued commands</h2>
+                    <div className="fleet-actions">
+                      {inventoryEnrolmentId !== null ? (
+                        <InventoryRequestLink
+                          key={inventoryEnrolmentId}
+                          api={api}
+                          enrolmentId={inventoryEnrolmentId}
+                          onFollow={close}
+                        />
+                      ) : null}
+                      {!linux && hasCapability('operations.create') ? (
+                        <Button
+                          variant="secondary"
+                          href={`/activity?create=1&targetEndpointId=${encodeURIComponent(deviceId)}`}
+                          onClick={close}
+                        >
+                          Run operation
+                        </Button>
+                      ) : null}
+                    </div>
+                  </section>
+                ) : null}
                 {showFleetChange ? (
                   <section aria-label="Fleet change">
                     <h2 className="fleet-section__title">Fleet change</h2>
@@ -672,32 +691,52 @@ function MDMActions({
         The server rechecks your permissions and the device's eligibility.
         Commands are queued, not immediately executed.
       </p>
-      <div className="fleet-actions">
-        {syncChannels.map((channel) => (
-          <Button
-            key={channel.enrolmentId}
-            variant="secondary"
-            disabled={busy}
-            onClick={() => void sync(channel.enrolmentId)}
-          >
-            DDM sync ({channel.channel} channel)
-          </Button>
-        ))}
-        {target
-          ? actions.map((action) => (
+      {syncChannels.length === 0 ? null : (
+        <section aria-label="Queued MDM sync">
+          <h3>Queued MDM sync</h3>
+          <div className="fleet-actions">
+            {syncChannels.map((channel) => (
               <Button
-                key={action[0]}
+                key={channel.enrolmentId}
                 variant="secondary"
-                disabled={busy || unknownOutcome || outcome === 'failed'}
-                onClick={() =>
-                  openRemoteConfirmation(action, target.enrolmentId)
-                }
+                disabled={busy}
+                onClick={() => void sync(channel.enrolmentId)}
               >
-                {action[1]}…
+                DDM sync ({channel.channel} channel)
               </Button>
-            ))
-          : null}
-      </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {target == null
+        ? null
+        : [
+            { title: 'Disruptive MDM commands', destructive: false },
+            { title: 'Destructive MDM commands', destructive: true },
+          ].map(({ title, destructive }) => {
+            const group = actions.filter(
+              ([command]) => (command === 'DeleteUser') === destructive,
+            )
+            return group.length === 0 ? null : (
+              <section aria-label={title} key={title}>
+                <h3>{title}</h3>
+                <div className="fleet-actions">
+                  {group.map((action) => (
+                    <Button
+                      key={action[0]}
+                      variant={destructive ? 'destructive' : 'secondary'}
+                      disabled={busy || unknownOutcome || outcome === 'failed'}
+                      onClick={() =>
+                        openRemoteConfirmation(action, target.enrolmentId)
+                      }
+                    >
+                      {action[1]}…
+                    </Button>
+                  ))}
+                </div>
+              </section>
+            )
+          })}
       {selected ? (
         <ConfirmWithBlastRadius
           open

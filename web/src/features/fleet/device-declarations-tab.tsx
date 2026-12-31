@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { Link } from 'react-router'
+import { Input } from '@m7kni/ui'
 
 import {
   createOwnerApiClient,
@@ -44,8 +45,10 @@ const ownerApi = createOwnerApiClient()
 
 export function DeviceDeclarationsTab({
   deviceId,
+  view = 'delivery',
 }: {
   readonly deviceId: string
+  readonly view?: 'delivery' | 'facts'
 }) {
   const session = useCapabilities()
   const [read, setRead] = useState<MDMDeviceRead | null>(null)
@@ -142,16 +145,19 @@ export function DeviceDeclarationsTab({
   return (
     <section
       className="device-declarations-tab"
-      aria-labelledby="device-declarations-title"
+      aria-labelledby="declarative-management"
     >
       <header className="fleet-section__header">
         <div>
-          <h2 id="device-declarations-title" className="fleet-section__title">
-            Declarative device management
+          <h2 id="declarative-management" className="fleet-section__title">
+            {view === 'facts'
+              ? 'Reported declarative facts'
+              : 'Declarative device management'}
           </h2>
           <p className="fleet-muted">
-            Queued declarations are not applied declarations. Receipts record
-            server activity; drift records what the device reports.
+            {view === 'facts'
+              ? 'Browse the status and inventory observations for this channel.'
+              : 'Drift shows the device report. Receipts show what the server sent.'}
           </p>
         </div>
         <Button variant="secondary" onClick={() => void load()}>
@@ -217,29 +223,36 @@ export function DeviceDeclarationsTab({
             />
           </p>
         ) : null}
-        <ChannelSummary
-          channel={channel}
-          reload={async (commandUuid) => {
-            if (channel.channel === 'device' && commandUuid !== undefined)
-              setReceipt({
-                deviceId,
-                enrolmentId: channel.enrolmentId,
-                commandUuid,
-              })
-            await load()
-          }}
-        />
-        <ReceiptTable channel={channel} />
-        <DeclarationDrift channel={channel} />
-        <AgentPackageStatusPanel
-          packages={channel.agentPackages}
-          truncated={channel.agentPackagesTruncated === true}
-        />
-        <TypedDeviceFacts facts={channel.deviceFacts} />
-        <BetaProgrammeStatus facts={channel.statusFacts} />
-        <MigrationProgressPanel channel={channel} />
-        <ExchangeStatus facts={channel.statusFacts} />
-        <FactTable channel={channel} />
+        {view === 'facts' ? (
+          <>
+            <TypedDeviceFacts facts={channel.deviceFacts} />
+            <ExchangeStatus facts={channel.statusFacts} />
+            <FactTable key={channel.enrolmentId} channel={channel} />
+          </>
+        ) : (
+          <>
+            <DeclarationDrift channel={channel} />
+            <ChannelSummary
+              channel={channel}
+              reload={async (commandUuid) => {
+                if (channel.channel === 'device' && commandUuid !== undefined)
+                  setReceipt({
+                    deviceId,
+                    enrolmentId: channel.enrolmentId,
+                    commandUuid,
+                  })
+                await load()
+              }}
+            />
+            <ReceiptTable channel={channel} />
+            <AgentPackageStatusPanel
+              packages={channel.agentPackages}
+              truncated={channel.agentPackagesTruncated === true}
+            />
+            <BetaProgrammeStatus facts={channel.statusFacts} />
+            <MigrationProgressPanel channel={channel} />
+          </>
+        )}
       </div>
     </section>
   )
@@ -763,35 +776,102 @@ export function DeclarativeFactsTable({
   readonly rows: readonly MDMDeclarativeFact[]
   readonly caption?: string
 }) {
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const inputId = useId()
+  const pageSize = 25
+  const needle = query.trim().toLowerCase()
+  const matching =
+    needle === ''
+      ? rows
+      : rows.filter((fact) =>
+          [fact.source, fact.path, JSON.stringify(fact.value) ?? ''].some(
+            (value) => value.toLowerCase().includes(needle),
+          ),
+        )
+  const pageCount = Math.max(1, Math.ceil(matching.length / pageSize))
+  const currentPage = Math.min(page, pageCount)
+  const offset = (currentPage - 1) * pageSize
+  const visible = matching.slice(offset, offset + pageSize)
   return (
-    <Table
-      caption={caption}
-      rows={rows}
-      rowKey={(item) => `${item.source}:${item.path}:${item.observedAt}`}
-      empty="No declarative status or inventory facts are available for this channel."
-      columns={[
-        { key: 'source', header: 'Source', render: (item) => item.source },
-        {
-          key: 'path',
-          header: 'Path',
-          render: (item) => (
-            <span className="ui-machine-value">{item.path}</span>
-          ),
-        },
-        {
-          key: 'value',
-          header: 'Value',
-          render: (item) => <DeclarativeFactValue fact={item} />,
-        },
-        {
-          key: 'observedAt',
-          header: 'Observed',
-          render: (item) => (
-            <Timestamp value={{ kind: 'rfc3339', value: item.observedAt }} />
-          ),
-        },
-      ]}
-    />
+    <div className="device-record__fact-results">
+      {rows.length === 0 ? null : (
+        <div className="device-record__control-row">
+          <label htmlFor={inputId}>Search declarative facts</label>
+          <Input
+            id={inputId}
+            type="search"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.currentTarget.value)
+              setPage(1)
+            }}
+          />
+          <span role="status">
+            {visible.length === 0
+              ? `0 of ${rows.length} facts match`
+              : `${offset + 1}–${offset + visible.length} of ${matching.length} matching · ${rows.length} reported facts`}
+          </span>
+        </div>
+      )}
+      <Table
+        caption={caption}
+        rows={visible}
+        rowKey={(item) => `${item.source}:${item.path}:${item.observedAt}`}
+        empty={
+          needle === ''
+            ? 'No declarative status or inventory facts are available for this channel.'
+            : 'No declarative facts match this search.'
+        }
+        columns={[
+          { key: 'source', header: 'Source', render: (item) => item.source },
+          {
+            key: 'path',
+            header: 'Path',
+            render: (item) => (
+              <span className="ui-machine-value">{item.path}</span>
+            ),
+          },
+          {
+            key: 'value',
+            header: 'Value',
+            render: (item) => <DeclarativeFactValue fact={item} />,
+          },
+          {
+            key: 'observedAt',
+            header: 'Observed',
+            render: (item) => (
+              <Timestamp value={{ kind: 'rfc3339', value: item.observedAt }} />
+            ),
+          },
+        ]}
+      />
+      {pageCount === 1 ? null : (
+        <nav
+          className="device-record__control-row"
+          aria-label="Declarative facts pages"
+        >
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={currentPage <= 1}
+            onClick={() => setPage(currentPage - 1)}
+          >
+            Previous page
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={currentPage >= pageCount}
+            onClick={() => setPage(currentPage + 1)}
+          >
+            Next page
+          </Button>
+        </nav>
+      )}
+    </div>
   )
 }
 

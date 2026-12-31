@@ -1,3 +1,4 @@
+import { deviceRecordHref } from '../device-record/device-record-addressing'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import type {
   SequenceReason,
@@ -212,12 +213,13 @@ export function nextStepHref(
   progress: Pick<SetupProgress, 'enrolmentId'>,
   session: Parameters<typeof consoleLinkVisible>[1],
 ): string | null {
-  const record = (tab: 'configuration' | 'overview') =>
+  const record = (tab: 'configuration' | 'overview', section?: 'packages') =>
     consoleLinkVisible('mdm-enrolment-detail', session)
-      ? consoleHref(
-          'mdm-enrolment-detail',
-          { enrolmentId: progress.enrolmentId },
-          { tab },
+      ? deviceRecordHref(
+          'enrolment',
+          progress.enrolmentId,
+          tab,
+          section ? { section } : undefined,
         )
       : null
   switch (step) {
@@ -229,6 +231,7 @@ export function nextStepHref(
     case 'send-agent-package':
     case 'review-agent-package':
     case 'review-delivery':
+      return record('configuration', 'packages')
     case 'review-configuration':
       return record('configuration')
     case 'review-match':

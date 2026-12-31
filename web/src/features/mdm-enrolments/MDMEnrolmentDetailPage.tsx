@@ -29,6 +29,7 @@ import { mayReviewLinks, SuggestedLinkReview } from '../fleet/SuggestedLinks'
 import { consoleRoutes, consoleRouteVisible } from '../../app/route-manifest'
 import { DeviceRecordFrame } from '../device-record/DeviceRecordFrame'
 import {
+  RecordSections,
   RecordTabGroup,
   RecordTabGroups,
 } from '../device-record/RecordTabGroups'
@@ -191,9 +192,6 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
   const sections = enrolmentRecordSections(detail).filter(
     ({ id }) => id !== 'effective-configuration' || canReadConfiguration,
   )
-  const inventoryAvailable = detail.actions.some(
-    ({ action, available }) => action === 'inventory' && available,
-  )
   const enrolmentsListHref =
     enrolmentsListRoute !== undefined &&
     consoleRouteVisible(enrolmentsListRoute, hasCapability, deviceGroupScoped)
@@ -202,18 +200,6 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
   const model = enrolmentRecordModel(
     detail,
     <>
-      <PublishedButton
-        type="button"
-        variant="secondary"
-        onClick={() => {
-          // The outcome shows in the Actions panel, so open it with the request.
-          setActionsAt({ locationKey: location.key })
-          props.onRun('inventory')
-        }}
-        disabled={busy || !inventoryAvailable}
-      >
-        Request inventory
-      </PublishedButton>
       <PublishedButton
         type="button"
         variant="secondary"
@@ -286,19 +272,23 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
           </div>
         )
         const groups = enrolmentRecordGroups[tab]
-        if (groups !== undefined)
-          return (
-            <RecordTabGroups>
-              {groups.map(({ id, title, sections: members }) => {
-                const shown = here.filter(({ id }) => members.includes(id))
-                return shown.length === 0 ? null : (
-                  <RecordTabGroup key={id} id={id} title={title}>
-                    {shown.map(block)}
-                  </RecordTabGroup>
-                )
-              })}
-            </RecordTabGroups>
+        if (groups !== undefined) {
+          const sections = groups.map(({ id, title, sections: members }) => {
+            const shown = here.filter(({ id }) => members.includes(id))
+            return shown.length === 0 ? null : (
+              <RecordTabGroup key={id} id={id} title={title}>
+                {shown.map(block)}
+              </RecordTabGroup>
+            )
+          })
+          return tab === 'configuration' ? (
+            <RecordSections title="Configuration sections">
+              {sections}
+            </RecordSections>
+          ) : (
+            <RecordTabGroups>{sections}</RecordTabGroups>
           )
+        }
         const body = here.map(block)
         if (tab !== 'overview') return body
         return (
@@ -919,6 +909,28 @@ function useReturnChoices(
     : null
 }
 
+const disruptiveMDMActions = new Set(['restart', 'shutdown', 'lock'])
+const destructiveMDMActions = new Set([
+  'erase',
+  'clear-passcode',
+  'return-to-service',
+])
+const actionCategories = [
+  {
+    title: 'Queued commands',
+    matches: (action: string) =>
+      !disruptiveMDMActions.has(action) && !destructiveMDMActions.has(action),
+  },
+  {
+    title: 'Disruptive commands',
+    matches: (action: string) => disruptiveMDMActions.has(action),
+  },
+  {
+    title: 'Destructive and recovery commands',
+    matches: (action: string) => destructiveMDMActions.has(action),
+  },
+]
+
 function DeviceActions({
   detail,
   actionVisit,
@@ -964,50 +976,65 @@ function DeviceActions({
             Availability is checked by the server. Queued requests do not prove
             device execution.
           </p>
-          <ul className="device-record__action-grid">
-            {actions.map((item) => (
-              <li key={item.action}>
-                <PublishedButton
-                  variant={
-                    isDestructiveAction(item.action) ||
-                    item.action === 'return-to-service'
-                      ? 'destructive'
-                      : 'outline'
-                  }
-                  disabled={!item.available || busy}
-                  onClick={() => {
-                    if (
-                      item.action === 'restart' ||
-                      item.action === 'shutdown'
-                    ) {
-                      setNotice('')
-                      setPower(item.action)
-                    } else if (item.action === 'return-to-service') {
-                      if (returnChoices === null || !item.available) return
-                      setNotice('')
-                      setReturnVisit(returnChoices.signal)
-                    } else if (isDestructiveAction(item.action)) {
-                      setNotice('')
-                      setDestructive(item.action)
-                    } else if (
-                      item.action === 'inventory' ||
-                      item.action === 'declarative-sync'
-                    ) {
-                      onRun(item.action)
-                    }
-                  }}
-                  aria-describedby={
-                    item.reason === null ? undefined : `reason-${item.action}`
-                  }
-                >
-                  {actionLabels[item.action]}
-                </PublishedButton>
-                {item.reason !== null && (
-                  <p id={`reason-${item.action}`}>{item.reason}</p>
-                )}
-              </li>
-            ))}
-          </ul>
+          {actionCategories.map(({ title, matches }) => {
+            const offered = actions.filter(({ action }) => matches(action))
+            return offered.length === 0 ? null : (
+              <section
+                className="device-record__action-category"
+                aria-label={title}
+                key={title}
+              >
+                <h3>{title}</h3>
+                <ul className="device-record__action-grid">
+                  {offered.map((item) => (
+                    <li key={item.action}>
+                      <PublishedButton
+                        variant={
+                          isDestructiveAction(item.action) ||
+                          item.action === 'return-to-service'
+                            ? 'destructive'
+                            : 'outline'
+                        }
+                        disabled={!item.available || busy}
+                        onClick={() => {
+                          if (
+                            item.action === 'restart' ||
+                            item.action === 'shutdown'
+                          ) {
+                            setNotice('')
+                            setPower(item.action)
+                          } else if (item.action === 'return-to-service') {
+                            if (returnChoices === null || !item.available)
+                              return
+                            setNotice('')
+                            setReturnVisit(returnChoices.signal)
+                          } else if (isDestructiveAction(item.action)) {
+                            setNotice('')
+                            setDestructive(item.action)
+                          } else if (
+                            item.action === 'inventory' ||
+                            item.action === 'declarative-sync'
+                          ) {
+                            onRun(item.action)
+                          }
+                        }}
+                        aria-describedby={
+                          item.reason === null
+                            ? undefined
+                            : `reason-${item.action}`
+                        }
+                      >
+                        {actionLabels[item.action]}
+                      </PublishedButton>
+                      {item.reason !== null && (
+                        <p id={`reason-${item.action}`}>{item.reason}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+          })}
           <p role="status">{power === null ? notice : ''}</p>
           <ConfirmWithBlastRadius
             open={power !== null}

@@ -22,6 +22,12 @@ export interface DeviceRecordFact {
   readonly priority: number
 }
 
+export interface DeviceRecordIdentifier {
+  readonly label:
+    'Device ID' | 'Enrolment ID' | 'ADE record ID' | 'Serial number'
+  readonly value: string
+}
+
 export interface DeviceRecordTab {
   readonly id: DeviceRecordTabId
   readonly label: string
@@ -51,6 +57,7 @@ export interface DeviceRecordModel {
   readonly managementChannels: readonly DeviceRecordManagement[]
   readonly facts: readonly DeviceRecordFact[]
   readonly moreFacts: readonly DeviceRecordFact[]
+  readonly identifiers: readonly DeviceRecordIdentifier[]
   readonly tabs: readonly DeviceRecordTab[]
   readonly actions: ReactNode
   readonly [builtModel]: true
@@ -66,6 +73,7 @@ export interface DeviceRecordModelInput {
   /** Channels known to this record. Do not infer management from a stale link. */
   readonly managementChannels?: readonly DeviceRecordManagement[]
   readonly facts: readonly DeviceRecordFact[]
+  readonly identifiers?: readonly DeviceRecordIdentifier[]
   readonly actions?: ReactNode
 }
 
@@ -90,6 +98,7 @@ export function createDeviceRecordModel(
     ],
     facts: facts.slice(0, deviceRecordFactLimit),
     moreFacts: facts.slice(deviceRecordFactLimit),
+    identifiers: input.identifiers ?? [],
     tabs: deviceRecordTabs.map((tab) => ({
       ...tab,
       applicability: deviceRecordTabApplicability(input.source, tab.id),

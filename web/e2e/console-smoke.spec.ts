@@ -5432,6 +5432,10 @@ test('signed package retirement confirms only the selected scope and retains his
   ])
 
   await page.goto(macConfiguration)
+  await page
+    .getByRole('navigation', { name: 'Configuration sections' })
+    .getByRole('link', { name: 'Mac packages' })
+    .click()
   const picker = page.getByRole('region', {
     name: 'Install from catalogue',
     exact: true,
@@ -5467,6 +5471,10 @@ test('signed package retirement confirms only the selected scope and retains his
   for await (const chunk of stream) chunks.push(Buffer.from(chunk))
   expect(Buffer.concat(chunks).toString()).toBe('original synthetic bytes')
   await page.goto(macConfiguration)
+  await page
+    .getByRole('navigation', { name: 'Configuration sections' })
+    .getByRole('link', { name: 'Mac packages' })
+    .click()
   await expect(
     picker.getByText(
       'No signed catalogue titles are eligible for a new install.',
@@ -9507,6 +9515,7 @@ test('saving a logical name during inventory releases the action on the same enr
     exact: true,
   })
   const editor = page.getByRole('region', { name: 'Logical name' })
+  await editor.getByRole('button', { name: 'Edit name', exact: true }).click()
   try {
     await inventory.click()
     await expect
@@ -9661,9 +9670,21 @@ test('the endpoint and native Mac records queue a rename for the selected enrolm
   await openDeviceRecord(page)
   const editor = page.getByRole('region', { name: 'Logical name' })
   const name = editor.getByRole('textbox', { name: 'Logical name' })
-  const rename = editor.getByRole('checkbox', {
-    name: 'Also rename the device with MDM',
-  })
+  const review = editor.getByRole('button', { name: 'Review device rename' })
+  const confirm = page.getByRole('dialog', { name: 'Rename the device?' })
+  const enterEdit = () =>
+    editor.getByRole('button', { name: 'Edit name', exact: true }).click()
+  const queueRename = async (proposed: string) => {
+    await name.fill(proposed)
+    const beforeReview = writes.length
+    await review.click()
+    await expect(confirm).toContainText(proposed)
+    await expect(confirm).toContainText(enrolmentId)
+    expect(writes).toHaveLength(beforeReview)
+    await confirm
+      .getByRole('button', { name: 'Save and queue rename', exact: true })
+      .click()
+  }
   const feedback = editor.getByRole('status')
   const reported = editor.getByText(`Reported name: ${reportedName}`, {
     exact: true,
@@ -9672,12 +9693,11 @@ test('the endpoint and native Mac records queue a rename for the selected enrolm
     'The reported name differs from the logical name.',
   )
   const queued = 'Logical name saved. Rename queued, awaiting device inventory.'
+  await expect(name).toHaveCount(0)
+  await enterEdit()
   await expect(name).toHaveValue('')
-  await expect(rename).toBeVisible()
-  await expect(rename).not.toBeChecked()
-  await name.fill(endpointName)
-  await rename.check()
-  await editor.getByRole('button', { name: 'Save logical name' }).click()
+  await expect(review).toBeDisabled()
+  await queueRename(endpointName)
   await expect(feedback).toHaveText(queued)
   await expect(reported).toBeVisible()
   await expect(differs).toBeVisible()
@@ -9690,16 +9710,16 @@ test('the endpoint and native Mac records queue a rename for the selected enrolm
 
   await page.getByRole('button', { name: 'Actions', exact: true }).click()
   await page
-    .getByRole('region', { name: 'Safe actions' })
+    .getByRole('region', { name: 'Queued commands' })
     .getByRole('link', { name: 'Request MDM inventory', exact: true })
     .click()
   await expect(page).toHaveURL(
     `${localOrigin}/devices/enrolments/${enrolmentId}?tab=overview`,
   )
+  await expect(name).toHaveCount(0)
+  await enterEdit()
   await expect(name).toHaveValue('')
-  await name.fill(nativeName)
-  await rename.check()
-  await editor.getByRole('button', { name: 'Save logical name' }).click()
+  await queueRename(nativeName)
   await expect(feedback).toHaveText(queued)
   await expect(reported).toBeVisible()
   await expect(differs).toBeVisible()
@@ -9811,6 +9831,7 @@ test('an agent record keeps its saved logical name when an earlier refresh finis
   await page.goto(`/devices/${summary.id}?tab=overview`)
   const header = page.locator('header.device-record__summary')
   const editor = page.getByRole('region', { name: 'Logical name' })
+  await editor.getByRole('button', { name: 'Edit name', exact: true }).click()
   const name = editor.getByRole('textbox', { name: 'Logical name' })
   const differs = editor.getByText(
     'The reported name differs from the logical name.',
@@ -9848,6 +9869,10 @@ test('an agent record keeps its saved logical name when an earlier refresh finis
   await tabs.getByRole('link', { name: 'Inventory', exact: true }).click()
   await expect(editor).toHaveCount(0)
   await tabs.getByRole('link', { name: 'Overview', exact: true }).click()
+  await expect(
+    editor.getByText(`Logical name: ${newName}`, { exact: true }),
+  ).toBeVisible()
+  await editor.getByRole('button', { name: 'Edit name', exact: true }).click()
   await expect(name).toHaveValue(newName)
 
   // A later ordinary refresh remains authoritative for the name and compliance.
@@ -9915,6 +9940,10 @@ test('an agent record keeps its saved logical name when an earlier refresh finis
     const search = page.getByRole('dialog', { name: 'Search BrewMDM' })
     await search.getByRole('combobox').fill(other.name)
     await search.getByRole('option').filter({ hasText: other.name }).click()
+    await expect(
+      editor.getByText(`Logical name: ${other.logicalName}`, { exact: true }),
+    ).toBeVisible()
+    await editor.getByRole('button', { name: 'Edit name', exact: true }).click()
     await expect(name).toHaveValue(other.logicalName)
     await expect(tasks).toHaveCount(0)
     releasePreviousRecord()
@@ -10009,6 +10038,7 @@ for (const latestRepliesFirst of [false, true]) {
 
     await page.goto(`/devices/${summary.id}?tab=overview`)
     const editor = page.getByRole('region', { name: 'Logical name' })
+    await editor.getByRole('button', { name: 'Edit name', exact: true }).click()
     const name = editor.getByRole('textbox', { name: 'Logical name' })
     const tabs = page.getByRole('navigation', { name: 'Device record tabs' })
     const save = async (read: ReturnType<typeof holdRead>) => {
@@ -10041,6 +10071,12 @@ for (const latestRepliesFirst of [false, true]) {
       await tabs.getByRole('link', { name: 'Inventory', exact: true }).click()
       await expect(editor).toHaveCount(0)
       await tabs.getByRole('link', { name: 'Overview', exact: true }).click()
+      await expect(
+        editor.getByText(`Logical name: ${latest.name}`, { exact: true }),
+      ).toBeVisible()
+      await editor
+        .getByRole('button', { name: 'Edit name', exact: true })
+        .click()
       await expect(name).toHaveValue(latest.name)
     } finally {
       earlier.release()
@@ -10176,7 +10212,7 @@ test('single-device and bulk inventory actions send the same refresh request', a
   await openDeviceRecord(page)
   await page.getByRole('button', { name: 'Actions', exact: true }).click()
   await page
-    .getByRole('region', { name: 'Safe actions' })
+    .getByRole('region', { name: 'Queued commands' })
     .getByRole('link', { name: 'Request MDM inventory', exact: true })
     .click()
   await expect(page).toHaveURL(
@@ -11242,8 +11278,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       for (const badge of absent)
         await expect(channels.getByText(badge, { exact: true })).toHaveCount(0)
       await record.getByText('More device facts', { exact: true }).click()
+      const identity = record
+        .locator('dl.device-record__identifiers > div')
+        .filter({ has: page.getByText(identifierLabel, { exact: true }) })
       await expect(
-        record.getByText(`${identifierLabel}: ${identifier}`, { exact: true }),
+        identity.getByText(identifier, { exact: true }),
+      ).toBeVisible()
+      await expect(
+        identity.getByRole('button', {
+          name: `Copy ${identifierLabel}`,
+          exact: true,
+        }),
       ).toBeVisible()
       const before = new URL(page.url()).pathname
       const second = tabs.getByRole('link').nth(1)
@@ -17148,6 +17193,9 @@ test('the agent overview leaves enrolment and effective configuration bundles fo
     page.getByRole('heading', { name: 'MDM inventory', exact: true }),
   ).toBeVisible()
   await tabs.getByRole('link', { name: 'Configuration', exact: true }).click()
+  await page
+    .getByRole('link', { name: 'Effective settings', exact: true })
+    .click()
   await expect(page.locator('#effective-configuration')).toBeVisible()
 })
 
@@ -17188,6 +17236,9 @@ test('the Configuration tab renders value-free sources, overlaps and read failur
   })
   try {
     await tab.click()
+    await page
+      .getByRole('link', { name: 'Effective settings', exact: true })
+      .click()
     await expect(
       section.getByRole('heading', {
         name: 'Effective configuration',
@@ -17331,6 +17382,9 @@ test('the Configuration tab explains when there is no persisted MDM device chann
   await page
     .getByRole('navigation', { name: 'Device record tabs' })
     .getByRole('link', { name: 'Configuration', exact: true })
+    .click()
+  await page
+    .getByRole('link', { name: 'Effective settings', exact: true })
     .click()
   await expect(
     page.getByRole('region', { name: 'Effective configuration', exact: true }),

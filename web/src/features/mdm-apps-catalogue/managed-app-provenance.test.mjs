@@ -1484,17 +1484,21 @@ testInBothThemes(
             'MDM installed application inventory is not available for this enrolment.',
           ),
         ).toBeVisible()
-        await page
-          .getByRole('link', {
-            name: 'View package delivery history on this Mac',
-          })
-          .click()
+        const historyLink = page.getByRole('link', {
+          name: 'View package delivery history on this Mac',
+        })
+        const historyHref = await historyLink.getAttribute('href')
+        await historyLink.click()
         await expect(
           page.getByRole('heading', {
             name: 'Signed package delivery',
             exact: true,
           }),
         ).toBeVisible()
+        assert.equal(
+          historyHref,
+          `/devices/enrolments/${macEnrolmentId}?tab=configuration&section=packages`,
+        )
         await expect(
           page.getByText('No packages delivered to this Mac.'),
         ).toBeVisible()
@@ -1709,16 +1713,25 @@ testInBothThemes(
         const attempt = result.getByRole('link', {
           name: 'View this delivery on the Mac',
         })
-        await expect(attempt).toHaveAttribute(
-          'href',
-          new RegExp(
-            `^/devices/enrolments/${macEnrolmentId}\\?tab=configuration&returnTo=%2Flibrary%2Fsigned-packages.*&packageDelivery=${delivery.id}$`,
-            'u',
-          ),
-        )
+        const attemptHref = await attempt.getAttribute('href')
         await attempt.click()
         const history = page.getByRole('table', { name: 'Package deliveries' })
         await expect(history).toContainText(delivery.bundleIdentifier)
+        const address = new URL(attemptHref, origin)
+        assert.equal(address.pathname, `/devices/enrolments/${macEnrolmentId}`)
+        const returnTo = `/library/signed-packages?${new URLSearchParams({
+          search: signedItem.item.displayName,
+          item: signedItem.item.id,
+        })}`
+        assert.deepEqual(Object.fromEntries(address.searchParams), {
+          tab: 'configuration',
+          section: 'packages',
+          returnTo,
+          packageDelivery: delivery.id,
+        })
+        await expect(
+          page.getByRole('link', { name: 'Back to results', exact: true }),
+        ).toHaveAttribute('href', returnTo)
         await expect(history).toContainText(delivery.expectedVersion)
         await expect(history).toContainText(
           `inventory reported version ${delivery.verification.observedVersion}`,
@@ -1747,6 +1760,26 @@ testInBothThemes(
           'Not verified after acknowledgement',
         )
         await expect(history).toContainText('mdutil -s /System/Volumes/Data')
+
+        // A copied link from before the Configuration subsections still opens
+        // the exact attempt and can show the whole history on the same tab.
+        overrides.set(historyPath, {
+          enrolmentId: macEnrolmentId,
+          items: [delivery, separateAttempt],
+          truncated: false,
+        })
+        const legacy = new URL(page.url())
+        legacy.searchParams.set(
+          'entry',
+          `/devices/enrolments/${macEnrolmentId}?tab=configuration&packageDelivery=${separateAttempt.id}`,
+        )
+        await page.goto(legacy.href)
+        await expect(history).toContainText(separateAttempt.expectedVersion)
+        await expect(history).not.toContainText(delivery.expectedVersion)
+        await page
+          .getByRole('button', { name: 'Show all recorded deliveries' })
+          .click()
+        await expect(history).toContainText(delivery.expectedVersion)
       },
       overrides,
     )

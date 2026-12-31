@@ -221,7 +221,10 @@ test('the MDM record uses the reported name and keeps the name observation separ
   assert.match(markup, /iPadOS[\s\S]*?>MDM</u)
   assert.match(
     markup,
-    new RegExp(`Enrolment ID: <code>${enrolmentId}</code>`, 'u'),
+    new RegExp(
+      `<dt>Enrolment ID</dt><dd>.*?<code[^>]*>${enrolmentId}</code>`,
+      'u',
+    ),
   )
   assert.match(
     markup,
@@ -260,7 +263,7 @@ test('MDM evidence distinguishes confirmed empty apps, a failed report and unava
   assert.match(missing, /<h1[^>]*>iPad<\/h1>/u)
   assert.match(
     missing,
-    /<dt>MDM inventory<\/dt><dd>Observation unavailable<\/dd>/u,
+    /<dt>MDM inventory evidence<\/dt><dd>Observation unavailable<\/dd>/u,
   )
   assert.equal(appFact(missing), 'Observation unavailable')
   assert.doesNotMatch(missing, /Reported empty list/u)
@@ -317,7 +320,7 @@ test('the legacy tab map sends every retired value to the tab that holds its pan
     )
     assert.equal(
       canonicalDeviceRecordSearch(`?tab=${legacy}&keep=1`),
-      `?tab=${current}&keep=1`,
+      `?tab=${current}&keep=1${legacy === 'declarations' ? '&section=declarations' : ''}`,
     )
   }
 })
@@ -503,7 +506,11 @@ test('an agent, an enrolment and an automated model render through one frame', (
     assert.match(markup, new RegExp(`<h1[^>]*>${source} title</h1>`))
     assert.match(markup, new RegExp(`${source} subtitle`))
     assert.match(markup, /macOS/)
-    assert.equal(markup.match(/<dt/g)?.length, 3)
+    const factsMarkup = markup.match(
+      /<dl class="device-record__facts">[\s\S]*?<\/dl>/u,
+    )?.[0]
+    assert.equal(factsMarkup?.match(/<dt/g)?.length, 3)
+    assert.match(markup, new RegExp(`<code[^>]*>${id}</code>`))
     assert.match(markup, /body:overview/)
     assert.match(markup, /<button type="button">Actions<\/button>/)
     for (const tab of deviceRecordTabs) {

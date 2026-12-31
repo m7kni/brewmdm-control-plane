@@ -76,17 +76,30 @@ export const enrolmentRecordGroups: Partial<
 > = {
   configuration: [
     {
-      id: 'profiles',
-      title: 'Profiles and declarations',
-      sections: [
-        'effective-configuration',
-        'declarative-management',
-        'profile-delivery',
-        'profile-deliveries',
-        'beta-policy',
-      ],
+      id: 'assignments',
+      title: 'Assignments',
+      sections: ['profile-delivery', 'profile-deliveries'],
     },
-    { id: 'packages', title: 'Mac packages', sections: ['package-delivery'] },
+    {
+      id: 'effective-settings',
+      title: 'Effective settings',
+      sections: ['effective-configuration'],
+    },
+    {
+      id: 'declarations',
+      title: 'Declarations',
+      sections: ['declarative-management'],
+    },
+    {
+      id: 'reported-facts',
+      title: 'Reported facts',
+      sections: ['device-facts'],
+    },
+    {
+      id: 'packages',
+      title: 'Mac packages',
+      sections: ['package-delivery', 'beta-policy'],
+    },
     {
       id: 'recovery',
       title: 'Locks and recovery',
@@ -149,6 +162,7 @@ export function enrolmentRecordSections(
     !owned && macos && { id: 'self-service-requests', tab: 'software' },
     { id: 'certificates', tab: 'inventory' },
     { id: 'device-facts', tab: 'inventory' },
+    { id: 'device-facts', tab: 'configuration' },
     { id: 'effective-configuration', tab: 'configuration' },
     detail.enrolment.state === 'active' && {
       id: 'declarative-management',
@@ -594,7 +608,7 @@ export function enrolmentRecordModel(
                 name === null
                   ? 'Not reported'
                   : observation(name.value, 'MDM inventory', name.observedAt),
-              priority: 1,
+              priority: 8,
             },
             {
               id: 'intended-device-name',
@@ -604,12 +618,12 @@ export function enrolmentRecordModel(
                 'ADE naming template',
                 null,
               ),
-              priority: 1,
+              priority: 8,
             },
           ]),
       {
         id: 'state',
-        label: 'State',
+        label: 'Enrolment state',
         priority: 1,
         value: createElement(
           Badge,
@@ -619,7 +633,7 @@ export function enrolmentRecordModel(
       },
       {
         id: 'last-contact',
-        label: 'Last contact',
+        label: 'MDM check-in',
         value: lastContact(detail),
         priority: 2,
       },
@@ -634,11 +648,28 @@ export function enrolmentRecordModel(
         : [
             {
               id: 'inventory-evidence',
-              label: 'MDM inventory',
+              label: 'MDM inventory evidence',
               value: inventoryEvidence(detail),
               priority: 4,
             },
           ]),
+      {
+        id: 'compliance-basis',
+        label: 'MDM posture',
+        value: 'Assessment in Compliance',
+        priority: 4,
+      },
+      {
+        id: 'configuration-basis',
+        label: 'MDM policy state',
+        value:
+          detail.declarativeChannel === undefined
+            ? 'No current declaration report'
+            : detail.declarativeChannel.manifestWithheld
+              ? 'Assignments withheld'
+              : `${detail.declarativeChannel.assignedCount} declarations assigned`,
+        priority: 5,
+      },
       ...(detail.installedApplications === null
         ? []
         : [
@@ -653,6 +684,10 @@ export function enrolmentRecordModel(
             },
           ]),
     ],
+    identifiers:
+      !detail.personallyOwned && enrolment.serialNumber
+        ? [{ label: 'Serial number', value: enrolment.serialNumber }]
+        : [],
     actions,
   })
 }

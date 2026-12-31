@@ -69,6 +69,7 @@ export function ApplicationInventorySources({
               'enrolment',
               enrolment.enrolmentId,
               'configuration',
+              { section: 'packages' },
             )}
           >
             View package delivery history on this Mac

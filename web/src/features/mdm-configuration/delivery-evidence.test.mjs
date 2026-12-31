@@ -98,6 +98,7 @@ for (const theme of ['light', 'dark'])
             'href',
             `/devices/enrolments/${id(1)}?${new URLSearchParams({
               tab: 'configuration',
+              section: 'declarations',
               returnTo: `${declarationDetail}?reportState=invalid#delivery-evidence`,
             })}`,
           )

@@ -340,10 +340,19 @@ test('the pending header separates ADE sync observation from device contact', ()
   assert.match(header, />ADE pending</u)
   assert.doesNotMatch(header, />MDM</u)
   assert.match(header, /ADE sync, not device contact/u)
+  const facts = header.match(
+    /<details><summary>More device facts<\/summary>[\s\S]*?<\/details>/u,
+  )?.[0]
+  assert.ok(facts, 'the identifier is in a closed disclosure')
   assert.match(
-    header,
-    new RegExp(`ADE record ID: <code>${pendingDevice.id}</code>`, 'u'),
+    facts,
+    new RegExp(
+      `<dt>ADE record ID</dt><dd><span><code[^>]*>${pendingDevice.id}</code>`,
+      'u',
+    ),
   )
+  assert.match(facts, />Copy ADE record ID<\/button>/u)
+  assert.doesNotMatch(facts, /<dt>Enrolment ID<\/dt>/u)
 })
 
 test('every ADE-pending tab other than Overview says the device has not enrolled', () => {

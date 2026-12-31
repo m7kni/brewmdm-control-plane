@@ -397,13 +397,13 @@ export function DeclarationDeliveryEvidence({
                               'enrolment',
                               row.enrolmentId,
                               'configuration',
-                              returnTo,
+                              { ...returnTo, section: 'declarations' },
                             )
                           : deviceRecordHref(
                               'agent',
                               row.evidenceDeviceId,
                               'configuration',
-                              returnTo,
+                              { ...returnTo, section: 'declarations' },
                             )
                       }
                     >

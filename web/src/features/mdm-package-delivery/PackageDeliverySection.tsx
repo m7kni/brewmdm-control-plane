@@ -233,7 +233,11 @@ export function packageDeliveryHref(
   context?: { readonly returnTo: string },
 ): string {
   const delivery = new URLSearchParams({ packageDelivery: deliveryId })
-  return `${deviceRecordHref('enrolment', enrolmentId, 'configuration', context)}&${delivery}`
+  const record = deviceRecordHref('enrolment', enrolmentId, 'configuration', {
+    ...context,
+    section: 'packages',
+  })
+  return `${record}&${delivery}`
 }
 
 type LoadState =
