@@ -83,24 +83,28 @@ const records = [
     name: agent.name,
     query: agent.name,
     path: `/devices/${agent.id}`,
+    rowKey: `agent:${agent.id}`,
     channels: ['BrewMDM agent'],
   },
   {
     name: mdm.deviceName,
     query: mdmQuery,
     path: `/devices/enrolments/${mdm.enrolmentId}`,
+    rowKey: `mdm:${mdm.enrolmentId}`,
     channels: ['MDM'],
   },
   {
     name: dual.name,
     query: adeQuery,
     path: `/devices/${dual.id}`,
+    rowKey: `agent:${dual.id}`,
     channels: ['BrewMDM agent', 'MDM'],
   },
   {
     name: pendingADE.serial,
     query: adeQuery,
     path: `/devices/automated/${pendingADE.id}`,
+    rowKey: `ade:${pendingADE.id}`,
     channels: ['ADE pending'],
   },
 ]
@@ -257,14 +261,36 @@ test(
       ]) {
         await expect(rowLink(name)).toHaveCount(1)
       }
-      for (const { name, query, path, channels } of records) {
+      for (const { name, query, path, rowKey, channels } of records) {
         const link = rowLink(name)
         const header = main.locator('header').filter({
           has: page.getByRole('heading', { level: 1, name, exact: true }),
         })
-        async function checkRecord() {
+        async function checkRecord(returnTo) {
+          async function checkTabURL(tab) {
+            const params = new URLSearchParams({ tab })
+            if (returnTo !== undefined) params.set('returnTo', returnTo)
+            params.sort()
+            await expect(page).toHaveURL((url) => {
+              const actual = new URLSearchParams(url.search)
+              actual.sort()
+              return (
+                url.origin === origin &&
+                url.pathname === path &&
+                url.hash === '' &&
+                actual.toString() === params.toString()
+              )
+            })
+            const back = header.getByRole('link', {
+              name: 'Back to results',
+              exact: true,
+            })
+            if (returnTo === undefined) await expect(back).toHaveCount(0)
+            else await expect(back).toHaveAttribute('href', returnTo)
+          }
+
           await expect(header).toBeVisible()
-          await expect(page).toHaveURL(`${origin}${path}?tab=overview`)
+          await checkTabURL('overview')
           for (const channel of channels) {
             await expect(
               header.getByText(channel, { exact: true }),
@@ -283,7 +309,7 @@ test(
               new Date(mdm.lastSeenAt).toISOString(),
             )
             await software.click()
-            await expect(page).toHaveURL(`${origin}${path}?tab=software`)
+            await checkTabURL('software')
             await expect(
               main
                 .getByRole('table', { name: 'Installed application entries' })
@@ -301,7 +327,7 @@ test(
               new Date(adeDetail.sync.completedAt).toISOString(),
             )
             await software.click()
-            await expect(page).toHaveURL(`${origin}${path}?tab=software`)
+            await checkTabURL('software')
             await expect(
               main.getByRole('heading', {
                 name: 'Software is not available yet',
@@ -340,8 +366,17 @@ test(
           await expect(rowLink(agent.name)).toHaveCount(0)
         }
         await expect(link).toHaveCount(1)
+        // The filtered inventory address is carried by the row link itself
+        // so it can return to the source page and row when opened in a new tab.
+        const filters = new URLSearchParams({ search: query })
+        if (query === mdmQuery) filters.set('mdmPages', '2')
+        const returnTo = `/devices?${filters}#fleet-row-${encodeURIComponent(rowKey)}`
+        await expect(link).toHaveAttribute(
+          'href',
+          `${path}?${new URLSearchParams({ returnTo })}`,
+        )
         await link.click()
-        await checkRecord()
+        await checkRecord(returnTo)
         await devices.click()
 
         mdmContinuationAvailable = false
