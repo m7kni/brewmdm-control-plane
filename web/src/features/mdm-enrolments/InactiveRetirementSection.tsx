@@ -197,9 +197,9 @@ function InactiveRetirementPanel({
   const storedGroups = read?.settings.excludedGroupIds ?? []
   const unchanged = parsed === stored && sameGroupSet(draftGroups, storedGroups)
   useUnsavedChanges(read !== null && state !== 'absent' && !unchanged)
-  if (state === 'absent') return null
   const busy = saving || reviewing || retiring
   useBusyOverlay(busy)
+  if (state === 'absent') return null
   const thresholdError =
     read !== null && parsed === null
       ? provisionalCopy.thresholdInvalid(minimum, maximum)
