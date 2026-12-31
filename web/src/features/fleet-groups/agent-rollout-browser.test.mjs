@@ -203,6 +203,63 @@ test(
         await expect(stuck).toBeVisible()
       },
     )
+    for (const edited of [false, true]) {
+      await t.test(
+        'Escape closes only the ' +
+          (edited ? 'edited' : 'unchanged') +
+          ' rollout editor',
+        async () => {
+          await page.reload()
+          const open = page.getByRole('button', {
+            name: 'Configure agent rollout',
+            exact: true,
+          })
+          await open.click()
+          const drawer = page.getByRole('dialog', {
+            name: 'Configure agent rollout',
+            exact: true,
+          })
+          const change = drawer.getByRole('button', {
+            name: 'Change automatic agent rollout',
+          })
+          await change.click()
+          const editor = page.getByRole('dialog', {
+            name: 'Automatic agent rollout',
+            exact: true,
+          })
+          const enabled = editor.getByRole('checkbox', {
+            name: 'Install and enrol agents automatically',
+          })
+          const question = page.getByRole('dialog', {
+            name: 'Discard unsaved changes?',
+          })
+          await expect(enabled).toBeFocused()
+          if (edited) await enabled.uncheck()
+          await page.keyboard.press('Escape')
+          if (edited) {
+            await expect(question).toHaveCount(1)
+            const keep = question.getByRole('button', { name: 'Keep editing' })
+            await expect(keep).toBeFocused()
+            await keep.click()
+            await expect(question).toHaveCount(0)
+            await expect(enabled).not.toBeChecked()
+            await expect(enabled).toBeFocused()
+            await page.keyboard.press('Escape')
+            await expect(question).toHaveCount(1)
+            await question
+              .getByRole('button', { name: 'Discard', exact: true })
+              .click()
+          }
+          await expect(question).toHaveCount(0)
+          await expect(editor).toHaveCount(0)
+          await expect(drawer).toBeVisible()
+          await expect(change).toBeFocused()
+          await page.keyboard.press('Escape')
+          await expect(drawer).toHaveCount(0)
+          await expect(open).toBeFocused()
+        },
+      )
+    }
     await t.test(
       'a retry holds the drawer until the requested enrolment is recorded',
       async () => {
