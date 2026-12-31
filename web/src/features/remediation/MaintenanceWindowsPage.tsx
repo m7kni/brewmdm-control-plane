@@ -164,8 +164,10 @@ function Population({
     <div>
       <p role="status">
         {impact.endpoints} distinct{' '}
-        {impact.endpoints === 1 ? 'endpoint' : 'endpoints'} in the selected
-        groups now.
+        {impact.endpoints === 1
+          ? 'agent-managed device'
+          : 'agent-managed devices'}{' '}
+        in the selected groups now.
         {impact.mdmOnly > 0
           ? ` ${impact.mdmOnly} MDM-only group ${impact.mdmOnly === 1 ? 'member is' : 'members are'} outside this scope.`
           : ''}

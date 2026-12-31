@@ -18809,13 +18809,13 @@ test('quiet hours reviews named current members and requires review after a memb
   await dialog.getByLabel('Name', { exact: true }).fill('Fixture freeze')
   await dialog.getByRole('radio', { name: 'Selected device groups' }).check()
   await dialog.getByRole('checkbox', { name: 'Select Fixture phones' }).check()
-  await expect(review).toContainText('0 distinct endpoints')
+  await expect(review).toContainText('0 distinct agent-managed devices')
   await expect(review).toContainText('1 MDM-only group member is outside')
   await dialog
     .getByRole('checkbox', { name: 'Select Fixture lab Macs' })
     .check()
   await expect(review).toContainText(
-    '1 distinct endpoint in the selected groups now',
+    '1 distinct agent-managed device in the selected groups now',
   )
   await expect(review).toContainText('09:00 to 17:00')
 
@@ -18833,7 +18833,7 @@ test('quiet hours reviews named current members and requires review after a memb
   await expect(dialog.getByRole('alert')).toContainText(
     'Group membership changed',
   )
-  await expect(review).toContainText('2 distinct endpoints')
+  await expect(review).toContainText('2 distinct agent-managed devices')
   expect(writes).toBe(0)
 
   await submit.click()
