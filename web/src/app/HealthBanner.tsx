@@ -915,6 +915,27 @@ export function HealthStrip({
   // including when two event times differ by less than a millisecond.
   const latest = emergency[0]
   const count = emergency.length
+  // Keep stopped work, credential alarms and emergency events in view.
+  // Group repeated provider and delivery notices without losing their remedies.
+  const routine = health.filter(({ id }) =>
+    /^(advisory|notification):/u.test(id),
+  )
+  const urgent = health.filter((item) => !routine.includes(item))
+  const warnings = (items: readonly HealthStripCondition[]) =>
+    items.map((condition) => (
+      <li key={condition.id}>
+        {condition.message}{' '}
+        {condition.href !== null ? (
+          isRunbookHref(condition.href) ? (
+            <a href={condition.href} target="_blank" rel="noopener noreferrer">
+              {condition.linkLabel ?? 'Review'}
+            </a>
+          ) : (
+            <Link to={condition.href}>{condition.linkLabel ?? 'Review'}</Link>
+          )
+        ) : null}
+      </li>
+    ))
   return (
     <section
       className="platform-health-banner"
@@ -922,31 +943,12 @@ export function HealthStrip({
     >
       <Icon name="triangle-alert" size={18} />
       <div>
-        <div className="platform-health-banner__heading">
-          <h2 id="platform-health-title">Platform health needs attention</h2>
-          <Link to="/settings/system">Open System settings</Link>
-        </div>
+        <h2 className="sr-only" id="platform-health-title">
+          Platform health needs attention
+        </h2>
         <ul>
-          {health.map((condition) => (
-            <li key={condition.id}>
-              {condition.message}{' '}
-              {condition.href !== null ? (
-                isRunbookHref(condition.href) ? (
-                  <a
-                    href={condition.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {condition.linkLabel ?? 'Review'}
-                  </a>
-                ) : (
-                  <Link to={condition.href}>
-                    {condition.linkLabel ?? 'Review'}
-                  </Link>
-                )
-              ) : null}
-            </li>
-          ))}
+          {warnings(urgent)}
+          {warnings(routine.slice(0, 1))}
           {latest?.occurredAt === undefined ? null : (
             <li>
               {`${count} emergency access ${count === 1 ? 'event' : 'events'}${latest.moreEmergencyEvents ? ' shown' : ''}. Latest: `}
@@ -973,6 +975,16 @@ export function HealthStrip({
             </li>
           )}
         </ul>
+        {routine.length > 1 && (
+          <details>
+            <summary>
+              {routine.length - 1} more{' '}
+              {routine.length === 2 ? 'warning' : 'warnings'}
+            </summary>
+            <ul>{warnings(routine.slice(1))}</ul>
+          </details>
+        )}
+        <Link to="/settings/system">Open System settings</Link>
       </div>
       {onDismiss === undefined ? null : (
         <button
@@ -980,7 +992,7 @@ export function HealthStrip({
           type="button"
           onClick={onDismiss}
         >
-          Dismiss
+          Hide strip
         </button>
       )}
     </section>

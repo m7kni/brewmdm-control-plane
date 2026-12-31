@@ -107,10 +107,10 @@ async function openItem(t, item, readDetail) {
     return route.fulfill({ status: 404 })
   })
   const page = await context.newPage()
-  await page.goto(`${origin}/library`)
+  await page.goto(`${origin}/software`)
   await page.locator('#console-content').waitFor({ timeout: 20_000 })
   await page
-    .getByRole('navigation', { name: 'Library navigation', exact: true })
+    .getByRole('navigation', { name: 'Software navigation', exact: true })
     .getByRole('link', { name: 'Signed packages', exact: true })
     .click()
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)

@@ -1,6 +1,6 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { useCapability } from '../../auth/CapabilityContext'
 import {
   Badge,
@@ -272,8 +272,9 @@ function BaselineRevisionsPanel() {
     <Panel>
       <header className="ui-panel__header">
         <div className="ui-panel__heading">
-          <p className="ui-panel__eyebrow">Immutable revisions</p>
-          <h2 className="ui-panel__title">Published baseline</h2>
+          <h2 className="ui-panel__title" id="baseline-revisions">
+            Published baseline
+          </h2>
         </div>
       </header>
       {state.kind === 'loading' ? <Skeleton /> : null}
@@ -354,7 +355,11 @@ function BaselineRevisionsPanel() {
               <Field id="baseline-diff-from" label="From revision">
                 <NativeSelect
                   value={from}
-                  onChange={(event) => setFrom(event.currentTarget.value)}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setFrom(event.currentTarget.value)
+                    setDiff(null)
+                  }}
                 >
                   {revisionOptions}
                 </NativeSelect>
@@ -362,7 +367,11 @@ function BaselineRevisionsPanel() {
               <Field id="baseline-diff-to" label="To revision">
                 <NativeSelect
                   value={to}
-                  onChange={(event) => setTo(event.currentTarget.value)}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setTo(event.currentTarget.value)
+                    setDiff(null)
+                  }}
                 >
                   {revisionOptions}
                 </NativeSelect>
@@ -374,7 +383,14 @@ function BaselineRevisionsPanel() {
           </form>
           {diff ? (
             <>
-              <pre data-testid="baseline-diff" tabIndex={0}>
+              <p>
+                Changes from revision {from} to {to}
+              </p>
+              <pre
+                className="max-w-full overflow-auto"
+                data-testid="baseline-diff"
+                tabIndex={0}
+              >
                 {diff.text}
               </pre>
               <Button
@@ -395,6 +411,11 @@ function BaselineRevisionsPanel() {
 
 export function MDMBaselinePage() {
   const mayReadControls = useCapability('fleet.read')
+  const { pathname, search, hash } = useLocation()
+  useEffect(() => {
+    if (hash === '#baseline-revisions')
+      document.getElementById('baseline-revisions')?.scrollIntoView()
+  }, [hash])
   const [parameters, setParameters] = useSearchParams()
   const controlSearch = parameters.get('control') ?? ''
   const [controlSearchDraft, writeControlSearch] =
@@ -476,7 +497,19 @@ export function MDMBaselinePage() {
     <ListPage
       eyebrow="Compliance"
       title="macOS baseline"
-      description="The macOS security baseline as a rule set: each control with the Macs passing, failing and not yet saying."
+      description="Investigate baseline control results and review published revisions."
+      actions={
+        <>
+          <Link
+            to={`/compliance?rules=failing&q=${encodeURIComponent('declaration drift')}`}
+          >
+            Declaration drift
+          </Link>
+          <Link to={`${pathname}${search}#baseline-revisions`}>
+            Published revisions
+          </Link>
+        </>
+      }
       about="Control counts come from Macs reporting back. Each count opens All devices filtered to that outcome. Below the controls, the portable baseline is published as immutable revisions you can export and compare, and tenant bindings supply the private values it refers to by placeholder."
       filters={
         mayReadControls ? (

@@ -61,34 +61,45 @@ export function DeviceGroupPolicyPicker({
         <p>No device groups without an intent.</p>
       ) : null}
       {available.length > 0 ? (
-        <ul>
-          {available.map((group) => (
-            <li key={group.id}>
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  onChoose({
-                    role: group.id as Scope,
-                    groupName: group.name,
-                    groupPriority: 1,
-                    intent: null,
-                    intentRevision: 0,
-                    intentSetAt: null,
-                    resolutionRevision: 0,
-                    accepted: null,
-                    preview: null,
-                    groups: [],
-                    heldDevices: [],
-                    storedGroups: [],
-                    error: '',
-                  })
-                }
-              >
-                {group.name}
-              </Button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <p>
+            Saving an intent sets policy for matching Macs. The resolver
+            determines which devices receive a target.
+          </p>
+          <ul>
+            {available.map((group) => (
+              <li key={group.id}>
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    onChoose({
+                      role: group.id as Scope,
+                      groupName: group.name,
+                      groupPriority: 1,
+                      intent: null,
+                      intentRevision: 0,
+                      intentSetAt: null,
+                      resolutionRevision: 0,
+                      accepted: null,
+                      preview: null,
+                      groups: [],
+                      heldDevices: [],
+                      storedGroups: [],
+                      error: '',
+                    })
+                  }
+                >
+                  {group.name}
+                </Button>{' '}
+                <span className="text-ink-soft">
+                  {group.memberCount} saved{' '}
+                  {group.memberCount === 1 ? 'member' : 'members'} · revision{' '}
+                  {group.currentRevision}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
       {cursor !== null && !failed ? (
         <Button

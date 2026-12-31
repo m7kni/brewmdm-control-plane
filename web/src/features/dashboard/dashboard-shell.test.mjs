@@ -203,6 +203,9 @@ test(
     await expect(oldPackage).toHaveCount(0)
     await settle(dashboardPath, fleet)
     await expect(snapshot).toBeVisible()
+    await page
+      .getByText('Device counts, package details and observation sources')
+      .click()
     await expect(oldPackage).toBeVisible()
     await expect(snapshot).toContainText(/^Fleet read just now/u)
   },
@@ -351,6 +354,9 @@ test(
       page.getByText('Partial evidence', { exact: true }),
     ).toBeVisible()
     await settle(dashboardPath, { ...refreshedFleet, mdmPushExpiry: expired })
+    await page
+      .getByText('Device counts, package details and observation sources')
+      .click()
     await expect(
       page.getByRole('link', { name: refreshedPackage, exact: true }),
     ).toBeVisible()

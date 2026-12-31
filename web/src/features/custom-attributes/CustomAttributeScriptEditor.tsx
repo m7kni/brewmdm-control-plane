@@ -1,6 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useContext, useRef, useState, type ReactNode } from 'react'
 import { NativeSelect } from '@m7kni/ui'
 import { Link } from 'react-router'
+import { CapabilityContext } from '../../auth/CapabilityContext'
+import { consoleLinkVisible } from '../../lib/console-links'
 import scriptLimits from '../../../../internal/customattribute/script-limits.v1.json' with { type: 'json' }
 import { Button, ConfirmWithBlastRadius, Dialog, Field } from '../../components'
 import {
@@ -58,11 +60,19 @@ export function withDefinitionScript(
 }
 
 export function ScriptScheduleNote() {
+  const session = useContext(CapabilityContext)
+  const canOpenSettings =
+    session !== null && consoleLinkVisible('runtime-settings', session)
   return (
     <p>
       Publishing sends the script to every Mac whose agent can run it. It runs
       on the schedule in{' '}
-      <Link to={settingHref(scriptScheduleSettingKey)}>Settings</Link>.
+      {canOpenSettings ? (
+        <Link to={settingHref(scriptScheduleSettingKey)}>Settings</Link>
+      ) : (
+        'Settings'
+      )}
+      .
     </p>
   )
 }

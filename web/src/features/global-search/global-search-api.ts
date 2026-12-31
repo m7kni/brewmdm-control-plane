@@ -118,6 +118,7 @@ type PageRoute = Pick<
   | 'path'
   | 'label'
   | 'section'
+  | 'searchTerms'
   | 'capability'
   | 'alternateCapability'
   | 'deviceGroupScoped'
@@ -617,7 +618,9 @@ export function pageSearchResults(
       (route) =>
         !route.path.includes(':') &&
         consoleRouteVisible(route, hasCapability, deviceGroupScoped) &&
-        `${route.label} ${route.section}`.toLocaleLowerCase().includes(query),
+        `${route.label} ${route.section} ${route.searchTerms ?? ''}`
+          .toLocaleLowerCase()
+          .includes(query),
     )
     .slice(0, resultLimitPerKind)
     .map((route) => ({

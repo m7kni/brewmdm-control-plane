@@ -666,3 +666,104 @@ test(
     await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0)
   },
 )
+
+test(
+  'Ubuntu activity uses the browser read contract for empty, failed, restricted and populated runs',
+  { timeout: 60000 },
+  async (t) => {
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0, ws: false },
+    })
+    t.after(() => server.close())
+    await server.listen()
+    const origin = 'http://127.0.0.1:' + server.httpServer.address().port
+    const browser = await chromium.launch(browserLaunchOptions())
+    t.after(() => browser.close())
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    const endpoint = '/api/v1/ubuntu-security-updates'
+    const list = '/activity/ubuntu-security-updates'
+    const nonReads = []
+    let state = 'empty'
+    let missingHeader = false
+    await page.route('**/*', (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (url.origin !== origin) return route.abort()
+      if (!url.pathname.startsWith('/api/')) return route.continue()
+      if (request.method() !== 'GET') {
+        nonReads.push(request.method())
+        return route.abort()
+      }
+      if (url.pathname === '/api/v1/session')
+        return route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=synthetic-csrf; Path=/; Secure; SameSite=Strict',
+          },
+          json: {
+            authenticated: true,
+            userId,
+            displayName: 'Fixture operator',
+            role: 'custom',
+            ownerAuthority: false,
+            scope: 'general',
+            capabilities: ['operations.read'],
+            idleExpiresAt: future,
+            absoluteExpiresAt: future,
+          },
+        })
+      if (url.pathname.startsWith(endpoint)) {
+        if (request.headers()['x-csrf-token'] !== 'synthetic-csrf') {
+          missingHeader = true
+          return route.fulfill({ status: 403 })
+        }
+        if (state === 'empty')
+          return route.fulfill({ json: { items: [], nextCursor: null } })
+        if (state === 'failed') return route.fulfill({ status: 503 })
+        if (state === 'restricted') return route.fulfill({ status: 403 })
+      }
+      const answer = consoleAnswer(url.pathname, url)
+      return answer === undefined
+        ? route.fulfill({ status: 503 })
+        : route.fulfill({ json: answer })
+    })
+    const main = page.locator('main')
+    await page.goto(origin + list)
+    await expect(
+      main,
+      'an authorised read with the browser header shows the empty list',
+    ).toContainText('No authorised Ubuntu security update runs')
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
+    state = 'failed'
+    await refresh.click()
+    const retry = page.getByRole('button', { name: 'Try again', exact: true })
+    await expect(retry).toBeVisible()
+    await expect(main).not.toContainText(
+      'No authorised Ubuntu security update runs',
+    )
+    state = 'loaded'
+    await retry.click()
+    const row = main
+      .getByRole('link', { name: 'View details', exact: true })
+      .first()
+    await expect(row).toBeVisible()
+    await expect(main.locator('a[href^="/devices/"]')).toHaveCount(0)
+    await row.click()
+    await expect(
+      main.locator('section[aria-label="APT transaction result"]'),
+    ).toBeVisible()
+    await main
+      .getByRole('link', { name: 'Back to Ubuntu security updates' })
+      .click()
+    await expect(row).toBeVisible()
+    state = 'restricted'
+    await refresh.click()
+    await expect(row).toHaveCount(0)
+    await expect(main).not.toContainText(
+      'No authorised Ubuntu security update runs',
+    )
+    await expect(main).toContainText('not permitted')
+    assert.equal(missingHeader, false)
+    assert.deepEqual(nonReads, [])
+  },
+)

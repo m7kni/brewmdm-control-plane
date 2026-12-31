@@ -123,6 +123,19 @@ export function conformanceByDevice(
   return byDevice
 }
 
+function latestConformanceTimes(page: ConformancePage | null) {
+  const latest = new Map<string, string>()
+  for (const item of page?.items ?? []) {
+    const previous = latest.get(item.finding)
+    if (
+      previous === undefined ||
+      Date.parse(item.collectedAt) > Date.parse(previous)
+    )
+      latest.set(item.finding, item.collectedAt)
+  }
+  return latest
+}
+
 const partialConformance =
   'Conformance findings are incomplete. A device without a returned finding for a rule counts as unknown for that rule.'
 
@@ -138,19 +151,22 @@ async function loadDeclarationDrift(
 ): Promise<{
   readonly verdicts: NonNullable<ComplianceEvidence['declarationDrift']>
   readonly truncated: boolean
+  readonly readAt: string | null
 }> {
+  let readAt: string | null = null
   const verdicts = new Map<string, MDMDeclarationDriftVerdict>()
   let cursor: string | undefined
   for (let page = 0; page < pageLimit; page++) {
     const next = await api.getMDMDeclarationDrift(cursor)
+    readAt ??= next.readAt
     for (const item of next.items) {
       if (item.channel === 'device')
         verdicts.set(item.enrolmentId, item.verdict)
     }
-    if (next.nextCursor === null) return { verdicts, truncated: false }
+    if (next.nextCursor === null) return { verdicts, truncated: false, readAt }
     cursor = next.nextCursor
   }
-  return { verdicts, truncated: true }
+  return { verdicts, truncated: true, readAt }
 }
 
 export interface EvidenceResult {
@@ -245,6 +261,8 @@ export interface ComplianceSources {
   readonly rows: readonly AllDevicesRow[]
   readonly index: ComplianceIndex | null
   readonly fleet: Fleet | null
+  readonly conformanceTimes?: ReadonlyMap<string, string>
+  readonly driftReadAt?: string | null
   readonly evidence: ComplianceEvidence
   /** Each source that could not provide counts, by name. */
   readonly unavailable: ReadonlySet<ComplianceSourceName>
@@ -356,6 +374,10 @@ export async function loadComplianceSources(
       groups: null,
     }),
     index,
+    conformanceTimes: latestConformanceTimes(
+      conformance.status === 'fulfilled' ? conformance.value : null,
+    ),
+    driftReadAt: drift.status === 'fulfilled' ? drift.value?.readAt : null,
     fleet: posture.status === 'fulfilled' ? posture.value : null,
     evidence: {
       conformance:

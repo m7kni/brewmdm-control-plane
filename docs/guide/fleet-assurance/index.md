@@ -13,11 +13,19 @@ Owners and Admins can open **Devices > All devices > Suggested links** and selec
 
 ## Find the devices behind a compliance result
 
-1. Open **Compliance > Overview**. Choose a passing, failing or unknown count to open **All devices** filtered to that rule and result. The rule matters: a posture verdict, a Homebrew policy deviation and declaration drift answer different questions about the same device.
-2. For a posture result, open **Compliance > Device posture** or the **Compliance** tab on the device record. Read the individual rule, its reason and any exception before acting. **Unknown** means the evidence does not support a verdict; **Stale** means the evidence is too old to rely on. Neither is a pass. An unavailable source on the Overview is not a count of zero.
-3. Use **Check policies** from **Device posture** to see which checks apply to a group. Devices without a group policy use their platform's default checks. An exception sets aside a rule until it expires; it does not change the device or supply missing evidence. After a change, look for a new observation rather than treating a saved policy or a command acknowledgement as proof.
+1. Open **Compliance > Overview**. Search rules or filter the findings table, then choose **Inspect** beside a failing or unknown count to see the matching devices and their evidence. A count also opens **All devices** filtered to that rule and result. The rule matters: a posture verdict, a Homebrew policy deviation and declaration drift answer different questions about the same device.
+2. Open a device from the findings to inspect its **Compliance** tab; **Back to results** returns to the same finding. You can also open **Compliance > Device posture > Device evidence**. Read the individual rule, its reason and any exception before acting. **Unknown** includes stale evidence and evaluation errors; neither is a pass. An unavailable source on the Overview is not a count of zero.
+3. Use **Rules and exceptions** on **Device posture** to review posture rules and group exceptions. Use **Check policies** to see which checks apply to a group. Devices without a group policy use their platform's default checks. An exception sets aside a rule until it expires; it does not change the device or supply missing evidence. After a change, look for a new observation rather than treating a saved policy or a command acknowledgement as proof.
 
 If your access is limited to device groups, use the device record's **Compliance** tab. It shows the rule and exception details, but does not link to fleet posture rules or group exceptions. Device exceptions remain linked on the device record.
+
+## Review quiet hours
+
+Open **Compliance > Quiet hours** to create an interval that defers matching scheduled operations and automatic remediation. Choose the schedule, time basis and whole fleet or selected device groups. Review the timing and coverage before creating it.
+
+For selected groups, the review shows their current revisions and the number of distinct agent-managed devices. MDM-only group members are outside that scope. Future group members are covered as membership changes. If coverage is unavailable, select **Refresh group coverage** before creating the interval. If membership changes during creation, review the updated coverage and submit again.
+
+Open configured quiet hours to review their current coverage. Disabling or deleting them removes that deferral; other matching quiet hours still apply.
 
 ## Run a script when a Mac fails a check
 

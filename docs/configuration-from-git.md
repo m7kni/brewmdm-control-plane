@@ -91,7 +91,7 @@ Do the same on the other installation with the other environment.
 
 ## Plan and apply a change
 
-1. In **Settings > All settings**, open **Plan changes from Git** and choose
+1. In **Library > Change review**, open **Plan changes from Git** and choose
    **Prepare plan**. Check the commit and environment.
 2. Review each change. Every row shows the resource here and the resource in Git.
 3. Review **Differences between preprod and prod in Git**. It shows how the two
@@ -262,8 +262,8 @@ the saved repository.
 
 ### Compare a public repository without connecting it
 
-**Compare groups from GitHub** reads a public repository without the saved
-token. **Groups only** reads the three `groups.json` files. **All resources,
+In **Library > Change review**, **Compare groups from GitHub** reads a
+public repository without the saved token. **Groups only** reads the three `groups.json` files. **All resources,
 including settings** also requires `ade-definitions.json` and
 `profile-assignments.json` in each folder. Use `[]` for empty files.
 It reads static groups, settings and platform defaults where present.

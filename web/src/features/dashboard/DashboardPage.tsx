@@ -83,6 +83,7 @@ const dashboardDeviceLists = {
   stale: '/devices?liveness=stale&showHidden=1',
   neverSeen: '/devices?liveness=never-seen&showHidden=1',
   retired: '/devices?retired=true&showHidden=1',
+  revoked: '/devices?status=revoked&showHidden=1',
   policyDeviation: '/devices?policyDeviation=true&showHidden=1',
   policyReview: '#policy-deviations',
   attention: '/devices?view=triage&filter=attention',
@@ -345,7 +346,6 @@ export function DashboardContent({
           items={items}
           coverage={coverage}
           retainedSources={retainedSources}
-          canOpenTriage={access.fleet}
         />
         {maintenanceFailed ? (
           <p role="alert">
@@ -366,7 +366,6 @@ export function DashboardContent({
           />
         ) : null}
 
-        <FleetChanges items={items} />
         {fleet === null ? (
           <section aria-label="Loading dashboard" aria-busy="true">
             <Skeleton label="Loading dashboard" />
@@ -380,12 +379,6 @@ export function DashboardContent({
               >
                 Fleet health scorecards
               </h2>
-              {access.fleet ? (
-                <p>
-                  Dashboard counts include devices hidden from the Devices list
-                  for MDM inactivity where they meet the count’s criteria.
-                </p>
-              ) : null}
               <div className="dashboard-scorecards">
                 <CurrentEndpointsScorecard
                   dashboard={dashboard}
@@ -401,41 +394,63 @@ export function DashboardContent({
                   />
                 )}
               </div>
+              {access.fleet ? (
+                <p className="dashboard-panel__description">
+                  Dashboard counts include devices hidden from the Devices list
+                  for MDM inactivity where they meet the count’s criteria.
+                </p>
+              ) : null}
             </section>
 
-            <div className="dashboard-layout">
-              <div className="dashboard-layout__primary">
-                <div className="dashboard-two-up">
-                  <LivenessPanel dashboard={dashboard} access={access} />
-                  <OutdatedPanel dashboard={dashboard} access={access} />
+            <PolicyDeviationReview
+              tile={
+                access.fleet && access.policy
+                  ? dashboard.policyDeviation
+                  : undefined
+              }
+            />
+            <FleetChanges items={items} />
+            {access.fleet ? (
+              <nav className="dashboard-history" aria-label="Lifecycle history">
+                <strong>Lifecycle history</strong>
+                <Link to={dashboardDeviceLists.retired}>Retired devices</Link>
+                <Link to={dashboardDeviceLists.revoked}>Revoked agents</Link>
+                <Link to={dashboardDeviceLists.attention}>
+                  Previous triage (includes inactive records)
+                </Link>
+              </nav>
+            ) : null}
+            <details className="dashboard-breakdowns">
+              <summary>
+                Device counts, package details and observation sources
+              </summary>
+              <div className="dashboard-layout">
+                <div className="dashboard-layout__primary">
+                  <div className="dashboard-two-up">
+                    <LivenessPanel dashboard={dashboard} access={access} />
+                    <OutdatedPanel dashboard={dashboard} access={access} />
+                  </div>
                 </div>
-                <PolicyDeviationReview
-                  tile={
-                    access.fleet && access.policy
-                      ? dashboard.policyDeviation
-                      : undefined
-                  }
-                />
+                <aside className="dashboard-layout__side">
+                  <Panel>
+                    <header className="dashboard-panel__heading">
+                      <p className="ui-panel__eyebrow">Platform</p>
+                      <h2 className="ui-panel__title">Control plane</h2>
+                    </header>
+                    <p className="dashboard-panel__description">
+                      Service and maintenance health is available on the system
+                      page.
+                    </p>
+                    <Link to="/settings/system">View system health</Link>
+                  </Panel>
+                  <ProjectionSourcesPanel
+                    dashboard={dashboard}
+                    access={access}
+                    pushExpiry={push.evidence}
+                  />
+                </aside>
               </div>
-              <aside className="dashboard-layout__side">
-                <Panel>
-                  <header className="dashboard-panel__heading">
-                    <p className="ui-panel__eyebrow">Platform</p>
-                    <h2 className="ui-panel__title">Control plane</h2>
-                  </header>
-                  <p className="dashboard-panel__description">
-                    Service and maintenance health is available on the system
-                    page.
-                  </p>
-                  <Link to="/settings/system">View system health</Link>
-                </Panel>
-                <ProjectionSourcesPanel
-                  dashboard={dashboard}
-                  access={access}
-                  pushExpiry={push.evidence}
-                />
-              </aside>
-            </div>
+            </details>
             {access.fleet && fleet.status === 'loaded' ? (
               <FleetTrends
                 metrics={
@@ -616,9 +631,9 @@ function PolicyDeviationReview({
               Review Homebrew policy deviations
             </Link>
             {' · '}
-            <Link to={dashboardDeviceLists.attention}>
-              Review MDM posture in triage
-            </Link>
+            <Link to="/compliance/device-posture">Investigate MDM posture</Link>
+            . The posture list covers all visible devices. It does not reproduce
+            this combined count.
           </p>
         ) : null}
         <Table
@@ -626,7 +641,11 @@ function PolicyDeviationReview({
           columns={policyDeviceColumns}
           rows={tile.devices}
           rowKey={(device) => `${device.source}:${device.id}`}
-          rowHref={(device) => deviceRecordHref(device.source, device.id)}
+          rowHref={(device) =>
+            deviceRecordHref(device.source, device.id, 'compliance', {
+              returnTo: '/#policy-deviations',
+            })
+          }
           density="dense"
         />
       </Panel>
@@ -991,12 +1010,10 @@ function AttentionPanel({
   items,
   coverage,
   retainedSources,
-  canOpenTriage,
 }: {
   readonly items: readonly DashboardAttentionItem[]
   readonly coverage: ReturnType<typeof dashboardAttentionCoverage>
   readonly retainedSources: readonly string[]
-  readonly canOpenTriage: boolean
 }) {
   const attention = items.filter((item) => item.priority < priority.routine)
   return (
@@ -1005,15 +1022,7 @@ function AttentionPanel({
         <div>
           <h2 className="ui-panel__title">Needs attention</h2>
           <p className="dashboard-panel__description">
-            Open a finding to investigate it in the console.
-            {canOpenTriage ? (
-              <>
-                {' '}
-                <Link to={dashboardDeviceLists.attention}>
-                  Open fleet triage
-                </Link>
-              </>
-            ) : null}
+            Counts use the population and observation shown on each row.
           </p>
         </div>
         <Badge tone={coverage === null ? 'outline' : 'warn'}>
@@ -1264,7 +1273,7 @@ function collectDashboardAttentionItems(
       href:
         evidence === undefined
           ? consoleHref('mdm-posture')
-          : `${deviceRecordHref('enrolment', evidence.enrolmentId, 'compliance')}#${declarationFocusPrefix}${evidence.focusKey}`,
+          : `${deviceRecordHref('enrolment', evidence.enrolmentId, 'compliance', { returnTo: '/#invalid-declarations' })}#${declarationFocusPrefix}${evidence.focusKey}`,
       actionLabel:
         evidence === undefined
           ? 'Open device posture'
@@ -1275,7 +1284,7 @@ function collectDashboardAttentionItems(
         evidence === undefined ? priority.aggregateFailure : priority.failed,
       source:
         evidence === undefined
-          ? 'MDM declaration status (fleet aggregate time)'
+          ? 'MDM declaration status (fleet aggregate time). Device posture shows the wider fleet.'
           : 'MDM declaration status report',
       state: 'Invalid',
       title: 'Invalid MDM declarations',
@@ -1382,8 +1391,14 @@ function collectDashboardAttentionItems(
     const href = access.fleet ? policyDeviationHref(policy) : undefined
     items.push({
       count: policy.count,
-      detail: 'Active devices with a recorded policy deviation.',
-      href,
+      detail:
+        href === undefined
+          ? 'Aggregate only. The combined read has no matching device list. Review the evidence by channel.'
+          : 'Active devices with a recorded policy deviation.',
+      href: href ?? (access.fleet ? consoleHref('mdm-posture') : undefined),
+      ...(href === undefined && access.fleet
+        ? { actionLabel: 'Investigate MDM posture' }
+        : {}),
       ...(href === dashboardDeviceLists.policyReview
         ? { actionLabel: 'Review policy deviations' }
         : {}),
@@ -1461,7 +1476,14 @@ const attentionColumns: readonly TableColumn<DashboardAttentionItem>[] = [
     header: 'Finding',
     primary: true,
     render: (item) => (
-      <span className="dashboard-attention__title">
+      <span
+        className="dashboard-attention__title"
+        id={
+          item.title === 'Invalid MDM declarations'
+            ? 'invalid-declarations'
+            : undefined
+        }
+      >
         <Icon name={item.icon} size={16} />
         {item.title}
       </span>

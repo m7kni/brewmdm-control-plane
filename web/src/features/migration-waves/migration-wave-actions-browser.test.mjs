@@ -241,3 +241,157 @@ test(
     expect(posts).toEqual([])
   },
 )
+
+test(
+  'migration refusal and Apple acceptance stay separate from a device check-in',
+  { timeout: 60_000 },
+  async (t) => {
+    const page = await browser.newPage()
+    t.after(() => page.close())
+    const requests = []
+    let accept = false
+    let observed = false
+    const enrolmentId = '44444444-4444-4444-8444-444444444444'
+    await page.route('**/api/v1/**', (route) => {
+      const { pathname } = new URL(route.request().url())
+      switch (pathname) {
+        case '/api/v1/session':
+          return session(route)
+        case '/api/v1/oidc/connection':
+          return route.fulfill({ json: owner.getOIDCConnection })
+        case wavePath:
+          return route.fulfill({ json: { wave } })
+        case `${wavePath}/devices`:
+          return route.fulfill({
+            json: {
+              devices: [
+                observed
+                  ? {
+                      ...device('SYN1', null),
+                      state: 'moved',
+                      reason: 'managed-migration',
+                      movedAt: at,
+                      enrolmentId,
+                    }
+                  : device('SYN1', null),
+                device('SYN2', null),
+              ],
+              nextCursor: null,
+            },
+          })
+        case `${wavePath}/apple-business-activities`:
+          requests.push(route.request().postDataJSON())
+          return route.fulfill({
+            json: {
+              activity: accept
+                ? { outcome: 'submitted', cause: null }
+                : { outcome: 'refused', cause: 'fixture-refusal' },
+              submittedDevices: 2,
+              remainingDevices: 0,
+              skipped: [],
+            },
+          })
+        default:
+          return route.fulfill({ status: 503 })
+      }
+    })
+    await page.goto(`${origin}/devices/enrolment/migration/${waveId}`)
+    const schedule = async () => {
+      await page
+        .getByRole('button', { name: 'Schedule migration', exact: true })
+        .click()
+      const dialog = page.getByRole('dialog')
+      const later = new Date(Date.now() + 72 * 3_600_000)
+      const local = new Date(
+        later.getTime() - later.getTimezoneOffset() * 60_000,
+      )
+      await dialog
+        .getByLabel('Deadline (local time)')
+        .fill(local.toISOString().slice(0, 16))
+      await expect(dialog).toContainText('2 devices in the wave Pilot.')
+      await dialog
+        .getByRole('button', { name: 'Schedule migration', exact: true })
+        .click()
+    }
+    await schedule()
+    await expect(page.getByText(/was refused: fixture refusal/)).toBeVisible()
+    expect(requests).toHaveLength(1)
+    accept = true
+    await schedule()
+    await expect(
+      page.getByText(/Apple accepted the request for 2 devices/),
+    ).toBeVisible()
+    const table = page.getByRole('table', { name: 'Devices in this wave' })
+    await expect(
+      table.getByRole('link', { name: 'SYN1', exact: true }),
+    ).toHaveCount(0)
+    await expect(
+      table.getByRole('row').filter({ hasText: 'SYN1' }),
+    ).toContainText('Waiting')
+
+    observed = true
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await expect(
+      table.getByRole('link', { name: 'SYN1', exact: true }),
+    ).toHaveAttribute('href', `/devices/enrolments/${enrolmentId}`)
+    await expect(
+      table.getByRole('link', { name: 'SYN2', exact: true }),
+    ).toHaveCount(0)
+    expect(requests).toHaveLength(2)
+    expect(
+      requests.map(({ type, confirmedServerId, expectedRevision }) => ({
+        type,
+        confirmedServerId,
+        expectedRevision,
+      })),
+    ).toEqual([
+      { type: 'schedule', confirmedServerId: 'server-1', expectedRevision: 1 },
+      { type: 'schedule', confirmedServerId: 'server-1', expectedRevision: 1 },
+    ])
+  },
+)
+
+test(
+  'a closed migration wave returns to the same closed list filter',
+  { timeout: 60_000 },
+  async (t) => {
+    const page = await browser.newPage()
+    t.after(() => page.close())
+    const closedWave = { ...wave, closedAt: at, name: 'Closed pilot' }
+    await page.route('**/api/v1/**', (route) => {
+      const url = new URL(route.request().url())
+      switch (url.pathname) {
+        case '/api/v1/session':
+          return session(route)
+        case '/api/v1/oidc/connection':
+          return route.fulfill({ json: owner.getOIDCConnection })
+        case '/api/v1/mdm/migration-waves':
+          return route.fulfill({
+            json: {
+              waves:
+                url.searchParams.get('closed') === 'true' ? [closedWave] : [],
+              nextCursor: null,
+            },
+          })
+        case wavePath:
+          return route.fulfill({ json: { wave: closedWave } })
+        case `${wavePath}/devices`:
+          return route.fulfill({ json: { devices: [], nextCursor: null } })
+        default:
+          return route.fulfill({ status: 503 })
+      }
+    })
+    const list = '/devices/enrolment/migration'
+    await page.goto(origin + list)
+    const filter = page.getByRole('combobox', { name: 'Show' })
+    await filter.selectOption('closed')
+    await expect(page).toHaveURL(`${origin}${list}?show=closed`)
+    await page.getByRole('link', { name: 'Closed pilot', exact: true }).click()
+    await expect(page).toHaveURL(`${origin}${list}/${waveId}?show=closed`)
+    await page.locator(`a[href="${list}?show=closed"]`).click()
+    await expect(filter).toHaveValue('closed')
+    await expect(
+      page.getByRole('link', { name: 'Closed pilot', exact: true }),
+    ).toBeVisible()
+  },
+)

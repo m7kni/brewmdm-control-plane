@@ -185,9 +185,12 @@ for (const colorScheme of ['light', 'dark']) {
         page.getByText('No devices yet', { exact: true }),
       ).toBeVisible()
 
-      await rail.getByRole('link', { name: 'Dashboard', exact: true }).click()
+      await rail.getByRole('link', { name: 'Overview', exact: true }).click()
       await page
-        .getByRole('link', { name: 'Open fleet triage', exact: true })
+        .getByRole('link', {
+          name: 'Previous triage (includes inactive records)',
+          exact: true,
+        })
         .click()
       await check(page).toHaveURL(/\/devices\?view=triage&filter=attention$/u)
       await check(

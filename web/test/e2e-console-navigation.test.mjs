@@ -21,6 +21,7 @@ test('the ordinary e2e suite contains only the smoke', () => {
     'console-smoke.spec.ts',
     'console-truth.spec.mjs',
     'dialog-drafts.spec.ts',
+    'enrolment-journeys.spec.ts',
   ])
 })
 

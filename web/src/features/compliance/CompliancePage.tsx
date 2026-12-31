@@ -1,12 +1,14 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useState } from 'react'
-import { Link, parsePath, useSearchParams } from 'react-router'
-import {
-  consoleRouteForPath,
-  consoleRouteVisible,
-} from '../../app/route-manifest'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { FleetTrends } from '../dashboard/fleet-trends'
+import type { Device } from '../mdm-posture/posture-api'
+import { deviceRecordHref } from '../device-record/device-record-addressing'
+import {
+  deviceListPlatformLabels,
+  type AllDevicesRow,
+} from '../fleet/all-devices-model'
 import {
   Button,
   EmptyState,
@@ -21,7 +23,8 @@ import {
   Table,
   Timestamp,
 } from '../../components'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { changedParameters } from '../../lib/url-parameters'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
@@ -35,18 +38,24 @@ import {
   complianceOutcomeLabels,
   complianceOutcomes,
   complianceRules,
+  complianceSelectionParameter,
   countRule,
+  filterByCompliance,
+  parseComplianceSelection,
   postureRules,
+  postureStateOf,
   ruleFilter,
   ruleSetDefinitions,
   type ComplianceOutcome,
   type ComplianceRule,
+  type ComplianceSelection,
   type RuleCounts,
   type RuleFilter,
   type RuleSetDefinition,
-  type RuleSetId,
 } from './compliance-model'
 import {
+  groupExceptionsAnchor,
+  postureResultAnchor,
   platformDelayIsUnset,
   platformLabel,
   updateDelayHref,
@@ -67,6 +76,9 @@ interface OverviewRow {
   readonly passing: number | null
   readonly failing: number | null
   readonly unknown: number | null
+  readonly sourceTime: string | null
+  readonly stale: number
+  readonly evaluationErrors: number
   readonly unsetDelays: readonly UpdateDelayPlatform[]
 }
 
@@ -82,8 +94,35 @@ function ruleRows(
       rule.key === 'posture.os-current' && counts !== null
         ? sources.fleet
         : null
+    let stale = 0
+    let evaluationErrors = 0
+    if (rule.key.startsWith('posture.') && counts !== null) {
+      for (const row of sources.rows) {
+        const state = postureStateOf(
+          rule.key.slice('posture.'.length),
+          row,
+          sources.index,
+        )
+        if (state === 'stale') stale++
+        if (state === 'evaluation-error') evaluationErrors++
+      }
+    }
+    const source = sourceOf(rule)
+    const sourceTime =
+      source === 'posture'
+        ? sources.fleet?.asOf
+        : source === 'declaration-drift'
+          ? sources.driftReadAt
+          : source === 'conformance'
+            ? sources.conformanceTimes?.get(
+                rule.key.slice('conformance.'.length),
+              )
+            : null
     return {
       rule,
+      sourceTime: sourceTime ?? null,
+      stale,
+      evaluationErrors,
       passing: counts?.passing ?? null,
       failing: counts?.failing ?? null,
       unknown: counts?.unknown ?? null,
@@ -153,22 +192,38 @@ function CountLink({
 export function RuleSetTable({
   definition,
   rows,
+  findingHref,
 }: {
-  readonly definition: RuleSetDefinition
+  readonly definition?: RuleSetDefinition
   readonly rows: readonly OverviewRow[]
+  readonly findingHref?: (key: string, outcome: ComplianceOutcome) => string
 }) {
   return (
     <Table
-      caption={`${definition.title}: devices passing, failing and unknown per rule`}
+      caption={
+        definition
+          ? `${definition.title}: devices passing, failing and unknown per rule`
+          : 'Compliance findings by rule'
+      }
       rowKey={(row) => row.rule.key}
       rows={rows}
       columns={[
         {
           key: 'rule',
           header: 'Rule',
+          primary: true,
           render: (row) => (
             <div className="flex min-w-0 flex-col gap-1">
               <strong>{row.rule.label}</strong>
+              {findingHref ? (
+                <span className="text-ink-soft">
+                  {
+                    ruleSetDefinitions.find(
+                      (set) => set.id === row.rule.ruleSet,
+                    )?.title
+                  }
+                </span>
+              ) : null}
               {row.rule.detail === null ? null : (
                 <span className="text-ink-soft">{row.rule.detail}</span>
               )}
@@ -187,73 +242,116 @@ export function RuleSetTable({
             row[outcome] === null ? (
               <span className="text-ink-muted">Unavailable</span>
             ) : (
-              <CountLink
-                rule={row.rule}
-                outcome={outcome}
-                value={row[outcome]}
-              />
+              <>
+                <CountLink
+                  rule={row.rule}
+                  outcome={outcome}
+                  value={row[outcome]}
+                />
+                {findingHref && row[outcome] > 0 && outcome !== 'passing' ? (
+                  <Link
+                    className="block"
+                    to={findingHref(row.rule.key, outcome)}
+                    aria-label={`Inspect ${outcome} devices for ${row.rule.label}`}
+                  >
+                    Inspect
+                  </Link>
+                ) : null}
+              </>
             ),
         })),
+        ...(findingHref
+          ? [
+              {
+                key: 'sourceTime' as const,
+                header: 'Evidence',
+                render: (row: OverviewRow) => <FindingEvidence row={row} />,
+              },
+            ]
+          : []),
       ]}
     />
   )
 }
 
-// The posture rule lists come from the posture policy, so with that read
-// failed these rule sets have no rows to show at all.
-const postureDerivedSets: ReadonlySet<RuleSetId> = new Set([
-  'posture',
-  'outdated-os',
-])
-
-function RuleSetPanel({
-  definition,
-  rows,
-  show,
-  postureUnavailable,
-}: {
-  readonly definition: RuleSetDefinition
-  readonly rows: readonly OverviewRow[]
-  readonly show: RuleFilter
-  readonly postureUnavailable: boolean
-}) {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
-  const destination = consoleRouteForPath(
-    parsePath(definition.href).pathname ?? '',
-  )
-  // A count that could not be read may hide such devices, so its rule stays.
-  const shown = rows.filter((row) => show === 'all' || row[show] !== 0)
-  const headingId = `compliance-set-${definition.id}`
+function FindingEvidence({ row }: { readonly row: OverviewRow }) {
+  if (row.passing === null || row.failing === null || row.unknown === null)
+    return <span>Source unavailable</span>
+  if (row.passing + row.failing + row.unknown === 0)
+    return <span>No device results</span>
   return (
-    <section aria-labelledby={headingId} data-rule-set={definition.id}>
-      <Panel>
-        <header className="ui-panel__header">
-          <div className="ui-panel__heading">
-            <h2 className="ui-panel__title" id={headingId}>
-              {definition.title}
-            </h2>
-            <p>{definition.description}</p>
-          </div>
-          {destination &&
-          consoleRouteVisible(destination, hasCapability, deviceGroupScoped) ? (
-            <Link to={definition.href}>Open {definition.tabLabel}</Link>
-          ) : null}
-        </header>
-        {rows.length === 0 ? (
-          <p className="text-ink-muted">
-            {postureUnavailable && postureDerivedSets.has(definition.id)
-              ? 'Unavailable: device posture could not be loaded, so these rules and their counts are not shown.'
-              : 'No rules are listed for this rule set.'}
-          </p>
-        ) : shown.length === 0 ? (
-          <p className="text-ink-muted">
-            No rule in this set has {show} devices.
-          </p>
-        ) : (
-          <RuleSetTable definition={definition} rows={shown} />
-        )}
-      </Panel>
-    </section>
+    <div className="flex flex-col gap-1">
+      {row.failing > 0 ? <span>{row.failing} failed</span> : null}
+      {row.stale > 0 ? <span>{row.stale} stale</span> : null}
+      {row.evaluationErrors > 0 ? (
+        <span>{row.evaluationErrors} evaluation failed</span>
+      ) : null}
+      {row.unknown > row.stale + row.evaluationErrors ? (
+        <span>{row.unknown - row.stale - row.evaluationErrors} unknown</span>
+      ) : null}
+      {row.failing === 0 && row.unknown === 0 ? (
+        <span>{row.passing} passed</span>
+      ) : null}
+      {row.sourceTime === null ? (
+        <span className="text-ink-soft">Source time unavailable</span>
+      ) : (
+        <span className="text-ink-soft">
+          {row.rule.key.startsWith('posture.')
+            ? 'Evaluated '
+            : row.rule.key.startsWith('conformance.')
+              ? 'Latest finding '
+              : 'Read '}
+          <Timestamp value={{ kind: 'rfc3339', value: row.sourceTime }} />
+        </span>
+      )}
+    </div>
+  )
+}
+
+const investigationDestinations = [
+  ['mdm-posture', 'Inspect device posture'],
+  ['conformance', 'Review conformance'],
+  ['mdm-update-latest', 'Review OS updates'],
+  ['mdm-baseline', 'Review macOS baseline'],
+] as const
+const managementDestinations = [
+  ['check-policies', 'Manage check policies'],
+  ['benchmarks', 'Review benchmarks'],
+  ['remediation', 'Manage remediation'],
+  ['maintenance-windows', 'Manage quiet hours'],
+] as const
+
+export function ComplianceDestinations() {
+  const session = useCapabilities()
+  const links = (
+    destinations: ReadonlyArray<
+      (typeof investigationDestinations | typeof managementDestinations)[number]
+    >,
+  ) =>
+    destinations.map(([id, label]) =>
+      consoleLinkVisible(id, session) ? (
+        <Link key={id} to={consoleHref(id)}>
+          {label}
+        </Link>
+      ) : null,
+    )
+  return (
+    <>
+      <nav
+        aria-label="Compliance investigation"
+        className="flex flex-wrap gap-3"
+      >
+        {links(investigationDestinations)}
+      </nav>
+      <nav aria-label="Compliance management" className="flex flex-wrap gap-3">
+        {links(managementDestinations)}
+        {consoleLinkVisible('mdm-posture', session) ? (
+          <Link to={`${consoleHref('mdm-posture')}#${groupExceptionsAnchor}`}>
+            Review exceptions
+          </Link>
+        ) : null}
+      </nav>
+    </>
   )
 }
 
@@ -261,8 +359,9 @@ const overviewHeader = {
   eyebrow: 'Compliance',
   title: 'Compliance overview',
   description:
-    'Every rule set and rule, with the devices that pass, fail or have not reported.',
-  about: 'Each count opens All devices filtered to those devices.',
+    'Investigate failed rules, gaps in evidence and the devices affected.',
+  about:
+    'Counts cover devices evaluated under each rule. Unknown includes stale evidence and evaluation errors.',
 }
 
 const ruleFilterLabels: Readonly<Record<RuleFilter, string>> = {
@@ -299,14 +398,32 @@ function ReadableCompliancePage() {
     load: loadOverview,
     missing: 'The latest compliance overview',
   })
-  const [parameters, setParameters] = useSearchParams()
-  const show = ruleFilter(parameters.get('rules'))
-  const showRules = (value: string) => {
-    setParameters(
-      changedParameters(parameters, { rules: value === 'all' ? '' : value }),
-      { replace: true },
-    )
+  const [parameters] = useSearchParams()
+  const { pathname, hash } = useLocation()
+  const navigate = useNavigate()
+  const term = parameters.get('q') ?? ''
+  const [termDraft, writeTerm] = useAddressDraft(term)
+  const selected = parseComplianceSelection(parameters.get('finding'))
+  const findHref = (finding: string) => {
+    const next = changedParameters(parameters, { finding })
+    return `${pathname}${next.size === 0 ? '' : `?${next}`}${hash}`
   }
+  const show = ruleFilter(parameters.get('rules'))
+  const changeFilters = (
+    change: Readonly<Record<string, string>>,
+    options?: { readonly state: string },
+  ) =>
+    void navigate(
+      {
+        pathname,
+        search: changedParameters(parameters, {
+          ...change,
+          finding: '',
+        }).toString(),
+        hash,
+      },
+      { replace: true, preventScrollReset: true, ...options },
+    )
   const state = query.state
   const refreshing =
     state.status === 'ready' || state.status === 'partial'
@@ -318,10 +435,23 @@ function ReadableCompliancePage() {
       actions={<RefreshButton disabled={refreshing} onClick={query.reload} />}
       filters={
         <FilterBar label="Compliance rule filters">
+          <Field id="compliance-search" label="Search rules">
+            <input
+              type="search"
+              value={termDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                changeFilters({ q: next }, writeTerm(next))
+              }}
+            />
+          </Field>
           <Field id="compliance-rules" label="Show rules">
             <NativeSelect
               value={show}
-              onChange={(event) => showRules(event.currentTarget.value)}
+              onChange={(event) => {
+                const value = event.currentTarget.value
+                changeFilters({ rules: value === 'all' ? '' : value })
+              }}
             >
               {Object.entries(ruleFilterLabels).map(([value, label]) => (
                 <option key={value} value={value}>
@@ -333,6 +463,7 @@ function ReadableCompliancePage() {
         </FilterBar>
       }
     >
+      <ComplianceDestinations />
       <QueryBoundary
         state={query.state}
         subject="compliance overview"
@@ -354,14 +485,20 @@ function ReadableCompliancePage() {
       >
         {({ sources, readAt }) => (
           <>
-            <ComplianceOverview sources={sources} show={show} />
+            <ComplianceOverview
+              sources={sources}
+              show={show}
+              term={term}
+              selected={selected}
+              findHref={findHref}
+            />
             <p className="text-ink-muted">
               Read <Timestamp value={{ kind: 'rfc3339', value: readAt }} />.
             </p>
           </>
         )}
       </QueryBoundary>
-      {state.status === 'ready' ? (
+      {state.status === 'ready' && selected === undefined ? (
         <FleetTrends
           metrics={['posture']}
           read={state.data.sources.fleet?.dailyHistory}
@@ -385,48 +522,239 @@ function SourceNotes({ notes }: { readonly notes: readonly string[] }) {
 export function ComplianceOverview({
   sources,
   show = 'all',
+  term = '',
+  selected,
+  findHref = () => '/compliance',
 }: {
   readonly sources: ComplianceSources
   readonly show?: RuleFilter
+  readonly term?: string
+  readonly selected?: ComplianceSelection | undefined
+  readonly findHref?: (finding: string) => string
 }) {
   const rules = complianceRules(sources.fleet?.policies ?? null)
   const unsupported = rules.filter(
     (rule) => rule.ruleSet === 'unsupported-posture',
   )
+  const query = term.trim().toLowerCase()
   const rows = ruleRows(sources, [
-    ...rules.filter(
-      (rule) =>
-        rule.ruleSet !== 'baseline' && rule.ruleSet !== 'unsupported-posture',
-    ),
+    ...rules.filter((rule) => rule.ruleSet !== 'unsupported-posture'),
     baselineDriftRule,
   ])
+    .filter(
+      ({ rule, ...counts }) =>
+        (show === 'all' || counts[show] !== 0) &&
+        (query === '' ||
+          `${rule.label} ${rule.key} ${rule.detail ?? ''}`
+            .toLowerCase()
+            .includes(query)),
+    )
+    .sort(
+      (left, right) =>
+        (right.failing ?? 0) - (left.failing ?? 0) ||
+        (right.unknown ?? 0) - (left.unknown ?? 0),
+    )
+  const rule =
+    selected === undefined
+      ? undefined
+      : rows.find((row) => row.rule.key === selected.key)
   return (
     <>
       <p role="status">
-        Counted over {sources.rows.length}{' '}
-        {sources.rows.length === 1 ? 'device' : 'devices'}. Counts include
-        devices hidden from the Devices list for MDM inactivity when covered by
-        the rule. A rule that is excepted, not applicable or switched off for a
-        device leaves that device out. Unknown may mean missing or stale
-        evidence, a missing reference or an evaluation error. An unset update
-        delay is a configuration value, not a device report.
+        {sources.rows.length} {sources.rows.length === 1 ? 'device' : 'devices'}{' '}
+        in the loaded scope, including devices hidden for MDM inactivity. Rules
+        exclude devices where the rule is excepted, inapplicable or switched
+        off.
       </p>
       <SourceNotes notes={sources.notes} />
-      {ruleSetDefinitions.map((definition) => (
-        <RuleSetPanel
-          key={definition.id}
-          definition={definition}
-          rows={rows.filter((row) => row.rule.ruleSet === definition.id)}
-          show={show}
-          postureUnavailable={sources.unavailable.has('posture')}
+      {selected !== undefined && rule !== undefined ? (
+        <FindingDevices
+          row={rule}
+          selected={selected}
+          sources={sources}
+          back={findHref('')}
+          returnTo={findHref(complianceSelectionParameter(selected))}
         />
-      ))}
-      {show === 'all' && unsupported.length > 0 ? (
-        <Panel>
+      ) : rows.length > 0 ? (
+        <RuleSetTable
+          rows={rows}
+          findingHref={(key, outcome) =>
+            findHref(complianceSelectionParameter({ key, outcome }))
+          }
+        />
+      ) : (
+        <EmptyState
+          title={
+            show === 'failing'
+              ? 'No failing rules match these filters'
+              : 'No rules match these filters'
+          }
+          description={
+            show === 'failing' && sources.notes.length > 0
+              ? 'Some sources could not provide complete results.'
+              : undefined
+          }
+        />
+      )}
+      {selected === undefined &&
+      show === 'all' &&
+      query === '' &&
+      unsupported.length > 0 ? (
+        <details>
+          <summary>Unsupported posture rules</summary>
           <UnsupportedPostureRules rules={unsupported} />
-        </Panel>
+        </details>
       ) : null}
     </>
+  )
+}
+
+function FindingDevices({
+  row,
+  selected,
+  sources,
+  back,
+  returnTo,
+}: {
+  readonly row: OverviewRow
+  readonly selected: ComplianceSelection
+  readonly sources: ComplianceSources
+  readonly back: string
+  readonly returnTo: string
+}) {
+  const devices =
+    row[selected.outcome] === null
+      ? []
+      : filterByCompliance(
+          sources.rows,
+          selected,
+          sources.index,
+          sources.evidence,
+        )
+  const byEnrolment = new Map<string, Device>()
+  const byAgent = new Map<string, Device>()
+  for (const device of sources.fleet?.devices ?? []) {
+    if (device.enrolmentId !== '') byEnrolment.set(device.enrolmentId, device)
+    // The verdict index removes ambiguous agent identities. Use the same
+    // scope for evidence, including agent-only rows with no enrolment ID.
+    if (
+      device.deviceId !== null &&
+      sources.index?.byDeviceId.has(device.deviceId)
+    )
+      byAgent.set(device.deviceId, device)
+  }
+  const ruleId = selected.key.startsWith('posture.')
+    ? selected.key.slice('posture.'.length)
+    : null
+  const postureResult = (device: AllDevicesRow) => {
+    const posture =
+      device.agent !== null
+        ? byAgent.get(device.agent.id)
+        : device.enrolmentId === null
+          ? undefined
+          : byEnrolment.get(device.enrolmentId)
+    return posture?.verdict.rules.find((result) => result.ruleId === ruleId)
+  }
+  return (
+    <section aria-labelledby="finding-devices">
+      <Panel>
+        <Link to={back}>Back to findings</Link>
+        <h2 id="finding-devices">{row.rule.label}</h2>
+        <p>{complianceOutcomeLabels[selected.outcome]} devices</p>
+        <Link
+          to={`${complianceDevicesHref(selected.key, selected.outcome)}&showHidden=1`}
+        >
+          Open in Devices
+        </Link>
+        {row[selected.outcome] === null ? (
+          <ErrorState message="The source for this rule is unavailable." />
+        ) : (
+          <Table
+            caption={`${complianceOutcomeLabels[selected.outcome]} devices for ${row.rule.label}`}
+            rowKey={(device) => device.key}
+            rows={devices}
+            empty="No devices have this result in the loaded scope."
+            columns={[
+              {
+                key: 'name',
+                header: 'Device',
+                primary: true,
+                render: (device) => {
+                  const source = device.agent ? 'agent' : 'enrolment'
+                  const id = device.agent?.id ?? device.enrolmentId
+                  const fragment =
+                    ruleId === null ? '' : `#${postureResultAnchor(ruleId)}`
+                  return id === null ? (
+                    device.name
+                  ) : (
+                    <Link
+                      to={`${deviceRecordHref(source, id, 'compliance', { returnTo })}&compliance=${complianceSelectionParameter(selected)}${fragment}`}
+                    >
+                      {device.name}
+                    </Link>
+                  )
+                },
+              },
+              {
+                key: 'platformValue',
+                header: 'Platform',
+                render: (device) =>
+                  device.platformValue === null
+                    ? 'Unknown'
+                    : deviceListPlatformLabels[device.platformValue],
+              },
+              {
+                key: 'lastSeenValue',
+                header: 'Last contact',
+                render: (device) =>
+                  device.lastSeenValue === null ? (
+                    'No contact reported'
+                  ) : (
+                    <Timestamp
+                      value={{ kind: 'rfc3339', value: device.lastSeenValue }}
+                    />
+                  ),
+              },
+              {
+                key: 'complianceValue',
+                header: 'Rule evidence',
+                render: (device) => {
+                  const result = postureResult(device)
+                  const latest = result?.evidence.reduce<string | null>(
+                    (time, item) =>
+                      time === null ||
+                      Date.parse(item.observedAt) > Date.parse(time)
+                        ? item.observedAt
+                        : time,
+                    null,
+                  )
+                  const label =
+                    result?.state === 'stale'
+                      ? 'Stale'
+                      : result?.state === 'evaluation-error'
+                        ? 'Evaluation failed'
+                        : complianceOutcomeLabels[selected.outcome]
+                  return (
+                    <>
+                      {label}
+                      {latest ? (
+                        <>
+                          {' '}
+                          ·{' '}
+                          <Timestamp
+                            value={{ kind: 'rfc3339', value: latest }}
+                          />
+                        </>
+                      ) : null}
+                    </>
+                  )
+                },
+              },
+            ]}
+          />
+        )}
+      </Panel>
+    </section>
   )
 }
 

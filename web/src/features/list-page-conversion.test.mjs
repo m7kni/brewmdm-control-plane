@@ -42,7 +42,7 @@ const pages = [
     path: '/compliance',
     title: 'Compliance overview',
     subtitle:
-      'Every rule set and rule, with the devices that pass, fail or have not reported.',
+      'Investigate failed rules, gaps in evidence and the devices affected.',
     toolbar: ['Show rules'],
   },
   {

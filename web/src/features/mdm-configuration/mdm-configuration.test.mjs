@@ -1761,6 +1761,57 @@ test(
 )
 
 test(
+  'an unassigned profile can be revised without publishing or repeating the import',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?profile-revisions', async (page) => {
+      const button = (name) => page.getByRole('button', { name, exact: true })
+      const evidence = page.locator('html')
+      const save = button('Save without assigning')
+      const link = page.getByRole('link', { name: 'Open saved configuration' })
+      await page.getByLabel('Search types').fill('com.apple.loginwindow')
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await button('Next: targets').click()
+      await save.click()
+      await expect(link).toHaveAttribute(
+        'href',
+        '/library/configuration/profile/' + targetID(5),
+      )
+      await expect(save).toHaveCount(0)
+
+      await button('‹ Configure').click()
+      await page
+        .getByLabel('Name', { exact: true })
+        .fill('Revised sign-in options')
+      await button('Next: targets').click()
+      await expect(save).toBeEnabled()
+      const mac = await targetDevice(page, 'Mac')
+      await mac.check()
+      await expect(save).toHaveCount(0)
+      await expect(button('Publish to 1 device')).toBeEnabled()
+      await mac.uncheck()
+      await button('Review changes').click()
+      await expect(
+        page.getByRole('button', { name: /^Publish to/u }),
+      ).toHaveCount(0)
+      await save.click()
+      await expect(link).toHaveAttribute(
+        'href',
+        '/library/configuration/profile/' + targetID(36),
+      )
+      await expect(save).toHaveCount(0)
+      await expect(evidence).toHaveAttribute('data-saved-revision', '2')
+      await expect(evidence).toHaveAttribute('data-profile-writes', '1')
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
+      await expect(evidence).not.toHaveAttribute('data-direct-delivery', 'true')
+    })
+  },
+)
+
+test(
   'direct delivery reuses the exact bytes of a saved profile revision',
   { timeout: 60_000 },
   async () => {
@@ -2398,6 +2449,151 @@ test(
         .click()
       await expect(evidence).toHaveAttribute('data-file-vault-writes', '1')
       await expect(evidence).toHaveAttribute('data-router-url', '/library')
+    })
+  },
+)
+
+test(
+  'Library creation intent opens the selected app editor, credential family, profiles or declarations',
+  { timeout: 60000 },
+  async () => {
+    await withTargetBuilder('?intent-app', async (page) => {
+      await expect(
+        page.getByRole('heading', { name: 'New Managed app' }),
+      ).toBeVisible()
+      const id = page.getByLabel('Identifier', { exact: true })
+      await id.fill('com.example.intent')
+      await page.getByRole('button', { name: '‹ Choose type' }).click()
+      await page.getByRole('button', { name: 'Resume draft' }).click()
+      await expect(id).toHaveValue('com.example.intent')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      const mac = await targetDevice(page, 'Mac')
+      await mac.check()
+      await page.getByRole('button', { name: 'Review changes' }).click()
+      const review = page.getByRole('region', {
+        name: 'Preview before publish',
+      })
+      await expect(review).toBeFocused()
+      await expect(
+        review.getByRole('button', { name: 'Publish to 1 device' }),
+      ).toBeEnabled()
+      await review.getByRole('button', { name: 'Back to scope' }).click()
+      await expect(
+        page.getByRole('region', { name: 'Assignment scope' }),
+      ).toBeFocused()
+      await expect(mac).toBeChecked()
+      await page.getByRole('button', { name: /Configure/u }).click()
+      await expect(id).toHaveValue('com.example.intent')
+    })
+    for (const [intent, family, type] of [
+      ['credential', 'Credential assets', 'SCEP credential'],
+      ['profile', 'Profile payloads', 'Login Window'],
+      ['declaration', 'Configurations', 'Safari settings'],
+    ]) {
+      await withTargetBuilder('?intent-' + intent, async (page) => {
+        await expect(
+          page.getByRole('button', { name: family, pressed: true }),
+        ).toBeVisible()
+        await expect(page.getByRole('table', { name: family })).toContainText(
+          type,
+        )
+        await expect(
+          page.getByRole('region', { name: 'Starting points' }),
+        ).toHaveCount(0)
+      })
+    }
+  },
+)
+
+test(
+  'Library import error keeps the file for correction and sends no target',
+  { timeout: 60000 },
+  async () => {
+    await withTargetBuilder('?intent-import', async (page) => {
+      await page.getByRole('button', { name: 'Import a profile' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Import profile' })
+      const input = dialog.getByLabel('Unsigned mobileconfig file')
+      await input.setInputFiles({
+        name: 'invalid.mobileconfig',
+        mimeType: 'application/xml',
+        buffer: Buffer.from('<invalid/>'),
+      })
+      await dialog.getByRole('button', { name: 'Save to library' }).click()
+      await expect(dialog).toContainText(
+        'The profile could not be saved to the library.',
+      )
+      assert.deepEqual(
+        JSON.parse(await page.locator('html').getAttribute('data-import-body')),
+        { profile: Buffer.from('<invalid/>').toString('base64') },
+      )
+      await expect(input).toHaveValue(/invalid\.mobileconfig$/u)
+    })
+  },
+)
+
+test('Library support intersects complete profile payloads and leaves gaps unknown', async () => {
+  const { schemaPlatforms } = await server.ssrLoadModule(
+    '/src/features/mdm-configuration/library-view.ts',
+  )
+  const profiles = [['a', 'b'], ['a', 'unknown'], []].map((payloadTypes) => ({
+    kind: 'profile',
+    payloadTypes,
+  }))
+  const schema = (payloadType, os) => ({
+    family: 'profile',
+    payloadType,
+    support: os.map((OS) => ({ OS, Introduced: '13' })),
+  })
+  const result = schemaPlatforms(profiles, [
+    schema('a', ['iOS', 'macOS']),
+    schema('b', ['macOS']),
+  ])
+  assert.equal(result.get(profiles[0]), 'macOS')
+  assert.equal(result.size, 1)
+})
+
+test(
+  'Library authoring saves a new unassigned profile and links its exact revision and assignment panel',
+  { timeout: 60000 },
+  async () => {
+    await withTargetBuilder('?intent-profile', async (page) => {
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      await expect(
+        page.getByRole('button', { name: /^Publish to/u }),
+      ).toHaveCount(0)
+      await page.getByRole('button', { name: 'Save without assigning' }).click()
+      await expect(
+        page.getByRole('link', { name: 'Open saved configuration' }),
+      ).toHaveAttribute('href', '/library/configuration/profile/' + targetID(5))
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-unassigned-profile',
+        'true',
+      )
+    })
+    await withTargetBuilder('?profile', async (page) => {
+      const evidence = page.locator('html')
+      const path = '/library/configuration/profile/' + targetID(5)
+      await page
+        .getByRole('link', { name: /Revisions for Fixture profile/u })
+        .click()
+      await expect(evidence).toHaveAttribute(
+        'data-router-url',
+        path + '#revisions',
+      )
+      await expect(
+        page.getByRole('tab', { name: 'Revisions' }),
+      ).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('link', { name: '‹ Configuration' }).click()
+      await page.locator('a[href$="#assignments"]').click()
+      await expect(evidence).toHaveAttribute(
+        'data-router-url',
+        path + '#assignments',
+      )
+      await expect(page.locator('#assignments')).toHaveAttribute('open', '')
     })
   },
 )

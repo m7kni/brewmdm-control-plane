@@ -88,3 +88,9 @@
 .releases-page__back {
   inline-size: fit-content;
 }
+
+.release-outcomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}

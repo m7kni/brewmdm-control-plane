@@ -604,12 +604,20 @@ export function ConfigurationDetail({
   readonly onWithdrawn?: () => void
 }) {
   const location = useLocation()
+  const navigate = useNavigate()
+  const currentTab =
+    location.hash === '#revisions'
+      ? 'revisions'
+      : location.hash === '#dependencies' && item.kind === 'declaration'
+        ? 'dependencies'
+        : 'targets'
   const navigationState: unknown = location.state
   const hasNavigationState =
     typeof navigationState === 'object' && navigationState !== null
   const openDeliveryEvidence =
     location.hash === `#${deliveryEvidenceAnchor}` ||
-    (hasNavigationState &&
+    (location.hash === '' &&
+      hasNavigationState &&
       'openDeliveryEvidence' in navigationState &&
       navigationState.openDeliveryEvidence === true)
   const evidenceRef = useRef<HTMLElement>(null)
@@ -635,6 +643,17 @@ export function ConfigurationDetail({
     navigationState.librarySearch.startsWith('?')
       ? navigationState.librarySearch
       : ''
+  const assignmentsRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    if (
+      (location.hash !== '#assignments' &&
+        !(location.hash === '' && declarationSearch !== null)) ||
+      !assignmentsRef.current
+    )
+      return
+    assignmentsRef.current.open = true
+    assignmentsRef.current.querySelector('summary')?.focus()
+  }, [location.hash, declarationSearch])
   const kind = kindText(item)
   const isDeclaration = item.kind === 'declaration'
   const {
@@ -826,7 +845,22 @@ export function ConfigurationDetail({
         ) : null}
         <NeedsAttention item={item} />
         <div className="min-w-0">
-          <Tabs defaultValue="targets">
+          <Tabs
+            value={currentTab}
+            onValueChange={(value) => {
+              if (typeof value !== 'string') return
+              void navigate(
+                {
+                  search: location.search,
+                  hash:
+                    value === 'targets'
+                      ? '#' + deliveryEvidenceAnchor
+                      : '#' + value,
+                },
+                { state: location.state, preventScrollReset: true },
+              )
+            }}
+          >
             <TabsList variant="line" aria-label="Configuration detail">
               <TabsTrigger className="text-ink-soft" value="targets">
                 Delivery evidence
@@ -848,7 +882,11 @@ export function ConfigurationDetail({
                   ? null
                   : ' Profile deployment comes from delivery workflow, not installed inventory.'}
               </p>
-              <details className="border border-border p-3">
+              <details
+                id="assignments"
+                ref={assignmentsRef}
+                className="border border-border p-3"
+              >
                 <summary className="cursor-pointer font-medium">
                   {canChange ? 'Edit assignments' : 'View assignments'}
                 </summary>

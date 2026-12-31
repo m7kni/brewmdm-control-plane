@@ -118,7 +118,7 @@ test('the declaration action addresses the exact enrolment and uses the report t
   assert.equal(item.actionLabel, 'Open declaration evidence')
   assert.equal(
     item.href,
-    `/devices/enrolments/${enrolmentId}?tab=compliance#ddm-invalid-${focusKey}`,
+    `/devices/enrolments/${enrolmentId}?tab=compliance&returnTo=%2F%23invalid-declarations#ddm-invalid-${focusKey}`,
   )
   assert.equal(item.observedAt, observedAt)
   assert.deepEqual(
@@ -588,8 +588,14 @@ test('the policy count and attention finding link to the same admitted devices f
     page.match(/<section id="policy-deviations">.*?<\/table>/u)?.[0] ?? ''
   const readback = review(markup)
   assert.deepEqual(renderedLinks(readback), [
-    { href: `/devices/${dual}`, text: 'Dual Mac' },
-    { href: `/devices/enrolments/${mdm}`, text: `iPad · ${mdm}` },
+    {
+      href: `/devices/${dual}?tab=compliance&returnTo=%2F%23policy-deviations`,
+      text: 'Dual Mac',
+    },
+    {
+      href: `/devices/enrolments/${mdm}?tab=compliance&returnTo=%2F%23policy-deviations`,
+      text: `iPad · ${mdm}`,
+    },
   ])
   const rows = Array.from(
     readback.matchAll(/<tr\b[^>]*>.*?<\/tr>/gu),
@@ -613,11 +619,7 @@ test('the policy count and attention finding link to the same admitted devices f
     '/devices?policyDeviation=true&showHidden=1',
     'Review Homebrew policy deviations',
   )
-  assertLink(
-    partial,
-    '/devices?view=triage&filter=attention',
-    'Review MDM posture in triage',
-  )
+  assertLink(partial, '/compliance/device-posture', 'Investigate MDM posture')
 })
 
 test('APNs card uses time left, not the age of the certificate record', () => {
@@ -746,9 +748,11 @@ test('the returning dashboard leads with reachable findings and keeps fleet chan
     markup,
     'href="/activity"',
     'href="/devices?liveness=stale&amp;showHidden=1"',
+    'Fleet health scorecards',
     '>Fleet changes</h2>',
     'Running operation targets',
-    'Fleet health scorecards',
+    'Lifecycle history',
+    'Revoked agents',
   )
   const firstHref = markup.match(/href="([^"]+)"/u)?.[1]
   const target = new URL(firstHref, 'https://console.example.test')

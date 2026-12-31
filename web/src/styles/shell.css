@@ -49,13 +49,54 @@
   cursor: pointer;
 }
 
-.console-navigation__tabs {
+/* The shared shell owns spacing and surfaces. Its flat list is empty here
+   because each section expands its destinations in place. */
+.console-v2-shell > div > aside > nav {
+  display: none;
+}
+
+.console-v2-shell [data-slot='app-shell-sidebar-footer'] {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  border-top: 0;
+}
+
+.console-v2-shell .console-navigation {
+  flex: 1;
+  padding: 0 0 var(--space-3);
+}
+
+.console-navigation a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-table);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-sm);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.console-navigation .console-navigation__section {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  margin-block: var(--space-1);
+}
+
+.console-navigation a:hover {
+  background: color-mix(in srgb, var(--color-fg-on-nav) 10%, transparent);
+}
+
+/* Record tabs stay horizontal. Only the rail indents section links. */
+:where(main) .console-navigation__tabs {
   margin: 0;
   overflow-x: auto;
   scrollbar-width: thin;
 }
 
-.console-navigation__tab-list {
+:where(main) .console-navigation__tab-list {
   display: flex;
   flex-wrap: nowrap;
   gap: var(--space-4);
@@ -67,18 +108,7 @@
   list-style: none;
 }
 
-.console-navigation__tabs--current {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  column-gap: var(--space-4);
-}
-
-.console-navigation__tabs--current > .console-navigation__tab-list {
-  min-width: 0;
-}
-
-.console-navigation__tab-link {
+:where(main) .console-navigation__tab-link {
   position: relative;
   display: inline-flex;
   padding: var(--space-1) var(--space-1)
@@ -93,29 +123,31 @@
 }
 
 /* Keep the whole outline inside the horizontal scrollport, including at its ends. */
-.console-navigation__tabs .console-navigation__tab-link:focus-visible {
+:where(main)
+  .console-navigation__tabs
+  .console-navigation__tab-link:focus-visible {
   outline: var(--console-focus-width) solid var(--color-bg-accent);
   outline-offset: calc(-1 * var(--console-focus-width));
   border-radius: var(--radius-control);
 }
 
-.console-navigation__tab-link:hover,
-.console-navigation__tab-link--active,
-.console-navigation__tab-link--active:hover {
+:where(main) .console-navigation__tab-link:hover,
+:where(main) .console-navigation__tab-link--active,
+:where(main) .console-navigation__tab-link--active:hover {
   color: var(--color-bg-accent);
 }
 
-.console-navigation__tab-link--active {
+:where(main) .console-navigation__tab-link--active {
   font-weight: var(--font-weight-medium);
 }
 
-[data-theme='dark'] .console-navigation__tab-link:hover,
-[data-theme='dark'] .console-navigation__tab-link--active,
-[data-theme='dark'] .console-navigation__tab-link--active:hover {
+[data-theme='dark'] :where(main) .console-navigation__tab-link:hover,
+[data-theme='dark'] :where(main) .console-navigation__tab-link--active,
+[data-theme='dark'] :where(main) .console-navigation__tab-link--active:hover {
   color: var(--color-fg-default);
 }
 
-.console-navigation__tab-link--active::after {
+:where(main) .console-navigation__tab-link--active::after {
   position: absolute;
   right: 0;
   bottom: calc(var(--console-hairline) * -1);
@@ -123,6 +155,58 @@
   height: calc(var(--console-hairline) * 2);
   background: var(--color-bg-accent);
   content: '';
+}
+
+.console-navigation .console-navigation__tab-list {
+  padding-left: var(--space-2);
+  margin: var(--space-1) 0 var(--space-2) var(--space-5);
+  border-left: var(--console-hairline) solid
+    color-mix(in srgb, var(--color-fg-on-nav) 25%, transparent);
+  list-style: none;
+}
+
+.console-v2-shell
+  .console-navigation
+  .console-navigation__tabs
+  .console-navigation__tab-link--active {
+  color: var(--color-bg-nav-selected);
+  font-weight: var(--font-weight-semibold);
+  background: color-mix(in srgb, var(--color-bg-nav-selected) 12%, transparent);
+}
+
+.console-navigation__shortcuts summary {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.console-navigation__picker {
+  display: none;
+}
+
+.console-navigation__trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: calc(var(--space-8) + var(--space-3));
+  padding-inline: var(--space-3);
+  color: var(--color-fg-default);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.console-navigation__trigger span {
+  color: var(--color-fg-soft);
+}
+
+.console-navigation__trigger svg {
+  flex-shrink: 0;
+  margin-inline-start: auto;
 }
 
 .appearance-control {
@@ -141,7 +225,7 @@
 .platform-health-banner {
   display: flex;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   margin-block-end: var(--space-2);
   color: var(--color-status-warn);
   background: var(--console-status-warn-bg);
@@ -151,6 +235,7 @@
 
 .platform-health-banner__dismiss {
   align-self: flex-start;
+  white-space: nowrap;
   margin-inline-start: auto;
   padding: calc(var(--space-1) / 2) var(--space-2);
   color: inherit;
@@ -237,11 +322,16 @@
 }
 
 .platform-health-banner > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--font-size-sm);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-/* Keep every warning and its remedy visible. Let short alerts share a line. */
+/* Short alerts share a line with their remedies. */
 .platform-health-banner ul {
   display: flex;
   flex-wrap: wrap;
@@ -251,12 +341,9 @@
   list-style: none;
 }
 
-.platform-health-banner__heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-3);
-  font-size: var(--font-size-sm);
+.platform-health-banner summary {
+  cursor: pointer;
+  text-decoration: underline;
 }
 
 .platform-health-banner a {
@@ -336,28 +423,12 @@
   outline-offset: calc(-1 * var(--console-focus-width));
 }
 
-/* Title and one line of description, whether or not a page has one, so the
-   tabs stay at the same height from page to page. */
 .console-v2-shell__section-heading {
-  --console-description-lines: 1;
   margin-block-end: var(--space-3);
 }
 
-.console-v2-shell__section-heading .console-page-header {
-  min-block-size: calc(
-    var(--console-title-space, var(--space-12)) +
-      var(--console-description-lines) * 1.5em + var(--space-1)
-  );
-  align-content: flex-start;
-  align-items: flex-start;
-}
-
 .console-v2-shell__section-heading .console-page-header__description {
-  display: -webkit-box;
   max-width: none;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--console-description-lines);
 }
 
 .console-v2-shell__page-actions:not(:empty) {
@@ -370,8 +441,6 @@ html[data-density='compact'] .console-v2-shell {
 }
 
 html[data-density='compact'] .console-v2-shell__section-heading {
-  /* Leave room for a two-line title on a phone. */
-  --console-title-space: calc(var(--space-8) + var(--space-2));
   margin-block-end: var(--space-1);
 }
 
@@ -391,17 +460,19 @@ html[data-density='compact'] .console-page-header__title {
   margin-inline-start: auto;
 }
 
-@media (max-width: 63.99rem) {
-  .console-v2-shell__section-heading {
-    --console-description-lines: 2;
+@media (width >= 56rem) {
+  html[data-density='compact'] .console-navigation a {
+    min-height: calc(var(--space-6) + var(--space-1));
+  }
+
+  html[data-density='compact']
+    .console-navigation
+    .console-navigation__section {
+    margin-block: calc(var(--space-1) / 2);
   }
 }
 
 @media (max-width: 39.99rem) {
-  .console-v2-shell__section-heading {
-    --console-description-lines: 3;
-  }
-
   /* A shortcut hint means nothing on a touch screen, and without it the
      header controls fit one row. */
   .console-v2-shell [data-slot='app-shell-search'] kbd {
@@ -453,10 +524,6 @@ html[data-density='compact'] .console-page-header__title {
 
 .console-v2-shell--dashboard .platform-health-banner__dismiss {
   margin-inline-start: var(--space-3);
-}
-
-.console-v2-shell [data-slot='app-shell-sidebar-footer'] {
-  flex-shrink: 0;
 }
 
 .console-v2-shell
@@ -678,14 +745,9 @@ html[data-density='compact'] .console-page-header__title {
     --console-content-gutter: var(--space-4);
   }
 
-  .console-navigation__tabs--wrap {
-    overflow: visible;
-  }
-
-  .console-navigation__tabs--wrap .console-navigation__tab-list {
-    width: auto;
-    flex-wrap: wrap;
-    row-gap: var(--space-1);
+  .console-navigation__picker {
+    display: block;
+    margin-block-end: var(--space-2);
   }
 
   .platform-health-pill__note {

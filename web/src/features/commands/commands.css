@@ -11,3 +11,9 @@
 .commands-page__details pre {
   overflow: auto;
 }
+
+.commands-page__outcomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}

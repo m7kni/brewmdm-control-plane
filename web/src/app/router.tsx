@@ -6,6 +6,8 @@ import { createOwnerApiClient } from '../admin-api'
 import { DashboardPage } from '../features/dashboard/DashboardPage'
 import { preauthorisationsRedirect } from '../features/enrolment-hub/enrolment-hub'
 import { AppShell } from './AppShell'
+import { changeReviewTool } from '../features/library-change-review/change-review'
+import { consoleHref } from '../lib/console-links'
 import { NotFoundPage } from './NotFoundPage'
 
 const ownerApi = createOwnerApiClient()
@@ -66,6 +68,13 @@ function SettingsSetupRoute({ Page }: { readonly Page: typeof import('../feature
   const { pathname, search, hash } = useLocation()
   const destination = preauthorisationsRedirect(pathname, search) ?? settingsAccessRedirect(pathname, search)
   if (destination !== undefined) return <Navigate replace to={`${destination}${hash}`} />
+  return <Page />
+}
+
+function SettingsDirectoryRoute({ Page }: { readonly Page: typeof import('../features/settings-directory/SettingsDirectoryPage').SettingsDirectoryPage }) {
+  const { hash, search } = useLocation()
+  if (changeReviewTool(hash) !== undefined)
+    return <Navigate replace to={{ pathname: consoleHref('library-change-review'), search, hash }} />
   return <Page />
 }
 
@@ -156,7 +165,7 @@ export const consoleRouter = createBrowserRouter([
       { id: 'policy', path: 'software/admission', lazy: async () => ({ Component: (await import('../features/policy/PolicyPage')).PolicyPage }) },
       { id: 'policy-revision', path: 'software/admission/revisions/:revision', lazy: async () => ({ Component: (await import('../features/policy/PolicyRevisionDetailPage')).PolicyRevisionDetailPage }) },
       { id: 'settings-setup', path: 'settings', lazy: async () => { const { SettingsSetupPage } = await import('../features/settings-setup/SettingsSetupPage'); return { Component: () => <SettingsSetupRoute Page={SettingsSetupPage} /> } } },
-      { id: 'settings-directory', path: 'settings/all', lazy: async () => ({ Component: (await import('../features/settings-directory/SettingsDirectoryPage')).SettingsDirectoryPage }) },
+      { id: 'settings-directory', path: 'settings/all', lazy: async () => { const { SettingsDirectoryPage } = await import('../features/settings-directory/SettingsDirectoryPage'); return { Component: () => <SettingsDirectoryRoute Page={SettingsDirectoryPage} /> } } },
       { id: 'runtime-settings', path: 'settings/features', lazy: async () => ({ Component: (await import('../features/runtime-settings/RuntimeSettingsPage')).RuntimeSettingsPage }) },
       { id: 'third-party-patcher', path: 'settings/third-party-patcher', lazy: async () => ({ Component: (await import('../features/third-party-patcher/ThirdPartyPatcherPage')).ThirdPartyPatcherPage }) },
       { id: 'organisation', path: 'settings/organisation', lazy: async () => ({ Component: (await import('../features/organisation/OrganisationPage')).OrganisationPage }) },
@@ -169,6 +178,7 @@ export const consoleRouter = createBrowserRouter([
       { id: 'exports', path: 'activity/exports', lazy: async () => ({ Component: (await import('../features/export/ExportPage')).ExportPage }) },
       { id: 'system', path: 'settings/system', lazy: async () => ({ Component: (await import('../features/system/SystemPage')).SystemPage }) },
       { id: 'mdm-cohorts', path: 'devices/groups/assignments', lazy: async () => ({ Component: (await import('../features/mdm-cohorts/MDMCohortsPage')).MDMCohortsPage }) },
+      { id: 'library-change-review', path: 'library/change-review', lazy: async () => ({ Component: (await import('../features/library-change-review/ChangeReviewPage')).ChangeReviewPage }) },
       { id: 'mdm-configuration', path: 'library', lazy: async () => ({ Component: (await import('../features/mdm-configuration/ConfigurationLibraryPage')).ConfigurationLibraryPage }) },
       { id: 'mdm-configuration-new', path: 'library/configuration/new', lazy: async () => ({ Component: (await import('../features/mdm-configuration/ConfigurationBuilderPage')).ConfigurationBuilderPage }) },
       { id: 'mdm-configuration-detail', path: 'library/configuration/:family/:configurationId', lazy: async () => ({ Component: (await import('../features/mdm-configuration/ConfigurationDetailPage')).ConfigurationDetailPage }) },

@@ -19,6 +19,7 @@ import {
   DataErrorState,
   DataLoadingState,
   ErrorState,
+  FactList,
   Field,
   FilterBar,
   ListPage,
@@ -32,7 +33,7 @@ import { CreateDrawer } from '../../components/create-drawer'
 import { DocumentationLink } from '../../components/documentation-link'
 import type { CodeOwnership } from '../code-ownership/ownership'
 import { OwnershipSuspension } from '../code-ownership/suspension'
-import { settingsDirectoryPath } from '../settings-directory/SettingsFinder'
+import { GitPlanLink } from '../library-change-review/GitPlanLink'
 import {
   consoleAPIErrorIsPermission,
   consoleAPIErrorIsStepUp,
@@ -45,6 +46,7 @@ import {
   connectorGuideHrefs,
 } from '../../lib/runbook-links'
 import type { ADEAPI, ADEDevice } from '../fleet/ade-api'
+import { ADEAssignmentReview } from './ADEAssignmentReview'
 import { ADEBackupRestoreForm } from './ADEBackupRestoreForm'
 import {
   adePlatforms,
@@ -62,7 +64,6 @@ import {
 } from './ade-profiles-api'
 import {
   answered,
-  assignmentIntro,
   changeSummary,
   deviceLine,
   draftFromProfile,
@@ -79,7 +80,6 @@ import {
   resultLabels,
   resultTones,
   selectableDevices,
-  selectionText,
   submissionFailure,
   type AssignmentTarget,
   type DefinitionDraft,
@@ -215,7 +215,7 @@ function profileColumns(
                 <span>
                   The configuration repository sets this platform&apos;s
                   default, under the key {row.defaultOwnership.resourceKey}.{' '}
-                  <Link to={settingsDirectoryPath}>Plan changes from Git</Link>
+                  <GitPlanLink />
                 </span>
               ) : onDefault !== undefined ? (
                 <Button
@@ -419,12 +419,27 @@ export function ChangeResult({
   ]
   return (
     <div className="flex flex-col gap-4">
-      <p role="status">
-        <OutcomeBadge change={detail} /> <ChangeSummary change={detail} />
-      </p>
-      {detail.readback === null ? null : (
-        <p>{readbackSummary(detail.readback)}</p>
-      )}
+      <section aria-label="Change receipt" className="grid gap-2">
+        <h3>
+          {detail.kind === 'assign'
+            ? 'Assignment receipt'
+            : 'Profile creation receipt'}
+        </h3>
+        <p role="status">
+          <OutcomeBadge change={detail} /> <ChangeSummary change={detail} />
+        </p>
+      </section>
+      {detail.kind === 'assign' ? (
+        <section aria-label="Device observation">
+          <h3>Device observation</h3>
+          <p>
+            {detail.readback === null
+              ? 'No follow-up profile sync is recorded for this change.'
+              : readbackSummary(detail.readback)}
+          </p>
+          <p>Open an Automated device to check its enrolment evidence.</p>
+        </section>
+      ) : null}
       {detail.devices.length === 0 ? null : (
         <DeviceResultsTable
           key={detail.id}
@@ -779,243 +794,289 @@ export function DefineProfileForm({
           }
         />
       ) : null}
-      {questions.map((question) => (
-        <Answer
-          key={question.field}
-          question={question}
-          value={draft[question.field]}
-          disabled={busy}
-          onChange={(value) => change(answered(question.field, value))}
-        />
-      ))}
-      <fieldset disabled={busy} className="flex flex-col gap-2">
-        <legend>Setup Assistant sign-in</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={draft.requireSignIn ?? false}
-            onChange={(event) =>
-              change(
-                event.currentTarget.checked
-                  ? {
-                      requireSignIn: true,
-                      isMandatory: true,
-                      autoAdvanceSetup: false,
-                    }
-                  : { requireSignIn: false },
-              )
-            }
-          />{' '}
-          Require sign-in with the organisation’s identity provider
-        </label>
-        {draft.requireSignIn ? (
-          <>
-            <p>
-              Enrolment must be mandatory. Leave this profile out of Platform
-              SSO settings.
-            </p>
-            {draft.platform === 'macos' ? (
+      <section className="grid gap-3" aria-label="Enrolment defaults">
+        <h3>Enrolment defaults</h3>
+        {questions.map((question) => (
+          <Answer
+            key={question.field}
+            question={question}
+            value={draft[question.field]}
+            disabled={busy}
+            onChange={(value) => change(answered(question.field, value))}
+          />
+        ))}
+      </section>
+      <details>
+        <summary>Sign-in and hands-free setup</summary>
+        <div className="mt-2 grid gap-3">
+          <fieldset disabled={busy} className="flex flex-col gap-2">
+            <legend>Setup Assistant sign-in</legend>
+            <label>
+              <input
+                type="checkbox"
+                checked={draft.requireSignIn ?? false}
+                onChange={(event) =>
+                  change(
+                    event.currentTarget.checked
+                      ? {
+                          requireSignIn: true,
+                          isMandatory: true,
+                          autoAdvanceSetup: false,
+                        }
+                      : { requireSignIn: false },
+                  )
+                }
+              />{' '}
+              Require sign-in with the organisation’s identity provider
+            </label>
+            {draft.requireSignIn ? (
               <>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={
-                      !!draft.awaitDeviceConfigured &&
-                      !!draft.prefillPrimaryAccount
-                    }
-                    disabled={!draft.awaitDeviceConfigured}
-                    onChange={(event) =>
-                      change({
-                        prefillPrimaryAccount: event.currentTarget.checked,
-                      })
-                    }
-                  />{' '}
-                  Pre-fill the Mac account name (requires waiting for settings)
-                </label>
-                {draft.awaitDeviceConfigured && draft.prefillPrimaryAccount ? (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={draft.lockPrimaryAccount ?? false}
-                      onChange={(event) =>
-                        change({
-                          lockPrimaryAccount: event.currentTarget.checked,
-                        })
-                      }
-                    />{' '}
-                    Prevent changes to the account name
-                  </label>
+                <p>
+                  Enrolment must be mandatory. Leave this profile out of
+                  Platform SSO settings.
+                </p>
+                {draft.platform === 'macos' ? (
+                  <>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={
+                          !!draft.awaitDeviceConfigured &&
+                          !!draft.prefillPrimaryAccount
+                        }
+                        disabled={!draft.awaitDeviceConfigured}
+                        onChange={(event) =>
+                          change({
+                            prefillPrimaryAccount: event.currentTarget.checked,
+                          })
+                        }
+                      />{' '}
+                      Pre-fill the Mac account name (requires waiting for
+                      settings)
+                    </label>
+                    {draft.awaitDeviceConfigured &&
+                    draft.prefillPrimaryAccount ? (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={draft.lockPrimaryAccount ?? false}
+                          onChange={(event) =>
+                            change({
+                              lockPrimaryAccount: event.currentTarget.checked,
+                            })
+                          }
+                        />{' '}
+                        Prevent changes to the account name
+                      </label>
+                    ) : null}
+                  </>
                 ) : null}
               </>
             ) : null}
-          </>
-        ) : null}
-      </fieldset>
-      {supportsAutoAdvance && !draft.requireSignIn ? (
+          </fieldset>
+          {supportsAutoAdvance && !draft.requireSignIn ? (
+            <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+              <legend className="mb-1 text-sm font-medium text-ink">
+                Automated setup
+              </legend>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={draft.autoAdvanceSetup}
+                  disabled={busy}
+                  onChange={(event) =>
+                    change({ autoAdvanceSetup: event.currentTarget.checked })
+                  }
+                />
+                Auto-advance Setup Assistant on supervised Macs
+              </label>
+              {draft.autoAdvanceSetup ? (
+                <>
+                  <Field
+                    id="ade-profile-language"
+                    label="Language code"
+                    hint="ISO language code, for example en or jpn."
+                  >
+                    <input
+                      value={draft.language}
+                      disabled={busy}
+                      onChange={(event) =>
+                        change({
+                          language: event.currentTarget.value
+                            .trim()
+                            .toLowerCase(),
+                        })
+                      }
+                      autoComplete="off"
+                    />
+                  </Field>
+                  <Field
+                    id="ade-profile-region"
+                    label="Region code"
+                    hint="Two-letter country code, for example GB."
+                  >
+                    <input
+                      value={draft.region}
+                      disabled={busy}
+                      onChange={(event) =>
+                        change({
+                          region: event.currentTarget.value
+                            .trim()
+                            .toUpperCase(),
+                        })
+                      }
+                      autoComplete="off"
+                    />
+                  </Field>
+                </>
+              ) : null}
+            </fieldset>
+          ) : null}
+        </div>
+      </details>
+      <details open={failed || undefined}>
+        <summary>
+          Setup Assistant panes to skip · {draft.skip.length} skipped
+        </summary>
         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
           <legend className="mb-1 text-sm font-medium text-ink">
-            Automated setup
+            Setup Assistant panes to skip
           </legend>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={draft.autoAdvanceSetup}
-              disabled={busy}
-              onChange={(event) =>
-                change({ autoAdvanceSetup: event.currentTarget.checked })
-              }
-            />
-            Auto-advance Setup Assistant on supervised Macs
-          </label>
-          {draft.autoAdvanceSetup ? (
-            <>
-              <Field
-                id="ade-profile-language"
-                label="Language code"
-                hint="ISO language code, for example en or jpn."
-              >
+          <p className="text-ink-soft">
+            A person sees every pane that is not ticked.
+          </p>
+          {failed ? (
+            <div>
+              <p role="alert">
+                The server offers no panes for this platform and release. Check
+                the release, or try again.
+              </p>
+              <Button variant="secondary" onClick={retry}>
+                Try again
+              </Button>
+            </div>
+          ) : panes === null ? (
+            release === '' ? (
+              <p>Choose a release to see its panes.</p>
+            ) : (
+              <DataLoadingState label="Loading Setup Assistant panes" />
+            )
+          ) : (
+            panes.map((pane) => (
+              <label key={pane.key} className="flex items-start gap-2">
                 <input
-                  value={draft.language}
+                  type="checkbox"
+                  checked={draft.skip.includes(pane.key)}
                   disabled={busy}
                   onChange={(event) =>
                     change({
-                      language: event.currentTarget.value.trim().toLowerCase(),
+                      skip: event.currentTarget.checked
+                        ? [...draft.skip, pane.key]
+                        : draft.skip.filter((key) => key !== pane.key),
                     })
                   }
+                />
+                <span>
+                  <strong>{pane.label}</strong> {pane.description}
+                </span>
+              </label>
+            ))
+          )}
+        </fieldset>
+      </details>
+      <details>
+        <summary>Department and support contact</summary>
+        <div className="mt-2 grid gap-3">
+          <Field
+            id="ade-profile-department"
+            label="Department"
+            hint="Optional. Shown in Setup Assistant beside the organisation."
+          >
+            <input
+              value={draft.department}
+              onChange={(event) =>
+                change({ department: event.currentTarget.value })
+              }
+              disabled={busy}
+              maxLength={125}
+              autoComplete="off"
+            />
+          </Field>
+          <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+            <legend className="mb-1 text-sm font-medium text-ink">
+              Support contact shown in Setup Assistant
+            </legend>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="ade-profile-contact"
+                checked={draft.contact === 'organisation'}
+                disabled={busy}
+                onChange={() => change({ contact: 'organisation' })}
+              />
+              The organisation&apos;s support contact from Settings
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="ade-profile-contact"
+                checked={draft.contact === 'custom'}
+                disabled={busy}
+                onChange={() => change({ contact: 'custom' })}
+              />
+              A contact for this profile. An empty field shows none.
+            </label>
+          </fieldset>
+          {draft.contact === 'custom' ? (
+            <>
+              <Field id="ade-profile-email" label="Support email">
+                <input
+                  value={draft.supportEmailAddress}
+                  onChange={(event) =>
+                    change({ supportEmailAddress: event.currentTarget.value })
+                  }
+                  disabled={busy}
+                  maxLength={250}
                   autoComplete="off"
                 />
               </Field>
-              <Field
-                id="ade-profile-region"
-                label="Region code"
-                hint="Two-letter country code, for example GB."
-              >
+              <Field id="ade-profile-phone" label="Support phone">
                 <input
-                  value={draft.region}
-                  disabled={busy}
+                  value={draft.supportPhoneNumber}
                   onChange={(event) =>
-                    change({
-                      region: event.currentTarget.value.trim().toUpperCase(),
-                    })
+                    change({ supportPhoneNumber: event.currentTarget.value })
                   }
+                  disabled={busy}
+                  maxLength={50}
                   autoComplete="off"
                 />
               </Field>
             </>
           ) : null}
-        </fieldset>
-      ) : null}
-      <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-        <legend className="mb-1 text-sm font-medium text-ink">
-          Setup Assistant panes to skip
-        </legend>
-        <p className="text-ink-soft">
-          A person sees every pane that is not ticked.
-        </p>
-        {failed ? (
-          <div>
-            <p role="alert">
-              The server offers no panes for this platform and release. Check
-              the release, or try again.
-            </p>
-            <Button variant="secondary" onClick={retry}>
-              Try again
-            </Button>
-          </div>
-        ) : panes === null ? (
-          release === '' ? (
-            <p>Choose a release to see its panes.</p>
-          ) : (
-            <DataLoadingState label="Loading Setup Assistant panes" />
-          )
-        ) : (
-          panes.map((pane) => (
-            <label key={pane.key} className="flex items-start gap-2">
-              <input
-                type="checkbox"
-                checked={draft.skip.includes(pane.key)}
-                disabled={busy}
-                onChange={(event) =>
-                  change({
-                    skip: event.currentTarget.checked
-                      ? [...draft.skip, pane.key]
-                      : draft.skip.filter((key) => key !== pane.key),
-                  })
-                }
-              />
-              <span>
-                <strong>{pane.label}</strong> {pane.description}
-              </span>
-            </label>
-          ))
-        )}
-      </fieldset>
-      <Field
-        id="ade-profile-department"
-        label="Department"
-        hint="Optional. Shown in Setup Assistant beside the organisation."
-      >
-        <input
-          value={draft.department}
-          onChange={(event) =>
-            change({ department: event.currentTarget.value })
-          }
-          disabled={busy}
-          maxLength={125}
-          autoComplete="off"
+        </div>
+      </details>
+      <section aria-label="Profile review" className="grid gap-2">
+        <h3>Profile review</h3>
+        <FactList
+          items={[
+            {
+              label: 'Platform and release',
+              value: [platformLabels[draft.platform], release]
+                .filter(Boolean)
+                .join(' · '),
+            },
+            {
+              label: 'Setup Assistant sign-in',
+              value: draft.requireSignIn ? 'Required' : 'Optional',
+            },
+            {
+              label: 'Setup Assistant panes skipped',
+              value: draft.skip.length,
+            },
+          ]}
         />
-      </Field>
-      <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-        <legend className="mb-1 text-sm font-medium text-ink">
-          Support contact shown in Setup Assistant
-        </legend>
-        <label className="flex items-center gap-2">
-          <input
-            type="radio"
-            name="ade-profile-contact"
-            checked={draft.contact === 'organisation'}
-            disabled={busy}
-            onChange={() => change({ contact: 'organisation' })}
-          />
-          The organisation&apos;s support contact from Settings
-        </label>
-        <label className="flex items-center gap-2">
-          <input
-            type="radio"
-            name="ade-profile-contact"
-            checked={draft.contact === 'custom'}
-            disabled={busy}
-            onChange={() => change({ contact: 'custom' })}
-          />
-          A contact for this profile. An empty field shows none.
-        </label>
-      </fieldset>
-      {draft.contact === 'custom' ? (
-        <>
-          <Field id="ade-profile-email" label="Support email">
-            <input
-              value={draft.supportEmailAddress}
-              onChange={(event) =>
-                change({ supportEmailAddress: event.currentTarget.value })
-              }
-              disabled={busy}
-              maxLength={250}
-              autoComplete="off"
-            />
-          </Field>
-          <Field id="ade-profile-phone" label="Support phone">
-            <input
-              value={draft.supportPhoneNumber}
-              onChange={(event) =>
-                change({ supportPhoneNumber: event.currentTarget.value })
-              }
-              disabled={busy}
-              maxLength={50}
-              autoComplete="off"
-            />
-          </Field>
-        </>
-      ) : null}
+        <p>Assign this profile to devices after creating it.</p>
+      </section>
       {source !== undefined ? (
         <p>
           This saves a new profile. The original and its device assignments stay
@@ -1121,7 +1182,6 @@ export function AssignProfileForm({
       className="flex flex-col gap-4"
       onSubmit={(event) => void submit(event)}
     >
-      <p>{assignmentIntro(profile)}</p>
       {fromProfile === undefined ? null : (
         <p>
           Choose devices that the last sync showed using{' '}
@@ -1188,9 +1248,12 @@ export function AssignProfileForm({
           </div>
         )}
       </fieldset>
-      <p role="status">
-        {selectionText(selected.length, page.devicesPerAssignment, replaced)}
-      </p>
+      <ADEAssignmentReview
+        profile={profile}
+        count={selected.length}
+        maximum={page.devicesPerAssignment}
+        replaced={replaced}
+      />
       <div>
         <Button
           type="submit"

@@ -19,6 +19,7 @@ import {
   IdentifierCopy,
   validateUUIDIdentifier,
 } from '../../components'
+import { CreateDrawer } from '../../components/create-drawer'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { listFailure } from '../operations/list-query-state'
 import type { ConsoleAPIError } from '../../lib/console-api-error'
@@ -50,6 +51,7 @@ export function CommandAnalyticsPage() {
   const [failure, setFailure] = useState<ConsoleAPIError | null>(null)
   const [exportError, setExportError] = useState('')
   const [exporting, setExporting] = useState(false)
+  const [controlOpen, setControlOpen] = useState(false)
   const [controlBusy, setControlBusy] = useState(false)
   const [controlError, setControlError] = useState('')
   const [controlStatus, setControlStatus] = useState('')
@@ -131,7 +133,7 @@ export function CommandAnalyticsPage() {
   useEffect(() => {
     const generation = { active: true, readID: 0, sessionIdentity }
     controlGeneration.current = generation
-    if (!administrativeAuthority)
+    if (!administrativeAuthority || !controlOpen)
       return () => {
         generation.active = false
       }
@@ -139,7 +141,7 @@ export function CommandAnalyticsPage() {
     return () => {
       generation.active = false
     }
-  }, [readControl, administrativeAuthority, sessionIdentity])
+  }, [readControl, administrativeAuthority, sessionIdentity, controlOpen])
 
   function retryControl() {
     const generation = controlGeneration.current
@@ -165,7 +167,12 @@ export function CommandAnalyticsPage() {
 
   async function setUserOriginEnabled(enabled: boolean) {
     const generation = controlGeneration.current
-    if (!generation?.active) return
+    if (
+      !administrativeAuthority ||
+      !generation?.active ||
+      generation.sessionIdentity !== sessionIdentity
+    )
+      return
     generation.readID += 1
     setControlBusy(true)
     setControlError('')
@@ -176,11 +183,6 @@ export function CommandAnalyticsPage() {
       updated = true
       if (!generation?.active || controlGeneration.current !== generation)
         return
-      if (analyticsGeneration.current)
-        analyticsGeneration.current.active = false
-      setFleet(null)
-      setDevice(null)
-      setAnalyticsEpoch((epoch) => epoch + 1)
       const persisted = await client.userOriginEnabled()
       if (!generation?.active || controlGeneration.current !== generation)
         return
@@ -196,12 +198,18 @@ export function CommandAnalyticsPage() {
       setControlEnabled(null)
       setControlError(
         updated
-          ? 'The setting was updated, but its current state is unavailable. Retry loading the setting.'
-          : 'The user-origin analytics setting could not be updated.',
+          ? 'The server accepted the change. Read the setting again to check its current state.'
+          : 'The setting change could not be confirmed. Read the current state before deciding whether to try again.',
       )
     } finally {
-      if (generation?.active && controlGeneration.current === generation)
+      if (generation.active && controlGeneration.current === generation) {
+        if (analyticsGeneration.current)
+          analyticsGeneration.current.active = false
+        setFleet(null)
+        setDevice(null)
+        setAnalyticsEpoch((epoch) => epoch + 1)
         setControlBusy(false)
+      }
     }
   }
 
@@ -231,7 +239,7 @@ export function CommandAnalyticsPage() {
     <ListPage
       eyebrow="Activity"
       title="Command analytics"
-      description="What real users type locally, aggregated per device and time window."
+      description="Observed local commands grouped by device and time window."
       about="Read-only: BrewMDM never blocks or alters a local invocation. Exports are bounded. Any truncation is disclosed in the artifact."
       filters={
         <FilterBar
@@ -253,6 +261,18 @@ export function CommandAnalyticsPage() {
       }
       toolbarActions={
         <>
+          {administrativeAuthority ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setControlAuthority(null)
+                setControlOpen(true)
+              }}
+            >
+              Capture settings
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="secondary"
@@ -299,11 +319,13 @@ export function CommandAnalyticsPage() {
         <FleetRollup fleet={fleet} names={deviceNames} search={searchTerm} />
       )}
       {administrativeAuthority ? (
-        <section
-          className="ui-panel ui-panel--default"
-          aria-labelledby="user-origin-control-heading"
+        <CreateDrawer
+          open={controlOpen}
+          title="Capture settings"
+          busy={controlBusy}
+          onClose={() => setControlOpen(false)}
         >
-          <h2 id="user-origin-control-heading">User-origin collection</h2>
+          <h3>User-origin command collection</h3>
           <p>
             This fleet-level setting controls the command observer on managed
             devices. Disabling it also removes retained user-origin windows.
@@ -315,11 +337,13 @@ export function CommandAnalyticsPage() {
             <p role="status">{controlStatus}</p>
           ) : null}
           <p role="status">
-            {visibleControlEnabled === null
-              ? 'Collection state unavailable.'
-              : visibleControlEnabled
-                ? 'Collection enabled.'
-                : 'Collection disabled.'}
+            {!controlCurrent
+              ? 'Reading collection setting…'
+              : visibleControlEnabled === null
+                ? 'Collection state unavailable.'
+                : visibleControlEnabled
+                  ? 'Collection enabled.'
+                  : 'Collection disabled.'}
           </p>
           {visibleControlEnabled === false ? (
             <Button
@@ -338,16 +362,12 @@ export function CommandAnalyticsPage() {
             >
               Disable user-origin analytics
             </Button>
-          ) : (
-            <Button
-              type="button"
-              disabled={controlBusy || !controlCurrent}
-              onClick={retryControl}
-            >
+          ) : controlCurrent ? (
+            <Button type="button" disabled={controlBusy} onClick={retryControl}>
               Retry loading setting
             </Button>
-          )}
-        </section>
+          ) : null}
+        </CreateDrawer>
       ) : null}
       <Dialog
         dirty={false}
@@ -375,7 +395,13 @@ export function CommandAnalyticsPage() {
         <p role="alert">{exportError}</p>
       ) : null}
       <ConfirmWithBlastRadius
-        open={confirmDisable && controlCurrent && administrativeAuthority}
+        portal
+        open={
+          controlOpen &&
+          confirmDisable &&
+          controlCurrent &&
+          administrativeAuthority
+        }
         title="Disable user-origin analytics"
         actionLabel="Disable and remove windows"
         object={{ kind: 'Fleet setting', name: 'User-origin analytics' }}

@@ -1,3 +1,6 @@
+import { useSearchParams } from 'react-router'
+import { LibrarySections } from '../mdm-configuration/LibrarySections'
+import { UnsavedQuery } from '../../components/unsaved-changes'
 import { skippedTargetsNotice } from '../../lib/skipped-targets'
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useMemo, useState } from 'react'
@@ -120,6 +123,8 @@ export function CheckAssignment({
   )
 }
 
+const checkIdentity = (params: URLSearchParams) => params.get('check') ?? ''
+
 export function VettedCommandsPage() {
   const { hasOperation, hasFleetCapability, administrativeAuthority } =
     useCapabilities()
@@ -148,7 +153,14 @@ export function VettedCommandsPage() {
   const checks =
     state.status === 'ready' || state.status === 'partial' ? state.data : []
   const [failure, setFailure] = useState<string | null>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
+  const selectedId = checkIdentity(params)
+  const setSelectedId = (id: string | null) => {
+    const updated = new URLSearchParams(params)
+    if (id) updated.set('check', id)
+    else updated.delete('check')
+    setParams(updated, { replace: true, preventScrollReset: true })
+  }
   const check = checks.find((item) => item.id === selectedId)
   const [runHistory, setRunHistory] = useState('')
   const [running, setRunning] = useState<string | null>(null)
@@ -168,11 +180,16 @@ export function VettedCommandsPage() {
     setCreating(false)
     setSaveFailure(null)
   }
-  const [scheduleID, setScheduleID] = useState('')
+  const [scheduleDraft, setScheduleDraft] = useState({ id: '', value: '' })
+  const scheduleID = scheduleDraft.id === selectedId ? scheduleDraft.value : ''
+  const setScheduleID = (value: string) =>
+    setScheduleDraft({ id: selectedId, value })
+
   const [searchDraft, setSearchDraft] = useState('')
   const [search, setSearch] = useState('')
   const [pendingRun, setPendingRun] = useState<VettedCheck | null>(null)
-  if (!canRun && pendingRun !== null) setPendingRun(null)
+  if (pendingRun !== null && (!canRun || pendingRun.id !== selectedId))
+    setPendingRun(null)
   const [checkSort, setCheckSort] = useState<TableSort<'name' | 'createdAt'>>({
     key: 'createdAt',
     direction: 'descending',
@@ -511,133 +528,169 @@ export function VettedCommandsPage() {
           )
         }
       </QueryBoundary>
+      {selectedId && state.status === 'ready' && !check ? (
+        <p role="status">
+          This saved check is unavailable.{' '}
+          <Button variant="secondary" onClick={() => setSelectedId(null)}>
+            Return to saved checks
+          </Button>
+        </p>
+      ) : null}
       {check === undefined ? null : (
-        <Dialog
-          open
-          dirty={scheduleID !== ''}
-          title={check.name}
-          onClose={() => setSelectedId(null)}
-        >
-          {failure === null ? null : <ErrorState message={failure} />}
-          <div>
-            <header>
-              <p>
-                Created{' '}
-                <Timestamp
-                  value={{ kind: 'rfc3339', value: check.createdAt }}
-                />
-              </p>
-              <p>Latest run: {latestRunText(check)}</p>
-              <p>{check.description || 'No description.'}</p>
-              <p>
-                <code>{check.subcommand}</code>
-              </p>
-              <p>
-                <IdentifierCopy
-                  variant="ghost"
-                  label="check ID"
-                  value={check.id}
-                />
-              </p>
-              {canRun ? (
-                <Button
-                  type="button"
-                  disabled={running === check.id}
-                  onClick={() => setPendingRun(check)}
-                >
-                  {running === check.id ? 'Starting…' : 'Run now'}
-                </Button>
-              ) : null}
-              {canManage ? (
-                <>
-                  <label>
-                    Existing schedule ID
-                    <input
-                      value={scheduleID}
-                      onChange={(event) =>
-                        setScheduleID(event.currentTarget.value)
-                      }
-                    />
-                  </label>
-                  <Button type="button" onClick={() => associate(check)}>
-                    Associate schedule
+        <UnsavedQuery value={checkIdentity}>
+          <Dialog
+            key={check.id}
+            open
+            closesByQuery
+            dirty={scheduleID !== ''}
+            title={check.name}
+            onClose={() => setSelectedId(null)}
+          >
+            {failure === null ? null : <ErrorState message={failure} />}
+            <div>
+              <LibrarySections
+                label="Check sections"
+                items={{
+                  'check-schedules': 'Schedules',
+                  'check-assignments': 'Assigned groups',
+                  'check-runs': 'Run history',
+                }}
+              />
+              <header>
+                <p>
+                  Created{' '}
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: check.createdAt }}
+                  />
+                </p>
+                <p>Latest run: {latestRunText(check)}</p>
+                <p>{check.description || 'No description.'}</p>
+                <p>
+                  <code>{check.subcommand}</code>
+                </p>
+                <p>
+                  <IdentifierCopy
+                    variant="ghost"
+                    label="check ID"
+                    value={check.id}
+                  />
+                </p>
+                {canRun ? (
+                  <Button
+                    type="button"
+                    disabled={running === check.id}
+                    onClick={() => setPendingRun(check)}
+                  >
+                    {running === check.id ? 'Starting…' : 'Run now'}
                   </Button>
-                </>
-              ) : null}
-              {check.scheduleIds.length === 0 ? (
-                <p>No schedule association.</p>
-              ) : (
-                <div>
-                  <p>Scheduled operation windows:</p>
-                  <ul>
-                    {check.scheduleIds.map((id) => (
-                      <li key={id}>
+                ) : null}
+              </header>
+              <section
+                id="check-schedules"
+                className="scroll-mt-16"
+                tabIndex={-1}
+              >
+                <h3>Schedules</h3>
+                {canManage ? (
+                  <>
+                    <label>
+                      Existing schedule ID
+                      <input
+                        value={scheduleID}
+                        onChange={(event) =>
+                          setScheduleID(event.currentTarget.value)
+                        }
+                      />
+                    </label>
+                    <Button type="button" onClick={() => associate(check)}>
+                      Associate schedule
+                    </Button>
+                  </>
+                ) : null}
+                {check.scheduleIds.length === 0 ? (
+                  <p>No schedule association.</p>
+                ) : (
+                  <div>
+                    <p>Scheduled operation windows:</p>
+                    <ul>
+                      {check.scheduleIds.map((id) => (
+                        <li key={id}>
+                          <IdentifierCopy
+                            variant="ghost"
+                            label="schedule ID"
+                            value={id}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+              <div
+                id="check-assignments"
+                className="scroll-mt-16"
+                tabIndex={-1}
+              >
+                <CheckAssignment
+                  check={check}
+                  directory={directory}
+                  canManage={canManage}
+                  onSaved={load}
+                />
+              </div>
+              <section id="check-runs" className="scroll-mt-16" tabIndex={-1}>
+                <h3>Run history</h3>
+                {check.runs.length === 0 ? (
+                  <p>No runs yet.</p>
+                ) : (
+                  check.runs.map((run, index) => (
+                    <section
+                      key={run.id}
+                      aria-label={`${check.name} run ${index + 1}`}
+                    >
+                      <h3>{index === 0 ? 'Latest run' : 'Previous run'}</h3>
+                      <p>
+                        {run.trigger === 'scheduled'
+                          ? `Scheduled receipt (${run.scheduleId ?? 'unknown window'})`
+                          : 'On-demand receipt'}{' '}
+                        · actor{' '}
                         <IdentifierCopy
                           variant="ghost"
-                          label="schedule ID"
-                          value={id}
+                          label="user ID"
+                          value={run.actorUserId}
                         />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </header>
-            <CheckAssignment
-              check={check}
-              directory={directory}
-              canManage={canManage}
-              onSaved={load}
-            />
-            {check.runs.length === 0 ? (
-              <p>No runs yet.</p>
-            ) : (
-              check.runs.map((run, index) => (
-                <section
-                  key={run.id}
-                  aria-label={`${check.name} run ${index + 1}`}
-                >
-                  <h3>{index === 0 ? 'Latest run' : 'Previous run'}</h3>
-                  <p>
-                    {run.trigger === 'scheduled'
-                      ? `Scheduled receipt (${run.scheduleId ?? 'unknown window'})`
-                      : 'On-demand receipt'}{' '}
-                    · actor{' '}
-                    <IdentifierCopy
-                      variant="ghost"
-                      label="user ID"
-                      value={run.actorUserId}
-                    />
-                  </p>
-                  <p>
-                    <IdentifierCopy
-                      variant="ghost"
-                      label="run ID"
-                      value={run.id}
-                    />
-                  </p>
-                  <p>
-                    <Timestamp
-                      value={{ kind: 'rfc3339', value: run.createdAt }}
-                    />
-                  </p>
-                  <Table
-                    caption={`${check.name} per-device outcomes`}
-                    columns={columns}
-                    rows={run.results}
-                    rowKey={(result) => result.endpointId}
-                    empty={
-                      <EmptyState
-                        title="No device outcomes yet"
-                        description="The command runner has not recorded a terminal result."
+                      </p>
+                      <p>
+                        <IdentifierCopy
+                          variant="ghost"
+                          label="run ID"
+                          value={run.id}
+                        />
+                      </p>
+                      <p>
+                        <Timestamp
+                          value={{ kind: 'rfc3339', value: run.createdAt }}
+                        />
+                      </p>
+                      <Table
+                        caption={`${check.name} per-device outcomes`}
+                        columns={columns}
+                        rows={run.results}
+                        rowKey={(result) => result.endpointId}
+                        empty={
+                          <EmptyState
+                            title="No device outcomes yet"
+                            description="The command runner has not recorded a terminal result."
+                          />
+                        }
                       />
-                    }
-                  />
-                </section>
-              ))
-            )}
-          </div>
-        </Dialog>
+                    </section>
+                  ))
+                )}
+              </section>
+            </div>
+          </Dialog>
+        </UnsavedQuery>
       )}
       <Dialog
         open={canManage && creating}
@@ -659,9 +712,10 @@ export function VettedCommandsPage() {
         }
       >
         <p>
-          The starter uses <code>doctor</code>; package-targeted allowlisted
-          commands remain available through the Homebrew commands page.
+          Save a read-only <code>doctor</code> check for macOS. Saving does not
+          run it or set a schedule. Use Scripts for executable code.
         </p>
+        <h3>Check settings</h3>
         <Field id="vetted-command-name" label="Name">
           <input
             value={name}
@@ -678,6 +732,7 @@ export function VettedCommandsPage() {
             onChange={(event) => setDescription(event.currentTarget.value)}
           />
         </Field>
+        <h3>Scope</h3>
         <DevicePicker
           id="vetted-command-endpoints"
           label="Target devices"
@@ -692,6 +747,13 @@ export function VettedCommandsPage() {
           validateIdentifier={validateUUIDIdentifier}
           emptyMessage="No devices are available. Paste identifiers if the device list is unavailable."
         />
+        <div className="rounded border border-border p-3 text-sm" role="status">
+          <strong>Review</strong>
+          <p className="m-0">
+            {name.trim() || 'Unnamed check'} · doctor · {endpointIDs.length}{' '}
+            selected · No schedule
+          </p>
+        </div>
         {saveFailure === null ? null : (
           <ErrorState
             message={saveFailure}
