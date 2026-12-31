@@ -470,8 +470,8 @@ export function SCIMPanel({
             <div className="flex flex-col gap-2">
               <p className={accessCopyClassName}>
                 {status.bearerCreatedAt === null
-                  ? 'Generate a bearer for the directory provider to present to BrewMDM.'
-                  : 'The previous bearer stops working immediately. Update your directory provider as soon as you have the replacement.'}
+                  ? 'The directory provider uses this bearer to provision users and groups. It has no scheduled expiry. Rotating the bearer or replacing the directory connection ends its access.'
+                  : 'The previous bearer stops working immediately. Update your directory provider with the replacement. The replacement has no scheduled expiry.'}
               </p>
               <div className={accessActionsClassName}>
                 <Button

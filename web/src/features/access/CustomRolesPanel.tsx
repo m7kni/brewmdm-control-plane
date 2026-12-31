@@ -10,6 +10,7 @@ import {
   DataEmptyState,
   DataLoadingState,
   ErrorState,
+  FactList,
   FilterBar,
   IdentifierCopy,
   Table,
@@ -136,6 +137,7 @@ export function CustomRolesPanel({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [permissionSearch, setPermissionSearch] = useState('')
   const [permission, setPermission] = useState('')
   const [sort, setSort] = useState<TableSort<RoleSort>>({
     key: 'name',
@@ -183,6 +185,18 @@ export function CustomRolesPanel({
     authoring && Object.hasOwn(authoring.prerequisites, key)
       ? (authoring.prerequisites[key] ?? [])
       : []
+  const permissionNeedle = permissionSearch.trim().toLowerCase()
+  const visibleGroups = [...groups].flatMap(([group, keys]) => {
+    const matching = keys.filter((key) =>
+      `${group} ${key} ${capabilityLabel(key)}`
+        .toLowerCase()
+        .includes(permissionNeedle),
+    )
+    return matching.length === 0 ? [] : [{ group, matching, keys }]
+  })
+  const before = editor?.action === 'revise' ? editor.role.capabilities : []
+  const removed = before.filter((key) => !selected.includes(key))
+  const added = selected.filter((key) => !before.includes(key))
   const missing = [...new Set(selected.flatMap(requiredBy))].filter(
     (key) => !selected.includes(key),
   )
@@ -201,6 +215,7 @@ export function CustomRolesPanel({
   function open(next: Editor) {
     if (roles == null || (next.action !== 'inspect' && authoring === undefined))
       return
+    setPermissionSearch('')
     setName(next.action === 'create' ? '' : next.role.name)
     setSelected(next.action === 'create' ? [] : next.role.capabilities)
     setError(null)
@@ -450,11 +465,41 @@ export function CustomRolesPanel({
                 {locked ? (
                   <p className={accessCopyClassName}>{inUseMessage}</p>
                 ) : null}
-                {[...groups].map(([group, keys]) => (
-                  <fieldset key={group} disabled={busy || locked}>
-                    <legend className="mb-2 font-medium">{group}</legend>
-                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-2">
-                      {keys.map((key) => (
+                <AccessField
+                  id="custom-role-permission-search"
+                  label="Find a permission"
+                >
+                  <Input
+                    type="search"
+                    value={permissionSearch}
+                    onChange={(event) =>
+                      setPermissionSearch(event.currentTarget.value)
+                    }
+                  />
+                </AccessField>
+                <p role="status">
+                  {selected.length} permission{selected.length === 1 ? '' : 's'}{' '}
+                  selected
+                </p>
+                {visibleGroups.length === 0 ? (
+                  <p>No permissions match this search.</p>
+                ) : null}
+                {visibleGroups.map(({ group, matching, keys }, index) => (
+                  <details
+                    key={group}
+                    open={permissionNeedle !== '' || index === 0 || undefined}
+                  >
+                    <summary>
+                      {group} ·{' '}
+                      {keys.filter((key) => selected.includes(key)).length}{' '}
+                      selected
+                    </summary>
+                    <fieldset
+                      aria-label={group}
+                      disabled={busy || locked}
+                      className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-2"
+                    >
+                      {matching.map((key) => (
                         <div key={key} className="flex flex-col gap-1">
                           <label className="flex items-center gap-2">
                             <Checkbox
@@ -487,9 +532,43 @@ export function CustomRolesPanel({
                           ) : null}
                         </div>
                       ))}
-                    </div>
-                  </fieldset>
+                    </fieldset>
+                  </details>
                 ))}
+                <section aria-label="Role review" className="grid gap-2">
+                  <h3>Role review</h3>
+                  <FactList
+                    items={[
+                      {
+                        label: 'Effective permissions',
+                        value: selected.length === 0 ? 'None' : selected.length,
+                      },
+                      {
+                        label: 'Device scope',
+                        value: 'Set separately on each role assignment',
+                      },
+                      ...(editor.action === 'revise'
+                        ? [
+                            { label: 'Permissions added', value: added.length },
+                            {
+                              label: 'Permissions removed',
+                              value: removed.length,
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                  {selected.length > 0 ? (
+                    <details>
+                      <summary>Review selected permissions</summary>
+                      <ul className="list-disc pl-5">
+                        {selected.map((key) => (
+                          <li key={key}>{capabilityLabel(key)}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
+                </section>
                 {missing.length > 0 ? (
                   <AccessMessage failed>
                     Also select: {missing.map(capabilityLabel).join(', ')}

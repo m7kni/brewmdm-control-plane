@@ -19,6 +19,7 @@ import {
 } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { ConsoleAPIError } from '../../lib/console-api-error'
+import { useFragmentScroll } from '../../lib/use-fragment-scroll'
 import {
   Badge,
   Button,
@@ -251,6 +252,12 @@ export const maintenanceHealthColumns: readonly TableColumn<MaintenanceHealthDom
 export function GovernancePage() {
   const { hasCapability } = useCapabilities()
   const location = useLocation()
+  const policyView = [
+    '#governance-policy',
+    '#governance-retention-policy',
+  ].includes(location.hash)
+  const healthView = location.hash === '#governance-health'
+  useFragmentScroll({ pending: false })
   const canRead = hasCapability('governance.read')
   const api = useMemo(() => createOwnerApiClient(), [])
   const statedRetentionApi = useMemo(() => createStatedRetentionPolicyApi(), [])
@@ -754,78 +761,123 @@ export function GovernancePage() {
     />
   ) : null
 
+  const positions = statedPositionFacts({
+    stated: editableStatedPolicy,
+    statedState: statedPolicyState,
+    runtime: editableRuntimePolicy,
+    runtimeState: policyState,
+    maintenance:
+      showingMaintenanceHealth &&
+      (maintenanceHealthState === 'ready' ||
+        maintenanceHealthState === 'partial-failed')
+        ? maintenanceHealth
+        : null,
+    maintenanceState: maintenanceHealthState,
+  })
+
   return (
     <section className="console-page governance-page" aria-label="Governance">
       <PageHeader
         eyebrow="Settings"
         title="Governance"
-        description="Retention and export commitments and the administrator of record."
-        about={
-          <p>
-            These sit inside the operating posture of this control plane, which
-            is shown below.
-          </p>
-        }
+        description="Review operating limits and check service health."
+        about="Policy and limits covers retention and export commitments. Operational health shows quota use and maintenance results. You can move between these views without losing a draft."
       />
-      <Panel>
-        <GovernanceTable
-          heading="Admission quotas"
-          caption="Current authentication admission quota state"
-          searchLabel="Search admission quota state"
-          columns={quotaColumns}
-          rows={hasQuotaRead ? quota : []}
-          rowKey={(item) => item.surface}
-          initialSort={{ key: 'surface', direction: 'ascending' }}
-          toolbarActions={
-            <>
-              <Button variant="secondary" size="sm" onClick={() => void load()}>
-                Refresh
-              </Button>
-              <Button
-                href="#governance-retention-policy"
-                variant="secondary"
-                size="sm"
-              >
-                Retention policy
-              </Button>
-            </>
-          }
-          notice={
-            hasQuotaRead && quotaState === 'partial-failed'
-              ? quotaFailure
-              : null
-          }
-          fallback={
-            !hasQuotaRead ? (
-              quotaState === 'failed' ? (
-                quotaFailure
-              ) : (
-                <Skeleton label="Loading admission quota state" />
-              )
-            ) : quota.length === 0 ? (
+      <nav
+        aria-label="Governance views"
+        className="flex flex-wrap gap-x-4 gap-y-2"
+      >
+        {[
+          { label: 'Overview', hash: '', current: !policyView && !healthView },
+          {
+            label: 'Policy and limits',
+            hash: '#governance-policy',
+            current: policyView,
+          },
+          {
+            label: 'Operational health',
+            hash: '#governance-health',
+            current: healthView,
+          },
+        ].map(({ label, hash, current }) => (
+          <Link
+            key={label}
+            className={current ? 'font-semibold' : 'ui-inline-link'}
+            aria-current={current ? 'location' : undefined}
+            to={{ pathname: location.pathname, search: location.search, hash }}
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <section id="governance-health" aria-label="Quotas" hidden={policyView}>
+        <Panel>
+          <GovernanceTable
+            heading="Admission quotas"
+            caption="Current authentication admission quota state"
+            searchLabel="Search admission quota state"
+            columns={quotaColumns}
+            rows={hasQuotaRead ? quota : []}
+            rowKey={(item) => item.surface}
+            initialSort={{ key: 'surface', direction: 'ascending' }}
+            toolbarActions={
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void load()}
+                >
+                  Refresh
+                </Button>
+                <Link
+                  className="ui-inline-link"
+                  to={{
+                    pathname: location.pathname,
+                    search: location.search,
+                    hash: '#governance-retention-policy',
+                  }}
+                >
+                  Retention policy
+                </Link>
+              </>
+            }
+            notice={
+              hasQuotaRead && quotaState === 'partial-failed'
+                ? quotaFailure
+                : null
+            }
+            fallback={
+              !hasQuotaRead ? (
+                quotaState === 'failed' ? (
+                  quotaFailure
+                ) : (
+                  <Skeleton label="Loading admission quota state" />
+                )
+              ) : quota.length === 0 ? (
+                <EmptyState
+                  title="No admission quota state"
+                  description="Quota state appears once sign-in through your identity provider is configured."
+                />
+              ) : null
+            }
+          />
+          {hasQuotaRead &&
+            (usage.length === 0 ? (
               <EmptyState
-                title="No admission quota state"
-                description="Quota state appears once sign-in through your identity provider is configured."
+                title="No account quota consumption"
+                description="Account quota use appears when the transactional email service has consumed a governed ceiling."
               />
-            ) : null
-          }
-        />
-        {hasQuotaRead &&
-          (usage.length === 0 ? (
-            <EmptyState
-              title="No account quota consumption"
-              description="Account quota use appears when the transactional email service has consumed a governed ceiling."
-            />
-          ) : (
-            <GovernanceTable
-              caption="Live account quota consumption against generated ceilings"
-              columns={usageColumns}
-              rows={usage}
-              rowKey={(item) => item.scope}
-              initialSort={{ key: 'scope', direction: 'ascending' }}
-            />
-          ))}
-      </Panel>
+            ) : (
+              <GovernanceTable
+                caption="Live account quota consumption against generated ceilings"
+                columns={usageColumns}
+                rows={usage}
+                rowKey={(item) => item.scope}
+                initialSort={{ key: 'scope', direction: 'ascending' }}
+              />
+            ))}
+        </Panel>
+      </section>
       {partial ? (
         <section className="governance-form__partial" role="status">
           <strong>Some governance facts could not be refreshed.</strong>
@@ -835,285 +887,299 @@ export function GovernancePage() {
           </p>
         </section>
       ) : null}
-      <Panel>
-        <header className="ui-panel__header">
-          <div className="ui-panel__heading">
-            <p className="ui-panel__eyebrow">Governance</p>
-            <h2 className="ui-panel__title">Stated positions</h2>
-          </div>
-        </header>
-        <FactList
-          label="Stated governance positions"
-          items={statedPositionFacts({
-            stated: editableStatedPolicy,
-            statedState: statedPolicyState,
-            runtime: editableRuntimePolicy,
-            runtimeState: policyState,
-            maintenance:
-              showingMaintenanceHealth &&
-              (maintenanceHealthState === 'ready' ||
-                maintenanceHealthState === 'partial-failed')
-                ? maintenanceHealth
-                : null,
-            maintenanceState: maintenanceHealthState,
-          })}
-        />
-      </Panel>
-      <Panel>
-        <header className="ui-panel__header">
-          <div className="ui-panel__heading">
-            <p className="ui-panel__eyebrow">Governance</p>
-            <h2 className="ui-panel__title" id="governance-retention-policy">
-              Retention policy
-            </h2>
-          </div>
-        </header>
-        {statedPolicyState === 'loading' ||
-        (!showingStatedPolicy && statedPolicyState === 'ready') ? (
-          <Skeleton label="Loading stated retention policy" />
-        ) : null}
-        {statedPolicyState === 'failed' ? (
-          <ErrorState
-            message={
-              statedPolicyError ??
-              'Stated retention policy could not be loaded.'
-            }
-            action={
-              <Button variant="outline" size="sm" onClick={() => void load()}>
-                Try again
-              </Button>
-            }
+      <section
+        id="governance-policy"
+        aria-label="Policy and limits"
+        className="governance-section"
+        hidden={healthView}
+      >
+        <Panel>
+          <header className="ui-panel__header">
+            <div className="ui-panel__heading">
+              <p className="ui-panel__eyebrow">Policy and limits</p>
+              <h2 className="ui-panel__title">Stated positions</h2>
+            </div>
+          </header>
+          <FactList
+            label="Stated governance positions"
+            items={positions.filter((fact) => fact.key !== 'maintenance')}
           />
-        ) : null}
-        {statedPolicyState === 'partial-failed' ? (
-          <ErrorState
-            message={
-              statedPolicyError ??
-              'Stated retention policy could not be refreshed.'
-            }
-            action={
-              <Button variant="outline" size="sm" onClick={() => void load()}>
-                Try again
-              </Button>
-            }
-          />
-        ) : null}
-        {editableStatedPolicy !== null || editableRuntimePolicy !== null ? (
-          <StatedRetentionPolicy
-            policy={editableStatedPolicy}
-            canMutate={canWriteRetention}
-            onSave={updateStatedPolicy}
-            runtimePolicy={editableRuntimePolicy}
-            canMutateRuntime={canWriteRetention && policyState === 'ready'}
-            onSaveRuntime={updatePolicy}
-            onReload={reloadRetentionPolicies}
-          />
-        ) : null}
-        {showingStatedPolicy &&
-        statedPolicyState === 'ready' &&
-        statedPolicy === null &&
-        editableRuntimePolicy === null ? (
-          <EmptyState
-            title="No stated retention policy"
-            description="The effective per-data-class retention policy is not available."
-          />
-        ) : null}
-        <section className="governance-retention-settings">
-          {policyState === 'loading' ||
-          (!showingPolicy && policyState === 'ready') ? (
-            <Skeleton label="Loading retention policy" />
-          ) : null}
-          {policyState === 'failed' ? (
-            <ErrorState
-              message={
-                'Retention policy unavailable' +
-                '. ' +
-                (policyError ?? 'Retention policy could not be loaded.')
-              }
-              action={
-                <Button variant="outline" size="sm" onClick={() => void load()}>
-                  Try again
-                </Button>
-              }
-            />
-          ) : null}
-          {policyState === 'partial-failed' ? (
-            <ErrorState
-              message={
-                'Retention policy refresh is partial' +
-                '. ' +
-                (policyError ?? 'Retention policy could not be refreshed.')
-              }
-              action={
-                <Button variant="outline" size="sm" onClick={() => void load()}>
-                  Try again
-                </Button>
-              }
-            />
-          ) : null}
-          {showingPolicy &&
-          (policyState === 'ready' || policyState === 'partial-failed') &&
-          policy === null ? (
-            <EmptyState
-              title="No retention policy"
-              description="Configure retention authority before maintenance can remove bounded evidence."
-            />
-          ) : null}
-        </section>
-      </Panel>
-      <Panel>
-        <header className="ui-panel__header">
-          <div className="ui-panel__heading">
-            <p className="ui-panel__eyebrow">Governance</p>
-            <h2 className="ui-panel__title">Legacy retention preview</h2>
-          </div>
-        </header>
-        <p>
-          This preview uses legacy runtime windows, not the configured per-class
-          deletion cutoffs. Do not use its counts to predict production pruning.
-        </p>
-        {previewState === 'loading' ||
-        (!showingPreview && previewState === 'ready') ? (
-          <Skeleton label="Loading retention preview" />
-        ) : null}
-        {previewState === 'failed' ? (
-          <ErrorState
-            message={
-              'Retention preview unavailable' +
-              '. ' +
-              (previewError ?? 'Retention preview could not be loaded.')
-            }
-            action={
-              <Button variant="outline" size="sm" onClick={() => void load()}>
-                Try again
-              </Button>
-            }
-          />
-        ) : null}
-        {previewState === 'partial-failed' ? (
-          <ErrorState
-            message={
-              'Retention preview refresh is partial' +
-              '. ' +
-              (previewError ?? 'Retention preview could not be refreshed.')
-            }
-            action={
-              <Button variant="outline" size="sm" onClick={() => void load()}>
-                Try again
-              </Button>
-            }
-          />
-        ) : null}
-        {showingPreview &&
-          (previewState === 'ready' || previewState === 'partial-failed') &&
-          (preview === null || preview.items.length === 0 ? (
-            <EmptyState
-              title="No legacy-window preview matches"
-              description="No records match the legacy runtime preview. This does not predict configured-policy deletion."
-            />
-          ) : (
-            <GovernanceTable
-              caption="Records matching legacy runtime-window preview (not production deletion eligibility)"
-              columns={previewColumns}
-              rows={preview.items}
-              rowKey={(item) => item.retentionClass}
-              initialSort={{ key: 'retentionClass', direction: 'ascending' }}
-            />
-          ))}
-      </Panel>
-      {hasCapability('remediation.manage') ? (
+        </Panel>
         <Panel>
           <header className="ui-panel__header">
             <div className="ui-panel__heading">
               <p className="ui-panel__eyebrow">Governance</p>
-              <h2 className="ui-panel__title">Automatic remediation</h2>
+              <h2 className="ui-panel__title" id="governance-retention-policy">
+                Retention policy
+              </h2>
+            </div>
+          </header>
+          {statedPolicyState === 'loading' ||
+          (!showingStatedPolicy && statedPolicyState === 'ready') ? (
+            <Skeleton label="Loading stated retention policy" />
+          ) : null}
+          {statedPolicyState === 'failed' ? (
+            <ErrorState
+              message={
+                statedPolicyError ??
+                'Stated retention policy could not be loaded.'
+              }
+              action={
+                <Button variant="outline" size="sm" onClick={() => void load()}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : null}
+          {statedPolicyState === 'partial-failed' ? (
+            <ErrorState
+              message={
+                statedPolicyError ??
+                'Stated retention policy could not be refreshed.'
+              }
+              action={
+                <Button variant="outline" size="sm" onClick={() => void load()}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : null}
+          {editableStatedPolicy !== null || editableRuntimePolicy !== null ? (
+            <StatedRetentionPolicy
+              policy={editableStatedPolicy}
+              canMutate={canWriteRetention}
+              onSave={updateStatedPolicy}
+              runtimePolicy={editableRuntimePolicy}
+              canMutateRuntime={canWriteRetention && policyState === 'ready'}
+              onSaveRuntime={updatePolicy}
+              onReload={reloadRetentionPolicies}
+            />
+          ) : null}
+          {showingStatedPolicy &&
+          statedPolicyState === 'ready' &&
+          statedPolicy === null &&
+          editableRuntimePolicy === null ? (
+            <EmptyState
+              title="No stated retention policy"
+              description="The effective per-data-class retention policy is not available."
+            />
+          ) : null}
+          <section className="governance-retention-settings">
+            {policyState === 'loading' ||
+            (!showingPolicy && policyState === 'ready') ? (
+              <Skeleton label="Loading retention policy" />
+            ) : null}
+            {policyState === 'failed' ? (
+              <ErrorState
+                message={
+                  'Retention policy unavailable' +
+                  '. ' +
+                  (policyError ?? 'Retention policy could not be loaded.')
+                }
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void load()}
+                  >
+                    Try again
+                  </Button>
+                }
+              />
+            ) : null}
+            {policyState === 'partial-failed' ? (
+              <ErrorState
+                message={
+                  'Retention policy refresh is partial' +
+                  '. ' +
+                  (policyError ?? 'Retention policy could not be refreshed.')
+                }
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void load()}
+                  >
+                    Try again
+                  </Button>
+                }
+              />
+            ) : null}
+            {showingPolicy &&
+            (policyState === 'ready' || policyState === 'partial-failed') &&
+            policy === null ? (
+              <EmptyState
+                title="No retention policy"
+                description="Configure retention authority before maintenance can remove bounded evidence."
+              />
+            ) : null}
+          </section>
+        </Panel>
+        {hasCapability('remediation.manage') ? (
+          <Panel>
+            <header className="ui-panel__header">
+              <div className="ui-panel__heading">
+                <p className="ui-panel__eyebrow">Governance</p>
+                <h2 className="ui-panel__title">Automatic remediation</h2>
+              </div>
+            </header>
+            <p>
+              Set the severity, confidence, promotion dwell and evidence-age
+              thresholds and each ring's upgrade limit and window.{' '}
+              <Link className="ui-inline-link" to="/settings/remediation">
+                Edit remediation thresholds
+              </Link>
+            </p>
+          </Panel>
+        ) : null}
+      </section>
+      <section
+        aria-label="Maintenance and retention evidence"
+        className="governance-section"
+        hidden={policyView}
+      >
+        <Panel>
+          <header className="ui-panel__header">
+            <div className="ui-panel__heading">
+              <p className="ui-panel__eyebrow">Governance</p>
+              <h2 className="ui-panel__title">Legacy retention preview</h2>
             </div>
           </header>
           <p>
-            Set the severity, confidence, promotion dwell and evidence-age
-            thresholds and each ring's upgrade limit and window.{' '}
-            <Link className="ui-inline-link" to="/settings/remediation">
-              Edit remediation thresholds
+            This preview uses legacy runtime windows, not the configured
+            per-class deletion cutoffs. Do not use its counts to predict
+            production pruning.
+          </p>
+          {previewState === 'loading' ||
+          (!showingPreview && previewState === 'ready') ? (
+            <Skeleton label="Loading retention preview" />
+          ) : null}
+          {previewState === 'failed' ? (
+            <ErrorState
+              message={
+                'Retention preview unavailable' +
+                '. ' +
+                (previewError ?? 'Retention preview could not be loaded.')
+              }
+              action={
+                <Button variant="outline" size="sm" onClick={() => void load()}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : null}
+          {previewState === 'partial-failed' ? (
+            <ErrorState
+              message={
+                'Retention preview refresh is partial' +
+                '. ' +
+                (previewError ?? 'Retention preview could not be refreshed.')
+              }
+              action={
+                <Button variant="outline" size="sm" onClick={() => void load()}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : null}
+          {showingPreview &&
+            (previewState === 'ready' || previewState === 'partial-failed') &&
+            (preview === null || preview.items.length === 0 ? (
+              <EmptyState
+                title="No legacy-window preview matches"
+                description="No records match the legacy runtime preview. This does not predict configured-policy deletion."
+              />
+            ) : (
+              <GovernanceTable
+                caption="Records matching legacy runtime-window preview (not production deletion eligibility)"
+                columns={previewColumns}
+                rows={preview.items}
+                rowKey={(item) => item.retentionClass}
+                initialSort={{ key: 'retentionClass', direction: 'ascending' }}
+              />
+            ))}
+        </Panel>
+        <Panel>
+          <header className="ui-panel__header">
+            <div className="ui-panel__heading">
+              <p className="ui-panel__eyebrow">Governance</p>
+              <h2 className="ui-panel__title">Maintenance health</h2>
+            </div>
+            <div className="ui-panel__actions">
+              {
+                <Button
+                  variant="secondary"
+                  onClick={() => void loadMaintenanceHealth()}
+                >
+                  Refresh
+                </Button>
+              }
+            </div>
+          </header>
+          <FactList
+            label="Maintenance status summary"
+            items={positions.filter((fact) => fact.key === 'maintenance')}
+          />
+          <p>
+            Set how often expired sign-in and device state and spent
+            request-quota counters are cleaned up, and how much work each pass
+            takes on. These settings do not change how long records are kept.{' '}
+            <Link
+              className="ui-inline-link"
+              to={settingHref('maintenance.transient.cadenceSeconds')}
+            >
+              Database maintenance settings
             </Link>
           </p>
+          {maintenanceHealthState === 'loading' ||
+          (!showingMaintenanceHealth && maintenanceHealthState === 'ready') ? (
+            <Skeleton label="Loading maintenance health" />
+          ) : null}
+          {maintenanceHealthState === 'failed' ? (
+            <ErrorState
+              message={
+                'Maintenance health unavailable' +
+                '. ' +
+                (maintenanceHealthError ??
+                  'Maintenance health could not be loaded.')
+              }
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadMaintenanceHealth()}
+                >
+                  Try again
+                </Button>
+              }
+            />
+          ) : null}
+          {maintenanceHealthState === 'partial-failed' ? (
+            <ErrorState
+              message={
+                'Maintenance health refresh is partial' +
+                '. ' +
+                (maintenanceHealthError ??
+                  'Maintenance health could not be refreshed.')
+              }
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadMaintenanceHealth()}
+                >
+                  Try again
+                </Button>
+              }
+            />
+          ) : null}
+          {showingMaintenanceHealth &&
+          (maintenanceHealthState === 'ready' ||
+            maintenanceHealthState === 'partial-failed') ? (
+            <MaintenanceHealthTable domains={maintenanceHealth} />
+          ) : null}
         </Panel>
-      ) : null}
-      <Panel>
-        <header className="ui-panel__header">
-          <div className="ui-panel__heading">
-            <p className="ui-panel__eyebrow">Governance</p>
-            <h2 className="ui-panel__title">Maintenance health</h2>
-          </div>
-          <div className="ui-panel__actions">
-            {
-              <Button
-                variant="secondary"
-                onClick={() => void loadMaintenanceHealth()}
-              >
-                Refresh
-              </Button>
-            }
-          </div>
-        </header>
-        <p>
-          Set how often expired sign-in and device state and spent request-quota
-          counters are cleaned up, and how much work each pass takes on. These
-          settings do not change how long records are kept.{' '}
-          <Link
-            className="ui-inline-link"
-            to={settingHref('maintenance.transient.cadenceSeconds')}
-          >
-            Database maintenance settings
-          </Link>
-        </p>
-        {maintenanceHealthState === 'loading' ||
-        (!showingMaintenanceHealth && maintenanceHealthState === 'ready') ? (
-          <Skeleton label="Loading maintenance health" />
-        ) : null}
-        {maintenanceHealthState === 'failed' ? (
-          <ErrorState
-            message={
-              'Maintenance health unavailable' +
-              '. ' +
-              (maintenanceHealthError ??
-                'Maintenance health could not be loaded.')
-            }
-            action={
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void loadMaintenanceHealth()}
-              >
-                Try again
-              </Button>
-            }
-          />
-        ) : null}
-        {maintenanceHealthState === 'partial-failed' ? (
-          <ErrorState
-            message={
-              'Maintenance health refresh is partial' +
-              '. ' +
-              (maintenanceHealthError ??
-                'Maintenance health could not be refreshed.')
-            }
-            action={
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void loadMaintenanceHealth()}
-              >
-                Try again
-              </Button>
-            }
-          />
-        ) : null}
-        {showingMaintenanceHealth &&
-        (maintenanceHealthState === 'ready' ||
-          maintenanceHealthState === 'partial-failed') ? (
-          <MaintenanceHealthTable domains={maintenanceHealth} />
-        ) : null}
-      </Panel>
+      </section>
     </section>
   )
 }

@@ -392,6 +392,13 @@ test(
       assert.equal(reads, 0)
 
       const page = await visit(true)
+      await page
+        .getByRole('navigation', { name: 'Authentication tasks' })
+        .getByRole('link', { name: 'Directory provisioning' })
+        .click()
+      await expect(page).toHaveURL(
+        `${origin}/settings/authentication#identity-provisioning`,
+      )
       const panel = page.getByRole('region', { name: 'SCIM provisioning' })
       await expect(
         panel.getByText(/SCIM status could not be read/),
@@ -510,6 +517,7 @@ test(
       assert.equal(changes, 3)
 
       await panel.getByRole('button', { name: 'Generate bearer' }).click()
+      await expect(panel.getByText(/It has no scheduled expiry/u)).toBeVisible()
       const confirm = panel.getByRole('button', {
         name: 'Confirm bearer change',
       })
@@ -1200,6 +1208,10 @@ test('switching Access tabs keeps the read-query identity stable', () => {
     'usersSearch=owner&tab=authorisations',
   )
   assert.equal(accessDataQueryKey(people), accessDataQueryKey(authorisations))
+  assert.equal(
+    accessDataQueryKey(new URLSearchParams('view=activity')),
+    accessDataQueryKey(new URLSearchParams()),
+  )
   assert.notEqual(
     accessDataQueryKey(people),
     accessDataQueryKey(new URLSearchParams('usersSearch=admin&tab=people')),
@@ -2621,6 +2633,9 @@ test(
       await expect(
         editRole.getByRole('checkbox', { name: 'View fleet' }),
       ).toBeDisabled()
+      await editRole
+        .getByRole('searchbox', { name: 'Find a permission' })
+        .fill('scripts.manage')
       await expect(
         editRole.getByRole('checkbox', { name: 'Manage scripts' }),
       ).toBeDisabled()
@@ -2897,7 +2912,25 @@ test(
         roleEditor.getByRole('button', { name: 'Save role' }),
       ).toBeDisabled()
       await roleEditor.getByLabel('Role name').fill('Draft viewer')
+      const permissionSearch = roleEditor.getByRole('searchbox', {
+        name: 'Find a permission',
+      })
+      await permissionSearch.fill('no permission')
+      await expect(
+        roleEditor.getByText('No permissions match this search.'),
+      ).toBeVisible()
+      await permissionSearch.fill('fleet.read')
       await roleEditor.getByRole('checkbox', { name: 'View fleet' }).check()
+      const roleReview = roleEditor.getByRole('region', { name: 'Role review' })
+      await expect(roleReview).toContainText(
+        'Set separately on each role assignment',
+      )
+      await roleReview
+        .getByText('Review selected permissions', { exact: true })
+        .click()
+      await expect(
+        roleReview.getByText('View fleet', { exact: true }),
+      ).toBeVisible()
       await expect(
         roleEditor.getByRole('button', { name: 'Save role' }),
       ).toBeEnabled()

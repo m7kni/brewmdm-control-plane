@@ -1,10 +1,11 @@
 import { NativeSelect, NativeSelectOption } from '@m7kni/ui'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
   ConfirmWithBlastRadius,
   CreateDialog,
   EmptyState,
+  FactList,
   Field,
   FilterBar,
   ListPage,
@@ -39,6 +40,21 @@ import {
 } from './notifications-api'
 
 type Kind = NotificationSinkInput['kind']
+
+const destinationLabels = {
+  webhook: 'Signed webhook',
+  slack: 'Slack incoming webhook',
+  teams: 'Microsoft Teams workflow webhook',
+  email: 'Email',
+} as const satisfies Record<Kind, string>
+
+const subscriptionSteps = [
+  'Destination',
+  'Events',
+  'Device scope',
+  'Review',
+] as const
+const destinationSteps = ['Destination', 'Review'] as const
 
 const emptyInput: NotificationSinkInput = {
   kind: 'webhook',
@@ -248,6 +264,9 @@ export function NotificationsPage() {
   })
   const [busy, setBusy] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
+  const [step, setStep] = useState(0)
+  const [eventSearch, setEventSearch] = useState('')
+  const stepHeading = useRef<HTMLHeadingElement>(null)
   const [input, setInput] = useState<NotificationSinkInput>(emptyInput)
   const [groupIds, setGroupIds] = useState<readonly string[]>([])
   const [selectedEvents, setSelectedEvents] = useState<readonly string[]>([])
@@ -257,12 +276,33 @@ export function NotificationsPage() {
   const { reload } = query
   const locked = actionsLocked(busy, query.state)
 
-  const eventGroups = groupEventsByCategory(events)
+  const steps = editing ? destinationSteps : subscriptionSteps
+  const currentStep = steps[step]
+  const review = currentStep === 'Review'
+  const draftInUse =
+    input.kind !== emptyInput.kind ||
+    input.url !== '' ||
+    input.recipient !== '' ||
+    input.signingKey !== '' ||
+    selectedEvents.length > 0 ||
+    groupIds.length > 0
+  const matchingEvents = eventSearch.trim().toLowerCase()
+  const eventGroups = groupEventsByCategory(
+    events.filter((event) =>
+      `${event.displayName} ${event.eventType}`
+        .toLowerCase()
+        .includes(matchingEvents),
+    ),
+  )
+  useEffect(() => {
+    if (formOpen) stepHeading.current?.focus()
+  }, [formOpen, step])
   const eventNames = new Map(
     events.map((event) => [event.eventType, event.displayName]),
   )
 
   const submit = async () => {
+    if (locked || !review) return
     setBusy(true)
     setError('')
     try {
@@ -313,6 +353,8 @@ export function NotificationsPage() {
 
   const beginEdit = (sink: NotificationSink) => {
     setEditing(sink.id)
+    setStep(0)
+    setEventSearch('')
     setError('')
     setInput({
       ...emptyInput,
@@ -324,6 +366,8 @@ export function NotificationsPage() {
   }
 
   const beginCreate = () => {
+    setStep(0)
+    setEventSearch('')
     setEditing(null)
     setError('')
     setInput(emptyInput)
@@ -640,88 +684,191 @@ export function NotificationsPage() {
       </ListPage>
       <CreateDialog
         open={formOpen}
-        targetsChanged={groupIds.length > 0}
+        dirty={draftInUse}
         title={editing ? 'Edit destination' : 'Create a subscription'}
-        description={
-          editing
-            ? 'Enter the complete replacement destination. Stored values are never read back.'
-            : undefined
+        submitLabel={
+          review
+            ? editing
+              ? 'Save replacement'
+              : 'Create subscription'
+            : 'Continue'
         }
-        submitLabel={editing ? 'Save replacement' : 'Create subscription'}
         busy={busy}
-        submitDisabled={!editing && selectedEvents.length === 0}
+        submitDisabled={
+          locked || (currentStep === 'Events' && selectedEvents.length === 0)
+        }
         error={error === '' ? undefined : error}
         onClose={() => {
           setFormOpen(false)
           setEditing(null)
           setInput(emptyInput)
+          setSelectedEvents([])
+          setGroupIds([])
           setError('')
         }}
-        onSubmit={() => void submit()}
+        onSubmit={() => {
+          if (review) void submit()
+          else setStep(step + 1)
+        }}
       >
-        <Field id="notification-sink-type" label="Destination type">
-          <NativeSelect
-            value={input.kind}
-            onChange={(event) => {
-              const kind = event.currentTarget.value as Kind
-              setInput({
-                ...emptyInput,
-                kind,
-              })
-            }}
-          >
-            <NativeSelectOption value="webhook">
-              Signed webhook
-            </NativeSelectOption>
-            <NativeSelectOption value="slack">
-              Slack incoming webhook
-            </NativeSelectOption>
-            <NativeSelectOption value="teams">
-              Microsoft Teams workflow webhook
-            </NativeSelectOption>
-            <NativeSelectOption value="email">Email</NativeSelectOption>
-          </NativeSelect>
-        </Field>
-        <DestinationFields input={input} onChange={setInput} />
-        {!editing ? (
-          <fieldset>
-            <legend>Events</legend>
-            <TargetPicker
-              label="Limit to device groups (leave empty for all devices)"
-              kind="group"
-              selected={groupIds}
-              onChange={setGroupIds}
-              active={formOpen}
-              disabled={busy}
-            />
-            {eventGroups.map((group) => (
-              <fieldset key={group.category}>
-                <legend>{group.category}</legend>
-                {group.events.map((item) => (
-                  <label key={item.eventType} style={{ display: 'block' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedEvents.includes(item.eventType)}
-                      onChange={(change) => {
-                        const on = change.currentTarget.checked
-                        setSelectedEvents((current) =>
-                          on
-                            ? [...current, item.eventType]
-                            : current.filter(
-                                (value) => value !== item.eventType,
-                              ),
-                        )
-                      }}
-                    />{' '}
-                    {item.displayName}{' '}
-                    <small className="ui-text-muted">
-                      <code>{item.eventType}</code>
-                    </small>
-                  </label>
+        <ol
+          aria-label="Subscription steps"
+          className="flex flex-wrap gap-x-3 gap-y-1 text-sm"
+        >
+          {steps.map((label, index) => (
+            <li
+              key={label}
+              className={index === step ? 'font-semibold' : 'ui-text-muted'}
+              aria-current={index === step ? 'step' : undefined}
+            >
+              {index + 1}. {label}
+            </li>
+          ))}
+        </ol>
+        <h3 ref={stepHeading} tabIndex={-1} className="ui-panel__title">
+          {currentStep}
+        </h3>
+        {currentStep === 'Destination' ? (
+          <>
+            {editing ? (
+              <p>
+                Enter the complete replacement destination. Stored values are
+                never read back.
+              </p>
+            ) : null}
+            <Field id="notification-sink-type" label="Destination type">
+              <NativeSelect
+                value={input.kind}
+                onChange={(event) =>
+                  setInput({
+                    ...emptyInput,
+                    kind: event.currentTarget.value as Kind,
+                  })
+                }
+              >
+                {Object.entries(destinationLabels).map(([kind, label]) => (
+                  <NativeSelectOption key={kind} value={kind}>
+                    {label}
+                  </NativeSelectOption>
                 ))}
-              </fieldset>
+              </NativeSelect>
+            </Field>
+            <DestinationFields input={input} onChange={setInput} />
+          </>
+        ) : null}
+        {currentStep === 'Events' ? (
+          <>
+            <Field id="notification-event-search" label="Search events">
+              <input
+                type="search"
+                value={eventSearch}
+                onChange={(event) => setEventSearch(event.currentTarget.value)}
+              />
+            </Field>
+            <p role="status">{selectedEvents.length} selected</p>
+            {eventGroups.length === 0 ? (
+              <p>No events match this search.</p>
+            ) : null}
+            {eventGroups.map(({ category, events: matches }) => (
+              <details key={category} open={matchingEvents !== '' || undefined}>
+                <summary>
+                  {category} ·{' '}
+                  {
+                    matches.filter(({ eventType }) =>
+                      selectedEvents.includes(eventType),
+                    ).length
+                  }{' '}
+                  selected
+                </summary>
+                <fieldset aria-label={category} className="mt-2 grid gap-2">
+                  {matches.map((item) => (
+                    <label key={item.eventType} className="block">
+                      <input
+                        type="checkbox"
+                        checked={selectedEvents.includes(item.eventType)}
+                        onChange={(change) => {
+                          const on = change.currentTarget.checked
+                          setSelectedEvents((current) =>
+                            on
+                              ? [...current, item.eventType]
+                              : current.filter(
+                                  (value) => value !== item.eventType,
+                                ),
+                          )
+                        }}
+                      />{' '}
+                      {item.displayName}{' '}
+                      <small className="ui-text-muted">
+                        <code>{item.eventType}</code>
+                      </small>
+                    </label>
+                  ))}
+                </fieldset>
+              </details>
             ))}
-          </fieldset>
+          </>
+        ) : null}
+        {currentStep === 'Device scope' ? (
+          <TargetPicker
+            label="Limit to device groups (leave empty for all devices)"
+            kind="group"
+            selected={groupIds}
+            onChange={setGroupIds}
+            active={formOpen}
+            disabled={busy}
+          />
+        ) : null}
+        {review ? (
+          <FactList
+            label="Subscription review"
+            items={[
+              {
+                label: 'Destination type',
+                value: destinationLabels[input.kind],
+              },
+              {
+                label: 'Destination details',
+                value: 'Stored securely on save',
+              },
+              ...(editing
+                ? [
+                    {
+                      label: 'Existing subscriptions',
+                      value: 'Keep current events and device scope',
+                    },
+                  ]
+                : [
+                    {
+                      label: 'Events',
+                      value: selectedEvents
+                        .map((event) => eventNames.get(event) ?? event)
+                        .join(', '),
+                    },
+                    {
+                      label: 'Device scope',
+                      value:
+                        groupIds.length === 0
+                          ? 'All devices'
+                          : `${groupIds.length} selected device ${groupIds.length === 1 ? 'group' : 'groups'}`,
+                    },
+                  ]),
+            ]}
+          />
+        ) : null}
+        {step > 0 ? (
+          <div>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                setError('')
+                setStep(step - 1)
+              }}
+            >
+              Back
+            </Button>
+          </div>
         ) : null}
       </CreateDialog>
       <ConfirmWithBlastRadius

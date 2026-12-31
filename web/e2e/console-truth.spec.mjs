@@ -538,44 +538,76 @@ test('custom role editor shows the six delegated capabilities and the software.m
     })
   })
   await page.goto('/settings/people?tab=roles')
-  await page.getByRole('button', { name: 'New role' }).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText(
-    'Includes adding or changing Homebrew taps. Only Owners and Admins can import profiles, manage reusable data files or save declarations that deliver code.',
-  )
-  for (const label of [
-    'Run scripts',
-    'Manage scripts',
-    'Manage software',
+  const open = page.getByRole('button', { name: 'New role' })
+  await open.click()
+  const dialog = page.getByRole('dialog', { name: 'New role' })
+  const permissionSearch = dialog.getByRole('searchbox', {
+    name: 'Find a permission',
+  })
+  await permissionSearch.fill('software.manage')
+  const software = dialog.getByRole('group', { name: 'Software and Homebrew' })
+  await expect(
+    software.getByRole('checkbox', { name: 'Manage software' }),
+  ).toBeVisible()
+  await expect(
+    software.getByText(
+      'Includes adding or changing Homebrew taps. Only Owners and Admins can import profiles, manage reusable data files or save declarations that deliver code.',
+    ),
+  ).toBeVisible()
+  await permissionSearch.clear()
+
+  await dialog.getByText(/^Device operations ·/u).click()
+  const operations = dialog.getByRole('group', { name: 'Device operations' })
+  for (const name of [
     'Device secrets: Reveal',
     'Cancel device commands',
     'Manage diagnostics',
-  ]) {
-    await expect(dialog).toContainText(label)
-  }
-  await dialog
-    .getByRole('textbox', { name: 'Role name' })
-    .fill('Script manager')
+  ])
+    await expect(operations.getByRole('checkbox', { name })).toBeVisible()
+
+  await dialog.getByText(/^Commands and scripts ·/u).click()
   const scripts = dialog.getByRole('group', { name: 'Commands and scripts' })
+  const manageScripts = scripts.getByRole('checkbox', {
+    name: 'Manage scripts',
+  })
+  const runScripts = scripts.getByRole('checkbox', { name: 'Run scripts' })
+  await expect(manageScripts).toBeVisible()
+  await expect(runScripts).toBeVisible()
+  const name = dialog.getByRole('textbox', { name: 'Role name' })
+  await name.fill('Script manager')
   const save = dialog.getByRole('button', { name: 'Save role' })
   const fleet = dialog.getByRole('checkbox', { name: 'View fleet' })
-  await scripts.getByRole('checkbox', { name: 'Manage scripts' }).click()
+  await manageScripts.click()
   await expect(dialog.getByRole('alert')).toContainText(
     'Run scripts, View fleet',
   )
   await expect(fleet).not.toBeChecked()
   await expect(save).toBeDisabled()
-  await scripts.getByRole('checkbox', { name: 'Run scripts' }).click()
+  await runScripts.click()
   await expect(save).toBeDisabled()
   await fleet.click()
   await expect(save).toBeEnabled()
   await fleet.click()
   await expect(save).toBeDisabled()
   await fleet.click()
+  const review = dialog.getByRole('region', { name: 'Role review' })
+  await review.getByText('Review selected permissions').click()
+  await expect(review.getByRole('listitem')).toHaveText([
+    'Manage scripts',
+    'Run scripts',
+    'View fleet',
+  ])
   await save.click()
   await expect(dialog.getByRole('alert')).toContainText(
     'Another role has this name',
   )
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(open).toBeFocused()
+  await open.click()
+  await expect(name).toBeEmpty()
+  await expect(fleet).not.toBeChecked()
+  await expect(save).toBeDisabled()
   expect(saves).toEqual([
     {
       name: 'Script manager',
