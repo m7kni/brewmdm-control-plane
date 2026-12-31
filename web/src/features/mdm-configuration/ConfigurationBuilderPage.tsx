@@ -2974,6 +2974,7 @@ export function TargetsStep({
 
   const runPreview = async (source: Saved) => {
     const token = ++request.current
+    setReason('')
     setPreviewFailure(null)
     setShown(null)
     setComputingKey(previewKey)
@@ -3816,17 +3817,17 @@ export function TargetsStep({
             <div id="publish-blocked">
               <StatusWord status="warn" />{' '}
               <span id="override-heading">
-                {counts.unknown + counts.conflicting} targets are unknown, so
-                publish is blocked.
+                Publication blocked · {counts.unknown} unknown ·{' '}
+                {counts.conflicting} conflicting.
               </span>{' '}
-              Refresh their facts, fix the enrolment, or publish to the{' '}
-              {counts.included} known targets only.
+              Refresh the facts or correct the enrolments.
             </div>
             {owner ? (
               <>
                 <div className="text-sm text-ink-muted">
-                  Owner override: publishes to the included targets and leaves
-                  the unknown ones out. Your reason is kept in the audit log.
+                  Owner override publishes to the included targets. Unresolved
+                  targets retain their previous desired state. Your reason is
+                  kept in the audit log.
                 </div>
                 <label
                   htmlFor="override-reason"

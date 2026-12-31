@@ -27,7 +27,10 @@ import {
   type TableColumn,
 } from '../../components'
 import { FilterBar } from '../../components/filter-bar'
-import { createDeviceGroupsAPI } from '../fleet/device-groups-api'
+import {
+  useEndpointNames,
+  useGroupNames,
+} from '../brew-configuration/brew-configuration-names'
 import { countsText } from '../library-assignments/assigned-groups'
 import { brewfileCounts, type BrewfileCounts } from './brewfile-counts'
 import {
@@ -60,9 +63,16 @@ export function BrewfilesPage() {
   >({})
   // Library columns: the target group's name and the deployed, pending and
   // failed device counts, read from the groups list and each delivery history.
-  const [groupNames, setGroupNames] = useState<
-    ReadonlyMap<string, string> | 'failed' | null
-  >(null)
+  const groupNames = useGroupNames(
+    mayManage &&
+      hasCapability('device-groups.read') &&
+      Boolean(items?.some((item) => item.targetGroup !== null)),
+  )
+  const endpointNames = useEndpointNames(
+    mayManage &&
+      hasCapability('fleet.read') &&
+      Boolean(items?.some((item) => item.targetDeviceId !== null)),
+  )
   const [counts, setCounts] = useState<{
     readonly page: readonly Brewfile[]
     readonly values: Readonly<Record<string, BrewfileCounts | 'failed'>>
@@ -163,27 +173,6 @@ export function BrewfilesPage() {
   useEffect(() => {
     if (mayManage) void load()
   }, [mayManage])
-  useEffect(() => {
-    if (items === null) return
-    let live = true
-    // Group names are only read when a Brewfile targets a group, so a page
-    // with none (or a closed drawer) makes no device-group read.
-    if (items.some((item) => item.targetGroup !== null))
-      createDeviceGroupsAPI()
-        .list()
-        .then((page) => {
-          if (live)
-            setGroupNames(
-              new Map(page.items.map((group) => [group.id, group.name])),
-            )
-        })
-        .catch(() => {
-          if (live) setGroupNames('failed')
-        })
-    return () => {
-      live = false
-    }
-  }, [items])
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
@@ -421,15 +410,14 @@ export function BrewfilesPage() {
             'Fleet target'
           ) : (
             <>
-              Device{' '}
+              {endpointNames.get(item.targetDeviceId) ?? 'Device'}{' '}
               <IdentifierCopy value={item.targetDeviceId} label="device ID" />
             </>
           )
         ) : (
           <>
             Saved group{' '}
-            {groupNames instanceof Map &&
-            groupNames.has(item.targetGroup.groupId) ? (
+            {groupNames.has(item.targetGroup.groupId) ? (
               <Link to={groupDetailPath(item.targetGroup.groupId)}>
                 {groupNames.get(item.targetGroup.groupId)}
               </Link>
@@ -937,7 +925,11 @@ export function BrewfilesPage() {
           title="Compile and activate Brewfile?"
           actionLabel="Compile and activate"
           object={{ kind: 'Brewfile', name: pendingActivation.name }}
-          blastRadius={brewfileActivationBlastRadius(pendingActivation)}
+          blastRadius={brewfileActivationBlastRadius(
+            pendingActivation,
+            groupNames,
+            endpointNames,
+          )}
           impact={{
             kind: 'fleet-change',
             description:
@@ -1004,9 +996,17 @@ function useBrewfileDraft() {
 
 export function brewfileActivationBlastRadius(
   item: Pick<Brewfile, 'targetGroup' | 'targetDeviceId'>,
+  groups?: ReadonlyMap<string, string>,
+  devices?: ReadonlyMap<string, string>,
 ): string {
-  if (item.targetGroup !== null)
-    return `saved group ${item.targetGroup.groupId} at revision ${item.targetGroup.revision}`
-  if (item.targetDeviceId !== null) return `1 device (${item.targetDeviceId})`
+  if (item.targetGroup !== null) {
+    const { groupId, revision } = item.targetGroup
+    const group = groups?.get(groupId)
+    return `saved group ${group ? group + ' (' + groupId + ')' : groupId} at revision ${revision}`
+  }
+  if (item.targetDeviceId !== null) {
+    const device = devices?.get(item.targetDeviceId)
+    return `1 device ${device ? device + ' ' : ''}(${item.targetDeviceId})`
+  }
   return 'the entire fleet, including new devices that converge through the active signed baseline'
 }
