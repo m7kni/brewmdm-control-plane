@@ -114,9 +114,7 @@ async function openItem(t, item, readDetail) {
     .getByRole('link', { name: 'Signed packages', exact: true })
     .click()
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
-  await page
-    .getByRole('button', { name: item.displayName, exact: true })
-    .click()
+  await page.getByRole('link', { name: item.displayName, exact: true }).click()
   return page
 }
 
