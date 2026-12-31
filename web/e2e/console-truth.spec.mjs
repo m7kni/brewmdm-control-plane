@@ -1470,13 +1470,13 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
     route.fulfill({ json: { items: [] } }),
   )
 
-  // Library opens the scoped catalogue, never the fleet configuration page.
+  // Software opens the scoped catalogue. The fleet configuration stays absent.
   await page.goto('/devices')
   const nav = page.getByRole('navigation').first()
   await expect(nav).not.toContainText('Settings')
   await expect(page.locator('a[href="/library"]')).toHaveCount(0)
   await expect(
-    page.getByRole('link', { name: 'Library', exact: true }),
+    page.getByRole('link', { name: 'Software', exact: true }),
   ).toHaveAttribute('href', '/library/signed-packages')
 
   // The auditor can read operations, so Activity opens there first.
