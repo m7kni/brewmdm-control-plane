@@ -1,7 +1,7 @@
 import { matchRoutes } from 'react-router'
 import type { ConsoleCapability } from '../auth-client'
 
-export const consoleSections = ['Dashboard', 'Devices', 'Library', 'Software', 'Compliance', 'Activity', 'Settings'] as const
+export const consoleSections = ['Overview', 'Devices', 'Enrolment', 'Library', 'Software', 'Compliance', 'Activity', 'Settings'] as const
 
 export type ConsoleSection = (typeof consoleSections)[number]
 
@@ -22,7 +22,8 @@ export interface ConsoleRouteDefinition {
   readonly workspace?: 'table' | 'form' | 'page'
   /** The outlet's permission state has no title of its own. */
   readonly shellTitleWhenDenied?: true
-  /** A link-only route is not offered in the Operator palette. */
+  /** A cross-section shortcut must not replace a session's landing page. */
+  readonly shortcut?: true
   /** Reachable when the session's role assignment is scoped to device groups (#2927). */
   readonly deviceGroupScoped?: true
 }
@@ -30,7 +31,7 @@ export interface ConsoleRouteDefinition {
 // Legacy paths remain aliases for one release; hidden transition bodies keep their
 // own identifiers and controls until the corresponding consolidation ships.
 export const consoleRoutes = [
-  { id: 'dashboard', path: '/', testPath: '/', label: 'Dashboard', navigation: true, section: 'Dashboard', rail: true, tab: null, capability: 'fleet.read', legacyPath: '/' },
+  { id: 'dashboard', path: '/', testPath: '/', label: 'Dashboard', navigation: true, section: 'Overview', rail: true, tab: null, capability: 'fleet.read', legacyPath: '/' },
   { id: 'fleet', path: '/devices', testPath: '/devices', label: 'All devices', navigation: true, section: 'Devices', rail: true, tab: 'fleet', capability: 'fleet.read', workspace: 'table', shellTitleWhenDenied: true, deviceGroupScoped: true, legacyPath: '/fleet' },
   { id: 'device-details', path: '/devices/details', testPath: '/devices/details', label: 'Device details', navigation: false, section: 'Devices', rail: false, tab: 'fleet', capability: 'fleet.metadata.read', legacyPath: '/devices/details' },
   { id: 'fleet-device', path: '/devices/:deviceId', testPath: '/devices/11111111-1111-4111-8111-111111111111', label: 'Device detail', navigation: false, section: 'Devices', rail: false, tab: 'fleet', capability: 'fleet.read', deviceGroupScoped: true, legacyPath: '/fleet/devices/:deviceId' },
@@ -41,15 +42,15 @@ export const consoleRoutes = [
   { id: 'fleet-group-assigned', path: '/devices/groups/:groupId/assigned', testPath: '/devices/groups/11111111-1111-4111-8111-111111111111/assigned', label: 'Group assigned items', navigation: false, section: 'Devices', rail: false, tab: 'fleet-groups', capability: 'device-groups.read', legacyPath: '/devices/groups/:groupId/assigned' },
   { id: 'fleet-group-history', path: '/devices/groups/:groupId/history', testPath: '/devices/groups/11111111-1111-4111-8111-111111111111/history', label: 'Group history', navigation: false, section: 'Devices', rail: false, tab: 'fleet-groups', capability: 'device-groups.read', legacyPath: '/devices/groups/:groupId/history' },
   { id: 'mdm-cohorts', path: '/devices/groups/assignments', testPath: '/devices/groups/assignments', label: 'Group assignments', navigation: false, section: 'Devices', rail: false, tab: 'fleet-groups', capability: 'operations.read', legacyPath: '/fleet/mdm-cohorts' },
-  { id: 'fleet-enrollment', path: '/devices/enrolment', testPath: '/devices/enrolment', label: 'Add a device', navigation: true, section: 'Devices', rail: false, tab: 'fleet-enrollment', capability: 'device.approve', legacyPath: '/fleet/enrollment' },
-  { id: 'mdm-enrolments', path: '/devices/enrolment/mdm', testPath: '/devices/enrolment/mdm', label: 'MDM-only enrolments', navigation: true, section: 'Devices', rail: false, tab: 'mdm-enrolments', capability: 'fleet.read', legacyPath: '/fleet/mdm-enrolments' },
+  { id: 'fleet-enrollment', path: '/devices/enrolment', testPath: '/devices/enrolment', label: 'Add a device', navigation: true, section: 'Enrolment', rail: true, tab: 'fleet-enrollment', capability: 'device.approve', legacyPath: '/fleet/enrollment' },
+  { id: 'mdm-enrolments', path: '/devices/enrolment/mdm', testPath: '/devices/enrolment/mdm', label: 'MDM-only enrolments', navigation: true, section: 'Enrolment', rail: false, tab: 'mdm-enrolments', capability: 'fleet.read', legacyPath: '/fleet/mdm-enrolments' },
   { id: 'mdm-enrolment-detail', path: '/devices/enrolments/:enrolmentId', testPath: '/devices/enrolments/11111111-1111-4111-8111-111111111111', label: 'MDM device enrolment', navigation: false, section: 'Devices', rail: false, tab: 'fleet', capability: 'fleet.read', deviceGroupScoped: true, legacyPath: '/fleet/mdm-enrolments/:enrolmentId' },
-  { id: 'ade-devices', path: '/devices/enrolment/automated', testPath: '/devices/enrolment/automated', label: 'Automated', navigation: true, section: 'Devices', rail: false, tab: 'ade-devices', capability: 'fleet.read', legacyPath: '/fleet/ade-devices' },
-  { id: 'ade-profiles', path: '/devices/enrolment/automated/profiles', testPath: '/devices/enrolment/automated/profiles', label: 'Automated enrolment profiles', navigation: false, section: 'Devices', rail: false, tab: 'ade-devices', capability: 'fleet.read', legacyPath: '/devices/enrolment/automated/profiles' },
-  { id: 'migration-waves', path: '/devices/enrolment/migration', testPath: '/devices/enrolment/migration', label: 'Move from another MDM', navigation: true, section: 'Devices', rail: false, tab: 'migration-waves', capability: 'fleet.read', legacyPath: '/devices/enrolment/migration' },
-  { id: 'migration-wave-detail', path: '/devices/enrolment/migration/:waveId', testPath: '/devices/enrolment/migration/11111111-1111-4111-8111-111111111111', label: 'Migration wave', navigation: false, section: 'Devices', rail: false, tab: 'migration-waves', capability: 'fleet.read', legacyPath: '/devices/enrolment/migration/:waveId' },
-  { id: 'enrolment-preauthorisations', path: '/devices/enrolment/pre-authorisations', testPath: '/devices/enrolment/pre-authorisations', label: 'Pre-authorisations', navigation: true, section: 'Devices', rail: false, tab: 'enrolment-preauthorisations', capability: 'device.approve', legacyPath: '/devices/enrolment/pre-authorisations' },
-  { id: 'ade-device-detail', path: '/devices/automated/:recordId', testPath: '/devices/automated/QUNUSVZF', label: 'ADE device', navigation: false, section: 'Devices', rail: false, tab: 'ade-devices', capability: 'fleet.read', legacyPath: '/fleet/ade-devices/:recordId' },
+  { id: 'ade-devices', path: '/devices/enrolment/automated', testPath: '/devices/enrolment/automated', label: 'Automated', navigation: true, section: 'Enrolment', rail: false, tab: 'ade-devices', capability: 'fleet.read', legacyPath: '/fleet/ade-devices' },
+  { id: 'ade-profiles', path: '/devices/enrolment/automated/profiles', testPath: '/devices/enrolment/automated/profiles', label: 'Automated enrolment profiles', navigation: false, section: 'Enrolment', rail: false, tab: 'ade-devices', capability: 'fleet.read', legacyPath: '/devices/enrolment/automated/profiles' },
+  { id: 'migration-waves', path: '/devices/enrolment/migration', testPath: '/devices/enrolment/migration', label: 'Move from another MDM', navigation: true, section: 'Enrolment', rail: false, tab: 'migration-waves', capability: 'fleet.read', legacyPath: '/devices/enrolment/migration' },
+  { id: 'migration-wave-detail', path: '/devices/enrolment/migration/:waveId', testPath: '/devices/enrolment/migration/11111111-1111-4111-8111-111111111111', label: 'Migration wave', navigation: false, section: 'Enrolment', rail: false, tab: 'migration-waves', capability: 'fleet.read', legacyPath: '/devices/enrolment/migration/:waveId' },
+  { id: 'enrolment-preauthorisations', path: '/devices/enrolment/pre-authorisations', testPath: '/devices/enrolment/pre-authorisations', label: 'Pre-authorisations', navigation: true, section: 'Enrolment', rail: false, tab: 'enrolment-preauthorisations', capability: 'device.approve', legacyPath: '/devices/enrolment/pre-authorisations' },
+  { id: 'ade-device-detail', path: '/devices/automated/:recordId', testPath: '/devices/automated/QUNUSVZF', label: 'ADE device', navigation: false, section: 'Enrolment', rail: false, tab: 'ade-devices', capability: 'fleet.read', legacyPath: '/fleet/ade-devices/:recordId' },
   { id: 'fleet-certificates', path: '/devices/certificates', testPath: '/devices/certificates', label: 'Certificates', navigation: true, section: 'Devices', rail: false, tab: 'fleet-certificates', capability: 'fleet.read', legacyPath: '/devices/certificates' },
   { id: 'mdm-local-admin', path: '/devices/enrolment/local-admin', testPath: '/devices/enrolment/local-admin', label: 'Managed administrator', navigation: true, section: 'Devices', rail: false, tab: 'mdm-local-admin', capability: 'fleet.read', legacyPath: '/fleet/mdm-local-admin' },
   { id: 'custom-attributes', path: '/devices/attributes', testPath: '/devices/attributes', label: 'Attributes', navigation: true, section: 'Devices', rail: false, tab: 'custom-attributes', capability: 'custom-attributes.read', legacyPath: '/custom-attributes' },
@@ -60,14 +61,15 @@ export const consoleRoutes = [
   { id: 'mdm-configuration-detail', path: '/library/configuration/:family/:configurationId', testPath: '/library/configuration/declaration/11111111-1111-4111-8111-111111111111', label: 'Configuration detail', navigation: false, section: 'Library', rail: false, tab: 'mdm-configuration', capability: 'fleet.read', legacyPath: '/fleet/mdm-configuration/:family/:configurationId' },
   { id: 'mdm-configuration-edit', path: '/library/configuration/:family/:configurationId/edit', testPath: '/library/configuration/declaration/11111111-1111-4111-8111-111111111111/edit', label: 'Edit configuration', navigation: false, section: 'Library', rail: false, tab: 'mdm-configuration', capability: 'fleet.read', legacyPath: '/fleet/mdm-configuration/:family/:configurationId/edit' },
   { id: 'mdm-profiles', path: '/library/configuration/import', testPath: '/library/configuration/import', label: 'Import', navigation: false, section: 'Library', rail: false, tab: 'mdm-configuration', capability: 'operations.read', legacyPath: '/fleet/mdm-profiles' },
-  { id: 'mdm-package-catalogue', path: '/library/signed-packages', testPath: '/library/signed-packages', label: 'Signed packages', navigation: true, section: 'Library', rail: false, tab: 'mdm-package-catalogue', capability: 'fleet.read', deviceGroupScoped: true, legacyPath: '/library/signed-packages' },
-  { id: 'mdm-apps-catalogue', path: '/library/apps', testPath: '/library/apps', label: 'Apps', navigation: true, section: 'Library', rail: false, tab: 'mdm-apps-catalogue', capability: 'fleet.read', legacyPath: '/fleet/mdm-apps-catalogue', workspace: 'table' },
-  { id: 'brewfiles', path: '/library/brewfiles', testPath: '/library/brewfiles', label: 'Brewfiles', navigation: true, section: 'Library', rail: false, tab: 'brewfiles', capability: 'brewfiles.manage', legacyPath: '/brewfiles' },
   { id: 'vetted-commands', path: '/library/commands', testPath: '/library/commands', label: 'Commands', navigation: true, section: 'Library', rail: false, tab: 'vetted-commands', capability: 'commands.read', legacyPath: '/vetted-commands' },
   { id: 'managed-scripts', path: '/library/scripts', testPath: '/library/scripts', label: 'Scripts', navigation: true, section: 'Library', rail: false, tab: 'managed-scripts', capability: 'scripts.run', workspace: 'table', shellTitleWhenDenied: true, deviceGroupScoped: true, legacyPath: '/library/scripts' },
   { id: 'managed-script-detail', path: '/library/scripts/:scriptId', testPath: '/library/scripts/11111111-1111-4111-8111-111111111111', label: 'Script detail', navigation: false, section: 'Library', rail: false, tab: 'managed-scripts', capability: 'scripts.run', workspace: 'page', shellTitleWhenDenied: true, deviceGroupScoped: true, legacyPath: '/library/scripts/:scriptId' },
   { id: 'mdm-declarations', path: '/library/declarations', testPath: '/library/declarations', label: 'Declarations', navigation: false, section: 'Library', rail: false, tab: 'mdm-configuration', capability: 'fleet.read', legacyPath: '/fleet/mdm-declarations', workspace: 'page' },
   { id: 'packages', path: '/software', testPath: '/software', label: 'Packages', navigation: true, section: 'Software', rail: true, tab: 'packages', capability: 'fleet.read', legacyPath: '/packages' },
+  { id: 'mdm-package-catalogue', path: '/library/signed-packages', testPath: '/library/signed-packages', label: 'Signed packages', navigation: true, section: 'Software', rail: false, tab: 'mdm-package-catalogue', capability: 'fleet.read', deviceGroupScoped: true, legacyPath: '/library/signed-packages' },
+  { id: 'mdm-apps-catalogue', path: '/library/apps', testPath: '/library/apps', label: 'Apps', navigation: true, section: 'Software', rail: false, tab: 'mdm-apps-catalogue', capability: 'fleet.read', legacyPath: '/fleet/mdm-apps-catalogue', workspace: 'table' },
+  { id: 'brewfiles', path: '/library/brewfiles', testPath: '/library/brewfiles', label: 'Brewfiles', navigation: true, section: 'Software', rail: false, tab: 'brewfiles', capability: 'brewfiles.manage', legacyPath: '/brewfiles' },
+  { id: 'third-party-patcher', path: '/settings/third-party-patcher', testPath: '/settings/third-party-patcher', label: 'Third-Party-Patcher', navigation: true, section: 'Software', rail: false, tab: 'third-party-patcher', shortcut: true, capability: 'operations.read', legacyPath: '/settings/third-party-patcher' },
   { id: 'package-detail', path: '/software/packages/:packageId', testPath: '/software/packages/formula~openssl%403', label: 'Package detail', navigation: false, section: 'Software', rail: false, tab: 'packages', capability: 'fleet.read', legacyPath: '/packages/:packageId' },
   { id: 'vulnerabilities', path: '/software/vulnerabilities', testPath: '/software/vulnerabilities', label: 'Vulnerabilities', navigation: true, section: 'Software', rail: false, tab: 'vulnerabilities', capability: 'vulnerabilities.read', deviceGroupScoped: true, legacyPath: '/vulnerabilities' },
   { id: 'licences', path: '/software/licences', testPath: '/software/licences', label: 'Licences', navigation: true, section: 'Software', rail: false, tab: 'licences', capability: 'fleet.read', legacyPath: '/licences' },
@@ -104,6 +106,7 @@ export const consoleRoutes = [
   { id: 'reports', path: '/activity/reports', testPath: '/activity/reports', label: 'Reports', navigation: true, section: 'Activity', rail: false, tab: 'reports', capability: 'reports.read', deviceGroupScoped: true, legacyPath: '/reports' },
   { id: 'exports', path: '/activity/exports', testPath: '/activity/exports', label: 'Exports', navigation: true, section: 'Activity', rail: false, tab: 'exports', capability: 'fleet.read', deviceGroupScoped: true, legacyPath: '/exports' },
   { id: 'settings-setup', path: '/settings', testPath: '/settings', label: 'Setup', navigation: true, section: 'Settings', rail: true, tab: 'settings-setup', capability: null, legacyPath: '/settings', workspace: 'page' },
+  { id: 'settings-directory', path: '/settings/all', testPath: '/settings/all', label: 'All settings', navigation: true, section: 'Settings', rail: false, tab: 'settings-directory', capability: null, legacyPath: '/settings/all', workspace: 'table' },
   { id: 'runtime-settings', path: '/settings/features', testPath: '/settings/features', label: 'Features', navigation: true, section: 'Settings', rail: false, tab: 'runtime-settings', capability: 'governance.read', legacyPath: '/settings/features' },
   { id: 'access', path: '/settings/people', testPath: '/settings/people', label: 'People and roles', navigation: true, section: 'Settings', rail: false, tab: 'access', capability: 'access.read', legacyPath: '/access' },
   { id: 'authentication', path: '/settings/authentication', testPath: '/settings/authentication', label: 'Authentication', navigation: true, section: 'Settings', rail: false, tab: 'authentication', capability: 'access.read', legacyPath: '/settings/authentication' },
@@ -114,8 +117,6 @@ export const consoleRoutes = [
   { id: 'diagnostics-level', path: '/settings/diagnostics', testPath: '/settings/diagnostics', label: 'Diagnostics', navigation: true, section: 'Settings', rail: false, tab: 'diagnostics-level', capability: 'endpoint.update.read', alternateCapability: 'diagnostics.manage', legacyPath: '/diagnostics-level' },
   { id: 'system', path: '/settings/system', testPath: '/settings/system', label: 'System', navigation: true, section: 'Settings', rail: false, tab: 'system', capability: null, legacyPath: '/system' },
   { id: 'remediation-settings', path: '/settings/remediation', testPath: '/settings/remediation', label: 'Automatic remediation', navigation: false, section: 'Settings', rail: false, tab: 'governance', capability: 'remediation.manage', legacyPath: '/settings/remediation' },
-  // Reached from the Setup page and the search palette: the tab strip stays the ten domain pages.
-  { id: 'settings-directory', path: '/settings/all', testPath: '/settings/all', label: 'All settings', navigation: false, section: 'Settings', rail: false, tab: 'settings-setup', capability: null, legacyPath: '/settings/all', workspace: 'table' },
   // Connector bodies are reached from their Setup row, not from a tab of their own.
   { id: 'mdm-onboarding', path: '/settings/mdm-onboarding', testPath: '/settings/mdm-onboarding', label: 'Push certificate', navigation: false, section: 'Settings', rail: false, tab: 'settings-setup', capability: 'device.approve', legacyPath: '/system/mdm-onboarding' },
   { id: 'organisation', path: '/settings/organisation', testPath: '/settings/organisation', label: 'Organisation', navigation: false, section: 'Settings', rail: false, tab: 'settings-setup', capability: 'governance.read', legacyPath: '/settings/organisation', workspace: 'form' },
@@ -123,7 +124,6 @@ export const consoleRoutes = [
   { id: 'enrolment-identity-issuer', path: '/settings/enrolment-identity-issuer', testPath: '/settings/enrolment-identity-issuer', label: 'Enrolment identity issuer', navigation: false, section: 'Settings', rail: false, tab: 'settings-setup', capability: 'endpoint-secrets.manage', legacyPath: '/settings/enrolment-identity-issuer' },
   { id: 'policy-signing-key', path: '/settings/policy-signing-key', testPath: '/settings/policy-signing-key', label: 'Policy signing key', navigation: false, section: 'Settings', rail: false, tab: 'settings-setup', capability: 'policy.read', legacyPath: '/settings/policy-signing-key' },
   { id: 'apps-books-setup', path: '/settings/apps-and-books', testPath: '/settings/apps-and-books', label: 'Apps and Books', navigation: false, section: 'Settings', rail: false, tab: 'settings-setup', capability: 'device.approve', legacyPath: '/settings/apps-and-books', workspace: 'table' },
-  { id: 'third-party-patcher', path: '/settings/third-party-patcher', testPath: '/settings/third-party-patcher', label: 'Third-Party-Patcher', navigation: false, section: 'Settings', rail: false, tab: 'settings-setup', capability: 'operations.read', legacyPath: '/settings/third-party-patcher' },
 ] as const satisfies readonly ConsoleRouteDefinition[]
 
 // Use the router's ranking, not first-match iteration: /devices/attributes and
@@ -153,9 +153,9 @@ export function consoleDestinations(
     const visible = consoleRoutes.filter((route) =>
       route.section === section && route.navigation && consoleRouteVisible(route, hasCapability, deviceGroupScoped),
     )
-    const destination = visible.find((route) => route.rail) ?? visible[0]
+    const destination = visible.find((route) => route.rail) ?? visible.find((route: ConsoleRouteDefinition) => !route.shortcut) ?? visible[0]
     if (destination === undefined) return []
-    return [{ section, path: destination.path, assigned: visible.some((route) => route.capability !== null) }]
+    return [{ section, path: destination.path, assigned: visible.some((route: ConsoleRouteDefinition) => !route.shortcut && route.capability !== null) }]
   })
 }
 

@@ -47,12 +47,13 @@ test.after(async () => {
   await server.close()
 })
 
-test('the frozen IA exposes seven consistently named, capability-aware sections', async () => {
+test('the rail exposes eight consistently named, capability-aware sections', async () => {
   assert.deepEqual(
     [...consoleSections],
     [
-      'Dashboard',
+      'Overview',
       'Devices',
+      'Enrolment',
       'Library',
       'Software',
       'Compliance',
@@ -67,8 +68,9 @@ test('the frozen IA exposes seven consistently named, capability-aware sections'
   assert.deepEqual(
     nav.map(({ label, href }) => [label, href]),
     [
-      ['Dashboard', '/'],
+      ['Overview', '/'],
       ['Devices', '/devices'],
+      ['Enrolment', '/devices/enrolment'],
       ['Library', '/library'],
       ['Software', '/software'],
       ['Compliance', '/compliance'],
@@ -92,6 +94,7 @@ test('console landing follows the first permitted sidebar destination', async ()
   for (const [fleet, scoped, destination] of [
     [[], ['operations.read'], '/activity'],
     [['policy.read'], [], '/software/admission'],
+    [['policy.read', 'operations.read'], [], '/software/admission'],
     [['access.read'], [], '/settings'],
     [['policy.read'], ['fleet.read'], '/devices'],
     [['fleet.read'], ['operations.read'], '/'],
@@ -107,6 +110,12 @@ test('console landing follows the first permitted sidebar destination', async ()
     assert.equal(shellNavigation('/', permits, limited)[0]?.href, destination)
     assert.equal(firstAccessibleRoute(permits, limited), destination)
   }
+  const operationsOnly = (capability) => capability === 'operations.read'
+  assert.equal(
+    shellNavigation('/', operationsOnly)[0]?.href,
+    '/settings/third-party-patcher',
+  )
+  assert.equal(firstAccessibleRoute(operationsOnly), '/compliance/os-updates')
   assert.equal(
     firstAccessibleRoute(() => false, false),
     undefined,
@@ -117,8 +126,6 @@ test('Software links to upgrade safety only with the policy activation capabilit
   const destination = '/software/upgrade-safety'
   const route = consoleRoutes.find(({ path }) => path === destination)
   assert.equal(route?.section, 'Software')
-  // Keep unrelated tabs out of this fixture so the link is in the strip,
-  // not in the closed More menu that static markup cannot inspect.
   for (const [role, ownerAuthority, capabilities, visible] of [
     ['owner', true, ['fleet.read', 'policy.activate'], true],
     ['admin', false, ['fleet.read'], false],
@@ -224,8 +231,7 @@ test('section tabs follow the matched destination, not URL prefixes', () => {
       ['endpoint-secrets.manage'],
       ['/settings'],
     ],
-    // A deep link must name the current tab even with enough grants to
-    // push it into More. A child route uses the same visible parent.
+    // A deep link and its children must name the same visible parent.
     ['/settings/system', capabilityKeys, ['/settings/system']],
     ['/settings/remediation', capabilityKeys, ['/settings/governance']],
     ['/devices/users', capabilityKeys, ['/devices/users']],
@@ -284,7 +290,7 @@ test('section tabs follow the matched destination, not URL prefixes', () => {
   }
 })
 
-test('Settings keeps its primary tabs in order when opened from an overflow deep link', () => {
+test('Settings keeps every destination in order even on a deep link', () => {
   for (const pathname of ['/settings', '/settings/system']) {
     const markup = renderToStaticMarkup(
       createElement(
@@ -309,22 +315,27 @@ test('Settings keeps its primary tabs in order when opened from an overflow deep
         ),
       ),
     )
-    const [primary, overflow] = markup.split('>More<')
+    const primary = markup
     assert.deepEqual(
       [...primary.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/gu)].map(
         ([, href, label]) => [label, href],
       ),
       [
         ['Setup', '/settings'],
+        ['All settings', '/settings/all'],
         ['Features', '/settings/features'],
         ['People and roles', '/settings/people'],
         ['Authentication', '/settings/authentication'],
         ['API tokens', '/settings/api-tokens'],
         ['Notifications', '/settings/notifications'],
+        ['Governance', '/settings/governance'],
+        ['Secrets', '/settings/secrets'],
+        ['Diagnostics', '/settings/diagnostics'],
+        ['System', '/settings/system'],
       ],
       pathname,
     )
-    assert.ok(overflow !== undefined)
+    assert.doesNotMatch(markup, />More</u)
     // Push certificate and service certificates are reached from Setup rows.
     assert.doesNotMatch(markup, />Push certificate</u)
     assert.doesNotMatch(markup, />Service certificates</u)
@@ -337,6 +348,7 @@ test('Settings keeps its primary tabs in order when opened from an overflow deep
     .map((route) => route.label)
   assert.deepEqual(settingsTabs, [
     'Setup',
+    'All settings',
     'Features',
     'People and roles',
     'Authentication',
@@ -424,7 +436,7 @@ test('saved Access links redirect whatever the trailing slash or letter case', (
   )
 })
 
-test('section tab chrome puts the eighth and later destinations in More', () => {
+test('Software exposes every permitted destination directly', () => {
   const markup = renderToStaticMarkup(
     createElement(
       MemoryRouter,
@@ -447,10 +459,9 @@ test('section tab chrome puts the eighth and later destinations in More', () => 
       ),
     ),
   )
-  assert.match(markup, />More</u)
-  assert.doesNotMatch(markup, /href="\/software\/policy-terms"/u)
-  const beforeMore = markup.split('>More<')[0]
-  assert.ok((beforeMore.match(/<a /gu) ?? []).length <= 7)
+  assert.doesNotMatch(markup, />More</u)
+  assert.match(markup, /href="\/software\/policy-terms"/u)
+  assert.ok([...markup.matchAll(/<a /gu)].length > 7)
 })
 
 test('declaration diagnostics keeps Configuration active for all four read roles without a duplicate tab', () => {
@@ -484,8 +495,8 @@ test('declaration diagnostics keeps Configuration active for all four read roles
       markup,
       /href="\/library\/declarations"|>Declarations<\/a>/u,
     )
-    for (const existing of ['/library', '/library/apps'])
-      assert.ok(markup.includes(`href="${existing}"`))
+    assert.match(markup, /href="\/library"/u)
+    assert.doesNotMatch(markup, /href="\/library\/apps"/u)
   }
   assert.equal(
     consoleTitleForPath('/library/declarations'),
@@ -510,11 +521,11 @@ test('declaration diagnostics keeps Configuration active for all four read roles
   assert.equal(declaration.section, 'Library')
 })
 
-test('Apps is reachable from Library navigation with the existing fleet read grant', () => {
+test('Apps is reachable from Software navigation with the existing fleet read grant', () => {
   const apps = consoleRoutes.find((route) => route.id === 'mdm-apps-catalogue')
   assert.equal(apps.path, '/library/apps')
   assert.equal(apps.navigation, true)
-  assert.equal(apps.section, 'Library')
+  assert.equal(apps.section, 'Software')
   assert.equal(apps.capability, 'fleet.read')
   assert.equal(consoleTitleForPath('/library/apps'), 'Apps - BrewMDM')
   const markup = (capabilities) =>
@@ -543,12 +554,12 @@ test('Apps is reachable from Library navigation with the existing fleet read gra
   assert.ok(!markup(['operations.read']).includes('/library/apps'))
 })
 
-test('Devices navigation exposes enrolment work according to the session grants', () => {
+test('Enrolment exposes work according to the session grants', () => {
   const markup = (capabilities) =>
     renderToStaticMarkup(
       createElement(
         MemoryRouter,
-        { initialEntries: ['/devices'] },
+        { initialEntries: ['/devices/enrolment/mdm'] },
         createElement(
           CapabilityProvider,
           {
@@ -648,7 +659,7 @@ test('the signed-in shell renders no Sign in text', () => {
   assert.doesNotMatch(markup, /Sign in/iu)
 })
 
-test('the shell supplies one title above the tabs when the outlet has none', () => {
+test('the shell supplies one title below the navigation when the outlet has none', () => {
   globalThis.window = { localStorage: storage(), sessionStorage: storage() }
   let markup
   try {
@@ -682,7 +693,7 @@ test('the shell supplies one title above the tabs when the outlet has none', () 
   assert.equal([...markup.matchAll(/<h1\b[^>]*>All devices<\/h1>/gu)].length, 1)
   assert.match(
     markup,
-    /All devices<\/h1>.*aria-label="Devices navigation".*Fleet results unavailable/u,
+    /aria-label="Devices navigation".*All devices<\/h1>.*Fleet results unavailable/u,
   )
 })
 
@@ -729,7 +740,7 @@ test('Apps and Books keeps one heading with its location controls across permiss
   }
 })
 
-test('Saved views appear in the rail only under Devices', () => {
+test('Fleet shortcuts appear in the rail only under Devices', () => {
   const granted = () => true
   const labels = (pathname, hasCapability = granted) =>
     shellSavedViews(pathname, hasCapability).map(({ label }) => label)
@@ -778,7 +789,7 @@ test('a record page breadcrumb names its section and record, never Fleet', () =>
     ],
   )
   assert.deepEqual(trail('/devices/automated/QUNUSVZF'), [
-    ['Devices', '/devices'],
+    ['Enrolment', '/devices/enrolment'],
     ['Automated', '/devices/enrolment/automated'],
     ['ADE device', null],
   ])
@@ -933,7 +944,32 @@ test('the health strip has a dismiss control only when dismissal is handled', ()
     }),
   )
   assert.match(dismissible, /Platform health needs attention/u)
-  assert.match(dismissible, /<button[^>]*>Dismiss<\/button>/u)
+  assert.match(dismissible, /<button[^>]*>Hide strip<\/button>/u)
+})
+
+test('repeated notices fold while blocking warnings and the emergency action stay separate', () => {
+  const markup = renderInRouter(
+    createElement(HealthStrip, {
+      conditions: [
+        condition('advisory:one'),
+        condition('notification:two'),
+        condition('nodes:check-in-refused'),
+        {
+          ...condition('emergency:three'),
+          occurredAt: '2026-01-01T01:02:03.000Z',
+        },
+      ],
+      onDismiss: () => {},
+      onDismissEvents: () => {},
+    }),
+  )
+  const [inline, expanded] = markup.split('<details>')
+  assert.match(inline, /nodes:check-in-refused needs attention/u)
+  assert.match(inline, /advisory:one needs attention/u)
+  assert.match(inline, />Dismiss alert</u)
+  assert.match(expanded, />1 more warning</u)
+  assert.match(expanded, /notification:two needs attention/u)
+  assert.match(expanded, />Hide strip</u)
 })
 
 test('many emergency alerts share one row and dismiss only the events shown', () => {
@@ -1223,7 +1259,7 @@ test('Import sits under the Configuration tab and its trail reads Library, Confi
   )
 })
 
-test('every section tab strip stays within seven items and every non-navigable route roots its breadcrumb at its section', () => {
+test('every section lists every destination exactly once and every non-navigable route roots its breadcrumb at its section', () => {
   for (const section of consoleSections) {
     const entry = consoleRoutes.find(
       (route) => route.section === section && route.rail,
@@ -1245,26 +1281,23 @@ test('every section tab strip stays within seven items and every non-navigable r
         ),
       ),
     )
-    if (section === 'Dashboard') {
+    if (section === 'Overview') {
       assert.equal(markup, '')
       continue
     }
-    const items = [...markup.matchAll(/<li\b/gu)]
-    assert.ok(
-      items.length <= 7,
-      `${section} rendered ${items.length} tab strip items`,
-    )
-    const [primary, overflow] = markup.split('>More<')
-    const primaryLinks = [...primary.matchAll(/<a\b/gu)]
-    assert.ok(
-      primaryLinks.length <= (overflow === undefined ? 7 : 6),
-      `${section} rendered ${primaryLinks.length} primary links`,
+    assert.doesNotMatch(markup, />More</u)
+    assert.deepEqual(
+      [...markup.matchAll(/<a [^>]*href="([^"]+)"/gu)].map((match) => match[1]),
+      consoleRoutes
+        .filter((r) => r.section === section && r.navigation && r.tab !== null)
+        .map((r) => r.path),
+      section,
     )
   }
 
   for (const route of consoleRoutes) {
     assert.ok(consoleSections.includes(route.section), route.id)
-    if (route.navigation || route.section === 'Dashboard') continue
+    if (route.navigation || route.section === 'Overview') continue
     const trail = shellBreadcrumbs(route.testPath, () => true)
     assert.equal(trail[0]?.label, route.section, route.id)
   }
@@ -1341,14 +1374,16 @@ test('setup and connector routes belong to Settings and nowhere else', () => {
     'enrolment-identity-issuer',
     'policy-signing-key',
     'apps-books-setup',
-    'third-party-patcher',
   ]
   for (const id of setupAndConnectorRouteIds) {
     const route = consoleRoutes.find((candidate) => candidate.id === id)
     assert.equal(route?.section, 'Settings', id)
   }
   for (const route of consoleRoutes) {
-    if (route.section !== 'Settings') {
+    if (route.id === 'third-party-patcher') {
+      assert.equal(route.section, 'Software')
+      assert.equal(route.path, '/settings/third-party-patcher')
+    } else if (route.section !== 'Settings') {
       assert.doesNotMatch(route.path, /^\/settings(?:\/|$)/u, route.id)
     }
   }
@@ -1385,14 +1420,14 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   )
   const allGranted = () => true
   // Even with every capability, the server-issued deviceGroupScoped flag hides
-  // fleet-wide sections. Library opens Signed packages and Activity opens operations.
+  // fleet-wide sections. Software opens Signed packages and Activity opens operations.
   const scopedNav = shellNavigation('/devices', allGranted, true)
   assert.deepEqual(
     scopedNav.map(({ label, href }) => [label, href]),
     [
       ['Devices', '/devices'],
-      ['Library', '/library/signed-packages'],
-      ['Software', '/software/vulnerabilities'],
+      ['Library', '/library/scripts'],
+      ['Software', '/library/signed-packages'],
       ['Compliance', '/compliance/conformance'],
       ['Activity', '/activity'],
     ],
@@ -1403,12 +1438,13 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     )?.href,
     '/activity/reports',
   )
-  // An unscoped session with the same capabilities keeps all seven sections.
-  assert.equal(shellNavigation('/devices', allGranted, false).length, 7)
+  // An unscoped session with the same capabilities keeps all eight sections.
+  assert.equal(shellNavigation('/devices', allGranted, false).length, 8)
 
   const richCapabilities = [
     'fleet.read',
     'scripts.run',
+    'vulnerabilities.read',
     'device-groups.read',
     'operations.read',
     'policy.read',
@@ -1526,7 +1562,9 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     ),
     '/library/signed-packages',
   )
-  assert.match(libraryTabs, /href="\/library\/scripts"/u)
+  assert.doesNotMatch(libraryTabs, /href="\/library\/scripts"/u)
+  assert.match(scopedShell, /href="\/library\/scripts"/u)
+  assert.match(libraryTabs, /href="\/software\/vulnerabilities"/u)
   assert.match(libraryTabs, /href="\/library\/signed-packages"/u)
   assert.doesNotMatch(libraryTabs, /href="\/library"/u)
   assert.match(scopedShell, /href="\/activity"/u)
