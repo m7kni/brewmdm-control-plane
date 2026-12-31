@@ -2429,6 +2429,14 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   return (
     <ListPage
       title="All devices"
+      description={
+        deviceGroupScoped
+          ? 'Devices in your assigned groups.'
+          : triage
+            ? 'Enrolled devices for follow-up.'
+            : 'Agent, MDM and Apple enrolment records.'
+      }
+      about="Open a device for inventory, compliance and activity. Triage prioritises enrolled devices and excludes pending Apple enrolments."
       filters={
         <FleetFilters
           views={views}
