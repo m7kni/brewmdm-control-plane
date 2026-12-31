@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
+import { Link, useLocation } from 'react-router'
 import type { DeviceWorkspace } from '../../admin-api'
 import { StatusWord, Timestamp } from '../../components'
 import {
   createDeviceRecordModel,
+  type DeviceRecordIdentifier,
   type DeviceRecordFact,
   type DeviceRecordModel,
 } from '../device-record/device-record-model'
@@ -42,10 +44,28 @@ function complianceValue(compliance: DeviceWorkspace['compliance']): ReactNode {
       }
       label={
         compliance === null
-          ? 'Compliance unavailable'
+          ? 'Homebrew result unavailable'
           : presentation(compliance.status)
       }
     />
+  )
+}
+
+function LinkedEnrolment({ enrolmentId }: { readonly enrolmentId: string }) {
+  const location = useLocation()
+  const returnTo = new URLSearchParams(location.search).get('returnTo')
+  const parameters = new URLSearchParams()
+  if (returnTo !== null) parameters.set('returnTo', returnTo)
+  return (
+    <Link
+      to={{
+        pathname: `/devices/enrolments/${encodeURIComponent(enrolmentId)}`,
+        search: parameters.toString(),
+      }}
+      state={location.state}
+    >
+      See enrolment
+    </Link>
   )
 }
 
@@ -63,7 +83,7 @@ export function agentRecordFacts(
     },
     {
       id: 'last-seen',
-      label: 'Last seen',
+      label: 'Agent check-in',
       priority: 2,
       value:
         device.liveness === 'never-seen' ? (
@@ -74,14 +94,47 @@ export function agentRecordFacts(
     },
     {
       id: 'compliance',
-      label: 'Compliance',
+      label: 'Homebrew compliance',
       priority: 3,
       value: complianceValue(workspace.compliance),
+    },
+    ...(device.mdmEnrolment?.status === 'enrolled'
+      ? [
+          {
+            id: 'mdm-contact',
+            label: 'MDM check-in',
+            priority: 2,
+            value: device.mdmEnrolment.inactivity ? (
+              <Timestamp
+                value={{
+                  kind: 'rfc3339',
+                  value: device.mdmEnrolment.inactivity.lastSeenAt,
+                }}
+              />
+            ) : device.mdmEnrolment.enrolmentId ? (
+              <LinkedEnrolment enrolmentId={device.mdmEnrolment.enrolmentId} />
+            ) : (
+              'Contact unavailable here'
+            ),
+          },
+        ]
+      : []),
+    {
+      id: 'agent-evidence',
+      label: 'Agent facts collected',
+      priority: 3,
+      value: device.facts ? (
+        <Timestamp
+          value={{ kind: 'rfc3339', value: device.facts.collectedAt }}
+        />
+      ) : (
+        'No facts reported'
+      ),
     },
     {
       id: 'authority',
       label: 'Authority',
-      priority: 4,
+      priority: 7,
       value: (
         <StatusWord
           status={device.authorityStatus === 'active' ? 'ok' : 'fail'}
@@ -92,13 +145,13 @@ export function agentRecordFacts(
     {
       id: 'agent-version',
       label: 'Agent version',
-      priority: 5,
+      priority: 8,
       value: reportedText(device.sourceVersions?.agentVersion),
     },
     {
       id: 'policy-assignment',
       label: 'Policy assignment',
-      priority: 6,
+      priority: 4,
       value: <PolicyAssignmentStateDetail endpointId={device.id} />,
     },
   ]
@@ -110,6 +163,20 @@ export function agentDeviceRecordModel(
   actions: ReactNode,
 ): DeviceRecordModel {
   const device = workspace.device
+  const identifiers: DeviceRecordIdentifier[] = []
+  if (
+    device.mdmEnrolment?.status === 'enrolled' &&
+    device.mdmEnrolment.enrolmentId
+  )
+    identifiers.push({
+      label: 'Enrolment ID',
+      value: device.mdmEnrolment.enrolmentId,
+    })
+  if (device.facts?.serialNumber)
+    identifiers.push({
+      label: 'Serial number',
+      value: device.facts.serialNumber,
+    })
   return createDeviceRecordModel({
     source: 'agent',
     id: device.id,
@@ -130,6 +197,7 @@ export function agentDeviceRecordModel(
     managementChannels:
       agentManagement(device) === 'both' ? ['agent', 'mdm'] : ['agent'],
     facts: agentRecordFacts(workspace),
+    identifiers,
     actions,
   })
 }

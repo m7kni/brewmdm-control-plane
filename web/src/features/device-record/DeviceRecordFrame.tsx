@@ -2,7 +2,7 @@ import { UnsavedQuery } from '../../components/unsaved-changes'
 import { useEffect, type ReactNode, type Ref } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
-import { Badge, EmptyState } from '../../components'
+import { Badge, EmptyState, IdentifierCopy } from '../../components'
 import {
   deviceRecordHref,
   deviceRecordReturnTo,
@@ -17,6 +17,7 @@ import {
   deviceRecordNotApplicableCopy,
   deviceRecordTabFromSearchParams,
   deviceRecordTabSearch,
+  recordTabAt,
   type DeviceRecordTabId,
 } from './device-record-tabs'
 import { useDeviceRecordTitle } from './device-record-title'
@@ -81,7 +82,7 @@ export function DeviceRecordFrame({
   const location = useLocation()
   const navigate = useNavigate()
   const parameters = new URLSearchParams(location.search)
-  const activeTab = deviceRecordTabFromSearchParams(parameters)
+  const activeTab = recordTabAt(location.search, location.hash)
   // A local return keeps the exact filter and sort after a tab change.
   // Navigation state can supply the query only, never the destination.
   const returnTo =
@@ -89,7 +90,10 @@ export function DeviceRecordFrame({
     (typeof location.state?.fleetSearch === 'string'
       ? { pathname: '/devices', search: location.state.fleetSearch }
       : null)
-  const canonicalSearch = canonicalDeviceRecordSearch(location.search)
+  const canonicalSearch = canonicalDeviceRecordSearch(
+    location.search,
+    location.hash,
+  )
 
   useEffect(() => {
     if (canonicalSearch === null) return
@@ -151,9 +155,19 @@ export function DeviceRecordFrame({
         )}
         <details>
           <summary>More device facts</summary>
-          <p className="device-record__identifier">
-            {identifierLabels[model.source]}: <code>{model.id}</code>
-          </p>
+          <dl className="device-record__identifiers">
+            {[
+              { label: identifierLabels[model.source], value: model.id },
+              ...model.identifiers,
+            ].map(({ label, value }) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>
+                  <IdentifierCopy value={value} label={label} />
+                </dd>
+              </div>
+            ))}
+          </dl>
           {model.moreFacts.length === 0 ? null : (
             <RecordFacts facts={model.moreFacts} source={model.source} />
           )}

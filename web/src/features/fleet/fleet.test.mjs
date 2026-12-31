@@ -592,11 +592,11 @@ test('the agent record leads with a six-item fact strip instead of twelve equal 
     model.facts.map((fact) => fact.label),
     [
       'Liveness',
-      'Last seen',
-      'Compliance',
-      'Authority',
-      'Agent version',
+      'Agent check-in',
+      'Homebrew compliance',
+      'Agent facts collected',
       'Policy assignment',
+      'Authority',
     ],
   )
   assert.equal(model.platformLabel, 'macOS')
@@ -606,7 +606,7 @@ test('the agent record leads with a six-item fact strip instead of twelve equal 
     'Linux',
   )
   assert.equal(
-    model.facts.find((fact) => fact.id === 'agent-version').value,
+    model.moreFacts.find((fact) => fact.id === 'agent-version').value,
     '1.2.3',
   )
   const overview = renderToStaticMarkup(
@@ -626,8 +626,9 @@ test('the agent record leads with a six-item fact strip instead of twelve equal 
       }),
     ),
   )
-  assert.match(overview, /Save logical name/)
-  assert.match(overview, /value="Studio desk"/)
+  assert.match(overview, /Edit name/)
+  assert.match(overview, /Logical name: Studio desk/)
+  assert.doesNotMatch(overview, /Save logical name/)
   assert.match(overview, /console-fact-list/)
   assert.doesNotMatch(overview, /fleet-summary__item/)
 })
@@ -671,6 +672,7 @@ test('the endpoint overview requires fresh pair evidence and never retargets a c
       editorTree(),
       (node) => typeof node.props?.setMessage === 'function',
     )
+  clickLabel(editorTree(), 'Edit name')
   const form = createDeviceFactsHookHarness(formFor().type)
   t.after(() => form.unmount())
   const field = (type) =>
@@ -679,8 +681,18 @@ test('the endpoint overview requires fresh pair evidence and never retargets a c
       (node) => tagOf(node) === 'input' && (node.props.type ?? 'text') === type,
     )
   const name = (value) => field('text').props.onChange({ target: { value } })
-  const tick = () =>
-    field('checkbox').props.onChange({ target: { checked: true } })
+  const reviewButton = () =>
+    findElement(
+      form.render(formFor().props),
+      (node) => node.props?.children === 'Review device rename',
+    )
+  const startReview = () => reviewButton().props.onClick()
+  const review = () =>
+    findElement(
+      form.render(formFor().props),
+      (node) => node.props?.actionLabel === 'Save and queue rename',
+    )
+  const confirm = () => review().props.onConfirm()
   const save = () =>
     form.render(formFor().props).props.onSubmit({ preventDefault() {} })
   const feedback = () =>
@@ -768,7 +780,7 @@ test('the endpoint overview requires fresh pair evidence and never retargets a c
     return new Response(null, { status: 409 })
   })
 
-  assert.equal(field('checkbox'), null)
+  assert.equal(reviewButton(), null)
   await settleRead()
   assert.deepEqual(reads, [enrolmentPath(enrolmentId)])
   // A new endpoint snapshot is missing verified identity. The stale, eligible
@@ -776,23 +788,24 @@ test('the endpoint overview requires fresh pair evidence and never retargets a c
   workspace = workspaceFor(replacement)
   identity = replacement
   confidence = 'high'
-  assert.equal(field('checkbox'), null)
+  assert.equal(reviewButton(), null)
   delayedRead.resolve(detail(enrolmentId))
   await settleRead()
-  assert.equal(field('checkbox'), null)
+  assert.equal(reviewButton(), null)
   assert.deepEqual(reads, [enrolmentPath(enrolmentId)])
 
   workspace = workspaceFor(enrolmentId)
   identity = enrolmentId
   confidence = 'verified'
   nativeRead = detail
-  assert.equal(field('checkbox'), null)
+  assert.equal(reviewButton(), null)
   await settleRead()
-  assert.equal(field('checkbox').props.checked, false)
+  assert.equal(reviewButton().props.disabled, false)
+  assert.equal(review(), null)
   name('Studio desk')
-  tick()
+  startReview()
   saveLogical = () => new Response(null, { status: 403 })
-  save()
+  confirm()
   await settleRead()
   assert.match(feedback(), /Could not save.*No rename was sent/)
   assert.equal(writes.length, 1)
@@ -805,14 +818,18 @@ test('the endpoint overview requires fresh pair evidence and never retargets a c
   assert.equal(writes.length, 2)
 
   name('Studio desk')
-  tick()
+  startReview()
   workspace = workspaceFor(replacement)
   identity = replacement
   confidence = 'high'
-  assert.equal(field('checkbox'), null)
+  assert.equal(reviewButton(), null)
+  assert.equal(review().props.confirmDisabled, true)
+  confirm()
+  assert.equal(writes.length, 2)
+  review().props.onCancel()
   save()
   await settleRead()
-  assert.match(feedback(), /Logical name saved\. Rename was not queued/)
+  assert.equal(feedback(), 'Logical name saved.')
   assert.deepEqual(writes.slice(2), [
     {
       path: `/api/v1/devices/${deviceId}/details`,
@@ -824,17 +841,17 @@ test('the endpoint overview requires fresh pair evidence and never retargets a c
   workspace = workspaceFor(enrolmentId)
   identity = enrolmentId
   confidence = 'verified'
-  field('checkbox')
+  reviewButton()
   await settleRead()
-  tick()
+  startReview()
   saveLogical = () => delayedSave.promise
-  save()
+  confirm()
   assert.equal(writes.length, 4)
   workspace = workspaceFor(replacement)
   identity = replacement
-  field('checkbox')
+  reviewButton()
   await settleRead()
-  assert.equal(field('checkbox').props.checked, false)
+  assert.equal(review().props.confirmDisabled, true)
   delayedSave.resolve(logicalReceipt())
   await settleRead()
   assert.deepEqual(writes.slice(3), [
@@ -855,7 +872,7 @@ test('the endpoint overview requires fresh pair evidence and never retargets a c
     },
   ])
   assert.match(feedback(), /Logical name saved\. Rename was not queued/)
-  assert.equal(field('checkbox'), null)
+  assert.equal(reviewButton(), null)
 
   // Even verified identity is insufficient if it names a different
   // enrolment from the active endpoint record.
@@ -873,7 +890,7 @@ test('the endpoint overview requires fresh pair evidence and never retargets a c
     `/api/v1/devices/${deviceId}/mdm`,
   ])
   assert.equal(reads.length, beforeMismatch.reads)
-  assert.equal(field('checkbox'), null)
+  assert.equal(reviewButton(), null)
   save()
   await settleRead()
   assert.equal(feedback(), 'Logical name saved.')
@@ -886,47 +903,55 @@ test('the endpoint overview requires fresh pair evidence and never retargets a c
   ])
 })
 
-test('the device Configuration tab renders both effective sections', async () => {
+test('Configuration renders only the effective section addressed by each legacy fragment', async () => {
   const workspace = agentRecordWorkspace()
   const capabilities = ['fleet.read', 'policy.read']
-  const stream = await renderToReadableStream(
-    createElement(
-      MemoryRouter,
-      { initialEntries: [`/devices/${workspace.device.id}?tab=configuration`] },
+  for (const [fragment, expected, absent] of [
+    ['effective-policy', 'effective-policy', 'effective-configuration'],
+    ['effective-configuration', 'effective-configuration', 'effective-policy'],
+  ]) {
+    const stream = await renderToReadableStream(
       createElement(
-        CapabilityProvider,
+        MemoryRouter,
         {
-          role: 'owner',
-          ownerAuthority: true,
-          sessionIdentity: {},
-          capabilities,
+          initialEntries: [
+            `/devices/${workspace.device.id}?tab=configuration#${fragment}`,
+          ],
         },
-        createElement(DeviceRecordFrame, {
-          model: agentDeviceRecordModel(workspace, null),
-          renderTab: (selectedTab) =>
-            createElement(DeviceDetailTabContents, {
-              workspace,
-              selectedTab,
-              hasCapability: (capability) => capabilities.includes(capability),
-              onRefresh: async () => {},
-            }),
-        }),
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'owner',
+            ownerAuthority: true,
+            sessionIdentity: {},
+            capabilities,
+          },
+          createElement(DeviceRecordFrame, {
+            model: agentDeviceRecordModel(workspace, null),
+            renderTab: (selectedTab) =>
+              createElement(DeviceDetailTabContents, {
+                workspace,
+                selectedTab,
+                hasCapability: (capability) =>
+                  capabilities.includes(capability),
+                onRefresh: async () => {},
+              }),
+          }),
+        ),
       ),
-    ),
-  )
-  // Wait for the tab's lazy import before checking the rendered sections.
-  await stream.allReady
-  const markup = await new Response(stream).text()
-  const sections = ['effective-policy', 'effective-configuration']
-  assert.deepEqual(
-    sections.filter((section) =>
-      new RegExp(`<section[^>]*aria-labelledby="${section}-heading"`).test(
-        markup,
-      ),
-    ),
-    sections,
-    'Both effective views must render as named sections, not just links',
-  )
+    )
+    // Wait for the tab's lazy import before checking the rendered sections.
+    await stream.allReady
+    const markup = await new Response(stream).text()
+    assert.match(
+      markup,
+      new RegExp(`<section[^>]*aria-labelledby="${expected}-heading"`),
+    )
+    assert.doesNotMatch(
+      markup,
+      new RegExp(`<section[^>]*aria-labelledby="${absent}-heading"`),
+    )
+  }
 })
 
 test('device Activity shows current script readiness from the enrolled agent read', async () => {
@@ -1219,9 +1244,10 @@ test('every endpoint detail panel is rendered under exactly one record tab', () 
     findElement(
       DeviceDetailTabContents({ ...props, selectedTab: 'configuration' }),
       (node) =>
-        node.props?.href === '/devices/device-1/effective-configuration',
+        node.props?.id === 'effective-settings' &&
+        node.props.children.props.view === 'settings',
     ),
-    'Effective configuration stays a link from Configuration',
+    'Effective settings have their own configuration section',
   )
 })
 
@@ -6148,7 +6174,7 @@ test('the device declarations tab explains unresolved Screen Sharing members for
     t,
     DeviceDeclarationsTab,
     `/devices/${deviceId}`,
-    { deviceId },
+    { deviceId, view: 'facts' },
     async (path, init) => {
       assert.equal(path, readPath)
       assert.equal(init.method, 'GET')
@@ -11755,11 +11781,11 @@ test('each grouped panel keeps its group and the role that may see it', () => {
   )
   workspace.device.mdmEnrolment = enrolled
   assert.deepEqual(groups('configuration', all), {
-    profiles: [
-      'MDMConfiguration',
-      'DeviceEffectiveSections',
-      'DeviceDeclarationsTab',
-    ],
+    assignments: ['MDMConfiguration'],
+    'effective-policy': ['DeviceEffectiveSections'],
+    'effective-settings': ['DeviceEffectiveSections'],
+    declarations: ['DeviceDeclarationsTab'],
+    'reported-facts': ['DeviceDeclarationsTab'],
     baseline: ['SecurityBaselinePanel'],
   })
   assert.deepEqual(groups('compliance', all), {

@@ -1,9 +1,13 @@
 import {
   Children,
   isValidElement,
+  useEffect,
+  type ReactElement,
   type MouseEvent,
   type ReactNode,
 } from 'react'
+import { Link, useLocation } from 'react-router'
+import { recordSectionAt } from './device-record-tabs'
 
 export interface RecordTabGroupProps {
   readonly id: string
@@ -60,5 +64,55 @@ export function RecordTabGroups({
       )}
       {children}
     </>
+  )
+}
+
+/** Large groups have their own address and only the selected group mounts. */
+export function RecordSections({
+  children,
+  title,
+}: {
+  readonly children: ReactNode
+  readonly title: string
+}) {
+  const location = useLocation()
+  const groups = Children.toArray(children).filter(
+    (child): child is ReactElement<RecordTabGroupProps> =>
+      isValidElement<RecordTabGroupProps>(child) &&
+      child.type === RecordTabGroup,
+  )
+  const section = recordSectionAt(location.search, location.hash)
+  const active = groups.find(({ props }) => props.id === section) ?? groups[0]
+  const activeId = active?.props.id
+  useEffect(() => {
+    if (!location.hash || activeId === undefined) return
+    const target =
+      document.getElementById(location.hash.slice(1)) ??
+      document.getElementById(anchor(activeId))
+    target?.scrollIntoView({ block: 'nearest' })
+  }, [activeId, location.hash])
+  if (active === undefined) return null
+  return (
+    <div className="device-record__sections">
+      {groups.length > 1 ? (
+        <nav className="device-record__sections-nav" aria-label={title}>
+          {groups.map(({ props: { id, title: label } }) => {
+            const parameters = new URLSearchParams(location.search)
+            parameters.set('section', id)
+            return (
+              <Link
+                key={id}
+                to={{ search: `?${parameters}` }}
+                state={location.state}
+                aria-current={id === active.props.id ? 'page' : undefined}
+              >
+                {label}
+              </Link>
+            )
+          })}
+        </nav>
+      ) : null}
+      {active}
+    </div>
   )
 }

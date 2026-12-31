@@ -1338,10 +1338,22 @@ export function ADEDeviceRecord({
             priority: 4,
           },
         ]),
-    { id: 'profile', label: 'Profile', value: profileText(d), priority: 5 },
+    {
+      id: 'device-contact',
+      label: 'Device check-in',
+      value:
+        active === null ? 'Available after enrolment' : 'See enrolment record',
+      priority: 3,
+    },
+    {
+      id: 'profile',
+      label: 'Assigned enrolment profile',
+      value: profileText(d),
+      priority: 5,
+    },
     {
       id: 'last-sync',
-      label: 'Last sync operation',
+      label: 'ADE evidence time',
       value: d.lastSyncOp ? (
         lastSyncOperation(d)
       ) : (
@@ -1355,7 +1367,7 @@ export function ADEDeviceRecord({
           )}
         </>
       ),
-      priority: 6,
+      priority: 3,
     },
   ]
   const built = createDeviceRecordModel({
@@ -1370,6 +1382,12 @@ export function ADEDeviceRecord({
         : d.enrollment.state === 'pending'
           ? ['ade-pending']
           : ['ade'],
+    identifiers: [
+      { label: 'Serial number', value: d.serial },
+      ...(active === null
+        ? []
+        : [{ label: 'Enrolment ID' as const, value: active.enrolmentId }]),
+    ],
     facts,
   })
   const model = {

@@ -60,18 +60,24 @@ export function deviceRecordTabSearch(
   tab: DeviceRecordTabId,
 ): string {
   const next = new URLSearchParams(search)
+  if (deviceRecordTabFromSearchParams(next) !== tab) next.delete('section')
   next.set('tab', tab)
   return `?${next}`
 }
 
 /** The search string to replace the URL with, or null when it is canonical. */
-export function canonicalDeviceRecordSearch(search: string): string | null {
+export function canonicalDeviceRecordSearch(
+  search: string,
+  hash = '',
+): string | null {
   const parameters = new URLSearchParams(search)
   const values = parameters.getAll('tab')
-  const tab = deviceRecordTabFromSearchParams(parameters)
-  return values.length === 1 && values[0] === tab
-    ? null
-    : deviceRecordTabSearch(search, tab)
+  const tab = recordTabAt(search, hash)
+  if (values.length === 1 && values[0] === tab) return null
+  const next = new URLSearchParams(deviceRecordTabSearch(search, tab))
+  if (parameters.get('tab') === 'declarations' && !next.has('section'))
+    next.set('section', 'declarations')
+  return `?${next}`
 }
 
 export type DeviceRecordMissing = 'agent' | 'enrolment'
@@ -131,4 +137,35 @@ export function deviceRecordNotApplicableCopy(
     title,
     description: `This device is managed through MDM only, so it has no BrewMDM agent to report ${subject}.`,
   }
+}
+
+const configurationSectionsByAnchor: Readonly<Record<string, string>> = {
+  '#record-group-profiles': 'assignments',
+  '#effective-policy': 'effective-policy',
+  '#effective-configuration': 'effective-settings',
+  '#declarative-management': 'declarations',
+  '#device-declarations-title': 'declarations',
+  '#baseline': 'baseline',
+  '#security-baseline': 'baseline',
+  '#record-group-baseline': 'baseline',
+}
+
+export function recordTabAt(search: string, hash: string): DeviceRecordTabId {
+  return Object.hasOwn(configurationSectionsByAnchor, hash)
+    ? 'configuration'
+    : deviceRecordTabFromSearchParams(new URLSearchParams(search))
+}
+
+export function recordSectionAt(search: string, hash: string): string | null {
+  const parameters = new URLSearchParams(search)
+  const anchoredSection = Object.hasOwn(configurationSectionsByAnchor, hash)
+    ? configurationSectionsByAnchor[hash]
+    : hash.startsWith('#record-group-')
+      ? hash.slice('#record-group-'.length)
+      : null
+  return (
+    anchoredSection ??
+    parameters.get('section') ??
+    (parameters.get('tab') === 'declarations' ? 'declarations' : null)
+  )
 }

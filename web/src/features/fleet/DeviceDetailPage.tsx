@@ -9,7 +9,7 @@ import {
   useState,
   type ComponentProps,
 } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { NotFoundPage } from '../../app/NotFoundPage'
 import {
   loadDeviceWorkspace,
@@ -38,13 +38,15 @@ import {
 } from '../../components'
 import { DeviceRecordFrame } from '../device-record/DeviceRecordFrame'
 import {
+  RecordSections,
   RecordTabGroup,
   RecordTabGroups,
 } from '../device-record/RecordTabGroups'
 import { AgentOverviewSide } from './agent-overview-side'
 import { mayReviewLinks, SuggestedLinkReview } from './SuggestedLinks'
 import {
-  deviceRecordTabFromSearchParams,
+  recordSectionAt,
+  recordTabAt,
   type DeviceRecordTabId,
 } from '../device-record/device-record-tabs'
 import { DeviceActionsMenu, useDeviceMDMRead } from './device-actions-menu'
@@ -130,7 +132,7 @@ export {
 
 export function DeviceDetailPage() {
   const { deviceId } = useParams()
-  const [parameters] = useSearchParams()
+  const { search, hash } = useLocation()
   const {
     role,
     administrativeAuthority,
@@ -154,7 +156,17 @@ export function DeviceDetailPage() {
   const nameReadSequence = useRef(0)
   const confirmedNameRevision = useRef(0)
   const workspaceRef = useRef<DeviceWorkspace | null>(null)
-  const selectedTab = deviceRecordTabFromSearchParams(parameters)
+  const selectedTab = recordTabAt(search, hash)
+  const selectedSection = recordSectionAt(search, hash)
+  const showingAssignments =
+    selectedTab === 'configuration' &&
+    !(selectedSection === 'effective-policy' && hasCapability('policy.read')) &&
+    ![
+      'effective-settings',
+      'declarations',
+      'reported-facts',
+      'baseline',
+    ].includes(selectedSection ?? '')
   const [configurationRead, setConfigurationRead] = useState<{
     workspace: DeviceWorkspace
     configuration: MDMConfigurationData | null
@@ -186,7 +198,7 @@ export function DeviceDetailPage() {
     workspace,
   )
   const profiles = useLivePage(
-    selectedTab === 'configuration' &&
+    showingAssignments &&
       workspace !== null &&
       configurationRead?.workspace === workspace &&
       hasCapability('fleet.read'),
@@ -219,9 +231,10 @@ export function DeviceDetailPage() {
   useEffect(() => {
     if (
       appleMDMDisabled ||
-      selectedTab !== 'configuration' ||
+      !showingAssignments ||
       workspace === null ||
       workspace.device.id !== deviceId ||
+      workspace.device.platform === 'linux' ||
       !hasCapability('fleet.read')
     )
       return
@@ -262,7 +275,7 @@ export function DeviceDetailPage() {
       active = false
       setConfigurationRead(null)
     }
-  }, [appleMDMDisabled, deviceId, workspace, selectedTab, hasCapability])
+  }, [appleMDMDisabled, deviceId, workspace, showingAssignments, hasCapability])
 
   const loadWorkspace = useCallback(async () => {
     if (deviceId === undefined) return
@@ -853,30 +866,51 @@ export function DeviceDetailTabContents({
     )
   if (selectedTab === 'configuration')
     return (
-      <RecordTabGroups>
+      <RecordSections title="Configuration sections">
         {hasCapability('fleet.read') ? (
-          <div>
-            <Button
-              variant="secondary"
-              href={`/devices/${encodeURIComponent(workspace.device.id)}/effective-configuration`}
-            >
-              Effective configuration
-            </Button>
-          </div>
+          <RecordTabGroup id="assignments" title="Assignments">
+            <MDMConfiguration
+              configuration={configuration}
+              loading={configurationLoading}
+              error={configurationError}
+            />
+          </RecordTabGroup>
         ) : null}
-        <RecordTabGroup id="profiles" title="Profiles and declarations">
-          <MDMConfiguration
-            configuration={configuration}
-            loading={configurationLoading}
-            error={configurationError}
-          />
-          <DeviceEffectiveSections deviceId={workspace.device.id} />
-          <DeviceDeclarationsTab deviceId={workspace.device.id} />
-        </RecordTabGroup>
-        <RecordTabGroup id="baseline" title="Baseline checks">
-          <SecurityBaselinePanel deviceId={workspace.device.id} />
-        </RecordTabGroup>
-      </RecordTabGroups>
+        {hasCapability('policy.read') ? (
+          <RecordTabGroup id="effective-policy" title="Effective policy">
+            <DeviceEffectiveSections
+              deviceId={workspace.device.id}
+              view="policy"
+            />
+          </RecordTabGroup>
+        ) : null}
+        {hasCapability('fleet.read') ? (
+          <RecordTabGroup id="effective-settings" title="Effective settings">
+            <DeviceEffectiveSections
+              deviceId={workspace.device.id}
+              view="settings"
+            />
+          </RecordTabGroup>
+        ) : null}
+        {hasCapability('fleet.read') ? (
+          <RecordTabGroup id="declarations" title="Declarations">
+            <DeviceDeclarationsTab deviceId={workspace.device.id} />
+          </RecordTabGroup>
+        ) : null}
+        {hasCapability('fleet.read') ? (
+          <RecordTabGroup id="reported-facts" title="Reported facts">
+            <DeviceDeclarationsTab
+              deviceId={workspace.device.id}
+              view="facts"
+            />
+          </RecordTabGroup>
+        ) : null}
+        {hasCapability('fleet.read') ? (
+          <RecordTabGroup id="baseline" title="Baseline checks">
+            <SecurityBaselinePanel deviceId={workspace.device.id} />
+          </RecordTabGroup>
+        ) : null}
+      </RecordSections>
     )
   if (selectedTab === 'compliance' && linux)
     return (

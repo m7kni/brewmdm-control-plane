@@ -6,7 +6,7 @@ import {
   type MDMFleetEnrolmentDetail,
 } from '../../admin-api'
 import { useCapability } from '../../auth/CapabilityContext'
-import { Button, Timestamp } from '../../components'
+import { Button, ConfirmWithBlastRadius, Timestamp } from '../../components'
 import { correlatedMDMEnrolmentId } from '../mdm-configuration/load-device-mdm-identity'
 import { deviceNameRequest } from '../mdm-enrolments/settings-commands'
 import { createDeviceDetailsClient } from './device-details-api'
@@ -41,7 +41,6 @@ export function logicalNameState({
     reported,
     logical,
     canSend,
-    sendByDefault: canSend && channel?.supervised === true,
   }
 }
 
@@ -49,9 +48,14 @@ export function LogicalNameEditor(props: Props) {
   const { device, detail } = props
   const canManage = useCapability('fleet.metadata.manage')
   const [feedback, setFeedback] = useState({ target: '', message: '' })
+  const [editingTarget, setEditingTarget] = useState<string | null>(null)
   const target = device
     ? `agent:${device.id}`
     : `mdm:${detail?.enrolment.enrolmentId}`
+  const editing = editingTarget === target
+  const canEdit =
+    canManage &&
+    (device !== undefined || (detail != null && !detail.personallyOwned))
   const channel = device ? null : (detail ?? null)
   const bound = { ...props, detail: channel }
   const { reported, logical } = logicalNameState(bound)
@@ -74,7 +78,7 @@ export function LogicalNameEditor(props: Props) {
       {logical && reported && logical !== reported ? (
         <p>The reported name differs from the logical name.</p>
       ) : null}
-      {canManage && (device || (detail && !detail.personallyOwned)) ? (
+      {canEdit && editing ? (
         <EditName
           key={JSON.stringify([
             device?.id,
@@ -82,10 +86,22 @@ export function LogicalNameEditor(props: Props) {
             logical,
           ])}
           {...bound}
+          onCancel={() => setEditingTarget(null)}
           setMessage={(message) => setFeedback({ target, message })}
         />
       ) : (
-        <p>Logical name: {logical || 'Not set'}</p>
+        <>
+          <p>Logical name: {logical || 'Not set'}</p>
+          {canEdit ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setEditingTarget(target)}
+            >
+              Edit name
+            </Button>
+          ) : null}
+        </>
       )}
       {feedback.target === target && feedback.message ? (
         <p role="status">{feedback.message}</p>
@@ -133,18 +149,25 @@ async function readEndpointRenamePair(
     : null
 }
 
-function EditName(props: Props & { setMessage: (message: string) => void }) {
-  const { device, detail, onSaved, setMessage } = props
-  const { logical, canSend, sendByDefault } = logicalNameState(props)
+function EditName(
+  props: Props & {
+    onCancel: () => void
+    setMessage: (message: string) => void
+  },
+) {
+  const { device, detail, onSaved, onCancel, setMessage } = props
+  const { logical, canSend, reported } = logicalNameState(props)
   const [name, setName] = useState(logical ?? '')
-  const [send, setSend] = useState(sendByDefault)
   const [busy, setBusy] = useState(false)
   const [proof, setProof] = useState<{
     readonly device: DeviceSummary
     readonly pair: EndpointRenamePair | null
   } | null>(null)
-  const [endpointChoice, setEndpointChoice] =
-    useState<EndpointRenamePair | null>(null)
+  const [review, setReview] = useState<{
+    readonly name: string
+    readonly enrolmentId: string
+    readonly pair: EndpointRenamePair | null
+  } | null>(null)
   const endpointPair =
     proof !== null && proof.device === device ? proof.pair : null
   useEffect(() => {
@@ -161,19 +184,28 @@ function EditName(props: Props & { setMessage: (message: string) => void }) {
   }, [device])
   const raw = name.trim()
   const command = deviceNameRequest(raw)
-  async function save() {
+  const renameEnrolmentId =
+    endpointPair?.enrolmentId ??
+    (!device && canSend ? detail?.enrolment.enrolmentId : undefined)
+  const currentReview =
+    review !== null &&
+    review.enrolmentId === renameEnrolmentId &&
+    review.pair === endpointPair
+  async function save(rename: typeof review = null) {
     if (busy || (raw && !command)) return
-    // Snapshot the checked pair before saving the name. A refresh while the
-    // save is in flight must not switch the enrolment or strip the precondition.
-    const pair = endpointChoice === endpointPair ? endpointPair : null
-    const enrolmentId =
-      pair?.enrolmentId ??
-      (!device && send && canSend ? detail?.enrolment.enrolmentId : undefined)
+    if (rename !== null && !currentReview) return
+    // Bind both writes to the approved name and verified enrolment, even when
+    // a later read arrives while the console edit is being saved.
+    const nameToSave = rename?.name ?? raw
+    const renameCommand =
+      rename === null ? null : deviceNameRequest(rename.name)
+    const pair = rename?.pair
+    const enrolmentId = rename?.enrolmentId
     setBusy(true)
     setMessage('')
     let saved = false
     try {
-      const change = { logicalName: raw || null }
+      const change = { logicalName: nameToSave || null }
       if (device) await createDeviceDetailsClient().set(device.id, change)
       else if (detail)
         await createDeviceMetadataClient().setNativeDetails(
@@ -182,20 +214,19 @@ function EditName(props: Props & { setMessage: (message: string) => void }) {
         )
       else return
       saved = true
-      if (command && enrolmentId !== undefined) {
+      if (renameCommand && enrolmentId !== undefined) {
         await createOwnerApiClient().queueSettingsCommand(
           enrolmentId,
-          pair ? { ...command, expectedDeviceId: pair.deviceId } : command,
+          pair
+            ? { ...renameCommand, expectedDeviceId: pair.deviceId }
+            : renameCommand,
           crypto.randomUUID(),
         )
         setMessage(
           'Logical name saved. Rename queued, awaiting device inventory.',
         )
-      } else if (command && endpointChoice) {
-        setMessage(
-          'Logical name saved. Rename was not queued. Refresh to check the MDM enrolment.',
-        )
-      } else setMessage(raw ? 'Logical name saved.' : 'Logical name cleared.')
+      } else
+        setMessage(nameToSave ? 'Logical name saved.' : 'Logical name cleared.')
     } catch (error) {
       if (
         saved &&
@@ -217,7 +248,7 @@ function EditName(props: Props & { setMessage: (message: string) => void }) {
     } finally {
       setBusy(false)
       if (saved) {
-        setEndpointChoice(null)
+        setReview(null)
         onSaved()
       }
     }
@@ -240,27 +271,56 @@ function EditName(props: Props & { setMessage: (message: string) => void }) {
       {raw && !command ? (
         <p role="alert">Enter a shorter name without control characters.</p>
       ) : null}
-      {endpointPair || canSend ? (
-        <label>
-          <input
-            type="checkbox"
-            disabled={busy || !command}
-            checked={
-              !!command &&
-              (endpointPair ? endpointChoice === endpointPair : send)
-            }
-            onChange={(event) => {
-              if (endpointPair)
-                setEndpointChoice(event.target.checked ? endpointPair : null)
-              else setSend(event.target.checked)
-            }}
-          />{' '}
-          Also rename the device with MDM
-        </label>
-      ) : null}
       <Button type="submit" disabled={busy || (!!raw && !command)}>
         {raw ? 'Save logical name' : 'Clear logical name'}
       </Button>
+      {renameEnrolmentId === undefined ? null : (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy || !command}
+          onClick={() =>
+            setReview({
+              name: raw,
+              enrolmentId: renameEnrolmentId,
+              pair: endpointPair,
+            })
+          }
+        >
+          Review device rename
+        </Button>
+      )}
+      <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
+        Cancel edit
+      </Button>
+      <p>
+        Saving the logical name updates the console. A device rename also queues
+        an MDM command.
+      </p>
+      {review === null ? null : (
+        <ConfirmWithBlastRadius
+          open
+          title="Rename the device?"
+          actionLabel="Save and queue rename"
+          object={{ kind: 'Device', name: reported || review.enrolmentId }}
+          blastRadius={`Saves ${review.name} in the console and queues an MDM rename for enrolment ${review.enrolmentId}.`}
+          impact={{
+            kind: 'fleet-change',
+            description:
+              'The new device name takes effect when the device receives the command. Inventory confirms the reported name.',
+          }}
+          busy={busy}
+          confirmDisabled={!currentReview}
+          onCancel={() => setReview(null)}
+          onConfirm={() => void save(review)}
+        >
+          {currentReview ? null : (
+            <p role="status">
+              The verified enrolment changed. Review the current device record.
+            </p>
+          )}
+        </ConfirmWithBlastRadius>
+      )}
     </form>
   )
 }

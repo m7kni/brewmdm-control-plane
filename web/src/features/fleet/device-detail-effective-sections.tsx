@@ -10,9 +10,11 @@ import { EffectiveConfigurationSection } from '../mdm-configuration/EffectiveCon
 export function DeviceEffectiveSections({
   deviceId,
   platform,
+  view,
 }: {
   readonly deviceId: string
   readonly platform?: DevicePlatform
+  readonly view?: 'policy' | 'settings'
 }) {
   const { hasCapability, appleMDMDisabled } = useCapabilities()
   useEffect(() => {
@@ -22,7 +24,7 @@ export function DeviceEffectiveSections({
   }, [])
   return (
     <>
-      {hasCapability('policy.read') ? (
+      {view !== 'settings' && hasCapability('policy.read') ? (
         <div id="effective-policy">
           <EffectivePolicySection
             deviceId={deviceId}
@@ -30,7 +32,8 @@ export function DeviceEffectiveSections({
           />
         </div>
       ) : null}
-      {!appleMDMDisabled &&
+      {view !== 'policy' &&
+      !appleMDMDisabled &&
       platform !== 'linux' &&
       hasCapability('fleet.read') ? (
         <EffectiveConfigurationSection deviceId={deviceId} />
