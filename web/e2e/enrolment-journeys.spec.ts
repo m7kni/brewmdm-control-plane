@@ -58,6 +58,21 @@ async function installEnrolmentFixture(page: Page) {
           ],
         },
       })
+    if (url.pathname === '/api/v1/mdm/inactive-retirement/settings')
+      return route.fulfill({
+        json: {
+          schemaVersion: 1,
+          minimumDays: 1,
+          maximumDays: 365,
+          settings: {
+            thresholdDays: 0,
+            excludedGroupIds: [],
+            revision: 0,
+            updatedAt: null,
+            updatedByOwnerUserId: null,
+          },
+        },
+      })
     const response = consoleAnswer(url.pathname, url)
     return response === undefined
       ? route.fulfill({ status: 503 })
@@ -160,5 +175,35 @@ test('Mac requests and Linux check-in are reachable from Add a device', async ({
   await expect(
     content.getByRole('link', { name: 'All devices', exact: true }),
   ).toHaveAttribute('href', '/devices?platform=linux')
+  expect(writes).toEqual([])
+})
+
+test('closing a retained retirement draft does not ask to discard it or block unrelated work', async ({
+  page,
+}) => {
+  const writes = await installEnrolmentFixture(page)
+  await page.goto('/devices/enrolment/mdm?work=retire')
+  const drawer = page.getByRole('dialog', {
+    name: 'Retire inactive enrolments',
+  })
+  const days = drawer.getByRole('textbox', {
+    name: /Inactive for at least N days/,
+  })
+  await expect(days).toHaveValue('0')
+  await days.fill('45')
+  await drawer
+    .getByRole('button', { name: 'Close Retire inactive enrolments' })
+    .click()
+  await expect(drawer).toBeHidden()
+  await page
+    .getByRole('button', { name: 'Issued profiles', exact: true })
+    .click()
+  const profiles = page.getByRole('dialog', { name: 'Issued profiles' })
+  await expect(profiles).toBeVisible()
+  await profiles.getByRole('button', { name: 'Close Issued profiles' }).click()
+  await page
+    .getByRole('button', { name: 'Retire inactive enrolments', exact: true })
+    .click()
+  await expect(days).toHaveValue('45')
   expect(writes).toEqual([])
 })

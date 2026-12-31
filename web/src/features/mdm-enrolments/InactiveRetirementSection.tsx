@@ -1,4 +1,7 @@
-import { useUnsavedChanges } from '../../components/unsaved-changes'
+import {
+  useBusyOverlay,
+  useUnsavedChanges,
+} from '../../components/unsaved-changes'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
@@ -196,6 +199,7 @@ function InactiveRetirementPanel({
   useUnsavedChanges(read !== null && state !== 'absent' && !unchanged)
   if (state === 'absent') return null
   const busy = saving || reviewing || retiring
+  useBusyOverlay(busy)
   const thresholdError =
     read !== null && parsed === null
       ? provisionalCopy.thresholdInvalid(minimum, maximum)

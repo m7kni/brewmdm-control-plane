@@ -73,15 +73,18 @@ export function MDMEnrolmentsBody({
         </ListActions>
       }
       overlays={
-        <UnsavedQuery value={enrolmentWork}>
-          <CreateDrawer
-            open={drawer === 'correlation'}
-            title="Correlation review"
-            closesByQuery
-            onClose={() => setDrawer(null)}
-          >
-            {drawer === 'correlation' ? <CorrelationReviewSection /> : null}
-          </CreateDrawer>
+        <>
+          <UnsavedQuery value={enrolmentWork}>
+            <CreateDrawer
+              open={drawer === 'correlation'}
+              title="Correlation review"
+              closesByQuery
+              onClose={() => setDrawer(null)}
+            >
+              {drawer === 'correlation' ? <CorrelationReviewSection /> : null}
+            </CreateDrawer>
+          </UnsavedQuery>
+          {/* Retirement stays mounted to retain the operator's draft between tasks. */}
           {mayManageIdentity ? (
             <CreateDrawer
               open={drawer === 'retire'}
@@ -107,7 +110,7 @@ export function MDMEnrolmentsBody({
           >
             {drawer === 'refusals' ? <RebindRefusalsSection /> : null}
           </CreateDrawer>
-        </UnsavedQuery>
+        </>
       }
     />
   )
