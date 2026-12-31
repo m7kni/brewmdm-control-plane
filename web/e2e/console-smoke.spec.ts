@@ -11112,8 +11112,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       for (const badge of absent)
         await expect(channels.getByText(badge, { exact: true })).toHaveCount(0)
       await record.getByText('More device facts', { exact: true }).click()
+      const identity = record
+        .locator('dl.device-record__identifiers > div')
+        .filter({ has: page.getByText(identifierLabel, { exact: true }) })
       await expect(
-        record.getByText(`${identifierLabel}: ${identifier}`, { exact: true }),
+        identity.getByText(identifier, { exact: true }),
+      ).toBeVisible()
+      await expect(
+        identity.getByRole('button', {
+          name: `Copy ${identifierLabel}`,
+          exact: true,
+        }),
       ).toBeVisible()
       const before = new URL(page.url()).pathname
       const second = tabs.getByRole('link').nth(1)
