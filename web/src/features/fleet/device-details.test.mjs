@@ -22,6 +22,21 @@ const manifest = await server.ssrLoadModule('/src/app/route-manifest.ts')
 const { renderToStaticMarkup } = await import('react-dom/server')
 const { createElement } = await import('react')
 const { MemoryRouter } = await import('react-router')
+const { CapabilityProvider } = await server.ssrLoadModule(
+  '/src/auth/CapabilityContext.tsx',
+)
+const withAccess = (element, capabilities, deviceGroupScoped = false) =>
+  createElement(
+    CapabilityProvider,
+    {
+      role: 'custom',
+      ownerAuthority: false,
+      sessionIdentity: {},
+      capabilities,
+      deviceGroupScoped,
+    },
+    element,
+  )
 test.after(async () => server.close())
 
 const deviceId = '11111111-1111-4111-8111-111111111111'
@@ -181,35 +196,47 @@ test('an import previews without a key and applies the previewed plan under one'
 })
 
 test('the preview shows each row with its result and why it is skipped', () => {
-  const markup = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(page.ImportPlan, {
-        busy: false,
-        onApply: async () => {},
-        plan: {
-          problem: null,
-          planDigest: 'a'.repeat(64),
-          counts: counts({ changed: 1, unmatched: 1, conflict: 1 }),
-          rows: [
-            row({
-              outcome: 'change',
-              reason: null,
-              deviceId,
-              deviceName: 'Finance Mac',
-              changes: [
-                { field: 'assetTag', from: null, to: 'A-1' },
-                { field: 'warrantyEnd', from: null, to: '2029-03-01' },
+  const preview = (grants) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        withAccess(
+          createElement(page.ImportPlan, {
+            busy: false,
+            onApply: async () => {},
+            plan: {
+              problem: null,
+              planDigest: 'a'.repeat(64),
+              counts: counts({ changed: 1, unmatched: 1, conflict: 1 }),
+              rows: [
+                row({
+                  outcome: 'change',
+                  reason: null,
+                  deviceId,
+                  deviceName: 'Finance Mac',
+                  changes: [
+                    { field: 'assetTag', from: null, to: 'A-1' },
+                    { field: 'warrantyEnd', from: null, to: '2029-03-01' },
+                  ],
+                }),
+                row({ line: 3 }),
+                row({
+                  line: 4,
+                  outcome: 'conflict',
+                  reason: 'duplicate_serial',
+                }),
               ],
-            }),
-            row({ line: 3 }),
-            row({ line: 4, outcome: 'conflict', reason: 'duplicate_serial' }),
-          ],
-        },
-      }),
-    ),
-  )
+            },
+          }),
+          grants,
+        ),
+      ),
+    )
+  const markup = preview(['fleet.metadata.read', 'fleet.read'])
+  const limited = preview(['fleet.metadata.read'])
+  assert.match(limited, /Finance Mac/u)
+  assert.doesNotMatch(limited, /href="\/devices\//u)
   assert.match(markup, /Asset tag: not set to A-1/u)
   assert.match(markup, /Warranty end: not set to 2029-03-01/u)
   assert.match(markup, new RegExp(`href="/devices/${deviceId}"`, 'u'))
@@ -221,16 +248,19 @@ test('the preview shows each row with its result and why it is skipped', () => {
     createElement(
       MemoryRouter,
       null,
-      createElement(page.ImportPlan, {
-        busy: false,
-        onApply: async () => {},
-        plan: {
-          problem: null,
-          planDigest: '',
-          counts: counts({ unmatched: 1 }),
-          rows: [row({})],
-        },
-      }),
+      withAccess(
+        createElement(page.ImportPlan, {
+          busy: false,
+          onApply: async () => {},
+          plan: {
+            problem: null,
+            planDigest: '',
+            counts: counts({ unmatched: 1 }),
+            rows: [row({})],
+          },
+        }),
+        ['fleet.metadata.read'],
+      ),
     ),
   )
   assert.match(nothing, /<button[^>]*disabled/u)

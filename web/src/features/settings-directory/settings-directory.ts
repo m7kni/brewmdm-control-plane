@@ -28,6 +28,80 @@ export const settingDomains = [
   { id: 'other', label: 'Other settings' },
 ] as const
 
+export const settingAreas = [
+  {
+    id: 'organisation',
+    label: 'Organisation',
+    description: 'Name, support contact and branding',
+  },
+  {
+    id: 'connections',
+    label: 'Connections',
+    description: 'Apple services, enrolment, Intune and storage',
+  },
+  {
+    id: 'access',
+    label: 'Access',
+    description: 'Sign-in, people, roles, sessions and credentials',
+  },
+  {
+    id: 'governance',
+    label: 'Governance',
+    description:
+      'Device policy, software, retention and configuration from Git',
+  },
+  {
+    id: 'diagnostics',
+    label: 'Diagnostics',
+    description: 'Device logs, command analytics and audit',
+  },
+  {
+    id: 'notifications',
+    label: 'Notifications',
+    description: 'Outbound email, sinks and report schedules',
+  },
+  {
+    id: 'health',
+    label: 'Health',
+    description: 'Server, nodes and feature status',
+  },
+] as const
+
+export type SettingArea = (typeof settingAreas)[number]['id']
+
+const areaOverrides: ReadonlyMap<string, SettingArea> = new Map([
+  ['intune-connection', 'connections'],
+  ['package-storage', 'connections'],
+  ['service-certificates', 'connections'],
+  ['enrolment-identity-issuer', 'connections'],
+  ['single-sign-on', 'access'],
+  ['people-and-roles', 'access'],
+  ['api-tokens', 'access'],
+  ['secrets', 'access'],
+  ['policy-signing-key', 'access'],
+  ['audit-stream', 'diagnostics'],
+  ['diagnostics', 'diagnostics'],
+  ['command-analytics', 'diagnostics'],
+  ['agent-releases', 'health'],
+  ['system', 'health'],
+  ['feature-status', 'health'],
+  ['sessions', 'access'],
+  ['endpoint-log-stream', 'diagnostics'],
+  ['control-plane-nodes', 'health'],
+  ['database-maintenance', 'health'],
+])
+
+export function settingArea(entry: SettingEntry): SettingArea {
+  return (
+    areaOverrides.get(entry.group ?? entry.id) ??
+    (entry.domain === 'organisation' || entry.domain === 'notifications'
+      ? entry.domain
+      : entry.domain === 'enrolment'
+        ? 'connections'
+        : 'governance')
+  )
+}
+
 export type SettingDomain = (typeof settingDomains)[number]['id']
 
 export interface SettingEntry {
@@ -47,6 +121,7 @@ export interface SettingEntry {
   readonly writeCapability: ConsoleCapability | null
   /** The registry key, for a setting whose value the server publishes. */
   readonly settingKey: string | null
+  readonly group?: string
 }
 
 type Editor = Omit<SettingEntry, 'capability' | 'settingKey'> & {
@@ -583,6 +658,7 @@ export const groupDomains: ReadonlyMap<string, SettingDomain> = new Map([
   ['organisation', 'organisation'],
   ['vulnerabilities', 'software'],
   ['automated-device-enrolment', 'enrolment'],
+  ['account-driven-enrolment', 'enrolment'],
   ['mdm-enrolment', 'enrolment'],
   ['apple-business', 'enrolment'],
   ['push-certificate', 'enrolment'],
@@ -647,6 +723,7 @@ export function runtimeEntries(
     capability: 'governance.read',
     writeCapability: runtimeSettingWriteCapability(setting.key),
     settingKey: setting.key,
+    group: setting.group,
   }))
 }
 
@@ -708,7 +785,7 @@ export function matchingEntries(
   const labelled = (entry: SettingEntry) => contains(entry.label)
   const matches = entries.filter((entry) =>
     contains(
-      `${entry.label} ${entry.description} ${entry.keywords} ${domainLabel(entry.domain)}`,
+      `${entry.label} ${entry.description} ${entry.keywords} ${domainLabel(entry.domain)} ${settingAreas.find(({ id }) => id === settingArea(entry))?.label ?? ''}`,
     ),
   )
   return [

@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react'
 import { Input } from '@m7kni/ui'
 import { Link } from 'react-router'
-import { useCapability } from '../../auth/CapabilityContext'
+import { consoleLinkVisible } from '../../lib/console-links'
+import { deviceRecordHref } from '../device-record/device-record-addressing'
+import { useCapability, useCapabilities } from '../../auth/CapabilityContext'
 import {
   Badge,
   Button,
@@ -45,6 +47,7 @@ export function DeviceDetailsImportPage({
 }: {
   readonly client?: DeviceDetailsClient
 }) {
+  const canOpenFleet = consoleLinkVisible('fleet', useCapabilities())
   const canManage = useCapability('fleet.metadata.manage')
   const [plan, setPlan] = useState<Plan | null>(null)
   const [applied, setApplied] = useState<ImportCounts | null>(null)
@@ -120,9 +123,11 @@ export function DeviceDetailsImportPage({
         title="Device details"
         description="Export every device's details as CSV, edit a file, and import it."
         actions={
-          <Button href="/devices" variant="ghost">
-            All devices
-          </Button>
+          canOpenFleet ? (
+            <Button href="/devices" variant="ghost">
+              All devices
+            </Button>
+          ) : null
         }
       />
       {message === '' ? null : <ErrorState message={message} />}
@@ -176,7 +181,7 @@ export function DeviceDetailsImportPage({
               {applied.changed === 1
                 ? '1 device was changed.'
                 : `${applied.changed} devices were changed.`}{' '}
-              <Link to="/devices">Show all devices</Link>
+              {canOpenFleet && <Link to="/devices">Show all devices</Link>}
             </p>
           )}
           {plan === null ? null : (
@@ -329,6 +334,16 @@ export function ImportPlan({
   )
 }
 
+function PreviewDevice({ row }: { row: ImportRow }) {
+  const canOpen = consoleLinkVisible('fleet-device', useCapabilities())
+  if (row.deviceId === null) return <>None</>
+  return canOpen ? (
+    <Link to={deviceRecordHref('agent', row.deviceId)}>{row.deviceName}</Link>
+  ) : (
+    <span>{row.deviceName}</span>
+  )
+}
+
 const importColumns: readonly TableColumn<ImportRow>[] = [
   { key: 'line', header: 'Line', render: (row) => row.line },
   {
@@ -339,12 +354,7 @@ const importColumns: readonly TableColumn<ImportRow>[] = [
   {
     key: 'deviceName',
     header: 'Device',
-    render: (row) =>
-      row.deviceId === null ? (
-        'None'
-      ) : (
-        <Link to={`/devices/${row.deviceId}`}>{row.deviceName}</Link>
-      ),
+    render: (row) => <PreviewDevice row={row} />,
   },
   {
     key: 'outcome',

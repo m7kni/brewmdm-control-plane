@@ -136,17 +136,32 @@ test(
       await expect(row.getByText('In force: Europe/London')).toBeVisible()
       assert.equal(saved.value, 'Europe/London')
 
-      const following = page.locator('[data-setting-key="fixture.other"]')
-      const pinned = page.locator('[data-setting-key="fixture.pinned"]')
-      const ignored = page.locator('[data-setting-key="fixture.ignored"]')
-      await expect(following).toBeVisible()
+      const related = page.getByRole('navigation', { name: 'Related settings' })
+      await expect(
+        related.getByRole('link', { name: 'Another setting' }),
+      ).toBeVisible()
+      await expect(
+        page.locator('[data-setting-key="fixture.other"]'),
+      ).toHaveCount(0)
       await page
-        .getByRole('checkbox', { name: 'Show only settings I have changed' })
+        .getByRole('main')
+        .getByRole('link', { name: 'All settings', exact: true })
+        .click()
+      await page
+        .getByRole('checkbox', { name: 'Show only explicitly set values' })
         .check()
-      await expect(following).toHaveCount(0)
+      await expect(
+        page.getByRole('link', { name: 'Another setting' }),
+      ).toHaveCount(0)
+      const pinned = page
+        .getByRole('row')
+        .filter({ has: page.getByRole('link', { name: 'Pinned setting' }) })
       await expect(pinned).toContainText(
         'Set explicitly, same as the shipped default',
       )
+      const ignored = page
+        .getByRole('row')
+        .filter({ has: page.getByRole('link', { name: 'Ignored setting' }) })
       await expect(ignored).toContainText(
         'Saved value ignored, the shipped default is in force',
       )

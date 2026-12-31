@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Button, Field, Panel, QueryBoundary } from '../../components'
+import {
+  useBusyOverlay,
+  useUnsavedChanges,
+} from '../../components/unsaved-changes'
 import { DocumentationLink } from '../../components/documentation-link'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
@@ -34,7 +38,7 @@ function ConnectionPanel() {
       aria-label="Apple Business connection"
     >
       <Panel>
-        <h2>Apple Business</h2>
+        <h2>Service registration</h2>
         <p>
           Connect the Apple Business device management service this control
           plane syncs with. This is separate from the Automated Device Enrolment
@@ -137,6 +141,9 @@ export function AppleBusinessConnectionForm({
     (part) => /^[A-Za-z0-9._-]+$/.test(part) && part !== '.' && part !== '..',
   )
   const next = `${nextService}@${nextVersion}`
+  const dirty = service !== savedService || version !== savedVersion
+  useUnsavedChanges(dirty)
+  useBusyOverlay(saving)
   async function save(disconnect: boolean) {
     setFailure(null)
     setSaving(true)
@@ -183,12 +190,27 @@ export function AppleBusinessConnectionForm({
         />
       </Field>
       {canConnect ? (
-        <Button
-          type="submit"
-          disabled={saving || !inputIsValid || next === saved}
-        >
-          {saved === '' ? 'Save connection' : 'Save connection changes'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="submit"
+            disabled={saving || !inputIsValid || next === saved}
+          >
+            {saved === '' ? 'Save connection' : 'Save connection changes'}
+          </Button>
+          {dirty ? (
+            <Button
+              variant="secondary"
+              disabled={saving}
+              onClick={() => {
+                setService(savedService)
+                setVersion(savedVersion)
+                setFailure(null)
+              }}
+            >
+              Cancel edit
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {canDisconnect && saved !== '' ? (
         confirmDisconnect ? (

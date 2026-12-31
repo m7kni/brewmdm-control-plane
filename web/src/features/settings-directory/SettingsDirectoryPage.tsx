@@ -1,4 +1,4 @@
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { Input } from '@m7kni/ui'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -20,7 +20,11 @@ import {
   type RuntimeSettingsApi,
   type RuntimeSettingsView,
 } from '../runtime-settings/runtime-settings-api'
-import { displayValue } from '../runtime-settings/runtime-settings-model'
+import {
+  displayValue,
+  followsDefault,
+  provenance,
+} from '../runtime-settings/runtime-settings-model'
 import {
   changeable,
   editorEntries,
@@ -28,6 +32,8 @@ import {
   matchingEntries,
   readableEntries,
   runtimeEntries,
+  settingArea,
+  settingAreas,
   type SettingDomain,
   type SettingEntry,
 } from './settings-directory'
@@ -100,11 +106,34 @@ export function Directory({
     else search.set('q', next)
     setParameters(search, { replace: true, ...writeQuery(next) })
   }
+  const modified = parameters.get('modified') === 'only'
+  const [modifiedDraft, writeModified] = useAddressDraft(modified)
+  const modifiedKeys = modified
+    ? new Set(
+        settings
+          .filter((setting) => !followsDefault(setting))
+          .map(({ key }) => key),
+      )
+    : null
   const entries = readableEntries(
     [...runtimeEntries(settings), ...editorEntries],
     hasCapability,
   )
-  const shown = query.trim() === '' ? entries : matchingEntries(query, entries)
+  const area = settingAreas.find(({ id }) => id === parameters.get('area'))
+  const searching = query.trim() !== ''
+  const candidates =
+    modifiedKeys === null
+      ? entries
+      : entries.filter(
+          ({ settingKey }) =>
+            settingKey !== null && modifiedKeys.has(settingKey),
+        )
+  const shown = searching
+    ? matchingEntries(query, candidates)
+    : modified && area === undefined
+      ? candidates
+      : candidates.filter((entry) => settingArea(entry) === area?.id)
+
   const count = shown.length
   const noun = count === 1 ? 'setting' : 'settings'
   const incomplete = read === 'failed' || read === 'partial'
@@ -112,27 +141,45 @@ export function Directory({
     <ListPage
       eyebrow="Settings"
       title="All settings"
-      description="Find a setting by what you want to do. Each one opens the page that edits it."
+      description="Search all settings or open a category to find the setting you need."
       toolbarActions={
-        <>
-          <Link
-            to={consoleHref('settings-setup', undefined, {
-              q: query || undefined,
-            })}
-          >
-            Back to Setup
-          </Link>
-        </>
+        <Link
+          to={consoleHref('settings-setup', undefined, {
+            q: query || undefined,
+          })}
+        >
+          Back to Setup
+        </Link>
       }
       filters={
-        <Field id="settings-directory-search" label="Find a setting">
-          <Input
-            type="search"
-            value={queryDraft}
-            placeholder="For example Lost Mode, quiet hours or sign-in"
-            onChange={(event) => setQuery(event.currentTarget.value)}
-          />
-        </Field>
+        <div className="settings-directory-controls">
+          <Field id="settings-directory-search" label="Find a setting">
+            <Input
+              type="search"
+              value={queryDraft}
+              placeholder="For example Lost Mode, quiet hours or sign-in"
+              onChange={(event) => setQuery(event.currentTarget.value)}
+            />
+          </Field>
+          {read === 'denied' ? null : (
+            <label>
+              <input
+                type="checkbox"
+                checked={modifiedDraft}
+                onChange={(event) => {
+                  const next = new URLSearchParams(parameters)
+                  if (event.currentTarget.checked) next.set('modified', 'only')
+                  else next.delete('modified')
+                  setParameters(next, {
+                    replace: true,
+                    ...writeModified(event.currentTarget.checked),
+                  })
+                }}
+              />{' '}
+              Show only explicitly set values
+            </label>
+          )}
+        </div>
       }
     >
       {incomplete ? (
@@ -153,41 +200,86 @@ export function Directory({
           are not listed.
         </p>
       ) : null}
-      {!incomplete || count > 0 ? (
+      {(searching || modified || area !== undefined) &&
+      (!incomplete || count > 0) ? (
         <p role="status" data-testid="settings-directory-count">
           {read === 'loading'
             ? 'Reading settings.'
             : `${count}${incomplete ? ' available' : ''} ${noun}`}
         </p>
       ) : null}
-      {shown.length > 0 ? (
-        <div className="settings-directory">
-          {entriesByDomain(shown).map((domain) => (
-            <Panel key={domain.id}>
-              <section aria-label={domain.label}>
-                <h2 className="ui-panel__title">{domain.label}</h2>
-                <DomainTable
-                  domain={domain.id}
-                  label={domain.label}
-                  entries={domain.entries}
-                  settings={settings}
-                  writeAvailable={writeAvailable}
-                />
-              </section>
-            </Panel>
-          ))}
-        </div>
-      ) : read === 'ready' || read === 'denied' ? (
-        <EmptyState
-          title="No matching setting"
-          description="Try another word for the task, or clear the search."
-          action={
-            <Button variant="secondary" onClick={() => setQuery('')}>
-              Clear search
-            </Button>
-          }
-        />
-      ) : null}
+      {!searching && !modified && area === undefined ? (
+        <nav className="settings-area-grid" aria-label="Settings categories">
+          {settingAreas
+            .filter(({ id }) =>
+              entries.some((entry) => settingArea(entry) === id),
+            )
+            .map(({ id, label, description }) => (
+              <Link
+                key={id}
+                className="settings-area-link"
+                to={consoleHref('settings-directory', undefined, {
+                  area: id,
+                })}
+              >
+                <strong>{label}</strong>
+                <span>{description}</span>
+              </Link>
+            ))}
+        </nav>
+      ) : (
+        <>
+          {!searching && area !== undefined ? (
+            <div className="settings-area-heading">
+              <h2>{area.label}</h2>
+              <Link
+                className="ui-inline-link"
+                to={consoleHref('settings-directory')}
+              >
+                All categories
+              </Link>
+            </div>
+          ) : null}
+          {shown.length > 0 ? (
+            <div className="settings-directory">
+              {entriesByDomain(shown).map((domain) => (
+                <Panel key={domain.id}>
+                  <section aria-label={domain.label}>
+                    <h2 className="ui-panel__title">{domain.label}</h2>
+                    <DomainTable
+                      domain={domain.id}
+                      label={domain.label}
+                      entries={domain.entries}
+                      settings={settings}
+                      writeAvailable={writeAvailable}
+                    />
+                  </section>
+                </Panel>
+              ))}
+            </div>
+          ) : read === 'ready' || read === 'denied' ? (
+            <EmptyState
+              title={
+                searching
+                  ? 'No matching setting'
+                  : modified
+                    ? 'No explicitly set values'
+                    : 'No available settings in this category'
+              }
+              description={
+                searching ? 'Try a different search term.' : undefined
+              }
+              action={
+                searching ? (
+                  <Button variant="secondary" onClick={() => setQuery('')}>
+                    Clear search
+                  </Button>
+                ) : null
+              }
+            />
+          ) : null}
+        </>
+      )}
     </ListPage>
   )
 }
@@ -222,6 +314,7 @@ function DomainTable({
   readonly writeAvailable: boolean
 }) {
   const { hasCapability } = useCapabilities()
+  const { pathname, search } = useLocation()
   const [parameters, setParameters] = useSearchParams()
   const parameter = `sort.${domain}`
   const sort = readSort(parameters.get(parameter))
@@ -268,7 +361,16 @@ function DomainTable({
           primary: true,
           render: (row) => (
             <div className="flex min-w-0 flex-col gap-1">
-              <Link to={row.href}>{row.label}</Link>
+              <Link
+                to={
+                  row.href.startsWith('#')
+                    ? `${pathname}${search}${row.href}`
+                    : row.href
+                }
+                state={{ settingsReturn: search }}
+              >
+                {row.label}
+              </Link>
               <span className="text-ink-soft">{row.description}</span>
             </div>
           ),
@@ -296,6 +398,9 @@ function DomainTable({
                     ? 'Default'
                     : `Default: ${displayValue(setting, setting.default)}`}
                 </span>
+                {followsDefault(setting) ? null : (
+                  <span className="text-ink-muted">{provenance(setting)}</span>
+                )}
               </div>
             )
           },

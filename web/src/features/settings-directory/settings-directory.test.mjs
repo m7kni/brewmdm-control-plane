@@ -1452,7 +1452,12 @@ test('the directory shows the value in force and its default beside the link', (
 
 test('a read that failed or is not allowed is said, never shown as off', () => {
   const failed = render(
-    { settings: [], writeAvailable: false, read: 'failed' },
+    {
+      at: '/settings/all?q=retain',
+      settings: [],
+      writeAvailable: false,
+      read: 'failed',
+    },
     ['governance.read', 'governance.mutate'],
   )
   assert.match(failed, /unknown, not off/)
