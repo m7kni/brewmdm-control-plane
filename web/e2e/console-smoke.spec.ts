@@ -7986,6 +7986,7 @@ test('Dashboard daily finding coverage distinguishes zero, partial and missing',
   await page.goto('/devices')
   await openConsoleSection(page, 'Dashboard')
   await page.getByLabel('Measure').selectOption('vulnerabilities')
+  await page.getByText('Daily counts and source times (30 days)').click()
   const history = page.getByRole('table', {
     name: 'Open vulnerabilities by UTC day',
   })
@@ -8024,6 +8025,71 @@ test('Dashboard daily finding coverage distinguishes zero, partial and missing',
   await expect(history).toHaveCount(0)
 })
 
+test('Dashboard returns to the same policy evidence for a current Mac with stale posture', async ({
+  page,
+}) => {
+  await installConsole(page)
+  const now = new Date().toISOString()
+  const observedAt = '2026-01-01T00:00:00Z'
+  await page.route('**/api/v1/dashboard', (route) =>
+    route.fulfill({
+      json: {
+        ...ownerReadResponseFixtures.getFleetDashboard,
+        liveness: {
+          current: 1,
+          stale: 0,
+          neverSeen: 0,
+          retired: 3,
+          observedAt: now,
+        },
+        policyDeviation: {
+          count: 1,
+          observedAt,
+          stalePosture: 1,
+          unknownPosture: 0,
+          byManagement: { agentOnly: 0, mdmOnly: 0, dualChannel: 1 },
+          devices: [
+            {
+              id: device.id,
+              name: device.name,
+              source: 'agent',
+              homebrew: true,
+              mdm: false,
+              observedAt,
+            },
+          ],
+        },
+      },
+    }),
+  )
+  await signIn(page)
+  const findings = page.getByRole('table', { name: 'Attention findings' })
+  await expect(findings).toContainText('Policy deviations')
+  await expect(findings).not.toContainText('Retired devices')
+  await expect(findings).not.toContainText('Revoked')
+  await expect(page.getByText(/MDM posture: 1 stale, 0 unknown/)).toBeVisible()
+  const history = page.getByRole('navigation', { name: 'Lifecycle history' })
+  await expect(
+    history.getByRole('link', { name: 'Revoked agents' }),
+  ).toHaveAttribute('href', '/devices?status=revoked&showHidden=1')
+  await findings.getByRole('link', { name: 'Review policy deviations' }).click()
+  const review = page.getByRole('table', {
+    name: 'Devices with recorded policy deviations',
+  })
+  await expect(review).toContainText('Older than 24 hours')
+  const mac = review.getByRole('link', { name: device.name, exact: true })
+  await mac.click()
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === '/devices/' + device.id &&
+      url.searchParams.get('tab') === 'configuration',
+  )
+  await page.getByRole('link', { name: 'Back to results', exact: true }).click()
+  await expect(page).toHaveURL(localOrigin + '/#policy-deviations')
+  await expect(mac).toBeInViewport()
+  await expect(review).toContainText('Homebrew')
+})
+
 test('Dashboard opens only the matching declaration observation on the device record', async ({
   page,
 }) => {
@@ -8034,7 +8100,7 @@ test('Dashboard opens only the matching declaration observation on the device re
   const factAt = '2026-11-01T10:00:00.123456Z'
   const focusKey = 'a'.repeat(64)
   const fragment = `ddm-invalid-${focusKey}`
-  const saved = `/devices/enrolments/${enrolmentId}?tab=compliance#${fragment}`
+  const saved = `/devices/enrolments/${enrolmentId}?tab=compliance&returnTo=%2F%23invalid-declarations#${fragment}`
   const detailReads: string[] = []
   const fleetReads: string[] = []
   let status = 200
