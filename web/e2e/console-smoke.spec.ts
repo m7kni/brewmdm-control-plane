@@ -3443,7 +3443,7 @@ test('Git plan apply confirms named deletions and app removals before submitting
   expect(requests[1]).toEqual(requests[0])
 })
 
-test('All settings shows directory rows before fleet comparisons at desktop width', async ({
+test('All settings starts with categories and opens fleet comparisons on demand', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -3453,17 +3453,29 @@ test('All settings shows directory rows before fleet comparisons at desktop widt
 
   const finder = page.getByRole('searchbox', { name: 'Find a setting' })
   await expect(finder).toHaveValue('')
-  await expect(
-    page.getByRole('link', { name: certificateWarningLabel, exact: true }),
-  ).toBeVisible()
-  const table = page.getByRole('table', {
-    name: 'Enrolment and Apple setup settings',
+  const categories = page.getByRole('navigation', {
+    name: 'Settings categories',
+  })
+  await expect(categories).toBeVisible()
+  const exportLink = page.getByRole('link', {
+    name: 'Compare Git exports',
+    exact: true,
   })
   const exportsHeading = page.getByRole('heading', {
     name: 'Compare Git exports',
     exact: true,
   })
-  await expect(exportsHeading).toBeVisible()
+  await expect(exportsHeading).toHaveCount(0)
+  await finder.fill('APNs')
+  await expect(
+    page.getByRole('link', { name: 'Push certificate', exact: true }),
+  ).toHaveAttribute('href', '/settings/mdm-onboarding')
+  await finder.fill('')
+  await categories.getByRole('link', { name: /^Connections/ }).click()
+  const table = page.getByRole('table', {
+    name: 'Enrolment and Apple setup settings',
+  })
+  await expect(table.locator('tbody tr').first()).toBeInViewport()
   await page.evaluate(async () => {
     await document.fonts.ready
   })
@@ -3475,22 +3487,25 @@ test('All settings shows directory rows before fleet comparisons at desktop widt
       return bounds.top >= 0 && bounds.bottom <= window.innerHeight
     }).length,
   }))
-  const comparisonTop = (await exportsHeading.boundingBox())?.y
-  stdout.write(
-    `settings-directory-density ${JSON.stringify({ ...initial, comparisonTop })}
-`,
-  )
+  stdout.write(`settings-directory-density ${JSON.stringify(initial)}
+`)
   expect(initial.scrollY).toBe(0)
-  expect(initial.firstRowTop).toBeLessThan(comparisonTop ?? 0)
   expect(initial.completeRows).toBeGreaterThan(0)
 
-  await page
-    .getByRole('link', { name: 'Compare Git exports', exact: true })
-    .click()
+  await finder.fill('certificate expiry')
+  await expect(
+    page.getByRole('link', { name: certificateWarningLabel, exact: true }),
+  ).toBeVisible()
+  await finder.fill('')
+  await page.getByRole('link', { name: 'All categories', exact: true }).click()
+  await exportLink.click()
   await expect(exportsHeading).toBeInViewport()
   await expect(page.getByLabel('Preprod export', { exact: true })).toBeVisible()
 
   await finder.fill('github')
+  await page
+    .getByRole('link', { name: 'Compare groups from GitHub', exact: true })
+    .click()
   const repo = page.getByRole('textbox', { name: 'GitHub repository' })
   await repo.fill('fixture-owner/fixture-groups')
   await expect(exportsHeading).toBeHidden()
@@ -3500,10 +3515,13 @@ test('All settings shows directory rows before fleet comparisons at desktop widt
     page.getByRole('link', { name: 'Enrolment profiles', exact: true }),
   ).toHaveAttribute('href', '/devices/enrolment')
   await finder.fill('github')
+  await page
+    .getByRole('link', { name: 'Compare groups from GitHub', exact: true })
+    .click()
   await expect(repo).toHaveValue('fixture-owner/fixture-groups')
   await expect(repo).toBeVisible()
 
-  await page.goto('/settings/all?q=compare+git+exports')
+  await page.goto('/settings/all?q=compare+git+exports#compare-exports')
   await expect(exportsHeading).toBeInViewport()
   await expect(repo).toBeHidden()
 })
@@ -4820,11 +4838,11 @@ test('outbound email uses the Settings layout and keeps its connection states in
       view = {
         ...view,
         state: 'not-tested',
-        revision: 1,
+        revision: writes - 2,
         restartPending: true,
         fromAddress: sender,
-        transport: 'cloudflare-api',
-        accountId: 'fixture-account',
+        transport: writes === 4 ? 'smtp' : 'cloudflare-api',
+        accountId: writes === 4 ? '' : 'fixture-account',
       }
     }
     return route.fulfill({ json: view })
@@ -4835,14 +4853,28 @@ test('outbound email uses the Settings layout and keeps its connection states in
   })
 
   await signIn(page)
-  await openConsoleTab(page, 'Settings', 'Features')
-  await expect(page).toHaveURL(/\/settings\/features$/u)
+  await page.goto('/settings/features#package-storage')
+  await expect(
+    page.getByText('Packages are stored in the server’s package directories.'),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Outbound email' }),
+  ).toHaveCount(0)
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: 'All settings', exact: true })
+    .click()
+  await page
+    .getByRole('searchbox', { name: 'Find a setting' })
+    .fill('outbound email')
+  await page.getByRole('link', { name: 'Outbound email', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\/features#outbound-email$/u)
   await expect(
     page.getByRole('heading', { name: 'Outbound email' }),
   ).toBeVisible()
   await expect(
     page.getByText('Packages are stored in the server’s package directories.'),
-  ).toBeVisible()
+  ).toHaveCount(0)
   await expect(
     page.getByText('No outbound email connection is saved.'),
   ).toBeVisible()
@@ -4897,7 +4929,7 @@ test('outbound email uses the Settings layout and keeps its connection states in
     name: 'Confirm with your identity provider',
   })
   await expect(prompt).toBeVisible()
-  await expect(page).toHaveURL(/\/settings\/features$/u)
+  await expect(page).toHaveURL(/\/settings\/features#outbound-email$/u)
   await prompt.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(refusal).toBeVisible()
   expect(writes).toBe(2)
@@ -4929,6 +4961,18 @@ test('outbound email uses the Settings layout and keeps its connection states in
     await testMail.click()
     await expect(page.getByText(message, { exact: false })).toBeVisible()
   }
+  await transport.selectOption('smtp')
+  await password.fill(credential)
+  await save.click()
+  await expect(password).toHaveValue('')
+  expect(writes).toBe(4)
+  await expect(transport).toHaveValue('smtp')
+  const cancel = page.getByRole('button', { name: 'Cancel edit' })
+  await expect(cancel).toHaveCount(0)
+  await transport.selectOption('cloudflare-api')
+  await cancel.click()
+  await expect(transport).toHaveValue('smtp')
+  expect(writes).toBe(4)
 })
 
 test('an Owner can reach and save the Intune connection from Settings', async ({
@@ -12473,6 +12517,40 @@ test('a static group member can be added by serial and changed from its device r
   await expect(
     membership.getByRole('button', { name: `Remove from ${dynamic.name}` }),
   ).toHaveCount(0)
+  // The same membership is visible to the scoped reader, without a
+  // route to the fleet-wide editor or any write controls.
+  const scopedSession = async (route: import('@playwright/test').Route) => {
+    const capabilities = ['fleet.read', 'device-groups.read']
+    await route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: {
+        ...owner,
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        capabilities,
+        assignments: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            customRoleId: '22222222-2222-4222-8222-222222222222',
+            limited: true,
+            capabilities,
+          },
+        ],
+      },
+    })
+  }
+  await page.route('**/api/v1/session', scopedSession)
+  await page.reload()
+  await expect(membership).toContainText(dynamic.name)
+  await expect(membership).toContainText(group().name)
+  await expect(membership.locator('a[href^="/devices/groups/"]')).toHaveCount(0)
+  await expect(
+    membership.getByRole('button', { name: /^Remove from/ }),
+  ).toHaveCount(0)
+  await page.unroute('**/api/v1/session', scopedSession)
+  await page.reload()
+  await expect(pilot).toBeVisible()
   const removal = page.getByRole('dialog', { name: 'This change removes apps' })
   for (const choice of ['Cancel', 'Save and remove apps']) {
     await membership
@@ -12979,6 +13057,49 @@ test('MDM-only Software shows the app report through record navigation and typed
   await expect(
     panel.getByText('Reported empty list.', { exact: true }),
   ).toHaveCount(0)
+})
+
+test('limited readers see the import and observed taps without unusable cross-domain links', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  let capabilities = ['fleet.metadata.read']
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: { ...owner, role: 'custom', ownerAuthority: false, capabilities },
+    }),
+  )
+  const main = page.getByRole('main')
+  await page.goto('/devices/details')
+  await expect(
+    main.getByRole('heading', { name: 'Device details', exact: true }),
+  ).toBeVisible()
+  await expect(page.locator('#console-content a[href="/devices"]')).toHaveCount(
+    0,
+  )
+  capabilities = ['fleet.read']
+  await page.goto('/software/taps')
+  const open = main.getByRole('button', { name: 'About this page' })
+  await open.click()
+  await expect(
+    page.getByText(/This list shows observed package sources/u),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Admission', exact: true }),
+  ).toHaveCount(0)
+  capabilities = ['fleet.read', 'policy.read', 'fleet.metadata.read']
+  await page.reload()
+  await open.click()
+  await expect(
+    page.getByRole('link', { name: 'Admission', exact: true }).last(),
+  ).toHaveAttribute('href', '/software/admission')
+  await page.goto('/devices/details')
+  await expect(
+    page
+      .locator('#console-content')
+      .getByRole('link', { name: 'All devices', exact: true }),
+  ).toHaveAttribute('href', '/devices')
 })
 
 async function installScopedLinkSession(page: Page, scoped: boolean) {
@@ -17863,7 +17984,7 @@ test.describe('settings truth', () => {
         },
       })
     })
-    await page.goto('/settings/features')
+    await page.goto('/settings/features#intune-connection')
     const panel = page.getByRole('region', { name: 'Intune connection' })
     await panel.getByLabel('Tenant ID').fill(tenant)
     await panel.getByLabel('Application ID').fill(application)
@@ -17892,7 +18013,7 @@ test.describe('settings truth', () => {
         ? route.fulfill({ json: directoryStorage })
         : route.fulfill({ status: 503 }),
     )
-    await page.goto('/settings/features')
+    await page.goto('/settings/features#package-storage')
     const bucket = page.locator('#package-bucket-name')
     await bucket.fill('draft-bucket')
     await page.locator('#package-bucket-region').fill('west')
@@ -17920,7 +18041,7 @@ test.describe('settings truth', () => {
     page,
   }) => {
     await installRetirementCandidateHandlers(page)
-    await page.goto('/settings/features')
+    await page.goto('/settings/features#git-credential')
     const input = page.locator('#git-token')
     await input.fill(crypto.randomUUID())
     await openConsoleTab(page, 'Settings', 'Setup')
@@ -17942,7 +18063,7 @@ test.describe('settings truth', () => {
     })
     await expect(keep).toBeHidden()
     await expect(input).toBeVisible()
-    await expect(page).toHaveURL(/\/settings\/features$/u)
+    await expect(page).toHaveURL(/\/settings\/features#git-credential$/u)
   })
   for (const selector of [
     '#mail-credential',
@@ -17966,7 +18087,13 @@ test.describe('settings truth', () => {
             },
           }),
         )
-        await page.goto('/settings/features')
+        const editor =
+          selector === '#mail-credential'
+            ? 'outbound-email'
+            : selector === '#git-token'
+              ? 'git-credential'
+              : 'git-proposal-token'
+        await page.goto('/settings/features#' + editor)
         const input = page.locator(selector)
         await input.fill(crypto.randomUUID())
         await openConsoleTab(page, 'Settings', 'Setup')
@@ -17998,7 +18125,7 @@ test.describe('settings truth', () => {
     await page.route('**/api/v1/settings/package-storage', (route) =>
       route.fulfill({ json: view }),
     )
-    await page.goto('/settings/features')
+    await page.goto('/settings/features#package-storage')
     await expect(
       page.getByText(/This change is saved but not in use/u),
     ).toBeVisible()

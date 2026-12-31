@@ -556,18 +556,21 @@ test(
       0,
     )
 
-    // Its link to the Git plan arrives at that section of a long page, also
-    // once the settings listed above the section have been read. Safari before
-    // 27 does not hold the scroll position by itself when content is added.
+    // Directory data must not displace a focused plan when the read finishes.
     await page.getByRole('link', { name: 'Plan changes from Git' }).click()
     await expect(page).toHaveURL(`${origin}/settings/all#git-plan`)
     const plan = page.getByRole('heading', { name: 'Plan changes from Git' })
     await expect(plan).toBeInViewport()
     await page.addStyleTag({ content: '* { overflow-anchor: none }' })
+    const finished = page.waitForResponse('**/api/v1/settings/runtime')
     settingsGate.resolve()
+    await finished
     await expect(
       page.getByRole('link', { name: 'Fixture setting 39' }),
-    ).toBeAttached()
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole('navigation', { name: 'Settings categories' }),
+    ).toHaveCount(0)
     await expect(plan).toBeInViewport()
   },
 )

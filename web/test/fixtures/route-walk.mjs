@@ -137,6 +137,9 @@ export function testRouteWalk(chromium, group) {
       const visitKey = (route, url) =>
         [
           route.id,
+          route.id === 'settings-directory'
+            ? (url.searchParams.get('area') ?? '')
+            : '',
           route.path.includes(':family') ? url.pathname.split('/')[3] : '',
         ].join(' ')
 

@@ -507,7 +507,9 @@ test(
         name: 'Third-Party-Patcher',
         exact: true,
       })
-      await page.goto(`${origin}/settings/all`, { waitUntil: 'commit' })
+      await page.goto(`${origin}/settings/all?q=third-party-patcher`, {
+        waitUntil: 'commit',
+      })
       await expect(entry).toBeVisible({ timeout: 15_000 })
       await entry.click()
       await expect(page).toHaveURL(`${origin}/settings/third-party-patcher`)

@@ -203,7 +203,7 @@ test(
       const include = editor.getByRole('checkbox', {
         name: 'All devices (macOS)',
       })
-      const save = editor.getByRole('button', { name: 'Save assignment' })
+      const save = editor.getByRole('button', { name: 'Review assignment' })
       await expect(include).toBeChecked()
       await expect(save).toBeDisabled()
       await editor.getByText('Excluded groups', { exact: true }).click()
@@ -213,6 +213,7 @@ test(
         name: 'Confirm All devices assignment',
       })
       await expect(confirmation).toContainText('1 included, 1 new')
+      await expect(confirmation).toContainText('Excluded groups · Pilot ring')
       await confirmation.getByRole('button', { name: 'Cancel' }).click()
       await expect(confirmation).toHaveCount(0)
       await expect(save).toBeEnabled()
@@ -223,6 +224,41 @@ test(
       await expect(confirmation).toHaveCount(0)
       await expect(include).toBeChecked()
       await expect(save).toBeDisabled()
+    })
+  },
+)
+
+test(
+  'Library detail reviews a named group before sending the publication',
+  { timeout: 60000 },
+  async () => {
+    await withTargetBuilder('?named-assignment', async (page) => {
+      const evidence = page.locator('html')
+      await page
+        .getByRole('link', { name: 'Delivery evidence for Fixture profile' })
+        .click()
+      await page.getByText('Edit assignments', { exact: true }).click()
+      const editor = page.getByRole('group', { name: 'Assigned groups' })
+      await editor
+        .getByRole('checkbox', { name: 'All devices (macOS)' })
+        .uncheck()
+      await editor
+        .getByRole('checkbox', { name: 'Pilot ring', exact: true })
+        .check()
+      await editor.getByRole('button', { name: 'Review assignment' }).click()
+      const confirmation = page.getByRole('dialog', {
+        name: 'Confirm group assignment',
+      })
+      await expect(confirmation).toContainText('Pilot ring')
+      await expect(confirmation).toContainText(
+        '1 excluded · 0 unknown · 0 conflicting',
+      )
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
+      await confirmation
+        .getByRole('button', { name: 'Publish assignment' })
+        .click()
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '1')
+      await expect(confirmation).toHaveCount(0)
     })
   },
 )
@@ -749,7 +785,7 @@ test(
   'a changed profile previews only checked enrolments, separately from prior accepted delivery requests',
   { timeout: 60_000 },
   async () => {
-    await withTargetBuilder('', async (page) => {
+    await withTargetBuilder('?two-macs', async (page) => {
       await page
         .getByRole('button', { name: 'Profile payloads', exact: true })
         .click()
@@ -759,9 +795,11 @@ test(
         .fill('example.test.targets')
       await page.getByRole('button', { name: 'Next: targets' }).click()
       const mac = await targetDevice(page, 'Mac')
-      const ipad = await targetDevice(page, 'iPad')
+      const secondMac = page.getByRole('checkbox', {
+        name: /Second Mac.*include\s*Mac, 15.0$/u,
+      })
       await mac.check()
-      await ipad.check()
+      await secondMac.check()
       await page.getByRole('button', { name: 'Publish to 2 devices' }).click()
       await expect(
         page.getByText(/saved and assigned to 2 devices/u),
@@ -771,12 +809,13 @@ test(
         .getByLabel('Name', { exact: true })
         .fill('Changed fixture profile')
       await page.getByRole('button', { name: 'Next: targets' }).click()
-      await expect(ipad).toBeChecked()
-      await ipad.uncheck()
+      await expect(secondMac).toBeChecked()
+      await secondMac.uncheck()
       const preview = page.getByRole('region', {
         name: 'Preview before publish',
       })
       await expect(preview).toContainText(targetID(1))
+      await expect(preview).not.toContainText('Second Mac')
       await expect(preview).not.toContainText(targetID(2))
       await expect(preview).toContainText('macOS')
       await expect(preview).not.toContainText('iPadOS')
@@ -817,8 +856,14 @@ test(
       })
       await include.check()
       await exclude.check()
+      await expect(
+        page.getByText(/These changes persist if the preview fails/u),
+      ).toBeVisible()
       await page
-        .getByRole('button', { name: 'Publish to 1 device', exact: true })
+        .getByRole('button', {
+          name: 'Apply direct changes and preview group',
+          exact: true,
+        })
         .click()
       const preview = page.getByRole('region', {
         name: 'Preview before publish',
@@ -848,6 +893,20 @@ test(
         page.getByRole('button', { name: 'Publish to 2 devices' }),
       ).toBeEnabled()
       await expect(evidence).toHaveAttribute('data-preview-attempts', '2')
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
+      await expect(evidence).toHaveAttribute(
+        'data-direct-targets',
+        JSON.stringify([targetID(1)]),
+      )
+      await expect(preview).toContainText('Fixture group workbench')
+      await preview
+        .getByRole('button', { name: 'Refresh group preview' })
+        .click()
+      await expect(preview).toContainText('0 new · 0 changed · 1 withdrawn')
+      await expect(
+        page.getByRole('button', { name: 'Publish to 1 device', exact: true }),
+      ).toBeEnabled()
+      await expect(evidence).toHaveAttribute('data-preview-attempts', '3')
       await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
       await expect(evidence).toHaveAttribute(
         'data-direct-targets',
@@ -1656,6 +1715,52 @@ test(
 )
 
 test(
+  'a blocked group still permits a direct change before a fresh preview',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?blocked-direct', async (page) => {
+      const click = (name) =>
+        page.getByRole('button', { name, exact: true }).click()
+      const evidence = page.locator('html')
+      await page.getByLabel('Search types').fill('com.apple.loginwindow')
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await click('Next: targets')
+      const group = page.getByRole('checkbox', {
+        name: 'Pilot ring',
+        exact: true,
+      })
+      await group.check()
+      await click('Save and preview group')
+      await expect(evidence).toHaveAttribute('data-preview-source', targetID(5))
+      const mac = await targetDevice(page, 'Mac')
+      await mac.check()
+      await expect(evidence).toHaveAttribute('data-preview-count', '2')
+      await expect(page.getByText(/Publication blocked/u)).toBeVisible()
+      const direct = page.getByRole('button', {
+        name: 'Apply direct changes and preview group',
+      })
+      await expect(direct).toBeEnabled()
+      const override = page.getByRole('button', {
+        name: 'Publish to 1, leave 1 out',
+      })
+      await expect(override).toBeDisabled()
+      await direct.click()
+      await expect(evidence).toHaveAttribute('data-direct-delivery', 'true')
+      await expect(evidence).toHaveAttribute('data-preview-count', '3')
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
+      await expect(override).toBeDisabled()
+      await page
+        .getByLabel('Reason', { exact: true })
+        .fill('Excluded device is under review')
+      await expect(override).toBeEnabled()
+    })
+  },
+)
+
+test(
   'direct delivery reuses the exact bytes of a saved profile revision',
   { timeout: 60_000 },
   async () => {
@@ -1688,9 +1793,11 @@ test(
       )
       await group.uncheck()
       const mac = await targetDevice(page, 'Mac')
-      const ipad = await targetDevice(page, 'iPad')
+      const secondMac = page.getByRole('checkbox', {
+        name: /Second Mac.*include\s*Mac, 15.0$/u,
+      })
       await mac.check()
-      await ipad.check()
+      await secondMac.check()
       await click('Publish to 2 devices')
       await expect(evidence).toHaveAttribute(
         'data-direct-profile',
@@ -1700,7 +1807,7 @@ test(
         'saved and assigned to 1 device',
       )
       await expect(mac).toBeChecked()
-      await expect(ipad).toBeChecked()
+      await expect(secondMac).toBeChecked()
       await click('Publish to 2 devices')
       await expect(evidence).toHaveAttribute(
         'data-retried-same-delivery',
@@ -1722,7 +1829,7 @@ test(
         'No device delivery was confirmed',
       )
       await expect(evidence).toHaveAttribute('data-saved-revision', '3')
-      await expect(ipad).toBeChecked()
+      await expect(secondMac).toBeChecked()
       await click('Publish to 1 device')
       await expect(
         page.getByRole('link', { name: 'View delivery evidence' }),
@@ -1745,7 +1852,7 @@ test(
         page.getByRole('region', { name: 'Prior profile delivery requests' }),
       ).toContainText(targetID(1))
 
-      await ipad.uncheck()
+      await secondMac.uncheck()
       await group.check()
       await click('‹ Configure')
       await page.getByLabel('Name', { exact: true }).fill('Group revision')
@@ -1853,6 +1960,58 @@ test(
       await expect(evidence).toHaveAttribute(
         'data-direct-attempts',
         JSON.stringify([`1:${targetID(1)}`, `1:${targetID(1)}`]),
+      )
+    })
+  },
+)
+
+test(
+  'Firewall target review blocks a phone and mixed selection before saving',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?firewall-targets', async (page) => {
+      await page
+        .getByRole('region', { name: 'Starting points' })
+        .getByRole('button', { name: 'Firewall', exact: true })
+        .click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('com.example.firewall-targets')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      const phone = page.getByRole('checkbox', {
+        name: /include\s*iPhone, 27.1$/u,
+      })
+      const mac = page.getByRole('checkbox', { name: /include\s*Mac, 15.1$/u })
+      const review = page.getByRole('region', {
+        name: 'Preview before publish',
+      })
+      const publish = page.getByRole('button', { name: /^Publish to/u })
+      await phone.check()
+      await expect(publish).toHaveCount(0)
+      await expect(review).toContainText(
+        'iOS is outside the supported platforms',
+      )
+      await mac.check()
+      await expect(review).toContainText(
+        '2 selected · 1 platform match · 1 incompatible · 0 unknown',
+      )
+      await expect(publish).toHaveCount(0)
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-profile-writes',
+        '0',
+      )
+      await phone.uncheck()
+      const unknown = page.getByRole('checkbox', { name: /Unknown device/u })
+      await unknown.check()
+      await expect(review).toContainText(
+        '2 selected · 1 platform match · 0 incompatible · 1 unknown',
+      )
+      await unknown.uncheck()
+      await expect(publish).toHaveText('Publish to 1 device')
+      await publish.click()
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-profile-writes',
+        '1',
       )
     })
   },

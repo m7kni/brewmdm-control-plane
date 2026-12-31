@@ -10,7 +10,7 @@ import {
   Field,
   Panel,
 } from '../../components'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import {
   hasEnrolmentMembers,
   loadGroupMembership,
@@ -114,6 +114,10 @@ function GroupMembershipRead({
   readonly deviceName: string
   readonly canManage: boolean
 }) {
+  const canOpenGroup = consoleLinkVisible(
+    'fleet-group-detail',
+    useCapabilities(),
+  )
   const [read, setRead] = useState<Read>('loading')
   const [attempt, setAttempt] = useState(0)
   const [selected, setSelected] = useState('')
@@ -213,11 +217,15 @@ function GroupMembershipRead({
         <ul className="device-record__group-list">
           {memberships.map((group) => (
             <li key={group.id} className="device-record__control-row">
-              <Link
-                to={consoleHref('fleet-group-detail', { groupId: group.id })}
-              >
-                {group.name}
-              </Link>
+              {canOpenGroup ? (
+                <Link
+                  to={consoleHref('fleet-group-detail', { groupId: group.id })}
+                >
+                  {group.name}
+                </Link>
+              ) : (
+                <span>{group.name}</span>
+              )}
               <Badge tone="neutral">
                 {group.kind === 'static' ? 'Static' : 'Dynamic'}
               </Badge>
