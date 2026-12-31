@@ -1,5 +1,6 @@
 import {
   Link,
+  parsePath,
   useLocation,
   useParams,
   useSearchParams,
@@ -131,6 +132,11 @@ function PackageDetail({
   const catalogueEnrichment = useCatalogueEnrichment()
   const [parameters] = useSearchParams()
   const outdatedOnly = parameters.get('outdated') === 'true'
+  const source = parameters.get('returnTo')
+  const backHref =
+    source !== null && parsePath(source).pathname === consoleHref('packages')
+      ? source
+      : packagesListHref(kind, outdatedOnly)
   const query = useConsoleQuery<FleetPackageDetail>({
     key: `${kind}:${identity}:${outdatedOnly}`,
     load: () =>
@@ -151,7 +157,7 @@ function PackageDetail({
           <Link
             className={actionClassName({ variant: 'outline' })}
             data-slot="button"
-            to={packagesListHref(kind, outdatedOnly)}
+            to={backHref}
           >
             Back to packages
           </Link>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { Button as PublishedButton } from '@m7kni/ui'
 import {
   createOwnerApiClient,
@@ -206,11 +206,12 @@ export function packageVersionSpreads(
 function packageHref(
   item: Pick<FleetPackage, 'kind' | 'identity'>,
   outdatedOnly: boolean,
+  returnTo: string,
 ): string {
   return consoleHref(
     'package-detail',
     { packageId: `${item.kind}~${item.identity}` },
-    outdatedOnly ? { outdated: 'true' } : undefined,
+    { outdated: outdatedOnly ? 'true' : undefined, returnTo },
   )
 }
 
@@ -246,6 +247,8 @@ export function PackagesPage() {
   const api = useMemo(() => createOwnerApiClient(), [])
   const taxonomyApi = useMemo(() => createPackageTaxonomyApi(), [])
   const [parameters, setParameters] = useSearchParams()
+  const { pathname, search: addressSearch, hash } = useLocation()
+  const returnTo = `${pathname}${addressSearch}${hash}`
   const kind: PackageKind =
     parameters.get('kind') === 'cask' ? 'cask' : 'formula'
   const outdatedOnly = parameters.get('outdated') === 'true'
@@ -453,7 +456,7 @@ export function PackagesPage() {
       sortKey: 'outdatedDevices',
       render: (item) =>
         item.outdatedDevices > 0 ? (
-          <Link to={packageHref(item, true)}>
+          <Link to={packageHref(item, true, returnTo)}>
             <span className="ui-machine-value">{item.outdatedDevices}</span>{' '}
             outdated
           </Link>
@@ -559,7 +562,7 @@ export function PackagesPage() {
       columns={visibleColumns}
       rows={displayedItems}
       rowKey={(item) => `${item.kind}:${item.identity}`}
-      rowHref={(item) => packageHref(item, outdatedOnly)}
+      rowHref={(item) => packageHref(item, outdatedOnly, returnTo)}
       stickyHeader
       layout="cards"
       sort={{ key: sortKey, direction: sortDirection }}

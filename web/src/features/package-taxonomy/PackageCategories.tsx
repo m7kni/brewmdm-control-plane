@@ -33,10 +33,11 @@ export function PackageCategories({
 }) {
   const api = useMemo(() => createPackageTaxonomyApi(), [])
   const canEdit = useCapability('fleet.metadata.manage')
-  const query = useConsoleQuery<PackageTaxonomyRecord>({
+  const query = useConsoleQuery<PackageTaxonomyRecord | null>({
     key: `package-categories:${kind}:${identity}`,
     load: () => api.record(kind, identity),
     missing: 'The package categories',
+    count: (record) => (record === null ? 0 : 1),
   })
   return (
     <Panel>
@@ -46,22 +47,27 @@ export function PackageCategories({
         subject="package categories"
         capability="fleet.read"
         onRetry={query.reload}
-        empty={{ when: () => false, view: null }}
+        empty={{
+          when: (record) => record === null,
+          view: <p>No category record is available for this package.</p>,
+        }}
       >
-        {(record) => (
-          <CategoryEditor
-            record={record}
-            canEdit={canEdit}
-            onSave={async (tags) => {
-              await api.setOverride(kind, identity, tags)
-              query.reload()
-            }}
-            onReset={async () => {
-              await api.clearOverride(kind, identity)
-              query.reload()
-            }}
-          />
-        )}
+        {(record) =>
+          record === null ? null : (
+            <CategoryEditor
+              record={record}
+              canEdit={canEdit}
+              onSave={async (tags) => {
+                await api.setOverride(kind, identity, tags)
+                query.reload()
+              }}
+              onReset={async () => {
+                await api.clearOverride(kind, identity)
+                query.reload()
+              }}
+            />
+          )
+        }
       </QueryBoundary>
     </Panel>
   )
