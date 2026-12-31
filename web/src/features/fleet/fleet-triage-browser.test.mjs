@@ -1,9 +1,13 @@
 import { after, before, test } from 'node:test'
+import { consoleAnswer } from '../../../test/fixtures/console-walk-api.mjs'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
 import mdmFixture from '../../../../internal/httpapi/testdata/mdm-enrolment-read/list.json' with { type: 'json' }
 import { browserLaunchOptions } from '../../../e2e/fixtures/browser-network-isolation.ts'
 import ownerFixture from '../../../e2e/fixtures/owner-device-fixture.json' with { type: 'json' }
+import roleCapabilities from '../../../e2e/fixtures/role-capabilities.json' with { type: 'json' }
 import postureFixture from '../mdm-posture/fleet.fixture.json' with { type: 'json' }
 
 const owner = ownerFixture.ownerResponses
@@ -79,7 +83,8 @@ function serveConsole(page, mode, beforeDevices = async () => {}) {
         return route.fulfill({
           json: {
             ...mdmFixture,
-            enrolments: mode() === 'empty' ? [] : [mdm],
+            enrolments:
+              mode() === 'empty' || mode() === 'fleet-failed' ? [] : [mdm],
           },
         })
       case '/api/v1/posture/devices':
@@ -167,20 +172,22 @@ for (const colorScheme of ['light', 'dark']) {
       await check(compliance(agentRow)).toHaveText('Not available')
       await check(compliance(mdmRow)).toHaveText('Not available')
 
-      // Re-enter through the normal link to exercise a failed first device read,
-      // rather than the query boundary's retained-data state on refresh.
-      await views.getByRole('link', { name: 'Full list' }).click()
+      // A new visit has no retained identities from the earlier successful read.
       mode = 'fleet-failed'
-      await views.getByRole('link', { name: 'Triage', exact: true }).click()
+      await page.goto(`${origin}/devices?view=triage`)
       await check(
-        page.getByText('The devices could not be loaded', { exact: true }),
+        page.getByText('The fleet could not be loaded', { exact: true }),
       ).toBeVisible()
       await check(table).toHaveCount(0)
       await check(
         page.getByText('No devices yet', { exact: true }),
       ).toHaveCount(0)
       mode = 'empty'
-      await page.getByRole('button', { name: 'Try again', exact: true }).click()
+      await page
+        .getByRole('alert')
+        .filter({ hasText: 'The fleet could not be loaded' })
+        .getByRole('button', { name: 'Try again', exact: true })
+        .click()
       await check(
         page.getByText('No devices yet', { exact: true }),
       ).toBeVisible()
@@ -194,7 +201,7 @@ for (const colorScheme of ['light', 'dark']) {
         .click()
       await check(page).toHaveURL(/\/devices\?view=triage&filter=attention$/u)
       await check(
-        page.getByRole('heading', { name: 'Fleet triage', exact: true }),
+        page.getByRole('heading', { name: 'All devices', exact: true }),
       ).toBeVisible()
     },
   )
@@ -227,7 +234,9 @@ test(
     await check(
       page.getByRole('link', { name: 'Triage Mac', exact: true }),
     ).toBeVisible()
-    const search = page.getByPlaceholder(
+    const search = page.getByRole('searchbox', { name: 'Search', exact: true })
+    await expect(search).toHaveAttribute(
+      'title',
       'Name, model, serial, ID, or device details',
     )
     await search.click()
@@ -250,5 +259,650 @@ test(
     ).toBeVisible()
     await expect(search).toBeFocused()
     await check(page).toHaveURL(/[?&]search=Tri(?:&|$)/u)
+  },
+)
+
+const firstDeviceId = '11111111-1111-4111-8111-111111111111'
+const ordinaryDevices = Array.from({ length: 27 }, (_, index) => ({
+  ...agent,
+  ddmFacts: null,
+  mdmEnrolment: null,
+  deviceName: `Lab Mac ${String(index + 1).padStart(2, '0')}`,
+  id:
+    index === 0
+      ? firstDeviceId
+      : `20000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+  facts: {
+    ...agent.facts,
+    serialNumber: `LAB-MAC-${String(index + 1).padStart(2, '0')}`,
+  },
+}))
+const longDeviceName =
+  'Portable computer ' + 'engineering-workshop-'.repeat(10) + '27'
+
+function serveInventory(
+  page,
+  {
+    readDevices = () => ordinaryDevices.slice(0, 8),
+    warning = true,
+    groups = false,
+    mdmDevices = [],
+  } = {},
+) {
+  let preferences = {
+    revision: 0,
+    columns: null,
+    views: [],
+    sharedViews: [],
+    canShare: false,
+  }
+  const requests = []
+  return page
+    .route('**/*', async (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== origin) return route.abort()
+      if (!url.pathname.startsWith('/api/v1/')) return route.continue()
+      const method = route.request().method()
+      requests.push([method, url.pathname, url.search])
+      switch (url.pathname) {
+        case '/api/v1/session':
+          return route.fulfill({
+            headers: {
+              'Set-Cookie':
+                '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
+            },
+            json: {
+              ...ownerFixture.authResponses.getSession,
+              capabilities: [
+                'fleet.read',
+                ...(groups
+                  ? ['device-groups.read', 'device-groups.manage']
+                  : []),
+              ],
+            },
+          })
+        case '/api/v1/mdm/credential-alarms':
+          return route.fulfill({
+            json: {
+              asOf: postureFixture.asOf,
+              alarms: warning
+                ? [
+                    {
+                      kind: 'ade-token',
+                      expiresAt: '2027-01-07T00:00:00Z',
+                      window: '7d',
+                      recordedAt: postureFixture.asOf,
+                    },
+                  ]
+                : [],
+            },
+          })
+        case '/api/v1/devices': {
+          const devices = readDevices(url)
+          return route.fulfill({
+            json: Array.isArray(devices)
+              ? { ...owner.listDevices, items: devices, nextCursor: null }
+              : { ...owner.listDevices, ...devices },
+          })
+        }
+        case '/api/v1/mdm/enrolments':
+          return route.fulfill({
+            json: {
+              ...mdmFixture,
+              enrolments: mdmDevices.filter(
+                (item) =>
+                  item.state === (url.searchParams.get('state') ?? 'active'),
+              ),
+            },
+          })
+        case '/api/v1/mdm/ade-devices':
+          return route.fulfill({
+            json: {
+              status: 'observed',
+              asOf: postureFixture.asOf,
+              sync: { status: 'unknown', startedAt: null, completedAt: null },
+              devices: [],
+              nextCursor: null,
+            },
+          })
+        case '/api/v1/settings/device-views': {
+          if (method === 'PUT') {
+            const { columns, views } = route.request().postDataJSON()
+            preferences = {
+              ...preferences,
+              revision: preferences.revision + 1,
+              columns,
+              views,
+            }
+          }
+          return route.fulfill({ json: preferences })
+        }
+      }
+      if (/^\/api\/v1\/devices\/[^/]+$/u.test(url.pathname)) {
+        const device = ordinaryDevices.find((item) =>
+          url.pathname.endsWith(item.id),
+        )
+        if (device !== undefined)
+          return route.fulfill({
+            json: {
+              ...owner.getDevice,
+              ...device,
+              livenessEvaluation: owner.listDevices.livenessEvaluation,
+            },
+          })
+      }
+      const body = consoleAnswer(url.pathname, url)
+      if (body !== undefined) return route.fulfill({ json: body })
+      return route.fulfill({ json: {}, status: 404 })
+    })
+    .then(() => requests)
+}
+
+for (const colorScheme of ['light', 'dark']) {
+  test(
+    `compact Owner inventory fits every default column for mixed device sources (${colorScheme})`,
+    { timeout: 60_000 },
+    async (t) => {
+      const page = await browser.newPage({
+        colorScheme,
+        viewport: { width: 1280, height: 720 },
+        serviceWorkers: 'block',
+      })
+      t.after(() => page.close())
+      const check = expect.configure({ timeout: 10_000 })
+      await page.route('**/*', (route) => {
+        const url = new URL(route.request().url())
+        if (url.origin !== origin || route.request().method() !== 'GET')
+          return route.abort()
+        if (!url.pathname.startsWith('/api/v1/')) return route.continue()
+        if (url.pathname === '/api/v1/session')
+          return route.fulfill({
+            headers: {
+              'Set-Cookie':
+                '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
+            },
+            json: {
+              ...ownerFixture.authResponses.getSession,
+              capabilities: roleCapabilities.owner,
+            },
+          })
+        if (url.pathname === '/api/v1/advisory/health')
+          return route.fulfill({
+            json: {
+              items: [
+                {
+                  provider: 'osv',
+                  status: 'failing',
+                  lastAttemptAt: '2026-12-01T00:00:00Z',
+                  lastSuccessAt: null,
+                  advisoriesSeen: 0,
+                  remedyPath: '/software/vulnerabilities',
+                },
+              ],
+            },
+          })
+        const response = consoleAnswer(url.pathname, url)
+        return response === undefined
+          ? route.fulfill({ json: {}, status: 503 })
+          : route.fulfill({ json: response })
+      })
+      await page.goto(`${origin}/devices`)
+      await check(page.locator('html')).toHaveAttribute(
+        'data-theme',
+        colorScheme,
+      )
+      await check(page.locator('html')).toHaveAttribute(
+        'data-density',
+        'compact',
+      )
+      await check(
+        page.getByText(/OSV advisory provider is failing/u),
+      ).toBeVisible()
+      const table = page.getByRole('table', { name: 'All devices' })
+      await check(table.getByText('Agent', { exact: true })).toBeVisible()
+      await check(table.getByText('MDM only', { exact: true })).toBeVisible()
+      await check(
+        table.getByText('Awaiting enrolment', { exact: true }).first(),
+      ).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      const scroller = page
+        .locator('[data-slot="table-container"]')
+        .filter({ has: table })
+      const firstRow = table.locator('tbody tr').first()
+      const measure = () =>
+        scroller.evaluate((node) => ({
+          viewport: node.clientWidth,
+          scroll: node.scrollWidth,
+          top: node.querySelector('tbody tr').getBoundingClientRect().top,
+          identity: node
+            .querySelector('tbody td.console-table__primary')
+            .getBoundingClientRect().width,
+        }))
+      t.diagnostic(JSON.stringify(await measure()))
+      await check
+        .poll(
+          async () => {
+            const { viewport, scroll } = await measure()
+            return scroll - viewport
+          },
+          {
+            message:
+              'all default columns should fit without horizontal scrolling',
+          },
+        )
+        .toBe(0)
+      const { top, identity } = await measure()
+      assert.ok(top < 300, `first mixed-source row begins at ${top}px`)
+      assert.ok(identity >= 140, `mixed-source name column is ${identity}px`)
+      await check(firstRow.locator('[data-label="Groups"]')).toBeInViewport({
+        ratio: 1,
+      })
+
+      await page.goto(
+        `${origin}/devices?columns=name,platform,management,compliance,facts,sourceVersions,lastSeenAt,groups,model,mdmEnrolment,enrolmentMethod,supervision,serialNumber,policyAssignmentState,createdAt,placement,assignedUser,department,location`,
+      )
+      await check(
+        table.getByRole('columnheader', { name: 'Serial number' }),
+      ).toBeAttached()
+      await check(scroller).toHaveAttribute('data-overflowing', '')
+      await check(
+        table.getByRole('columnheader', { name: 'Location' }),
+      ).toBeAttached()
+    },
+  )
+}
+
+for (const colorScheme of ['light', 'dark']) {
+  for (const [size, viewport] of [
+    ['laptop', { width: 1280, height: 720 }],
+    ['tablet', { width: 820, height: 900 }],
+    ['phone', { width: 390, height: 844 }],
+  ]) {
+    test(
+      `compact inventory with routine warning, short and long device names (${size}, ${colorScheme})`,
+      { timeout: 60_000 },
+      async (t) => {
+        const page = await browser.newPage({
+          colorScheme,
+          viewport,
+          isMobile: size === 'phone',
+          hasTouch: size === 'phone',
+          serviceWorkers: 'block',
+        })
+        t.after(() => page.close())
+        const check = expect.configure({ timeout: 10_000 })
+        let long = false
+        let empty = false
+        await serveInventory(page, {
+          readDevices: () =>
+            empty
+              ? []
+              : ordinaryDevices
+                  .slice(0, 18)
+                  .map((row, index) =>
+                    long && index === 0
+                      ? { ...row, deviceName: longDeviceName }
+                      : row,
+                  ),
+        })
+        await page.goto(`${origin}/devices`)
+        await check(page.locator('html')).toHaveAttribute(
+          'data-theme',
+          colorScheme,
+        )
+        await check(page.locator('html')).toHaveAttribute(
+          'data-density',
+          'compact',
+        )
+        await check(
+          page.getByText('ADE server token expires within 7 days.'),
+        ).toBeVisible()
+        const table = page.getByRole('table', { name: 'All devices' })
+        const first = table.getByRole('link', {
+          name: 'Lab Mac 01',
+          exact: true,
+        })
+        const state = table.locator('[data-label="Status"]').first()
+        const rows = table.locator('tbody tr')
+        await check(first).toBeInViewport()
+        await check(state).toBeInViewport()
+        const bounds = await rows.evaluateAll((nodes) =>
+          nodes.map((row) => {
+            const { top, bottom } = row.getBoundingClientRect()
+            return { top, bottom }
+          }),
+        )
+        const visible = bounds.filter(
+          (row) => row.top >= 0 && row.bottom <= viewport.height,
+        ).length
+        t.diagnostic(
+          `first row ${bounds[0].top.toFixed(1)} px, ${visible} fully visible rows`,
+        )
+        if (size === 'tablet') {
+          const nameWidth = await rows
+            .first()
+            .locator('td.console-table__primary')
+            .evaluate((td) => td.getBoundingClientRect().width)
+          assert.ok(
+            nameWidth >= 160,
+            'Tablet name column is only ' + nameWidth + ' px',
+          )
+        }
+        if (size === 'laptop') {
+          if (bounds[0].top >= 300)
+            t.diagnostic(
+              JSON.stringify(
+                await page.evaluate(() =>
+                  Array.from(
+                    document.querySelectorAll(
+                      'main, .console-v2-shell__section-heading, .console-v2-shell__content, .console-page-header, .console-list-page__toolbar, .fleet-inventory, .fleet-inventory__count, .fleet-table thead, .fleet-table tbody tr:first-child, .platform-health-banner',
+                    ),
+                  ).map((node) => ({
+                    name: node.className || node.tagName,
+                    top: node.getBoundingClientRect().top,
+                    height: node.getBoundingClientRect().height,
+                  })),
+                ),
+              ),
+            )
+          assert.ok(
+            bounds[0].top < 300,
+            `first row begins at ${bounds[0].top}px`,
+          )
+          await check(
+            table.locator('tbody tr').first().locator('td').last(),
+          ).toBeInViewport({ ratio: 1 })
+          assert.ok(visible >= 12, `only ${visible} rows are visible`)
+        }
+        const ensureNoPageOverflow = () =>
+          check
+            .poll(() =>
+              page.evaluate(
+                () =>
+                  document.documentElement.scrollWidth -
+                  document.documentElement.clientWidth,
+              ),
+            )
+            .toBe(0)
+        await ensureNoPageOverflow()
+
+        long = true
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+        const name = table.getByRole('link', { name: longDeviceName })
+        await check(name).toBeVisible()
+        await check(name).toHaveAttribute('title', longDeviceName)
+        await check(state).toBeInViewport()
+        await ensureNoPageOverflow()
+        empty = true
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+        await check(
+          page.getByText('No devices yet', { exact: true }),
+        ).toBeVisible()
+        await check(table).toHaveCount(0)
+        await ensureNoPageOverflow()
+      },
+    )
+  }
+}
+
+test(
+  'Triage shares controls, preserves legacy scope and saves a preset',
+  { timeout: 60_000 },
+  async (t) => {
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    t.after(() => page.close())
+    const check = expect.configure({ timeout: 10_000 })
+    const stale = { ...ordinaryDevices[0], liveness: 'stale' }
+    const inactive = {
+      ...mdm,
+      deviceName: 'Inactive lab tablet',
+      inactivity: { hiddenByDefault: true, lastSeenAt: mdm.lastSeenAt },
+    }
+    const requests = await serveInventory(page, {
+      readDevices: () => [stale, ordinaryDevices[1]],
+      mdmDevices: [inactive],
+    })
+    await page.goto(`${origin}/devices?view=triage&filter=attention`)
+    const views = page.getByRole('navigation', { name: 'Device views' })
+    const controls = page.getByRole('region', { name: 'Fleet list controls' })
+    await check(
+      views.getByRole('link', { name: 'Triage', exact: true }),
+    ).toHaveAttribute('aria-current', 'page')
+    await check(
+      controls.getByRole('button', { name: 'Needs attention ×' }),
+    ).toBeVisible()
+    const table = page.getByRole('table', {
+      name: 'Devices by follow-up priority',
+    })
+    await check(table.getByRole('link', { name: 'Lab Mac 01' })).toBeVisible()
+    await check(
+      table.getByRole('link', { name: 'Inactive lab tablet' }),
+    ).toBeVisible()
+    await check(table.getByRole('link', { name: 'Lab Mac 02' })).toHaveCount(0)
+    await check(page.getByText('3 loaded · 2 matching')).toBeVisible()
+    assert.equal(
+      requests.some(([, path]) => path === '/api/v1/mdm/ade-devices'),
+      false,
+    )
+
+    const saved = page.locator('.console-saved-views')
+    await saved.locator('summary').click()
+    await saved.getByLabel('Save current view as').fill('Attention lab')
+    await saved.getByRole('button', { name: 'Save view', exact: true }).click()
+    await check(
+      saved.getByRole('button', { name: 'Attention lab', exact: true }),
+    ).toBeVisible()
+    await views.getByRole('link', { name: 'Full list' }).click()
+    await check(page.getByRole('table', { name: 'All devices' })).toBeVisible()
+    await check(
+      page.getByRole('link', { name: 'Inactive lab tablet' }),
+    ).toHaveCount(0)
+    if ((await saved.getAttribute('open')) === null)
+      await saved.locator('summary').click()
+    await saved
+      .getByRole('button', { name: 'Attention lab', exact: true })
+      .click()
+    await check(page).toHaveURL(/view=triage&filter=attention/u)
+    await check(
+      table.getByRole('link', { name: 'Inactive lab tablet' }),
+    ).toBeVisible()
+  },
+)
+
+test(
+  'record visit restores filter, sort, loaded pages, page position and row',
+  { timeout: 60_000 },
+  async (t) => {
+    const page = await browser.newPage({
+      serviceWorkers: 'block',
+      viewport: { width: 1280, height: 720 },
+    })
+    t.after(() => page.close())
+    const check = expect.configure({ timeout: 10_000 })
+    const requests = await serveInventory(page, {
+      readDevices: (url) =>
+        url.searchParams.has('cursor')
+          ? { items: ordinaryDevices.slice(20), nextCursor: null }
+          : { items: ordinaryDevices.slice(0, 20), nextCursor: 'fixture-next' },
+    })
+    await page.goto(
+      `${origin}/devices?view=triage&search=Lab+Mac&sort=name&direction=asc`,
+    )
+    await page.getByRole('button', { name: 'Next page', exact: true }).click()
+    await check(page).toHaveURL(/devicePage=2/u)
+    const target = page.getByRole('link', { name: 'Lab Mac 27', exact: true })
+    await target.click()
+    await check(page).toHaveURL(
+      new RegExp(`/devices/${ordinaryDevices[26].id}(?:[?]|$)`, 'u'),
+    )
+    const tabs = page
+      .getByRole('navigation', { name: 'Device record tabs' })
+      .getByRole('link')
+    await check(tabs.first()).toBeVisible()
+    await check(tabs.nth(1)).toBeVisible()
+    const top = await tabs.evaluateAll((items) =>
+      items.slice(0, 2).map((item) => item.getBoundingClientRect().top),
+    )
+    assert.equal(top[0], top[1], 'the first two record tabs must share a line')
+    const back = page.getByRole('link', { name: 'Back to results' })
+    await check(back).toHaveAttribute(
+      'href',
+      /view=triage&search=Lab\+Mac&sort=name&direction=asc&devicePage=2#fleet-row-/u,
+    )
+    await back.click()
+    await check(target).toBeFocused()
+    await check(target).toBeInViewport()
+    assert.equal(
+      requests.filter(
+        ([, path, search]) =>
+          path === '/api/v1/devices' && search.includes('cursor=fixture-next'),
+      ).length,
+      2,
+    )
+  },
+)
+
+test(
+  'manual continuation is replayed on returning to a row from that page',
+  { timeout: 60_000 },
+  async (t) => {
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    t.after(() => page.close())
+    const check = expect.configure({ timeout: 10_000 })
+    const requests = await serveInventory(page, {
+      readDevices: (url) =>
+        url.searchParams.has('cursor')
+          ? { items: ordinaryDevices.slice(8, 9), nextCursor: null }
+          : { items: ordinaryDevices.slice(0, 8), nextCursor: 'manual-next' },
+    })
+    await page.goto(`${origin}/devices?view=triage`)
+    await page
+      .getByRole('button', { name: 'Load more devices', exact: true })
+      .click()
+    await check(page).toHaveURL(/view=triage&agentPages=2/u)
+    const target = page.getByRole('link', { name: 'Lab Mac 09', exact: true })
+    await page
+      .getByRole('searchbox', { name: 'Search', exact: true })
+      .fill('Mac 09')
+    await check(page).toHaveURL(/search=Mac\+09/u)
+    assert.equal(new URL(page.url()).searchParams.get('agentPages'), '2')
+    await target.click()
+    await page.getByRole('link', { name: 'Back to results' }).click()
+    await check(target).toBeFocused()
+    assert.equal(
+      requests.filter(
+        ([, path, search]) =>
+          path === '/api/v1/devices' && search.includes('cursor=manual-next'),
+      ).length,
+      2,
+    )
+  },
+)
+
+test(
+  'duplicate identities stay distinct and filter changes clear checked devices',
+  { timeout: 60_000 },
+  async (t) => {
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    t.after(() => page.close())
+    const check = expect.configure({ timeout: 10_000 })
+    const duplicates = ordinaryDevices.slice(0, 2).map((device) => ({
+      ...device,
+      deviceName: 'Lab workbench',
+    }))
+    await serveInventory(page, {
+      groups: true,
+      readDevices: (url) =>
+        url.searchParams.get('search') ? duplicates.slice(0, 1) : duplicates,
+    })
+    await page.goto(`${origin}/devices`)
+    const table = page.getByRole('table', { name: 'All devices' })
+    const names = table.getByRole('link', {
+      name: 'Lab workbench',
+      exact: true,
+    })
+    await check(names).toHaveCount(2)
+    for (const [index, device] of duplicates.entries()) {
+      const context = await names.nth(index).getAttribute('aria-describedby')
+      await check(page.locator(`[id="${context}"]`)).toHaveText(
+        `${device.facts.serialNumber} · Record ${device.id.slice(-12)}`,
+      )
+    }
+    const checks = table.getByRole('checkbox', { name: 'Select Lab workbench' })
+    await check(checks).toHaveCount(2)
+    for (const [index, device] of duplicates.entries()) {
+      await check(checks.nth(index)).toHaveAccessibleDescription(
+        `${device.facts.serialNumber} · Record ${device.id.slice(-12)}`,
+      )
+    }
+    await checks.first().check()
+    await check(checks.first()).toBeChecked()
+    await page
+      .getByRole('searchbox', { name: 'Search', exact: true })
+      .fill('LAB-MAC-01')
+    await check(checks).toHaveCount(1)
+    await check(checks.first()).not.toBeChecked()
+
+    const exports = page
+      .locator('.fleet-tools')
+      .filter({ has: page.getByText('Export', { exact: true }) })
+    await exports.locator('summary').click()
+    await check(
+      exports.getByText('1 row on this page. Uses the selected columns.'),
+    ).toBeVisible()
+    await check(
+      exports.getByRole('button', { name: 'Export all matching rows' }),
+    ).toHaveCount(0)
+    const downloaded = page.waitForEvent('download')
+    await exports.getByRole('button', { name: 'Download visible CSV' }).click()
+    const csv = await readFile(await (await downloaded).path(), 'utf8')
+    assert.match(csv, /Lab workbench/u)
+    assert.equal(csv.trimEnd().split('\n').length, 2)
+  },
+)
+
+test(
+  'Retired only keeps the same MDM scope when switching from Full list to Triage',
+  { timeout: 60000 },
+  async (t) => {
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    t.after(() => page.close())
+    const retired = {
+      ...mdm,
+      enrolmentId: '61616161-6161-4161-8161-616161616161',
+      deviceName: 'Archived Mac',
+      state: 'retired',
+    }
+    const requests = await serveInventory(page, {
+      mdmDevices: [mdm, retired],
+      readDevices: () => [],
+    })
+    await page.goto(origin + '/devices?retired=true')
+    const archived = page.getByRole('link', {
+      name: 'Archived Mac',
+      exact: true,
+    })
+    const active = page.getByRole('link', { name: mdm.deviceName, exact: true })
+    await expect(archived).toBeVisible()
+    await expect(active).toHaveCount(0)
+    await page
+      .getByRole('navigation', { name: 'Device views' })
+      .getByRole('link', { name: 'Triage', exact: true })
+      .click()
+    await expect(
+      page.getByRole('table', { name: 'Devices by follow-up priority' }),
+    ).toBeVisible()
+    await expect(archived).toBeVisible()
+    await expect(active).toHaveCount(0)
+    const reads = requests.filter(
+      ([, path]) => path === '/api/v1/mdm/enrolments',
+    )
+    assert.ok(reads.length > 0)
+    assert.ok(
+      reads.every(
+        ([, , search]) =>
+          new URLSearchParams(search).get('state') === 'retired',
+      ),
+    )
   },
 )

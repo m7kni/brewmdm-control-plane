@@ -1150,7 +1150,13 @@ test('minimal diagnostics.manage custom role without endpoint.update.read reache
   await expect(
     page.getByRole('link', { name: 'Settings', exact: true }),
   ).toHaveCount(0)
-  await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
+  await page
+    .locator('summary')
+    .filter({ hasText: /^More actions$/u })
+    .click()
+  await page
+    .getByRole('link', { name: 'Device diagnostics settings', exact: true })
+    .click()
   await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
   await expect(
     page.getByRole('button', { name: 'Set diagnostics levels' }),

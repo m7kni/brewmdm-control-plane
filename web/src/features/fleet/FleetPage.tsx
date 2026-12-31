@@ -13,7 +13,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import {
   createOwnerApiClient,
   consoleListPath,
@@ -150,6 +150,19 @@ import {
   MigrationWaveTotals,
   useMigrationWaveTotals,
 } from '../migration-waves/MigrationWaveTotals'
+import {
+  adeCellLabel,
+  complianceCellLabel,
+  isTriageFilter,
+  triageFilterLabels,
+  triageFilters,
+  triageRows,
+  triageStatus,
+  triageStatusLabels,
+  triageStatusTones,
+  type TriageComplianceCoverage,
+  type TriageFilter,
+} from './fleet-triage-model'
 import './fleet.css'
 
 export { EndpointUpdateVariantBadge } from '../endpoint-update-variant'
@@ -158,10 +171,31 @@ type LoadState = 'idle' | 'loading' | 'ready' | 'failed' | 'partial-failed'
 type FleetSort = AllDevicesSort
 const sortedDisplayPageParam = 'devicePage'
 const sortedDisplayPageSize = 25
+const sourceDepthParameters = ['agentPages', 'mdmPages', 'adePages'] as const
+
+function sourceDepth(
+  parameters: URLSearchParams,
+  key: (typeof sourceDepthParameters)[number],
+): number {
+  const value = parameters.get(key)
+  return value !== null && /^[1-9]\d?$/u.test(value)
+    ? Math.min(Number(value), agentPageLimit)
+    : 1
+}
+const triageDefaultColumns: readonly FleetColumnKey[] = [
+  'name',
+  'platform',
+  'management',
+  'compliance',
+  'lastSeenAt',
+  'groups',
+  'enrolmentMethod',
+]
 type FleetListResult = {
   readonly readOnlyFields: readonly string[]
   readonly queryKey: string
   readonly rows: readonly DeviceSummary[]
+  readonly pagesRead: number
   readonly checkInWindow: FleetCheckInWindow | undefined
   readonly assignments: ReadonlyMap<string | null, AssignmentRead>
 }
@@ -200,6 +234,7 @@ export type FleetColumnKey =
   | (typeof defaultFleetColumnKeys)[number]
   | 'model'
   | 'mdmEnrolment'
+  | 'enrolmentMethod'
   | 'supervision'
   | 'serialNumber'
   | 'liveness'
@@ -228,6 +263,7 @@ const fleetColumnLabels: Record<FleetColumnKey, string> = {
   groups: 'Groups',
   model: 'Model',
   mdmEnrolment: 'MDM enrolment',
+  enrolmentMethod: 'Enrolment method',
   supervision: 'Supervision',
   serialNumber: 'Serial number',
   liveness: 'Liveness',
@@ -383,6 +419,8 @@ function fleetCSVCell(device: FleetDevice, key: FleetColumnKey): string {
       return fleetDeviceFactsLabel(device.platform, device.facts)
     case 'model':
       return fleetDeviceModelLabel(device.facts, device.modelName)
+    case 'enrolmentMethod':
+      return 'Not reported'
     case 'mdmEnrolment':
       return fleetMDMEnrolmentLabel(device.mdmEnrolment)
     case 'supervision':
@@ -440,6 +478,8 @@ export function allDevicesCellText(
         : deviceListPlatformLabels[row.platformValue]
     case 'management':
       return deviceManagementLabels[row.managementValue]
+    case 'enrolmentMethod':
+      return adeCellLabel(row)
     case 'compliance':
       return row.complianceValue === null
         ? 'Not evaluated'
@@ -547,6 +587,7 @@ export function allDevicesVisibleCSV(
     PolicyAssignmentState
   > = new Map(),
   staleAssignments: ReadonlySet<string> = new Set(),
+  triageCoverage?: TriageComplianceCoverage,
 ): string {
   const keys = orderedFleetColumns(columnKeys)
   return visiblePageCSV(
@@ -556,7 +597,10 @@ export function allDevicesVisibleCSV(
       const state =
         id === undefined ? null : (policyAssignmentStates.get(id) ?? null)
       return keys.map((key) => {
-        const text = allDevicesCellText(row, key, state)
+        const text =
+          key === 'compliance' && triageCoverage !== undefined
+            ? complianceCellLabel(row, triageCoverage)
+            : allDevicesCellText(row, key, state)
         return key === 'policyAssignmentState' &&
           id !== undefined &&
           state !== null &&
@@ -863,8 +907,18 @@ function agentFleetQueryKey(
     canReadGroups: String(canReadGroups),
     sessionEpoch: String(sessionEpoch),
   })
+  return agentSourceQuery(searchParameters, fleetQuery)
+}
+
+function agentSourceQuery(
+  searchParameters: URLSearchParams,
+  fleetQuery = new URLSearchParams(),
+): string {
+  // Triage narrows the pages already loaded. Full list uses the source index.
+  const search = searchParameters.get('search')
+  if (searchParameters.get('view') !== 'triage' && search !== null)
+    fleetQuery.set('search', search)
   for (const key of [
-    'search',
     'status',
     'liveness',
     'placement',
@@ -894,6 +948,8 @@ function agentFleetQueryKey(
   }
   if (searchParameters.get('platform') === 'linux')
     fleetQuery.set('platform', 'linux')
+  if (searchParameters.get('view') === 'triage')
+    fleetQuery.set('view', 'triage')
   return fleetQuery.toString()
 }
 
@@ -933,6 +989,53 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       epoch: sessionScope.epoch + 1,
     })
   const [searchParameters, setSearchParameters] = useSearchParams()
+  const location = useLocation()
+  const focusedReturn = useRef<string | null>(null)
+  useEffect(() => {
+    if (
+      !location.hash.startsWith('#fleet-row-') ||
+      focusedReturn.current === location.key
+    )
+      return
+    const link = document.getElementById(location.hash.slice(1))
+    if (!(link instanceof HTMLAnchorElement)) return
+    focusedReturn.current = location.key
+    link.focus({ preventScroll: true })
+    link.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+  const triage = searchParameters.get('view') === 'triage'
+  const restoreAgentPages = sourceDepth(searchParameters, 'agentPages')
+  const restoreMDMPages = sourceDepth(searchParameters, 'mdmPages')
+  const restoreADEPages = sourceDepth(searchParameters, 'adePages')
+  // Store depth, never the server's opaque cursors or any device response.
+  const rememberNextPage = (
+    key: (typeof sourceDepthParameters)[number],
+    currentPages: number,
+  ) => {
+    const pages = Math.min(currentPages + 1, agentPageLimit)
+    if (pages <= sourceDepth(searchParameters, key)) return
+    setSearchParameters(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.set(key, String(pages))
+        return next
+      },
+      { replace: true },
+    )
+  }
+  const requestedTriageFilter = searchParameters.get('filter')
+  const triageFilter = isTriageFilter(requestedTriageFilter)
+    ? requestedTriageFilter
+    : 'all'
+  const setTriageFilter = (filter: TriageFilter) => {
+    setSearchParameters((current) => {
+      const next = new URLSearchParams(current)
+      if (filter === 'all') next.delete('filter')
+      else next.set('filter', filter)
+      next.delete(sortedDisplayPageParam)
+      return next
+    })
+  }
   const canReadRing = hasCapability('fleet.ring.read')
   const canReadReleases = hasCapability('endpoint.update.read')
   const canReadVulnerabilities = hasCapability('vulnerabilities.read')
@@ -1001,11 +1104,12 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   // report skipped rows. Other actions still require a single platform.
   const canReviewMixed = canBulkRestart || canBulkLostMode
   const canSelect =
-    canReviewMixed ||
-    hasCapability('device.revoke') ||
-    hasCapability('operations.create') ||
-    hasCapability('device.destructive') ||
-    hasCapability('device-groups.manage')
+    !triage &&
+    (canReviewMixed ||
+      hasCapability('device.revoke') ||
+      hasCapability('operations.create') ||
+      hasCapability('device.destructive') ||
+      hasCapability('device-groups.manage'))
   const showHidden = searchParameters.get('showHidden') === '1'
   const [secondaryRefresh, setSecondaryRefresh] = useState(0)
   // A new view or refresh requires a fresh selection, not a new set of
@@ -1019,6 +1123,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     groupID,
     scopedGroup?.revision.revision,
     showHidden,
+    searchParameters.get(sortedDisplayPageParam),
     secondaryRefresh,
     fleetFiltersToSearchParams(fleetFilters).toString(),
   ])
@@ -1185,8 +1290,12 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const preferences = viewPreferences.preferences
   const storedColumns = preferences?.columns ?? null
   const urlColumnKeys = useMemo(
-    () => fleetColumnsFromSearchParams(searchParameters, storedColumns),
-    [searchParameters, storedColumns],
+    () =>
+      fleetColumnsFromSearchParams(
+        searchParameters,
+        storedColumns ?? (triage ? triageDefaultColumns.join(',') : null),
+      ),
+    [searchParameters, storedColumns, triage],
   )
   const [columnChoice, setColumnChoice] = useState<{
     readonly search: URLSearchParams
@@ -1213,6 +1322,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     !agentOnly &&
     (fleetFilters.management === undefined || fleetFilters.management === 'mdm')
   const includesADE =
+    !triage &&
     canShowFleetWideEvidence &&
     !agentOnly &&
     groupID === null &&
@@ -1240,18 +1350,19 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     fleetFilters.search === undefined
       ? undefined
       : String(fleetFilters.search.trim())
+  const sourceSearch = triage ? undefined : fleetSearch
   const readMDMPage = useCallback(
     async (cursor?: string) => {
       const page = await readFleetEvidence(() =>
         ownerApi.getMDMEnrolments({
           cursor,
           state: mdmListState,
-          search: fleetSearch,
+          search: sourceSearch,
         }),
       )
       return { items: page.enrolments, nextCursor: page.nextCursor }
     },
-    [fleetSearch, mdmListState, readFleetEvidence],
+    [sourceSearch, mdmListState, readFleetEvidence],
   )
   const readADE = useCallback(
     (cursor?: string) =>
@@ -1270,16 +1381,24 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     readMDMPage,
     mdmRowID,
     'MDM-only devices',
-    sortCanAdvance && includesMDMOnly ? agentPageLimit : undefined,
+    includesMDMOnly
+      ? sortCanAdvance
+        ? agentPageLimit
+        : restoreMDMPages
+      : undefined,
   )
   const adePager = useDeviceSourcePager(
     pagerReadScope,
     secondaryRefresh,
-    canShowFleetWideEvidence && !appleMDMDisabled,
+    !triage && canShowFleetWideEvidence && !appleMDMDisabled,
     readADE,
     adeRowID,
     'ADE records',
-    sortCanAdvance && includesADE ? agentPageLimit : undefined,
+    includesADE
+      ? sortCanAdvance
+        ? agentPageLimit
+        : restoreADEPages
+      : undefined,
   )
   const scopedReadAPI = useMemo((): OwnerApiClient => {
     function getMDMEnrolment(
@@ -1327,6 +1446,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   // Only a rule that uses an enrolment link or a verdict can change which
   // rows survive the filter. A compliance sort also needs the whole index.
   const needsFleetPosture =
+    triage ||
     fleetFilters.sort === 'compliance' ||
     fleetFilters.compliance?.key.startsWith('posture.') === true ||
     fleetFilters.compliance?.key === baselineDriftRule.key
@@ -1356,7 +1476,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         : Promise.resolve(null),
   })
   const waveTotalsQuery = useMigrationWaveTotals(
-    canShowFleetWideEvidence && !linuxOnly,
+    canShowFleetWideEvidence && !triage && !linuxOnly,
     sessionScope.epoch,
     readAccess.generation,
   )
@@ -1432,6 +1552,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           })
         publishFleet({
           queryKey,
+          pagesRead: append ? (previous?.pagesRead ?? 0) + 1 : 1,
           checkInWindow: response.checkInWindow,
           readOnlyFields: response.readOnlyFields ?? [],
           rows: append
@@ -1543,7 +1664,13 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   )
   const autoReadAgents =
     complianceFilterActive || (sortCanAdvance && includesAgents)
-  const pauseList = extended || selectedDeviceIDs.length > 0 || autoReadAgents
+  const pagesRead = showingFleetQuery ? (deviceResult?.pagesRead ?? 0) : 0
+  const replayAgentPage = includesAgents && pagesRead < restoreAgentPages
+  const pauseList =
+    extended ||
+    selectedDeviceIDs.length > 0 ||
+    autoReadAgents ||
+    replayAgentPage
   useConsolePoll(
     (options) => loadDevices(false, null, false, options),
     canShowFleet &&
@@ -1555,13 +1682,15 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   )
   useEffect(() => {
     if (
-      !autoReadAgents ||
+      !canShowFleet ||
+      (!replayAgentPage &&
+        (!autoReadAgents ||
+          !mayReadAnotherAgentPage(agentAutoPages, agentPageLimit))) ||
       nextCursor === null ||
       loadState !== 'ready' ||
       incrementalLoading ||
       fleetMessage !== '' ||
-      !showingFleetQuery ||
-      !mayReadAnotherAgentPage(agentAutoPages, agentPageLimit)
+      !showingFleetQuery
     )
       return
     setAgentAuto({ key: agentAutoKey, pages: agentAutoPages + 1 })
@@ -1570,6 +1699,8 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     agentAutoKey,
     agentAutoPages,
     autoReadAgents,
+    canShowFleet,
+    replayAgentPage,
     fleetMessage,
     incrementalLoading,
     loadDevices,
@@ -1593,7 +1724,9 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       notes: [
         ...(posture?.complete === false
           ? [
-              'Compliance covers part of the fleet only; devices outside it show Not evaluated.',
+              triage
+                ? 'Compliance covers part of the fleet only. Missing verdicts are not confirmed.'
+                : 'Compliance covers part of the fleet only; devices outside it show Not evaluated.',
             ]
           : []),
         ...(groups?.directoryTruncated === true
@@ -1614,11 +1747,13 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const secondaryControls = [
     {
       subject: 'MDM-only devices',
+      depth: 'mdmPages' as const,
       pager: mdmPager,
       visible: includesMDMOnly,
     },
     {
       subject: 'ADE records',
+      depth: 'adePages' as const,
       pager: adePager,
       visible: includesADE,
     },
@@ -1653,36 +1788,42 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     !shownSecondary.loaded ||
     (canReadGroups && evidencePending(groupQuery.state))
   // Each channel can list rows before the others finish and after they fail.
-  const filteredRows = sortAllDevices(
-    filterDeviceCandidates(
-      mergeAllDevices({
-        agents: showingFleetQuery ? devices : [],
-        mdm: shownSecondary.mdm,
-        ade: shownSecondary.ade,
-        adeIdentity: 'enrolment-only',
-        compliance: shownSecondary.compliance,
-        groups: shownSecondary.groups,
-        mdmGroups: shownSecondary.mdmGroups,
-        groupMembershipPartial: groups?.truncated,
-      }),
-      {
-        platform: fleetFilters.platform,
-        management: fleetFilters.management,
-        liveness: fleetFilters.liveness,
-        retired: fleetFilters.retired,
-        user: fleetFilters.user,
-        ...(fleetFilters.osVersion?.trim()
-          ? { osVersion: fleetFilters.osVersion }
-          : {}),
-        supervised: fleetFilters.supervised,
-        enrolmentType: fleetFilters.enrolmentType,
-        agentOnly,
-      },
-      showingFleetQuery ? livenessEvaluation : null,
-    ),
-    fleetFilters.sort,
-    fleetFilters.direction,
+  const loadedRows = mergeAllDevices({
+    agents: showingFleetQuery ? devices : [],
+    mdm: shownSecondary.mdm,
+    ade: triage ? [] : shownSecondary.ade,
+    adeIdentity: 'enrolment-only',
+    compliance: shownSecondary.compliance,
+    groups: shownSecondary.groups,
+    mdmGroups: shownSecondary.mdmGroups,
+    groupMembershipPartial: groups?.truncated,
+  })
+  const candidates = filterDeviceCandidates(
+    loadedRows,
+    {
+      platform: fleetFilters.platform,
+      management: fleetFilters.management,
+      liveness: fleetFilters.liveness,
+      retired: fleetFilters.retired,
+      user: fleetFilters.user,
+      ...(fleetFilters.osVersion?.trim()
+        ? { osVersion: fleetFilters.osVersion }
+        : {}),
+      supervised: fleetFilters.supervised,
+      enrolmentType: fleetFilters.enrolmentType,
+      agentOnly,
+    },
+    showingFleetQuery ? livenessEvaluation : null,
   )
+  const filteredRows = !triage
+    ? sortAllDevices(candidates, fleetFilters.sort, fleetFilters.direction)
+    : sortAcrossPages || fleetFilters.sort === 'placement'
+      ? sortAllDevices(
+          triageRows(candidates, triageFilter, fleetSearch ?? ''),
+          fleetFilters.sort,
+          fleetFilters.direction,
+        )
+      : triageRows(candidates, triageFilter, fleetSearch ?? '')
   const assignments = showingFleetQuery ? deviceResult?.assignments : undefined
   const assignmentFailures = [...(assignments ?? [])].filter(
     ([, page]) => page.failure !== null,
@@ -1743,19 +1884,22 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       return next
     })
   }
-  const reconciledRows = reconcileDeviceListRows(
+  const belongsToScope = (row: AllDevicesRow) =>
+    groupID === null ||
+    (row.agent !== null && groupEndpoints.has(row.agent.id)) ||
+    (row.mdm !== null && groupEnrolments.has(row.mdm.enrolmentId))
+  const scopedRows = complianceRows.filter(belongsToScope)
+  const loadedCount =
     groupID === null
-      ? complianceRows
-      : complianceRows.filter(
-          (row) =>
-            (row.agent !== null && groupEndpoints.has(row.agent.id)) ||
-            (row.mdm !== null && groupEnrolments.has(row.mdm.enrolmentId)),
-        ),
-  )
-  const { rows: displayedRows, hiddenCount } = applyInactivityVisibility(
-    reconciledRows,
-    showHidden,
-  )
+      ? loadedRows.length
+      : loadedRows.filter(belongsToScope).length
+  // Triage has always started with both identity sources. Keep the table
+  // unavailable on a failed first read, while refreshes can retain old rows.
+  const triageReady =
+    showingFleetQuery && (appleMDMDisabled || mdmPager.data !== null)
+  const { rows: displayedRows, hiddenCount } = triage
+    ? { rows: triageReady ? scopedRows : [], hiddenCount: 0 }
+    : applyInactivityVisibility(reconcileDeviceListRows(scopedRows), showHidden)
   // This is a display position in authorised rows already read, not a source
   // cursor. Do not fetch more to reach it or discard it on a short first read.
   const rawPage = searchParameters.get(sortedDisplayPageParam) ?? ''
@@ -1821,6 +1965,8 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
 
   const postureQuery = needsFleetPosture ? fleetPosture : visiblePosture
   const visibleIndex = freshEvidence(visiblePosture.state)?.index
+  const triageCoverage =
+    posture === null ? 'unavailable' : posture.complete ? 'complete' : 'partial'
   const visibleRows =
     visibleIndex === undefined
       ? pageRows
@@ -1894,6 +2040,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   // The server can reproduce agent filters and inactivity visibility, not
   // the combined view or filters applied only after joining browser rows.
   const matchingAgentView =
+    !triage &&
     canShowFleet &&
     agentOnly &&
     groupID === null &&
@@ -1916,16 +2063,27 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     setSelectedDeviceIDs(selectedKeys)
   const reloadAll = async () => {
     if (!currentFleetRead()) return
+    if (sourceDepthParameters.some((key) => searchParameters.has(key)))
+      setSearchParameters(
+        (current) => {
+          const next = new URLSearchParams(current)
+          for (const key of sourceDepthParameters) next.delete(key)
+          return next
+        },
+        { replace: true },
+      )
     if (groupID !== null) groupScope.reload()
     // Older MDM reads may still be settling; they cannot populate the new cache.
     setMDMTargetCache(new Map())
     setSecondaryRefresh((current) => current + 1)
     if (canShowFleetWideEvidence) postureQuery.reload()
-    if (canShowFleetWideEvidence && !linuxOnly) waveTotalsQuery.reload()
+    if (canShowFleetWideEvidence && !triage && !linuxOnly)
+      waveTotalsQuery.reload()
     if (canReadGroups) groupQuery.reload()
     await loadDevices()
   }
-  const hasActiveFleetFilters = fleetHasActiveFilters(fleetFilters)
+  const hasActiveFleetFilters =
+    fleetHasActiveFilters(fleetFilters) || (triage && triageFilter !== 'all')
   const hasNonGroupFleetFilters = fleetHasActiveFilters({
     ...fleetFilters,
     group: undefined,
@@ -1956,6 +2114,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       { sort: 'createdAt', direction: 'desc' },
       searchParameters,
     )
+    if (triage) next.delete('filter')
     setSearchParameters(next)
   }
 
@@ -2018,6 +2177,9 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       <DeviceTable
         canOpenGroup={canOpenGroup}
         fleetSearch={searchParameters.toString()}
+        triage={triage}
+        triageCoverage={triageCoverage}
+        matchingRows={displayedRows}
         rows={visibleRows}
         checkInWindow={checkInWindow}
         policyAssignmentStates={policyAssignmentStates}
@@ -2052,35 +2214,36 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       />
     ) : null
 
-  return (
-    <ListPage
-      title="All devices"
-      actions={
-        <>
-          {canReview ? (
-            <Button variant="secondary" href="/devices?suggestedLinks=1">
-              Suggested links
-            </Button>
-          ) : null}
-          {consoleLinkVisible('mdm-enrolments', session) &&
-          hasFleetCapability('mdm.enrolment-links.manage') ? (
-            <Button variant="secondary" href={enrolmentLinksHref}>
-              Enrolment links
-            </Button>
-          ) : null}
-          {consoleLinkVisible('device-details', session) ? (
-            <Button variant="secondary" href={consoleHref('device-details')}>
-              Device details CSV
-            </Button>
-          ) : null}
-          {/* Settings navigation is fleet-only, but Diagnostics also offers
-              scoped lookups and overrides independently of fleet defaults. */}
-          {hasCapability('endpoint.update.read') ||
-          hasCapability('diagnostics.manage') ? (
-            <Button variant="secondary" href={consoleHref('diagnostics-level')}>
-              Diagnostics
-            </Button>
-          ) : null}
+  const moreActions = (
+    <details className="fleet-tools">
+      <summary className={fleetDisclosureClassName}>More actions</summary>
+      <div className="fleet-tools__menu">
+        {canReview ? (
+          <Link to="/devices?suggestedLinks=1">
+            Review suggested device links
+          </Link>
+        ) : null}
+        {consoleLinkVisible('mdm-enrolments', session) &&
+        hasFleetCapability('mdm.enrolment-links.manage') ? (
+          <Link to={enrolmentLinksHref}>Manage enrolment links</Link>
+        ) : null}
+        {consoleLinkVisible('device-details', session) ? (
+          <Link to={consoleHref('device-details')}>
+            Import or export device metadata CSV
+          </Link>
+        ) : null}
+        {hasCapability('endpoint.update.read') ||
+        hasCapability('diagnostics.manage') ? (
+          <Link to={consoleHref('diagnostics-level')}>
+            Device diagnostics settings
+          </Link>
+        ) : null}
+        {triage ? (
+          <p>
+            Triage includes inactive MDM enrolments and excludes pending
+            automated enrolments.
+          </p>
+        ) : (
           <label>
             <input
               type="checkbox"
@@ -2091,124 +2254,91 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             />{' '}
             Show hidden ({hiddenCountLabel})
           </label>
-          {views}
-        </>
-      }
-      description={
-        deviceGroupScoped
-          ? 'Agent-enrolled and MDM-enrolled devices in your assigned groups.'
-          : 'Every agent-enrolled, MDM-only, dual-channel and ADE-pending device in one list.'
-      }
-      about="Open one for its inventory, compliance and activity."
-      filters={
-        <FleetFilters
-          filters={fleetFilters}
-          linuxOnly={linuxOnly}
-          canReadGroups={canReadGroups}
-          canBrowseGroups={consoleLinkVisible('fleet-groups', session)}
-          canReadMetadata={canReadMetadata}
-          canReadRing={canReadRing}
-          canReadReleases={canReadReleases}
-          groups={shownSecondary.groupList}
-          scopedGroup={scopedGroup?.group ?? null}
-          onApply={(update) =>
-            setSearchParameters((current) =>
-              fleetFiltersToSearchParams(
-                update(
-                  fleetFiltersFromSearchParams(
-                    current,
-                    canReadRing,
-                    canReadReleases,
-                    canReadVulnerabilities,
-                    canReadMetadata,
-                    canReadGroups,
-                  ),
-                ),
-                current,
-              ),
-            )
-          }
-        />
-      }
-      toolbarActions={
-        <div
-          className="fleet-page__header-actions"
-          role="toolbar"
-          aria-label="Device list toolbar"
-        >
-          <Button
-            variant="ghost"
-            icon="refresh"
-            disabled={loadState === 'loading'}
-            onClick={() => {
-              viewPreferences.reload()
-              void reloadAll()
-            }}
-          >
-            {loadState === 'loading' ? 'Refreshing…' : 'Refresh'}
-          </Button>
-          <SavedViewsMenu
-            id="fleet-saved-view-name"
-            menuGroup="devices-toolbar-menu"
-            limits={deviceViewLimits}
-            views={savedViews}
-            ready={preferences !== null}
-            busy={viewPreferences.busy}
-            unavailable={viewPreferences.unavailable}
-            notice={viewPreferences.notice}
-            sharing={{
-              canShare: viewPreferences.canShare,
-              sharedViews: viewPreferences.canShare
-                ? (preferences?.sharedViews ?? [])
-                : [],
-              onShare: (selected) =>
-                void storeSavedViews(
-                  savedViews.map((view) =>
-                    view.name === selected.name
-                      ? { ...view, shared: !view.shared }
-                      : view,
-                  ),
-                ),
-              offerUpload: viewPreferences.browser !== null,
-              onUpload: () => void uploadBrowserViews(),
-              onDeclineUpload: viewPreferences.reviewBrowser,
-            }}
-            name={savedViewName}
-            onNameChange={setSavedViewName}
-            onSave={async () => {
-              const query = deviceViewQuery(searchParameters, visibleColumnKeys)
-              const next = saveView(savedViews, savedViewName, query).map(
-                (view) => ({
-                  ...view,
-                  shared: 'shared' in view && view.shared === true,
-                }),
-              )
-              if (await storeSavedViews(next)) setSavedViewName('')
-            }}
-            onOpen={(view) =>
-              setSearchParameters(new URLSearchParams(view.query))
-            }
-            onDelete={(view) =>
-              void storeSavedViews(deleteView(savedViews, view.name))
-            }
-          />
+        )}
+      </div>
+    </details>
+  )
 
-          <ColumnPicker
-            visibleColumnKeys={visibleColumnKeys}
-            canReadRing={canReadRing}
-            saving={
-              viewPreferences.busy ||
-              (preferences === null && !viewPreferences.unavailable)
-            }
-            notice={
-              viewPreferences.unavailable
-                ? 'Column changes apply to this URL only while preferences are unavailable.'
-                : preferences === null
-                  ? 'Loading saved columns…'
-                  : viewPreferences.notice
-            }
-            onChange={changeColumns}
-          />
+  const currentViewQuery = deviceViewQuery(searchParameters, visibleColumnKeys)
+  const currentViewName = [
+    ...savedViews,
+    ...(preferences?.sharedViews ?? []),
+  ].find(({ query }) => query === currentViewQuery)?.name
+  const inventoryTools = (
+    <div
+      className="fleet-page__header-actions"
+      role="group"
+      aria-label="Device list actions"
+    >
+      <SavedViewsMenu
+        id="fleet-saved-view-name"
+        menuGroup="devices-toolbar-menu"
+        limits={deviceViewLimits}
+        views={savedViews}
+        currentName={currentViewName}
+        ready={preferences !== null}
+        busy={viewPreferences.busy}
+        unavailable={viewPreferences.unavailable}
+        notice={viewPreferences.notice}
+        sharing={{
+          canShare: viewPreferences.canShare,
+          sharedViews: viewPreferences.canShare
+            ? (preferences?.sharedViews ?? [])
+            : [],
+          onShare: (selected) =>
+            void storeSavedViews(
+              savedViews.map((view) =>
+                view.name === selected.name
+                  ? { ...view, shared: !view.shared }
+                  : view,
+              ),
+            ),
+          offerUpload: viewPreferences.browser !== null,
+          onUpload: () => void uploadBrowserViews(),
+          onDeclineUpload: viewPreferences.reviewBrowser,
+        }}
+        name={savedViewName}
+        onNameChange={setSavedViewName}
+        onSave={async () => {
+          const next = saveView(
+            savedViews,
+            savedViewName,
+            currentViewQuery,
+          ).map((view) => ({
+            ...view,
+            shared: 'shared' in view && view.shared === true,
+          }))
+          if (await storeSavedViews(next)) setSavedViewName('')
+        }}
+        onOpen={(view) => setSearchParameters(new URLSearchParams(view.query))}
+        onDelete={(view) =>
+          void storeSavedViews(deleteView(savedViews, view.name))
+        }
+      />
+
+      <ColumnPicker
+        visibleColumnKeys={visibleColumnKeys}
+        canReadRing={canReadRing}
+        saving={
+          viewPreferences.busy ||
+          (preferences === null && !viewPreferences.unavailable)
+        }
+        notice={
+          viewPreferences.unavailable
+            ? 'Column changes apply to this URL only while preferences are unavailable.'
+            : preferences === null
+              ? 'Loading saved columns…'
+              : viewPreferences.notice
+        }
+        onChange={changeColumns}
+      />
+      <details className="fleet-tools" name="devices-toolbar-menu">
+        <summary className={fleetDisclosureClassName}>
+          <Icon name="download" size={16} />
+          Export
+        </summary>
+        <div className="fleet-tools__menu">
+          <p>{`${visibleRows.length} ${visibleRows.length === 1 ? 'row' : 'rows'} on this page. Uses the selected columns.`}</p>
           <Button
             variant="secondary"
             icon="download"
@@ -2225,6 +2355,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
                   exportedColumnKeys,
                   policyAssignmentStates,
                   staleAssignments,
+                  triage ? triageCoverage : undefined,
                 ),
               )
             }}
@@ -2260,12 +2391,108 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
               </span>
             )
           ) : null}
+          {matchingAgentView ? null : (
+            <p>All matching CSV is available for supported agent-only views.</p>
+          )}
         </div>
+      </details>
+      {moreActions}
+      <Button
+        variant="ghost"
+        icon="refresh"
+        disabled={loadState === 'loading'}
+        onClick={() => {
+          viewPreferences.reload()
+          void reloadAll()
+        }}
+      >
+        {loadState === 'loading' ? 'Refreshing…' : 'Refresh'}
+      </Button>
+    </div>
+  )
+
+  const readsIncomplete =
+    activeFleetFailure !== null ||
+    otherChannelFailed ||
+    staleSecondary ||
+    (groupID !== null && scopedGroup === null && !groupScopeLoading) ||
+    (triage &&
+      triageFilter === 'attention' &&
+      shownSecondary.loaded &&
+      posture?.complete !== true)
+  const readsPending =
+    (!showingFleetQuery && loadState !== 'failed') ||
+    awaitingOtherChannels ||
+    groupScopeLoading ||
+    !shownSecondary.loaded ||
+    incrementalLoading ||
+    (complianceNotice !== '' && complianceEvidence.status === 'loading')
+  const resultCount = `${loadedCount} loaded · ${displayedRows.length} matching${
+    sortAcrossPages && visibleRows.length < displayedRows.length
+      ? ` · ${visibleRows.length} on this page`
+      : ''
+  }`
+  return (
+    <ListPage
+      title="All devices"
+      description={
+        deviceGroupScoped
+          ? 'Devices in your assigned groups.'
+          : triage
+            ? 'Enrolled devices for follow-up.'
+            : 'Agent, MDM and Apple enrolment records.'
       }
+      about="Open a device for inventory, compliance and activity. Triage prioritises enrolled devices and excludes pending Apple enrolments."
+      filters={
+        <FleetFilters
+          views={views}
+          filters={fleetFilters}
+          triageFilter={triage ? triageFilter : undefined}
+          onTriageFilterChange={setTriageFilter}
+          linuxOnly={linuxOnly}
+          canReadGroups={canReadGroups}
+          canBrowseGroups={consoleLinkVisible('fleet-groups', session)}
+          canReadMetadata={canReadMetadata}
+          canReadRing={canReadRing}
+          canReadReleases={canReadReleases}
+          groups={shownSecondary.groupList}
+          scopedGroup={scopedGroup?.group ?? null}
+          onApply={(update, clearPreset) =>
+            setSearchParameters((current) => {
+              const next = fleetFiltersToSearchParams(
+                update(
+                  fleetFiltersFromSearchParams(
+                    current,
+                    canReadRing,
+                    canReadReleases,
+                    canReadVulnerabilities,
+                    canReadMetadata,
+                    canReadGroups,
+                  ),
+                ),
+                current,
+              )
+              if (clearPreset) next.delete('filter')
+              return next
+            })
+          }
+        />
+      }
+      toolbarActions={inventoryTools}
     >
-      <div className="fleet-page">
-        {canShowFleetWideEvidence && !linuxOnly ? (
-          <MigrationWaveTotals state={waveTotalsQuery.state} />
+      <div className="fleet-page fleet-inventory">
+        <p className="fleet-inventory__count" role="status">
+          {readsPending && loadedCount === 0 ? 'Reading devices…' : resultCount}
+          {readsIncomplete
+            ? ' · Incomplete results'
+            : readsPending
+              ? ' · Reading sources'
+              : hasUnreadDevicePages
+                ? ' · More available'
+                : ''}
+        </p>
+        {triage ? (
+          <p className="sr-only">Triage lists devices by follow-up priority.</p>
         ) : null}
         {groupID !== null ? (
           <Panel>
@@ -2314,158 +2541,6 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           </Panel>
         ) : null}
 
-        {linuxOnly ||
-        (fleetFilters.platform === undefined &&
-          fleetFilters.management === undefined) ? null : (
-          <p className="fleet-platform-filter-scope" role="status">
-            {fleetFilters.platform === undefined ? 'Management' : 'Platform'}{' '}
-            filtering is applied to currently loaded devices only.{' '}
-            {fleetPlatformFilterScopeMessage(
-              loadState,
-              nextCursor,
-              showingFleetQuery,
-            )}
-          </p>
-        )}
-        {fleetFilters.vulnerabilityIdentity === undefined ? null : (
-          <p className="fleet-muted" role="status">
-            Showing devices affected by{' '}
-            {fleetFilters.vulnerabilityAdvisoryId === undefined
-              ? `${fleetFilters.vulnerabilityIdentity} findings`
-              : `${fleetFilters.vulnerabilityAdvisoryId} on ${fleetFilters.vulnerabilityIdentity}`}{' '}
-            from the latest completed advisory assessment.
-          </p>
-        )}
-        {agentOnly ? (
-          <p className="fleet-muted" role="status">
-            These filters describe agent-managed devices, so MDM-only and
-            ADE-pending devices are not listed.
-          </p>
-        ) : null}
-        {shownSecondary.notes.map((note) => (
-          <p key={note} className="fleet-muted" role="status">
-            {note}
-          </p>
-        ))}
-        {sortIncomplete ? (
-          <p className="fleet-muted" role="status">
-            Sorting the loaded devices only. More device pages can change this
-            order.
-          </p>
-        ) : null}
-        {complianceSortIncomplete ? (
-          <p className="fleet-muted" role="status">
-            {shownSecondary.loaded
-              ? 'Compliance sort is limited to available verdicts. Devices without a verdict sort last.'
-              : 'Compliance verdicts are still loading. They can change this order.'}
-          </p>
-        ) : null}
-        {awaitingOtherChannels ? (
-          <p className="fleet-muted" role="status">
-            Additional device channels are still loading.
-          </p>
-        ) : null}
-        {enrichmentPending ||
-        (targets.length > 0 && evidencePending(visiblePosture.state)) ? (
-          <p className="fleet-muted" role="status">
-            Compliance and group membership are still loading.
-          </p>
-        ) : null}
-        {canShowFleetWideEvidence
-          ? fleetEvidenceFailure('compliance results', postureQuery)
-          : null}
-        {canReadGroups
-          ? fleetEvidenceFailure('group membership', groupQuery)
-          : null}
-        <div className="fleet-observations">
-          {includesAgents && lastRead ? (
-            <p className="fleet-muted">
-              Agent devices last read {lastRead.toLocaleTimeString()}.{' '}
-              {pauseList &&
-                'Updates paused for this selection or multi-page view.'}
-            </p>
-          ) : null}
-          {countObservation !== null ? (
-            <p className="fleet-muted" role="status">
-              {countObservation.response.noPolicyAssignedCount} device
-              {countObservation.response.noPolicyAssignedCount === 1
-                ? ''
-                : 's'}{' '}
-              with no policy assigned
-              {' (agent fleet'}
-              {fleetRefreshIncomplete ||
-              countRead?.pending === true ||
-              countRead?.failure
-                ? ', stale'
-                : ''}
-              {', checked '}
-              <Timestamp
-                value={{ kind: 'rfc3339', value: countObservation.readAt }}
-              />
-              {')'}
-            </p>
-          ) : countRead?.pending === true ? (
-            <p className="fleet-muted" role="status">
-              Checking the fleet policy assignment count…
-            </p>
-          ) : null}
-          {livenessEvaluation !== null && showingFleetQuery ? (
-            <p className="fleet-muted">
-              Liveness policy revision {livenessEvaluation.policyRevision}{' '}
-              evaluated{' '}
-              <Timestamp
-                value={{
-                  kind: 'rfc3339',
-                  value: livenessEvaluation.evaluatedAt,
-                }}
-              />
-              ; active devices last seen before{' '}
-              <Timestamp
-                value={{
-                  kind: 'rfc3339',
-                  value: livenessEvaluation.staleCutoff,
-                }}
-              />{' '}
-              are stale.
-            </p>
-          ) : null}
-          {checkInWindow !== undefined &&
-          visibleColumnKeys.includes('lastSeenAt') &&
-          displayedRows.length > 0 ? (
-            <details className="fleet-muted">
-              <summary className="cursor-pointer">
-                How to read check-ins
-              </summary>
-              <FleetCheckInLegend window={checkInWindow} />
-            </details>
-          ) : null}
-        </div>
-        {assignmentFailure !== null ? (
-          <QueryBoundary
-            state={{ status: 'error', failure: assignmentFailure }}
-            subject="policy assignments"
-            empty={{ when: () => false, view: null }}
-            onRetry={
-              assignmentFailures.some(
-                ([, page]) =>
-                  !page.pending &&
-                  page.failure !== null &&
-                  consoleAPIErrorRetryable(page.failure),
-              )
-                ? () => {
-                    for (const [cursor, page] of assignmentFailures)
-                      if (
-                        page.failure !== null &&
-                        consoleAPIErrorRetryable(page.failure)
-                      )
-                        void readAssignments(cursor)
-                  }
-                : undefined
-            }
-          >
-            {() => null}
-          </QueryBoundary>
-        ) : null}
         {(loadState === 'loading' ||
           (loadState === 'ready' && awaitingOtherChannels)) &&
         displayedRows.length === 0 ? (
@@ -2532,21 +2607,6 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             }}
           />
         ) : null}
-        <FleetMDMBulkActions
-          key={`${sessionScope.epoch}:${readAccess.generation}`}
-          checkedRows={selectedRows}
-          resultRows={displayedRows}
-          resultLabel={linuxOnly ? null : bulkResultLabel}
-          resultComplete={bulkResultComplete}
-          reviewContext={selectionScope}
-          permissions={{
-            restart: canBulkRestart,
-            shutdown: canBulkShutdown,
-            lostMode: canBulkLostMode,
-          }}
-          api={scopedReadAPI}
-          isCurrentSession={currentFleetRead}
-        />
         {bulkNotice?.epoch !== sessionScope.epoch ? null : (
           <div className="fleet-bulk-bar__notice" role="status">
             {bulkNotice.content}
@@ -2664,6 +2724,21 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         {activeFleetFailure === null || loadState === 'failed'
           ? deviceTable
           : null}
+        <FleetMDMBulkActions
+          key={`${sessionScope.epoch}:${readAccess.generation}`}
+          checkedRows={selectedRows}
+          resultRows={displayedRows}
+          resultLabel={triage || linuxOnly ? null : bulkResultLabel}
+          resultComplete={bulkResultComplete}
+          reviewContext={selectionScope}
+          permissions={{
+            restart: canBulkRestart,
+            shutdown: canBulkShutdown,
+            lostMode: canBulkLostMode,
+          }}
+          api={scopedReadAPI}
+          isCurrentSession={currentFleetRead}
+        />
         {sortAcrossPages && visibleRows.length > 0 ? (
           <>
             {requestedPage > pageCount ? (
@@ -2697,7 +2772,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             ) : null}
           </>
         ) : null}
-        {secondaryControls.map(({ subject, pager }) => {
+        {secondaryControls.map(({ subject, depth, pager }) => {
           const { state, readNext } = pager
           const staleNotice = sourceRowsAreStale(state) ? (
             <p className="fleet-muted" role="status">
@@ -2730,7 +2805,10 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
               key={subject}
               variant="secondary"
               disabled={state.refreshing}
-              onClick={readNext}
+              onClick={() => {
+                rememberNextPage(depth, pager.pagesRead)
+                readNext()
+              }}
             >
               {state.refreshing
                 ? `Loading ${subject}…`
@@ -2744,11 +2822,174 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           <Button
             variant="secondary"
             disabled={incrementalLoading}
-            onClick={() => void loadDevices(true, nextCursor)}
+            onClick={() => {
+              rememberNextPage('agentPages', pagesRead)
+              void loadDevices(true, nextCursor)
+            }}
           >
             {incrementalLoading ? 'Loading devices…' : 'Load more devices'}
           </Button>
         )}
+        <div
+          className="fleet-inventory__sources"
+          aria-label="Inventory source notes"
+        >
+          {linuxOnly ||
+          (fleetFilters.platform === undefined &&
+            fleetFilters.management === undefined) ? null : (
+            <p className="fleet-platform-filter-scope" role="status">
+              {fleetFilters.platform === undefined ? 'Management' : 'Platform'}{' '}
+              filtering is applied to currently loaded devices only.{' '}
+              {fleetPlatformFilterScopeMessage(
+                loadState,
+                nextCursor,
+                showingFleetQuery,
+              )}
+            </p>
+          )}
+          {fleetFilters.vulnerabilityIdentity === undefined ? null : (
+            <p className="fleet-muted" role="status">
+              Showing devices affected by{' '}
+              {fleetFilters.vulnerabilityAdvisoryId === undefined
+                ? `${fleetFilters.vulnerabilityIdentity} findings`
+                : `${fleetFilters.vulnerabilityAdvisoryId} on ${fleetFilters.vulnerabilityIdentity}`}{' '}
+              from the latest completed advisory assessment.
+            </p>
+          )}
+          {agentOnly ? (
+            <p className="fleet-muted" role="status">
+              These filters describe agent-managed devices, so MDM-only and
+              ADE-pending devices are not listed.
+            </p>
+          ) : null}
+          {shownSecondary.notes.map((note) => (
+            <p key={note} className="fleet-muted" role="status">
+              {note}
+            </p>
+          ))}
+          {sortIncomplete ? (
+            <p className="fleet-muted" role="status">
+              Sorting the loaded devices only. More device pages can change this
+              order.
+            </p>
+          ) : null}
+          {complianceSortIncomplete ? (
+            <p className="fleet-muted" role="status">
+              {shownSecondary.loaded
+                ? 'Compliance sort is limited to available verdicts. Devices without a verdict sort last.'
+                : 'Compliance verdicts are still loading. They can change this order.'}
+            </p>
+          ) : null}
+          {awaitingOtherChannels ? (
+            <p className="fleet-muted" role="status">
+              Additional device channels are still loading.
+            </p>
+          ) : null}
+          {enrichmentPending ||
+          (targets.length > 0 && evidencePending(visiblePosture.state)) ? (
+            <p className="fleet-muted" role="status">
+              Compliance and group membership are still loading.
+            </p>
+          ) : null}
+          {canShowFleetWideEvidence
+            ? fleetEvidenceFailure('compliance results', postureQuery)
+            : null}
+          {canReadGroups
+            ? fleetEvidenceFailure('group membership', groupQuery)
+            : null}
+          <div className="fleet-observations">
+            {includesAgents && lastRead ? (
+              <p className="fleet-muted">
+                Agent devices last read {lastRead.toLocaleTimeString()}.{' '}
+                {pauseList &&
+                  'Updates paused for this selection or multi-page view.'}
+              </p>
+            ) : null}
+            {countObservation !== null ? (
+              <p className="fleet-muted" role="status">
+                {countObservation.response.noPolicyAssignedCount} device
+                {countObservation.response.noPolicyAssignedCount === 1
+                  ? ''
+                  : 's'}{' '}
+                with no policy assigned
+                {' (agent fleet'}
+                {fleetRefreshIncomplete ||
+                countRead?.pending === true ||
+                countRead?.failure
+                  ? ', stale'
+                  : ''}
+                {', checked '}
+                <Timestamp
+                  value={{ kind: 'rfc3339', value: countObservation.readAt }}
+                />
+                {')'}
+              </p>
+            ) : countRead?.pending === true ? (
+              <p className="fleet-muted" role="status">
+                Checking the fleet policy assignment count…
+              </p>
+            ) : null}
+            {livenessEvaluation !== null && showingFleetQuery ? (
+              <p className="fleet-muted">
+                Liveness policy revision {livenessEvaluation.policyRevision}{' '}
+                evaluated{' '}
+                <Timestamp
+                  value={{
+                    kind: 'rfc3339',
+                    value: livenessEvaluation.evaluatedAt,
+                  }}
+                />
+                ; active devices last seen before{' '}
+                <Timestamp
+                  value={{
+                    kind: 'rfc3339',
+                    value: livenessEvaluation.staleCutoff,
+                  }}
+                />{' '}
+                are stale.
+              </p>
+            ) : null}
+            {checkInWindow !== undefined &&
+            visibleColumnKeys.includes('lastSeenAt') &&
+            displayedRows.length > 0 ? (
+              <details className="fleet-muted">
+                <summary className="cursor-pointer">
+                  How to read check-ins
+                </summary>
+                <FleetCheckInLegend window={checkInWindow} />
+              </details>
+            ) : null}
+          </div>
+          {assignmentFailure !== null ? (
+            <QueryBoundary
+              state={{ status: 'error', failure: assignmentFailure }}
+              subject="policy assignments"
+              empty={{ when: () => false, view: null }}
+              onRetry={
+                assignmentFailures.some(
+                  ([, page]) =>
+                    !page.pending &&
+                    page.failure !== null &&
+                    consoleAPIErrorRetryable(page.failure),
+                )
+                  ? () => {
+                      for (const [cursor, page] of assignmentFailures)
+                        if (
+                          page.failure !== null &&
+                          consoleAPIErrorRetryable(page.failure)
+                        )
+                          void readAssignments(cursor)
+                    }
+                  : undefined
+              }
+            >
+              {() => null}
+            </QueryBoundary>
+          ) : null}
+          {canShowFleetWideEvidence && !triage && !linuxOnly ? (
+            <MigrationWaveTotals state={waveTotalsQuery.state} />
+          ) : null}
+        </div>
       </div>
     </ListPage>
   )
@@ -2768,7 +3009,10 @@ function PermissionDenied() {
 }
 
 function FleetFilters({
+  views,
   filters,
+  triageFilter,
+  onTriageFilterChange,
   linuxOnly,
   canReadGroups,
   canBrowseGroups,
@@ -2779,7 +3023,10 @@ function FleetFilters({
   scopedGroup = null,
   onApply,
 }: {
+  readonly views?: ReactNode
   readonly filters: FleetListFilters
+  readonly triageFilter?: TriageFilter
+  readonly onTriageFilterChange: (filter: TriageFilter) => void
   readonly linuxOnly: boolean
   readonly canReadGroups: boolean
   readonly canBrowseGroups: boolean
@@ -2790,12 +3037,19 @@ function FleetFilters({
   readonly scopedGroup?: DeviceGroup | null
   readonly onApply: (
     update: (filters: FleetListFilters) => FleetListFilters,
+    clearPreset?: boolean,
   ) => void
 }) {
   const [search, setSearch] = useState(filters.search ?? '')
   const [placement, setPlacement] = useState(filters.placement ?? '')
   const searchTimer = useRef<number | null>(null)
   const placementTimer = useRef<number | null>(null)
+  // A continuation can finish while a search or placement edit is waiting.
+  // Commit against the current URL rather than the one at the first keystroke.
+  const applyDraft = useRef(onApply)
+  useLayoutEffect(() => {
+    applyDraft.current = onApply
+  }, [onApply])
 
   // The URL replaces a draft only when the draft is not still being typed and
   // does not already say the same thing, so no keystroke is dropped.
@@ -2820,7 +3074,7 @@ function FleetFilters({
   const update = <Key extends keyof FleetListFilters>(
     key: Key,
     value: FleetListFilters[Key] | undefined,
-  ) => onApply((current) => ({ ...current, [key]: value }))
+  ) => applyDraft.current((current) => ({ ...current, [key]: value }))
 
   const clearAll = () => {
     if (searchTimer.current !== null) window.clearTimeout(searchTimer.current)
@@ -2830,35 +3084,39 @@ function FleetFilters({
     placementTimer.current = null
     setSearch('')
     setPlacement('')
-    onApply((current) => ({
-      ...current,
-      search: undefined,
-      platform: undefined,
-      management: undefined,
-      authorityStatus: undefined,
-      liveness: undefined,
-      placement: undefined,
-      ring: undefined,
-      agentReleaseMismatch: undefined,
-      policyDeviation: undefined,
-      compliance: undefined,
-      retired: undefined,
-      license: undefined,
-      licenseUnknown: undefined,
-      vulnerabilityKind: undefined,
-      vulnerabilityIdentity: undefined,
-      vulnerabilityAdvisoryId: undefined,
-      osVersion: undefined,
-      supervised: undefined,
-      enrolmentType: undefined,
-      user: undefined,
-      group: undefined,
-      tag: undefined,
-      warrantyEndsWithinDays: undefined,
-      leaseEndsWithinDays: undefined,
-      sort: 'createdAt',
-      direction: 'desc',
-    }))
+    onApply(
+      (current) => ({
+        ...current,
+        search: undefined,
+        platform: undefined,
+        management: undefined,
+        authorityStatus: undefined,
+        liveness: undefined,
+        placement: undefined,
+        ring: undefined,
+        agentReleaseMismatch: undefined,
+        policyDeviation: undefined,
+        compliance: undefined,
+        retired: undefined,
+        license: undefined,
+        licenseUnknown: undefined,
+        vulnerabilityKind: undefined,
+        vulnerabilityIdentity: undefined,
+        vulnerabilityAdvisoryId: undefined,
+        osVersion: undefined,
+        supervised: undefined,
+        enrolmentType: undefined,
+        user: undefined,
+        group: undefined,
+        tag: undefined,
+        warrantyEndsWithinDays: undefined,
+        leaseEndsWithinDays: undefined,
+        sort: 'createdAt',
+        explicitSort: undefined,
+        direction: 'desc',
+      }),
+      true,
+    )
   }
 
   const removeFilter = (key: FleetFilterChipKey) => {
@@ -2886,13 +3144,21 @@ function FleetFilters({
         ? [...groups, scopedGroup]
         : groups
 
-  const activeFilters: readonly FilterBarChip[] = fleetFilterChips(
-    filters,
-    groupNames,
-  ).map((filter) => ({
-    ...filter,
-    onRemove: () => removeFilter(filter.key),
-  }))
+  const activeFilters: readonly FilterBarChip[] = [
+    ...(triageFilter !== undefined && triageFilter !== 'all'
+      ? [
+          {
+            key: 'preset',
+            label: triageFilterLabels[triageFilter],
+            onRemove: () => onTriageFilterChange('all'),
+          },
+        ]
+      : []),
+    ...fleetFilterChips(filters, groupNames).map((filter) => ({
+      ...filter,
+      onRemove: () => removeFilter(filter.key),
+    })),
+  ]
 
   const updateSearch = (value: string) => {
     setSearch(value)
@@ -2920,23 +3186,67 @@ function FleetFilters({
         activeFilters={activeFilters}
         onClear={clearAll}
       >
+        {views}
         <label className="fleet-filters__search" htmlFor="fleet-search">
           <span className="sr-only">Search</span>
           <Icon name="search" />
           <Input
             id="fleet-search"
+            title={
+              triageFilter === undefined
+                ? 'Name, model, serial, ID, or device details'
+                : 'Device name'
+            }
             type="search"
             value={search}
             onChange={(event) => updateSearch(event.target.value)}
-            placeholder="Name, model, serial, ID, or device details"
+            placeholder={triageFilter === undefined ? 'Search' : 'Device name'}
           />
         </label>
+        {triageFilter === undefined ? null : (
+          <label className="fleet-filters__preset">
+            <span className="sr-only">Triage preset</span>
+            <NativeSelect
+              value={triageFilter}
+              onChange={(event) => {
+                const value = event.currentTarget.value
+                if (isTriageFilter(value)) onTriageFilterChange(value)
+              }}
+            >
+              {triageFilters.map((filter) => (
+                <NativeSelectOption key={filter} value={filter}>
+                  {filter === 'all'
+                    ? 'All triage devices'
+                    : triageFilterLabels[filter]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+        )}
         <details className="fleet-filters__more">
           <summary className={fleetDisclosureClassName}>
             <Icon name="filter" />
             Filters
             <Icon name="caret-down" />
           </summary>
+          <nav
+            className="fleet-filters__presets"
+            aria-label="Prebuilt device views"
+          >
+            <Link to={consoleHref('fleet', undefined, { liveness: 'stale' })}>
+              Stale devices
+            </Link>
+            <Link
+              to={consoleHref('fleet', undefined, {
+                compliance: 'policy-deviations:failing',
+              })}
+            >
+              Policy deviations
+            </Link>
+            <Link to={consoleHref('fleet', undefined, { retired: 'true' })}>
+              Retired devices
+            </Link>
+          </nav>
           <div className="fleet-filters__fields">
             <Field id="fleet-authority" label="Authority">
               <NativeSelect
@@ -3312,6 +3622,9 @@ function agentCell(
 function DeviceTable({
   canOpenGroup,
   fleetSearch,
+  triage,
+  triageCoverage,
+  matchingRows,
   rows,
   checkInWindow,
   policyAssignmentStates,
@@ -3330,6 +3643,9 @@ function DeviceTable({
 }: {
   readonly canOpenGroup: boolean
   readonly fleetSearch: string
+  readonly triage: boolean
+  readonly triageCoverage: TriageComplianceCoverage
+  readonly matchingRows: readonly AllDevicesRow[]
   readonly rows: readonly AllDevicesRow[]
   readonly checkInWindow: FleetCheckInWindow | undefined
   readonly policyAssignmentStates: ReadonlyMap<string, PolicyAssignmentState>
@@ -3350,45 +3666,66 @@ function DeviceTable({
   type Row = AllDevicesRow &
     Readonly<
       Partial<
-        Record<Exclude<FleetColumnKey | 'select', keyof AllDevicesRow>, never>
+        Record<
+          Exclude<FleetColumnKey | 'select' | 'status', keyof AllDevicesRow>,
+          never
+        >
       >
     >
+  // In a mixed result make both freshness states explicit. A current-only
+  // list can keep its ordinary rows compact without repeating a badge.
+  const compareFreshness = matchingRows.some(
+    (row) => row.agent?.facts?.status === 'stale',
+  )
+  const nameCounts = new Map<string, number>()
+  for (const row of matchingRows) {
+    const key = row.name.trim().toLocaleLowerCase()
+    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1)
+  }
   const columnByKey: Record<FleetColumnKey, TableColumn<Row, FleetSort>> = {
     name: {
       key: 'name',
       header: fleetColumnLabels.name,
+      primary: true,
       render: (row) => {
-        const inactivity = deviceMDMInactivity(row)
+        const anchor = `fleet-row-${encodeURIComponent(row.key)}`
+        const returnTo = `/devices${fleetSearch ? `?${fleetSearch}` : ''}#${anchor}`
+        const logicalName = rowLogicalName(row)
+        const sameName =
+          (nameCounts.get(row.name.trim().toLocaleLowerCase()) ?? 0) > 1
+        const recordId = row.agent?.id ?? row.mdm?.enrolmentId ?? row.ade?.id
+        const serial =
+          row.agent?.facts?.serialNumber ??
+          row.mdm?.serialNumber ??
+          row.ade?.serial
+        const distinction =
+          sameName && recordId ? `Record ${recordId.slice(-12)}` : ''
+        const context = [
+          logicalName ? `Logical name: ${logicalName}` : '',
+          sameName ? serial : '',
+          distinction,
+        ]
+          .filter(Boolean)
+          .join(' · ')
         return (
           <>
             <Link
+              id={anchor}
               className="fleet-table__device-link"
               to={row.href}
-              state={fleetSearch ? { fleetSearch } : undefined}
+              state={{ fleetSearch, fleetReturnTo: returnTo }}
+              title={row.name}
+              aria-describedby={context ? `${anchor}-context` : undefined}
             >
-              <Icon name="devices" size={18} />
-              {row.name}
+              <span>{row.name}</span>
             </Link>
-            {rowLogicalName(row) ? (
-              <>
-                <br />
-                <small>Logical name: {rowLogicalName(row)}</small>
-              </>
-            ) : null}
-            {inactivity === undefined ? null : (
-              <>
-                <br />
-                <Badge tone="warn">MDM inactive</Badge> Last MDM contact:{' '}
-                <Timestamp
-                  value={{ kind: 'rfc3339', value: inactivity.lastSeenAt }}
-                />
-              </>
-            )}
-            {row.mdm?.serialNumber ? (
-              <>
-                <br />
-                <span className="ui-machine-value">{row.mdm.serialNumber}</span>
-              </>
+            {context ? (
+              <small
+                className="fleet-table__identity-context"
+                id={`${anchor}-context`}
+              >
+                {context}
+              </small>
             ) : null}
           </>
         )
@@ -3430,7 +3767,11 @@ function DeviceTable({
                   : 'info'
           }
           warning={row.complianceValue === 'stale' ? 'age' : 'setup'}
-          label={allDevicesCellText(row, 'compliance')}
+          label={
+            triage
+              ? complianceCellLabel(row, triageCoverage)
+              : allDevicesCellText(row, 'compliance')
+          }
           quiet
         />
       ),
@@ -3449,13 +3790,20 @@ function DeviceTable({
               </span>
             ) : (
               <span>
-                <span className="ui-machine-value">
+                <span
+                  className="ui-machine-value"
+                  title={fleetDeviceFactsStatusLabel(device.facts.status)}
+                >
                   {fleetDeviceFactsLabel(device.platform, device.facts)}
                 </span>{' '}
                 {device.facts.status === 'current' ? (
-                  <span className="fleet-muted">
-                    {fleetDeviceFactsStatusLabel(device.facts.status)}
-                  </span>
+                  compareFreshness ? (
+                    <StatusWord
+                      status="ok"
+                      label={fleetDeviceFactsStatusLabel(device.facts.status)}
+                      quiet
+                    />
+                  ) : null
                 ) : (
                   <StatusWord
                     status="warn"
@@ -3482,6 +3830,30 @@ function DeviceTable({
       key: 'lastSeenAt',
       header: fleetColumnLabels.lastSeenAt,
       render: (row) => {
+        const inactivity = deviceMDMInactivity(row)
+        if (triage || inactivity !== undefined)
+          return (
+            <>
+              <span className="sr-only">
+                {row.agent === null ? 'MDM check-in: ' : 'Agent activity: '}
+              </span>
+              {row.lastSeenValue === null ? (
+                'Never'
+              ) : (
+                <Timestamp
+                  value={{ kind: 'rfc3339', value: row.lastSeenValue }}
+                />
+              )}
+              {inactivity === undefined ? null : (
+                <small className="fleet-table__identity-context">
+                  Last MDM contact:{' '}
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: inactivity.lastSeenAt }}
+                  />
+                </small>
+              )}
+            </>
+          )
         if (row.mdm !== null)
           return (
             <>
@@ -3549,6 +3921,11 @@ function DeviceTable({
           {allDevicesCellText(row, 'model')}
         </span>
       ),
+    },
+    enrolmentMethod: {
+      key: 'enrolmentMethod',
+      header: fleetColumnLabels.enrolmentMethod,
+      render: (row) => allDevicesCellText(row, 'enrolmentMethod'),
     },
     mdmEnrolment: {
       key: 'mdmEnrolment',
@@ -3738,6 +4115,40 @@ function DeviceTable({
   const visibleColumns = orderedFleetColumns(['name', ...visibleColumnKeys])
     .filter((key) => canReadRing || key !== 'updateRing')
     .map((key) => columnByKey[key])
+  visibleColumns.splice(1, 0, {
+    key: 'status',
+    header: 'Status',
+    render: (row) => {
+      if (row.managementValue === 'ade-pending')
+        return (
+          <Badge tone="warn" dot>
+            Awaiting enrolment
+          </Badge>
+        )
+      if (row.agent?.retiredAt)
+        return (
+          <Badge tone="neutral" dot>
+            Retired
+          </Badge>
+        )
+      if (
+        row.agent?.liveness === null &&
+        row.lastSeenValue === null &&
+        row.agent.authorityStatus !== 'revoked'
+      )
+        return (
+          <Badge tone="neutral" dot>
+            Contact unavailable
+          </Badge>
+        )
+      const status = triageStatus(row)
+      return (
+        <Badge tone={triageStatusTones[status]} dot>
+          {triageStatusLabels[status]}
+        </Badge>
+      )
+    },
+  })
   if (canSelect)
     visibleColumns.unshift({
       key: 'select',
@@ -3755,6 +4166,11 @@ function DeviceTable({
           <input
             type="checkbox"
             aria-label={`Select ${row.name}`}
+            aria-describedby={
+              (nameCounts.get(row.name.trim().toLocaleLowerCase()) ?? 0) > 1
+                ? `fleet-row-${encodeURIComponent(row.key)}-context`
+                : undefined
+            }
             checked={checked}
             disabled={unavailable || busy}
             onChange={() =>
@@ -3771,7 +4187,8 @@ function DeviceTable({
   return (
     <div className="fleet-table">
       <Table<Row, FleetSort>
-        caption="All devices"
+        caption={triage ? 'Devices by follow-up priority' : 'All devices'}
+        layout="cards"
         columns={visibleColumns}
         rows={rows}
         rowKey={(row) => row.key}
@@ -4266,6 +4683,7 @@ export function fleetFiltersToSearchParams(
     'sort',
     'direction',
     'cursor',
+    ...sourceDepthParameters,
     sortedDisplayPageParam,
   ])
     parameters.delete(key)
@@ -4327,6 +4745,25 @@ export function fleetFiltersToSearchParams(
     parameters.set('sort', filters.sort)
   if (filters.direction !== 'desc')
     parameters.set('direction', filters.direction)
+  // Reset the display page on a filter edit, but replay each source to
+  // its loaded depth if that source still has the same query.
+  const preserve = (key: (typeof sourceDepthParameters)[number]) => {
+    const pages = sourceDepth(current, key)
+    if (pages > 1) parameters.set(key, String(pages))
+  }
+  if (
+    current.has('agentPages') &&
+    agentSourceQuery(current) === agentSourceQuery(parameters)
+  )
+    preserve('agentPages')
+  const sameSearch = current.get('search') === parameters.get('search')
+  const triage = current.get('view') === 'triage'
+  if (
+    (triage || sameSearch) &&
+    current.get('retired') === parameters.get('retired')
+  )
+    preserve('mdmPages')
+  if (!triage && sameSearch) preserve('adePages')
   return parameters
 }
 

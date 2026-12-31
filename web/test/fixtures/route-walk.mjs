@@ -250,6 +250,11 @@ export function testRouteWalk(chromium, group) {
           })
         if ((await breakdown.count()) > 0)
           await breakdown.locator('summary').first().click()
+        const tools = page.locator('details.fleet-tools:not([open])').filter({
+          has: page.locator('a[href="' + href + '"]'),
+        })
+        if ((await tools.count()) > 0)
+          await tools.locator('summary').first().click()
         if (menu) {
           await openMenu(menu)
           await menus[menu].link(href).click({ timeout: 5000 })

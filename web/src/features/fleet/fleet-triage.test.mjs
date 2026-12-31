@@ -228,7 +228,7 @@ test('the Devices route offers the triage view beside the full list', async () =
       ),
     ),
   )
-  assert.match(markup, /Fleet triage/)
+  assert.match(markup, /<h1[^>]*>All devices<\/h1>/)
   assert.match(markup, /<a\b[^>]*aria-current="page"[^>]*>Triage<\/a>/)
   assert.match(markup, /href="\/devices\?view=triage"[^>]*>[^<]*Triage/)
   assert.match(markup, /href="\/devices"[^>]*>[^<]*Full list/)
