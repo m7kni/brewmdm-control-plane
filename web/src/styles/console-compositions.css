@@ -115,7 +115,7 @@
 .console-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
+  gap: var(--console-section-gap, var(--space-4));
 }
 .console-page-header {
   display: flex;
@@ -188,7 +188,7 @@
 /* Panels, tables and notes that follow one another need space between them. A
    page's own margins still win. */
 :where(.console-list-page__collection, .console-detail-page__body) > * + * {
-  margin-block-start: var(--space-4);
+  margin-block-start: var(--console-section-gap, var(--space-4));
 }
 
 .console-fact-list {
@@ -282,6 +282,31 @@
 .console-table--dense [data-slot='table-cell'] {
   padding-block: var(--space-1);
 }
+
+/* Desktop density changes data rows while keeping headers, controls and
+   narrow touch layouts at their normal size. */
+@media (min-width: 40rem) and (pointer: fine) {
+  html[data-density='compact'] .ui-table-wrap [data-slot='table-body'] > tr {
+    height: var(--row-quiet);
+  }
+  html[data-density='comfortable']
+    .ui-table-wrap
+    [data-slot='table-body']
+    > tr {
+    height: var(--row-narrow);
+  }
+  html[data-density='compact']
+    .ui-table-wrap:not(.console-table--dense)
+    [data-slot='table-cell'] {
+    padding-block: calc(var(--space-1) / 2);
+  }
+  html[data-density='comfortable']
+    .ui-table-wrap:not(.console-table--dense)
+    [data-slot='table-cell'] {
+    padding-block: var(--space-2);
+  }
+}
+
 .console-table--row-link [data-slot='table-body'] [data-slot='table-row'] {
   position: relative;
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button as PublishedButton } from '@m7kni/ui'
 import { createPortal } from 'react-dom'
-import { AppearanceControl, useAppearancePreference } from './app/Navigation'
+import { DisplayControl } from './app/Navigation'
 import mark from './app/brewmdm-mark.svg'
 import {
   AuthClientError,
@@ -10,6 +10,7 @@ import {
 } from './auth-client'
 import { Button, Icon, Panel, Timestamp } from './components'
 import { useAccountElevation } from './features/auth/account-elevation'
+import { useAppearancePreference, useDisplayDensity } from './lib/appearance'
 import { subscribeUnauthenticated } from './lib/session-signal'
 import { enrolPagePath } from './lib/user-enrolment'
 import {
@@ -379,6 +380,10 @@ function AuthenticatedSession({
     return () => window.clearInterval(timer)
   }, [])
   const expiresSoon = sessionExpiresSoon(session.idleExpiresAt, now)
+  const { appearance, changeAppearance } = useAppearancePreference()
+  const { density, changeDensity, sessionOnly } = useDisplayDensity(
+    session.userId,
+  )
   const displayName = session.displayName?.trim().replace(/^SSO:\s*/u, '')
   const role =
     session.assignments && session.assignments.length > 1
@@ -410,7 +415,29 @@ function AuthenticatedSession({
         ) : null}
       </summary>
       <div className="session-menu__content">
-        {target !== null ? <SessionAppearanceControl /> : null}
+        {target !== null ? (
+          <>
+            <DisplayControl
+              heading="Appearance"
+              label="Appearance preference"
+              options={['system', 'light', 'dark'] as const}
+              value={appearance}
+              onChange={changeAppearance}
+            />
+            <DisplayControl
+              heading="Display density"
+              options={['compact', 'comfortable'] as const}
+              value={density}
+              onChange={changeDensity}
+            />
+            {sessionOnly ? (
+              <p className="session-menu__warning" role="status">
+                This browser could not save your spacing. It applies for this
+                session only.
+              </p>
+            ) : null}
+          </>
+        ) : null}
         <p className="session-menu__expiry">
           Session expires{' '}
           {session.idleExpiresAt === null ? (
@@ -458,13 +485,6 @@ function AuthenticatedSession({
     </details>
   )
   return target === null ? content : createPortal(content, target)
-}
-
-function SessionAppearanceControl() {
-  const { appearance, changeAppearance } = useAppearancePreference()
-  return (
-    <AppearanceControl appearance={appearance} onChange={changeAppearance} />
-  )
 }
 
 function sessionEndHintStorage(): Storage | null {
