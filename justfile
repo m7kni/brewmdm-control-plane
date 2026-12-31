@@ -115,7 +115,7 @@ golangci_version := "v2.16.0"
 # renovate: datasource=go depName=github.com/sqlc-dev/sqlc
 sqlc_version := "v1.32.0"
 # renovate: datasource=github-releases depName=jdx/arbitre
-arbitre_version := "3.2.0"
+arbitre_version := "3.3.0"
 # just: the runner image carries it and is the only pin CI checks (workflows assert that just is
 # the image's copy, not a version). This value drives cloud setup and fmt-check's local warning.
 just_version := "1.58.0"

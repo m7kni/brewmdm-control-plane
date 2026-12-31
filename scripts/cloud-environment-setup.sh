@@ -14,7 +14,7 @@ readonly NODE_VERSION="26.10.0"
 readonly JUST_VERSION="1.58.0"
 readonly GOLANGCI_LINT_VERSION="v2.16.0"
 readonly SQLC_VERSION="v1.32.0"
-readonly ARBITRE_VERSION="3.2.0"
+readonly ARBITRE_VERSION="3.3.0"
 
 export DEBIAN_FRONTEND=noninteractive
 export PATH="/usr/local/go/bin:/usr/local/bin:${PATH}"
