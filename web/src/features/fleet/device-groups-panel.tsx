@@ -1106,6 +1106,7 @@ export function DeviceGroupsPanel({
           {switchTo === null ? null : (
             <Dialog
               open
+              portal
               title="Switch group editor?"
               onClose={() => setSwitchTo(null)}
               actions={

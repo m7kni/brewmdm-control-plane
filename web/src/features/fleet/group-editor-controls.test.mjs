@@ -256,6 +256,19 @@ test(
     await expect(
       drawer.getByRole('textbox', { name: 'Group name' }),
     ).toHaveValue(group.name)
+    const currentName = drawer.getByRole('textbox', { name: 'Group name' })
+    const reload = drawer.getByRole('button', { name: 'Reload revision' })
+    await currentName.fill('Pending revision')
+    await reload.click()
+    const keep = page.getByRole('button', { name: 'Keep draft' })
+    await expect(keep).toBeVisible({ timeout: 3000 })
+    await keep.click({ timeout: 3000 })
+    await expect(currentName).toHaveValue('Pending revision')
+    await reload.click()
+    await page
+      .getByRole('button', { name: 'Discard draft and switch' })
+      .click({ timeout: 3000 })
+    await expect(currentName).toHaveValue(group.name)
     await expect(directory).toHaveValue(removedGroupId)
     await expect(directory.locator('option:checked')).toHaveText(
       'Directory group no longer available',
