@@ -42,28 +42,6 @@ const assignments = [
   { id: alpineId, kind: 'app', name: 'Alpine toolkit', relation: 'excluded' },
 ]
 
-const settings = Array.from({ length: 40 }, (_, index) => ({
-  key: `fixture.interval${index}`,
-  label: `Fixture setting ${index}`,
-  scope: 'Whole fleet',
-  group: 'push-certificate',
-  groupLabel: 'Push certificate',
-  description: 'A synthetic runtime setting.',
-  effect: null,
-  kind: 'integer',
-  unit: 'seconds',
-  minimum: null,
-  maximum: null,
-  maxItems: null,
-  maxLength: null,
-  default: 60,
-  value: 60,
-  isDefault: true,
-  revision: 0,
-  updatedAt: null,
-  updatedBy: null,
-}))
-
 function revision(number) {
   return {
     groupId,
@@ -167,14 +145,13 @@ test(
     const partialAssignedGate = Promise.withResolvers()
     const historyGate = Promise.withResolvers()
     const earlierGate = Promise.withResolvers()
-    const settingsGate = Promise.withResolvers()
     t.after(() => {
       assignedGate.resolve()
       partialAssignedGate.resolve()
       historyGate.resolve()
       earlierGate.resolve()
-      settingsGate.resolve()
     })
+    let settingsReads = 0
     let deletionConflict
     let deletionRevision
     let assignedState = 'complete'
@@ -225,9 +202,9 @@ test(
           },
         })
       if (path === '/api/v1/settings/runtime') {
-        await settingsGate.promise
+        settingsReads++
         return route.fulfill({
-          json: { settings, features: [], writeAvailable: false },
+          json: { settings: [], features: [], writeAvailable: false },
         })
       }
       if (path === '/api/v1/device-groups')
@@ -556,19 +533,16 @@ test(
       0,
     )
 
-    // Its link to the Git plan arrives at that section of a long page, also
-    // once the settings listed above the section have been read. Safari before
-    // 27 does not hold the scroll position by itself when content is added.
+    // Planning is a Library task and does not load the Settings directory.
+    const readsBeforePlan = settingsReads
     await page.getByRole('link', { name: 'Plan changes from Git' }).click()
-    await expect(page).toHaveURL(`${origin}/settings/all#git-plan`)
+    await expect(page).toHaveURL(`${origin}/library/change-review#git-plan`)
     const plan = page.getByRole('heading', { name: 'Plan changes from Git' })
     await expect(plan).toBeInViewport()
-    await page.addStyleTag({ content: '* { overflow-anchor: none }' })
-    settingsGate.resolve()
     await expect(
-      page.getByRole('link', { name: 'Fixture setting 39' }),
-    ).toBeAttached()
-    await expect(plan).toBeInViewport()
+      page.getByRole('button', { name: 'Prepare plan' }),
+    ).toBeVisible()
+    assert.equal(settingsReads, readsBeforePlan)
   },
 )
 

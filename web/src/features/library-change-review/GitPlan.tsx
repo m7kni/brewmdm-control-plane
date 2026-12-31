@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { NativeSelect } from '@m7kni/ui'
 import { Link } from 'react-router'
-import { useCapability } from '../../auth/CapabilityContext'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Badge,
   Button,
@@ -608,7 +608,7 @@ export function GitPlan() {
   const [busy, setBusy] = useState(false)
   const [groups, setGroups] = useState<AdoptableGroup[]>([])
   const [chosen, setChosen] = useState<string[]>([])
-  const mayApply = useCapability('fleet-config:apply')
+  const mayApply = useCapabilities().hasFleetCapability('fleet-config:apply')
   async function prepare() {
     setBusy(true)
     setView({})

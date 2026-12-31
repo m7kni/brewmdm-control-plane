@@ -32,7 +32,7 @@ import { CreateDrawer } from '../../components/create-drawer'
 import { DocumentationLink } from '../../components/documentation-link'
 import type { CodeOwnership } from '../code-ownership/ownership'
 import { OwnershipSuspension } from '../code-ownership/suspension'
-import { settingsDirectoryPath } from '../settings-directory/SettingsFinder'
+import { GitPlanLink } from '../library-change-review/GitPlanLink'
 import {
   consoleAPIErrorIsPermission,
   consoleAPIErrorIsStepUp,
@@ -215,7 +215,7 @@ function profileColumns(
                 <span>
                   The configuration repository sets this platform&apos;s
                   default, under the key {row.defaultOwnership.resourceKey}.{' '}
-                  <Link to={settingsDirectoryPath}>Plan changes from Git</Link>
+                  <GitPlanLink />
                 </span>
               ) : onDefault !== undefined ? (
                 <Button

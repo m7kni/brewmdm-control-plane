@@ -1,5 +1,4 @@
-import { useEffect } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { Input } from '@m7kni/ui'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -32,9 +31,6 @@ import {
   type SettingDomain,
   type SettingEntry,
 } from './settings-directory'
-import { ExportComparison } from './ExportComparison'
-import { GitComparison } from './GitComparison'
-import { GitPlan } from './GitPlan'
 import './settings-directory.css'
 
 const defaultApi = createRuntimeSettingsApi()
@@ -109,45 +105,7 @@ export function Directory({
     hasCapability,
   )
   const shown = query.trim() === '' ? entries : matchingEntries(query, entries)
-  const canPlan = hasCapability('fleet-config:plan', 'fleet')
-  const showGit =
-    canPlan &&
-    'compare groups from github repository preprod prod environment fleet configuration plan'.includes(
-      query.trim().toLowerCase(),
-    )
-  const showExports =
-    canPlan &&
-    query
-      .trim()
-      .toLowerCase()
-      .split(/\s+/u)
-      .every((word) =>
-        'compare git exports fleet configuration ade profiles groups assignments preprod prod'.includes(
-          word,
-        ),
-      )
-  const showGitPlan =
-    canPlan &&
-    query
-      .trim()
-      .toLowerCase()
-      .split(/\s+/u)
-      .every((word) =>
-        'plan changes apply adopt existing groups from git github repository environment preprod prod sync'.includes(
-          word,
-        ),
-      )
-  // Following a link here from another page does not scroll by itself. The
-  // settings above the section grow when they are first read, and Safari
-  // before 27 does not keep the section in place then.
-  const { hash, key: visit } = useLocation()
-  const settled = read !== 'loading'
-  useEffect(() => {
-    if (showGitPlan && hash === '#git-plan')
-      document.getElementById('git-plan')?.scrollIntoView()
-  }, [showGitPlan, hash, visit, settled])
-  const count =
-    shown.length + Number(showGit) + Number(showExports) + Number(showGitPlan)
+  const count = shown.length
   const noun = count === 1 ? 'setting' : 'settings'
   const incomplete = read === 'failed' || read === 'partial'
   return (
@@ -157,13 +115,6 @@ export function Directory({
       description="Find a setting by what you want to do. Each one opens the page that edits it."
       toolbarActions={
         <>
-          {showExports ? (
-            <a href="#compare-exports">Compare Git exports</a>
-          ) : null}
-          {showGit ? (
-            <a href="#compare-groups">Compare groups from GitHub</a>
-          ) : null}
-          {showGitPlan ? <a href="#git-plan">Plan changes from Git</a> : null}
           <Link
             to={consoleHref('settings-setup', undefined, {
               q: query || undefined,
@@ -226,10 +177,7 @@ export function Directory({
             </Panel>
           ))}
         </div>
-      ) : !showGit &&
-        !showExports &&
-        !showGitPlan &&
-        (read === 'ready' || read === 'denied') ? (
+      ) : read === 'ready' || read === 'denied' ? (
         <EmptyState
           title="No matching setting"
           description="Try another word for the task, or clear the search."
@@ -239,19 +187,6 @@ export function Directory({
             </Button>
           }
         />
-      ) : null}
-      {canPlan ? (
-        <>
-          <div id="compare-exports" hidden={!showExports}>
-            <ExportComparison />
-          </div>
-          <div id="compare-groups" hidden={!showGit}>
-            <GitComparison />
-          </div>
-          <div id="git-plan" hidden={!showGitPlan}>
-            <GitPlan />
-          </div>
-        </>
       ) : null}
     </ListPage>
   )

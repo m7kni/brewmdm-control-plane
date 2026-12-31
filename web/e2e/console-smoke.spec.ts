@@ -3268,8 +3268,7 @@ async function openGitPlanReview(page: Page) {
       },
     }),
   )
-  await page.goto('/settings/all')
-  await page.getByRole('link', { name: 'Plan changes from Git' }).click()
+  await page.goto('/library/change-review#git-plan')
   await page.getByRole('button', { name: 'Prepare plan' }).click()
   return request
 }
@@ -3433,7 +3432,7 @@ test('Git plan apply confirms named deletions and app removals before submitting
   expect(requests[1]).toEqual(requests[0])
 })
 
-test('All settings shows directory rows before fleet comparisons at desktop width', async ({
+test('Change review lives in Library, is searchable and keeps old Git links', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -3449,53 +3448,85 @@ test('All settings shows directory rows before fleet comparisons at desktop widt
   const table = page.getByRole('table', {
     name: 'Enrolment and Apple setup settings',
   })
-  const exportsHeading = page.getByRole('heading', {
-    name: 'Compare Git exports',
-    exact: true,
-  })
-  await expect(exportsHeading).toBeVisible()
   await page.evaluate(async () => {
     await document.fonts.ready
   })
   const initial = await table.locator('tbody tr').evaluateAll((rows) => ({
     scrollY: window.scrollY,
-    firstRowTop: rows[0]?.getBoundingClientRect().top,
     completeRows: rows.filter((row) => {
       const bounds = row.getBoundingClientRect()
       return bounds.top >= 0 && bounds.bottom <= window.innerHeight
     }).length,
   }))
-  const comparisonTop = (await exportsHeading.boundingBox())?.y
-  stdout.write(
-    `settings-directory-density ${JSON.stringify({ ...initial, comparisonTop })}
-`,
-  )
   expect(initial.scrollY).toBe(0)
-  expect(initial.firstRowTop).toBeLessThan(comparisonTop ?? 0)
   expect(initial.completeRows).toBeGreaterThan(0)
+  await expect(
+    page.getByRole('heading', { name: 'Compare Git exports' }),
+  ).toHaveCount(0)
 
-  await page
-    .getByRole('link', { name: 'Compare Git exports', exact: true })
-    .click()
-  await expect(exportsHeading).toBeInViewport()
-  await expect(page.getByLabel('Preprod export', { exact: true })).toBeVisible()
-
-  await finder.fill('github')
-  const repo = page.getByRole('textbox', { name: 'GitHub repository' })
-  await repo.fill('fixture-owner/fixture-groups')
-  await expect(exportsHeading).toBeHidden()
   await finder.fill('download enrolment profile')
-  await expect(repo).toBeHidden()
   await expect(
     page.getByRole('link', { name: 'Enrolment profiles', exact: true }),
   ).toHaveAttribute('href', '/devices/enrolment')
-  await finder.fill('github')
+
+  await page.getByRole('button', { name: /^Search/ }).click()
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  await palette.getByRole('combobox').fill('compare git exports')
+  await palette.getByRole('option', { name: /Change review/u }).click()
+  await expect(page).toHaveURL('/library/change-review')
+
+  const tools = page.getByRole('navigation', { name: 'Change review tools' })
+  await tools.getByRole('link', { name: 'Compare Git exports' }).click()
+  const exportsHeading = page.getByRole('heading', {
+    name: 'Compare Git exports',
+    exact: true,
+  })
+  await expect(exportsHeading).toBeInViewport()
+  await expect(page.getByLabel('Preprod export', { exact: true })).toBeVisible()
+  await tools.getByRole('link', { name: 'Compare groups from GitHub' }).click()
+  const repo = page.getByRole('textbox', { name: 'GitHub repository' })
+  await repo.fill('fixture-owner/fixture-groups')
+  await expect(exportsHeading).toBeHidden()
+  await tools.getByRole('link', { name: 'Plan changes from Git' }).click()
+  await expect(page.getByRole('button', { name: 'Prepare plan' })).toBeVisible()
+  await expect(repo).toBeHidden()
+  await page.goBack()
   await expect(repo).toHaveValue('fixture-owner/fixture-groups')
   await expect(repo).toBeVisible()
 
-  await page.goto('/settings/all?q=compare+git+exports')
-  await expect(exportsHeading).toBeInViewport()
-  await expect(repo).toBeHidden()
+  for (const [fragment, name] of [
+    ['compare-exports', 'Compare Git exports'],
+    ['compare-groups', 'Compare groups from GitHub'],
+    ['git-plan', 'Plan changes from Git'],
+  ]) {
+    await page.goto('/settings/all?q=github#' + fragment)
+    await expect(page).toHaveURL('/library/change-review?q=github#' + fragment)
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  }
+})
+
+test('Change review withholds Library tools and search results without planning access', async ({
+  page,
+}) => {
+  await installConsole(page, { operatorPreset: true })
+  await signIn(page)
+  await page.goto('/settings/all#git-plan')
+  await expect(page).toHaveURL('/library/change-review#git-plan')
+  await expect(
+    page.getByRole('heading', { name: 'Change review', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('fleet-config:plan', { exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Prepare plan' })).toHaveCount(
+    0,
+  )
+  await page.getByRole('button', { name: /^Search/ }).click()
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  await palette.getByRole('combobox').fill('plan changes from git')
+  await expect(
+    palette.getByRole('option', { name: /Change review/u }),
+  ).toHaveCount(0)
 })
 
 test('an operator signs in, moves through the shell and opens a device record', async ({
