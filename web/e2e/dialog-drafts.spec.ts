@@ -41,24 +41,28 @@ async function fixture(page: Page) {
 const editors = [
   {
     path: '/settings/notifications',
+    search: 'Notifications',
     button: 'Create subscription',
     field: '#notification-url',
     value: 'https://example.test/notify',
   },
   {
     path: '/settings/service-certificates',
+    search: 'Service certificates',
     button: 'Configure certificate',
     field: '#service-certificate-slug',
     value: 'example-ca',
   },
   {
     path: '/settings/enrolment-identity-issuer',
+    search: 'Enrolment identity issuer',
     button: 'Configure external CA',
     field: '#enrolment-issuer-name',
     value: 'Example CA',
   },
   {
     path: '/settings/remediation',
+    search: 'Automatic remediation',
     button: 'Edit rate limit',
     field: 'input[type=number]',
     value: '45',
@@ -67,7 +71,8 @@ const editors = [
 for (const editor of editors) {
   test('protect the draft in ' + editor.button, async ({ page }) => {
     await fixture(page)
-    await page.goto('/settings/all')
+    const results = '/settings/all?' + new URLSearchParams({ q: editor.search })
+    await page.goto(results)
     const enter = async () => {
       await page
         .locator('#console-content a[href="' + editor.path + '"]')
@@ -105,7 +110,7 @@ for (const editor of editors) {
       await leave()
       await expect(form).toHaveCount(0)
       if (action === 'Back') {
-        await expect(page).toHaveURL('/settings/all')
+        await expect(page).toHaveURL(results)
         await enter()
       }
       await open.click()
@@ -124,7 +129,7 @@ for (const editor of editors) {
         })
         .click()
       await expect(form).toHaveCount(0)
-      if (action === 'Back') await expect(page).toHaveURL('/settings/all')
+      if (action === 'Back') await expect(page).toHaveURL(results)
     }
   })
 }

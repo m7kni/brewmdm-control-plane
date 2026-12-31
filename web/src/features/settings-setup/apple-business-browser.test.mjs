@@ -161,7 +161,7 @@ test(
       // prevents the first document from rendering. Never retry the write.
       for (let attempt = 1; ; attempt++) {
         try {
-          await page.goto(`${origin}/settings/all`, {
+          await page.goto(`${origin}/settings/all?q=apple+business`, {
             waitUntil: 'commit',
             timeout: 5_000,
           })
@@ -198,6 +198,18 @@ test(
       await connection
         .getByRole('textbox', { name: 'Key file version' })
         .fill('fixture-version')
+      await page
+        .getByRole('navigation', { name: 'Sections', exact: true })
+        .getByRole('link', { name: 'Settings', exact: true })
+        .click()
+      const blocker = page.getByRole('dialog', {
+        name: 'Discard unsaved changes?',
+      })
+      await expect(blocker).toBeVisible()
+      await blocker.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(
+        connection.getByRole('textbox', { name: 'Key file version' }),
+      ).toHaveValue('fixture-version')
       const [submission] = await Promise.all([
         page.waitForRequest(
           (request) =>

@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Input } from '@m7kni/ui'
 import { Button, Field } from '../../components'
 import { consoleHref } from '../../lib/console-links'
@@ -6,8 +6,21 @@ import './settings-directory.css'
 
 export const settingsDirectoryPath = consoleHref('settings-directory')
 
+/** Preserve the directory's search, grouping and sort when opening an editor. */
+export function useSettingsReturn() {
+  const { state } = useLocation()
+  const search = state?.settingsReturn
+  return typeof search === 'string' && search.startsWith('?')
+    ? `${settingsDirectoryPath}${search}`
+    : settingsDirectoryPath
+}
+
 /** The way from the Settings rail to every setting, by task. */
-export function SettingsFinder() {
+export function SettingsFinder({
+  showDirectory = true,
+}: {
+  readonly showDirectory?: boolean
+}) {
   const navigate = useNavigate()
   const [parameters] = useSearchParams()
   const query = parameters.get('q') ?? ''
@@ -34,7 +47,9 @@ export function SettingsFinder() {
       <Button type="submit" variant="secondary">
         Find
       </Button>
-      <Link to={settingsDirectoryPath}>All settings</Link>
+      {showDirectory ? (
+        <Link to={settingsDirectoryPath}>All settings</Link>
+      ) : null}
     </form>
   )
 }

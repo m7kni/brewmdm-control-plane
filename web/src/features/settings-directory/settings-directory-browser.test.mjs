@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
@@ -81,6 +82,8 @@ test(
       })
       const context = await browser.newContext({ serviceWorkers: 'block' })
       const page = await context.newPage()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.emulateMedia({ colorScheme: 'light' })
       page.setDefaultTimeout(7_500)
       const repository = {
         ...restricted,
@@ -93,6 +96,22 @@ test(
         followsDefault: false,
         revision: 1,
       }
+      const moreSettings = Array.from({ length: 100 }, (_, index) =>
+        setting(
+          `sample.numeric${index}`,
+          `Example control ${index}`,
+          'This server',
+          'maintenance-sample',
+        ),
+      )
+      const features = Array.from({ length: 70 }, (_, index) => ({
+        id: `sample-${index}`,
+        name: `Sample feature ${index}`,
+        detail: 'A representative optional feature.',
+        state: index % 2 === 0 ? 'on' : 'unavailable',
+        issue: null,
+        settingKey: index === 0 ? editable.key : null,
+      }))
       await context.route('**/*', (route) => {
         const request = route.request()
         const url = new URL(request.url())
@@ -127,7 +146,11 @@ test(
                 displayName: 'Fixture operator',
                 role: 'custom',
                 ownerAuthority: false,
-                capabilities: ['governance.read', 'governance.mutate'],
+                capabilities: [
+                  'governance.read',
+                  'governance.mutate',
+                  'operations.read',
+                ],
                 scope: 'general',
                 idleExpiresAt: '2099-01-01T12:00:00Z',
                 absoluteExpiresAt: '2099-01-01T13:00:00Z',
@@ -136,8 +159,8 @@ test(
           if (url.pathname === '/api/v1/settings/runtime')
             return route.fulfill({
               json: {
-                settings: [...settings, repository],
-                features: [],
+                settings: [...settings, repository, ...moreSettings],
+                features,
                 writeAvailable: true,
               },
             })
@@ -154,19 +177,129 @@ test(
             response.request().headers()['referer']?.split('?')[0] ===
               `${origin}/settings/all`,
         )
-      await page.goto(`${origin}/settings`)
+      await page.goto(`${origin}/settings`, { waitUntil: 'commit' })
       await Promise.all([
         waitForDirectoryRead(),
-        page.getByRole('link', { name: 'All settings', exact: true }).click(),
+        page
+          .getByRole('main')
+          .getByRole('link', { name: 'All settings', exact: true })
+          .click({ timeout: 12_000 }),
       ])
       await expect(
         page.getByRole('heading', { name: 'All settings' }),
       ).toBeVisible()
-      // The proposal links can render before the runtime settings are read.
+      const categories = page.getByRole('navigation', {
+        name: 'Settings categories',
+      })
       await expect(
-        page.getByRole('link', { name: editable.label, exact: true }),
+        categories.getByRole('link', { name: /^Connections/ }),
       ).toBeVisible()
+      await expect(
+        categories.getByRole('link', { name: /^Governance/ }),
+      ).toBeVisible()
+      await expect(page.getByRole('table')).toHaveCount(0)
+      const content = page.locator('#console-content')
+      const height = () => content.evaluate((element) => element.scrollHeight)
+      const directoryHeight = await height()
+      await expect(
+        content.getByRole('searchbox', { name: 'Find a setting' }),
+      ).toBeInViewport()
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+
+      const account = page
+        .locator('.session-menu summary')
+        .filter({ hasText: 'Fixture operator' })
+      await account.click()
+      await page
+        .getByRole('group', { name: 'Appearance preference' })
+        .getByRole('button', { name: 'Dark', exact: true })
+        .click()
+      await page
+        .getByRole('group', { name: 'Display density' })
+        .getByRole('button', { name: 'Comfortable', exact: true })
+        .click()
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-density',
+        'comfortable',
+      )
+      await account.click()
+
+      await page.goto(`${origin}/settings/features`)
+      const featureRows = content
+        .getByRole('table', { name: 'Features on this server' })
+        .locator('tbody tr')
+      await expect(featureRows).toHaveCount(8)
+      const featureHeight = await height()
+      // Feature status opens a setting by fragment, without a focus parameter.
+      const action = featureRows
+        .first()
+        .locator('a[href="/settings/features#setting-' + editable.key + '"]')
+      await action.click({ timeout: 6000 })
+      const field = page.getByLabel(editable.label, { exact: true })
+      await field.fill('4')
+      await page.goBack()
+      const guard = page.getByRole('dialog', {
+        name: 'Discard unsaved changes?',
+      })
+      await expect(guard).toBeVisible()
+      await guard.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(guard).toBeHidden()
+      await expect(page).toHaveURL(
+        origin + '/settings/features#setting-' + editable.key,
+      )
+      await expect(field).toHaveValue('4')
+      await page.goBack()
+      await expect(guard).toBeVisible()
+      await guard.getByRole('button', { name: 'Discard', exact: true }).click()
+      await expect(featureRows).toHaveCount(8)
+      await content.getByRole('button', { name: 'Next', exact: true }).click()
+      await expect(featureRows.first()).toContainText('Sample feature 8')
+      await page.goto(`${origin}/settings/features#feature-sample-69`)
+      await expect(featureRows).toHaveCount(1)
+      await expect(featureRows.first()).toContainText('Sample feature 69')
+      await expect(featureRows.first()).toContainText('Unavailable')
+      await page.goto(`${origin}/settings/all`)
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(
+        categories.getByRole('link', { name: /^Connections/ }),
+      ).toBeInViewport()
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-density',
+        'comfortable',
+      )
+      const overflow = () =>
+        content.evaluate((element) => element.scrollWidth > element.clientWidth)
+      assert.equal(await overflow(), false)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      console.log(
+        `Settings synthetic heights (1440 × 900) directory ${directoryHeight}px, feature status ${featureHeight}px, ${moreSettings.length + settings.length + 1} settings and ${features.length} features`,
+      )
+      assert.ok(directoryHeight < 900)
+      assert.ok(featureHeight < 1100)
+
       const search = page.getByRole('searchbox', { name: 'Find a setting' })
+      await search.fill('APNs')
+      await expect(
+        page.getByText('No matching setting', { exact: true }),
+      ).toBeVisible()
+      await expect(
+        page.locator('#console-content a[href="/settings/mdm-onboarding"]'),
+      ).toHaveCount(0)
+      for (const [term, href] of [
+        ['FileVault', '/library/configuration/import'],
+        [
+          'Platform SSO',
+          '/settings/features#setting-mdm.ade.platformSso.tenant',
+        ],
+      ]) {
+        await search.fill(term)
+        await expect(
+          page.locator(`#console-content a[href="${href}"]`).first(),
+        ).toBeVisible()
+        await expect(categories).toHaveCount(0)
+      }
       for (const term of ['package assignment', 'App Store assignment']) {
         await search.fill(term)
         const proposal = page.getByRole('link', {
@@ -310,7 +443,51 @@ test(
       await expect(
         page.getByLabel(editable.label, { exact: true }),
       ).toBeEditable()
+      const editorHeight = await height()
+      assert.ok(editorHeight < 1100)
+      console.log(
+        `Settings synthetic height for focused runtime editor ${editorHeight}px`,
+      )
+      await page.setViewportSize({ width: 390, height: 844 })
+      assert.equal(await overflow(), false)
+      await expect(
+        page.getByLabel(editable.label, { exact: true }),
+      ).toBeVisible()
+      await page.setViewportSize({ width: 1440, height: 900 })
 
+      const related = page.getByRole('navigation', { name: 'Related settings' })
+      const peer = related.getByRole('link', { name: restricted.label })
+      const value = page.getByLabel(editable.label, { exact: true })
+      await value.fill('2')
+      await peer.click()
+      const blocker = page.getByRole('dialog', {
+        name: 'Discard unsaved changes?',
+      })
+      await expect(blocker).toBeVisible()
+      await blocker.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(value).toHaveValue('2')
+      const cancelEdit = page.getByRole('button', { name: 'Cancel edit' })
+      await cancelEdit.click()
+      await expect(cancelEdit).toHaveCount(0)
+      await expect(page.getByTestId('runtime-settings-drafts')).toHaveCount(0)
+      await value.fill('3')
+      await page.getByRole('link', { name: 'Back to settings results' }).click()
+      await expect(blocker).toBeVisible()
+      await blocker.getByRole('button', { name: 'Discard and leave' }).click()
+      await expect(search).toHaveValue('fixture setting')
+      await expect(maintenanceLinks).toHaveText([
+        'First fixture setting',
+        'Second fixture setting',
+      ])
+      await page.getByRole('link', { name: restricted.label }).click()
+      await expect(
+        page.getByLabel(restricted.label, { exact: true }),
+      ).toBeDisabled()
+      await expect(
+        page.getByRole('button', { name: 'Save', exact: true }),
+      ).toHaveCount(0)
+
+      await page.goto(`${origin}/settings/features#git-proposal-token`)
       await expect(
         page.getByText('Anyone with this token can', { exact: false }),
       ).toContainText(
@@ -321,6 +498,7 @@ test(
       ).toContainText(
         'BrewMDM only creates a new branch, commits the edit there and opens a pull request. It never writes to the saved branch or merges.',
       )
+      await page.goto(`${origin}/settings/features#git-webhook`)
       const button = (name) => page.getByRole('button', { name, exact: true })
       await button('Create webhook secret').click()
       const partial = page.getByRole('heading', { name: 'Refresh is partial' })
@@ -340,6 +518,7 @@ test(
       await expect(button('Replace secret')).toBeVisible()
       await expect(button('Copy secret')).toHaveCount(0)
 
+      await page.goto(`${origin}/settings/features#setting-${repository.key}`)
       const tokenSaved = page.getByText(
         'A token is saved. It cannot be shown again.',
       )

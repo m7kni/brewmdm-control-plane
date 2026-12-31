@@ -7,3 +7,53 @@
 .settings-directory td {
   white-space: normal;
 }
+
+.settings-area-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3);
+}
+
+.settings-area-link {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-container);
+  background: var(--color-bg-surface);
+}
+
+.settings-area-link:hover {
+  background: var(--color-bg-hover);
+}
+
+.settings-area-link span {
+  color: var(--color-fg-soft);
+}
+
+.settings-area-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.settings-setup-checklist,
+.settings-setup-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+}
+
+.settings-setup-checklist li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings-directory-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+}
