@@ -15,8 +15,8 @@ import type {
 import {
   canonicalDeviceRecordSearch,
   deviceRecordNotApplicableCopy,
-  deviceRecordTabFromSearchParams,
   deviceRecordTabSearch,
+  recordSectionAt,
   recordTabAt,
   type DeviceRecordTabId,
 } from './device-record-tabs'
@@ -70,6 +70,13 @@ function RecordFacts({
       ))}
     </dl>
   )
+}
+
+function recordEditorIdentity(parameters: URLSearchParams, hash = ''): string {
+  const search = parameters.toString()
+  const tab = recordTabAt(search, hash)
+  if (tab !== 'configuration') return tab
+  return `${tab}:${recordSectionAt(search, hash) ?? 'assignments'}`
 }
 
 export function DeviceRecordFrame({
@@ -209,7 +216,7 @@ export function DeviceRecordFrame({
             />
           </div>
         ) : (
-          <UnsavedQuery value={deviceRecordTabFromSearchParams}>
+          <UnsavedQuery value={recordEditorIdentity}>
             {renderTab(activeTab)}
           </UnsavedQuery>
         )}

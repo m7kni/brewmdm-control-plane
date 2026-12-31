@@ -207,15 +207,26 @@ export function DeviceActionsMenu({
                         Explain effective policy
                       </Button>
                     ) : null}
-                    {linux ? null : (
-                      <Button
-                        variant="secondary"
-                        href={`/devices/${encodeURIComponent(deviceId)}?tab=configuration&section=declarations`}
-                        onClick={close}
-                      >
-                        Review MDM declarations
-                      </Button>
-                    )}
+                    {!linux &&
+                    !appleMDMDisabled &&
+                    hasCapability('fleet.read') ? (
+                      <>
+                        <Button
+                          variant="secondary"
+                          href={`/devices/${encodeURIComponent(deviceId)}/effective-configuration`}
+                          onClick={close}
+                        >
+                          Effective configuration
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          href={`/devices/${encodeURIComponent(deviceId)}?tab=configuration&section=declarations`}
+                          onClick={close}
+                        >
+                          Review MDM declarations
+                        </Button>
+                      </>
+                    ) : null}
                   </div>
                 </section>
                 {inventoryEnrolmentId !== null ||
