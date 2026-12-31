@@ -12,7 +12,7 @@ const exportPath = '/api/v1/audit-events/export'
 const digest = 'a'.repeat(64)
 
 // Drive the mounted console and its real links. Only the HTTP edge is faked.
-async function withConsole(capabilities, api, exercise) {
+async function withConsole(capabilities, api, exercise, session = {}) {
   const server = await preview({
     preview: { host: '127.0.0.1', port: 0, strictPort: true },
   })
@@ -47,6 +47,7 @@ async function withConsole(capabilities, api, exercise) {
             capabilities,
             idleExpiresAt: '2099-01-01T01:00:00Z',
             absoluteExpiresAt: '2099-01-01T02:00:00Z',
+            ...session,
           },
         })
       }
@@ -69,6 +70,154 @@ function auditEvent(eventType, id, actorUserId = null) {
     occurredAt: '2026-11-26T09:11:12.123456Z',
   }
 }
+
+const scopedAuditAssignment = {
+  id: '22222222-2222-4222-8222-222222222222',
+  role: 'auditor',
+  limited: true,
+  capabilities: ['fleet.read', 'audit.read'],
+}
+
+for (const [name, capabilities, session, address] of [
+  [
+    'a reader without an Audit grant',
+    ['fleet.read'],
+    { role: 'operator', ownerAuthority: false },
+    auditPath,
+  ],
+  [
+    'an Auditor with a group-scoped grant',
+    scopedAuditAssignment.capabilities,
+    {
+      role: 'auditor',
+      ownerAuthority: false,
+      deviceGroupScoped: true,
+      assignments: [scopedAuditAssignment],
+    },
+    auditPath,
+  ],
+  [
+    'a scoped Auditor opening a legacy exact-event bookmark',
+    scopedAuditAssignment.capabilities,
+    {
+      role: 'auditor',
+      ownerAuthority: false,
+      deviceGroupScoped: true,
+      assignments: [scopedAuditAssignment],
+    },
+    '/audit-export?eventId=33333333-3333-4333-8333-333333333333',
+  ],
+]) {
+  test(`Audit refuses ${name} before protected reads`, async () => {
+    const auditRequests = []
+    await withConsole(
+      capabilities,
+      (url) => {
+        if (!url.pathname.startsWith('/api/v1/audit-events/')) return
+        auditRequests.push(url.pathname)
+        return { status: 403 }
+      },
+      async (page, origin) => {
+        await page.goto(origin + address)
+        if (address.startsWith('/audit-export?'))
+          await expect(page).toHaveURL(
+            origin + auditPath + new URL(address, origin).search,
+          )
+        const denied = page
+          .locator('#console-content')
+          .getByRole('status')
+          .filter({ hasText: 'audit.read' })
+        await expect
+          .poll(
+            async () =>
+              auditRequests.length > 0
+                ? auditRequests.slice()
+                : (await denied.isVisible())
+                  ? []
+                  : null,
+            {
+              message:
+                'a denied Audit bookmark must not start a protected read',
+            },
+          )
+          .toEqual([])
+        await expect(denied).toBeVisible()
+      },
+      session,
+    )
+  })
+}
+
+test('a fleet Audit reader with scoped operations can read events without export or delivery', async () => {
+  const event = auditEvent('operation.created', 'fixture-event')
+  const exportReads = []
+  await withConsole(
+    ['fleet.read', 'audit.read', 'operations.read'],
+    (url) => {
+      if (url.pathname === timelinePath)
+        return {
+          json: {
+            items: [event],
+            hasMore: false,
+            windowTruncated: false,
+            windowToken: 'fixture-window',
+            nextCursor: '',
+          },
+        }
+      if (url.pathname === '/api/v1/audit-events/people')
+        return { json: { items: [] } }
+      if (url.pathname === '/api/v1/audit-events/export-event-types')
+        return { json: { items: [event.eventType] } }
+      if (url.pathname.startsWith('/api/v1/audit-events/')) {
+        exportReads.push(url.pathname)
+        return { status: 403 }
+      }
+    },
+    async (page, origin) => {
+      await page.goto(origin + auditPath)
+      await expect(
+        page.getByRole('table', { name: 'Audit event timeline' }),
+      ).toContainText('Operation created')
+      for (const view of ['history', 'delivery']) {
+        await page.goto(`${origin}${auditPath}?view=${view}`)
+        const denied = page
+          .locator('#console-content')
+          .getByRole('status')
+          .filter({ hasText: 'audit.export' })
+        await expect
+          .poll(
+            async () =>
+              exportReads.length > 0
+                ? exportReads.slice()
+                : (await denied.isVisible())
+                  ? []
+                  : null,
+            {
+              message: `a reader without export authority must not start an Audit ${view} read`,
+            },
+          )
+          .toEqual([])
+        await expect(denied).toBeVisible()
+        const views = page.getByRole('navigation', { name: 'Audit workspaces' })
+        await expect(views.locator('a[href*="view="]')).toHaveCount(0)
+      }
+    },
+    {
+      role: 'auditor',
+      ownerAuthority: false,
+      deviceGroupScoped: true,
+      assignments: [
+        { ...scopedAuditAssignment, limited: false },
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          role: 'operator',
+          limited: true,
+          capabilities: ['fleet.read', 'operations.read'],
+        },
+      ],
+    },
+  )
+})
 
 test(
   'the Audit log shows local command outcomes from the reporting device',
