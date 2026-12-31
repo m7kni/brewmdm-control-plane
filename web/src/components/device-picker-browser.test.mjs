@@ -380,7 +380,7 @@ test(
     await page.goto(`${origin}/activity/commands`)
     await page.getByRole('button', { name: 'View results' }).click()
     await expect(page.getByRole('dialog')).toContainText(
-      'Fleet Mac 117: Ended after 5 attempts with no report from the Mac.',
+      'Fleet Mac 117: Delivery attempts ended without a report from the Mac. Execution could not be confirmed.',
     )
   },
 )

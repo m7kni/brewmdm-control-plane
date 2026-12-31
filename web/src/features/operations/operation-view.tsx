@@ -238,6 +238,7 @@ export function OperationsTable({
             {operation.campaign === undefined ? null : (
               <Link
                 to={`/activity/campaigns/${encodeURIComponent(operation.campaign.campaignId)}`}
+                state={{ operationListQuery }}
               >
                 Campaign-managed — stage{' '}
                 <span className="ui-machine-value">
@@ -893,6 +894,7 @@ export function OperationCreatePanel({
             Campaign recorded by the service. This is not a device result.{' '}
             <Link
               to={`/activity/campaigns/${encodeURIComponent(createdCampaignID)}`}
+              state={{ operationListQuery }}
             >
               View campaign progress
             </Link>
@@ -1542,12 +1544,27 @@ export function OperationTargetProgress({
   const unrun =
     counts.cancelled + counts.expired + counts.targetAuthorityRevoked
   const mixed = counts.succeeded > 0 && counts.failed + unrun > 0
+  const meter = operationMeterCounts(counts)
   return (
     <div className="operations-page__target-summary">
-      <SegmentedMeter
-        label={`Target progress for operation ${operation.operationId}`}
-        {...operationMeterCounts(counts)}
-      />
+      <p>
+        <strong>
+          {counts.succeeded} succeeded · {counts.failed} failed
+        </strong>{' '}
+        · {meter.total - counts.succeeded - counts.failed} pending
+      </p>
+      {meter.total > 0 && (
+        <>
+          <p>
+            Share of active and finished targets with a result, including
+            failures
+          </p>
+          <SegmentedMeter
+            label={`Target progress for operation ${operation.operationId}`}
+            {...meter}
+          />
+        </>
+      )}
       {counts.queued + counts.offered + counts.acknowledged + counts.running >
       0 ? (
         <p>

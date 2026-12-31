@@ -2554,8 +2554,9 @@ test('Homebrew commands keeps large runs compact and preserves their results', a
   for (const control of [create, search, review])
     await expect(control).toBeInViewport({ ratio: 0.999 })
   await expect(row).not.toContainText(invocation.id)
-  await expect(row).toContainText('36 recorded')
-  await expect(row).toContainText('1 failed')
+  await expect(row.getByRole('cell', { name: '36', exact: true })).toBeVisible()
+  await expect(row).toContainText('35 succeeded')
+  await expect(row).toContainText('1 failed with result')
   await expect(exportButton).toBeEnabled()
 
   await create.click()

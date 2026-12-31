@@ -24,18 +24,22 @@ export function failureCausePresentation(cause: string): string {
     .join(' ')
 }
 
+export function releaseOutcomeCounts(release: ReleaseSummaryV1) {
+  let applied = 0n
+  let failed = 0n
+  let pending = 0n
+  for (const { counts } of Object.values(release.rings)) {
+    applied += BigInt(counts.applied)
+    failed += BigInt(counts.failed)
+    pending += BigInt(counts.assigned) + BigInt(counts.staged)
+  }
+  return { applied, failed, pending }
+}
+
 export function aggregateFailureRatio(
   release: ReleaseSummaryV1,
 ): FailureRatioV1 {
-  const rings = [release.rings.canary, release.rings.early, release.rings.broad]
-  const applied = rings.reduce(
-    (total, ring) => total + BigInt(ring.counts.applied),
-    0n,
-  )
-  const failed = rings.reduce(
-    (total, ring) => total + BigInt(ring.counts.failed),
-    0n,
-  )
+  const { applied, failed } = releaseOutcomeCounts(release)
   const denominator = release.rings.canary.failureRatio.denominator
   const terminal = applied + failed
   return {

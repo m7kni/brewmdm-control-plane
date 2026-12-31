@@ -1254,7 +1254,7 @@ function nullableString(value: unknown): value is string | null {
 function nonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value !== ''
 }
-function canonicalUUID(value: unknown): value is string {
+export function canonicalUUID(value: unknown): value is string {
   return (
     typeof value === 'string' &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
