@@ -1263,6 +1263,7 @@ window.fetch = async (input, init) => {
         )
           break
         profilePublished = true
+        if (intent === 'profile') retryEvidence.unassignedProfile = 'true'
         if (groupOnly) {
           currentGroupProfile = body.profile
         }

@@ -2954,6 +2954,7 @@ export function TargetsStep({
   const [computingKey, setComputingKey] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [working, setWorking] = useState(false)
+  const [savedOnly, setSavedOnly] = useState<string | null>(null)
   const [published, setPublished] = useState<{
     revision: string | null
     count: number
@@ -3184,6 +3185,7 @@ export function TargetsStep({
     // A refusal from an earlier click is not this click's outcome.
     onRetry()
     setWorking(true)
+    setSavedOnly(null)
     setPublished(null)
     let source = saved
     try {
@@ -3268,6 +3270,21 @@ export function TargetsStep({
             : devices.filter((id) => !saved.enrolmentIds.includes(id)).length,
         )
       : null
+  // A new declaration needs a direct enrolment on its first save. Only
+  // the library import permits a new profile without any assignment.
+  const unassignedProfile =
+    !grouped &&
+    devices.length === 0 &&
+    type.family === 'profile' &&
+    canSaveProfile &&
+    saved === null
+  const saveOnly = async () => {
+    const result = await onSave([])
+    if (result === null) return
+    setSavedOnly(result.sourceId)
+    // Saving a declaration revision leaves any scope edits pending.
+    if (unassignedProfile) onDraftChange({ ...draft, edited: false })
+  }
   const saveForGroup =
     grouped &&
     !missingGroupInclude &&
@@ -3944,34 +3961,66 @@ export function TargetsStep({
                 </div>
               </section>
             ) : null}
+            {type.family === 'declaration' &&
+            saved === null &&
+            devices.length === 0 ? (
+              <p className="m-0 text-sm text-ink-muted">
+                A new declaration requires at least one direct device. The first
+                save assigns it to those devices.
+              </p>
+            ) : null}
+            {unassignedProfile ? (
+              <p className="m-0 text-sm text-ink-muted">
+                Save to the library now and choose the devices later. No
+                delivery will be requested.
+              </p>
+            ) : null}
+            {savedOnly !== null ? (
+              <p role="status">
+                Revision saved without changing assignments.{' '}
+                <Link
+                  className="ui-inline-link"
+                  to={detailPath({ kind: type.family, id: savedOnly })}
+                >
+                  Open saved configuration
+                </Link>
+              </p>
+            ) : null}
             <div className="flex flex-wrap gap-2 border-t border-border pt-3">
               <Button variant="ghost" onClick={() => scopeRef.current?.focus()}>
                 Back to scope
               </Button>
-              {editing && type.family === 'declaration' ? (
+              {unassignedProfile ||
+              (editing && type.family === 'declaration') ? (
                 <Button
-                  variant="secondary"
-                  disabled={busy || working || !pending}
-                  onClick={() => void onSave([])}
+                  variant={unassignedProfile ? 'primary' : 'secondary'}
+                  disabled={busy || working || (!unassignedProfile && !pending)}
+                  onClick={() => void saveOnly()}
                 >
                   Save without assigning
                 </Button>
               ) : null}
-              <Button
-                disabled={!canAct}
-                aria-describedby={
-                  platformBlocked
-                    ? 'target-incompatible'
-                    : writesBeforePreview
-                      ? 'before-preview'
-                      : blocked
-                        ? 'publish-blocked'
-                        : undefined
-                }
-                onClick={() => void act('')}
-              >
-                {actLabel}
-              </Button>
+              {unassignedProfile ||
+              (savedOnly !== null &&
+                !canAct &&
+                devices.length === 0 &&
+                !grouped) ? null : (
+                <Button
+                  disabled={!canAct}
+                  aria-describedby={
+                    platformBlocked
+                      ? 'target-incompatible'
+                      : writesBeforePreview
+                        ? 'before-preview'
+                        : blocked
+                          ? 'publish-blocked'
+                          : undefined
+                  }
+                  onClick={() => void act('')}
+                >
+                  {actLabel}
+                </Button>
+              )}
             </div>
             {published !== null ? (
               <div

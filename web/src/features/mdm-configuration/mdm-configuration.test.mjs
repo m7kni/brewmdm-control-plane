@@ -2500,3 +2500,49 @@ test('Library support intersects complete profile payloads and leaves gaps unkno
   assert.equal(result.get(profiles[0]), 'macOS')
   assert.equal(result.size, 1)
 })
+
+test(
+  'Library authoring saves a new unassigned profile and links its exact revision and assignment panel',
+  { timeout: 60000 },
+  async () => {
+    await withTargetBuilder('?intent-profile', async (page) => {
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      await expect(
+        page.getByRole('button', { name: /^Publish to/u }),
+      ).toHaveCount(0)
+      await page.getByRole('button', { name: 'Save without assigning' }).click()
+      await expect(
+        page.getByRole('link', { name: 'Open saved configuration' }),
+      ).toHaveAttribute('href', '/library/configuration/profile/' + targetID(5))
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-unassigned-profile',
+        'true',
+      )
+    })
+    await withTargetBuilder('?profile', async (page) => {
+      const evidence = page.locator('html')
+      const path = '/library/configuration/profile/' + targetID(5)
+      await page
+        .getByRole('link', { name: /Revisions for Fixture profile/u })
+        .click()
+      await expect(evidence).toHaveAttribute(
+        'data-router-url',
+        path + '#revisions',
+      )
+      await expect(
+        page.getByRole('tab', { name: 'Revisions' }),
+      ).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('link', { name: '‹ Configuration' }).click()
+      await page.locator('a[href$="#assignments"]').click()
+      await expect(evidence).toHaveAttribute(
+        'data-router-url',
+        path + '#assignments',
+      )
+      await expect(page.locator('#assignments')).toHaveAttribute('open', '')
+    })
+  },
+)

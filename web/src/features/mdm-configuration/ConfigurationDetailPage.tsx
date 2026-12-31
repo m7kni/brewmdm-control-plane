@@ -611,12 +611,6 @@ export function ConfigurationDetail({
       : location.hash === '#dependencies' && item.kind === 'declaration'
         ? 'dependencies'
         : 'targets'
-  const assignmentsRef = useRef<HTMLDetailsElement>(null)
-  useEffect(() => {
-    if (location.hash !== '#assignments' || !assignmentsRef.current) return
-    assignmentsRef.current.open = true
-    assignmentsRef.current.querySelector('summary')?.focus()
-  }, [location.hash])
   const navigationState: unknown = location.state
   const hasNavigationState =
     typeof navigationState === 'object' && navigationState !== null
@@ -649,6 +643,17 @@ export function ConfigurationDetail({
     navigationState.librarySearch.startsWith('?')
       ? navigationState.librarySearch
       : ''
+  const assignmentsRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    if (
+      (location.hash !== '#assignments' &&
+        !(location.hash === '' && declarationSearch !== null)) ||
+      !assignmentsRef.current
+    )
+      return
+    assignmentsRef.current.open = true
+    assignmentsRef.current.querySelector('summary')?.focus()
+  }, [location.hash, declarationSearch])
   const kind = kindText(item)
   const isDeclaration = item.kind === 'declaration'
   const {

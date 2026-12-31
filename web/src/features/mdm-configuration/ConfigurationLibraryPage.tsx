@@ -391,7 +391,7 @@ function LibraryFilters({
       <Input
         id="configuration-search"
         className="font-mono"
-        placeholder="Search name or identifier   /"
+        placeholder="Name, identifier or platform"
         value={query}
         onChange={(event) => onChange({ search: event.target.value })}
       />
