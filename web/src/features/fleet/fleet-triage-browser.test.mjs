@@ -207,6 +207,54 @@ for (const colorScheme of ['light', 'dark']) {
   )
 }
 
+test('agent-only triage remains available when the MDM source fails', async (t) => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  await serveConsole(page, () => 'complete')
+  const linux = {
+    ...agent,
+    name: 'Ubuntu lab',
+    deviceName: 'Ubuntu lab',
+    platform: 'linux',
+    facts: null,
+    mdmEnrolment: null,
+    ddmFacts: null,
+    runtimeSurfaceStatus: null,
+  }
+  await page.route(
+    (url) => url.pathname === '/api/v1/devices',
+    (route) =>
+      route.fulfill({ json: { ...owner.listDevices, items: [linux] } }),
+  )
+  let offline = true
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/enrolments',
+    (route) =>
+      offline ? route.fulfill({ status: 503, json: {} }) : route.fallback(),
+  )
+  const agentResult = page.getByRole('link', {
+    name: 'Ubuntu lab',
+    exact: true,
+  })
+  const count = page.locator('.fleet-inventory__count')
+  await page.goto(origin + '/devices?view=triage&platform=linux')
+  await expect(agentResult).toBeVisible()
+  await expect(count).toContainText('1 loaded · 1 matching')
+  await expect(count).not.toContainText('Incomplete results')
+  // Removing the filter makes the MDM evidence relevant again.
+  await page.goto(origin + '/devices?view=triage')
+  await expect(count).toContainText('Incomplete results')
+  await expect(count).not.toContainText('0 matching')
+  await expect(agentResult).toHaveCount(0)
+  offline = false
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(agentResult).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Triage MDM Mac', exact: true }),
+  ).toBeVisible()
+  await expect(count).toContainText('2 loaded · 2 matching')
+})
+
 test(
   'device search keeps the cursor while each result loads',
   { timeout: 60_000 },
