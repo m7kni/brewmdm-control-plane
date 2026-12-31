@@ -5306,6 +5306,10 @@ test('signed package retirement confirms only the selected scope and retains his
   ])
 
   await page.goto(macConfiguration)
+  await page
+    .getByRole('navigation', { name: 'Configuration sections' })
+    .getByRole('link', { name: 'Mac packages' })
+    .click()
   const picker = page.getByRole('region', {
     name: 'Install from catalogue',
     exact: true,
@@ -5341,6 +5345,10 @@ test('signed package retirement confirms only the selected scope and retains his
   for await (const chunk of stream) chunks.push(Buffer.from(chunk))
   expect(Buffer.concat(chunks).toString()).toBe('original synthetic bytes')
   await page.goto(macConfiguration)
+  await page
+    .getByRole('navigation', { name: 'Configuration sections' })
+    .getByRole('link', { name: 'Mac packages' })
+    .click()
   await expect(
     picker.getByText(
       'No signed catalogue titles are eligible for a new install.',
