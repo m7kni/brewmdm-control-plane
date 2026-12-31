@@ -9,7 +9,7 @@ import roles from '../../e2e/fixtures/role-capabilities.json' with { type: 'json
 
 const id = '22222222-2222-4222-8222-222222222222'
 const empty = { items: [], nextCursor: null }
-const auditDelivery = '/activity/audit-export'
+const auditDelivery = '/activity/audit-export?view=delivery'
 const active = {
   schemaVersion: 1,
   state: 'active',
