@@ -21,6 +21,7 @@ import {
 
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { CreateDrawer } from '../../components/create-drawer'
+import { useBusyOverlay } from '../../components/unsaved-changes'
 import { SendCompanionNotice } from '../fleet/CompanionNotices'
 import {
   deviceListPlatformLabels,
@@ -126,6 +127,7 @@ function LayerPriority({ groupId }: { readonly groupId: string }) {
   const [draft, setDraft] = useState('')
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
+  useBusyOverlay(saving)
   const [key, setKey] = useState(() => crypto.randomUUID())
   useEffect(() => {
     let active = true

@@ -2,6 +2,7 @@ import { Textarea } from '@m7kni/ui'
 import { useId, useState } from 'react'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Button, Field } from '../../components'
+import { useBusyOverlay } from '../../components/unsaved-changes'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { parseOwnership, type CodeOwnership } from './ownership'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
@@ -65,6 +66,7 @@ export function OwnershipSuspension({
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  useBusyOverlay(busy)
   const [failed, setFailed] = useState(false)
   if (!administrativeAuthority || ownership?.state !== 'code-owned') return null
   return open ? (

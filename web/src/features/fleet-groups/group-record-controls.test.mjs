@@ -670,6 +670,10 @@ test(
     const proposalStarted = Promise.withResolvers()
     const finishProposal = Promise.withResolvers()
     t.after(() => finishProposal.resolve())
+    const suspensionStarted = Promise.withResolvers()
+    const finishSuspension = Promise.withResolvers()
+    t.after(() => finishSuspension.resolve())
+    const suspensions = []
     const rule = {
       predicate: { fact: 'architecture', op: 'equals', value: 'arm64' },
     }
@@ -705,6 +709,21 @@ test(
         proposalStarted.resolve()
         await finishProposal.promise
         return route.fulfill({ status: 201, json: { url: pull } })
+      }
+      if (
+        path === `/api/v1/fleet-config/ownership/group/${groupId}/suspend` &&
+        request.method() === 'POST'
+      ) {
+        suspensions.push(request.postDataJSON())
+        suspensionStarted.resolve()
+        await finishSuspension.promise
+        owned.ownership = {
+          ...owned.ownership,
+          state: 'suspended',
+          drift: 'suspended',
+          version: 2,
+        }
+        return route.fulfill({ json: { ownership: owned.ownership } })
       }
       if (request.method() !== 'GET') return route.abort()
       if (path === '/api/v1/session')
@@ -851,5 +870,22 @@ test(
         spec: { name: 'New group name', rule },
       }),
     )
+
+    await ownership.click()
+    await drawer.getByRole('button', { name: 'Suspend code ownership' }).click()
+    await drawer
+      .getByLabel('Reason for suspension')
+      .fill('Fixture ownership review')
+    await drawer.getByRole('button', { name: 'Suspend code ownership' }).click()
+    await suspensionStarted.promise
+    await expect(close).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeVisible()
+    finishSuspension.resolve()
+    await expect(
+      drawer.getByText('Ownership suspended', { exact: true }),
+    ).toBeVisible()
+    await expect(close).toBeEnabled()
+    assert.deepEqual(suspensions, [{ reason: 'Fixture ownership review' }])
   },
 )

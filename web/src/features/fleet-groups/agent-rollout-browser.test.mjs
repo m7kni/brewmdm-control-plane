@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chromium, expect } from '@playwright/test'
 import { preview } from 'vite'
@@ -102,12 +103,31 @@ test(
     })
     let role = 'owner'
     let approved = true
+    const retryStarted = Promise.withResolvers()
+    const finishRetry = Promise.withResolvers()
+    t.after(() => finishRetry.resolve())
+    const retryWrites = []
+    let retryDelivery = null
+    const retryTarget = delivery(4, 'Retry Mac', null)
+    const retryPath = `/api/v1/mdm/enrolments/${retryTarget.enrolmentId}/agent-rollout/retry`
     const cursor = delivery(2, 'Other Mac', null).id
-    await page.route('**/*', (route) => {
+    await page.route('**/*', async (route) => {
       const request = route.request()
       const url = new URL(request.url())
-      if (url.origin !== origin || request.method() !== 'GET')
-        return route.abort()
+      if (url.origin !== origin) return route.abort()
+      if (url.pathname === retryPath && request.method() === 'POST') {
+        retryWrites.push(url.pathname)
+        retryStarted.resolve()
+        await finishRetry.promise
+        retryDelivery = {
+          ...retryTarget,
+          state: 'queued',
+          attempt: 2,
+          deliveredAt: null,
+        }
+        return route.fulfill({ status: 202, json: retryDelivery })
+      }
+      if (request.method() !== 'GET') return route.abort()
       if (!url.pathname.startsWith('/api/')) return route.continue()
       if (url.pathname === '/api/v1/session')
         return route.fulfill({
@@ -147,7 +167,9 @@ test(
           json:
             url.searchParams.get('cursor') === cursor
               ? { items: [delivery(3, 'Earlier Mac', null)], nextCursor: null }
-              : { ...reads.get(url.pathname), nextCursor: cursor },
+              : retryDelivery === null
+                ? { ...reads.get(url.pathname), nextCursor: cursor }
+                : { items: [retryDelivery], nextCursor: null },
         })
       return reads.has(url.pathname)
         ? route.fulfill({ json: reads.get(url.pathname) })
@@ -179,6 +201,39 @@ test(
         await expect(stuck).toHaveCount(0)
         await page.getByRole('button', { name: 'Newer enrolments' }).click()
         await expect(stuck).toBeVisible()
+      },
+    )
+    await t.test(
+      'a retry holds the drawer until the requested enrolment is recorded',
+      async () => {
+        retryDelivery = {
+          ...retryTarget,
+          state: 'closed',
+          closeReason: 'expired',
+          retryAvailable: true,
+          settledAt: at,
+        }
+        await page.reload()
+        await page
+          .getByRole('button', { name: 'Configure agent rollout' })
+          .click()
+        const drawer = page.getByRole('dialog', {
+          name: 'Configure agent rollout',
+        })
+        const close = drawer.getByRole('button', {
+          name: 'Close Configure agent rollout',
+        })
+        const retryRow = rows.filter({ hasText: 'Retry Mac' })
+        await retryRow.getByRole('button', { name: 'Try again' }).click()
+        await retryStarted.promise
+        await expect(close).toBeDisabled()
+        await page.keyboard.press('Escape')
+        await expect(drawer).toBeVisible()
+        finishRetry.resolve()
+        await expect(retryRow).toContainText('Waiting for the Mac to check in.')
+        await expect(close).toBeEnabled()
+        assert.deepEqual(retryWrites, [retryPath])
+        retryDelivery = null
       },
     )
     approved = false

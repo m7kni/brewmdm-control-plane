@@ -80,6 +80,8 @@ test(
     let priority = null
     let priorityRevision = 0
     let priorityAllowed = true
+    const finishPriority = Promise.withResolvers()
+    t.after(() => finishPriority.resolve())
     const asked = []
     const saved = []
     let answer = { json: removals }
@@ -105,6 +107,7 @@ test(
               },
             })
           }
+          await finishPriority.promise
           priority = request.postDataJSON().priority
           priorityRevision++
           return route.fulfill({
@@ -272,7 +275,18 @@ test(
         await expect(input).toHaveValue('17')
         await input.fill('30')
         await savePriority.click()
-        await expect(page.getByText('Priority saved.')).toBeVisible()
+        const drawer = page.getByRole('dialog', {
+          name: 'Edit profile layer priority',
+        })
+        const close = drawer.getByRole('button', {
+          name: 'Close Edit profile layer priority',
+        })
+        await expect(close).toBeDisabled()
+        await page.keyboard.press('Escape')
+        await expect(drawer).toBeVisible()
+        finishPriority.resolve()
+        await expect(drawer.getByText('Priority saved.')).toBeVisible()
+        await expect(close).toBeEnabled()
         assert.deepEqual(priorityWrites, [
           { priority: 25, expectedPriorityRevision: 0 },
           { priority: 30, expectedPriorityRevision: 1 },

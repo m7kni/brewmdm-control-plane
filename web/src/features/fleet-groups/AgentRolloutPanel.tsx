@@ -13,6 +13,7 @@ import {
   type TableColumn,
 } from '../../components'
 import { SavedGroupPicker } from '../../components/saved-group-picker'
+import { useBusyOverlay } from '../../components/unsaved-changes'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { addDeviceHref } from '../add-device/add-device'
 import {
@@ -205,6 +206,7 @@ function AgentRolloutDeliveries({
     count: (page) => page.items.length,
   })
   const [retrying, setRetrying] = useState<string | null>(null)
+  useBusyOverlay(retrying !== null)
   const [errorMessage, setErrorMessage] = useState('')
   const retry = async (enrolmentId: string) => {
     setRetrying(enrolmentId)
