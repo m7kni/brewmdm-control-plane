@@ -175,7 +175,12 @@ test(
           },
         })
       if (url.pathname === groupsPath)
-        return route.fulfill({ json: { items: [group], nextCursor: null } })
+        return route.fulfill({
+          json: {
+            items: evaluationAttempts > 1 ? [group, createdGroup] : [group],
+            nextCursor: null,
+          },
+        })
       if (url.pathname === `${groupsPath}/rule/options`)
         return route.fulfill({ json: { options } })
       if (url.pathname === `${groupsPath}/${group.id}`)
@@ -223,7 +228,7 @@ test(
       page.getByRole('link', { name: group.name, exact: true }),
     ).toBeVisible()
     await page.getByRole('button', { name: 'New group', exact: true }).click()
-    const drawer = page.getByRole('dialog', { name: 'New group' })
+    let drawer = page.getByRole('dialog', { name: 'New group' })
     const choice = (name) => drawer.getByRole('combobox', { name, exact: true })
     const missingChevrons = []
     async function recordChevrons(...names) {
@@ -237,20 +242,33 @@ test(
           missingChevrons.push(name)
       }
     }
-    const action = choice('Action')
+    await expect(choice('Group kind')).toHaveValue('static')
+    await expect(choice('Dynamic predicate')).toBeHidden()
+    await drawer.getByRole('button', { name: 'Close New group' }).click()
+    await page
+      .getByRole('button', { name: `Revise group ${group.name}` })
+      .click()
+    drawer = page.getByRole('dialog', { name: 'Revise group' })
     const fact = choice('Dynamic predicate')
     const op = choice('Operator')
-    const directory = choice('SCIM directory group')
+    let directory = choice('SCIM directory group')
     const save = drawer.getByRole('button', { name: 'Save dynamic rule' })
-    await expect(action.locator('option:checked')).toHaveText(
-      'Create a new group',
-    )
-    await expect(fact).toBeHidden()
-    await action.selectOption({ label: `Revise ${group.name}` })
-    await expect(action).toHaveValue(group.id)
     await expect(
       drawer.getByRole('textbox', { name: 'Group name' }),
     ).toHaveValue(group.name)
+    const currentName = drawer.getByRole('textbox', { name: 'Group name' })
+    const reload = drawer.getByRole('button', { name: 'Reload revision' })
+    await currentName.fill('Pending revision')
+    await reload.click()
+    const keep = page.getByRole('button', { name: 'Keep draft' })
+    await expect(keep).toBeVisible({ timeout: 3000 })
+    await keep.click({ timeout: 3000 })
+    await expect(currentName).toHaveValue('Pending revision')
+    await reload.click()
+    await page
+      .getByRole('button', { name: 'Discard draft and switch' })
+      .click({ timeout: 3000 })
+    await expect(currentName).toHaveValue(group.name)
     await expect(directory).toHaveValue(removedGroupId)
     await expect(directory.locator('option:checked')).toHaveText(
       'Directory group no longer available',
@@ -258,7 +276,6 @@ test(
     await expect(directory.locator('option:checked')).toBeDisabled()
     await expect(save).toBeDisabled()
     await recordChevrons(
-      'Action',
       'Rule kind',
       'Dynamic predicate',
       'Operator',
@@ -307,11 +324,15 @@ test(
     await directory.selectOption({ label: 'Lab staff' })
     await expect(directory).toHaveValue(directoryGroupId)
     await expect(save).toBeEnabled()
-    await action.selectOption({ label: 'Create a new group' })
+    await drawer.getByRole('button', { name: 'Close Revise group' }).click()
+    await page.getByRole('button', { name: 'New group', exact: true }).click()
+    await page.getByRole('button', { name: 'Discard draft and switch' }).click()
+    drawer = page.getByRole('dialog', { name: 'New group' })
+    directory = choice('SCIM directory group')
     await expect(
       drawer.getByRole('textbox', { name: 'Group name' }),
     ).toHaveValue('')
-    await expect(fact).toBeHidden()
+    await expect(choice('Dynamic predicate')).toBeHidden()
 
     const groupName = drawer.getByRole('textbox', { name: 'Group name' })
     const description = drawer.getByRole('textbox', { name: 'Description' })
@@ -324,7 +345,9 @@ test(
     await choice('Group kind').selectOption({ label: 'Rule-based' })
     await expect(choice('Rule kind')).toHaveValue('predicate')
     await expect(submit).toBeDisabled()
-    await fact.selectOption({ label: 'Assigned user’s directory group' })
+    await choice('Dynamic predicate').selectOption({
+      label: 'Assigned user’s directory group',
+    })
     await directory.selectOption({ label: 'Lab staff' })
     const rule = {
       predicate: {
@@ -372,7 +395,7 @@ test(
 
     await retry.click()
     await expect(
-      drawer.getByText('Published membership revision 2. Matched 1 device.'),
+      page.getByText(/Published membership revision 2\. Matched 1 device\./),
     ).toBeVisible()
     assert.deepEqual(createWrites, [
       create,
@@ -381,8 +404,10 @@ test(
       evaluate,
       evaluate,
     ])
-    await expect(action).toHaveValue(createdGroup.id)
-    await drawer.getByRole('button', { name: 'Close New group' }).click()
+    await expect(drawer).toHaveCount(0)
+    await expect(
+      page.getByRole('link', { name: createdGroup.name, exact: true }),
+    ).toHaveAttribute('href', `/devices/groups/${createdGroup.id}`)
 
     const notes = page.getByRole('button', {
       name: 'Assignment coverage notes',

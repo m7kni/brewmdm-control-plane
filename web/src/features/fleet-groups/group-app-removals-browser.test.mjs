@@ -80,6 +80,8 @@ test(
     let priority = null
     let priorityRevision = 0
     let priorityAllowed = true
+    const finishPriority = Promise.withResolvers()
+    t.after(() => finishPriority.resolve())
     const asked = []
     const saved = []
     let answer = { json: removals }
@@ -105,6 +107,7 @@ test(
               },
             })
           }
+          await finishPriority.promise
           priority = request.postDataJSON().priority
           priorityRevision++
           return route.fulfill({
@@ -260,6 +263,9 @@ test(
       'a priority conflict reloads the revision before a deliberate retry',
       async () => {
         await page.goto(`${origin}/devices/groups/${staticGroup.id}`)
+        await page
+          .getByRole('button', { name: 'Edit profile layer priority' })
+          .click()
         const input = page.getByLabel('Configuration priority', { exact: true })
         const savePriority = page.getByRole('button', { name: 'Save priority' })
         await expect(input).toBeVisible()
@@ -269,13 +275,27 @@ test(
         await expect(input).toHaveValue('17')
         await input.fill('30')
         await savePriority.click()
-        await expect(page.getByText('Priority saved.')).toBeVisible()
+        const drawer = page.getByRole('dialog', {
+          name: 'Edit profile layer priority',
+        })
+        const close = drawer.getByRole('button', {
+          name: 'Close Edit profile layer priority',
+        })
+        await expect(close).toBeDisabled()
+        await page.keyboard.press('Escape')
+        await expect(drawer).toBeVisible()
+        finishPriority.resolve()
+        await expect(drawer.getByText('Priority saved.')).toBeVisible()
+        await expect(close).toBeEnabled()
         assert.deepEqual(priorityWrites, [
           { priority: 25, expectedPriorityRevision: 0 },
           { priority: 30, expectedPriorityRevision: 1 },
         ])
         priorityAllowed = false
         await page.reload()
+        await page
+          .getByRole('button', { name: 'Edit profile layer priority' })
+          .click()
         await expect(
           page.getByText('Configuration priority', { exact: true }),
         ).toBeVisible()
@@ -381,11 +401,12 @@ test(
       gate = pending.promise
       t.after(() => pending.resolve())
       await page.goto(`${origin}/devices/groups`)
-      await page.getByRole('button', { name: 'New group', exact: true }).click()
-      const drawer = page.getByRole('dialog', { name: 'New group' })
+      await page
+        .getByRole('button', { name: `Revise group ${dynamicGroup.name}` })
+        .click()
+      const drawer = page.getByRole('dialog', { name: 'Revise group' })
       const choice = (name) =>
         drawer.getByRole('combobox', { name, exact: true })
-      await choice('Action').selectOption(dynamicGroup.id)
       await expect(choice('Predicate value')).toHaveValue('ios')
       await choice('Predicate value').selectOption('macos')
       const saveRule = drawer.getByRole('button', {
@@ -428,12 +449,9 @@ test(
         saved.length = 0
         await page.goto(`${origin}/devices/groups`)
         await page
-          .getByRole('button', { name: 'New group', exact: true })
+          .getByRole('button', { name: `Revise group ${staticGroup.name}` })
           .click()
-        const drawer = page.getByRole('dialog', { name: 'New group' })
-        await drawer
-          .getByRole('combobox', { name: 'Action', exact: true })
-          .selectOption(staticGroup.id)
+        const drawer = page.getByRole('dialog', { name: 'Revise group' })
         await drawer
           .getByRole('button', { name: 'Remove Loan phone 1' })
           .click()

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chromium, expect } from '@playwright/test'
 import { preview } from 'vite'
@@ -102,12 +103,31 @@ test(
     })
     let role = 'owner'
     let approved = true
+    const retryStarted = Promise.withResolvers()
+    const finishRetry = Promise.withResolvers()
+    t.after(() => finishRetry.resolve())
+    const retryWrites = []
+    let retryDelivery = null
+    const retryTarget = delivery(4, 'Retry Mac', null)
+    const retryPath = `/api/v1/mdm/enrolments/${retryTarget.enrolmentId}/agent-rollout/retry`
     const cursor = delivery(2, 'Other Mac', null).id
-    await page.route('**/*', (route) => {
+    await page.route('**/*', async (route) => {
       const request = route.request()
       const url = new URL(request.url())
-      if (url.origin !== origin || request.method() !== 'GET')
-        return route.abort()
+      if (url.origin !== origin) return route.abort()
+      if (url.pathname === retryPath && request.method() === 'POST') {
+        retryWrites.push(url.pathname)
+        retryStarted.resolve()
+        await finishRetry.promise
+        retryDelivery = {
+          ...retryTarget,
+          state: 'queued',
+          attempt: 2,
+          deliveredAt: null,
+        }
+        return route.fulfill({ status: 202, json: retryDelivery })
+      }
+      if (request.method() !== 'GET') return route.abort()
       if (!url.pathname.startsWith('/api/')) return route.continue()
       if (url.pathname === '/api/v1/session')
         return route.fulfill({
@@ -147,7 +167,9 @@ test(
           json:
             url.searchParams.get('cursor') === cursor
               ? { items: [delivery(3, 'Earlier Mac', null)], nextCursor: null }
-              : { ...reads.get(url.pathname), nextCursor: cursor },
+              : retryDelivery === null
+                ? { ...reads.get(url.pathname), nextCursor: cursor }
+                : { items: [retryDelivery], nextCursor: null },
         })
       return reads.has(url.pathname)
         ? route.fulfill({ json: reads.get(url.pathname) })
@@ -155,6 +177,7 @@ test(
     })
 
     await page.goto(`${origin}/devices/groups/${groupId}`)
+    await page.getByRole('button', { name: 'Configure agent rollout' }).click()
     const rows = page
       .getByRole('table', { name: 'Automatic agent enrolments' })
       .getByRole('row')
@@ -180,12 +203,105 @@ test(
         await expect(stuck).toBeVisible()
       },
     )
+    for (const edited of [false, true]) {
+      await t.test(
+        'Escape closes only the ' +
+          (edited ? 'edited' : 'unchanged') +
+          ' rollout editor',
+        async () => {
+          await page.reload()
+          const open = page.getByRole('button', {
+            name: 'Configure agent rollout',
+            exact: true,
+          })
+          await open.click()
+          const drawer = page.getByRole('dialog', {
+            name: 'Configure agent rollout',
+            exact: true,
+          })
+          const change = drawer.getByRole('button', {
+            name: 'Change automatic agent rollout',
+          })
+          await change.click()
+          const editor = page.getByRole('dialog', {
+            name: 'Automatic agent rollout',
+            exact: true,
+          })
+          const enabled = editor.getByRole('checkbox', {
+            name: 'Install and enrol agents automatically',
+          })
+          const question = page.getByRole('dialog', {
+            name: 'Discard unsaved changes?',
+          })
+          await expect(enabled).toBeFocused()
+          if (edited) await enabled.uncheck()
+          await page.keyboard.press('Escape')
+          if (edited) {
+            await expect(question).toHaveCount(1)
+            const keep = question.getByRole('button', { name: 'Keep editing' })
+            await expect(keep).toBeFocused()
+            await keep.click()
+            await expect(question).toHaveCount(0)
+            await expect(enabled).not.toBeChecked()
+            await expect(enabled).toBeFocused()
+            await page.keyboard.press('Escape')
+            await expect(question).toHaveCount(1)
+            await question
+              .getByRole('button', { name: 'Discard', exact: true })
+              .click()
+          }
+          await expect(question).toHaveCount(0)
+          await expect(editor).toHaveCount(0)
+          await expect(drawer).toBeVisible()
+          await expect(change).toBeFocused()
+          await page.keyboard.press('Escape')
+          await expect(drawer).toHaveCount(0)
+          await expect(open).toBeFocused()
+        },
+      )
+    }
+    await t.test(
+      'a retry holds the drawer until the requested enrolment is recorded',
+      async () => {
+        retryDelivery = {
+          ...retryTarget,
+          state: 'closed',
+          closeReason: 'expired',
+          retryAvailable: true,
+          settledAt: at,
+        }
+        await page.reload()
+        await page
+          .getByRole('button', { name: 'Configure agent rollout' })
+          .click()
+        const drawer = page.getByRole('dialog', {
+          name: 'Configure agent rollout',
+        })
+        const close = drawer.getByRole('button', {
+          name: 'Close Configure agent rollout',
+        })
+        const retryRow = rows.filter({ hasText: 'Retry Mac' })
+        await retryRow.getByRole('button', { name: 'Try again' }).click()
+        await retryStarted.promise
+        await expect(close).toBeDisabled()
+        await page.keyboard.press('Escape')
+        await expect(drawer).toBeVisible()
+        finishRetry.resolve()
+        await expect(retryRow).toContainText('Waiting for the Mac to check in.')
+        await expect(close).toBeEnabled()
+        assert.deepEqual(retryWrites, [retryPath])
+        retryDelivery = null
+      },
+    )
     approved = false
     for (role of ['operator', 'auditor', 'admin', 'owner']) {
       await t.test(
         role + ' sees the installer action only with settings access',
         async () => {
           await page.reload()
+          await page
+            .getByRole('button', { name: 'Configure agent rollout' })
+            .click()
           await expect(page.getByText(/Not ready\./).first()).toBeVisible()
           const approve = page.getByRole('link', {
             name: 'Approve one in Settings',

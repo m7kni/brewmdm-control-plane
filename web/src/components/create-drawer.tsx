@@ -95,17 +95,24 @@ export function CreateDrawer({
       ) ?? controls()[0]
     initial?.focus()
     const onKeyDown = (event: KeyboardEvent) => {
+      // A dialog rendered inside the panel also passes contains(). Only the
+      // frontmost modal should dismiss a draft or move keyboard focus.
       if (
-        event.key === 'Escape' &&
-        !event.defaultPrevented &&
-        (current?.contains(document.activeElement) ||
-          (document.activeElement === document.body && isTopModal(current)))
-      ) {
-        event.preventDefault()
-        closeRef.current()
+        event.defaultPrevented ||
+        (event.key !== 'Escape' && event.key !== 'Tab') ||
+        !isTopModal(current)
+      )
+        return
+      if (event.key === 'Escape') {
+        if (
+          current?.contains(document.activeElement) ||
+          document.activeElement === document.body
+        ) {
+          event.preventDefault()
+          closeRef.current()
+        }
         return
       }
-      if (event.key !== 'Tab' || event.defaultPrevented) return
       if (!current?.contains(document.activeElement)) {
         // A nested dialog may have its own portal and focus trap.
         if (document.activeElement?.closest('[role="dialog"]')) return

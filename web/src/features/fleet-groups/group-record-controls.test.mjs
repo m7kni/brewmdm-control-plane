@@ -66,7 +66,13 @@ async function sortBy(table, column, direction) {
   await expect(header).toHaveAttribute('aria-sort', direction)
 }
 
-async function checkInitialDensity(t, label, table, controls) {
+async function checkInitialDensity(
+  t,
+  label,
+  table,
+  controls,
+  viewport = { width: 1440, height: 900 },
+) {
   const page = table.page()
   const rows = table.locator('tbody tr')
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
@@ -105,8 +111,7 @@ async function checkInitialDensity(t, label, table, controls) {
   })
   t.diagnostic(`${label} density ${JSON.stringify({ ...frame, ...geometry })}`)
   assert.deepEqual(frame, {
-    width: 1440,
-    height: 900,
+    ...viewport,
     scale: 1,
     unscrolled: true,
   })
@@ -157,6 +162,7 @@ test(
     let assignedState = 'complete'
     let currentRevision = group.currentRevision
     let ownership = null
+    let duplicate = false
     const historyReads = new Set()
     await page.route('**/*', async (route) => {
       const request = route.request()
@@ -217,7 +223,12 @@ test(
               group: { ...group, currentRevision, ownership },
               revision: revision(currentRevision),
               replayed: false,
-              endpointMembers,
+              endpointMembers: duplicate
+                ? endpointMembers.map((member) => ({
+                    ...member,
+                    name: 'Lab Mac',
+                  }))
+                : endpointMembers,
             },
           },
         })
@@ -508,6 +519,51 @@ test(
     await expect(memberSearch).toHaveValue('mac')
     await expect(firstColumn(members)).toHaveText(['Alpine Mac', 'Zebra Mac'])
 
+    await t.test(
+      'Members leads with counts and named devices at laptop width',
+      async () => {
+        duplicate = true
+        await page.setViewportSize({ width: 1280, height: 720 })
+        for (const scheme of ['light', 'dark']) {
+          await page.emulateMedia({ colorScheme: scheme })
+          await page.goto(`${origin}/devices/groups/${groupId}`)
+          const section = page.locator('.group-record__summary')
+          await expect(section.locator('div').first()).toHaveText('Members3')
+          await expect(
+            tabs.getByRole('link', { name: 'Members' }),
+          ).toHaveAttribute('aria-current', 'page')
+          await expect(
+            members.getByRole('link', { name: 'Lab Mac', exact: true }),
+          ).toHaveCount(2)
+          await expect(
+            members.getByText(`Agent record ${alpineId.slice(-8)}`, {
+              exact: true,
+            }),
+          ).toBeVisible()
+          await expect(
+            members.getByText(`Agent record ${zebraId.slice(-8)}`, {
+              exact: true,
+            }),
+          ).toBeVisible()
+          await expect(
+            members.locator(`a[href="/devices/${alpineId}"]`),
+          ).toHaveText('Lab Mac')
+          await expect(
+            members.locator(`a[href="/devices/${zebraId}"]`),
+          ).toHaveText('Lab Mac')
+          await checkInitialDensity(
+            t,
+            `Members ${scheme}`,
+            members,
+            [memberSearch],
+            { width: 1280, height: 720 },
+          )
+        }
+        duplicate = false
+        await page.setViewportSize({ width: 1440, height: 900 })
+      },
+    )
+
     // While Git owns the group, its members are listed but cannot be changed,
     // and the page says why.
     ownership = {
@@ -522,8 +578,12 @@ test(
       version: 1,
     }
     await page.reload()
-    await expect(page.getByText(/Managed in code\./u)).toBeVisible()
-    await page.getByRole('button', { name: 'About this page' }).click()
+    await expect(
+      page.getByText('Managed in code', { exact: true }),
+    ).toBeVisible()
+    await page
+      .getByRole('button', { name: 'Edit profile layer priority' })
+      .click()
     await expect(
       page.getByText('20 (read-only: set in Git)', { exact: true }),
     ).toBeVisible()
@@ -534,6 +594,7 @@ test(
     )
 
     // Planning is a Library task and does not load the Settings directory.
+    await page.getByRole('button', { name: 'Group ownership and Git' }).click()
     const readsBeforePlan = settingsReads
     await page.getByRole('link', { name: 'Plan changes from Git' }).click()
     await expect(page).toHaveURL(`${origin}/library/change-review#git-plan`)
@@ -580,6 +641,13 @@ test(
     let enabled = false
     let needsReplacement = false
     const requests = []
+    const proposalStarted = Promise.withResolvers()
+    const finishProposal = Promise.withResolvers()
+    t.after(() => finishProposal.resolve())
+    const suspensionStarted = Promise.withResolvers()
+    const finishSuspension = Promise.withResolvers()
+    t.after(() => finishSuspension.resolve())
+    const suspensions = []
     const rule = {
       predicate: { fact: 'architecture', op: 'equals', value: 'arm64' },
     }
@@ -612,7 +680,24 @@ test(
             status: 422,
             json: { cause: 'GitHub refused this proposal.' },
           })
+        proposalStarted.resolve()
+        await finishProposal.promise
         return route.fulfill({ status: 201, json: { url: pull } })
+      }
+      if (
+        path === `/api/v1/fleet-config/ownership/group/${groupId}/suspend` &&
+        request.method() === 'POST'
+      ) {
+        suspensions.push(request.postDataJSON())
+        suspensionStarted.resolve()
+        await finishSuspension.promise
+        owned.ownership = {
+          ...owned.ownership,
+          state: 'suspended',
+          drift: 'suspended',
+          version: 2,
+        }
+        return route.fulfill({ json: { ownership: owned.ownership } })
       }
       if (request.method() !== 'GET') return route.abort()
       if (path === '/api/v1/session')
@@ -686,6 +771,10 @@ test(
       .getByRole('table', { name: 'Saved device groups' })
       .getByRole('link', { name: group.name, exact: true })
       .click()
+    const ownership = page.getByRole('button', {
+      name: 'Group ownership and Git',
+    })
+    await ownership.click()
     const start = page.getByRole('button', { name: 'Propose a change' })
     await expect(
       page.getByRole('link', { name: 'Save a proposal token' }),
@@ -694,12 +783,14 @@ test(
     enabled = true
     needsReplacement = true
     await page.reload()
+    await ownership.click()
     await expect(
       page.getByRole('link', { name: 'Save a proposal token' }),
     ).toBeVisible()
     await expect(start).toHaveCount(0)
     needsReplacement = false
     await page.reload()
+    await ownership.click()
     await start.click()
     const name = page.getByLabel('Group name', { exact: true })
     await expect(name).toHaveValue('Name from Git')
@@ -707,6 +798,25 @@ test(
     const target = page.getByLabel('Where should this change apply?')
     await expect(target).toHaveValue('prod')
     await target.selectOption('base')
+    const prompt = page.getByRole('dialog', {
+      name: 'Discard unsaved changes?',
+    })
+    for (const dismiss of [
+      () => page.keyboard.press('Escape'),
+      () => page.mouse.click(10, 10),
+      () =>
+        page
+          .getByRole('button', { name: 'Close Group ownership and Git' })
+          .click(),
+    ]) {
+      await dismiss()
+      await expect(prompt).toBeVisible()
+      await prompt.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(prompt).toBeHidden()
+      await expect(name).toHaveValue('New group name')
+      await expect(target).toHaveValue('base')
+    }
+    assert.equal(requests.length, 0)
     const submit = page.getByRole('button', { name: 'Open pull request' })
     for (const reason of [
       'The Git branch has changed.',
@@ -718,9 +828,30 @@ test(
       await expect(target).toHaveValue('base')
     }
     await submit.click()
+    await proposalStarted.promise
+    const drawer = page.getByRole('dialog', { name: 'Group ownership and Git' })
+    const close = drawer.getByRole('button', {
+      name: 'Close Group ownership and Git',
+    })
     await expect(
-      page.getByRole('link', { name: 'View pull request on GitHub' }),
+      close,
+      'a pending proposal must hold the ownership drawer open',
+    ).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeVisible()
+    await page.mouse.click(10, 10)
+    await expect(drawer).toBeVisible()
+    await expect(
+      drawer.getByRole('button', { name: 'Opening pull request…' }),
+    ).toBeDisabled()
+    assert.equal(requests.length, 3)
+    finishProposal.resolve()
+    await expect(
+      drawer.getByRole('link', { name: 'View pull request on GitHub' }),
     ).toHaveAttribute('href', pull)
+    await expect(close).toBeEnabled()
+    await close.click()
+    await expect(drawer).toHaveCount(0)
     await expect(
       page.getByRole('heading', { level: 1, name: group.name, exact: true }),
     ).toBeVisible()
@@ -732,5 +863,22 @@ test(
         spec: { name: 'New group name', rule },
       }),
     )
+
+    await ownership.click()
+    await drawer.getByRole('button', { name: 'Suspend code ownership' }).click()
+    await drawer
+      .getByLabel('Reason for suspension')
+      .fill('Fixture ownership review')
+    await drawer.getByRole('button', { name: 'Suspend code ownership' }).click()
+    await suspensionStarted.promise
+    await expect(close).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeVisible()
+    finishSuspension.resolve()
+    await expect(
+      drawer.getByText('Ownership suspended', { exact: true }),
+    ).toBeVisible()
+    await expect(close).toBeEnabled()
+    assert.deepEqual(suspensions, [{ reason: 'Fixture ownership review' }])
   },
 )

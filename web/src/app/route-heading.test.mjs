@@ -94,7 +94,7 @@ const routes = [
   {
     path: `/devices/groups/${id}`,
     title: 'Fixture roster',
-    ready: /No description provided/u,
+    ready: /This group has no members at its current revision/u,
   },
   {
     path: '/settings/service-certificates',
@@ -155,6 +155,20 @@ test(
         await expect(page.getByRole('heading', { level: 1 })).toHaveText([
           title,
         ])
+        if (path === `/devices/groups/${id}`) {
+          const rollout = page.getByRole('heading', {
+            name: 'Automatic agent rollout',
+            exact: true,
+          })
+          await expect(rollout).toHaveCount(0)
+          await page
+            .getByRole('button', { name: 'Configure agent rollout' })
+            .click()
+          await expect(
+            page.getByRole('dialog', { name: 'Configure agent rollout' }),
+          ).toBeVisible()
+          await expect(rollout).toBeVisible()
+        }
       })
     }
   },

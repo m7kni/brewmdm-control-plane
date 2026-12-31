@@ -1789,9 +1789,15 @@ test('Devices and Enrolment retain one title and their controls', async ({
   const table = content.getByRole('table', { name: 'Group members' })
   const rows = table.locator('tbody').getByRole('row')
   const emptyMessage = 'This group has no members at its current revision.'
-  const summary = content.getByText(
-    /^\d+ devices? .* of this group at revision /u,
-  )
+  const summary = content.locator('.group-record__summary')
+  async function expectGroupSummary(members: number, revision: number) {
+    await expect(
+      summary.getByText('Members', { exact: true }).locator('..'),
+    ).toHaveText(`Members${members}`)
+    await expect(
+      summary.getByText('Revision', { exact: true }).locator('..'),
+    ).toHaveText(`Revision${revision}`)
+  }
   const error = content
     .getByRole('alert')
     .filter({ hasText: 'Group unavailable.' })
@@ -1817,9 +1823,7 @@ test('Devices and Enrolment retain one title and their controls', async ({
         .getByRole('navigation', { name: 'Group sections' })
         .getByRole('link', { name: 'Members', exact: true }),
     ).toHaveAttribute('aria-current', 'page')
-    await expect(summary).toHaveText(
-      '1 device is a member of this group at revision 2.',
-    )
+    await expectGroupSummary(1, 2)
     await expect(rows).toHaveCount(1)
     await expect(
       rows.getByRole('link', { name: member.name, exact: true }),
@@ -1830,9 +1834,7 @@ test('Devices and Enrolment retain one title and their controls', async ({
     read = 'empty'
     await allGroups.click()
     await openGroup(200)
-    await expect(summary).toHaveText(
-      '0 devices are members of this group at revision 3.',
-    )
+    await expectGroupSummary(0, 3)
     await expect(
       table.getByRole('cell', { name: emptyMessage, exact: true }),
     ).toBeVisible()
@@ -1938,9 +1940,7 @@ test('Devices and Enrolment retain one title and their controls', async ({
     await table
       .getByRole('button', { name: 'Remove Lobby display', exact: true })
       .click()
-    await expect(summary).toHaveText(
-      '3 devices are members of this group at revision 5.',
-    )
+    await expectGroupSummary(3, 5)
     await expect(
       rows.getByRole('link', { name: 'Lobby display', exact: true }),
     ).toHaveCount(0)
@@ -12432,9 +12432,13 @@ test.describe('Group member search', () => {
     await expect(
       content.getByText('Showing 1 of 2 loaded members.'),
     ).toBeVisible()
+    const summary = content.locator('.group-record__summary')
     await expect(
-      content.getByText('2 devices are members of this group at revision 1.'),
-    ).toBeVisible()
+      summary.getByText('Members', { exact: true }).locator('..'),
+    ).toHaveText('Members2')
+    await expect(
+      summary.getByText('Revision', { exact: true }).locator('..'),
+    ).toHaveText('Revision1')
     await expect(
       content.getByRole('link', {
         name: 'Run a bulk action on all 2 devices in this group',
@@ -12454,7 +12458,7 @@ test.describe('Group member search', () => {
     await editor.getByRole('button', { name: 'Select serial matches' }).click()
     await expect(editor.getByText('1 already in this group.')).toBeVisible()
     await expect(
-      editor.getByRole('button', { name: 'Save membership' }),
+      editor.getByRole('button', { name: 'Review membership' }),
     ).toBeDisabled()
     expect(saved).toEqual([])
     // The pasted serial numbers are still in the drawer, so closing it asks.
@@ -12469,8 +12473,11 @@ test.describe('Group member search', () => {
     await runner.getByRole('button', { name: 'Remove Office Linux' }).click()
     await expect(table.getByText('No members match this search.')).toBeVisible()
     await expect(
-      content.getByText('1 device is a member of this group at revision 2.'),
-    ).toBeVisible()
+      summary.getByText('Members', { exact: true }).locator('..'),
+    ).toHaveText('Members1')
+    await expect(
+      summary.getByText('Revision', { exact: true }).locator('..'),
+    ).toHaveText('Revision2')
     expect(saved).toEqual([
       {
         name: 'Search fixture group',
@@ -12684,7 +12691,20 @@ test('a static group member can be added by serial and changed from its device r
   await expect(page.getByText('NO-MATCH', { exact: true })).toBeVisible()
   await expect(page.getByText('pilot-duplicate', { exact: true })).toBeVisible()
   expect(saved).toEqual([])
-  await page.getByRole('button', { name: 'Save membership' }).click()
+  const addDevices = page.getByRole('dialog', { name: 'Add devices' })
+  await addDevices.getByRole('button', { name: 'Review membership' }).click()
+  await expect(
+    addDevices.getByText(
+      'Add 1 device to Tablet pilot at revision 1. Everyone already in this group stays.',
+    ),
+  ).toBeVisible()
+  expect(saved).toEqual([])
+  await addDevices.getByRole('button', { name: 'Edit selection' }).click()
+  await expect(
+    addDevices.getByLabel('Paste serial numbers, one per line'),
+  ).toHaveValue('pilot-tablet\nNO-MATCH\npilot-duplicate')
+  await addDevices.getByRole('button', { name: 'Review membership' }).click()
+  await addDevices.getByRole('button', { name: 'Save membership' }).click()
   const table = page.getByRole('table', { name: 'Group members' })
   const row = table.getByRole('row').filter({
     has: page.locator(`a[href="/devices/enrolments/${enrolment.enrolmentId}"]`),
