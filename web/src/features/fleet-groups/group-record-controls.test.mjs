@@ -667,6 +667,9 @@ test(
     let enabled = false
     let needsReplacement = false
     const requests = []
+    const proposalStarted = Promise.withResolvers()
+    const finishProposal = Promise.withResolvers()
+    t.after(() => finishProposal.resolve())
     const rule = {
       predicate: { fact: 'architecture', op: 'equals', value: 'arm64' },
     }
@@ -699,6 +702,8 @@ test(
             status: 422,
             json: { cause: 'GitHub refused this proposal.' },
           })
+        proposalStarted.resolve()
+        await finishProposal.promise
         return route.fulfill({ status: 201, json: { url: pull } })
       }
       if (request.method() !== 'GET') return route.abort()
@@ -811,9 +816,30 @@ test(
       await expect(target).toHaveValue('base')
     }
     await submit.click()
+    await proposalStarted.promise
+    const drawer = page.getByRole('dialog', { name: 'Group ownership and Git' })
+    const close = drawer.getByRole('button', {
+      name: 'Close Group ownership and Git',
+    })
     await expect(
-      page.getByRole('link', { name: 'View pull request on GitHub' }),
+      close,
+      'a pending proposal must hold the ownership drawer open',
+    ).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeVisible()
+    await page.mouse.click(10, 10)
+    await expect(drawer).toBeVisible()
+    await expect(
+      drawer.getByRole('button', { name: 'Opening pull request…' }),
+    ).toBeDisabled()
+    assert.equal(requests.length, 3)
+    finishProposal.resolve()
+    await expect(
+      drawer.getByRole('link', { name: 'View pull request on GitHub' }),
     ).toHaveAttribute('href', pull)
+    await expect(close).toBeEnabled()
+    await close.click()
+    await expect(drawer).toHaveCount(0)
     await expect(
       page.getByRole('heading', { level: 1, name: group.name, exact: true }),
     ).toBeVisible()
