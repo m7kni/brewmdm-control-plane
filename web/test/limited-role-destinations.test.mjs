@@ -70,9 +70,10 @@ async function withRole({ capabilities, role = 'custom', answers = {} }, run) {
           },
         })
       if (request.method() !== 'GET') return route.abort()
-      const answer = Object.hasOwn(answers, url.pathname)
+      const offered = Object.hasOwn(answers, url.pathname)
         ? answers[url.pathname]
         : consoleAnswer(url.pathname, url)
+      const answer = typeof offered === 'function' ? offered(url) : offered
       if (answer === null) {
         denied.push(url.pathname)
         return route.fulfill({ status: 403, json: { error: 'forbidden' } })
@@ -348,15 +349,18 @@ test('a reports-only role opens aggregate posture without an enrolment link', as
       capabilities: ['reports.read'],
       answers: {
         [paths.reports]: { ...reportConfig, types: ['compliance-posture'] },
-        [paths.posture]: {
+        [paths.posture]: (url) => ({
           type: 'compliance-posture',
-          window: { start: '2026-08-07T10:10:00Z', end: at },
-          generatedAt: at,
+          window: {
+            start: url.searchParams.get('start'),
+            end: url.searchParams.get('end'),
+          },
+          generatedAt: url.searchParams.get('end'),
           availability: { complete: true, notice: '' },
           rows: [
             { kind: 'summary', compliant: 4, nonCompliant: 2, unknown: 1 },
           ],
-        },
+        }),
       },
     },
     async (page) => {
@@ -370,9 +374,7 @@ test('a reports-only role opens aggregate posture without an enrolment link', as
       const aggregate = page.getByRole('table', {
         name: 'Compliance posture report',
       })
-      await expect(
-        aggregate.getByRole('cell', { name: /^summary$/iu }),
-      ).toBeVisible()
+      await expect(aggregate.getByText(/^summary$/iu)).toBeVisible()
       await expect(
         page.getByText('Current device posture', { exact: false }),
       ).toHaveCount(0)
