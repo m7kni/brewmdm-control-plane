@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.1.25](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.24...v0.1.25) (2026-12-31)
+
+
+### Features
+
+* **console:** clarify device metadata, certificate filtering and assignment choices ([#585](https://github.com/m7kni/brewmdm-control-plane/issues/585)) ([3effce4](https://github.com/m7kni/brewmdm-control-plane/commit/3effce47c7db7db0fa948c836eacd8f6f7717607))
+* **console:** fit device triage, filters and saved views into one inventory ([#589](https://github.com/m7kni/brewmdm-control-plane/issues/589)) ([c0883cc](https://github.com/m7kni/brewmdm-control-plane/commit/c0883ccb0cd31671636c09a75b9790d7460d6cf1))
+* **console:** focus settings search and isolate feature editors ([#569](https://github.com/m7kni/brewmdm-control-plane/issues/569)) ([378e286](https://github.com/m7kni/brewmdm-control-plane/commit/378e2864c6af771c05eec2d7b2cb300a80c3e6b6))
+* **console:** give device records focused evidence and explicit actions ([#572](https://github.com/m7kni/brewmdm-control-plane/issues/572)) ([99452f5](https://github.com/m7kni/brewmdm-control-plane/commit/99452f51ae595140899ba1e3eaef007b5630cc71))
+* **console:** join enrolment setup, outstanding work and verification ([#575](https://github.com/m7kni/brewmdm-control-plane/issues/575)) ([7a1330c](https://github.com/m7kni/brewmdm-control-plane/commit/7a1330c12a1c2eee7b7329d2f7ae15d97565d5d8))
+* **console:** keep workflows in context across devices, roles and screen sizes ([#592](https://github.com/m7kni/brewmdm-control-plane/issues/592)) ([c74d6c0](https://github.com/m7kni/brewmdm-control-plane/commit/c74d6c03b3a55081ecfdf1219472aec98374f908))
+* **console:** lead fleet health with scoped findings and compact history ([#571](https://github.com/m7kni/brewmdm-control-plane/issues/571)) ([b8ac4c9](https://github.com/m7kni/brewmdm-control-plane/commit/b8ac4c9218e4461ec11330c929be6ef0496235ce))
+* **console:** make navigation and service warnings consistent across workspaces ([#584](https://github.com/m7kni/brewmdm-control-plane/issues/584)) ([98a7e62](https://github.com/m7kni/brewmdm-control-plane/commit/98a7e6278d81c59ce09ada708b9d793df5589f56))
+* **console:** organise software tasks and recover missing package categories ([#577](https://github.com/m7kni/brewmdm-control-plane/issues/577)) ([91362a4](https://github.com/m7kni/brewmdm-control-plane/commit/91362a433d8780bfb60a86632eade607dc77411f))
+* **console:** put change review and scoped authoring in Library ([#583](https://github.com/m7kni/brewmdm-control-plane/issues/583)) ([80477f3](https://github.com/m7kni/brewmdm-control-plane/commit/80477f30e8706a090a270e790fc986d8f6f7b388))
+* **console:** put membership and assigned work first on group records ([#586](https://github.com/m7kni/brewmdm-control-plane/issues/586)) ([5dff2c7](https://github.com/m7kni/brewmdm-control-plane/commit/5dff2c7eb451bcd46a1130b5e208d87532116132))
+* **console:** review access, credentials and notification scope before changes ([#578](https://github.com/m7kni/brewmdm-control-plane/issues/578)) ([a4a82eb](https://github.com/m7kni/brewmdm-control-plane/commit/a4a82ebbfc4013b47cb449cf7cf8576e68ea09fe))
+* **console:** save display density per operator in this browser ([#563](https://github.com/m7kni/brewmdm-control-plane/issues/563)) ([8b3fa14](https://github.com/m7kni/brewmdm-control-plane/commit/8b3fa146fd9a80bdc81583ec3f12af24bfe35461))
+* **console:** separate Apple connection inspection and renewal ([#570](https://github.com/m7kni/brewmdm-control-plane/issues/570)) ([783dab5](https://github.com/m7kni/brewmdm-control-plane/commit/783dab5c9b24a362b1061bf0531cb4c4a4da16a9))
+* **console:** separate findings from rule management and review quiet hours ([#573](https://github.com/m7kni/brewmdm-control-plane/issues/573)) ([d9dea57](https://github.com/m7kni/brewmdm-control-plane/commit/d9dea570e4bce91803b06bbf7fa8df7c1dc4e115))
+* **console:** separate report investigation, audit and export history ([#579](https://github.com/m7kni/brewmdm-control-plane/issues/579)) ([38b776f](https://github.com/m7kni/brewmdm-control-plane/commit/38b776fbcb3d7b522e160d0e4c51b9872ca36170))
+
+
+### Bug Fixes
+
+* **console:** check destination access before opening related work ([#581](https://github.com/m7kni/brewmdm-control-plane/issues/581)) ([0240658](https://github.com/m7kni/brewmdm-control-plane/commit/0240658fe18e5752a72c0bd9583eb52fb6aec59c))
+* **console:** connect failed work to device evidence and restore Ubuntu activity ([#580](https://github.com/m7kni/brewmdm-control-plane/issues/580)) ([66511bf](https://github.com/m7kni/brewmdm-control-plane/commit/66511bf3d617f6336eb55ce60a33b3904dd3db2c))
+* **console:** keep fleet records reachable and page device evidence ([#560](https://github.com/m7kni/brewmdm-control-plane/issues/560)) ([bb5755e](https://github.com/m7kni/brewmdm-control-plane/commit/bb5755e058a9669af76c8c1e1e31bbcae2b98fff))
+* **console:** link declaration diagnostics to a verified library owner ([#567](https://github.com/m7kni/brewmdm-control-plane/issues/567)) ([f04499e](https://github.com/m7kni/brewmdm-control-plane/commit/f04499e3a704beff83c597b0d1bfaea038d9e866))
+* **console:** preserve filter scope through device investigations and exports ([#591](https://github.com/m7kni/brewmdm-control-plane/issues/591)) ([72e5582](https://github.com/m7kni/brewmdm-control-plane/commit/72e55828602fa4d92d1acccd393bfa0c35363295))
+* **console:** respect destination grants across records, metadata and taps ([#574](https://github.com/m7kni/brewmdm-control-plane/issues/574)) ([4873818](https://github.com/m7kni/brewmdm-control-plane/commit/4873818e1ca4882c633b0d4e0edc613baf491393))
+* **console:** review incompatible devices and assignment scope before publication ([#566](https://github.com/m7kni/brewmdm-control-plane/issues/566)) ([10b5279](https://github.com/m7kni/brewmdm-control-plane/commit/10b5279d6ee36e0b7b975a6dc399ef110dec533f))
+* **deps:** update module github.com/aws/smithy-go to v1.34.0 ([#564](https://github.com/m7kni/brewmdm-control-plane/issues/564)) ([479c8b1](https://github.com/m7kni/brewmdm-control-plane/commit/479c8b1b073818bb7cb8db7ef590f2ef45a26ab4))
+
 ## [0.1.24](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.23...v0.1.24) (2026-12-30)
 
 
