@@ -153,7 +153,10 @@ const allDevicesScenario = fixtureMode === 'all-devices'
 const startersAnomalyScenario = fixtureMode === 'starters-anomaly'
 const pickerRetry = fixtureMode === 'picker-retry'
 const startersScenario =
-  fixtureMode === 'starters' || startersAnomalyScenario || pickerRetry
+  fixtureMode === 'starters' ||
+  fixtureMode === 'firewall-targets' ||
+  startersAnomalyScenario ||
+  pickerRetry
 let typesFailed = false
 let enrolmentsFailed = false
 let anomalyResolved = false
@@ -872,7 +875,20 @@ window.fetch = async (input, init) => {
                   serialNumber: 'FIXTURE-GROUP-SERIAL',
                 },
               ]
-            : enrolments,
+            : fixtureMode === 'firewall-targets'
+              ? [
+                  { ...enrolments[0], osVersion: '15.1' },
+                  { ...mobile, modelFamily: 'iPhone' },
+                  {
+                    ...enrolments[0],
+                    enrolmentId: id(33),
+                    platform: null,
+                    modelFamily: 'Unidentified',
+                    deviceName: 'Unknown device',
+                    serialNumber: null,
+                  },
+                ]
+              : enrolments,
         nextCursor: null,
       })
     }

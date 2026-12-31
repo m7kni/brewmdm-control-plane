@@ -1859,6 +1859,58 @@ test(
 )
 
 test(
+  'Firewall target review blocks a phone and mixed selection before saving',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?firewall-targets', async (page) => {
+      await page
+        .getByRole('region', { name: 'Starting points' })
+        .getByRole('button', { name: 'Firewall', exact: true })
+        .click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('com.example.firewall-targets')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      const phone = page.getByRole('checkbox', {
+        name: /include\s*iPhone, 27.1$/u,
+      })
+      const mac = page.getByRole('checkbox', { name: /include\s*Mac, 15.1$/u })
+      const review = page.getByRole('region', {
+        name: 'Preview before publish',
+      })
+      const publish = page.getByRole('button', { name: /^Publish to/u })
+      await phone.check()
+      await expect(publish).toHaveCount(0)
+      await expect(review).toContainText(
+        'iOS is outside the supported platforms',
+      )
+      await mac.check()
+      await expect(review).toContainText(
+        '2 selected · 1 platform match · 1 incompatible · 0 unknown',
+      )
+      await expect(publish).toHaveCount(0)
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-profile-writes',
+        '0',
+      )
+      await phone.uncheck()
+      const unknown = await targetDevice(page, 'Unidentified')
+      await unknown.check()
+      await expect(review).toContainText(
+        '2 selected · 1 platform match · 0 incompatible · 1 unknown',
+      )
+      await unknown.uncheck()
+      await expect(publish).toHaveText('Publish to 1 device')
+      await publish.click()
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-profile-writes',
+        '1',
+      )
+    })
+  },
+)
+
+test(
   'all four Mac starting points open the editor prefilled and save cleanly including FileVault',
   { timeout: 60_000 },
   async () => {
