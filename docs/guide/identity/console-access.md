@@ -225,7 +225,8 @@ a browser session. The bearer and group mappings belong to the active identity
 provider connection. Rotating the bearer requires a browser session with the
 `identity.manage` capability and recent confirmation from the provider. Keep
 the bearer in the directory integration's secret store. It does not sign
-anybody in to the console.
+anybody in to the console. It has no scheduled expiry. Rotation immediately
+ends the previous bearer's access, so update the directory provider with the replacement.
 
 An Owner or Admin can change a mapping with recent confirmation or use a full
 agent credential. The audit log names the credential and its actual issuer.
@@ -338,8 +339,9 @@ unless it also requested the run.
 ### Review, rotate or revoke a selected token
 
 In **Settings > API tokens**, review the token's actions, device scope and expiry.
-The API token audit log records these terms and attributes use to the issuer and
-credential, without recording the secret.
+Select **Show API token audit log** to search or filter recent activity. The log
+records actions at the time of each event and attributes use to the issuer and
+credential, without recording the secret. Device groups and expiry reflect the token now.
 
 A group-scoped token follows current published group membership. It loses access
 when a device leaves all its selected groups. If the last group is deleted, the

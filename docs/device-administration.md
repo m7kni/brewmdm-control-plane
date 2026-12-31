@@ -21,11 +21,13 @@ beside or below the menu while the main destinations stay in order.
 
 ## Saved device views
 
-On **Devices > All devices**, use **Saved views** to keep the current filters, sort and columns under a name. The console keeps your views and column choices on the server, so they follow your sign-in to another browser. A link or saved view with its own columns still opens with those columns instead of your defaults.
+On **Devices > All devices**, use **Full list** or **Triage** and use **Saved views** to keep the current view, filters, sort and columns under a name. The console keeps your views and column choices on the server, so they follow your sign-in to another browser. A link or saved view with its own columns still opens with those columns instead of your defaults.
+
+**Triage** prioritises devices for follow-up. It includes inactive MDM enrolments and excludes pending automated enrolments. **Needs attention** includes devices whose status is other than **Checking in** or whose reported compliance is non-compliant. Search and triage filters apply to loaded devices; load more to extend the results. The loaded and matching counts do not necessarily cover the whole fleet. A saved view does not save how many pages you loaded.
 
 Use **Columns** to choose the fields in the list and its CSV export. Device names remain visible
-as record links even when **Name in CSV** is not selected. **Download visible CSV** includes the
-displayed rows and selected columns, so it omits names when **Name in CSV** is off. When **Last
+as record links even when **Name in CSV** is not selected. Under **Export**, **Download visible CSV** includes the
+rows on the current page and selected columns, so it omits names when **Name in CSV** is off. When **Last
 seen** is shown, open **How to read check-ins**, when available, to explain the agent activity strip.
 
 Views start private. Owners and Admins can share a view with all Owners and Admins, who can open it but cannot edit it. Sharing includes the view's search text, not the devices it matches. Opening a view uses the reader's existing fleet permissions.
@@ -34,10 +36,12 @@ If this browser has older local preferences, the menu offers **Upload browser pr
 
 ## Device details
 
+On a device record, **Edit name** changes the logical name shown in the console. Where **Review device rename** is available, it also lets you review and queue an MDM rename for the selected enrolment. Use later device inventory to confirm the reported name.
+
 Operators record a custodian, asset tag, department, location and notes for each device, and optional purchasing
 details: purchase date, supplier, order number, warranty end, lease end and purchase price. Dates are calendar
 dates (`YYYY-MM-DD`). The price is an exact decimal amount with no currency symbol. The device record
-edits them one device at a time. **All devices**, then **Device details CSV**, exports and imports them as CSV.
+edits them one device at a time. Under **All devices > More actions**, choose **Import or export device metadata CSV** to export and import them as CSV.
 
 - The export lists every active device. Its columns are `serialNumber`, `deviceName`, `custodian`,
   `assetTag`, `department`, `location`, `notes`, `purchaseDate`, `supplier`, `orderNumber`, `warrantyEnd`,

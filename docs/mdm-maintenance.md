@@ -13,8 +13,8 @@ if the console responds but work stops advancing.
 
 ## One device is waiting
 
-Open the device record and choose **Configuration > Declarative device
-management**. A warning names the work the server will retry for that
+Open the device record and choose **Configuration > Declarations**. Under
+**Declarative device management**, a warning names the work the server will retry for that
 enrolment. This can be a status subscription, app configuration, app
 installation check or push reminder. Other devices keep their usual schedule.
 

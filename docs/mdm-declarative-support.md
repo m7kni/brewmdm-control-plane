@@ -33,7 +33,7 @@ individual declaration types, payload keys, status items and protocol shapes.
 
 Start native configuration in **Library > Configuration**. On that page,
 select **Declaration diagnostics** to inspect assignments. For a particular linked device, open
-**Configuration**, find **Declarative device management**, and select the device
+**Configuration > Declarations**, and select the device
 or user channel. Check the declared revision and the report separately. A fetch, activation result, and inventory
 fact answer different questions. Do not infer an applied policy from a save
 receipt, a manifest entry, or a standalone management declaration marked inactive.
@@ -87,7 +87,7 @@ None of the fixtures below verifies the resulting device behaviour.
 | Battery settings and `device.power.battery-ship-mode` | Supervised iOS/iPadOS system channel from 27.3, with the applicable capabilities advertised. Shared iPad is excluded. | Same-server fixture exercises save, activation and configuration fetch, subscription, the synthetic report and withdrawal when an enrolment returns to 27.2. Status projection fixtures exercise every Apple state, and device read fixtures exercise eligibility. |
 | Siri | The [released Siri scopes][release-siri] allow the declaration on the Shared iPad system scope from 27.3. Individual keys still have their own scopes, including `Enabled` on the user scope. See [Apple beta support][beta] for the excluded keys. | Siri fixtures exercise validation and delivery eligibility on constructed targets. |
 | Extensible SSO and Platform SSO | The [Extensible SSO declaration][release-sso] documents combinations that require `UseSharedDeviceKeys`, including OpenID, temporary sessions and enrolment registration. Apple allows one configuration containing `PlatformSSO`. BrewMDM checks for a second eligible configuration across the Mac's enabled enrolments. | Platform SSO server fixtures exercise save and assignment. No hardware login, registration or unlock was exercised. |
-| Exchange authoring and status; builder plus server-owned subscriptions | In [Exchange][exchange-schema], list `EnabledProtocolTypes` in preference order. Every target must qualify for Graph from 27.3, even when it appears last. On a linked Mac, select the user channel in **Configuration > Declarative device management**. Read **Device-reported Exchange status** for the reported protocol, not the preferred one. The view can also show mailbox Graph support for EWS and migration state by data class. | Mounted Exchange delivery refuses Graph on the same synthetic supervised Mac user channel at 27.2 without changing the manifest. At 27.3 it saves and fetches the configuration, activation and generated subscription. Fetching creates no account observation. A full [account report][exchange-status] links the account to the declaration and reports Graph despite EWS being listed first. Incremental removal clears only that account fact, not the assignment. The fixture does not edit or withdraw the declaration or connect to Exchange. Device read fixtures separately cover migration fields and the older report shape. |
+| Exchange authoring and status; builder plus server-owned subscriptions | In [Exchange][exchange-schema], list `EnabledProtocolTypes` in preference order. Every target must qualify for Graph from 27.3, even when it appears last. On a linked Mac, select the user channel in **Configuration > Reported facts**. Read **Device-reported Exchange status** for the reported protocol, not the preferred one. The view can also show mailbox Graph support for EWS and migration state by data class. | Mounted Exchange delivery refuses Graph on the same synthetic supervised Mac user channel at 27.2 without changing the manifest. At 27.3 it saves and fetches the configuration, activation and generated subscription. Fetching creates no account observation. A full [account report][exchange-status] links the account to the declaration and reports Graph despite EWS being listed first. Incremental removal clears only that account fact, not the assignment. The fixture does not edit or withdraw the declaration or connect to Exchange. Device read fixtures separately cover migration fields and the older report shape. |
 | Account updates and profile transitions | A change to a significant property can make the device recreate the account and discard local account data. Apple applies a declaration to exactly one matching MDM profile-installed account of the same kind. A locally created account cannot be taken over. The editor explains the [account behaviour](guide/apple-configuration/index.md#account-updates-and-profile-transitions). | Hardware checks for in-place edits, recreation, profile transitions and data preservation were **not run**. A saved declaration or a new token gives no result for any of these cases. |
 | Mac app and service configurations | Apple's app settings schema clarifies composed identifiers. See the service configuration archives row for SMB settings. | Release example fixtures exercise payload validation. |
 | DNS proxy and socket filter; native builder | In **Library > Configuration**, target the [supervised Mac system channel][dns-schema] from macOS 27.0. Use the Mac form of `ProviderComposedIdentifier` for DNS and `Filter.Sockets.ProviderComposedIdentifier` for the [plug-in filter][filter-schema]. Enable sockets and omit `ContentFilterUUID` on Mac. | Mounted network delivery uses a synthetic supervised macOS 27.3 device enrolment. Signed fetches match the manifest for both configurations and their shared activation. Editing the providers revises both configuration tokens and the manifest without changing the activation token. Check **Sent** and **Device-reported declaration** separately. A later synthetic report matches the revised configurations as active and valid. It does not report the activation or show that DNS or filtering worked. |
@@ -103,7 +103,7 @@ None of the fixtures below verifies the resulting device behaviour.
    report for that declaration.
 2. Follow the device evidence link, then select the reporting channel and read
    **Declaration drift**. For an MDM-only enrolment, open its **Configuration**
-   tab and look under **Declarative device management**. Apple MDM on that
+   tab and choose **Declarations**. Apple MDM on that
    channel reports `management.declarations`; the BrewMDM agent does not. For
    activation evidence, look at the activation row, not a configuration or a
    standalone management row. If no activation appears, check whether an
@@ -124,14 +124,15 @@ None of the fixtures below verifies the resulting device behaviour.
 ### Find the reported status family
 
 - **Linked device:** In **Devices > All devices**, open the device and go to
-  **Configuration > Declarative device management**. Select the **Device
-  channel** or the specific **User channel** that reported. **Typed device
-  facts** and **Declarative facts** below refer to that selected channel.
+  **Configuration > Reported facts**. Select the **Device channel** or the
+  specific **User channel** that reported. **Typed device facts** and
+  **Declarative facts** below refer to that selected channel. For declaration
+  drift, choose **Declarations** and select the channel there.
 - **MDM-only enrolment:** In **Devices > All devices**, open the enrolment (also
   listed under **MDM-only enrolments**). **Inventory** shows **Typed device
   facts** when there is a current report. It offers **Raw declarative status**
   only on active, organisation-managed iPhone and iPad enrolments with raw
-  facts. **Configuration > Declarative device management** shows declaration
+  facts. **Configuration > Declarations** shows declaration
   drift and, where reported, beta enrolment for the active device channel. The
   enrolment record has no user-channel selector. An inactive enrolment does
   not show current DDM status.
@@ -149,7 +150,7 @@ times or report IDs.
 | Accounts | **Typed device facts > Managed accounts**. On Mac, select the reporting user channel. On Shared iPad these reports also belong to the user channel, which the enrolment-only view does not expose. **Device-reported Exchange status** on the linked Mac user channel shows reported protocol and migration fields where available, not the declaration's preferred protocol. |
 | Managed apps, packages and certificates | **Typed device facts > Managed applications**, **Declarative packages** or **Managed certificates**. These lists describe reported managed items, not all installed software or certificates. On an eligible iPhone or iPad, use `app.managed.list` in **Raw declarative status** to compare the reported app and extension configuration states when present. A declaration identifier in a list does not identify an installed revision. |
 | Software updates and beta enrolment | **Typed device facts > Software updates** shows device ID, install state and reason, pending version and failures. Confirm installation separately under **Operating system**. **Device-reported beta enrolment** in **Declarative device management** does not confirm an installed beta OS. |
-| Mac background tasks and Content Caching | On the device channel, read `services.background-task` under **Typed device facts > Other device facts** on either record. The linked **Configuration > Security baseline resulting state** also summarises **Background-task registration**. Registration does not prove execution. In **Declarative facts**, look for `content-cache.*` for service status, info, parents and peers. These are reports about the cache, not evidence that its settings declaration applied. |
+| Mac background tasks and Content Caching | On the device channel, read `services.background-task` under **Typed device facts > Other device facts** on either record. On a linked device, **Configuration > Baseline checks** also summarises **Background-task registration**. Registration does not prove execution. In **Declarative facts**, look for `content-cache.*` for service status, info, parents and peers. These are reports about the cache, not evidence that its settings declaration applied. |
 | Mac Screen Sharing and Migration Assistant | Find unresolved Screen Sharing members under **Declarative facts** on the reporting channel. Use **Migration Assistant progress** on the linked Mac device channel for current-generation state and the bounded report summary, not raw migration details or proof of success. |
 | Enhanced logging | **Typed device facts > Enhanced logging** shows status and timestamp. Find `enhanced-logging.noninteractive-eligibility` in **Declarative facts** on the linked Mac user channel or in **Raw declarative status** on an eligible iPhone or iPad. Status or eligibility does not start collection. |
 | Implicit management reports | **Declaration drift** on either record shows declaration state and reason codes. Check `management.client-capabilities` in **Declarative facts** on a linked device or **Raw declarative status** where available on an enrolment. Capabilities are not proof that an activation ran. |

@@ -5,7 +5,7 @@ reader: integrator
 
 # Audit log stream
 
-BrewMDM can send every audit event, in order and as it happens, to one external log destination: a SIEM or log platform. An Owner sets it on the Audit page under "Log stream destination" (`PUT /api/v1/audit-events/stream`). An audit export stays the way to fetch history; the stream starts at the moment it is configured and is not back-filled.
+BrewMDM can send every audit event, in order and as it happens, to one external log destination: a SIEM or log platform. An Owner sets it under **Activity > Audit log > Log stream destination** (`PUT /api/v1/audit-events/stream`). An audit export stays the way to fetch history; the stream starts at the moment it is configured and is not back-filled.
 
 ## Who can change it
 

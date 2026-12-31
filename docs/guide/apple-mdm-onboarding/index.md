@@ -89,7 +89,7 @@ or open [Enrolment links](#send-an-enrolment-link) to invite someone directly.
 
 If you enrolled the agent and the MDM profile separately, BrewMDM may suggest
 a link. An Owner or Admin with access to the whole fleet can open **Devices >
-All devices > Suggested links** and select the Mac. Compare the serial number,
+All devices > More actions > Review suggested device links** and select the Mac. Compare the serial number,
 model, macOS version and dates on both records.
 
 - If the records belong to the same Mac, choose **Confirm this link** beside
