@@ -71,12 +71,29 @@ test(
     await t.test('a narrow filter checkbox keeps its size', async () => {
       await page.setViewportSize({ width: 390, height: 844 })
       await page.goto(`${origin}/software`)
-      const checkbox = page
-        .locator('.console-list-page__filters input[type="checkbox"]')
-        .first()
+      const filters = page.getByRole('region', { name: 'Package filters' })
+      const moreFilters = filters.getByRole('button', {
+        name: 'More filters',
+        exact: true,
+      })
+      const checkbox = filters.getByRole('checkbox', {
+        name: 'Outdated installations only',
+        exact: true,
+      })
+      await expect(moreFilters).toHaveAttribute('aria-expanded', 'false')
+      await expect(checkbox).toBeHidden()
+      await moreFilters.click()
+      await expect(moreFilters).toHaveAttribute('aria-expanded', 'true')
       await expect(checkbox).toBeVisible()
       const box = await checkbox.boundingBox()
       assert.ok(box.width <= 32, `checkbox is ${box.width}px wide`)
+      await checkbox.click()
+      await expect(page).toHaveURL(`${origin}/software?outdated=true`)
+      await expect(checkbox).toBeChecked()
+      await moreFilters.click()
+      await expect(checkbox).toBeHidden()
+      await moreFilters.click()
+      await expect(checkbox).toBeChecked()
     })
   },
 )
