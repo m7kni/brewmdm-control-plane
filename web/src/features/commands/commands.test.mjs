@@ -52,13 +52,13 @@ test('commands are reachable from the primary navigation', async () => {
   assert.match(appShell, /<SectionTabs \/>/)
 })
 
-test('the seven-section navigation regroups every stable route ID without changing its capability', async () => {
+test('the eight-section navigation regroups every stable route ID without changing its capability', async () => {
   const [manifest, navigation] = await Promise.all([
     readFile(new URL('../../app/route-manifest.ts', import.meta.url), 'utf8'),
     readFile(new URL('../../app/Navigation.tsx', import.meta.url), 'utf8'),
   ])
   const routes = [
-    ['dashboard', '/', 'Dashboard', true, null, 'fleet.read'],
+    ['dashboard', '/', 'Overview', true, null, 'fleet.read'],
     ['fleet', '/devices', 'Devices', true, 'fleet', 'fleet.read'],
     [
       'fleet-groups',
@@ -79,8 +79,8 @@ test('the seven-section navigation regroups every stable route ID without changi
     [
       'fleet-enrollment',
       '/devices/enrolment',
-      'Devices',
-      false,
+      'Enrolment',
+      true,
       'fleet-enrollment',
       'device.approve',
     ],
@@ -332,7 +332,7 @@ test('the seven-section navigation regroups every stable route ID without changi
     [
       'brewfiles',
       '/library/brewfiles',
-      'Library',
+      'Software',
       false,
       'brewfiles',
       'brewfiles.manage',
@@ -468,7 +468,7 @@ test('the seven-section navigation regroups every stable route ID without changi
     [
       'mdm-enrolments',
       '/devices/enrolment/mdm',
-      'Devices',
+      'Enrolment',
       false,
       'mdm-enrolments',
       'fleet.read',
@@ -484,7 +484,7 @@ test('the seven-section navigation regroups every stable route ID without changi
     [
       'ade-devices',
       '/devices/enrolment/automated',
-      'Devices',
+      'Enrolment',
       false,
       'ade-devices',
       'fleet.read',
@@ -492,7 +492,7 @@ test('the seven-section navigation regroups every stable route ID without changi
     [
       'ade-profiles',
       '/devices/enrolment/automated/profiles',
-      'Devices',
+      'Enrolment',
       false,
       'ade-devices',
       'fleet.read',
@@ -500,7 +500,7 @@ test('the seven-section navigation regroups every stable route ID without changi
     [
       'enrolment-preauthorisations',
       '/devices/enrolment/pre-authorisations',
-      'Devices',
+      'Enrolment',
       false,
       'enrolment-preauthorisations',
       'device.approve',
@@ -508,7 +508,7 @@ test('the seven-section navigation regroups every stable route ID without changi
     [
       'ade-device-detail',
       '/devices/automated/:recordId',
-      'Devices',
+      'Enrolment',
       false,
       'ade-devices',
       'fleet.read',
@@ -548,7 +548,7 @@ test('the seven-section navigation regroups every stable route ID without changi
     [
       'mdm-apps-catalogue',
       '/library/apps',
-      'Library',
+      'Software',
       false,
       'mdm-apps-catalogue',
       'fleet.read',
@@ -595,10 +595,11 @@ test('the seven-section navigation regroups every stable route ID without changi
     )
   }
 
-  assert.equal((manifest.match(/rail: true/g) ?? []).length, 7)
+  assert.equal((manifest.match(/rail: true/g) ?? []).length, 8)
   for (const section of [
-    'Dashboard',
+    'Overview',
     'Devices',
+    'Enrolment',
     'Library',
     'Software',
     'Compliance',
@@ -622,7 +623,7 @@ test('command analytics has an in-page entry under its active capability-aware s
   )?.[0]
 
   assert.ok(tabs)
-  assert.equal(rail.length, 7)
+  assert.equal(rail.length, 8)
   assert.deepEqual(
     rail
       .filter((entry) => entry.active)

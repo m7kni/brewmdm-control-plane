@@ -1568,7 +1568,7 @@ test.describe('Group detail searches', () => {
   })
 })
 
-test('Devices tabs show one page title above the tabs and retain their controls', async ({
+test('Devices and Enrolment retain one title and their controls', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -1724,7 +1724,7 @@ test('Devices tabs show one page title above the tabs and retain their controls'
     )
   })
 
-  await openConsoleTab(page, 'Devices', 'Add a device')
+  await openConsoleTab(page, 'Enrolment', 'Add a device')
   await expect(
     content.getByRole('link', { name: 'Mac', exact: true }),
   ).toBeVisible()
@@ -1735,7 +1735,11 @@ test('Devices tabs show one page title above the tabs and retain their controls'
   })
   await expect.soft(addTitle).toHaveCount(1)
   await expect
-    .soft(addTitle.first().locator('xpath=following::*').and(tabs))
+    .soft(
+      page
+        .getByRole('navigation', { name: 'Enrolment navigation' })
+        .getByRole('link', { name: 'Add a device', exact: true }),
+    )
     .toBeVisible()
 
   await openConsoleTab(page, 'Devices', 'Groups')
@@ -1749,7 +1753,7 @@ test('Devices tabs show one page title above the tabs and retain their controls'
   })
   await expect.soft(groupsTitle).toHaveCount(1)
   await expect
-    .soft(groupsTitle.first().locator('xpath=following::*').and(tabs))
+    .soft(tabs.getByRole('link', { name: 'Groups', exact: true }))
     .toBeVisible()
   await page.getByRole('button', { name: 'About this page' }).click()
   await expect(page.getByText('Immutable membership revisions.')).toBeVisible()
@@ -2009,7 +2013,7 @@ test('Library opens the wide Apps catalogue and keeps retained licence evidence 
   )
 
   await signIn(page)
-  await openConsoleTab(page, 'Library', 'Apps')
+  await openConsoleTab(page, 'Software', 'Apps')
   await expect(page).toHaveURL(/\/library\/apps$/u)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(['Apps'])
   const content = page.locator('#console-content')
@@ -2138,7 +2142,7 @@ test('Apps catalogue explains optional assignment blockers before group uninstal
   )
 
   await page.goto('/')
-  await openConsoleTab(page, 'Library', 'Apps')
+  await openConsoleTab(page, 'Software', 'Apps')
   await page.getByRole('button', { name: 'Uninstall managed app' }).click()
   const drawer = page.getByRole('dialog', { name: 'Uninstall a managed app' })
   await expect(
@@ -5109,7 +5113,7 @@ test('signed packages show readiness only for the selected System View enrolment
     })
   })
   await signIn(page)
-  await openConsoleTab(page, 'Library', 'Signed packages')
+  await openConsoleTab(page, 'Software', 'Signed packages')
   await page
     .getByRole('button', { name: item.displayName, exact: true })
     .click()
@@ -5288,7 +5292,7 @@ test('signed package retirement confirms only the selected scope and retains his
   const macConfiguration = `/devices/enrolments/${enrolmentId}?tab=configuration`
 
   await signIn(page)
-  await openConsoleTab(page, 'Library', 'Signed packages')
+  await openConsoleTab(page, 'Software', 'Signed packages')
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true })
   await button(item.displayName).click()
@@ -5393,7 +5397,7 @@ test('signed package retirement confirms only the selected scope and retains his
   await installRevision.selectOption(sibling.id)
   await expect(button('Review catalogue install')).toBeEnabled()
 
-  await openConsoleTab(page, 'Library', 'Signed packages')
+  await openConsoleTab(page, 'Software', 'Signed packages')
   await button(item.displayName).click()
   const itemDialog = await review('Retire item')
   await expect(itemDialog).toContainText(/all revisions/i)
@@ -5450,7 +5454,7 @@ test('an operator reaches the reviewed package check from Library', async ({
     route.fulfill({ status: 422, json: { error: 'source-unavailable' } }),
   )
   await signIn(page)
-  await openConsoleTab(page, 'Library', 'Signed packages')
+  await openConsoleTab(page, 'Software', 'Signed packages')
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
   const content = page.locator('#console-content')
   await content
@@ -7367,7 +7371,7 @@ for (const theme of ['light', 'dark'] as const) {
     ).toBeVisible()
 
     // Returning to the Dashboard with the step still open keeps it leading.
-    await openConsoleSection(page, 'Dashboard')
+    await openConsoleSection(page, 'Overview')
     await expect(page).toHaveURL(/\/$/u)
     await expect(setup).toBeVisible()
 
@@ -7433,7 +7437,7 @@ for (const [mode, hasClaims] of [
       },
     )
     await signIn(page)
-    await openConsoleTab(page, 'Devices', 'Add a device')
+    await openConsoleTab(page, 'Enrolment', 'Add a device')
     const content = page.locator('#console-content')
     await content.getByRole('link', { name: 'Mac', exact: true }).click()
     const agent = content.getByRole('link', { name: 'Agent', exact: true })
@@ -7520,24 +7524,18 @@ test('Mac agent setup and Pre-authorisations stay out of a non-Owner session', a
     },
   )
   await signIn(page)
-  await openConsoleSection(page, 'Devices')
+  await openConsoleSection(page, 'Enrolment')
   const nav = page.getByRole('navigation', {
-    name: 'Devices navigation',
+    name: 'Enrolment navigation',
     exact: true,
   })
   for (const label of ['Add a device', 'Pre-authorisations'])
     await expect(
       nav.getByRole('link', { name: label, exact: true }),
     ).toHaveCount(0)
-  if (
-    await nav.getByRole('button', { name: 'More', exact: true }).isVisible()
-  ) {
-    await nav.getByRole('button', { name: 'More', exact: true }).click()
-    for (const label of ['Add a device', 'Pre-authorisations'])
-      await expect(
-        page.getByRole('menuitem', { name: label, exact: true }),
-      ).toHaveCount(0)
-  }
+  await expect(
+    nav.getByRole('link', { name: 'MDM-only enrolments' }),
+  ).toBeVisible()
   for (const path of [
     '/devices/enrolment?platform=mac&method=agent',
     '/devices/enrolment/pre-authorisations',
@@ -7551,7 +7549,7 @@ test('Mac agent setup and Pre-authorisations stay out of a non-Owner session', a
   expect(ownerReads).toEqual([])
 })
 
-test('Devices opens each enrolment work list without starting enrolment', async ({
+test('Enrolment opens each enrolment work list without starting enrolment', async ({
   page,
 }) => {
   await installConsole(page, { applePushSetup: true, groupManager: true })
@@ -7576,7 +7574,7 @@ test('Devices opens each enrolment work list without starting enrolment', async 
   })
   await signIn(page)
   const tabs = page.getByRole('navigation', {
-    name: 'Devices navigation',
+    name: 'Enrolment navigation',
     exact: true,
   })
   const content = page.locator('#console-content')
@@ -7585,12 +7583,7 @@ test('Devices opens each enrolment work list without starting enrolment', async 
     ['MDM-only enrolments', 'mdm'],
     ['Pre-authorisations', 'pre-authorisations'],
   ]) {
-    if (suffix === 'pre-authorisations') {
-      await expect(
-        tabs.getByRole('link', { name: label, exact: true }),
-      ).toHaveCount(0)
-    }
-    await openConsoleTab(page, 'Devices', label)
+    await openConsoleTab(page, 'Enrolment', label)
     await expect(page).toHaveURL(`${localOrigin}/devices/enrolment/${suffix}`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText([label])
     if (suffix === 'mdm') {
@@ -7617,11 +7610,19 @@ test('Devices opens each enrolment work list without starting enrolment', async 
       const wideViewport = page.viewportSize()
       if (!wideViewport) throw new Error('Expected a browser viewport')
       await page.setViewportSize({ width: 390, height: 844 })
-      await expect(current).toBeInViewport({ ratio: 1 })
+      const picker = tabs.getByRole('button')
+      await expect(picker).toHaveText('EnrolmentPre-authorisations')
+      await expect(picker).toBeInViewport({ ratio: 1 })
+      await picker.click()
+      await expect(page.getByRole('menuitem', { name: label })).toHaveAttribute(
+        'aria-current',
+        'page',
+      )
+      await page.keyboard.press('Escape')
       await page.setViewportSize(wideViewport)
     }
   }
-  await openConsoleTab(page, 'Devices', 'Add a device')
+  await openConsoleTab(page, 'Enrolment', 'Add a device')
   const enrolmentWork = content.getByRole('navigation', {
     name: 'Manage existing enrolment work',
   })
@@ -7978,22 +7979,21 @@ test('Dashboard keeps notification failure evidence after dismissing its aligned
   await expect
     .poll(
       async () => {
-        const [fleetBox, titleBox, alertBox] = await Promise.all([
+        const [fleetBox, alertBox] = await Promise.all([
           fleetHeading.boundingBox(),
-          banner.getByRole('heading').boundingBox(),
           alert.boundingBox(),
         ])
-        if (!fleetBox || !titleBox || !alertBox) return null
-        return [
-          Math.round(titleBox.x - fleetBox.x),
-          Math.round(alertBox.x - fleetBox.x),
-        ]
+        if (!fleetBox || !alertBox) return null
+        return Math.round(alertBox.x - fleetBox.x)
       },
       { message: 'Banner text starts at the Dashboard heading' },
     )
-    .toEqual([0, 0])
-
-  await banner.getByRole('button', { name: 'Dismiss', exact: true }).click()
+    .toBe(0)
+  await expect(banner.getByRole('heading')).toHaveText(
+    'Platform health needs attention',
+  )
+  expect((await banner.boundingBox())!.height).toBeLessThan(52)
+  await banner.getByRole('button', { name: 'Hide strip', exact: true }).click()
   await expect(banner).toBeHidden()
   await expect(state).toBeVisible()
   await action.click()
@@ -8056,7 +8056,7 @@ test('Dashboard daily finding coverage distinguishes zero, partial and missing',
     })
   })
   await page.goto('/devices')
-  await openConsoleSection(page, 'Dashboard')
+  await openConsoleSection(page, 'Overview')
   await page.getByLabel('Measure').selectOption('vulnerabilities')
   await page.getByText('Daily counts and source times (30 days)').click()
   const history = page.getByRole('table', {
@@ -8543,7 +8543,7 @@ test('ACME replacement uses a confirmed OTA revision and reports only a queued c
     },
   )
   await page.goto('/')
-  await openConsoleTab(page, 'Devices', 'MDM-only enrolments')
+  await openConsoleTab(page, 'Enrolment', 'MDM-only enrolments')
   await openMDMOnlyEnrolment(page, `${modelFamily} · ${serialNumber}`)
 
   const choice = page.getByRole('button', {
@@ -8628,7 +8628,7 @@ test('ACME replacement stays absent without an eligible OTA identity and Owner p
   await installConsole(page, { signedInOwner: true })
   await installMDMSoftwareFixture(page, [noRevision, ade])
   await page.goto('/')
-  await openConsoleTab(page, 'Devices', 'MDM-only enrolments')
+  await openConsoleTab(page, 'Enrolment', 'MDM-only enrolments')
   const choice = page.getByRole('button', {
     name: acmeReplacementChoice,
     exact: true,
@@ -11131,56 +11131,31 @@ for (const colorScheme of ['light', 'dark'] as const) {
       'data-theme',
       colorScheme,
     )
-    await test.step('keyboard focus fits at both ends of the Devices tabs', async () => {
+    await test.step('keyboard navigation reaches both ends of the phone destination picker', async () => {
       const viewport = page.viewportSize()!
       await page.setViewportSize({ width: 390, height: viewport.height })
       const strip = page.getByRole('navigation', { name: 'Devices navigation' })
-      const links = strip.getByRole('link')
-      const first = links.first()
-      const last = links.last()
-      await expect(first).toHaveText('All devices')
+      const picker = strip.getByRole('button')
+      await expect(picker).toHaveText('DevicesAll devices')
       expect(
         await strip.evaluate((nav) => nav.scrollWidth - nav.clientWidth),
-      ).toBeGreaterThan(0)
-
-      const expectUnclippedOutline = async (tab: Locator) => {
-        await expect(tab).toBeFocused()
-        const outline = await tab.evaluate((element) => {
-          const nav = element.closest('nav')!
-          const clip = nav.getBoundingClientRect()
-          const left = clip.left + nav.clientLeft
-          const top = clip.top + nav.clientTop
-          const bounds = element.getBoundingClientRect()
-          const style = getComputedStyle(element)
-          const width = parseFloat(style.outlineWidth)
-          const outset = width + parseFloat(style.outlineOffset)
-          return {
-            keyboard: element.matches(':focus-visible'),
-            style: style.outlineStyle,
-            width,
-            clippedBy: Math.max(
-              left - bounds.left + outset,
-              top - bounds.top + outset,
-              bounds.right + outset - left - nav.clientWidth,
-              bounds.bottom + outset - top - nav.clientHeight,
-            ),
-          }
-        })
-        expect(outline.keyboard).toBe(true)
-        expect(outline.style).toBe('solid')
-        expect(outline.width).toBeGreaterThan(0)
-        expect(
-          outline.clippedBy,
-          'outline outside the scrollport (px)',
-        ).toBeLessThanOrEqual(1)
+      ).toBe(0)
+      await picker.focus()
+      await page.keyboard.press('ArrowDown')
+      const links = page.getByRole('menuitem')
+      await expect(links.first()).toHaveText('All devices')
+      await expect(links.first()).toBeFocused()
+      for (const [key, link] of [
+        ['End', links.last()],
+        ['Home', links.first()],
+      ] as const) {
+        await page.keyboard.press(key)
+        await expect(link).toBeFocused()
+        await expect(link).toBeInViewport({ ratio: 1 })
       }
-
-      for (const tab of [first, last]) {
-        await tab.focus()
-        await page.keyboard.press('Shift+Tab')
-        await page.keyboard.press('Tab')
-        await expectUnclippedOutline(tab)
-      }
+      await page.keyboard.press('Escape')
+      await expect(picker).toBeFocused()
+      await expect(picker).toBeInViewport({ ratio: 1 })
       await page.setViewportSize(viewport)
     })
     const list = page.getByRole('table', { name: 'All devices' })
@@ -16244,7 +16219,7 @@ for (const theme of ['light', 'dark'] as const) {
         })
         await expect(headings).toHaveCount(1)
         await expect(
-          headings.locator('xpath=following::*').and(tabs),
+          tabs.locator('a[aria-current="page"], button').first(),
         ).toBeVisible()
       } else {
         await expect(headings.last()).toBeVisible()
@@ -18656,7 +18631,7 @@ test.describe('cross-domain links follow destination access', () => {
             },
           },
         })
-        await openConsoleTab(page, 'Library', 'Signed packages')
+        await openConsoleTab(page, 'Software', 'Signed packages')
         await main(page)
           .getByRole('button', { name: item.displayName, exact: true })
           .click()

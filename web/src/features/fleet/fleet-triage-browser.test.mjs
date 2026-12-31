@@ -185,7 +185,7 @@ for (const colorScheme of ['light', 'dark']) {
         page.getByText('No devices yet', { exact: true }),
       ).toBeVisible()
 
-      await rail.getByRole('link', { name: 'Dashboard', exact: true }).click()
+      await rail.getByRole('link', { name: 'Overview', exact: true }).click()
       await page
         .getByRole('link', {
           name: 'Previous triage (includes inactive records)',
