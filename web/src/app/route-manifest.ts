@@ -153,7 +153,7 @@ export function consoleDestinations(
     const visible = consoleRoutes.filter((route) =>
       route.section === section && route.navigation && consoleRouteVisible(route, hasCapability, deviceGroupScoped),
     )
-    const destination = visible.find((route) => route.rail) ?? visible[0]
+    const destination = visible.find((route) => route.rail) ?? visible.find((route: ConsoleRouteDefinition) => !route.shortcut) ?? visible[0]
     if (destination === undefined) return []
     return [{ section, path: destination.path, assigned: visible.some((route: ConsoleRouteDefinition) => !route.shortcut && route.capability !== null) }]
   })

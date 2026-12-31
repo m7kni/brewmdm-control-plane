@@ -11003,6 +11003,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.keyboard.press('ArrowDown')
       const links = page.getByRole('menuitem')
       await expect(links.first()).toHaveText('All devices')
+      await expect(links.first()).toBeFocused()
       for (const [key, link] of [
         ['End', links.last()],
         ['Home', links.first()],

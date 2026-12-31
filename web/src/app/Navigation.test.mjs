@@ -94,6 +94,7 @@ test('console landing follows the first permitted sidebar destination', async ()
   for (const [fleet, scoped, destination] of [
     [[], ['operations.read'], '/activity'],
     [['policy.read'], [], '/software/admission'],
+    [['policy.read', 'operations.read'], [], '/software/admission'],
     [['access.read'], [], '/settings'],
     [['policy.read'], ['fleet.read'], '/devices'],
     [['fleet.read'], ['operations.read'], '/'],
@@ -109,6 +110,9 @@ test('console landing follows the first permitted sidebar destination', async ()
     assert.equal(shellNavigation('/', permits, limited)[0]?.href, destination)
     assert.equal(firstAccessibleRoute(permits, limited), destination)
   }
+  const operationsOnly = (capability) => capability === 'operations.read'
+  assert.equal(shellNavigation('/', operationsOnly)[0]?.href, '/settings/third-party-patcher')
+  assert.equal(firstAccessibleRoute(operationsOnly), '/compliance/os-updates')
   assert.equal(
     firstAccessibleRoute(() => false, false),
     undefined,
