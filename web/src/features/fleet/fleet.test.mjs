@@ -390,6 +390,35 @@ function renderRoutedMarkup(tree) {
   return renderToStaticMarkup(createElement(MemoryRouter, null, tree))
 }
 
+// Filtered inventory links carry the results page for a fresh tab. Check
+// that destination and its exact source row before comparing record paths.
+function inventoryRecordPaths(markup, expectedQuery) {
+  const paths = []
+  for (const [, href] of markup.matchAll(
+    /href="(\/devices\/(?:[0-9a-f]{8}-|enrolments\/|automated\/)[^"\s]+)"/gu,
+  )) {
+    const record = new URL(href, 'https://console.invalid')
+    assert.ok(href.startsWith(record.pathname + '?'))
+    assert.deepEqual([...record.searchParams.keys()], ['returnTo'])
+    assert.equal(record.hash, '')
+    const back = record.searchParams.get('returnTo')
+    assert.ok(back.startsWith('/devices?'), back)
+    const results = new URL(back, record)
+    const [, , segment, id] = record.pathname.split('/')
+    const source =
+      segment === 'enrolments'
+        ? 'mdm'
+        : segment === 'automated'
+          ? 'ade'
+          : 'agent'
+    assert.equal(results.hash, `#fleet-row-${source}%3A${id ?? segment}`)
+    for (const [key, value] of new URLSearchParams(expectedQuery))
+      assert.deepEqual(results.searchParams.getAll(key), [value], key)
+    paths.push(record.pathname)
+  }
+  return paths
+}
+
 function createDeviceFactsHookHarness(Component, contexts = new Map()) {
   const slots = []
   const effects = []
@@ -4237,13 +4266,7 @@ test('Devices advances secondary pages explicitly and keeps only exact record li
     },
   )
   const links = () =>
-    [
-      ...renderRoutedMarkup(render()).matchAll(
-        /href="(\/devices\/(?:enrolments\/|automated\/)?[\w-]+)"/g,
-      ),
-    ]
-      .map((match) => match[1])
-      .sort()
+    inventoryRecordPaths(renderRoutedMarkup(render()), 'search=LAB').sort()
   const agentHref = `/devices/${agent.id}`
   const firstMDMHref = `/devices/enrolments/${firstMDM.enrolmentId}`
   const firstADEHref = `/devices/automated/${firstADE.id}`
@@ -7479,7 +7502,11 @@ test('Devices shows and exports the correlated model when agent model facts are 
   const deviceRow = (id) =>
     [...renderRoutedMarkup(render()).matchAll(/<tr\b[^>]*>.*?<\/tr>/gu)]
       .map(([row]) => row)
-      .find((row) => row.includes(`href="/devices/${id}"`))
+      .find((row) =>
+        inventoryRecordPaths(row, 'search=Fixture&columns=name,model').includes(
+          `/devices/${id}`,
+        ),
+      )
   await settleRead()
   assert.match(
     deviceRow(correlated.id) ?? '',
@@ -10180,7 +10207,10 @@ test('Devices links recorded memberships to group rosters without claiming compl
   const rows = [...showing.matchAll(/<tr\b[^>]*>.*?<\/tr>/gu)].map(
     ([row]) => row,
   )
-  const findRow = (path) => rows.find((row) => row.includes(`href="${path}"`))
+  const findRow = (path) =>
+    rows.find((row) =>
+      inventoryRecordPaths(row, 'columns=name,groups').includes(path),
+    )
   for (const path of [
     `/devices/${agent.id}`,
     `/devices/enrolments/${iPhone.enrolmentId}`,
@@ -10554,17 +10584,20 @@ for (const [sort, order, scoped = false] of [
     )
     await settleRead()
     const complete = renderRoutedMarkup(render())
-    const links = [...complete.matchAll(/href="(\/devices\/[^"\s]+)"/gu)]
-      .map(([, href]) => href)
-      .filter((href) => Object.values(hrefs).includes(href))
+    const expectedQuery = new URLSearchParams(sort)
+    if (expectedQuery.get('direction') === 'desc')
+      expectedQuery.delete('direction')
+    expectedQuery.set('columns', 'name,platform,createdAt')
+    const initial = inventoryRecordPaths(pending, expectedQuery)
+    const links = inventoryRecordPaths(complete, expectedQuery)
     if (order !== null) {
-      assert.ok(pending.includes(`href="${hrefs.phone}"`))
-      assert.ok(!pending.includes(`href="${hrefs.tablet}"`))
+      assert.ok(initial.includes(hrefs.phone))
+      assert.ok(!initial.includes(hrefs.tablet))
     }
     assert.deepEqual(links, order?.map((key) => hrefs[key]) ?? [])
     if (order === null) {
       for (const href of [hrefs.mac, hrefs.phone, hrefs.watch])
-        assert.ok(pending.includes(`href="${href}"`), href)
+        assert.ok(initial.includes(href), href)
       assert.match(complete, /The fleet could not be loaded/u)
       assert.doesNotMatch(complete, /Download visible CSV/u)
     }
@@ -10619,15 +10652,14 @@ test('Devices pages a partial combined sort without reading past the automatic c
       mdmHref(loaded[automaticLimit - index - 1]),
     ])
     .concat(loaded.map(adeHref))
-  const recordLinks = (markup) =>
-    [
-      ...markup.matchAll(
-        /href="(\/devices\/(?:[0-9a-f]{8}-|enrolments\/|automated\/)[^"\s]+)"/gu,
-      ),
-    ].map(([, href]) => href)
   const continuations = deferred()
   const query =
     '?search=i&sort=lastSeenAt&direction=asc&columns=name,lastSeenAt'
+  const recordLinks = (markup, page = 1) =>
+    inventoryRecordPaths(
+      markup,
+      page === 1 ? query : `${query}&devicePage=${page}`,
+    )
   let navigate
   const render = mountReadPage(
     t,
@@ -10697,17 +10729,17 @@ test('Devices pages a partial combined sort without reading past the automatic c
   assert.match(first, /Load more MDM-only devices/)
   for (let page = 2; page <= Math.ceil(expected.length / displaySize); page++) {
     clickLabel(render(), 'Next page')
-    actual.push(...recordLinks(renderRoutedMarkup(render())))
+    actual.push(...recordLinks(renderRoutedMarkup(render()), page))
   }
   assert.deepEqual(actual, expected)
   clickLabel(render(), 'Previous page')
   assert.deepEqual(
-    recordLinks(renderRoutedMarkup(render())),
+    recordLinks(renderRoutedMarkup(render()), 4),
     expected.slice(3 * displaySize, 4 * displaySize),
   )
   navigate(`${query}&devicePage=2`, 'POP')
   assert.deepEqual(
-    recordLinks(renderRoutedMarkup(render())),
+    recordLinks(renderRoutedMarkup(render()), 2),
     expected.slice(displaySize, 2 * displaySize),
   )
   await settleRead()
@@ -10975,8 +11007,9 @@ for (const [name, role, isOwner, grants, expectedControls] of [
     await settleRead()
     const view = render()
     const markup = renderRoutedMarkup(view)
+    const paths = inventoryRecordPaths(markup, 'management=mdm')
     for (const { enrolmentId } of [iPhone, mac])
-      assert.ok(markup.includes(`href="/devices/enrolments/${enrolmentId}"`))
+      assert.ok(paths.includes(`/devices/enrolments/${enrolmentId}`))
     const bulk = findElement(
       view,
       (node) => node.type === bulkBar.FleetMDMBulkActions,
@@ -11679,7 +11712,7 @@ test('Devices retains record links and selected CSV columns under URL filters wi
   const deviceRow = (html, link) =>
     [...html.matchAll(/<tr\b[^>]*>.*?<\/tr>/gu)]
       .map(([row]) => row)
-      .find((row) => row.includes(`href="${link}"`))
+      .find((row) => inventoryRecordPaths(row, columnQuery).includes(link))
   const renderedRows = (html) =>
     Object.entries(links)
       .filter(([, link]) => deviceRow(html, link))

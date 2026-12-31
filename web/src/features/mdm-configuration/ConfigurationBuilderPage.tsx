@@ -651,42 +651,6 @@ export function Picker({
       : []
   return (
     <div className="flex flex-col gap-3 px-6 py-4">
-      {needle === '' && active.id === 'tasks' ? (
-        <section
-          aria-labelledby="builder-starters"
-          className="flex flex-col gap-2 border-b border-border pb-4"
-        >
-          <div>
-            <h2 id="builder-starters" className="m-0 text-sm font-semibold">
-              Starting points
-            </h2>
-            <p className="m-0 text-sm text-ink-muted">
-              Open a reviewed Mac starting configuration in the editor before
-              saving or assigning it.
-            </p>
-          </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            {macStarters.map((starter) => (
-              <div
-                key={starter.id}
-                className="flex flex-col items-start gap-1 border border-border p-3"
-              >
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => onStarter?.(starter)}
-                >
-                  {starter.title}
-                </Button>
-                <p className="m-0 text-sm text-ink-muted">{starter.summary}</p>
-                <code className="text-xs text-ink-muted">
-                  {starter.payloadType}
-                </code>
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
       {family === 'credentials' ? (
         <p className="m-0 text-sm">
           Choose the credential asset that the app will reference. Review its
@@ -738,6 +702,42 @@ export function Picker({
           ))}
         {canImport ? <LibraryProfileImport compact /> : null}
       </div>
+      {needle === '' && active.id === 'tasks' ? (
+        <section
+          aria-labelledby="builder-starters"
+          className="flex flex-col gap-2 border-y border-border py-3"
+        >
+          <div>
+            <h2 id="builder-starters" className="m-0 text-sm font-semibold">
+              Starting points
+            </h2>
+            <p className="m-0 text-sm text-ink-muted">
+              Open a reviewed Mac starting configuration in the editor before
+              saving or assigning it.
+            </p>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {macStarters.map((starter) => (
+              <div
+                key={starter.id}
+                className="flex flex-col items-start gap-1 border border-border p-3"
+              >
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onStarter?.(starter)}
+                >
+                  {starter.title}
+                </Button>
+                <p className="m-0 text-sm text-ink-muted">{starter.summary}</p>
+                <code className="text-xs text-ink-muted">
+                  {starter.payloadType}
+                </code>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {!appOnly && (apps.length === 0 || shown.length > 0) && (
         <>
           <Table<BuilderSummary>

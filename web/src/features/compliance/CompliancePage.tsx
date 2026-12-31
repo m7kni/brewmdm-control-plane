@@ -1,5 +1,5 @@
-import { NativeSelect } from '@m7kni/ui'
-import { useEffect, useState } from 'react'
+import { Button as DisclosureButton, NativeSelect } from '@m7kni/ui'
+import { useEffect, useId, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { FleetTrends } from '../dashboard/fleet-trends'
@@ -62,6 +62,7 @@ import {
   updateDelayPlatforms,
   type UpdateDelayPlatform,
 } from '../mdm-posture/presentation'
+import './compliance-destinations.css'
 
 function sourceOf(rule: ComplianceRule): ComplianceSourceName {
   if (rule.key === baselineDriftRule.key) return 'declaration-drift'
@@ -323,34 +324,62 @@ const managementDestinations = [
 
 export function ComplianceDestinations() {
   const session = useCapabilities()
+  const [expanded, setExpanded] = useState(false)
+  const linksId = useId()
   const links = (
     destinations: ReadonlyArray<
       (typeof investigationDestinations | typeof managementDestinations)[number]
     >,
   ) =>
-    destinations.map(([id, label]) =>
+    destinations.flatMap(([id, label]) =>
       consoleLinkVisible(id, session) ? (
         <Link key={id} to={consoleHref(id)}>
           {label}
         </Link>
-      ) : null,
+      ) : (
+        []
+      ),
     )
+  const investigation = links(investigationDestinations)
+  const management = links(managementDestinations)
+  const exceptions = consoleLinkVisible('mdm-posture', session)
+  if (investigation.length === 0 && management.length === 0 && !exceptions)
+    return null
   return (
     <>
-      <nav
-        aria-label="Compliance investigation"
-        className="flex flex-wrap gap-3"
+      <DisclosureButton
+        type="button"
+        variant="outline"
+        className="compliance-destinations__toggle"
+        aria-expanded={expanded}
+        aria-controls={linksId}
+        onClick={() => setExpanded((open) => !open)}
       >
-        {links(investigationDestinations)}
-      </nav>
-      <nav aria-label="Compliance management" className="flex flex-wrap gap-3">
-        {links(managementDestinations)}
-        {consoleLinkVisible('mdm-posture', session) ? (
-          <Link to={`${consoleHref('mdm-posture')}#${groupExceptionsAnchor}`}>
-            Review exceptions
-          </Link>
-        ) : null}
-      </nav>
+        Related compliance pages
+      </DisclosureButton>
+      <div
+        id={linksId}
+        className="compliance-destinations__links"
+        data-expanded={expanded}
+      >
+        <nav
+          aria-label="Compliance investigation"
+          className="flex flex-wrap gap-3"
+        >
+          {investigation}
+        </nav>
+        <nav
+          aria-label="Compliance management"
+          className="flex flex-wrap gap-3"
+        >
+          {management}
+          {exceptions ? (
+            <Link to={`${consoleHref('mdm-posture')}#${groupExceptionsAnchor}`}>
+              Review exceptions
+            </Link>
+          ) : null}
+        </nav>
+      </div>
     </>
   )
 }

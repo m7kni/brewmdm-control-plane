@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures/console-test'
+import { test, expect, gotoWithoutShell } from './fixtures/console-test'
 import { consoleAnswer } from '../test/fixtures/console-walk-api.mjs'
 import roles from './fixtures/role-capabilities.json' with { type: 'json' }
 
@@ -341,7 +341,12 @@ test('first Mac profile explains prerequisites, an empty history and an unavaila
   const push = page.getByRole('link', {
     name: 'Check the Apple push certificate',
   })
-  await expect.soft(push).toHaveAttribute('href', '/settings/mdm-onboarding')
+  await expect
+    .soft(push)
+    .toHaveAttribute(
+      'href',
+      '/settings/mdm-onboarding?fromPlatform=mac&fromMethod=profile',
+    )
   await expect
     .soft(page.locator('body'))
     .toContainText('Download a separate profile for each device')
@@ -353,6 +358,9 @@ test('first Mac profile explains prerequisites, an empty history and an unavaila
   await expect(
     page.getByRole('heading', { name: 'Push certificate onboarding' }),
   ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Back to Mac · Manual MDM profile' }),
+  ).toHaveAttribute('href', '/devices/enrolment?platform=mac&method=profile')
 })
 
 test('first iPhone separates a manual profile from account-driven sign-in', async ({
@@ -370,7 +378,10 @@ test('first iPhone separates a manual profile from account-driven sign-in', asyn
     .soft(
       content.getByRole('link', { name: 'Check the Apple push certificate' }),
     )
-    .toHaveAttribute('href', '/settings/mdm-onboarding')
+    .toHaveAttribute(
+      'href',
+      '/settings/mdm-onboarding?fromPlatform=ios&fromMethod=profile',
+    )
   await expect.soft(content).toContainText('Profile Downloaded')
   await expect(content).toContainText('Enrol in [organisation name]')
   await expect
@@ -380,10 +391,17 @@ test('first iPhone separates a manual profile from account-driven sign-in', asyn
     .soft(content.getByRole('link', { name: 'iPhone enrolment settings' }))
     .toHaveAttribute(
       'href',
-      '/settings/features#setting-mdm.accountDriven.iphone',
+      '/settings/features?fromPlatform=ios&fromMethod=profile#setting-mdm.accountDriven.iphone',
     )
   await content.getByRole('link', { name: 'iPad enrolment settings' }).click()
-  await expect(page).toHaveURL(/features#setting-mdm\.accountDriven\.ipad$/u)
+  await expect(page).toHaveURL(
+    '/settings/features?fromPlatform=ios&fromMethod=profile#setting-mdm.accountDriven.ipad',
+  )
+  await expect(
+    page.getByRole('link', {
+      name: 'Back to iPhone or iPad · Manual MDM profile',
+    }),
+  ).toHaveAttribute('href', '/devices/enrolment?platform=ios&method=profile')
 })
 
 test('account-driven enrolment shows where to sign in and how to check discovery', async ({
@@ -1432,6 +1450,11 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
   page,
 }) => {
   const forbiddenRequests = []
+  const reads = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/api/')) reads.push(url.pathname)
+  })
   await page.route('**/api/v1/session', (route) =>
     route.fulfill({
       headers: {
@@ -1476,11 +1499,12 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
       },
     }),
   )
-  await page.route('**/api/v1/reports/software-inventory*', (route) =>
-    route.fulfill({
+  await page.route('**/api/v1/reports/software-inventory?*', (route) => {
+    const parameters = new URL(route.request().url()).searchParams
+    return route.fulfill({
       json: {
         type: 'software-inventory',
-        window: { start: at, end: at },
+        window: { start: parameters.get('start'), end: parameters.get('end') },
         generatedAt: at,
         availability: { complete: true, notice: '' },
         rows: [
@@ -1494,8 +1518,8 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
           },
         ],
       },
-    }),
-  )
+    })
+  })
   await page.route('**/api/v1/reports/patch-compliance*', (route) => {
     forbiddenRequests.push(route.request().url())
     return route.fulfill({ status: 403, json: { error: 'Forbidden' } })
@@ -1504,6 +1528,9 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
     '**/api/v1/report-schedules*',
     '**/api/v1/report-recipients*',
     '**/api/v1/vulnerabilities/trend*',
+    '**/api/v1/access/**',
+    '**/api/v1/audit-events/**',
+    '**/api/v1/oidc/**',
   ]) {
     await page.route(fleetOnly, (route) => {
       forbiddenRequests.push(route.request().url())
@@ -1516,12 +1543,23 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
 
   // Software opens the scoped catalogue. The fleet configuration stays absent.
   await page.goto('/devices')
-  const nav = page.getByRole('navigation').first()
-  await expect(nav).not.toContainText('Settings')
-  await expect(page.locator('a[href="/library"]')).toHaveCount(0)
+  const sections = page.getByRole('navigation', {
+    name: 'Sections',
+    exact: true,
+  })
+  const software = sections.getByRole('link', { name: 'Software', exact: true })
   await expect(
-    page.getByRole('link', { name: 'Software', exact: true }),
-  ).toHaveAttribute('href', '/library/signed-packages')
+    sections.locator('a[href="/settings"], a[href="/library"]'),
+  ).toHaveCount(0)
+  await expect(software).toHaveAttribute('href', '/library/signed-packages')
+  await software.click()
+  await expect(page).toHaveURL('/library/signed-packages')
+  const softwareTabs = page.getByRole('navigation', {
+    name: 'Software navigation',
+  })
+  await expect(
+    softwareTabs.locator('a[href="/software"], a[href="/library/apps"]'),
+  ).toHaveCount(0)
 
   // The auditor can read operations, so Activity opens there first.
   await page.route(
@@ -1531,29 +1569,47 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
         json: { schemaVersion: 1, items: [], nextCursor: null },
       }),
   )
-  await page.getByRole('link', { name: 'Activity', exact: true }).click()
-  await expect(page).toHaveURL(/\/activity$/u)
-  await page
-    .getByRole('navigation', { name: 'Activity navigation' })
-    .getByRole('link', { name: 'Reports', exact: true })
-    .click()
-  await expect(page).toHaveURL(/\/activity\/reports$/u)
+  await sections.getByRole('link', { name: 'Activity', exact: true }).click()
+  await expect(page).toHaveURL('/activity')
+  const activityTabs = page.getByRole('navigation', {
+    name: 'Activity navigation',
+  })
+  await activityTabs.locator('a[href="/activity/reports"]').click()
+  await expect(page).toHaveURL('/activity/reports')
   await expect(
-    page.getByRole('button', { name: 'View report', exact: true }),
-  ).toBeVisible()
-  await expect(
-    page.getByRole('link', { name: 'Scheduled digests', exact: true }),
+    activityTabs.locator('a[href="/activity/audit-export"]'),
   ).toHaveCount(0)
-  await expect(page.locator('a[href="/activity/audit-export"]')).toHaveCount(0)
+
+  const reportType = page.getByRole('combobox', { name: 'Report type' })
+  await reportType.selectOption('software-inventory')
+  await page.getByRole('button', { name: 'View report', exact: true }).click()
+  const inventory = page.getByRole('table', {
+    name: 'Software inventory report',
+  })
+  await expect(
+    inventory.getByRole('row').filter({ hasText: 'homebrew/core/git' }),
+  ).toContainText('1.0')
+  await expect(
+    page.getByRole('button', { name: 'New digest schedule' }),
+  ).toHaveCount(0)
+  await expect(page.locator('a[href*="view=schedules"]')).toHaveCount(0)
 
   // Open Reports via URL with unavailable patch-compliance bookmark: shows unavailable notice clearly and withholds schedules.
-  await page.goto('/activity/reports?type=patch-compliance')
-  await expect(page.locator('body')).toContainText(
-    'Patch compliance is unavailable for this session',
+  await page.goto('/reports?type=patch-compliance#stored-report')
+  await expect(page).toHaveURL(
+    '/activity/reports?type=patch-compliance#stored-report',
   )
-  await expect(page.locator('body')).toContainText(
-    'Patch compliance (fleet-wide only)',
-  )
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: /Patch compliance.*unavailable/u }),
+  ).toBeVisible()
+  await expect(
+    reportType.locator('option[value="patch-compliance"]'),
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'New digest schedule' }),
+  ).toHaveCount(0)
   await page.goto('/activity/reports?view=schedules')
   await expect(
     page.getByRole('heading', { name: 'Scheduled digests' }),
@@ -1585,13 +1641,17 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
       },
     })
   })
-  await page.goto('/software/vulnerabilities')
-  await expect(page.locator('body')).toContainText(
-    'Reported findings trend requires fleet-wide access',
+  await sections.getByRole('link', { name: 'Software', exact: true }).click()
+  await softwareTabs.locator('a[href="/software/vulnerabilities"]').click()
+  await expect(page).toHaveURL('/software/vulnerabilities')
+  await expect(page.locator('#console-content')).toContainText(
+    /trend requires fleet-wide access/u,
   )
 
-  // Open Exports: Create export omits Licences and Policy revisions.
-  await page.goto('/activity/exports')
+  // Open Exports through Activity. The create form omits the global models.
+  await sections.getByRole('link', { name: 'Activity', exact: true }).click()
+  await activityTabs.locator('a[href="/activity/exports"]').click()
+  await expect(page).toHaveURL('/activity/exports')
   await expect(page.locator('body')).toContainText(
     'Licences and Policy revisions require fleet-wide access',
   )
@@ -1601,11 +1661,157 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
   await expect(modelSelect).not.toContainText('Licences')
   await expect(modelSelect).not.toContainText('Policy revisions')
 
-  // Open Conformance: reachable for scoped auditor.
-  await page.goto('/compliance/conformance')
-  await expect(page.getByRole('heading', { name: 'Conformance' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  const compliance = sections.getByRole('link', {
+    name: 'Compliance',
+    exact: true,
+  })
+  await expect(compliance).toHaveAttribute('href', '/compliance/conformance')
+  await compliance.click()
+  await expect(page).toHaveURL('/compliance/conformance')
+  await expect(
+    page.getByRole('searchbox', { name: 'Search findings' }),
+  ).toBeVisible()
+  expect(reads).toEqual(
+    expect.arrayContaining([
+      '/api/v1/reports/software-inventory',
+      '/api/v1/exports',
+      '/api/v1/vulnerabilities',
+      '/api/v1/conformance',
+    ]),
+  )
 
+  // The old Access bookmark still resolves, but this role has no fleet grant.
+  await page.goto(
+    '/access?tab=authentication&source=saved#organisation-sign-in',
+  )
+  await expect(page).toHaveURL(
+    '/settings/authentication?source=saved#organisation-sign-in',
+  )
+  await expect(
+    page
+      .locator('#console-content')
+      .getByRole('status')
+      .filter({ hasText: 'access.read' }),
+  ).toBeVisible()
   expect(forbiddenRequests).toEqual([])
+})
+
+test('an operations-only role signs in to a saved search and cannot open Reports', async ({
+  page,
+}) => {
+  let signedIn = false
+  const protectedReads = []
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: signedIn
+        ? {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+          }
+        : {},
+      json: {
+        authenticated: signedIn,
+        userId: signedIn ? '44444444-4444-4444-8444-444444444444' : null,
+        displayName: signedIn ? 'Fixture operations reader' : null,
+        role: signedIn ? 'custom' : null,
+        ownerAuthority: false,
+        scope: signedIn ? 'general' : null,
+        capabilities: signedIn ? ['operations.read'] : [],
+        idleExpiresAt: signedIn ? '2099-12-10T12:00:00Z' : null,
+        absoluteExpiresAt: signedIn ? '2099-12-10T13:00:00Z' : null,
+      },
+    }),
+  )
+  await page.route('**/api/v1/auth/oidc/start', (route) => {
+    expect(route.request().isNavigationRequest()).toBe(true)
+    signedIn = true
+    return route.fulfill({
+      status: 303,
+      headers: {
+        Location: '/',
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+    })
+  })
+  await page.route('**/api/v1/reports*', (route) => {
+    protectedReads.push(route.request().url())
+    return route.fulfill({ status: 403 })
+  })
+  await page.route(
+    (url) => url.pathname === '/api/v1/operations',
+    (route) =>
+      route.fulfill({
+        json: { schemaVersion: 1, items: [], nextCursor: null },
+      }),
+  )
+
+  await gotoWithoutShell(page, '/operations?search=fixture-package#saved-list')
+  const signIn = page.getByRole('button', {
+    name: /Sign in with organisation account/u,
+  })
+  await expect(signIn).toBeVisible()
+  await expect(
+    page.getByRole('navigation', { name: 'Sections', exact: true }),
+  ).toHaveCount(0)
+  await signIn.click()
+  await expect(page).toHaveURL('/activity?search=fixture-package')
+  await expect(
+    page.getByLabel('Package identity', { exact: true }),
+  ).toHaveValue('fixture-package')
+  const requested = page.waitForRequest((request) => {
+    const url = new URL(request.url())
+    return (
+      url.pathname === '/api/v1/operations' &&
+      url.searchParams.get('search') !== 'fixture-package'
+    )
+  })
+  const term = 'C++ & R&D'
+  await page.getByLabel('Package identity', { exact: true }).fill(term)
+  expect(new URL((await requested).url()).searchParams.get('search')).toBe(term)
+  expect(new URL(page.url()).searchParams.get('search')).toBe(term)
+
+  const sections = page.getByRole('navigation', {
+    name: 'Sections',
+    exact: true,
+  })
+  await expect(
+    sections.getByRole('link', { name: 'Activity', exact: true }),
+  ).toHaveAttribute('href', '/activity')
+  await expect(
+    sections.locator('a[href="/devices"], a[href="/software"]'),
+  ).toHaveCount(0)
+  await expect(page.locator('a[href="/activity/reports"]')).toHaveCount(0)
+
+  await page
+    .getByRole('button', { name: /^Search/u })
+    .first()
+    .click()
+  const search = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  await search.getByRole('combobox').fill('Reports')
+  await expect(search.getByText('No results match this search.')).toBeVisible()
+  await search.getByRole('combobox').fill('Operations')
+  await search
+    .getByRole('option')
+    .getByText('Operations', { exact: true })
+    .click()
+  await expect(page).toHaveURL('/activity')
+  await expect(
+    page.getByLabel('Package identity', { exact: true }),
+  ).toHaveValue('')
+
+  await page.goto('/reports?type=policy-violations#saved-report')
+  await expect(page).toHaveURL(
+    '/activity/reports?type=policy-violations#saved-report',
+  )
+  await expect(
+    page
+      .locator('#console-content')
+      .getByRole('status')
+      .filter({ hasText: 'reports.read' }),
+  ).toBeVisible()
+  expect(protectedReads).toEqual([])
 })
 
 test('limited operator opens static editor forms and builder types with zero visible devices and sees Save as a new item for my groups (#93 AC1/AC5/AC6/AC7)', async ({

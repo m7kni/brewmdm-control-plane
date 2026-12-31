@@ -43,6 +43,10 @@ test('stated retention renders every effective class, bounds, and audit floor', 
   const html = renderToStaticMarkup(
     React.createElement(StatedRetentionPolicy, { policy, canMutate: false }),
   )
+  assert.match(
+    html,
+    /role="region" aria-label="Retention periods by data class" tabindex="0"/u,
+  )
   assert.match(html, /Audit events/)
   assert.match(html, /730 days/)
   assert.match(html, /365 days/)

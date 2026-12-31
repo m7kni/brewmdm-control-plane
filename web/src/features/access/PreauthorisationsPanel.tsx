@@ -978,6 +978,7 @@ export function PreauthorisationsPanel({
           </BulkBar>
           <Table
             caption="Authorisations, newest first"
+            layout="cards"
             rows={page.items}
             rowKey={(item) => item.id}
             columns={[
@@ -1011,6 +1012,7 @@ export function PreauthorisationsPanel({
               {
                 key: 'targetGroupName',
                 header: 'Target group',
+                primary: true,
                 render: (item) => item.targetGroupName,
               },
               {

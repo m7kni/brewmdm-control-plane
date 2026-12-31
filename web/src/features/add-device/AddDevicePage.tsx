@@ -27,6 +27,7 @@ import {
   selectionForPlatform,
   type AddDeviceMethod,
   type ApplePlatform,
+  addDeviceSetupHref,
 } from './add-device'
 import { enrolmentLinksHref } from './enrolment-links'
 import { LinuxEnrolment } from './LinuxEnrolment'
@@ -53,7 +54,7 @@ function EnrolmentWorkLink({
   return (
     <Link
       className="ui-inline-link"
-      to={to}
+      to={addDeviceSetupHref(to, search)}
       state={{ addDeviceSearch: search }}
     >
       {children}
@@ -180,27 +181,22 @@ function ChoiceGroup<Id extends string>({
       </p>
       <div className="add-device__choice-grid">
         {options.map((option) => (
-          <Link
-            key={option.id}
-            to={hrefFor(option.id)}
-            className="add-device__choice"
-            aria-current={value === option.id ? 'true' : undefined}
-            aria-labelledby={`${prefix}-${option.id}-label`}
-            aria-describedby={`${prefix}-${option.id}-summary`}
-          >
-            <span
-              id={`${prefix}-${option.id}-label`}
-              className="add-device__choice-label"
+          <div className="add-device__choice-card" key={option.id}>
+            <Link
+              to={hrefFor(option.id)}
+              className="add-device__choice"
+              aria-current={value === option.id ? 'true' : undefined}
+              aria-describedby={`${prefix}-${option.id}-summary`}
             >
-              {option.label}
-            </span>
+              <span className="add-device__choice-label">{option.label}</span>
+            </Link>
             <span
               id={`${prefix}-${option.id}-summary`}
               className="add-device__choice-summary"
             >
               {option.summary}
             </span>
-          </Link>
+          </div>
         ))}
       </div>
     </div>

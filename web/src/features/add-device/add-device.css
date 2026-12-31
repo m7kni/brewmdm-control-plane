@@ -24,22 +24,33 @@
   gap: var(--space-3);
 }
 
-.add-device__choice {
+.add-device__choice-card {
+  position: relative;
   display: grid;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-4);
   border: var(--console-hairline) solid var(--color-border-default);
   border-radius: var(--radius-container);
   background: var(--color-bg-hover);
+}
+
+.add-device__choice {
   color: inherit;
   text-decoration: none;
 }
 
-.add-device__choice[aria-current='true'] {
+/* Keep the description inside the hit area without making it link text. */
+.add-device__choice::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.add-device__choice-card:has(> [aria-current='true']) {
   border-color: var(--color-bg-accent);
 }
 
-.add-device__choice:focus-visible {
+.add-device__choice-card:has(> :focus-visible) {
   outline: var(--console-hairline) solid var(--color-bg-accent);
 }
 

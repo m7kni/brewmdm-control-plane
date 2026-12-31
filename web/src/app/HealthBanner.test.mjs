@@ -123,6 +123,12 @@ for (const [label, role, grants, openWarnings] of [
       )
 
       if (label !== 'all destinations') return
+      const pill = page.getByRole('link', {
+        name: 'Platform health WARN 5 need attention, open System settings',
+        exact: true,
+      })
+      await expect(pill).toHaveText('WARN 5 need attention')
+      await expect(pill).toHaveAttribute('href', '/settings/system')
       await warningLink('OSV advisory provider').click()
       await expect(page).toHaveURL(`${origin}/software/vulnerabilities`)
       await expect(

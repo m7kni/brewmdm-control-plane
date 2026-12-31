@@ -88,6 +88,9 @@ function addressFromPath(
   return id !== null && isAddressableId(source, id) ? { source, id } : null
 }
 
+const dashboardPolicyResult =
+  /^\/#policy-deviation-(?:agent|enrolment)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u
+
 /** Return to a known console results page, retaining its filters and anchor. */
 export function deviceRecordReturnTo(value: string | null): string | null {
   if (value === null || !value.startsWith('/')) return null
@@ -116,6 +119,7 @@ export function deviceRecordReturnTo(value: string | null): string | null {
     url.pathname !== '/library/signed-packages' &&
     url.pathname !== '/library/declarations' &&
     value !== '/#policy-deviations' &&
+    !dashboardPolicyResult.test(value) &&
     value !== '/#invalid-declarations' &&
     !/^\/devices\/users\/[^/]+$/u.test(url.pathname)
   )

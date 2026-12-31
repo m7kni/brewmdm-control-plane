@@ -506,6 +506,7 @@ function IOSApps({
       </p>
       <Table
         caption="Configured iPhone and iPad apps"
+        layout="cards"
         rows={rows}
         rowKey={(app) => app.id}
         rowHref={appConfigurationHref}

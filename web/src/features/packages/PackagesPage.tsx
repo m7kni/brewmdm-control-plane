@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { Button as PublishedButton } from '@m7kni/ui'
 import {
@@ -670,92 +670,100 @@ export function PackagesPage() {
               onChange={(event) => setSearchDraft(event.target.value)}
             />
           </Field>
-          <PackageTaxonomyFilter
-            tags={
-              tagsQuery.state.status === 'ready' ? tagsQuery.state.data : []
-            }
-            selectedTag={taxonomyTag}
-            onChange={(tag) =>
-              setParameters(taxonomyTagToSearchParams(tag, parameters))
-            }
-          />
-          <label>
-            <input
-              type="checkbox"
-              checked={outdatedOnly}
-              onChange={(event) =>
-                update({ outdated: event.target.checked ? 'true' : null })
+          <PackageControls label="More filters">
+            <PackageTaxonomyFilter
+              tags={
+                tagsQuery.state.status === 'ready' ? tagsQuery.state.data : []
               }
-            />{' '}
-            Outdated installations only
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={hideDependencies}
-              onChange={(event) =>
-                update({
-                  hideDependencies: event.target.checked ? 'true' : null,
-                })
+              selectedTag={taxonomyTag}
+              onChange={(tag) =>
+                setParameters(taxonomyTagToSearchParams(tag, parameters))
               }
-            />{' '}
-            Hide dependency-only packages
-          </label>
+            />
+            <label>
+              <input
+                type="checkbox"
+                checked={outdatedOnly}
+                onChange={(event) =>
+                  update({ outdated: event.target.checked ? 'true' : null })
+                }
+              />{' '}
+              Outdated installations only
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={hideDependencies}
+                onChange={(event) =>
+                  update({
+                    hideDependencies: event.target.checked ? 'true' : null,
+                  })
+                }
+              />{' '}
+              Hide dependency-only packages
+            </label>
+          </PackageControls>
         </FilterBar>
       }
       toolbarActions={
         <>
-          <ColumnVisibilityMenu
-            options={columnOptions}
-            onChange={(key) =>
-              setVisibleColumns(
-                togglePackageColumn(visibleColumnKeys, key as PackageColumnKey),
-              )
-            }
-          />
-          <BrowserSavedViewsMenu
-            id="packages-saved-view-name"
-            storageKey="brewmdm.packages.saved-views.v1"
-            query={parameters.toString()}
-            onOpen={(query) => {
-              const saved = new URLSearchParams(query)
-              setSearchDraft(saved.get('search') ?? '')
-              setParameters(saved)
-            }}
-          />
-          <Button
-            variant="secondary"
-            disabled={displayedItems.length === 0}
-            onClick={() =>
-              downloadVisibleCSV(
-                'packages-visible.csv',
-                packagesVisibleCSV(
-                  displayedItems,
-                  csvColumnKeys,
-                  versionSpreads,
-                ),
-              )
-            }
-          >
-            Download visible CSV
-          </Button>
-          {canReadFleet && taxonomyTag === '' ? (
-            <MatchingExportButton
-              input={{
-                model: 'packages',
-                query: fleetPackageParameters(
-                  kind,
-                  search,
-                  outdatedOnly,
-                  license,
-                  hideDependencies,
-                ).toString(),
-                columns: csvColumnKeys.filter(
-                  (key) => key !== 'versionSpread' && key !== 'currentVersion',
-                ),
+          <PackageControls label="View and export">
+            <ColumnVisibilityMenu
+              options={columnOptions}
+              onChange={(key) =>
+                setVisibleColumns(
+                  togglePackageColumn(
+                    visibleColumnKeys,
+                    key as PackageColumnKey,
+                  ),
+                )
+              }
+            />
+            <BrowserSavedViewsMenu
+              id="packages-saved-view-name"
+              storageKey="brewmdm.packages.saved-views.v1"
+              query={parameters.toString()}
+              onOpen={(query) => {
+                const saved = new URLSearchParams(query)
+                setSearchDraft(saved.get('search') ?? '')
+                setParameters(saved)
               }}
             />
-          ) : null}
+            <Button
+              variant="secondary"
+              disabled={displayedItems.length === 0}
+              onClick={() =>
+                downloadVisibleCSV(
+                  'packages-visible.csv',
+                  packagesVisibleCSV(
+                    displayedItems,
+                    csvColumnKeys,
+                    versionSpreads,
+                  ),
+                )
+              }
+            >
+              Download visible CSV
+            </Button>
+            {canReadFleet && taxonomyTag === '' ? (
+              <MatchingExportButton
+                input={{
+                  model: 'packages',
+                  query: fleetPackageParameters(
+                    kind,
+                    search,
+                    outdatedOnly,
+                    license,
+                    hideDependencies,
+                  ).toString(),
+                  columns: csvColumnKeys.filter(
+                    (key) =>
+                      key !== 'versionSpread' && key !== 'currentVersion',
+                  ),
+                }}
+              />
+            ) : null}
+          </PackageControls>
           <RefreshButton onClick={listQuery.reload} />
         </>
       }
@@ -763,16 +771,18 @@ export function PackagesPage() {
       <div className="packages-page">
         {canReadFleet ? (
           <>
-            <SoftwareWorkflows
-              kind={kind}
-              search={search}
-              outdatedOnly={outdatedOnly}
-            />
-            <SoftwareSourceLinks
-              source="packages"
-              search={search}
-              packageKind={kind}
-            />
+            <PackageControls label="Related software">
+              <SoftwareWorkflows
+                kind={kind}
+                search={search}
+                outdatedOnly={outdatedOnly}
+              />
+              <SoftwareSourceLinks
+                source="packages"
+                search={search}
+                packageKind={kind}
+              />
+            </PackageControls>
             <PackageFleetHistory linked={historyLinked} />
           </>
         ) : null}
@@ -820,6 +830,40 @@ export function PackagesPage() {
         </QueryBoundary>
       </div>
     </ListPage>
+  )
+}
+
+// Only the narrow toolbar needs disclosures. Keeping their contents mounted
+// preserves draft values and selections when an operator returns to the list.
+function PackageControls({
+  label,
+  children,
+}: {
+  readonly label: string
+  readonly children: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  return (
+    <div className="package-controls">
+      <PublishedButton
+        type="button"
+        variant="outline"
+        className="package-controls__toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        {label}
+      </PublishedButton>
+      <div
+        id={id}
+        className="package-controls__content"
+        data-open={open || undefined}
+      >
+        {children}
+      </div>
+    </div>
   )
 }
 

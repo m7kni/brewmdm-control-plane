@@ -235,3 +235,84 @@ test('MDM-only enrolments stays usable when inactive retirement is unavailable',
   ).toBeVisible()
   expect(writes).toEqual([])
 })
+
+test('copied enrolment setup keeps only the explicitly selected platform and method', async ({
+  isolatedPage: fresh,
+  page,
+}) => {
+  const writes = await installEnrolmentFixture(page)
+  const freshWrites = await installEnrolmentFixture(fresh)
+  const selected = '/devices/enrolment?platform=ios&method=profile'
+  const setup = '/settings/mdm-onboarding'
+  const contextualSetup = `${setup}?fromPlatform=ios&fromMethod=profile`
+  const setupLink = page.locator('#console-content').getByRole('link', {
+    name: 'Check the Apple push certificate',
+  })
+
+  await page.goto(`${selected}&unrelated=fixture`)
+  await expect(setupLink).toHaveAttribute('href', contextualSetup)
+  await fresh.goto((await setupLink.getAttribute('href')) ?? setup)
+  const back = fresh.getByRole('link', {
+    name: 'Back to iPhone or iPad · Manual MDM profile',
+  })
+  await expect(back).toHaveAttribute('href', selected)
+  await back.click()
+  await expect(fresh).toHaveURL(selected)
+
+  const pushHeading = fresh.getByRole('heading', {
+    name: 'Push certificate onboarding',
+    exact: true,
+  })
+  await fresh.goto(setup)
+  await expect(pushHeading).toBeVisible()
+  await expect(back).toHaveCount(0)
+  for (const search of [
+    'fromPlatform=ios&fromMethod=agent',
+    'fromPlatform=linux&fromMethod=profile&returnTo=https%3A%2F%2Foutside.invalid',
+    'fromPlatform=ios&fromPlatform=mac&fromMethod=profile',
+  ]) {
+    await fresh.goto(`${setup}?${search}`)
+    await expect(pushHeading).toBeVisible()
+    await expect(
+      fresh.getByRole('link', { name: /^Back to .* · /u }),
+    ).toHaveCount(0)
+  }
+  await fresh.goto('/settings/system?fromPlatform=ios&fromMethod=profile')
+  await expect(
+    fresh.getByRole('heading', { name: 'System', exact: true }),
+  ).toBeVisible()
+  await expect(back).toHaveCount(0)
+
+  // An implicit method still uses the existing state-backed trip.
+  const implicit = '/devices/enrolment?platform=ios'
+  await page.goto(implicit)
+  await expect(setupLink).toHaveAttribute('href', setup)
+  await setupLink.click()
+  await expect(
+    page.getByRole('link', {
+      name: 'Back to iPhone or iPad · Manual MDM profile',
+    }),
+  ).toHaveAttribute('href', implicit)
+
+  await page.goto('/devices/enrolment?platform=ios&method=account-driven')
+  const setting = page.locator('#console-content').getByRole('link', {
+    name: 'iPhone enrolment settings',
+    exact: true,
+  })
+  const href = new URL((await setting.getAttribute('href')) ?? '', localOrigin)
+  expect(href.pathname).toBe('/settings/features')
+  expect(href.searchParams.get('fromPlatform')).toBe('ios')
+  expect(href.searchParams.get('fromMethod')).toBe('account-driven')
+  expect(href.hash).toBe('#setting-mdm.accountDriven.iphone')
+  await fresh.goto(href.href)
+  await expect(fresh).toHaveURL(href.href)
+  await expect(
+    fresh.getByRole('link', {
+      name: 'Back to iPhone or iPad · Account-driven enrolment',
+    }),
+  ).toHaveAttribute(
+    'href',
+    '/devices/enrolment?platform=ios&method=account-driven',
+  )
+  expect([...writes, ...freshWrites]).toEqual([])
+})

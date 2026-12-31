@@ -910,6 +910,7 @@ function ConfigurationTable({
   return (
     <Table
       caption="Service certificate configurations"
+      layout="cards"
       rows={rows}
       rowKey={(summary) => summary.id}
       sort={sort}
