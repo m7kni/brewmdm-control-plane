@@ -170,7 +170,7 @@ test('the rollout panel is on the group page and links to the installer setting'
   )
   assert.match(
     page,
-    /tab === 'members' \? \(\s*<AgentRolloutPanel groupId=\{groupId\} linuxOnly=\{linuxOnly\} \/>\s*\) : null/,
+    /tab === 'members' && \(\s*<GroupManagement\s+[^>]+>\s*<AgentRolloutPanel groupId=\{groupId\} linuxOnly=\{linuxOnly\} \/>\s*<\/GroupManagement>\s*\)/u,
   )
   const panel = await readFile(
     new URL('./AgentRolloutPanel.tsx', import.meta.url),

@@ -301,6 +301,12 @@ test(
     await expect(main).not.toContainText('Send companion message')
     await expect(main).not.toContainText('Change automatic agent rollout')
     await expect(main).not.toContainText('Lost Mode')
+    await main.getByRole('button', { name: 'Agent rollout status' }).click()
+    const status = page.getByRole('dialog', { name: 'Agent rollout status' })
+    await expect(status).toContainText('unavailable for Linux devices')
+    await expect(status).not.toContainText('Change automatic agent rollout')
+    await page.keyboard.press('Escape')
+    await expect(status).toHaveCount(0)
     await page.goto(origin + '/devices/groups/' + group + '/assigned')
     await expect(main).toContainText('Nothing is assigned to this group')
     await expect(main).not.toContainText('Revise assignments')
@@ -318,6 +324,9 @@ test(
     mixed = true
     await page.goto(origin + '/devices/groups/' + group)
     await expect(main).toContainText('Send companion message')
-    await expect(main).toContainText('Change automatic agent rollout')
+    await main.getByRole('button', { name: 'Configure agent rollout' }).click()
+    await expect(
+      page.getByRole('dialog', { name: 'Configure agent rollout' }),
+    ).toContainText('Change automatic agent rollout')
   },
 )

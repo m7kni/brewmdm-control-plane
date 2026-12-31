@@ -487,7 +487,9 @@ export function GroupDetailPage({
             )}
             {tab === 'members' && (
               <GroupManagement
-                label="Configure agent rollout"
+                label={
+                  linuxOnly ? 'Agent rollout status' : 'Configure agent rollout'
+                }
                 key={`rollout-${group.id}`}
               >
                 <AgentRolloutPanel groupId={groupId} linuxOnly={linuxOnly} />
