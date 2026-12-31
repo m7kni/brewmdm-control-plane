@@ -7,6 +7,7 @@ import React, { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
+import roleCapabilities from '../../../e2e/fixtures/role-capabilities.json' with { type: 'json' }
 
 const server = await createServer({
   appType: 'custom',
@@ -56,28 +57,42 @@ const diffs = await server.ssrLoadModule(
 const { ConsoleAPIError } = await server.ssrLoadModule(
   '/src/lib/console-api-error.ts',
 )
+const { CapabilityProvider } = await server.ssrLoadModule(
+  '/src/auth/CapabilityContext.tsx',
+)
+
+function renderAppPicker(Picker, query, role, capabilities) {
+  return renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(
+        CapabilityProvider,
+        { role, capabilities, ownerAuthority: false, sessionIdentity: {} },
+        createElement(Picker, {
+          types: catalogue.types,
+          view: { query, family: 'tasks' },
+          onViewChange: assert.fail,
+          onPick: assert.fail,
+          onPPPC: assert.fail,
+        }),
+      ),
+    ),
+  )
+}
 
 test('the builder picker finds community preference domains without offering an Apple form', async () => {
   const { Picker } = await server.ssrLoadModule(
     '/src/features/mdm-configuration/ConfigurationBuilderPage.tsx',
   )
-  const markup = renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      null,
-      createElement(Picker, {
-        types: catalogue.types,
-        view: { query: 'com.microsoft.onedrive', family: 'tasks' },
-        onViewChange: assert.fail,
-        onPick: assert.fail,
-        onPPPC: assert.fail,
-      }),
-    ),
-  )
+  const markup = renderAppPicker(Picker, 'com.microsoft.onedrive', 'custom', [
+    'fleet.read',
+  ])
   assert.match(markup, /App settings<\/caption>/)
   assert.match(markup, /<code>com\.microsoft\.OneDrive<\/code>/)
   assert.match(markup, /<code>com\.microsoft\.OneDrive-mac<\/code>/)
   assert.doesNotMatch(markup, /<button[^>]*>Microsoft OneDrive[^<]*<\/button>/)
+  assert.doesNotMatch(markup, /href="\/library\/configuration\/import"/)
   assert.match(
     markup,
     /href="https:\/\/github\.com\/ProfileManifests\/ProfileManifests"/,
@@ -182,20 +197,8 @@ test('the app picker links into the existing custom preference authoring route',
   const { Picker } = await server.ssrLoadModule(
     '/src/features/mdm-configuration/ConfigurationBuilderPage.tsx',
   )
-  const renderSearch = (initialSearch) =>
-    renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(Picker, {
-          types: catalogue.types,
-          view: { query: initialSearch, family: 'tasks' },
-          onViewChange: assert.fail,
-          onPick: assert.fail,
-          onPPPC: assert.fail,
-        }),
-      ),
-    )
+  const renderSearch = (query) =>
+    renderAppPicker(Picker, query, 'admin', roleCapabilities.admin)
   const firefox = renderSearch('org.mozilla.firefox')
   assert.match(firefox, /<code>org\.mozilla\.firefox<\/code>/)
   assert.match(firefox, />Firefox<\//)
