@@ -1494,9 +1494,12 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
     .getByRole('link', { name: 'Reports', exact: true })
     .click()
   await expect(page).toHaveURL(/\/activity\/reports$/u)
-  await expect(page.locator('body')).toContainText(
-    'Report schedules, recipients and external delivery require fleet-wide access',
-  )
+  await expect(
+    page.getByRole('button', { name: 'View report', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Scheduled digests', exact: true }),
+  ).toHaveCount(0)
   await expect(page.locator('a[href="/activity/audit-export"]')).toHaveCount(0)
 
   // Open Reports via URL with unavailable patch-compliance bookmark: shows unavailable notice clearly and withholds schedules.
@@ -1507,9 +1510,19 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
   await expect(page.locator('body')).toContainText(
     'Patch compliance (fleet-wide only)',
   )
-  await expect(page.locator('body')).toContainText(
+  await page.goto('/activity/reports?view=schedules')
+  await expect(
+    page.getByRole('heading', { name: 'Scheduled digests' }),
+  ).toBeVisible()
+  await expect(page.locator('#console-content')).toContainText(
     'Report schedules, recipients and external delivery require fleet-wide access',
   )
+  await expect(
+    page.getByRole('button', { name: 'New digest schedule' }),
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'View report', exact: true }),
+  ).toHaveCount(0)
 
   // The empty assessment has no trend panel. Provide a completed refresh
   // so the scoped reader sees the panel without fetching a fleet-wide trend.
