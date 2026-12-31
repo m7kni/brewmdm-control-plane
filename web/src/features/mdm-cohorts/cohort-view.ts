@@ -80,3 +80,22 @@ export function countLabel(key: string): string {
   const words = key.replace(/([A-Z])/gu, ' $1').toLowerCase()
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
+
+/** Keep duplicate picker labels distinguishable without displaying a full ID. */
+export function distinctTargetLabels(
+  items: readonly { readonly id: string; readonly label: string }[],
+): Map<string, string> {
+  const counts = new Map<string, number>()
+  for (const { label } of items) {
+    const key = label.trim().toLowerCase()
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return new Map(
+    items.map(({ id, label }) => [
+      id,
+      (counts.get(label.trim().toLowerCase()) ?? 0) > 1
+        ? `${label} · Ref ${id.slice(-8)}`
+        : label,
+    ]),
+  )
+}

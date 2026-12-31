@@ -19,6 +19,7 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { distinctTargetLabels } from './cohort-view'
 import { consoleHref } from '../../lib/console-links'
 import * as api from './cohort-api'
 import { ExceptionList } from './ExceptionList'
@@ -51,10 +52,8 @@ type TargetPage = {
 }
 
 /**
- * A device named for an owner. One without a name (a User Enrollment device has
- * no serial number, and a target past the sources page is not listed) reads as
- * an unknown device told apart by the first block of its identifier, and opens
- * its enrolment record when the role may.
+ * Link targets to their enrolment when the role has device access. Targets
+ * without a permitted name are identified as unknown with a short reference.
  */
 function DeviceName({
   names,
@@ -66,8 +65,11 @@ function DeviceName({
   readonly canOpen: boolean
 }) {
   const reference = deviceReference(names, id)
-  if (reference.named || !canOpen) return <>{reference.label}</>
-  return <Link to={reference.path}>{reference.label}</Link>
+  return canOpen ? (
+    <Link to={reference.path}>{reference.label}</Link>
+  ) : (
+    <>{reference.label}</>
+  )
 }
 
 /** The whole identifier of an unnamed device, behind a copy button. */
@@ -136,6 +138,7 @@ function AddWorkloadDialog({
   open,
   close,
   choices,
+  canReadGroups,
   full,
   onExisting,
   onSource,
@@ -143,12 +146,30 @@ function AddWorkloadDialog({
   readonly open: boolean
   readonly close: () => void
   readonly choices: api.Choices
+  readonly canReadGroups: boolean
   readonly full: boolean
   readonly onExisting: (id: string) => void
   readonly onSource: (id: string) => void
 }) {
   const [existing, setExisting] = useState('')
   const [source, setSource] = useState('')
+  const sourceLabels = distinctTargetLabels(
+    choices.sources.map((item) => ({
+      id: item.id,
+      label: `${kindLabel(item.kind)}: ${item.name}`,
+    })),
+  )
+  const assignmentLabels = distinctTargetLabels(
+    choices.workloads.map((item) => {
+      const selected = sourceName(choices.sources, item.sourceId)
+      const label = `${kindLabel(item.kind)}: ${selected.name}`
+      const scope =
+        canReadGroups && item.includeGroups.length > 0
+          ? ` · Includes ${groupNamesLabel(choices.groups, item.includeGroups)}`
+          : ''
+      return { id: item.id, label: label + scope }
+    }),
+  )
   const finish = () => {
     setExisting('')
     setSource('')
@@ -176,9 +197,7 @@ function AddWorkloadDialog({
           <option value="">Choose an assignment to revise</option>
           {choices.workloads.map((w) => (
             <option key={w.id} value={w.id}>
-              {sourceName(choices.sources, w.sourceId).listed
-                ? sourceName(choices.sources, w.sourceId).name
-                : kindLabel(w.kind)}
+              {assignmentLabels.get(w.id)}
             </option>
           ))}
         </NativeSelect>
@@ -192,7 +211,7 @@ function AddWorkloadDialog({
           <option value="">Choose a configured workload</option>
           {choices.sources.map((s) => (
             <option key={`${s.kind}-${s.id}`} value={s.id}>
-              {kindLabel(s.kind)}: {s.name}
+              {sourceLabels.get(s.id)}
             </option>
           ))}
         </NativeSelect>
@@ -241,7 +260,10 @@ export function MDMCohortsPage() {
     [choices],
   )
   const deviceNames = useMemo(
-    () => new Map((choices?.devices ?? []).map((d) => [d.id, d.name])),
+    () =>
+      distinctTargetLabels(
+        (choices?.devices ?? []).map((d) => ({ id: d.id, label: d.name })),
+      ),
     [choices],
   )
   useEffect(() => {
@@ -685,6 +707,7 @@ export function MDMCohortsPage() {
                 open={open}
                 close={close}
                 choices={choices}
+                canReadGroups={canReadGroups}
                 full={workloads.length >= limits.workloads}
                 onExisting={addExisting}
                 onSource={addSource}
@@ -1125,29 +1148,38 @@ export function MDMCohortsPage() {
             <h3>Reasons</h3>
             <ul>
               {detail.reasons.map((r, i) => {
-                const named = sourceName(sources, r.sourceId)
+                const group = canReadGroups
+                  ? choices?.groups.find(({ id }) => id === r.sourceId)
+                  : undefined
+                const named =
+                  group ?? sources.find(({ id }) => id === r.sourceId)
                 return (
                   <li key={`${r.code}-${i}`}>
-                    {r.detail} Source: {named.name}
-                    {named.listed ? null : (
+                    {r.detail}
+                    {named === undefined ? null : (
                       <>
                         {' '}
-                        <IdentifierCopy
-                          value={r.sourceId}
-                          label="source identifier"
-                        />
+                        {group === undefined ? 'Source' : 'Group'}: {named.name}
+                        .
                       </>
                     )}
-                    ; revision:{' '}
-                    {r.revision ? (
-                      <IdentifierCopy
-                        value={r.revision}
-                        label="revision identifier"
-                      />
-                    ) : (
-                      'unavailable'
-                    )}
-                    .
+                    {r.sourceId || r.revision ? (
+                      <details>
+                        <summary>Evidence references</summary>
+                        {r.sourceId ? (
+                          <IdentifierCopy
+                            value={r.sourceId}
+                            label="source identifier"
+                          />
+                        ) : null}
+                        {r.revision ? (
+                          <IdentifierCopy
+                            value={r.revision}
+                            label="revision identifier"
+                          />
+                        ) : null}
+                      </details>
+                    ) : null}
                   </li>
                 )
               })}
