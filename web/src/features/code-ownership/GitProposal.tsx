@@ -4,6 +4,10 @@ import { Link } from 'react-router'
 
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Button, Field, QueryBoundary } from '../../components'
+import {
+  useBusyOverlay,
+  useUnsavedChanges,
+} from '../../components/unsaved-changes'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { gitCredentialRequest } from '../runtime-settings/GitCredentialPanel'
@@ -198,8 +202,12 @@ function ProposalForm<S>({
   const [state, setState] = useState(initial)
   const spec = serialize(state)
   const [busy, setBusy] = useState(false)
+  useBusyOverlay(busy)
   const [error, setError] = useState('')
   const [pull, setPull] = useState<PullRequest | null>(null)
+  useUnsavedChanges(
+    pull === null && (state !== initial || target !== draft.environment),
+  )
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!spec || busy) return

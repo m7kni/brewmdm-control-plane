@@ -2003,6 +2003,33 @@ test('rule reads accept bounded server composites and reject malformed or oversi
   }
 })
 
+function selectGroupRevision(tree, group) {
+  const table = findElement(
+    tree,
+    (node) => node.props?.caption === 'Saved device groups',
+  )
+  const cell = table.props.columns
+    .find(({ key }) => key === 'diagnostics')
+    .render(group)
+  findElement(
+    cell,
+    (node) =>
+      node.type?.name === 'Button' &&
+      node.props.children?.[0] === 'Revise group',
+  ).props.onClick()
+}
+
+function discardGroupEditorDraft(tree) {
+  const dialog = findElement(
+    tree,
+    (node) => node.props?.title === 'Switch group editor?',
+  )
+  findElement(
+    dialog.props.actions,
+    (node) => node.props?.children === 'Discard draft and switch',
+  ).props.onClick()
+}
+
 test('unavailable rule options remain visible through selection and creation without enabling edits', async () => {
   const groupId = '22222222-2222-4222-8222-222222222222'
   const group = {
@@ -2103,7 +2130,9 @@ test('unavailable rule options remain visible through selection and creation wit
   submit()
   await settle()
   assert.equal(writes, 0)
-  field('device-group-editing').props.onChange({ target: { value: groupId } })
+  selectGroupRevision(tree, group)
+  tree = harness.render(props)
+  discardGroupEditorDraft(tree)
   await settle()
   assertUnavailable()
   assert.match(
@@ -2111,25 +2140,39 @@ test('unavailable rule options remain visible through selection and creation wit
     /Loaded the saved dynamic rule for Cohort/,
   )
   readFailure = true
-  field('device-group-editing').props.onChange({ target: { value: groupId } })
+  findElement(
+    tree,
+    (node) => node.props?.children === 'Reload revision',
+  ).props.onClick()
   await settle()
   assertUnavailable()
   assert.match(
     renderRoutedMarkup(tree),
-    /The saved dynamic rule could not be loaded\. Editing is disabled to prevent overwriting it\. Re-select the group to retry\./,
+    /The saved dynamic rule could not be loaded\. Reload the revision before editing the rule\./,
   )
   assert.doesNotMatch(
     renderRoutedMarkup(tree),
     /Loaded the saved dynamic rule for Cohort/,
   )
-  field('device-group-editing').props.onChange({ target: { value: '' } })
+  findElement(
+    tree,
+    (node) => node.props?.children === 'New group',
+  ).props.onClick()
   await settle()
   field('device-group-name').props.onChange({ target: { value: 'Cohort' } })
   tree = harness.render(props)
   submit()
   await settle()
+  assert.match(renderRoutedMarkup(tree), /Created Cohort\./)
+  assert.equal(writes, 1)
+  findElement(
+    tree,
+    (node) => node.props?.children === 'New group',
+  ).props.onClick()
+  tree = harness.render(props)
+  field('device-group-kind').props.onChange({ target: { value: 'dynamic' } })
+  tree = harness.render(props)
   assertUnavailable()
-  assert.match(renderRoutedMarkup(tree), /Saved group revision/)
   assert.equal(writes, 1)
 })
 
@@ -2185,7 +2228,14 @@ test('group creation previews the draft, evaluates server membership and refuses
       writes.push(input)
       return result
     },
-    read: async () => result,
+    read: async () =>
+      evaluations === 0
+        ? result
+        : {
+            ...result,
+            group: { ...result.group, kind: 'dynamic', currentRevision: 2 },
+            revision: { ...revision, revision: 2, endpointIds: [endpointId] },
+          },
     readRule: async () => {
       if (readFailure) throw readFailure
       return savedRule
@@ -2295,13 +2345,15 @@ test('group creation previews the draft, evaluates server membership and refuses
   })
   await settle()
   assert.deepEqual(writes, [{ name: 'Cohort', endpointIds: [] }])
-  assert.equal(field('device-group-editing').props.value, groupId)
+  assert.match(renderRoutedMarkup(tree), /Created Cohort\./)
   assert.deepEqual(savedRule, compositeRule)
   assert.equal(evaluations, 1)
   assert.match(
     renderRoutedMarkup(tree),
     /Published membership revision 2\. Matched 1 device\./,
   )
+  selectGroupRevision(tree, result.group)
+  await settle()
   saveFailure = true
   findElement(tree, (node) => node.type === DynamicRuleEditor).props.onChange(
     presence,
@@ -2329,14 +2381,16 @@ test('group creation previews the draft, evaluates server membership and refuses
       .props.selectedIdentifiers,
     [endpointId],
   )
-  field('device-group-editing').props.onChange({ target: { value: groupId } })
+  button('Reload revision').props.onClick()
+  tree = harness.render(props)
+  discardGroupEditorDraft(tree)
   await settle()
   assert.deepEqual(
     findElement(tree, (node) => node.type === DynamicRuleEditor).props.rule,
     compositeRule,
   )
   readFailure = ConsoleAPIError.fromHTTPStatus(503)
-  field('device-group-editing').props.onChange({ target: { value: groupId } })
+  button('Reload revision').props.onClick()
   await settle()
   assert.equal(button('Save dynamic rule').props.disabled, true)
   assert.equal(
@@ -8816,10 +8870,9 @@ test('the static group editor can replace an MDM-only member without losing endp
   }
   const harness = createDeviceFactsHookHarness(DeviceGroupsPanel)
   const get = (predicate) => findElement(harness.render(props), predicate)
-  get((node) => node.props?.children === 'New group').props.onClick()
-  get(
-    (node) => node.props?.id === 'device-group-editing',
-  ).props.children.props.onChange({ target: { value: group.id } })
+  harness.render(props)
+  await settleRead()
+  selectGroupRevision(harness.render(props), group)
   await settleRead()
   const picker = get((node) => node.props?.id === 'device-group-endpoints')
   // The shared picker reads its options from the server through its source.

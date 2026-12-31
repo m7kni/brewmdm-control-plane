@@ -19,6 +19,8 @@ const owner = createOwnerApiClient()
 
 export function GroupAddDevices({
   existing,
+  groupName,
+  revision,
   busy,
   stale,
   failure,
@@ -28,6 +30,8 @@ export function GroupAddDevices({
 }: {
   /** Keep the same array between renders: a new one starts a new read. */
   readonly existing: readonly string[]
+  readonly groupName: string
+  readonly revision: number
   readonly busy: boolean
   readonly stale: boolean
   readonly failure: string
@@ -42,6 +46,7 @@ export function GroupAddDevices({
   )
   const [selected, setSelected] = useState<readonly string[]>([])
   const [serials, setSerials] = useState('')
+  const [reviewed, setReviewed] = useState<readonly string[] | null>(null)
   const [matching, setMatching] = useState(false)
   const [review, setReview] = useState<RosterSerialReview | null>(null)
   const [matchedOptions, setMatchedOptions] = useState<
@@ -76,7 +81,7 @@ export function GroupAddDevices({
         onChange={setSelected}
         validateIdentifier={validateUUIDIdentifier}
         allowPaste={false}
-        disabled={busy}
+        disabled={busy || reviewed !== null}
         emptyMessage="No more managed devices are available to add."
       />
       <Field
@@ -85,7 +90,7 @@ export function GroupAddDevices({
       >
         <Textarea
           value={serials}
-          disabled={busy || matching}
+          disabled={busy || matching || reviewed !== null}
           onChange={(event) => {
             setSerials(event.target.value)
             setReview(null)
@@ -94,7 +99,9 @@ export function GroupAddDevices({
       </Field>
       <Button
         variant="secondary"
-        disabled={busy || matching || serials.trim() === ''}
+        disabled={
+          busy || matching || reviewed !== null || serials.trim() === ''
+        }
         onClick={() => void matchSerials()}
       >
         {matching ? 'Checking serial numbers…' : 'Select serial matches'}
@@ -143,20 +150,49 @@ export function GroupAddDevices({
           )}
         </div>
       )}
-      <Button
-        variant="primary"
-        disabled={
-          busy ||
-          stale ||
-          selected.length === 0 ||
-          matching ||
-          (serials.trim() !== '' &&
-            (review === null || review.unchecked.length > 0))
-        }
-        onClick={() => onSave(selected)}
-      >
-        Save membership
-      </Button>
+      {reviewed === null ? (
+        <Button
+          variant="primary"
+          disabled={
+            busy ||
+            stale ||
+            selected.length === 0 ||
+            matching ||
+            (serials.trim() !== '' &&
+              (review === null || review.unchecked.length > 0))
+          }
+          onClick={() => setReviewed([...selected])}
+        >
+          Review membership
+        </Button>
+      ) : (
+        <section aria-label="Review membership change">
+          <h3>Review membership change</h3>
+          <p>
+            Add {reviewed.length} {reviewed.length === 1 ? 'device' : 'devices'}{' '}
+            to {groupName} at revision {revision}. Everyone already in this
+            group stays.
+          </p>
+          <p>
+            Scope follows the selected devices shown above. Saving creates a new
+            membership revision.
+          </p>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => setReviewed(null)}
+          >
+            Edit selection
+          </Button>
+          <Button
+            variant="primary"
+            disabled={busy || stale}
+            onClick={() => onSave(reviewed)}
+          >
+            Save membership
+          </Button>
+        </section>
+      )}
       {failure === '' ? null : <p role="alert">{failure}</p>}
       {stale ? (
         <Button variant="secondary" onClick={onReload}>
