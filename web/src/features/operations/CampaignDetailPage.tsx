@@ -21,6 +21,7 @@ import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { leftOutText } from '../../lib/left-out-macs'
 import { skippedTargetsNotice } from '../../lib/skipped-targets'
 import {
+  canonicalUUID,
   createOperationsApiClient,
   type CampaignV1,
   type OperationsApiClient,
@@ -300,6 +301,7 @@ export function CampaignProgress({
   const [parameters, setParameters] = useSearchParams()
   const { state: navigationState } = useLocation()
   const failedOnly = parameters.get('failed') === '1'
+  const campaignCursor = parameters.get('cursor')
   const batches = failedOnly
     ? campaign.children.filter((child) => child.targetCounts.failed > 0)
     : campaign.children
@@ -412,15 +414,17 @@ export function CampaignProgress({
                   to={consoleHref(
                     'operation-detail',
                     { operationId: child.operationId },
-                    failedOnly
-                      ? new URLSearchParams({ state: 'failed' })
-                      : undefined,
+                    {
+                      state: failedOnly ? 'failed' : undefined,
+                      campaignView: failedOnly ? 'failed' : 'all',
+                      campaignCursor: canonicalUUID(campaignCursor)
+                        ? campaignCursor
+                        : undefined,
+                    },
                   )}
                   state={{
                     ...navigationState,
                     campaignId: campaign.campaignId,
-                    failedOnly,
-                    cursor: parameters.get('cursor'),
                   }}
                 >
                   Stage {child.stageNumber}, batch {child.batchNumber}

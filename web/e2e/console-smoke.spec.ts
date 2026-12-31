@@ -8441,10 +8441,8 @@ test('Dashboard opens the failed targets of a still-active operation', async ({
   await expect(
     page.getByRole('row').filter({ has: finding }).locator('time'),
   ).toHaveAttribute('datetime', new Date(failedAt).toISOString())
-  const failedTargetsUrl = new URL(
-    `/activity/operations/${operationId}?state=failed`,
-    page.url(),
-  ).href
+  const failedTargetPath = `/activity/operations/${operationId}?state=failed`
+  const failedTargetsUrl = new URL(failedTargetPath, page.url()).href
   await finding.click()
   await expect(page).toHaveURL(failedTargetsUrl)
   const outcomes = page.getByRole('table', {
@@ -8452,14 +8450,21 @@ test('Dashboard opens the failed targets of a still-active operation', async ({
   })
   const targetState = page.getByLabel('Target state', { exact: true })
   await expect(targetState).toHaveValue('failed')
-  const activityHref = (endpointId: string) =>
-    `/devices/${endpointId}?tab=activity&deviceOperationsSearch=${operationId}`
-  const failedActivityHref = activityHref(failedEndpoint)
-  const failedDevice = outcomes.locator(`a[href="${failedActivityHref}"]`)
-  const runningDevice = outcomes.locator(
-    `a[href="${activityHref(runningEndpoint)}"]`,
-  )
+  const failedActivityHref =
+    `/devices/${failedEndpoint}?` +
+    new URLSearchParams({
+      tab: 'activity',
+      deviceOperationsSearch: operationId,
+      returnTo: failedTargetPath,
+    })
+  const failedDevice = outcomes.getByRole('link', {
+    name: `View device activity for ${failedEndpoint}`,
+  })
+  const runningDevice = outcomes.getByRole('link', {
+    name: `View device activity for ${runningEndpoint}`,
+  })
   await expect(failedDevice).toBeVisible()
+  await expect(failedDevice).toHaveAttribute('href', failedActivityHref)
   await expect(runningDevice).toHaveCount(0)
 
   await failedDevice.click()
@@ -8474,6 +8479,9 @@ test('Dashboard opens the failed targets of a still-active operation', async ({
   await expect(
     page.getByRole('searchbox', { name: 'Search operations' }),
   ).toHaveValue(operationId)
+  await expect(
+    page.getByRole('link', { name: 'Back to results' }),
+  ).toHaveAttribute('href', failedTargetPath)
   await page.goBack()
   await expect(page).toHaveURL(failedTargetsUrl)
   await expect(targetState).toHaveValue('failed')

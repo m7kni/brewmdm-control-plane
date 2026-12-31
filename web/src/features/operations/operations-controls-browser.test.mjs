@@ -442,6 +442,7 @@ for (const theme of ['light', 'dark']) {
           await expect(
             page.getByRole('button', { name: 'Cancel operation' }),
           ).toHaveCount(0)
+          await page.getByText('Advanced filters', { exact: true }).click()
           const search = page.getByLabel('Search device IDs', { exact: true })
           await expectInputRing(page, search, 'Target search')
 
@@ -473,6 +474,9 @@ for (const theme of ['light', 'dark']) {
           await expect(
             table.getByText('No recorded targets match this view.'),
           ).toBeVisible()
+          await page
+            .getByText('Operation record and CSV', { exact: true })
+            .click()
           await expect(
             page.getByRole('button', { name: 'Download visible CSV' }),
           ).toBeDisabled()
@@ -483,3 +487,169 @@ for (const theme of ['light', 'dark']) {
     },
   )
 }
+
+test(
+  'failed target evidence fits the first viewport with filters and operation record available',
+  { timeout: 60_000 },
+  async () => {
+    const failed = {
+      ...target,
+      state: 'failed',
+      terminalDisposition: 'attempts-exhausted',
+      terminalEvidence: {
+        source: 'terminal-record',
+        at: Date.parse(materialised.terminalAt) / 1000,
+      },
+    }
+    const succeeded = { ...target, endpointId: userId }
+    for (const theme of ['light', 'dark']) {
+      await withOperations(
+        theme,
+        async (url) => {
+          if (url.pathname === schedulePath)
+            return { json: { items: [materialised], nextCursor: null } }
+          if (url.pathname !== operationPath) return
+          const targets = [succeeded, failed].filter(
+            (entry) =>
+              (!url.searchParams.has('state') ||
+                url.searchParams.get('state') === entry.state) &&
+              (!url.searchParams.has('search') ||
+                entry.endpointId.includes(url.searchParams.get('search'))) &&
+              (!url.searchParams.has('terminalDisposition') ||
+                url.searchParams.get('terminalDisposition') ===
+                  entry.terminalDisposition),
+          )
+          return {
+            json: {
+              operation: {
+                schemaVersion: 1,
+                operationId,
+                operation: {
+                  kind: 'homebrew-install',
+                  target: {
+                    kind: 'formula',
+                    identity: materialised.packageIdentity,
+                  },
+                },
+                createdAt: Date.parse(pending.createdAt) / 1000,
+                creator: { kind: 'console-user', userId },
+                targetSnapshotDigest: 'a'.repeat(64),
+                state: 'terminal',
+                targetCounts: {
+                  queued: 0,
+                  offered: 0,
+                  acknowledged: 0,
+                  running: 0,
+                  succeeded: 1,
+                  failed: 1,
+                  cancelled: 0,
+                  expired: 0,
+                  targetAuthorityRevoked: 0,
+                },
+                targets,
+                nextCursor: null,
+              },
+            },
+          }
+        },
+        async (page) => {
+          for (const [width, height] of [
+            [1280, 720],
+            [820, 900],
+            [390, 844],
+          ]) {
+            await page.setViewportSize({ width, height })
+            await page.goto(`${origin}/activity/operations/${operationId}`)
+            const outcomes = page.getByRole('table', {
+              name: 'Operation target outcomes',
+            })
+            const completed = outcomes.getByText('Target: Completed', {
+              exact: true,
+            })
+            await expect(completed).toBeVisible()
+            const box = await completed.boundingBox()
+            const firstOutcomeBottom = Math.round(box.y + box.height)
+            assert.ok(
+              firstOutcomeBottom < height,
+              `${theme} ${width}px: first target outcome ends at ${firstOutcomeBottom}px below the ${height}px viewport`,
+            )
+
+            const state = page.getByLabel('Target state', { exact: true })
+            await expect(state).toBeInViewport({ ratio: 1 })
+            await state.selectOption('failed')
+            await expect(page).toHaveURL(/state=failed/u)
+            await expect(completed).toHaveCount(0)
+            const failure = outcomes.getByText('Target: Failed', {
+              exact: true,
+            })
+            await expect(failure).toBeVisible()
+            await expect(failure).toBeInViewport({ ratio: 1 })
+            await expect(
+              outcomes.getByText(
+                /Target outcome recorded by the operation service:/,
+              ),
+            ).toBeVisible()
+            const failingBox = await failure.boundingBox()
+            console.log(
+              `${theme} ${width}x${height}: first outcome bottom ${firstOutcomeBottom}px, failed outcome bottom ${Math.round(failingBox.y + failingBox.height)}px`,
+            )
+          }
+
+          const advanced = page.getByText('Advanced filters', { exact: true })
+          const search = page.getByLabel('Search device IDs')
+          const disposition = page.getByLabel('Terminal disposition')
+          await expect(search).toBeHidden()
+          await advanced.click()
+          await search.fill(endpointId.slice(0, 8))
+          await expect(page).toHaveURL(/search=33333333/u)
+          await disposition.selectOption('attempts-exhausted')
+          await expect(page).toHaveURL(
+            /terminalDisposition=attempts-exhausted/u,
+          )
+          await advanced.click()
+          await expect(search).toBeHidden()
+          await expect(
+            page.getByRole('button', { name: /Device: 33333333/ }),
+          ).toBeVisible()
+          await expect(
+            page.getByRole('button', {
+              name: /Disposition: Attempts exhausted/i,
+            }),
+          ).toBeVisible()
+          await page.reload()
+          await expect(search).toBeHidden()
+          await advanced.click()
+          await expect(search).toHaveValue('33333333')
+          await expect(disposition).toHaveValue('attempts-exhausted')
+          await page.getByRole('button', { name: /Device: 33333333/ }).click()
+          await expect(page).not.toHaveURL(/search=/u)
+          await expect(page).toHaveURL(
+            /terminalDisposition=attempts-exhausted/u,
+          )
+          await expect(page).toHaveURL(/state=failed/u)
+          const copy = page.getByRole('button', {
+            name: 'Copy target snapshot digest',
+          })
+          await expect(copy).toBeHidden()
+          await page
+            .getByText('Operation record and CSV', { exact: true })
+            .click()
+          await page
+            .context()
+            .grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+          await copy.click()
+          assert.equal(
+            await page.evaluate(() => navigator.clipboard.readText()),
+            'a'.repeat(64),
+          )
+          await expect(
+            page.getByRole('button', { name: 'Copy creator identifier' }),
+          ).toBeVisible()
+          await expect(
+            page.getByRole('button', { name: 'Download visible CSV' }),
+          ).toBeEnabled()
+        },
+      )
+    }
+  },
+)

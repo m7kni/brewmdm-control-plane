@@ -175,7 +175,9 @@ test('the campaign page shows progress, eligible devices, cask mode, stopping st
   )
   assert.match(markup, /2 succeeded/)
   assert.match(markup, /298 waiting/)
-  assert.ok(markup.includes(`href="/activity/operations/${batchId}"`))
+  assert.ok(
+    markup.includes(`href="/activity/operations/${batchId}?campaignView=all"`),
+  )
 })
 
 test('a refused large action says how many devices were meant', () => {

@@ -467,9 +467,35 @@ for (const fails of [false, true])
   )
 
 test('a campaign-managed row leads to failures by stage and batch, then device outcomes', async (t) => {
-  const { page, origin } = await openConsole(t)
+  const { page, origin, writes } = await openConsole(t)
   const list = consoleAnswer('/api/v1/operations', new URL(origin))
-  list.items[0].campaign = { campaignId, stageNumber: 2, batchNumber: 1 }
+  const provenance = { campaignId, stageNumber: 2, batchNumber: 1 }
+  list.items[0].campaign = provenance
+  const batchPath = `/api/v1/operations/${batchId}`
+  const batch = consoleAnswer(batchPath, new URL(origin))
+  const device = consoleAnswer('/api/v1/devices', new URL(origin)).items.find(
+    (device) => device.platform === 'macos',
+  )
+  assert.ok(device)
+  batch.operation.campaign = provenance
+  batch.operation.targetCounts = {
+    ...batch.operation.targetCounts,
+    failed: 1,
+  }
+  batch.operation.targets = [
+    {
+      endpointId: device.id,
+      state: 'failed',
+      attemptCount: 1,
+      terminalDisposition: 'failed',
+      outputManifest: null,
+      outputSummary: null,
+    },
+  ]
+  await page.route(
+    (url) => url.pathname === batchPath,
+    (route) => route.fulfill({ json: batch }),
+  )
   await page.route(
     (url) => url.pathname === '/api/v1/operations',
     (route) => route.fulfill({ json: list }),
@@ -525,8 +551,17 @@ test('a campaign-managed row leads to failures by stage and batch, then device o
     page.getByText('1 succeeded · 1 failed', { exact: false }),
   ).toBeVisible()
   await second.getByRole('link').click()
-  await expect(page).toHaveURL(
-    `${origin}/activity/operations/${batchId}?state=failed`,
+  await expect
+    .poll(() => new URL(page.url()).pathname)
+    .toBe(`/activity/operations/${batchId}`)
+  await expect(page.getByLabel('Target state')).toHaveValue('failed')
+  const campaignLink = page.getByRole('link', {
+    name: /Campaign-managed.*stage 2.*batch 1/,
+  })
+  await expect(campaignLink).toBeVisible()
+  await expect(campaignLink).toHaveAttribute(
+    'href',
+    `/activity/campaigns/${campaignId}?failed=1`,
   )
   await page
     .getByRole('link', { name: 'Back to campaign', exact: true })
@@ -535,6 +570,72 @@ test('a campaign-managed row leads to failures by stage and batch, then device o
     page.getByRole('checkbox', { name: 'Failed only' }),
   ).toBeChecked()
   await expect(first).toHaveCount(0)
+
+  const queuedCampaignCursor = '55555555-5555-4555-8555-555555555555'
+  const campaignAddress = page.url() + '&cursor=' + queuedCampaignCursor
+  for (const { name, tab, searchLabel, value, switchTo } of [
+    {
+      name: `View device activity for ${device.id}`,
+      tab: 'Activity',
+      searchLabel: 'Search operations',
+      value: batchId,
+      switchTo: 'Software',
+    },
+    {
+      name: 'Check observed state in device software',
+      tab: 'Software',
+      searchLabel: 'Search packages',
+      value: batch.operation.operation.target.identity,
+      switchTo: 'Activity',
+    },
+  ]) {
+    await t.test(`return from device ${tab.toLowerCase()}`, async () => {
+      await page.goto(campaignAddress)
+      await second.getByRole('link').click()
+      await expect(page.getByLabel('Target state')).toHaveValue('failed')
+      await page.getByText('Advanced filters', { exact: true }).click()
+      await page.getByLabel('Search device IDs').fill(device.id.slice(-8))
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get('search'))
+        .toBe(device.id.slice(-8))
+      const operationAddress = page.url()
+      await page.goto(operationAddress + '&unrelated=discard')
+      await page.getByRole('link', { name, exact: true }).click()
+
+      const tabs = page.getByRole('navigation', { name: 'Device record tabs' })
+      await expect(
+        tabs.getByRole('link', { name: tab, exact: true }),
+      ).toHaveAttribute('aria-current', 'page')
+      await expect(page.getByLabel(searchLabel)).toHaveValue(value)
+      await tabs.getByRole('link', { name: switchTo, exact: true }).click()
+
+      const deviceAddress = page.url()
+      await page.goto(origin + '/activity')
+      await page.goto(deviceAddress)
+      const back = page.getByRole('link', { name: 'Back to results' })
+      await expect(back).toBeVisible()
+      await back.click()
+      await expect(page).toHaveURL(operationAddress)
+      await expect(page.getByLabel('Target state')).toHaveValue('failed')
+      await page.getByText('Advanced filters', { exact: true }).click()
+      await expect(page.getByLabel('Search device IDs')).toHaveValue(
+        device.id.slice(-8),
+      )
+      await page
+        .getByRole('link', { name: 'Back to campaign', exact: true })
+        .click()
+      await expect(page).toHaveURL(campaignAddress)
+      await expect(filter).toBeChecked()
+      await expect(first).toHaveCount(0)
+    })
+  }
+
+  await page.goto(`${origin}/activity/operations/${batchId}`)
+  await expect(campaignLink).toBeVisible()
+  await campaignLink.click()
+  await expect(page).toHaveURL(`${origin}/activity/campaigns/${campaignId}`)
+  await expect(first).toBeVisible()
+  assert.deepEqual(writes, [])
 })
 
 test('a fully failed halted campaign never looks like a success and returns to the same queue page', async (t) => {

@@ -1,3 +1,4 @@
+import { listQueryKey } from '../../lib/url-parameters'
 import { useAddressDraft } from '../../lib/use-applied-draft'
 import { NativeSelect } from '@m7kni/ui'
 import {
@@ -180,14 +181,12 @@ export function ReportsPage() {
   const [scheduleItemsQueryKey, setScheduleItemsQueryKey] = useState<
     string | null
   >(null)
-  const queryKey = [
+  const queryKey = listQueryKey(parameters, [
     'scheduleSearch',
     'scheduleType',
     'scheduleSort',
     'scheduleDirection',
-  ]
-    .map((key) => `${key}=${parameters.get(key) ?? ''}`)
-    .join('&')
+  ])
   const scheduleFilters = useMemo(
     () => reportScheduleFiltersFromSearchParams(new URLSearchParams(queryKey)),
     [queryKey],
@@ -721,6 +720,7 @@ export function ReportsPage() {
                     const target = new URLSearchParams(parameters)
                     target.set('type', event.target.value)
                     target.delete('titleId')
+                    clearReportPreview(target)
                     setParameters(target)
                   }}
                 >
@@ -994,15 +994,13 @@ export function ReportDocumentView({
 }) {
   const [parameters, setParameters] = useSearchParams()
   const { pathname, search } = useLocation()
-  const queryKey = [
+  const queryKey = listQueryKey(parameters, [
     'reportSearch',
     'reportKind',
     'reportSort',
     'reportDirection',
     'reportPage',
-  ]
-    .map((key) => `${key}=${parameters.get(key) ?? ''}`)
-    .join('&')
+  ])
   const capabilities = useContext(CapabilityContext)
   const canOpenPackage =
     capabilities !== null && consoleLinkVisible('package-detail', capabilities)
@@ -1016,20 +1014,17 @@ export function ReportDocumentView({
   const isTitlePatch = document.type === 'title-patch'
   const isAttributeInventory = document.type === 'custom-attributes'
   const scopedTitle = isTitlePatch && parameters.has('titleId')
-  const filters = useMemo(() => {
-    const values = reportDocumentFiltersFromSearchParams(
-      new URLSearchParams(queryKey),
-    )
-    if (scopedTitle && values.kind !== 'title')
-      return { ...values, kind: 'assigned-mac' }
-    return isTitlePatch &&
-      values.kind !== 'assigned-mac' &&
-      values.kind !== 'brew-package' &&
-      values.kind !== 'ios-app' &&
-      values.kind !== 'ios-app-device'
-      ? { ...values, kind: 'title' }
-      : values
-  }, [isTitlePatch, queryKey, scopedTitle])
+  const kinds = scopedTitle
+    ? ['title', 'assigned-mac']
+    : reportKinds(document.type)
+  const values = reportDocumentFiltersFromSearchParams(
+    new URLSearchParams(queryKey),
+  )
+  const defaultKind = scopedTitle ? 'assigned-mac' : isTitlePatch ? 'title' : ''
+  const filters = {
+    ...values,
+    kind: kinds.includes(values.kind) ? values.kind : defaultKind,
+  }
   const [searchDraft, writeSearch] = useAddressDraft(filters.search)
   const showAllColumns = parameters.get('reportColumns') === 'all'
   const columns = showAllColumns
@@ -1374,7 +1369,7 @@ export function ReportDocumentView({
                     setFilters({ ...filters, search: '', page: 0 }),
                 },
               ]),
-          ...(filters.kind === ''
+          ...(isTitlePatch || filters.kind === ''
             ? []
             : [
                 {
@@ -1385,7 +1380,12 @@ export function ReportDocumentView({
               ]),
         ]}
         onClear={() =>
-          setFilters({ ...filters, search: '', kind: '', page: 0 })
+          setFilters({
+            ...filters,
+            search: '',
+            kind: isTitlePatch ? filters.kind : '',
+            page: 0,
+          })
         }
       >
         <Field id="report-search" label="Search">
@@ -1409,7 +1409,7 @@ export function ReportDocumentView({
             }
           >
             {isTitlePatch ? null : <option value="">All record types</option>}
-            {reportKinds(document.type).map((kind) => (
+            {kinds.map((kind) => (
               <option key={kind} value={kind}>
                 {kind}
               </option>
@@ -1769,11 +1769,7 @@ function titleReportLink(parameters: URLSearchParams, id?: string): string {
   return `?${target}`
 }
 
-function reportDocumentFiltersToSearchParams(
-  filters: ReportDocumentFilters,
-  current: URLSearchParams,
-): URLSearchParams {
-  const parameters = new URLSearchParams(current)
+function clearReportPreview(parameters: URLSearchParams) {
   for (const key of [
     'reportSearch',
     'reportKind',
@@ -1783,6 +1779,14 @@ function reportDocumentFiltersToSearchParams(
     'cursor',
   ])
     parameters.delete(key)
+}
+
+function reportDocumentFiltersToSearchParams(
+  filters: ReportDocumentFilters,
+  current: URLSearchParams,
+): URLSearchParams {
+  const parameters = new URLSearchParams(current)
+  clearReportPreview(parameters)
   const entries: readonly (readonly [string, string | undefined])[] = [
     ['reportSearch', filters.search || undefined],
     ['reportKind', filters.kind || undefined],
