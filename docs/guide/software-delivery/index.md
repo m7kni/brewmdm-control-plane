@@ -31,6 +31,11 @@ Start in **Software > Packages** to inspect what devices report. Catalogue
 metadata and [availability by platform](../homebrew-management/index.md#check-package-availability) help you decide what to allow, but neither proves
 that a package is installed. Look at the device's accepted inventory for that.
 
+The software workflow links also lead to managed software, updates, requests and
+Homebrew policy. **Managed software** shows configured iPhone and iPad apps
+separately from Apps and Books observations. Licence records are observations,
+not proof of installation.
+
 **Approve** saves a policy proposal. If you can activate policy, **Approve
 and activate** also changes what future operations can admit. Check the
 fleet revision before confirming. If it changed, refresh and review again.
@@ -183,7 +188,7 @@ The app must display [ManagedPackageView](https://developer.apple.com/documentat
 Open the management app on the Mac to check that the package appears.
 Use [Apple's system view](https://developer.apple.com/documentation/devicemanagement/displaying-managed-apps-and-packages)
 to start installation and watch progress. In the device record, check
-**Configuration > Declarative device management** for `package.list` and
+**Configuration > Reported facts** for `package.list` and
 the management app's `app.managed.list` status. An `optional` report alone
 cannot confirm discovery, installation or an update. Withdrawing the offer
 leaves the installed app in place and may leave an installation in progress.
@@ -336,8 +341,8 @@ On an eligible iPhone or iPad, use a managed build of BrewMDM that includes
    button in the app's row to install it or let the organisation manage an
    existing copy, if the device offers that choice. The same row shows progress
    and lets you request an available update.
-3. In the device record, open **Configuration > Declarative device management**
-   and select the device channel. In **Typed device facts > Managed applications**,
+3. In the device record, open **Configuration > Reported facts**
+   and select the device channel where offered. In **Typed device facts > Managed applications**,
    match the declaration identifier in `app.managed.list`. An `optional` report
    is not an install. Check for `managed` and the reported version, and read the
    update state separately.

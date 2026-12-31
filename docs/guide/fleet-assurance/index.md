@@ -9,7 +9,7 @@ Use **Compliance** to find which devices need attention, **Software > Vulnerabil
 
 ## Confirm a suggested Mac link
 
-Owners and Admins can open **Devices > All devices > Suggested links** and select a Mac. Compare the serial number, model, macOS version, last contact and enrolment time on both records. If several agents match, the MDM enrolment shows each agent’s name, last report and enrolment time. Select **Confirm this link** for the agent that belongs to the Mac. The others stay separate. Select **Not the same Mac** if none matches. Group profiles and scripts cannot reach the Mac through a suggested link until you confirm it.
+Owners and Admins can open **Devices > All devices > More actions > Review suggested device links** and select a Mac. Compare the serial number, model, macOS version, last contact and enrolment time on both records. If several agents match, the MDM enrolment shows each agent’s name, last report and enrolment time. Select **Confirm this link** for the agent that belongs to the Mac. The others stay separate. Select **Not the same Mac** if none matches. Group profiles and scripts cannot reach the Mac through a suggested link until you confirm it.
 
 ## Find the devices behind a compliance result
 
@@ -80,7 +80,7 @@ Open a device under **Devices > All devices** and choose **Inventory**. If it ha
 
 ## Capture a report or schedule a digest
 
-In **Activity > Reports**, choose a report type and window, then select **View report**. Check the report's generation time, window and any retention notice before comparing it with another run. **Export full report CSV** requests a full export for the selected type and window. **Download visible CSV** exports the rows in the current table view. Use the full export when the filtered view would omit evidence, and handle exports as fleet data.
+In **Activity > Reports**, choose a report type and window, then select **View report**. Check the report's generation time, window and any retention notice before comparing it with another run. Use **Row details** to inspect a row and **Show all columns** to expand the preview. Search, filtering and sorting cover loaded rows; use **Load more rows** when offered. **Export full report CSV** requests a fresh export for the selected type and window, with all export fields and without preview filters or paging. It can differ from the preview and is not saved in export history. Handle exports as fleet data.
 
 If your access is limited to device groups, reports calculate rows and totals from your permitted devices. The report selector and `GET /api/v1/reports` list only the types available to your session. Each type requires `reports.read` and, for a group-limited reader, the supporting capability in the same role assignment:
 
@@ -92,11 +92,11 @@ If your access is limited to device groups, reports calculate rows and totals fr
 | Agent update variants | `endpoint.update.read` |
 | Custom attributes | `custom-attributes.read` |
 
-Custom attributes requires its supporting capability for fleet-wide readers too. Patch compliance requires fleet-wide access. To include individual device posture in the compliance posture report, a group-limited reader also needs `fleet.read` in the same assignment. A full CSV uses the authorised rows at export time; the visible CSV uses the current table view.
+Custom attributes requires its supporting capability for fleet-wide readers too. Patch compliance requires fleet-wide access. To include individual device posture in the compliance posture report, a group-limited reader also needs `fleet.read` in the same assignment. A full CSV uses the authorised rows at export time.
 
 The **Patch compliance** report distinguishes an affected device from one confirmed fixed, one where the package was removed, and one without enough evidence. A device going quiet is not a fix. Time to patch starts at BrewMDM's first advisory detection, not the advisory's publication date. A newer Homebrew release's availability is based on the first time the fleet observed it, not the upstream release date.
 
-Use **Scheduled digests** if eligible recipients need the report by email. This requires configured transactional email and permission to manage report schedules. The report window controls the data covered; the cadence, local time and time zone control when the digest is due. Check **Last digest** for failures or suppressed recipients. Suppressed means the recipient was no longer eligible when delivery was attempted; review the saved recipients rather than assuming everyone received it.
+Use **Scheduled digests** if eligible recipients need the report by email. This requires fleet-wide access, configured transactional email and permission to manage report schedules. The report window controls the data covered; the cadence, local time and time zone control when the digest is due. Check **Last digest** for failures or suppressed recipients. Suppressed means the recipient was no longer eligible when delivery was attempted; review the saved recipients rather than assuming everyone received it.
 
 ### Read the Mac app patch report
 
@@ -128,18 +128,18 @@ The console requires a signed-in session with `reports.read`. The API also accep
 
 In **Activity > Exports**, select a read model to save a snapshot for download in JSON or CSV. Export creation, history and download require `fleet.read`; operations and outcomes, vulnerability findings, and compliance posture devices also require `operations.read`, `vulnerabilities.read`, and `reports.read` respectively. Policy revisions additionally require `policy.read`. Each model's required capabilities must be in the same role assignment.
 
-**Export all matching rows** downloads a CSV from a list's filters and is not saved in export history. Group-limited readers can use this action for agent device inventory and groups, subject to the corresponding read permission.
+**Export all matching rows** opens **Saved exports** with the list's filters. Select **Prepare matching CSV**, then **Download matching CSV**. It reads current matching rows across list pages up to the server limit and is not saved in export history. In **All devices**, this action is available for supported agent-only views and columns. Group-limited readers can use it for agent device inventory and groups, subject to the corresponding read permission.
 
 For group-limited readers, devices, installed packages, package rollups, operations and outcomes, vulnerability findings, and compliance posture devices cover permitted devices. Scoped package rollups count active devices; fleet-wide rollups also retain inventory from revoked devices. Licences and policy revisions require fleet-wide access. Saved export history and downloads recheck current authority and device membership. If a device leaves your scope, a snapshot containing it is no longer available to you; create a fresh export for your current scope. An empty snapshot is visible to its creator and fleet-wide readers with the required model permissions. Older compliance snapshots with an incomplete device index can also be refused to group-limited readers.
 
 ## Find and export audit events
 
-Open **Activity > Audit log**. Narrow the **Event timeline** by event name or category, or enter an actor ID and select **Apply actor**. Open a matching row to inspect it. Reading the timeline and exporting an artifact are separate permissions. If you can read events but cannot see the export controls, ask someone with audit export permission.
+Open **Activity > Audit log**. Narrow the **Event timeline** by event name or category, or find a person, select an actor and select **Apply actor**. Open a matching row to inspect it. Reading the timeline requires fleet-wide `audit.read`; exporting requires fleet-wide `audit.export` too. If you can read events but cannot see the export controls, ask someone with audit export permission.
 
 - **Export current filters** uses the timeline's filters and the same bounded recent event window, not just the rows on screen. The window has fixed boundaries, but is not a frozen snapshot: retention can remove entries and backdated events can appear within it. An empty result does not rule out a match in older retained events.
 - **Export retained history** lets you choose a time range and event types independently of the timeline. It does not carry over the actor, category or search filters. Use it when the incident may predate the recent window. It cannot recover events already pruned by [retention](../../retention-policy.md).
 
-Check the **Export receipt** for the row count, truncation and evidence digest. A truncated export is incomplete even within its chosen scope. For retained history, narrow the time range or event types and try again. **Export history** shows each artifact's filter and expiry. An expired artifact cannot be downloaded again, even if the underlying events still exist. Treat the file as fleet data even though sensitive values are redacted.
+Both exports contain up to 10,000 rows. Check the **Export receipt** for the row count, truncation and evidence digest. A truncated export is incomplete even within its chosen scope. For retained history, narrow the time range or event types and try again. Open **Export history** to see each artifact's filter and expiry. Files expire after 24 hours and cannot be downloaded again, even if the underlying events still exist. Treat the file as fleet data even though sensitive values are redacted.
 
 Erasing a retired device removes it from device pages and removes saved export files that name it. Historical package rollup files contain no device identifiers and remain available to authorised fleet-wide readers until expiry, but become unavailable to group-limited readers if the erased device contributed. Erasure does not rewrite the audit log. Existing raw audit files stay unchanged. New audit exports can still include key and challenge IDs from earlier security events, and an attachment ID, size and checksum for a deleted file. A spent enrolment token use may retain the original public key and fingerprint, but it cannot grant access again.
 
@@ -151,10 +151,10 @@ The console health banner and outbound subscriptions serve different purposes. A
 
 1. Open **Settings > Notifications** and select **Create subscription**.
 2. Choose a **Destination type** and enter the destination. For email, enter
-   the addresses under **Recipient emails (comma-separated)**.
-3. Under **Events**, select one or more events. Leave the group selection empty
-   for all devices or choose the device groups the team looks after.
-4. Select **Create subscription**. Find the destination in the table and check
+   the addresses under **Recipient emails (comma-separated)**. Select **Continue**.
+3. Under **Events**, select one or more events and select **Continue**. Under
+   **Device scope**, leave the group selection empty for all devices or choose the device groups the team looks after. Select **Continue**.
+4. Review the destination type, events and device scope, then select **Create subscription**. Find the destination in the table and check
    the events under **Subscriptions**.
 
 Use **Signed webhook** for a generic HTTPS receiver. The console also offers email and chat destinations; they do not use the generic receiver's payload contract. Destination secrets are write-only. A browser session must step up in place to save a sealed webhook destination or its replacement. Keep destination URLs and signing keys out of tickets, logs and screenshots. **Send test delivery** sends a real message to the saved destination.
