@@ -223,7 +223,13 @@
       createRoot(document.getElementById('root')).render(
         createElement(
           MemoryRouter,
-          { initialEntries: [auditPath] },
+          {
+            initialEntries: [
+              options.has('openHistory')
+                ? `${auditPath}?view=history`
+                : auditPath,
+            ],
+          },
           createElement(Fixture),
         ),
       )

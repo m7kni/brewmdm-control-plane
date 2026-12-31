@@ -6,3 +6,9 @@
 .export-page__job p {
   margin: 0;
 }
+
+.export-page__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}

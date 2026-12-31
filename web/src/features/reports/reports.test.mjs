@@ -1332,6 +1332,20 @@ test(
         .getByRole('link', { name: 'Reports', exact: true })
         .click()
       await expect(page).toHaveURL(`${origin}/activity/reports`)
+
+      await expect(
+        page.getByRole('button', { name: 'View report' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'New digest schedule' }),
+      ).toHaveCount(0)
+      await page
+        .getByRole('link', { name: 'Scheduled digests', exact: true })
+        .click()
+      await expect(page).toHaveURL(`${origin}/activity/reports?view=schedules`)
+      await expect(
+        page.getByRole('button', { name: 'View report' }),
+      ).toHaveCount(0)
       await page.getByRole('button', { name: 'New digest schedule' }).click()
       const editor = page.getByRole('dialog', { name: 'New digest schedule' })
       const recipients = editor.getByRole('group', { name: 'Recipients' })
@@ -1597,6 +1611,19 @@ test(
         .click()
       await expect(page).toHaveURL(`${origin}/activity/reports`)
 
+      await expect(
+        page.getByRole('button', { name: 'View report' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'New digest schedule' }),
+      ).toHaveCount(0)
+      await page
+        .getByRole('link', { name: 'Scheduled digests', exact: true })
+        .click()
+      await expect(page).toHaveURL(`${origin}/activity/reports?view=schedules`)
+      await expect(
+        page.getByRole('button', { name: 'View report' }),
+      ).toHaveCount(0)
       await page.getByRole('button', { name: 'New digest schedule' }).click()
       const createDialog = page.getByRole('dialog', {
         name: 'New digest schedule',
@@ -2329,7 +2356,7 @@ test('title report keeps unknown patcher progress separate from inventory', asyn
       MemoryRouter,
       {
         initialEntries: [
-          '/activity/reports?type=title-patch&reportKind=assigned-mac',
+          '/activity/reports?type=title-patch&reportKind=assigned-mac&reportColumns=all',
         ],
       },
       createElement(ReportDocumentView, { document: held }),
@@ -2357,7 +2384,7 @@ test('title report keeps unknown patcher progress separate from inventory', asyn
         MemoryRouter,
         {
           initialEntries: [
-            '/activity/reports?type=title-patch&reportKind=assigned-mac',
+            '/activity/reports?type=title-patch&reportKind=assigned-mac&reportColumns=all',
           ],
         },
         createElement(ReportDocumentView, { document: data }),
@@ -2383,7 +2410,7 @@ test('title report keeps unknown patcher progress separate from inventory', asyn
       MemoryRouter,
       {
         initialEntries: [
-          '/activity/reports?type=title-patch&reportKind=assigned-mac',
+          '/activity/reports?type=title-patch&reportKind=assigned-mac&reportColumns=all',
         ],
       },
       createElement(ReportDocumentView, { document: changedDocument }),
@@ -2451,7 +2478,7 @@ test('title patch report lists Homebrew packages with counts and a package link'
         MemoryRouter,
         {
           initialEntries: [
-            '/activity/reports?type=title-patch&reportKind=brew-package',
+            '/activity/reports?type=title-patch&reportKind=brew-package&reportColumns=all',
           ],
         },
         createElement(
@@ -2691,7 +2718,10 @@ test('report discovery opens the title patch snapshot and drills into only that 
     document.window,
     title.titleId,
   )
-  const drillDown = view(link.replaceAll('&amp;', '&'), scoped)
+  const drillDown = view(
+    `${link.replaceAll('&amp;', '&')}&reportColumns=all`,
+    scoped,
+  )
   const csvBlob = await client.exportCSV(
     metadata.types[0],
     scoped.window,
@@ -2895,7 +2925,9 @@ test(
         const file = await (await download).path()
         assert.equal(
           readFileSync(file, 'utf8').trimEnd(),
-          '"Record type","Package type","Package","Version","Devices","Permitted"\n"package-version","formula","example","1.0","1","true"',
+          name === 'Export full report CSV'
+            ? '"Record type","Package type","Package","Version","Devices","Permitted"\n"package-version","formula","example","1.0","1","true"'
+            : '"Package","Package type","Version","Devices","Permitted"\n"example","formula","1.0","1","true"',
         )
       }
       await page.clock.setFixedTime(new Date(window.end))
@@ -3109,3 +3141,429 @@ test('report exports keep API order until a sort is chosen', () => {
     rows.map((row) => row.kind),
   )
 })
+
+test(
+  'eight mounted report previews open compact row evidence and keep the full patch CSV independent',
+  { timeout: 60_000 },
+  async () => {
+    const consoleServer = await previewReports()
+    let browser
+    try {
+      const origin = `http://127.0.0.1:${consoleServer.httpServer.address().port}`
+      browser = await chromium.launch({
+        headless: true,
+        ...browserLaunchOptions(),
+      })
+      const context = await browser.newContext({
+        acceptDownloads: true,
+        colorScheme: 'dark',
+        timezoneId: 'Pacific/Auckland',
+        viewport: { width: 1440, height: 900 },
+        serviceWorkers: 'block',
+      })
+      const page = await context.newPage()
+      page.setDefaultTimeout(7_500)
+      const sample = sampleDocument()
+      const patch = samplePatchDocument()
+      const late = patch.rows.find((row) => row.kind === 'overdue-finding')
+      const later = {
+        ...late,
+        deviceID: 'later-device',
+        deviceName: 'Later Mac',
+        daysOverdue: 9,
+      }
+      const current = {
+        ...late,
+        deviceID: 'current-device',
+        deviceName: 'Current Mac',
+        evidence: 'reporting',
+      }
+      const results = {
+        'compliance-posture': {
+          ...sample,
+          rows: [
+            {
+              kind: 'posture-rule',
+              rule: 'filevault',
+              compliant: 12,
+              nonCompliant: 2,
+              unknown: 1,
+              stale: 0,
+              excepted: 0,
+              switchedOff: 0,
+            },
+          ],
+        },
+        'software-inventory': sample,
+        'policy-violations': {
+          ...sample,
+          rows: [
+            {
+              kind: 'required-absent',
+              deviceID: 'fixture-device',
+              packageKind: 'formula',
+              package: 'fixture-tool',
+            },
+          ],
+        },
+        'operation-outcomes': {
+          ...sample,
+          rows: [
+            {
+              kind: 'target-outcome',
+              targetID: 'fixture-target',
+              outcome: 'succeeded',
+              operationCount: 3,
+              totalOperationCount: 4,
+              rate: 0.75,
+            },
+          ],
+        },
+        'endpoint-update-variants': {
+          ...sample,
+          rows: [
+            {
+              kind: 'endpoint-update-variant',
+              deviceID: 'fixture-device',
+              deviceName: 'Fixture Mac',
+              endpointUpdateVariant: 'test',
+            },
+          ],
+        },
+        'patch-compliance': {
+          ...patch,
+          availability: {
+            complete: false,
+            notice: 'Earlier evidence expired.',
+            retentionHorizon: patch.window.end,
+          },
+          rows: [...patch.rows, later, current],
+          nextCursor: 'fixture-cursor',
+        },
+        'title-patch': sampleTitlePatchDocument().document,
+        'custom-attributes': {
+          ...sample,
+          rows: [
+            {
+              kind: 'custom-attribute',
+              deviceName: 'Fixture Mac',
+              deviceID: 'fixture-device',
+              attributeName: 'Battery count',
+              definitionId: 'fixture-definition',
+              valueType: 'integer',
+              value: 12,
+              source: 'agent',
+              state: 'current',
+              masked: false,
+              observedAt: sample.window.end,
+              lastAttemptAt: null,
+              lastError: null,
+            },
+          ],
+        },
+      }
+      const captions = {
+        'compliance-posture': [
+          /Which posture checks/u,
+          'Compliance posture report',
+          'Switched off',
+        ],
+        'software-inventory': [
+          /Which package versions/u,
+          'Software inventory report',
+          'Record type',
+        ],
+        'policy-violations': [
+          /Where does reported software/u,
+          'Policy violations report',
+          'Device ID',
+        ],
+        'operation-outcomes': [
+          /Which operations/u,
+          'Operation outcomes report',
+          'Total operations',
+        ],
+        'endpoint-update-variants': [
+          /Which agent update variants/u,
+          'Agent update variants report',
+          'Record type',
+        ],
+        'patch-compliance': [
+          /Which patch findings/u,
+          'Patch compliance report',
+          'Detection clock',
+        ],
+        'title-patch': [
+          /Which apps and Macs/u,
+          'Mac app patch report',
+          'Bundle ID',
+        ],
+        'custom-attributes': [
+          /What did devices last report/u,
+          'Custom attributes report',
+          'Definition ID',
+        ],
+      }
+      const schema = JSON.parse(
+        readFileSync(
+          new URL(
+            '../../../../internal/report/csv_columns.json',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      )['patch-compliance']
+      const csvQueries = []
+      const cursorQueries = []
+      let scheduleReads = 0
+      await page.clock.setFixedTime(new Date(sample.window.end))
+      await context.route('**/*', async (route) => {
+        const {
+          origin: requestOrigin,
+          pathname,
+          searchParams,
+        } = new URL(route.request().url())
+        if (requestOrigin !== origin) return route.abort()
+        if (!pathname.startsWith('/api/')) return route.continue()
+        if (route.request().method() !== 'GET')
+          return route.fulfill({ status: 405 })
+        if (pathname === '/api/v1/session')
+          return route.fulfill({
+            headers: {
+              'Set-Cookie':
+                '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
+            },
+            json: {
+              authenticated: true,
+              userId: '11111111-1111-4111-8111-111111111111',
+              displayName: 'Fixture operator',
+              role: 'owner',
+              ownerAuthority: true,
+              scope: 'general',
+              capabilities: [
+                'reports.read',
+                'reports.manage',
+                'fleet.read',
+                'operations.read',
+              ],
+              idleExpiresAt: '2099-01-01T01:00:00Z',
+              absoluteExpiresAt: '2099-01-01T02:00:00Z',
+            },
+          })
+        if (pathname === '/api/v1/reports')
+          return route.fulfill({
+            json: { ...sampleMetadata(), types: Object.keys(results) },
+          })
+        if (
+          pathname === '/api/v1/report-recipients' ||
+          pathname === '/api/v1/report-schedules'
+        ) {
+          scheduleReads++
+          return route.fulfill({ status: 503 })
+        }
+        const type = pathname.split('/').at(-1)
+        if (!Object.hasOwn(results, type)) return route.fulfill({ status: 404 })
+        const window = {
+          start: searchParams.get('start'),
+          end: searchParams.get('end'),
+        }
+        if (searchParams.get('format') === 'csv') {
+          csvQueries.push(Object.fromEntries(searchParams))
+          if (csvQueries.length === 1) return route.fulfill({ status: 503 })
+          const csv = [
+            schema.join(','),
+            ...['Later Mac', 'Unloaded Mac', 'Current Mac'].map((name) =>
+              schema.map((key) => (key === 'deviceName' ? name : '')).join(','),
+            ),
+          ].join('\n')
+          return route.fulfill({ contentType: 'text/csv', body: csv })
+        }
+        if (searchParams.has('cursor')) {
+          cursorQueries.push(Object.fromEntries(searchParams))
+          const { nextCursor: _cursor, ...snapshot } = results[type]
+          return route.fulfill({
+            json: {
+              ...snapshot,
+              type,
+              window,
+              rows: [
+                {
+                  ...later,
+                  deviceID: 'unloaded-device',
+                  deviceName: 'Unloaded Mac',
+                  daysOverdue: 7,
+                },
+              ],
+            },
+          })
+        }
+        return route.fulfill({ json: { ...results[type], type, window } })
+      })
+
+      await page.goto(`${origin}/activity/reports`)
+      await expect(page.locator('#report-type')).toBeVisible()
+      for (const [type, [question, caption, detailField]] of Object.entries(
+        captions,
+      )) {
+        await page.locator('#report-type').selectOption(type)
+        await page
+          .getByRole('button', { name: 'View report', exact: true })
+          .click()
+        await expect(
+          page.getByRole('heading', { name: question }),
+        ).toBeVisible()
+        const table = page.getByRole('table', { name: caption, exact: true })
+        if (type !== 'policy-violations')
+          await expect(
+            table.getByRole('columnheader', { name: detailField, exact: true }),
+          ).toHaveCount(0)
+        assert.ok(
+          (await table.getByRole('columnheader').count()) <= 9,
+          `${type} opens with compact columns`,
+        )
+        await table.getByRole('button', { name: 'Row details' }).first().click()
+        const dialog = page.getByRole('dialog', { name: 'Report row details' })
+        await expect(
+          dialog.getByText(detailField, { exact: true }),
+        ).toBeVisible()
+        await dialog
+          .getByRole('button', {
+            name: 'Close Report row details',
+            exact: true,
+          })
+          .click()
+        await expect(dialog).toHaveCount(0)
+      }
+      assert.equal(
+        scheduleReads,
+        0,
+        'investigation does not fetch delivery settings',
+      )
+
+      await page.locator('#report-type').selectOption('patch-compliance')
+      await page
+        .getByRole('button', { name: 'View report', exact: true })
+        .click()
+      const table = page.getByRole('table', {
+        name: 'Patch compliance report',
+        exact: true,
+      })
+      const previewRows = table.locator('tbody tr')
+      await expect(table.getByRole('columnheader')).toHaveCount(7)
+      await expect(
+        page.getByRole('region', { name: 'Report retention notice' }),
+      ).toContainText('Earlier evidence expired.')
+      await expect(
+        page.getByText(/Preview timestamps use Pacific\/Auckland/u),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('region', { name: 'More report rows' }),
+      ).toContainText('The first 9 rows are loaded')
+      await page.getByRole('button', { name: 'Show all columns' }).click()
+      await expect(table.getByRole('columnheader')).toHaveCount(
+        schema.length + 1,
+      )
+      await page.getByRole('button', { name: 'Show all columns' }).click()
+      await expect(table.getByRole('columnheader')).toHaveCount(7)
+
+      await page.getByLabel('Record type').selectOption('overdue-finding')
+      await page
+        .getByRole('searchbox', { name: 'Search', exact: true })
+        .fill('stopped-reporting')
+      await table.getByRole('button', { name: 'Days overdue' }).click()
+      const daysHeader = table.getByRole('columnheader', {
+        name: 'Days overdue',
+      })
+      if ((await daysHeader.getAttribute('aria-sort')) !== 'descending')
+        await daysHeader.getByRole('button').click()
+      await expect(previewRows).toHaveCount(2)
+      await expect(previewRows.first()).toContainText('Later Mac')
+      await expect(previewRows.last()).toContainText('Lab Mac')
+      await expect(page.locator('#report-visible-export-scope')).toContainText(
+        '2 rows on this page',
+      )
+      await expect(page.locator('#report-visible-export-scope')).toContainText(
+        'Sorted by Days overdue (descending)',
+      )
+      const [visible] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Download visible CSV' }).click(),
+      ])
+      const visibleLines = readFileSync(await visible.path(), 'utf8')
+        .trimEnd()
+        .split('\n')
+      assert.equal(visibleLines.length, 3)
+      assert.match(visibleLines[0], /^"Device","Package","Advisory/)
+      assert.ok(visibleLines[0].endsWith(',"Days overdue"'))
+      assert.match(visibleLines[1], /^"Later Mac".*,"9"$/u)
+      assert.match(visibleLines[2], /^"Lab Mac".*,"5"$/u)
+
+      const fresh = page.getByRole('button', { name: 'Export full report CSV' })
+      await expect(page.locator('#report-full-export-scope')).toContainText(
+        'without preview filters or paging',
+      )
+      const failedDownloads = []
+      const trackDownload = (download) => failedDownloads.push(download)
+      page.on('download', trackDownload)
+      await fresh.click()
+      await expect(page.getByRole('alert')).toContainText('CSV export failed')
+      await expect(previewRows).toHaveCount(2)
+      assert.deepEqual(failedDownloads, [])
+      page.off('download', trackDownload)
+      const [full] = await Promise.all([
+        page.waitForEvent('download'),
+        fresh.click(),
+      ])
+      const fullLines = readFileSync(await full.path(), 'utf8')
+        .trimEnd()
+        .split('\n')
+      assert.equal(
+        fullLines[0],
+        schema.map((key) => `"${reportColumnLabel(key)}"`).join(','),
+      )
+      assert.equal(fullLines.length, 4)
+      for (const [row, name] of [
+        [1, 'Later Mac'],
+        [2, 'Unloaded Mac'],
+        [3, 'Current Mac'],
+      ])
+        assert.match(fullLines[row], new RegExp(name, 'u'))
+      const fullQuery = {
+        start: '2026-07-26T00:00:00.000Z',
+        end: sample.window.end,
+        format: 'csv',
+      }
+      assert.deepEqual(csvQueries, [fullQuery, fullQuery])
+
+      await page.getByRole('button', { name: 'Load more rows' }).click()
+      await expect(previewRows).toHaveCount(3)
+      await expect(previewRows.nth(1)).toContainText('Unloaded Mac')
+      assert.deepEqual(cursorQueries, [
+        { ...fullQuery, format: 'json', cursor: 'fixture-cursor' },
+      ])
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(
+        previewRows.first().getByRole('button', { name: 'Row details' }),
+      ).toBeVisible()
+      await previewRows
+        .first()
+        .getByRole('button', { name: 'Row details' })
+        .click()
+      await expect(
+        page
+          .getByRole('dialog', { name: 'Report row details' })
+          .getByText('Later Mac'),
+      ).toBeVisible()
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        390,
+      )
+    } finally {
+      try {
+        await browser?.close()
+      } finally {
+        await consoleServer.close()
+      }
+    }
+  },
+)

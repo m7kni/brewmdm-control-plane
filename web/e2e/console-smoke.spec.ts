@@ -17380,6 +17380,11 @@ test.describe('fleet edge states after a new read', () => {
     )
     await page.route('**/api/v1/reports/operation-outcomes?*', (route) => {
       const params = new URL(route.request().url()).searchParams
+      if (params.get('format') === 'csv')
+        return route.fulfill({
+          contentType: 'text/csv',
+          body: 'kind,packageKind,package,targetID,outcome,operationCount,totalOperationCount,rate\n',
+        })
       return route.fulfill({
         json: {
           type: 'operation-outcomes',
@@ -17395,6 +17400,22 @@ test.describe('fleet edge states after a new read', () => {
     await expect(page.getByText(/No .*rows/u).first()).toBeVisible()
     await expect(page.getByText(/longer window/iu)).toBeVisible()
     await expect(page.getByText(/broader search/iu)).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: 'Download visible CSV' }),
+    ).toHaveCount(0)
+    await expect(page.locator('#report-full-export-scope')).toContainText(
+      'CSV uses every export field',
+    )
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Export full report CSV' }).click(),
+    ])
+    const chunks: Buffer[] = []
+    for await (const chunk of await download.createReadStream())
+      chunks.push(chunk)
+    expect(Buffer.concat(chunks).toString('utf8').trimEnd()).toBe(
+      '"Record type","Package type","Package","Target ID","Outcome","Operations","Total operations","Rate"',
+    )
   })
 
   test('an expired device exception explains that the rule applies again', async ({

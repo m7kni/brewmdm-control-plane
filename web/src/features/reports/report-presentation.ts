@@ -51,6 +51,247 @@ export const reportTypeLabels: Readonly<Record<ReportType, string>> = {
   'custom-attributes': 'Custom attributes',
 }
 
+export const reportQuestions: Readonly<Record<ReportType, string>> = {
+  'compliance-posture': 'Which posture checks fail or lack usable evidence?',
+  'software-inventory': 'Which package versions are devices reporting?',
+  'policy-violations': 'Where does reported software differ from policy?',
+  'operation-outcomes': 'Which operations succeeded or failed?',
+  'endpoint-update-variants': 'Which agent update variants are devices using?',
+  'patch-compliance': 'Which patch findings are overdue?',
+  'title-patch': 'Which apps and Macs are behind their intended versions?',
+  'custom-attributes': 'What did devices last report for each attribute?',
+}
+
+/** Summarise the loaded evidence, independently of preview filters. */
+export function reportPreviewSummary(document: ReportDocument): string | null {
+  const { rows, type } = document
+  if (rows.length === 0) return null
+  const byKind = (kind: string) => rows.filter((row) => row.kind === kind)
+  switch (type) {
+    case 'compliance-posture': {
+      const [summary] = byKind('summary')
+      return summary
+        ? `Device posture recorded ${factPresentation(summary.compliant)} compliant, ${factPresentation(summary.nonCompliant)} non-compliant and ${factPresentation(summary.unknown)} unknown devices.`
+        : null
+    }
+    case 'software-inventory': {
+      const packages = new Set(
+        rows.map((row) => JSON.stringify([row.packageKind, row.package])),
+      ).size
+      return `${packages.toLocaleString()} distinct ${packages === 1 ? 'package' : 'packages'} across the loaded version rows.`
+    }
+    case 'policy-violations': {
+      const missing = byKind('required-absent').length
+      const present = byKind('present-not-allowed').length
+      if (missing === 0 && present === 0) return null
+      return `Loaded device and package findings include ${missing.toLocaleString()} missing required packages and ${present.toLocaleString()} disallowed packages present.`
+    }
+    case 'operation-outcomes': {
+      if (!document.availability.complete) return null
+      const outcomes = byKind('package-outcome')
+      if (outcomes.length === 0) return null
+      const total = outcomes.reduce(
+        (sum, row) => sum + Number(row.operationCount),
+        0,
+      )
+      const succeeded = outcomes
+        .filter((row) => row.outcome === 'succeeded')
+        .reduce((sum, row) => sum + Number(row.operationCount), 0)
+      return Number.isSafeInteger(total)
+        ? `${succeeded.toLocaleString()} of ${total.toLocaleString()} terminal targets succeeded in the loaded package outcomes.`
+        : null
+    }
+    case 'endpoint-update-variants':
+      return `Loaded Macs on production ${rows.filter((row) => row.endpointUpdateVariant === 'production').length.toLocaleString()}. Macs on test ${rows.filter((row) => row.endpointUpdateVariant === 'test').length.toLocaleString()}.`
+    case 'patch-compliance':
+      return null // PatchComplianceSummary already presents the server's fleet totals.
+    case 'title-patch': {
+      const titles = byKind('title')
+      if (titles.length === 0) return null
+      const behind = titles.filter(
+        (row) => Number(row.olderThanDesired) > 0,
+      ).length
+      return `${behind.toLocaleString()} of ${titles.length.toLocaleString()} loaded app titles have a Mac below its desired version.`
+    }
+    case 'custom-attributes': {
+      const current = rows.filter((row) => row.state === 'current').length
+      return `${current.toLocaleString()} of ${rows.length.toLocaleString()} loaded attribute records have current observations.`
+    }
+  }
+}
+
+const defaultPreviewColumns: Readonly<Record<ReportType, readonly string[]>> = {
+  'compliance-posture': [
+    'kind',
+    'rule',
+    'reason',
+    'compliant',
+    'nonCompliant',
+    'unknown',
+    'deviceCount',
+  ],
+  'software-inventory': [
+    'package',
+    'packageKind',
+    'version',
+    'deviceCount',
+    'permitted',
+  ],
+  'policy-violations': [
+    'kind',
+    'package',
+    'packageKind',
+    'deviceID',
+    'deviceCount',
+  ],
+  'operation-outcomes': [
+    'kind',
+    'package',
+    'targetID',
+    'outcome',
+    'operationCount',
+    'rate',
+  ],
+  'endpoint-update-variants': [
+    'deviceName',
+    'endpointUpdateVariant',
+    'deviceID',
+  ],
+  'patch-compliance': [
+    'kind',
+    'severity',
+    'groupName',
+    'package',
+    'openFindings',
+    'overdueFindings',
+  ],
+  'title-patch': [
+    'title',
+    'latestAdmittedVersion',
+    'firstAdmittedAt',
+    'upstreamVersion',
+    'upstreamFirstObservedAt',
+    'assignedTargets',
+    'olderThanDesired',
+    'unknownInventory',
+  ],
+  'custom-attributes': [
+    'deviceName',
+    'attributeName',
+    'value',
+    'state',
+    'source',
+    'observedAt',
+  ],
+}
+
+const previewColumnsByKind: Partial<
+  Record<ReportType, Readonly<Record<string, readonly string[]>>>
+> = {
+  'compliance-posture': {
+    summary: ['compliant', 'nonCompliant', 'unknown'],
+    'non-compliant-reason': ['reason', 'deviceCount'],
+    'posture-rule': [
+      'rule',
+      'compliant',
+      'nonCompliant',
+      'stale',
+      'unknown',
+      'excepted',
+    ],
+    trend: ['at', 'status', 'reportCount'],
+  },
+  'patch-compliance': {
+    coverage: [
+      'devices',
+      'devicesStoppedReporting',
+      'advisoryProviderState',
+      'advisoryRefreshCompletedAt',
+    ],
+    fleet: [
+      'devices',
+      'openFindings',
+      'overdueFindings',
+      'fixedFindings',
+      'insufficientEvidenceFindings',
+    ],
+    severity: [
+      'severity',
+      'deadlineDays',
+      'openFindings',
+      'overdueFindings',
+      'fixedFindings',
+    ],
+    group: [
+      'groupName',
+      'devices',
+      'affectedDevices',
+      'overdueDevices',
+      'insufficientEvidenceDevices',
+    ],
+    package: [
+      'package',
+      'newerVersions',
+      'outdatedDevices',
+      'overdueDevices',
+      'daysSinceNewerVersion',
+    ],
+    'overdue-finding': [
+      'deviceName',
+      'package',
+      'advisoryID',
+      'severity',
+      'deadlineAt',
+      'daysOverdue',
+    ],
+  },
+  'title-patch': {
+    'assigned-mac': [
+      'enrolmentId',
+      'desiredPosition',
+      'desiredVersion',
+      'installedVersion',
+      'inventoryState',
+      'observedAt',
+      'patcherProgress',
+    ],
+    'brew-package': [
+      'package',
+      'packageKind',
+      'devicesInstalled',
+      'outdatedDevices',
+      'latestKnownVersion',
+    ],
+    'ios-app': [
+      'app',
+      'bundleId',
+      'devicesInstalled',
+      'outdatedDevices',
+      'updateUnknownDevices',
+    ],
+    'ios-app-device': [
+      'app',
+      'bundleId',
+      'enrolmentId',
+      'installedVersion',
+      'updateState',
+      'observedAt',
+    ],
+  },
+}
+
+/** A compact operator view; full report and export vocabularies stay separate. */
+export function reportPreviewColumns(
+  document: ReportDocument,
+  kind: string,
+): readonly string[] {
+  return visiblePatcherColumns(
+    document,
+    previewColumnsByKind[document.type]?.[kind] ??
+      defaultPreviewColumns[document.type],
+  )
+}
+
 export function reportWindowOptions(
   metadata: ReportMetadata,
 ): readonly { readonly value: number; readonly label: string }[] {

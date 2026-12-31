@@ -729,7 +729,7 @@ test('the audit timeline and export history use the console Table without claimi
         sessionIdentity: {},
         capabilities: ['audit.read', 'audit.export'],
       },
-      auditPage(),
+      auditPage('/activity/audit-export#audit-export-history'),
     ),
   )
   const timeline = renderToStaticMarkup(
@@ -795,7 +795,10 @@ test('a timeline request in flight reads as loading even after a failed read', (
 })
 
 test('Export current filters is a toolbar action ahead of the timeline, only for exporters', () => {
-  const render = (capabilities) =>
+  const render = (
+    capabilities,
+    path = '/activity/audit-export?actor=fixture-actor&search=operation&name=operation.created',
+  ) =>
     renderToStaticMarkup(
       createElement(
         CapabilityProvider,
@@ -805,9 +808,7 @@ test('Export current filters is a toolbar action ahead of the timeline, only for
           sessionIdentity: {},
           capabilities,
         },
-        auditPage(
-          '/activity/audit-export?actor=fixture-actor&search=operation&name=operation.created',
-        ),
+        auditPage(path),
       ),
     )
   const markup = render(['audit.read', 'audit.export'])
@@ -833,7 +834,7 @@ test('Export current filters is a toolbar action ahead of the timeline, only for
   assert.match(toolbar, /aria-describedby="audit-current-export-scope"/)
   assert.match(
     markup,
-    /id="audit-current-export-scope"[\s\S]*?not just this page/,
+    /id="audit-current-export-scope"[\s\S]*?across all pages, up to 10,000 rows/,
   )
   assert.match(
     toolbar,
@@ -845,7 +846,8 @@ test('Export current filters is a toolbar action ahead of the timeline, only for
     /<select[^>]*id="audit-timeline-actor"[^>]*>[\s\S]*?<option value="fixture-actor" selected="">fixture-actor<\/option>/,
   )
   assert.ok(
-    markup.indexOf('Audit log toolbar') < markup.indexOf('Event timeline'),
+    markup.indexOf('Audit log toolbar') <
+      markup.indexOf('id="audit-timeline-heading"'),
     'the toolbar sits above the timeline table',
   )
   assert.equal(
@@ -855,12 +857,10 @@ test('Export current filters is a toolbar action ahead of the timeline, only for
   const reader = render(['audit.read'])
   assert.doesNotMatch(reader, /<button[^>]*>Export current filters/)
   assert.doesNotMatch(reader, /href="\/activity\/(reports|exports)"/)
-  const otherSources = render([
-    'audit.read',
-    'audit.export',
-    'reports.read',
-    'fleet.read',
-  ])
-  assert.match(otherSources, /href="\/activity\/reports"/)
+  const otherSources = render(
+    ['audit.read', 'audit.export', 'reports.read', 'fleet.read'],
+    '/activity/audit-export?view=history',
+  )
+  assert.match(otherSources, /href="\/activity\/reports\?view=schedules"/)
   assert.match(otherSources, /href="\/activity\/exports"/)
 })

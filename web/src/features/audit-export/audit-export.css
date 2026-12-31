@@ -11,3 +11,9 @@
   max-inline-size: 45ch;
   overflow-wrap: anywhere;
 }
+
+.audit-log-export__navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
