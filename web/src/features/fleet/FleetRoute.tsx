@@ -8,15 +8,11 @@ export function FleetRoute() {
   const [search] = useSearchParams()
   const triage = search.get('view') === 'triage'
   const fullList = new URLSearchParams(search)
-  for (const key of [
-    'view',
-    'filter',
-    'devicePage',
-    'agentPages',
-    'mdmPages',
-    'adePages',
-  ])
+  for (const key of ['view', 'filter', 'devicePage', 'agentPages', 'adePages'])
     fullList.delete(key)
+  // Switching views keeps the MDM pager unless search moves between
+  // the server index and local triage. Keep the same depth for row returns.
+  if (search.has('search')) fullList.delete('mdmPages')
   const triageList = new URLSearchParams(fullList)
   triageList.set('view', 'triage')
   const views = (
