@@ -176,7 +176,14 @@ test(
       await expect(
         confirm.getByText('Fixture workshop laptop', { exact: true }),
       ).toBeVisible()
+      await expect(confirm).toContainText('1 hour (3600 seconds)')
+      await confirm.getByRole('button', { name: 'Cancel' }).click()
+      await expect(draft).toBeVisible()
+      await expect(
+        draft.getByRole('spinbutton', { name: 'Duration amount' }),
+      ).toHaveValue('3600')
       assert.deepEqual(writes, [])
+      await draft.getByRole('button', { name: 'Review and set' }).click()
       await confirm
         .getByRole('button', { name: 'Set diagnostics levels', exact: true })
         .click()

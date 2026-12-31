@@ -8,6 +8,7 @@ import {
   ConfirmWithBlastRadius,
   DataEmptyState,
   ErrorState,
+  FactList,
   FilterBar,
   PermissionState,
   QueryBoundary,
@@ -62,6 +63,15 @@ const readScopeOptions: readonly (readonly [
   ['policy:read', 'policy.read'],
 ]
 type TokenMode = 'agent' | 'selected' | 'fleet-config' | 'read'
+const tokenPurpose: Readonly<Record<TokenMode, string>> = {
+  agent:
+    'Runs agent operations with your current access and the extra permissions you select.',
+  selected: 'Allows the chosen agent actions within the device scope below.',
+  'fleet-config':
+    'Exports, plans or applies fleet configuration through the scopes you select.',
+  read: 'Reads the selected resources. Suitable for reporting and inventory integrations.',
+}
+
 type TokenReceipt = IssuedAPIToken & {
   readonly previous?: { readonly token: APIToken; readonly expiresAt: string }
 }
@@ -170,12 +180,38 @@ function Permissions({
   )
 }
 
-function TokenAudit({ groupNames }: { readonly groupNames?: GroupNames }) {
+function TokenAudit() {
+  const { hasCapability } = useCapabilities()
+  const groupNames = namesByGroup(
+    useTokenDeviceGroups(hasCapability('device-groups.read')),
+  )
+  const [search, setSearch] = useState('')
+  const [operation, setOperation] = useState('')
   const { state, reload } = useConsoleQuery({
     key: 'api-token-audit-events',
     load: () => api.audit(),
     missing: 'Recent API token audit events',
   })
+  const observed =
+    state.status === 'ready' || state.status === 'partial' ? state.data : []
+  const operations = [...new Set(observed.map((event) => event.operation))]
+  if (operation !== '' && !operations.includes(operation))
+    operations.push(operation)
+  const needle = search.trim().toLowerCase()
+  const shown = observed.filter(
+    (event) =>
+      (operation === '' || event.operation === operation) &&
+      [
+        event.subjectTokenId,
+        event.actorUserId,
+        event.actorTokenId,
+        event.actorKind,
+        event.operation,
+        event.requestOperation,
+        ...(event.actions ?? event.scopes ?? []),
+      ].some((value) => value?.toLowerCase().includes(needle)),
+  )
+
   return (
     <QueryBoundary
       state={state}
@@ -187,15 +223,38 @@ function TokenAudit({ groupNames }: { readonly groupNames?: GroupNames }) {
         view: <p>No recent API token events.</p>,
       }}
     >
-      {(events) => (
+      {() => (
         <>
           <p>
             Actions are recorded at the time of each event. Device groups and
             expiry reflect the token now.
           </p>
+          <FilterBar label="API token activity filters">
+            <AccessField id="token-audit-search" label="Search token activity">
+              <Input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.currentTarget.value)}
+              />
+            </AccessField>
+            <AccessField id="token-audit-event" label="Event">
+              <NativeSelect
+                value={operation}
+                onChange={(event) => setOperation(event.currentTarget.value)}
+              >
+                <NativeSelectOption value="">All events</NativeSelectOption>
+                {operations.map((value) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {value}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </AccessField>
+          </FilterBar>
           <Table
             caption="Recent API token audit events"
-            rows={events}
+            rows={shown}
+            empty="No token activity matches these filters."
             rowKey={(event) => event.id}
             layout="cards"
             columns={[
@@ -790,15 +849,80 @@ export function APITokensTable({
   )
 }
 
-// APITokensPanel is composed into AccessPage by the root-owned console pass.
-export function APITokensPanel() {
-  const { hasCapability } = useCapabilities()
-  if (!hasCapability('access.mutate'))
-    return <PermissionState capability="access.mutate" />
-  return <APITokensView />
+type APITokensPanelProps = {
+  readonly showActivity?: boolean
+  readonly onShowActivity?: (open: boolean) => void
 }
 
-function APITokensView() {
+export function APITokensPanel({
+  showActivity = false,
+  onShowActivity,
+}: APITokensPanelProps) {
+  const { hasCapability } = useCapabilities()
+  const [showRevoked, setShowRevoked] = useState(true)
+  const [query, setQuery] = useState('')
+  if (!hasCapability('access.mutate'))
+    return <PermissionState capability="access.mutate" />
+  if (showActivity)
+    return (
+      <section
+        aria-labelledby="token-activity-heading"
+        className="grid min-w-0 gap-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="token-activity-heading">API token activity</h2>
+          <Button variant="secondary" onClick={() => onShowActivity?.(false)}>
+            Back to API tokens
+          </Button>
+        </div>
+        <TokenAudit />
+      </section>
+    )
+  return (
+    <APITokensView
+      onShowActivity={onShowActivity}
+      showRevoked={showRevoked}
+      setShowRevoked={setShowRevoked}
+      query={query}
+      setQuery={setQuery}
+    />
+  )
+}
+
+function useTokenDeviceGroups(enabled: boolean) {
+  const [groups, setGroups] = useState<readonly DeviceGroup[]>([])
+  useEffect(() => {
+    if (!enabled) return
+    let active = true
+    loadAllDeviceGroups()
+      .then((items) => {
+        if (active) setGroups(items)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [enabled])
+  return enabled ? groups : []
+}
+
+function namesByGroup(groups: readonly DeviceGroup[]): GroupNames {
+  return new Map(groups.map((group) => [group.id, group.name]))
+}
+
+function APITokensView({
+  onShowActivity,
+  showRevoked,
+  setShowRevoked,
+  query,
+  setQuery,
+}: {
+  readonly onShowActivity?: (open: boolean) => void
+  readonly showRevoked: boolean
+  readonly setShowRevoked: (showRevoked: boolean) => void
+  readonly query: string
+  readonly setQuery: (query: string) => void
+}) {
   const { hasAdministrativeCapability, hasCapability, hasFleetCapability } =
     useCapabilities()
   // Listing is the one read here; a failed mint or revoke keeps its own error.
@@ -818,13 +942,7 @@ function APITokensView() {
   const [preauthDraft, setPreauthDraft] = useState<PreauthorizationGrantDraft>(
     defaultPreauthorizationGrantDraft,
   )
-  const [groups, setGroups] = useState<readonly DeviceGroup[]>([])
-  const [showAudit, setShowAudit] = useState(false)
-  const [auditVersion, setAuditVersion] = useState(0)
-  const reload = () => {
-    reloadTokens()
-    setAuditVersion((value) => value + 1)
-  }
+  const reload = reloadTokens
   const [actions, setActions] = useState<readonly TokenAction[]>([])
   const [scope, setScope] = useState<AssignmentScope>(fleetScope)
   const [selected, setSelected] = useState<readonly APITokenScope[]>([])
@@ -834,8 +952,6 @@ function APITokensView() {
   const [issued, setIssued] = useState<TokenReceipt | null>(null)
   const [pendingRotate, setPendingRotate] = useState<APIToken | null>(null)
   const [pendingRevoke, setPendingRevoke] = useState<APIToken | null>(null)
-  const [showRevoked, setShowRevoked] = useState(true)
-  const [query, setQuery] = useState('')
   const mutationGuard = useRef(false)
   const [mutationInFlight, setMutationInFlight] = useState(false)
 
@@ -847,28 +963,12 @@ function APITokensView() {
         token.preauthorizationGrant !== undefined ||
         token.scope?.kind === 'groups',
     )
-  const needsGroups =
+  const groups = useTokenDeviceGroups(
     hasCapability('device-groups.read') &&
-    ((createOpen && mode === 'agent' && enrolmentPreauthorizations) ||
-      hasGroupTokens ||
-      showAudit)
-  useEffect(() => {
-    if (!needsGroups) return
-    let active = true
-    loadAllDeviceGroups()
-      .then((items) => {
-        if (active) setGroups(items)
-      })
-      .catch(() => {})
-    return () => {
-      active = false
-    }
-  }, [needsGroups])
-
-  const groupNames =
-    groups.length > 0
-      ? new Map(groups.map((group) => [group.id, group.name]))
-      : undefined
+      ((createOpen && mode === 'agent' && enrolmentPreauthorizations) ||
+        hasGroupTokens),
+  )
+  const groupNames = namesByGroup(groups)
 
   const canIssueAgent = hasAdministrativeCapability('access.mutate')
   const canGrantEnrolmentProfiles =
@@ -1323,6 +1423,32 @@ function APITokensView() {
               onChange={setExpiresAt}
               disabled={mutationInFlight}
             />
+            <FactList
+              label="Credential review"
+              items={[
+                { label: 'Purpose', value: tokenPurpose[mode] },
+                {
+                  label: 'Device scope',
+                  value:
+                    mode === 'selected'
+                      ? scope.kind === 'fleet'
+                        ? 'All devices'
+                        : `${scope.deviceGroupIds.length} selected device ${scope.deviceGroupIds.length === 1 ? 'group' : 'groups'}`
+                      : 'Within your permitted access',
+                },
+                {
+                  label: 'Expiry (UTC)',
+                  value: Number.isFinite(Date.parse(`${expiresAt}Z`)) ? (
+                    <Timestamp
+                      value={{
+                        kind: 'rfc3339',
+                        value: new Date(`${expiresAt}Z`).toISOString(),
+                      }}
+                    />
+                  ) : null,
+                },
+              ]}
+            />
             <div className={accessActionsClassName}>
               <Button type="submit" disabled={!canMint || mutationInFlight}>
                 {mode === 'agent' ? 'Issue agent credential' : 'Mint API token'}
@@ -1371,12 +1497,13 @@ function APITokensView() {
           />
         )}
       </QueryBoundary>
-      <div>
-        <Button variant="secondary" onClick={() => setShowAudit(!showAudit)}>
-          {showAudit ? 'Hide API token audit log' : 'Show API token audit log'}
-        </Button>
-      </div>
-      {showAudit && <TokenAudit key={auditVersion} groupNames={groupNames} />}
+      {onShowActivity && (
+        <div>
+          <Button variant="secondary" onClick={() => onShowActivity(true)}>
+            Show API token audit log
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import {
   createOwnerApiClient,
   OwnerApiError,
@@ -24,6 +24,7 @@ import {
 } from '../../auth-client'
 import { DocumentationLink } from '../../components/documentation-link'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
+import { useFragmentScroll } from '../../lib/use-fragment-scroll'
 import {
   Badge,
   Button,
@@ -504,12 +505,20 @@ export function AccessPage({
 
   // Only the selected tab is mounted, so switching tabs loses its drawers.
   const tabIdentity = useCallback(
-    (query: URLSearchParams) =>
-      accessTabFromSearchParams(query, section, {
+    (query: URLSearchParams) => {
+      const tab = accessTabFromSearchParams(query, section, {
         includeReleaseGains: canReviewReleaseGains,
-      }),
+      })
+      return tab === 'api-tokens' && query.get('view') === 'activity'
+        ? 'api-token-activity'
+        : tab
+    },
     [section, canReviewReleaseGains],
   )
+
+  const loading = readState === 'loading'
+  const ready = readState === 'ready' || readState === 'partial'
+  useFragmentScroll({ enabled: section === 'authentication', pending: loading })
 
   if (!hasCapability('access.read', 'fleet')) {
     return <PermissionState capability="access.read" />
@@ -531,8 +540,6 @@ export function AccessPage({
   const tabs = accessTabs(section, {
     includeReleaseGains: canReviewReleaseGains,
   })
-  const loading = readState === 'loading'
-  const ready = readState === 'ready' || readState === 'partial'
   const tabContent = (tab: AccessTab) => {
     if (tab === 'people')
       return users === null ? (
@@ -579,18 +586,33 @@ export function AccessPage({
         <RolesPanel roleCapabilities={users.roleCapabilities} />
       )
     if (tab === 'release-gains') return null
-    if (tab === 'api-tokens') return <APITokensPanel />
+    if (tab === 'api-tokens')
+      return (
+        <APITokensPanel
+          showActivity={urlParameters.get('view') === 'activity'}
+          onShowActivity={(open) => {
+            const next = new URLSearchParams(urlParameters)
+            if (open) next.set('view', 'activity')
+            else next.delete('view')
+            urlWriter.current(next)
+          }}
+        />
+      )
     return (
       <section
         className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] items-start gap-4"
         aria-label="Authentication configuration"
       >
-        {oidc === undefined ? (
-          <AccessUnavailablePanel title="Single sign-on unavailable" />
-        ) : (
-          <OIDCPanel connection={oidc} />
-        )}
-        <AdmissionPanel canMutate={canMutate} api={accessApi} />
+        <div id="identity-sign-in" className="min-w-0">
+          {oidc === undefined ? (
+            <AccessUnavailablePanel title="Single sign-on unavailable" />
+          ) : (
+            <OIDCPanel connection={oidc} />
+          )}
+        </div>
+        <div id="identity-admission" className="min-w-0">
+          <AdmissionPanel canMutate={canMutate} api={accessApi} />
+        </div>
       </section>
     )
   }
@@ -643,7 +665,9 @@ export function AccessPage({
             ) : null}
             {tabId !== 'release-gains' && ready ? tabContent(tabId) : null}
             {tabId === 'authentication' && canManageIdentity ? (
-              <SCIMPanel customRoles={rolesView?.assignable ?? []} />
+              <div id="identity-provisioning" className="min-w-0">
+                <SCIMPanel customRoles={rolesView?.assignable ?? []} />
+              </div>
             ) : null}
             {loadPartialMessage !== null && ready ? (
               <ErrorState
@@ -688,6 +712,28 @@ export function AccessPage({
         description={accessSectionDescriptions[section]}
         about={<p>{accessSectionAbout[section]}</p>}
       />
+      {section === 'authentication' && (ready || canManageIdentity) && (
+        <nav
+          aria-label="Authentication tasks"
+          className="flex flex-wrap gap-x-4 gap-y-2"
+        >
+          {ready && (
+            <>
+              <Link className="ui-inline-link" to="#identity-sign-in">
+                Single sign-on
+              </Link>
+              <Link className="ui-inline-link" to="#identity-admission">
+                Who may sign in
+              </Link>
+            </>
+          )}
+          {canManageIdentity && (
+            <Link className="ui-inline-link" to="#identity-provisioning">
+              Directory provisioning
+            </Link>
+          )}
+        </nav>
+      )}
       {tabs.length === 1 ? (
         <section
           id={`access-panel-${selectedTab}`}

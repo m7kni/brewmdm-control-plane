@@ -6,6 +6,7 @@ import {
   fleetScope,
   deviceGroupScopeLabel,
 } from './DeviceGroupScopeDialog'
+import { FactList } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import type {
@@ -430,6 +431,32 @@ export function AssignUserPanel({
               )}
             </>
           )}
+          {mode !== 'directory' && choice !== '' ? (
+            <FactList
+              label="Assignment review"
+              items={[
+                {
+                  label: 'Role',
+                  value: customChoice
+                    ? customRoles.find((item) => item.id === customRoleId)?.name
+                    : role,
+                },
+                {
+                  label: 'Device access',
+                  value:
+                    scope.kind === 'fleet'
+                      ? 'All devices'
+                      : scope.deviceGroupIds.length === 0
+                        ? 'No devices'
+                        : `${scope.deviceGroupIds.length} selected device ${scope.deviceGroupIds.length === 1 ? 'group' : 'groups'}`,
+                },
+                {
+                  label: 'Takes effect',
+                  value: 'When the identity provider matches this person',
+                },
+              ]}
+            />
+          ) : null}
           <div className={accessActionsClassName}>
             <Button busy={busy} disabled={!validTarget} type="submit">
               {busy ? 'Assigning…' : 'Assign person'}

@@ -589,30 +589,60 @@ test('discard resets a replacement profile and its reinstall choice', async ({
   ).toBeDisabled()
 })
 
+async function openSubscriptionScope(page: Page) {
+  await fixture(page)
+  await page.route('**/api/v1/notifications/events', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          { eventType: 'operation.failed', displayName: 'Operation failed' },
+        ],
+      },
+    }),
+  )
+  await page.goto('/settings/notifications')
+  await page.getByRole('button', { name: 'Create subscription' }).click()
+  const form = page.getByRole('dialog', { name: 'Create a subscription' })
+  await form.getByLabel('HTTPS destination').fill('https://example.test')
+  await form.getByLabel('HMAC signing key').fill('fixture-signing-key')
+  const proceed = form.getByRole('button', { name: 'Continue' })
+  await proceed.click()
+  await form
+    .getByRole('searchbox', { name: 'Search events' })
+    .fill('operation.failed')
+  await form.getByRole('checkbox', { name: /Operation failed/u }).check()
+  await proceed.click()
+  await expect(
+    form.getByRole('heading', { name: 'Device scope' }),
+  ).toBeVisible()
+  return form
+}
+
+async function clearSubscriptionSteps(form: ReturnType<Page['getByRole']>) {
+  const back = form.getByRole('button', { name: 'Back', exact: true })
+  await back.click()
+  await form.getByRole('checkbox', { name: /Operation failed/u }).uncheck()
+  await back.click()
+  await form.getByLabel('HTTPS destination').clear()
+  await form.getByLabel('HMAC signing key').clear()
+}
+
 test('a subscription still protects a filtered group after the URL is reverted', async ({
   page,
 }) => {
-  await fixture(page)
-  await page.goto('/settings/notifications')
-  await page.getByRole('button', { name: 'Create subscription' }).click()
-  const form = page.getByRole('dialog')
+  const form = await openSubscriptionScope(page)
   const selected = form.getByRole('checkbox', { name: /^Select /u }).first()
   await selected.check()
   await form.getByRole('searchbox').fill('no such group')
   await expect(selected).toHaveCount(0)
-  const url = page.locator('#notification-url')
-  await url.fill('https://example.test')
-  await url.fill('')
+  await clearSubscriptionSteps(form)
   await discardDraft(page)
 })
 
 test('removing the only added subscription group makes the form clean again', async ({
   page,
 }) => {
-  await fixture(page)
-  await page.goto('/settings/notifications')
-  await page.getByRole('button', { name: 'Create subscription' }).click()
-  const form = page.getByRole('dialog')
+  const form = await openSubscriptionScope(page)
   await form
     .getByRole('checkbox', { name: /^Select /u })
     .first()
@@ -621,6 +651,7 @@ test('removing the only added subscription group makes the form clean again', as
     .getByRole('button', { name: /^Remove /u })
     .first()
     .click()
+  await clearSubscriptionSteps(form)
   await page.keyboard.press('Escape')
   await expect(form).toHaveCount(0)
 })

@@ -6829,6 +6829,20 @@ test('an operator signs in from the root URL, signs out normally, and resumes a 
     page.getByRole('heading', { name: 'Recovery address' }),
   ).toHaveCount(0)
 
+  const authentication = page.getByRole('navigation', {
+    name: 'Authentication tasks',
+  })
+  await authentication.getByRole('link', { name: 'Who may sign in' }).click()
+  await expect(page).toHaveURL(/settings\/authentication#identity-admission$/u)
+  await expect(
+    page
+      .locator('#identity-admission')
+      .getByRole('heading', { name: 'Who may sign in' }),
+  ).toBeVisible()
+  await expect(
+    authentication.getByRole('link', { name: 'Directory provisioning' }),
+  ).toHaveCount(0)
+
   const secondPanel = await openConsoleSessionPanel(page)
   await openConsoleSessionMenu(secondPanel.menu)
   await secondPanel.menu
@@ -16549,6 +16563,14 @@ test('Secrets sets and rotates a device value and deletes only the confirmed row
   await devices.getByText('Paste identifiers').click()
   await devices.getByRole('textbox').fill(device.id)
   await devices.getByRole('button', { name: 'Validate and add' }).click()
+  await expect(create.getByText(/has no automatic expiry/u)).toBeVisible()
+  const scope = create.locator('[aria-label="Endpoint secret scope"]')
+  await expect(scope.getByText('Direct device targets')).toBeVisible()
+  await expect(scope.locator('dd').first()).toHaveText('1')
+  await expect(create.getByLabel('Value', { exact: true })).toHaveAttribute(
+    'type',
+    'password',
+  )
   await create.getByRole('button', { name: 'Set secret', exact: true }).click()
   const row = page.getByRole('row').filter({ hasText: selected.displayName })
   await row.getByRole('button', { name: 'Rotate', exact: true }).click()
@@ -17820,10 +17842,24 @@ test.describe('settings truth', () => {
       }
       return route.fulfill({ json: { policy, writeAvailable: true } })
     })
-    await page.goto('/settings/governance')
+    await page.goto('/settings/governance#governance-retention-policy')
+    const views = page.getByRole('navigation', { name: 'Governance views' })
+    await expect(
+      page.getByRole('heading', { name: 'Admission quotas' }),
+    ).toHaveCount(0)
     const days = page.getByLabel('raw inventory evidence retention days')
     await days.fill('25')
     await page.getByLabel('Change reason').fill('Shorter inventory window')
+    await views.getByRole('link', { name: 'Operational health' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Admission quotas' }),
+    ).toBeVisible()
+    await expect(days).toBeHidden()
+    await views.getByRole('link', { name: 'Policy and limits' }).click()
+    await expect(days).toHaveValue('25')
+    await expect(page.getByLabel('Change reason')).toHaveValue(
+      'Shorter inventory window',
+    )
     const consent = page.getByLabel(/I confirm any shorter window/u)
     await consent.check()
     await days.fill('1')

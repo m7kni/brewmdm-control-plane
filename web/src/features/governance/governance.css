@@ -4,6 +4,12 @@
   min-width: 0;
 }
 
+.governance-section:not([hidden]) {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 .governance-page > *,
 .governance-page .ui-panel > *,
 .governance-page .stated-retention {

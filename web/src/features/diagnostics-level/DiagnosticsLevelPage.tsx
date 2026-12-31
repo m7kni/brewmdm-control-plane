@@ -12,6 +12,7 @@ import {
 } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { DurationPicker } from '../../components/duration-picker'
+import { humanDuration } from '../../lib/timestamps'
 import {
   Button,
   ConfirmWithBlastRadius,
@@ -662,7 +663,7 @@ export function DiagnosticsLevelPage() {
           blastRadius={confirmation.blastRadius}
           impact={{
             kind: 'fleet-change',
-            description: `Collection at ${formatLevels(pending.levels).toLowerCase()} starts on the targeted devices and stops when the expiry passes.`,
+            description: `The requested levels are ${formatLevels(pending.levels).toLowerCase()}. They apply for ${humanDuration(pending.duration)} (${pending.duration} seconds) from the time the change is saved.`,
           }}
           busy={busy}
           onCancel={() => {

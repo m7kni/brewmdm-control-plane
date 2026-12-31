@@ -9,6 +9,7 @@ import {
   DevicePicker,
   EntityPicker,
   EmptyState,
+  FactList,
   Field,
   FilterBar,
   ListPage,
@@ -492,7 +493,7 @@ export function EndpointSecretsPage() {
                 endpointPaste !== '' ||
                 groupPaste !== ''
               }
-              description="The value is write-only. It is sent once and never shown again."
+              description="Targeted devices can use this secret in an operation that expects the named environment variable. The value is write-only and has no automatic expiry. Rotate it to replace the value or delete it to withdraw access."
               submitLabel="Set secret"
               busy={busy}
               error={setError === '' ? undefined : setError}
@@ -558,6 +559,21 @@ export function EndpointSecretsPage() {
                 onChange={setGroupIds}
                 validateIdentifier={validateUUIDIdentifier}
                 emptyMessage="No groups are available. Paste identifiers if the group list is unavailable."
+              />
+              <FactList
+                label="Endpoint secret scope"
+                items={[
+                  {
+                    key: 'devices',
+                    label: 'Direct device targets',
+                    value: endpointIds.length,
+                  },
+                  {
+                    key: 'groups',
+                    label: 'Device group targets',
+                    value: groupIds.length,
+                  },
+                ]}
               />
             </CreateDialog>
           ),

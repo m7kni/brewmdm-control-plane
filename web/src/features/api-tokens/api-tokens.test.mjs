@@ -864,6 +864,8 @@ test(
               }
               return route.fulfill({ json: { items: issued ? [issued] : [] } })
             case '/api/v1/access/api-token-audit-events':
+              if (issued === undefined)
+                return route.fulfill({ json: { items: [] } })
               return route.fulfill({
                 json: {
                   items: [
@@ -899,11 +901,35 @@ test(
           })
           .click()
         await expect(page).toHaveURL(`${origin}/settings/api-tokens`)
+        await page
+          .getByRole('button', { name: 'Show API token audit log' })
+          .click()
+        await expect(
+          page.getByText('No recent API token events.'),
+        ).toBeVisible()
+        await page.getByRole('button', { name: 'Back to API tokens' }).click()
         const open = page.getByRole('button', { name: 'New agent credential' })
-        await open.click()
         const drawer = page.getByRole('dialog', {
           name: 'New agent credential',
         })
+        await open.click()
+        await drawer.getByLabel('Token name').fill('Discard this draft')
+        await page.evaluate(() => history.back())
+        const guard = page.getByRole('dialog', {
+          name: 'Discard unsaved changes?',
+        })
+        await expect(guard).toBeVisible()
+        await guard.getByRole('button', { name: 'Keep editing' }).click()
+        await expect(drawer.getByLabel('Token name')).toHaveValue(
+          'Discard this draft',
+        )
+        await page.evaluate(() => history.back())
+        await guard.getByRole('button', { name: /^Discard/u }).click()
+        await expect(page).toHaveURL(/view=activity/u)
+        await expect(drawer).toBeHidden()
+        assert.deepEqual(requests, [])
+        await page.getByRole('button', { name: 'Back to API tokens' }).click()
+        await open.click()
         const full = drawer.getByRole('radio', { name: 'Full access' })
         await expect(full).toBeChecked()
         const optIn = drawer.getByRole('checkbox', {
@@ -942,6 +968,11 @@ test(
         await action('fleet:read').uncheck()
         await expect(submit).toBeDisabled()
         await action('fleet:read').check()
+        const terms = drawer.locator('[aria-label="Credential review"]')
+        await expect(terms).toContainText('1 selected device group')
+        await expect(
+          terms.locator(`time[datetime="${expiresAt}"]`),
+        ).toHaveCount(1)
         await submit.click()
         const receipt = page.getByRole('dialog', { name: 'API token created' })
         await expect(receipt).toContainText('scripts:run')
@@ -966,6 +997,11 @@ test(
         await page
           .getByRole('button', { name: 'Show API token audit log' })
           .click()
+        await expect(page).toHaveURL(/view=activity/u)
+        await expect(
+          page.getByRole('heading', { name: 'API token activity' }),
+        ).toBeVisible()
+        await expect(open).toHaveCount(0)
         const audit = page.getByRole('table', {
           name: 'Recent API token audit events',
         })
@@ -975,6 +1011,22 @@ test(
         await expect(
           audit.locator(`time[datetime="${expiresAt}"]`),
         ).toHaveCount(1)
+        const activitySearch = page.getByRole('searchbox', {
+          name: 'Search token activity',
+        })
+        await activitySearch.fill('unknown event')
+        await expect(audit).toContainText(
+          'No token activity matches these filters.',
+        )
+        await activitySearch.fill('packages:install')
+        await expect(audit).toContainText('Lab Macs')
+        await page.getByRole('combobox', { name: 'Event' }).selectOption('use')
+        await expect(audit).toContainText('packages:install')
+        await page.reload()
+        await expect(audit).toBeVisible()
+        await page.getByRole('button', { name: 'Back to API tokens' }).click()
+        await expect(page).toHaveURL(/settings\/api-tokens$/u)
+        await expect(row).toBeVisible()
         await open.click()
         await expect(full).toBeChecked()
         await expect(optIn).not.toBeChecked()

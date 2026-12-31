@@ -244,6 +244,13 @@ test(
   'Notifications orders delivery problems first and lets admins find a sink',
   { timeout: 40_000 },
   withNotifications(async (page, settings, feeds) => {
+    feeds.set('/api/v1/notifications/events', [
+      event,
+      ...Array.from({ length: 48 }, (_, index) => ({
+        eventType: `catalogue.check${index}`,
+        displayName: `Catalogue check ${index + 1}`,
+      })),
+    ])
     await page.goto(settings)
     const table = page.getByRole('table', {
       name: 'Configured notification destinations',
@@ -331,6 +338,11 @@ test(
       .getByLabel('HTTPS destination')
       .fill('https://new.example.test')
     await dialog.getByLabel('HMAC signing key').fill('fixture-signing-key')
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+    await expect(dialog.getByRole('heading', { name: 'Review' })).toBeFocused()
+    await expect(dialog).toContainText('Keep current events and device scope')
+    await expect(dialog.getByLabel('HMAC signing key')).toHaveCount(0)
+    await expect(dialog).not.toContainText('new.example.test')
     await dialog.getByRole('button', { name: 'Save replacement' }).click()
     const replacement = table.getByRole('row').filter({
       hasText: 'new.example.test',
@@ -338,11 +350,53 @@ test(
     await expect(replacement).toBeVisible()
     await expect(replacement).not.toContainText('succeeded')
 
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.emulateMedia({ colorScheme: 'dark' })
     await page
       .getByRole('button', { name: 'Create subscription', exact: true })
       .click()
+    const subscription = page.getByRole('dialog', {
+      name: 'Create a subscription',
+    })
+    await subscription
+      .getByLabel('HTTPS destination')
+      .fill('https://example.test/hooks')
+    await subscription
+      .getByLabel('HMAC signing key')
+      .fill('fixture-signing-key')
+    const advance = subscription.getByRole('button', { name: 'Continue' })
+    await advance.click()
+    await expect(advance).toBeDisabled()
+    await expect(subscription.locator('details')).toHaveCount(2)
+    const bounds = await subscription.boundingBox()
+    expect(bounds.x).toBeGreaterThanOrEqual(0)
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(844)
+
+    const search = subscription.getByRole('searchbox', {
+      name: 'Search events',
+    })
+    await search.fill('missing event')
+    await expect(subscription).toContainText('No events match')
+    await search.fill(event.eventType)
+    await subscription
+      .getByRole('checkbox', { name: /Operation failed/u })
+      .check()
+    await advance.click()
     await expect(
-      page.getByRole('dialog', { name: 'Create a subscription' }),
-    ).toBeVisible()
+      subscription.getByRole('heading', { name: 'Device scope' }),
+    ).toBeFocused()
+    await advance.click()
+    await expect(subscription).toContainText('Operation failed')
+    await expect(subscription).toContainText('All devices')
+    await expect(subscription).not.toContainText('fixture-signing-key')
+    await expect(subscription).not.toContainText('example.test/hooks')
+    await subscription.getByRole('button', { name: 'Cancel' }).click()
+    await page
+      .getByRole('dialog', { name: 'Discard unsaved changes?' })
+      .getByRole('button', { name: /^Discard/u })
+      .click()
+    await expect(subscription).toBeHidden()
+    await expect(table.getByText('example.test/hooks')).toHaveCount(0)
   }),
 )
