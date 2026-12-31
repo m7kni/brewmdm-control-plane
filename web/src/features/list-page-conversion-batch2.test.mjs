@@ -24,8 +24,11 @@ const pages = [
   {
     file: 'audit-export/AuditExportPage.tsx',
     title: 'Audit log',
-    subtitle:
-      'Recorded console and device events, with the filters that bound an evidence export.',
+    subtitles: [
+      'Investigate recorded events and export the evidence in scope.',
+      'Find and download a previously generated audit file.',
+      'Configure continuous delivery of audit events.',
+    ],
     toolbar: [
       'filters=',
       'Audit log filters',
@@ -46,9 +49,12 @@ const pages = [
   {
     file: 'reports/ReportsPage.tsx',
     title: 'Fleet reports',
-    subtitle:
-      'Generate a point-in-time account of fleet state, then export the same facts for further analysis.',
+    subtitles: [
+      'Review a point-in-time account of fleet state and export report data for further analysis.',
+      'Manage when recurring fleet reports are delivered and who receives them.',
+    ],
     toolbar: ['filters=', 'View report', 'Export full report CSV'],
+    about: true,
   },
   {
     file: 'export/ExportPage.tsx',
@@ -89,7 +95,22 @@ for (const page of pages) {
     assert.match(source, /<ListPage\b/)
     assert.doesNotMatch(source, /<h1\b/)
     assert.ok(source.includes(`title="${page.title}"`), 'title')
-    assert.ok(source.includes(`description="${page.subtitle}"`), 'subtitle')
+    if (page.subtitles) {
+      const description = source.match(
+        /description=\{\n([\s\S]+?)\n\s*\}/u,
+      )?.[1]
+      assert.ok(
+        description,
+        'the ListPage description selects the workspace subtitle',
+      )
+      for (const subtitle of page.subtitles)
+        assert.ok(
+          description.includes(`'${subtitle}'`),
+          `subtitle: ${subtitle}`,
+        )
+    } else {
+      assert.ok(source.includes(`description="${page.subtitle}"`), 'subtitle')
+    }
     if (page.about) assert.match(source, /\babout=/)
     const start = source.indexOf('<ListPage')
     const body = source.indexOf('\n    >\n', start)

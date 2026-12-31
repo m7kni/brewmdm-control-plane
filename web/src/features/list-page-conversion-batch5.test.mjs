@@ -66,10 +66,11 @@ test('Homebrew settings has one toolbar over both tables and folds the drift not
   assert.match(text, /No device matches these filters\./)
 })
 
-test('Reports hides the empty report panel and sorts its digests from the table header', async () => {
+test('Reports hides an empty preview, separates digests and sorts them from the table header', async () => {
   const text = await source('reports/ReportsPage.tsx')
   assert.match(text, /about=/)
-  assert.match(text, /\{showReport \? reportPanel : null\}/)
+  assert.match(text, /\{!showSchedules && showReport \? reportPanel : null\}/)
+  assert.match(text, /\{!showSchedules \? null : deviceGroupScoped \? \(/)
   assert.doesNotMatch(text, /label="Sort by"|label="Direction"/)
   assert.match(text, /sortKey: 'createdAt'/)
 })

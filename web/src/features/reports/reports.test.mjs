@@ -1611,9 +1611,16 @@ test(
         .click()
       await expect(page).toHaveURL(`${origin}/activity/reports`)
 
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+      await expect(
+        page.getByRole('button', { name: 'About this page' }),
+      ).toBeVisible()
       await expect(
         page.getByRole('button', { name: 'View report' }),
       ).toBeVisible()
+      await expect(
+        page.getByRole('heading', { name: 'Report', exact: true }),
+      ).toHaveCount(0)
       await expect(
         page.getByRole('button', { name: 'New digest schedule' }),
       ).toHaveCount(0)
@@ -1643,9 +1650,26 @@ test(
       await expect(createDialog).toHaveCount(0)
       assert.equal(writes[0]?.method, 'POST')
       assert.equal(writes[0]?.payload.attachCsv, true)
+      const digestTable = page.getByRole('table', { name: 'Scheduled digests' })
+      await expect(digestTable).toContainText('Attached')
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
       await expect(
-        page.getByRole('table', { name: 'Scheduled digests' }),
-      ).toContainText('Attached')
+        page.getByRole('heading', { name: 'Report', exact: true }),
+      ).toHaveCount(0)
+      const created = digestTable.getByRole('columnheader', { name: 'Created' })
+      await expect(created).toHaveAttribute('aria-sort', 'descending')
+      const scheduledRead = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          url.pathname === '/api/v1/report-schedules' &&
+          url.searchParams.get('sort') === 'createdAt' &&
+          url.searchParams.get('direction') === 'ascending'
+        )
+      })
+      await created.getByRole('button').click()
+      assert.equal((await scheduledRead).status(), 200)
+      await expect(created).toHaveAttribute('aria-sort', 'ascending')
+      assert.equal(new URL(page.url()).searchParams.get('view'), 'schedules')
 
       await page.getByRole('button', { name: 'Edit', exact: true }).click()
       const editDialog = page.getByRole('dialog', {
