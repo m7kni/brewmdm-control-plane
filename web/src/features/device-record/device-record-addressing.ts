@@ -100,6 +100,7 @@ export function deviceRecordReturnTo(value: string | null): string | null {
   if (url.origin !== base || url.pathname !== value.split(/[?#]/u, 1)[0])
     return null
   if (
+    url.pathname !== '/devices' &&
     url.pathname !== '/compliance/device-posture' &&
     !(
       url.pathname === '/activity/reports' &&

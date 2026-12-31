@@ -767,3 +767,26 @@ test('catalogue, declaration and directory user pages are return origins', () =>
     `/devices/enrolments/${enrolmentId}?tab=software`,
   )
 })
+
+test('Back to results retains the inventory view, source depth and row anchor', () => {
+  const returnTo =
+    '/devices?view=triage&filter=stale&agentPages=2#fleet-row-agent%3A' +
+    agentId
+  const markup = renderFrame(model('agent', agentId), {
+    pathname: '/devices/' + agentId,
+    state: { fleetReturnTo: returnTo },
+  })
+  assert.ok(
+    markup.includes(`href="${returnTo.replaceAll('&', '&amp;')}"`),
+    'the record returns to the exact fleet row',
+  )
+  assert.equal(
+    addressing.deviceRecordReturnTo('//example.invalid/devices?filter=stale'),
+    null,
+  )
+  assert.equal(
+    addressing.deviceRecordReturnTo('/devices/../settings#fleet-row-agent'),
+    null,
+  )
+  assert.equal(addressing.deviceRecordReturnTo('/devices/enrolments'), null)
+})

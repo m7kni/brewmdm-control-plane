@@ -896,7 +896,13 @@ test('confirm a suggested Mac link from the device list', async ({ page }) => {
     },
   )
   await page.goto('/devices')
-  await page.getByRole('link', { name: 'Suggested links', exact: true }).click()
+  await page
+    .locator('summary')
+    .filter({ hasText: /^More actions$/u })
+    .click()
+  await page
+    .getByRole('link', { name: 'Review suggested device links', exact: true })
+    .click()
   await page
     .getByRole('table', { name: 'Suggested links' })
     .getByRole('link', { name: device.name })
@@ -6547,9 +6553,17 @@ test('agent Devices carries Show hidden and the selected columns to matching CSV
   )
   await signIn(page)
   await page.goto('/devices?status=active&columns=name&showHidden=1')
+  await page
+    .locator('summary')
+    .filter({ hasText: /^More actions$/u })
+    .click()
   await expect(
     page.getByRole('checkbox', { name: /^Show hidden/ }),
   ).toBeChecked()
+  await page
+    .locator('summary')
+    .filter({ hasText: /^Export$/u })
+    .click()
   await page.getByRole('button', { name: 'Export all matching rows' }).click()
   await expect(page).toHaveURL(/\/activity\/exports$/u)
   await page.getByRole('button', { name: 'Prepare matching CSV' }).click()
@@ -10058,6 +10072,10 @@ test('single-device and bulk inventory actions send the same refresh request', a
       .getByRole('status')
       .filter({ hasText: 'accepted into the queue for 2 of 2' }),
   ).toBeVisible()
+  await page
+    .locator('summary')
+    .filter({ hasText: /^More actions$/u })
+    .click()
   const showHidden = page.getByRole('checkbox', { name: /^Show hidden/ })
   // This controlled input follows the URL after the router commits the change.
   await showHidden.click()
@@ -12569,6 +12587,10 @@ test('Devices clears the fleet and CSV on a late shared ADE refusal', async ({
     await expect.poll(() => [...cursors]).toEqual([null, firstADE.id, null])
     await expect(refresh).toBeEnabled()
     await expect(agent).toBeVisible()
+    await page
+      .locator('summary')
+      .filter({ hasText: /^Export$/u })
+      .click()
     const csv = page.getByRole('button', { name: 'Download visible CSV' })
     await expect(csv).toBeVisible()
     const error = page.getByText('The fleet could not be loaded', {
@@ -17248,6 +17270,10 @@ test.describe('fleet edge states', () => {
         page.getByText(/No unscoped devices are shown/u),
       ).toBeVisible()
       await expect(row).toHaveCount(0)
+      await page
+        .locator('summary')
+        .filter({ hasText: /^Export$/u })
+        .click()
       await expect(
         page.getByRole('button', { name: 'Download visible CSV' }),
       ).toBeDisabled()

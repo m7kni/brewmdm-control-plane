@@ -82,10 +82,13 @@ export function DeviceRecordFrame({
   const navigate = useNavigate()
   const parameters = new URLSearchParams(location.search)
   const activeTab = deviceRecordTabFromSearchParams(parameters)
-  // A local return keeps the exact filter and sort after a tab change.
-  // Navigation state can supply the query only, never the destination.
+  // Keep the results location after a tab change. A supplied return address
+  // must still pass the console's results-route allowlist.
   const returnTo =
     deviceRecordReturnTo(parameters.get('returnTo')) ??
+    (typeof location.state?.fleetReturnTo === 'string'
+      ? deviceRecordReturnTo(location.state.fleetReturnTo)
+      : null) ??
     (typeof location.state?.fleetSearch === 'string'
       ? { pathname: '/devices', search: location.state.fleetSearch }
       : null)

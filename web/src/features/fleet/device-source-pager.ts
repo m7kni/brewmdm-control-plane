@@ -64,6 +64,7 @@ function createPager<T>(
   let state: SourceState<T> = loading
   let active: { running: boolean } | null = null
   let retryFirst = false
+  let pagesRead = 0
   const cursors = new Set<string>()
   const listeners = new Set<() => void>()
   const publish = (next: SourceState<T>) => {
@@ -73,6 +74,7 @@ function createPager<T>(
   const invalidate = () => {
     active = null
     cursors.clear()
+    pagesRead = 0
     publish(loading)
   }
 
@@ -107,6 +109,7 @@ function createPager<T>(
       if (first) cursors.clear()
       if (next.sourceUnavailable) {
         cursors.clear()
+        pagesRead = 0
         publish({ status: 'unavailable' })
         return
       }
@@ -119,6 +122,7 @@ function createPager<T>(
       )
       for (const item of next.items) items.set(identify(item), item)
       if (next.nextCursor !== null) cursors.add(next.nextCursor)
+      pagesRead = first ? 1 : pagesRead + 1
       publish({
         status: 'ready',
         data: { items: [...items.values()], nextCursor: next.nextCursor },
@@ -158,6 +162,7 @@ function createPager<T>(
   }
 
   return {
+    pagesRead: () => pagesRead,
     getSnapshot: () => (enabled ? (authority.refusal ?? state) : loading),
     subscribe(notify: () => void) {
       listeners.add(notify)
@@ -178,6 +183,7 @@ function createPager<T>(
         active = null
         cursors.clear()
         retryFirst = false
+        pagesRead = 0
         state = loading
       }
     },
@@ -236,5 +242,10 @@ export function useDeviceSourcePager<T>(
     if (state.status === 'ready' && sortPageLimit !== undefined)
       pager.advanceForSort(sortPageLimit)
   }, [pager, sortPageLimit, state])
-  return { state, data: sourceData(state), readNext: pager.readNext }
+  return {
+    state,
+    data: sourceData(state),
+    readNext: pager.readNext,
+    pagesRead: pager.pagesRead(),
+  }
 }
