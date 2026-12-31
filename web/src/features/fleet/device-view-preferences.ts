@@ -2,6 +2,7 @@ import deviceViewLimits from '../../../../internal/runtimesettings/device-view-l
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/session-elevation'
 import type { DevicesSavedView } from './all-devices-model'
+import { isTriageFilter } from './fleet-triage-model'
 
 export interface PersonalDeviceView extends DevicesSavedView {
   readonly shared: boolean
@@ -131,6 +132,11 @@ export function deviceViewQuery(
   ]) {
     const value = parameters.get(key)
     if (value !== null) query.set(key, value)
+  }
+  if (parameters.get('view') === 'triage') {
+    query.set('view', 'triage')
+    const filter = parameters.get('filter')
+    if (isTriageFilter(filter) && filter !== 'all') query.set('filter', filter)
   }
   query.set('columns', columns.join(','))
   return query.toString()
