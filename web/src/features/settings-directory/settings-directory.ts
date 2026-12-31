@@ -470,7 +470,7 @@ const editors: readonly Editor[] = [
     label: 'Report schedules',
     description: 'Send a report digest on a schedule.',
     scope: 'Per schedule',
-    href: '/activity/reports',
+    href: '/activity/reports?view=schedules',
     keywords: 'digest weekly email recipients',
     writeCapability: 'reports.manage',
   },

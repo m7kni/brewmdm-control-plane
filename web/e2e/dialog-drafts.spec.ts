@@ -287,6 +287,19 @@ test('adding a second report keeps the first selection and protects the schedule
   await page.route('**/api/v1/report-recipients*', (route) =>
     route.fulfill({ json: { items: [], nextCursor: null } }),
   )
+  await page.goto('/settings/all?q=weekly+digest')
+  await page
+    .getByRole('link', { name: 'Report schedules', exact: true })
+    .click()
+  await expect(page).toHaveURL('/activity/reports?view=schedules')
+  await expect(
+    page.getByRole('button', { name: 'New digest schedule' }),
+  ).toBeVisible()
+  await page.goBack()
+  await expect(
+    page.getByRole('searchbox', { name: 'Find a setting' }),
+  ).toHaveValue('weekly digest')
+
   await page.goto('/activity/reports')
   await page
     .getByRole('link', { name: 'Scheduled digests', exact: true })
