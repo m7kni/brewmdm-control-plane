@@ -1785,9 +1785,15 @@ test('Devices tabs show one page title above the tabs and retain their controls'
   const table = content.getByRole('table', { name: 'Group members' })
   const rows = table.locator('tbody').getByRole('row')
   const emptyMessage = 'This group has no members at its current revision.'
-  const summary = content.getByText(
-    /^\d+ devices? .* of this group at revision /u,
-  )
+  const summary = content.locator('.group-record__summary')
+  async function expectGroupSummary(members: number, revision: number) {
+    await expect(
+      summary.getByText('Members', { exact: true }).locator('..'),
+    ).toHaveText(`Members${members}`)
+    await expect(
+      summary.getByText('Revision', { exact: true }).locator('..'),
+    ).toHaveText(`Revision${revision}`)
+  }
   const error = content
     .getByRole('alert')
     .filter({ hasText: 'Group unavailable.' })
@@ -1813,9 +1819,7 @@ test('Devices tabs show one page title above the tabs and retain their controls'
         .getByRole('navigation', { name: 'Group sections' })
         .getByRole('link', { name: 'Members', exact: true }),
     ).toHaveAttribute('aria-current', 'page')
-    await expect(summary).toHaveText(
-      '1 device is a member of this group at revision 2.',
-    )
+    await expectGroupSummary(1, 2)
     await expect(rows).toHaveCount(1)
     await expect(
       rows.getByRole('link', { name: member.name, exact: true }),
@@ -1826,9 +1830,7 @@ test('Devices tabs show one page title above the tabs and retain their controls'
     read = 'empty'
     await allGroups.click()
     await openGroup(200)
-    await expect(summary).toHaveText(
-      '0 devices are members of this group at revision 3.',
-    )
+    await expectGroupSummary(0, 3)
     await expect(
       table.getByRole('cell', { name: emptyMessage, exact: true }),
     ).toBeVisible()
@@ -1934,9 +1936,7 @@ test('Devices tabs show one page title above the tabs and retain their controls'
     await table
       .getByRole('button', { name: 'Remove Lobby display', exact: true })
       .click()
-    await expect(summary).toHaveText(
-      '3 devices are members of this group at revision 5.',
-    )
+    await expectGroupSummary(3, 5)
     await expect(
       rows.getByRole('link', { name: 'Lobby display', exact: true }),
     ).toHaveCount(0)

@@ -331,7 +331,15 @@ test(
     await expect(chosen).toContainText('Fleet Mac 110')
     assert.equal(pagesAfterTheFirst(state.deviceReads), 0)
 
-    await drawer.getByRole('button', { name: 'Save membership' }).click()
+    await drawer.getByRole('button', { name: 'Review membership' }).click()
+    const review = drawer.getByRole('region', {
+      name: 'Review membership change',
+    })
+    await expect(review).toContainText(
+      'Add 2 devices to Lab Macs at revision 1. Everyone already in this group stays.',
+    )
+    assert.deepEqual(state.saved, [])
+    await review.getByRole('button', { name: 'Save membership' }).click()
     await expect.poll(() => state.saved.length).toBe(1)
     assert.deepEqual(
       [...state.saved[0].endpointIds].sort(),
