@@ -157,7 +157,10 @@ test(
       await page.goto(`${origin}/settings`)
       await Promise.all([
         waitForDirectoryRead(),
-        page.getByRole('link', { name: 'All settings', exact: true }).click(),
+        page
+          .locator('#console-content')
+          .getByRole('link', { name: 'All settings', exact: true })
+          .click(),
       ])
       await expect(
         page.getByRole('heading', { name: 'All settings' }),

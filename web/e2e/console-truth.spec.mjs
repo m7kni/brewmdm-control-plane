@@ -2118,7 +2118,7 @@ test('scoped operator reaches signed packages and sees assigned Macs without fle
   )
 
   await page.goto('/devices')
-  await page.getByRole('link', { name: 'Library' }).click()
+  await page.getByRole('link', { name: 'Software', exact: true }).click()
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
   await expect(
     page.getByRole('button', { name: 'Offered Studio' }),
@@ -2285,8 +2285,10 @@ test('scoped office operator opens Library > Scripts, sees approved revision wit
   )
 
   await page.goto('/devices')
-  await page.getByRole('link', { name: 'Library' }).click()
+  await page.getByRole('link', { name: 'Software', exact: true }).click()
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
+  await page.getByRole('link', { name: 'Library', exact: true }).click()
+  await expect(page).toHaveURL(/\/library\/scripts$/u)
   await page
     .getByRole('navigation', { name: 'Library navigation' })
     .getByRole('link', { name: 'Scripts', exact: true })

@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type MouseEvent,
-} from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AppShell as DesignAppShell,
   Sheet,
@@ -82,7 +76,7 @@ export function shellNavigation(
 }
 
 /**
- * The rail's Saved views are device-list filters: they belong to the Devices
+ * Built-in shortcuts are distinct from the operator’s saved views in the Devices
  * section and are absent from every other section.
  */
 export function shellSavedViews(
@@ -219,27 +213,6 @@ function ShellFrame() {
       ? undefined
       : (route?.label ?? 'BrewMDM')
 
-  // The published shell draws its rail as plain anchors, which reload the whole
-  // console. Follow them in the router. A modified or middle click stays the
-  // browser's, so the link still opens in a new tab or window.
-  const followRailLink = (event: MouseEvent<HTMLDivElement>) => {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    )
-      return
-    const href = (event.target as Element)
-      .closest('[data-surface="nav"] nav a[href]')
-      ?.getAttribute('href')
-    if (!href?.startsWith('/')) return
-    event.preventDefault()
-    navigate(href, { replace: href === pathname + search })
-  }
-
   return (
     <>
       <UnsavedChangesGuard />
@@ -247,7 +220,6 @@ function ShellFrame() {
         Skip to content
       </a>
       <DesignAppShell
-        onClick={followRailLink}
         className={
           route?.id === 'dashboard'
             ? 'console-v2-shell console-v2-shell--dashboard'
@@ -265,12 +237,40 @@ function ShellFrame() {
         context={route?.section}
 
         productName="BrewMDM"
-        nav={nav}
-        navLabel="Sections"
-        savedViews={visibleSavedViews}
-        savedViewsLabel="Saved views"
+        nav={[]}
+        navLabel="Navigation"
         sidebarFooter={
           <>
+            <nav className="console-navigation" aria-label="Sections">
+              {nav.map((item) => (
+                <div key={item.href}>
+                  <Link
+                    className="console-navigation__section"
+                    to={item.href}
+                    aria-current={item.active ? 'page' : undefined}
+                  >
+                    {item.icon}
+                    {item.label}
+                  </Link>
+                  {item.active && <SectionTabs />}
+                </div>
+              ))}
+              {visibleSavedViews.length > 0 && (
+                <details className="console-navigation__shortcuts" open>
+                  <summary>Fleet shortcuts</summary>
+                  {visibleSavedViews.map((item) => (
+                    <Link
+                      key={item.href}
+                      to={item.href}
+                      aria-current={item.active ? 'page' : undefined}
+                    >
+                      {item.icon}
+                      {item.label}
+                    </Link>
+                  ))}
+                </details>
+              )}
+            </nav>
             <ElevatedModeIndicator />
             <div id="console-session-panel" />
             <ShellReleaseVersion />
@@ -312,7 +312,9 @@ function ShellFrame() {
                     </Link>
                   ))}
                   {visibleSavedViews.length > 0 && (
-                    <p className="console-v2-shell__micro-label">Saved views</p>
+                    <p className="console-v2-shell__micro-label">
+                      Fleet shortcuts
+                    </p>
                   )}
                   {visibleSavedViews.map((item) => (
                     <Link
@@ -348,7 +350,7 @@ function ShellFrame() {
                 {!hasPageHeader && <PageHeader title={tabDestination.label} />}
               </div>
             )}
-            <SectionTabs />
+            <SectionTabs narrow />
             {tabDestination !== null && (
               <div
                 className="console-v2-shell__page-actions"

@@ -6,7 +6,7 @@ import { browserLaunchOptions } from '../../e2e/fixtures/browser-network-isolati
 
 export function testPageOrder(chromium, width) {
   test(
-    `at ${width} px every tabbed page reads title, tabs, then actions, with the tabs level`,
+    `at ${width} px every destination has one title, a stable rail or labelled picker, then actions`,
     { timeout: 600_000 },
     async (t) => {
       const server = await createServer({
@@ -47,7 +47,10 @@ export function testPageOrder(chromium, width) {
           },
         })
       })
-      const tabs = page.locator('.console-navigation__tabs')
+      const narrow = width < 896
+      const tabs = page.locator(
+        narrow ? '.console-navigation__picker' : '.console-navigation__tabs',
+      )
 
       await page.setViewportSize({ width, height: 900 })
       const tops = new Map()
@@ -59,13 +62,44 @@ export function testPageOrder(chromium, width) {
           history.pushState(null, '', to)
           dispatchEvent(new PopStateEvent('popstate'))
         }, path)
-        await expect(
-          tabs.locator(`a[aria-current="page"][href="${path}"]`),
-        ).toBeVisible({ timeout: 20_000 })
+        if (narrow) {
+          // The patch shortcut immediately hands off to the filtered report.
+          if (path === '/software/patch-report') {
+            await expect(page).toHaveURL(
+              origin + '/activity/reports?type=title-patch',
+            )
+          }
+          const route = consoleRoutes.find(
+            (item) =>
+              item.path ===
+              (path === '/software/patch-report' ? '/activity/reports' : path),
+          )
+          const picker = tabs.getByRole('button')
+          await expect(picker).toHaveText(route.section + route.label, {
+            timeout: 20_000,
+          })
+          await picker.click()
+          await expect(
+            page.getByRole('menuitem', { name: route.label, exact: true }),
+          ).toHaveAttribute('href', route.path)
+          if (route.id === 'packages')
+            await expect(
+              page.getByRole('menuitem', { name: 'Patch report in Activity' }),
+            ).toHaveAttribute('href', '/software/patch-report')
+          await page.keyboard.press('Escape')
+        } else {
+          await expect(
+            tabs.locator('a[aria-current="page"][href="' + path + '"]'),
+          ).toBeVisible({ timeout: 20_000 })
+        }
         await page.waitForTimeout(250)
         const layout = await page.evaluate(() => {
           const box = (node) => node?.getBoundingClientRect()
-          const nav = document.querySelector('.console-navigation__tabs')
+          const nav = document.querySelector(
+            window.innerWidth < 896
+              ? '.console-navigation__picker'
+              : '.console-navigation__tabs',
+          )
           const title = document.querySelector('h1')
           const description = document.querySelector(
             '.console-v2-shell__section-heading .console-page-header__description',
@@ -80,6 +114,9 @@ export function testPageOrder(chromium, width) {
               document.querySelector('main').clientWidth,
             titleBottom: box(title)?.bottom,
             tabsTop: box(nav).top,
+            navRight: box(nav).right,
+            mainLeft: box(document.querySelector('main')).left,
+            navOverflow: nav.scrollWidth - nav.clientWidth,
             tabsBottom: box(nav).bottom,
             actions,
             cut:
@@ -88,12 +125,20 @@ export function testPageOrder(chromium, width) {
                 description.scrollWidth > description.clientWidth + 1),
           }
         })
-        tops.set(path, Math.round(layout.tabsTop))
+        if (narrow) tops.set(path, Math.round(layout.tabsTop))
+        if (!narrow && layout.navRight > layout.mainLeft)
+          faults.push(path + ' rail overlaps content')
+        if (layout.navOverflow > 0) faults.push(path + ' navigation clipped')
         if (layout.headings !== 1) faults.push(`${path}: headings`)
-        if (layout.titleBottom > layout.tabsTop) {
+        if (narrow && layout.titleBottom > layout.tabsTop) {
           faults.push(`${path}: title below tabs`)
         }
-        if (layout.actions.some((top) => top < layout.tabsBottom - 1)) {
+        if (
+          layout.actions.some(
+            (top) =>
+              top < (narrow ? layout.tabsBottom : layout.titleBottom) - 1,
+          )
+        ) {
           faults.push(`${path}: actions above tabs`)
         }
         if (layout.sideways > 0) {

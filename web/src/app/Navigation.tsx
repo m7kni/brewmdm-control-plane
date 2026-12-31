@@ -1,6 +1,6 @@
-import { useId } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
-import { Books, ChartBar, Desktop, Gear, Package, Pulse, ShieldCheck } from '@phosphor-icons/react'
+import { Books, CaretDown, ChartBar, Desktop, DeviceMobile, Gear, Package, Pulse, ShieldCheck } from '@phosphor-icons/react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@m7kni/ui'
 import { useCapabilities } from '../auth/CapabilityContext'
 import {
@@ -14,8 +14,9 @@ import {
 export { applyAppearance, readStoredAppearance, storeAppearance, useAppearancePreference } from '../lib/appearance'
 
 export const sectionIcons = {
-  Dashboard: ChartBar,
+  Overview: ChartBar,
   Devices: Desktop,
+  Enrolment: DeviceMobile,
   Library: Books,
   Software: Package,
   Compliance: ShieldCheck,
@@ -56,7 +57,7 @@ export function shellBreadcrumbs(
   recordTitle?: string,
 ): readonly ShellBreadcrumb[] {
   const route = consoleRouteForPath(pathname)
-  if (route === undefined || route.navigation || route.section === 'Dashboard') return []
+  if (route === undefined || route.navigation || route.section === 'Overview') return []
   const sectionRoutes: readonly ConsoleRouteDefinition[] = consoleRoutes.filter(
     (candidate) =>
       candidate.section === route.section &&
@@ -98,68 +99,57 @@ export function Breadcrumbs({ recordTitle }: { readonly recordTitle?: string }) 
   )
 }
 
-export function SectionTabs() {
+export function SectionTabs({ narrow = false }: { readonly narrow?: boolean }) {
   const { hasCapability, deviceGroupScoped } = useCapabilities()
-  const location = useLocation()
-  const activeRoute = consoleRouteForPath(location.pathname)
-  if (activeRoute === undefined || activeRoute.section === 'Dashboard' || isDeviceRecordRoute(activeRoute)) return null
+  const { pathname } = useLocation()
+  const activeRoute = consoleRouteForPath(pathname)
+  const activeLink = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    const link = activeLink.current
+    if (link && link.getClientRects().length) link.scrollIntoView({ block: 'nearest' })
+  }, [pathname])
+  if (!activeRoute || activeRoute.section === 'Overview' || isDeviceRecordRoute(activeRoute)) return null
 
-  const sectionRoutes = consoleRoutes.filter((route) => route.section === activeRoute.section)
-  const canAccessRoute = (route: ConsoleRouteDefinition) =>
-    consoleRouteVisible(route, hasCapability, deviceGroupScoped)
-  const visibleTabs = sectionRoutes.filter(
-    (route) => route.navigation && route.tab !== null && canAccessRoute(route),
+  const destinations = consoleRoutes.filter(
+    (route) => route.section === activeRoute.section && route.navigation && route.tab !== null &&
+      consoleRouteVisible(route, hasCapability, deviceGroupScoped),
   )
-  if (visibleTabs.length === 0) return null
+  if (destinations.length === 0) return null
 
-  // The strip and the More menu keep their order across section routes.
-  const primaryTabs = visibleTabs.length > 7 ? visibleTabs.slice(0, 6) : visibleTabs
-  const overflowTabs = visibleTabs.slice(primaryTabs.length)
-  const currentOverflowTab = overflowTabs.find((tab) => tabIsActive(tab, activeRoute))
-
-  const tabStrip =
-    activeRoute.section === 'Settings'
-      ? 'console-navigation__tabs console-navigation__tabs--wrap'
-      : 'console-navigation__tabs'
+  const current = destinations.find((tab) => tabIsActive(tab, activeRoute))
+  const label = activeRoute.section + ' navigation'
+  if (narrow) {
+    return (
+      <nav className="console-navigation__picker" aria-label={label}>
+        <DropdownMenu>
+          <DropdownMenuTrigger className="console-navigation__trigger">
+            <span>{activeRoute.section}</span>
+            <strong>{current?.label ?? 'Choose destination'}</strong>
+            <CaretDown aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {destinations.map((tab) => (
+              <DropdownMenuItem key={tab.id} render={<Link to={tab.path} aria-current={tab === current ? 'page' : undefined} />}>
+                {tab.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </nav>
+    )
+  }
 
   return (
-    <nav className={currentOverflowTab === undefined ? tabStrip : `${tabStrip} console-navigation__tabs--current`} aria-label={`${activeRoute.section} navigation`}>
+    <nav className="console-navigation__tabs" aria-label={label}>
       <ul className="console-navigation__tab-list">
-        {primaryTabs.map((tab) => {
-          const active = tabIsActive(tab, activeRoute)
-          const className = tabLinkClassName(active)
-          // A section root can prefix a different tab's URL. The manifest also
-          // assigns detail pages to tabs outside the detail page's URL prefix.
-          return (
-            <li key={tab.id}>
-              <Link aria-current={active ? 'page' : undefined} className={className} to={tab.path}>
-                {tab.label}
-              </Link>
-            </li>
-          )
-        })}
-        {overflowTabs.length > 0 && (
-          <li>
-            <DropdownMenu>
-              <DropdownMenuTrigger className={tabLinkClassName(false)}>
-                More
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {overflowTabs.map((tab) => (
-                  <DropdownMenuItem key={tab.id} render={<Link to={tab.path} />}>
-                    {tab.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+        {destinations.map((tab) => (
+          <li key={tab.id}>
+            <Link ref={tab === current ? activeLink : undefined} aria-current={tab === current ? 'page' : undefined} className={tabLinkClassName(tab === current)} to={tab.path}>
+              {tab.label}
+            </Link>
           </li>
-        )}
+        ))}
       </ul>
-      {currentOverflowTab !== undefined && (
-        <Link aria-current="page" className={tabLinkClassName(true)} to={currentOverflowTab.path}>
-          {currentOverflowTab.label}
-        </Link>
-      )}
     </nav>
   )
 }

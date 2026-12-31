@@ -90,13 +90,7 @@ test(
     const nav = page.getByRole('navigation', { name: 'Software navigation' })
     await expect(nav).toBeVisible({ timeout: 10000 })
     const link = nav.getByRole('link', { name: 'Requests', exact: true })
-    if (await link.isVisible()) await link.click()
-    else {
-      await nav.getByRole('button', { name: 'More' }).click()
-      await page
-        .getByRole('menuitem', { name: 'Requests', exact: true })
-        .click()
-    }
+    await link.click()
     const table = page.getByRole('table', { name: 'Managed app requests' })
     await expect(table).toContainText('Example Tool')
     await table.getByRole('button', { name: 'Approve' }).click()

@@ -90,7 +90,7 @@ for (const [name, assignments, destination] of [
     if (destination === '/') {
       await expect.poll(() => dashboardReads.length).toBeGreaterThan(0)
       await expect(
-        page.getByRole('link', { name: 'Dashboard', exact: true }).first(),
+        page.getByRole('link', { name: 'Overview', exact: true }).first(),
       ).toBeVisible()
     } else {
       if (destination === null)
@@ -106,7 +106,7 @@ for (const [name, assignments, destination] of [
           page.getByText('No operations yet', { exact: true }),
         ).toBeVisible()
       await expect(
-        page.getByRole('link', { name: 'Dashboard', exact: true }),
+        page.getByRole('link', { name: 'Overview', exact: true }),
       ).toHaveCount(0)
       assert.deepEqual(dashboardReads, [], 'unexpected fleet dashboard request')
     }
