@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.27](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.26...v0.1.27) (2027-01-01)
+
+
+### Features
+
+* **console:** add opt-in Faro diagnostics and masked session replay ([#608](https://github.com/m7kni/brewmdm-control-plane/issues/608)) ([0d7cc65](https://github.com/m7kni/brewmdm-control-plane/commit/0d7cc65fcf12a19bd85f03a2e6c89963670fb673))
+
 ## [0.1.26](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.25...v0.1.26) (2027-01-01)
 
 
