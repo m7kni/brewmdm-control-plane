@@ -871,7 +871,13 @@ test(
       })
       const rows = table.locator('tbody tr')
       const reviewButtons = rows.getByRole('button', { name: /^Review /u })
-      await expect(reviewButtons).toHaveText([
+      const expectReviewOrder = async (names) => {
+        await expect(reviewButtons).toHaveCount(names.length)
+        for (const [index, name] of names.entries()) {
+          await expect(reviewButtons.nth(index)).toHaveAccessibleName(name)
+        }
+      }
+      await expectReviewOrder([
         'Review Laptops',
         'Review Servers',
         'Review iPhone and iPad',
@@ -956,19 +962,19 @@ test(
         exact: true,
       })
       await scope.click()
-      await expect(reviewButtons).toHaveText([
+      await expectReviewOrder([
         'Review iPhone and iPad',
         'Review Laptops',
         'Review Servers',
       ])
       await scope.click()
-      await expect(reviewButtons).toHaveText([
+      await expectReviewOrder([
         'Review Servers',
         'Review Laptops',
         'Review iPhone and iPad',
       ])
       await search.fill('  LaPToPs  ')
-      await expect(reviewButtons).toHaveText(['Review Laptops'])
+      await expectReviewOrder(['Review Laptops'])
       await reviewButtons.first().click()
       const drawer = consolePage.getByRole('dialog', {
         name: 'Laptops',
@@ -980,24 +986,32 @@ test(
         ),
       ).toBeVisible()
       await expect(
+        drawer.getByText(
+          'Only an owner or admin can acknowledge an extension.',
+        ),
+      ).toBeVisible()
+      await expect(
+        drawer.getByRole('button', { name: 'Review and acknowledge' }),
+      ).toHaveCount(0)
+      await expect(
         drawer.getByText('No intent is set for this cohort.'),
       ).toHaveCount(0)
       await drawer.getByRole('button', { name: 'Close Laptops' }).click()
-      await expect(reviewButtons).toHaveText(['Review Laptops'])
+      await expectReviewOrder(['Review Laptops'])
       await search.fill('no matching update cohort')
       await expect(
         table.getByText('No cohorts match your search.'),
       ).toBeVisible()
       await expect(link).toBeVisible()
       await search.clear()
-      await expect(reviewButtons).toHaveText([
+      await expectReviewOrder([
         'Review Servers',
         'Review Laptops',
         'Review iPhone and iPad',
       ])
       const state = table.getByRole('button', { name: 'State', exact: true })
       await state.click()
-      await expect(reviewButtons).toHaveText([
+      await expectReviewOrder([
         'Review Laptops',
         'Review Servers',
         'Review iPhone and iPad',
@@ -1102,7 +1116,8 @@ test(
       available = true
       await page.getByRole('button', { name: 'Try again', exact: true }).click()
       const reviews = table.getByRole('button', { name: /^Review /u })
-      await expect(reviews).toHaveText(['Review Servers'])
+      await expect(reviews).toHaveCount(1)
+      await expect(reviews).toHaveAccessibleName('Review Servers')
       await expect(search).toHaveValue('Servers')
       await expect(catalogue).toContainText('current')
       await expect(empty).toBeVisible()
@@ -1114,7 +1129,8 @@ test(
       await drawer.getByRole('button', { name: 'Close Servers' }).click()
       await expect(drawer).toBeHidden()
       await expect(search).toHaveValue('Servers')
-      await expect(reviews).toHaveText(['Review Servers'])
+      await expect(reviews).toHaveCount(1)
+      await expect(reviews).toHaveAccessibleName('Review Servers')
     })
   },
 )

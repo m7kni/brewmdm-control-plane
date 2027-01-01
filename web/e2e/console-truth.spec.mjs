@@ -93,6 +93,62 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
+for (const { width, height, firstRowLimit } of [
+  { width: 1440, height: 900, firstRowLimit: 200 },
+  { width: 1280, height: 800, firstRowLimit: 220 },
+  { width: 390, height: 844, firstRowLimit: 440 },
+]) {
+  test(`OS update cohort review fits at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await page.goto('/compliance/os-updates')
+    const table = page.getByRole('table', { name: 'Enforce-latest cohorts' })
+    const rows = table.locator('tbody tr')
+    const laptop = rows.first()
+    const reviewLaptop = laptop.getByRole('button', {
+      name: 'Review Laptops',
+      exact: true,
+    })
+    const reviewMobile = table.getByRole('button', {
+      name: 'Review iPhone and iPad',
+      exact: true,
+    })
+    await expect(reviewMobile).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const geometry = await laptop.evaluate((row) => {
+      const scroller = row.closest('[data-slot="table-container"]')
+      const { top, height } = row.getBoundingClientRect()
+      return {
+        top,
+        height,
+        overflow: scroller.scrollWidth - scroller.clientWidth,
+      }
+    })
+    const reviewHeight = (await reviewMobile.boundingBox()).height
+    console.log('os-update-cohort', { width, ...geometry, reviewHeight })
+    expect(geometry.top).toBeLessThan(firstRowLimit)
+    expect(geometry.overflow).toBe(0)
+    await expect.soft(reviewMobile).toHaveText('Review', { timeout: 1_000 })
+    expect(reviewHeight).toBeLessThanOrEqual(36)
+    await expect(reviewLaptop).toBeInViewport({ ratio: 1 })
+    await expect(laptop).toContainText('macOS 27.0.1')
+    await expect(laptop).toContainText('2 Oct 2026, 17:00')
+    await expect(laptop).toContainText('Matches accepted')
+    await reviewLaptop.click()
+    const drawer = page.getByRole('dialog', { name: 'Laptops' })
+    await expect(drawer).toContainText('26A434')
+    await expect(drawer).toContainText(
+      'the target would extend an existing deadline',
+    )
+    await expect(
+      drawer.getByRole('group', { name: 'Laptops held extension' }),
+    ).toBeVisible()
+    await drawer.getByText('Target preview details', { exact: true }).click()
+    await expect(
+      drawer.getByRole('table', { name: 'Laptops hardware groups' }),
+    ).toContainText('26A434')
+  })
+}
+
 test('a failed Git comparison cannot predict an empty plan', async ({
   page,
 }) => {
