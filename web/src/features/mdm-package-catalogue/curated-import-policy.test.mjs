@@ -270,6 +270,9 @@ async function fixture(
         name: 'Software navigation',
         exact: true,
       })
+      await page
+        .getByRole('button', { name: 'Catalogue pages', exact: true })
+        .click()
       await tabs
         .getByRole('link', { name: 'Signed packages', exact: true })
         .click()

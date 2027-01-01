@@ -68,7 +68,7 @@ test(
         ),
         page
           .getByRole('navigation', { name: 'Devices navigation', exact: true })
-          .getByRole('link', { name: 'Managed administrator', exact: true })
+          .getByRole('link', { name: 'Administrator passwords', exact: true })
           .click(),
       ])
       check(profilesResponse.status()).toBe(200)

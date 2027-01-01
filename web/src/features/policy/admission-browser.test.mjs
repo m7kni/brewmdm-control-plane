@@ -86,7 +86,7 @@ test(
         .click()
       await page
         .getByRole('navigation', { name: 'Software navigation' })
-        .getByRole('link', { name: 'Admission', exact: true })
+        .getByRole('link', { name: 'Rules', exact: true })
         .click()
       await expect(
         page.getByRole('status', { name: 'Loading policy' }),

@@ -3591,7 +3591,9 @@ test('Change review lives in Library, is searchable and keeps old Git links', as
   await expect(exportLink).toHaveCount(0)
   await finder.fill('APNs')
   await expect(
-    page.getByRole('link', { name: 'Push certificate', exact: true }),
+    page
+      .locator('#console-content')
+      .getByRole('link', { name: 'Push certificate', exact: true }),
   ).toHaveAttribute('href', '/settings/mdm-onboarding')
   await finder.fill('')
   await categories.getByRole('link', { name: /^Connections/ }).click()
@@ -17282,7 +17284,7 @@ test('posture results open the matching MDM observation and survive a tab change
   )
   await signIn(page)
   await openConsoleSection(page, 'Security')
-  await page.getByRole('link', { name: 'Device posture', exact: true }).click()
+  await openConsoleTab(page, 'Security', 'Device posture')
   const result = page.locator(
     `a[href^="/compliance/devices/${enrolmentId}?"][href$="#posture-result-storage-encryption"]`,
   )

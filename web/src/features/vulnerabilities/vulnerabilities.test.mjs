@@ -678,8 +678,9 @@ test(
     })
 
     await page.goto(`${origin}/software`)
+    await page.getByRole('link', { name: 'Security', exact: true }).click()
     await page
-      .getByRole('navigation', { name: 'Software navigation' })
+      .getByRole('navigation', { name: 'Security navigation' })
       .getByRole('link', { name: 'Vulnerabilities', exact: true })
       .click()
     await expect(page).toHaveURL(`${origin}/software/vulnerabilities`)
