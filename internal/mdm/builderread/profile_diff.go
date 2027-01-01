@@ -37,30 +37,91 @@ type profileSetting struct {
 	canonical string
 }
 
-func profileSettings(raw []byte) (map[string]profileSetting, error) {
-	var document struct {
-		Content   []map[string]any `plist:"PayloadContent"`
-		Encrypted any              `plist:"EncryptedPayloadContent"`
-	}
+type profileDocument struct {
+	Content   []map[string]any `plist:"PayloadContent"`
+	Encrypted any              `plist:"EncryptedPayloadContent"`
+}
+
+func readProfileDocument(raw []byte) (*profileDocument, error) {
+	var document profileDocument
 	if plist.Unmarshal(raw, &document) != nil {
 		signed, err := pkcs7.Parse(raw)
 		if err != nil || plist.Unmarshal(signed.Content, &document) != nil {
 			return nil, ErrUnavailable
 		}
 	}
+	return &document, nil
+}
+
+// A single payload can be compared by type even if a profile editor
+// regenerates UUIDs on export. For repeated types, allocate display numbers
+// across both revisions. Neither UUIDs nor free-form labels leave this reader.
+type payloadLabel struct {
+	prefix string
+	slot   int
+}
+
+func profileLabels(documents ...*profileDocument) [][]payloadLabel {
+	repeated := map[string]bool{}
+	for _, doc := range documents {
+		seen := map[string]bool{}
+		for _, p := range doc.Content {
+			kind, _ := p["PayloadType"].(string)
+			repeated[kind] = repeated[kind] || seen[kind]
+			seen[kind] = true
+		}
+	}
+	type identity struct {
+		kind, uuid string
+		ordinal    int
+	}
+	assigned := map[identity]payloadLabel{}
+	labels := make([][]payloadLabel, len(documents))
+	counts := map[string]int{}
+	for i, doc := range documents {
+		labels[i] = make([]payloadLabel, len(doc.Content))
+		for j, p := range doc.Content {
+			kind, _ := p["PayloadType"].(string)
+			id := identity{kind: kind}
+			if repeated[kind] {
+				key, _ := p["PayloadUUID"].(string)
+				id.uuid = strings.ToLower(key)
+				if key == "" {
+					id.ordinal = j + 1
+				}
+			}
+			label, ok := assigned[id]
+			if !ok {
+				counts[kind]++
+				label = payloadLabel{prefix: kind, slot: len(assigned) + 1}
+				if counts[kind] > 1 {
+					label.prefix = fmt.Sprintf("%s [%d]", kind, counts[kind])
+				}
+				assigned[id] = label
+			}
+			labels[i][j] = label
+		}
+	}
+	return labels
+}
+
+func profileSettings(raw []byte) (map[string]profileSetting, error) {
+	doc, err := readProfileDocument(raw)
+	if err != nil {
+		return nil, err
+	}
+	return doc.settings(raw, profileLabels(doc)[0])
+}
+
+func (document *profileDocument) settings(raw []byte, labels []payloadLabel) (map[string]profileSetting, error) {
 	result := map[string]profileSetting{}
 	if document.Encrypted != nil {
 		result["Encrypted content"] = profileSetting{value: raw, masked: true}
 		return result, nil
 	}
-	counts := map[string]int{}
-	for _, payload := range document.Content {
+	for i, payload := range document.Content {
 		kind, _ := payload["PayloadType"].(string)
-		counts[kind]++
-		prefix := kind
-		if counts[kind] > 1 {
-			prefix = fmt.Sprintf("%s [%d]", kind, counts[kind])
-		}
+		prefix := labels[i].prefix
 		opaque := map[string]any{}
 		for key, value := range payload {
 			if schema.IsProfileEnvelopeKey(key) {
@@ -84,18 +145,27 @@ func profileSettings(raw []byte) (map[string]profileSetting, error) {
 			if err != nil {
 				return nil, ErrUnavailable
 			}
-			result[fmt.Sprintf("Other settings [%d]", len(result))] = profileSetting{value: data, masked: true}
+			result[fmt.Sprintf("Other settings [%d]", labels[i].slot)] = profileSetting{value: data, masked: true}
 		}
 	}
 	return result, nil
 }
 
 func profileChanges(left, right []byte, values bool, maxBytes int) ([]ValueChange, bool, error) {
-	a, err := profileSettings(left)
+	first, err := readProfileDocument(left)
 	if err != nil {
 		return nil, false, err
 	}
-	b, err := profileSettings(right)
+	second, err := readProfileDocument(right)
+	if err != nil {
+		return nil, false, err
+	}
+	labels := profileLabels(first, second)
+	a, err := first.settings(left, labels[0])
+	if err != nil {
+		return nil, false, err
+	}
+	b, err := second.settings(right, labels[1])
 	if err != nil {
 		return nil, false, err
 	}

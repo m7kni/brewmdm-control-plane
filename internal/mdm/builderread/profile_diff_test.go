@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"github.com/micromdm/plist"
+	"strings"
 	"testing"
 )
 
@@ -57,5 +58,80 @@ func TestConfiguredProfileValuesUseMatchingUnitsAndPolarity(t *testing.T) {
 		if err != nil || !bytes.Equal(original[tt.kind+"."+tt.key].value, want) {
 			t.Errorf("raw profile %s changed", tt.key)
 		}
+	}
+}
+
+func TestProfileDiffKeepsRepeatedPayloadIdentity(t *testing.T) {
+	const one = "0b1a26b6-0000-4000-8000-000000000001"
+	const two = "0b1a26b6-0000-4000-8000-000000000002"
+	const three = "0b1a26b6-0000-4000-8000-000000000003"
+	wifi := func(id, name string) map[string]any {
+		return map[string]any{"PayloadType": "com.apple.wifi.managed", "PayloadUUID": id, "SSID_STR": name, "Password": "hidden " + name, "Unclassified": "opaque " + name}
+	}
+	profile := func(rows ...map[string]any) []byte {
+		t.Helper()
+		data, err := plist.Marshal(map[string]any{"PayloadContent": rows})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	a, b, c := wifi(one, "First"), wifi(two, "Second"), wifi(three, "Third")
+	for _, tc := range []struct {
+		name          string
+		before, after []byte
+		change        string
+		from, to      string
+	}{
+		{"reorder", profile(a, b), profile(b, a), "", "", ""},
+		{"insert", profile(a, b), profile(c, a, b), "added", "", "Third"},
+		{"single to repeated", profile(a), profile(c, a), "added", "", "Third"},
+		{"remove", profile(a, b), profile(b), "removed", "First", ""},
+		{"reorder and edit", profile(a, b), profile(wifi(two, "Second edited"), a), "changed", "Second", "Second edited"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, values := range []bool{true, false} {
+				changes, truncated, err := profileChanges(tc.before, tc.after, values, 8192)
+				if err != nil || truncated {
+					t.Fatalf("read: %v, truncated=%t", err, truncated)
+				}
+				data, _ := json.Marshal(changes)
+				for _, unsafe := range []string{one, two, three, "opaque", "Unclassified", "hidden"} {
+					if bytes.Contains(data, []byte(unsafe)) {
+						t.Fatalf("comparison disclosed %s", unsafe)
+					}
+				}
+				want := 3
+				if tc.change == "" {
+					want = 0
+				}
+				if len(changes) != want {
+					t.Fatalf("expected %d changes, got %d", want, len(changes))
+				}
+				for _, row := range changes {
+					if row.Change.Change != tc.change {
+						t.Fatalf("unexpected change %s", row.Change.Change)
+					}
+					if !values || !strings.HasSuffix(row.Path, ".SSID_STR") {
+						if !row.Masked || len(row.From)+len(row.To) > 0 {
+							t.Fatal("private value visible")
+						}
+						continue
+					}
+					for _, item := range []struct {
+						raw  json.RawMessage
+						want string
+					}{{row.From, tc.from}, {row.To, tc.to}} {
+						if item.want == "" && len(item.raw) == 0 {
+							continue
+						}
+						var name string
+						if json.Unmarshal(item.raw, &name) != nil || name != item.want {
+							t.Errorf("mismatched payload, expected %s", item.want)
+						}
+					}
+				}
+			}
+		})
 	}
 }
