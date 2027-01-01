@@ -867,7 +867,7 @@ test('the 404 page offers Back to devices', () => {
   }
 })
 
-test('the top-bar health pill reflects the strip conditions and links to System', () => {
+test('the top-bar health pill opens the alert list and links to System when healthy', () => {
   const healthy = renderInRouter(createElement(HealthPill, { conditions: [] }))
   assert.match(healthy, /href="\/settings\/system"/u)
   assert.match(healthy, />OK</u)
@@ -882,7 +882,7 @@ test('the top-bar health pill reflects the strip conditions and links to System'
       ],
     }),
   )
-  assert.match(failing, /href="\/settings\/system"/u)
+  assert.match(failing, /open alerts/u)
   assert.match(failing, /WARN/u)
   assert.match(failing, /2 need attention/u)
   assert.doesNotMatch(failing, /data-status="ok"|>OK</u)
@@ -947,7 +947,7 @@ test('the health strip has a dismiss control only when dismissal is handled', ()
   assert.match(dismissible, /<button[^>]*>Hide strip<\/button>/u)
 })
 
-test('repeated notices fold while blocking warnings and the emergency action stay separate', () => {
+test('routine notices stay in the header while blocking warnings and emergency actions stay separate', () => {
   const markup = renderInRouter(
     createElement(HealthStrip, {
       conditions: [
@@ -963,13 +963,10 @@ test('repeated notices fold while blocking warnings and the emergency action sta
       onDismissEvents: () => {},
     }),
   )
-  const [inline, expanded] = markup.split('<details>')
-  assert.match(inline, /nodes:check-in-refused needs attention/u)
-  assert.match(inline, /advisory:one needs attention/u)
-  assert.match(inline, />Dismiss alert</u)
-  assert.match(expanded, />1 more warning</u)
-  assert.match(expanded, /notification:two needs attention/u)
-  assert.match(expanded, />Hide strip</u)
+  assert.match(markup, /nodes:check-in-refused needs attention/u)
+  assert.doesNotMatch(markup, /advisory:one|notification:two|more warning/u)
+  assert.match(markup, />Dismiss alert</u)
+  assert.match(markup, />Hide strip</u)
 })
 
 test('many emergency alerts share one row and dismiss only the events shown', () => {
@@ -1033,7 +1030,7 @@ test('many emergency alerts share one row and dismiss only the events shown', ()
   const after = renderInRouter(strip(events))
   assert.doesNotMatch(after, /Open Audit log/u)
   assert.match(after, /maintenance:a needs attention/u)
-  assert.match(after, /Open System settings/u)
+  assert.doesNotMatch(after, /Open System settings/u)
 
   // Same time, different event: the refresh does not inherit the dismissal.
   const next = event(64, latestTime)
@@ -1063,7 +1060,7 @@ test('a dismissed health strip stays hidden until the set of failing conditions 
 })
 
 test('a dismissal survives the partial sets published while the first reads settle', () => {
-  const full = [condition('advisory:osv'), condition('credential:tls-chain')]
+  const full = [condition('maintenance:a'), condition('credential:tls-chain')]
   const dismissed = healthStorage([
     ['brewmdm.platform-health.dismissed', healthStripKey(full)],
   ])
@@ -1081,7 +1078,7 @@ test('a dismissal survives the partial sets published while the first reads sett
   assert.equal(render(full, true), '')
   // A condition the dismissal never covered shows it again at once.
   assert.match(
-    render([full[0], condition('notification:b')], false),
+    render([full[0], condition('maintenance:b')], false),
     /Platform health needs attention/u,
   )
   // Once settled, a smaller set is a real change.

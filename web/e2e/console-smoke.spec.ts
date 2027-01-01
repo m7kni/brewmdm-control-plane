@@ -7988,8 +7988,9 @@ test('a paused notification destination stays in platform health without deliver
   )
   await signIn(page)
 
+  await page.getByRole('button', { name: /open alerts/ }).click()
   const alert = page
-    .getByRole('region', { name: 'Platform health needs attention' })
+    .getByRole('dialog', { name: 'Platform alerts' })
     .getByRole('listitem')
     .filter({ hasText: /webhook notification destination.*paused/i })
   await expect(alert).toBeVisible()
@@ -8015,7 +8016,7 @@ test('a paused notification destination stays in platform health without deliver
   await expect(subscription).toBeVisible()
 })
 
-test('Dashboard keeps notification failure evidence after dismissing its aligned banner', async ({
+test('Dashboard keeps notification failure evidence after closing the header list', async ({
   page,
 }) => {
   await installConsole(page, { notificationSink: 'failing' })
@@ -8048,9 +8049,14 @@ test('Dashboard keeps notification failure evidence after dismissing its aligned
     '2026-08-08T11:00:00.000Z',
   )
 
-  const banner = page.getByRole('region', {
-    name: 'Platform health needs attention',
-  })
+  await expect(
+    page.getByRole('region', { name: 'Platform health needs attention' }),
+  ).toHaveCount(0)
+  const headingTop = await fleetHeading.evaluate(
+    (element) => element.getBoundingClientRect().top,
+  )
+  await page.getByRole('button', { name: /open alerts/ }).click()
+  const banner = page.getByRole('dialog', { name: 'Platform alerts' })
   const alert = banner.getByRole('listitem').filter({
     hasText:
       'webhook notification destination has a delivery failure after its last success.',
@@ -8060,25 +8066,13 @@ test('Dashboard keeps notification failure evidence after dismissing its aligned
     alert.getByRole('link', { name: 'Review', exact: true }),
   ).toHaveAttribute('href', '/settings/notifications')
 
-  await expect
-    .poll(
-      async () => {
-        const [fleetBox, alertBox] = await Promise.all([
-          fleetHeading.boundingBox(),
-          alert.boundingBox(),
-        ])
-        if (!fleetBox || !alertBox) return null
-        return Math.round(alertBox.x - fleetBox.x)
-      },
-      { message: 'Banner text starts at the Dashboard heading' },
-    )
-    .toBe(0)
-  await expect(banner.getByRole('heading')).toHaveText(
-    'Platform health needs attention',
-  )
-  expect((await banner.boundingBox())!.height).toBeLessThan(52)
-  await banner.getByRole('button', { name: 'Hide strip', exact: true }).click()
+  await page.keyboard.press('Escape')
   await expect(banner).toBeHidden()
+  expect(
+    await fleetHeading.evaluate(
+      (element) => element.getBoundingClientRect().top,
+    ),
+  ).toBe(headingTop)
   await expect(state).toBeVisible()
   await action.click()
   await expect(page).toHaveURL(/\/settings\/notifications$/u)
@@ -17771,9 +17765,11 @@ test.describe('paged fleet lists', () => {
           ),
       )
       expect(await top()).toBe(before)
-      expect(
-        await page.evaluate(() => Reflect.get(window, 'alertShift')),
-      ).toBeLessThan(0.1)
+      const cls = await page.evaluate(() =>
+        Number(Reflect.get(window, 'alertShift')),
+      )
+      stdout.write(`${path} CLS ${cls}, first row ${before}px\n`)
+      expect(cls).toBeLessThan(0.1)
       await button.click()
       const dialog = page.getByRole('dialog', { name: 'Platform alerts' })
       await expect(dialog.getByRole('listitem')).toHaveCount(2)

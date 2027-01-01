@@ -10,7 +10,13 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { StatusWord } from '@m7kni/ui'
+import {
+  Sheet,
+  SheetTrigger,
+  SheetContent,
+  SheetTitle,
+  StatusWord,
+} from '@m7kni/ui'
 import { Link, parsePath, useLocation } from 'react-router'
 import {
   createOwnerApiClient,
@@ -35,7 +41,11 @@ import {
   checkInWarningSentence,
   hasCurrentMaintenanceFailure,
 } from '../lib/maintenance-health'
-import { adeTokenRenewalRunbookHref, isRunbookHref } from '../lib/runbook-links'
+import {
+  adeTokenRenewalRunbookHref,
+  isRunbookHref,
+  tlsRenewalHref,
+} from '../lib/runbook-links'
 import {
   readFailureCause,
   type ConnectorRead,
@@ -65,6 +75,7 @@ export interface PlatformHealthCondition {
   readonly message: string
   readonly href: string
   /** Names the link when "Review" would not say where it leads. */
+  readonly urgent?: boolean
   readonly linkLabel?: string
   /** Present only for an emergency-use event. */
   readonly occurredAt?: string
@@ -105,8 +116,10 @@ export function maintenanceHealthConditions(
     )
     .map((domain) => ({
       id: `maintenance:${domain.domain}`,
+      urgent:
+        hasCurrentMaintenanceFailure(domain) || domain.leaseState === 'expired',
       message: `${maintenanceDomainLabel(domain.domain)} maintenance needs attention.`,
-      href: '/settings/system',
+      href: '/settings/governance',
     }))
 }
 
@@ -207,8 +220,12 @@ const credentialAlarmLabels: Record<
     linkLabel: 'Renewal runbook',
   },
   // The chain is renewed wherever the public origins terminate TLS, outside
-  // the console; the System page is the instance's own status surface.
-  'tls-chain': { name: 'TLS certificate chain', href: '/settings/system' },
+  // the console. The renewal guide explains the affected origins.
+  'tls-chain': {
+    name: 'TLS certificate chain',
+    href: tlsRenewalHref,
+    linkLabel: 'Renew server certificates',
+  },
   // The replacement key stays in host custody; Setup selects its version.
   'apple-business-api': {
     name: 'Apple Business API key',
@@ -356,19 +373,67 @@ function canReviewHealthCondition(
   return true
 }
 
+function useAlertLinks() {
+  const health = useContext(PlatformHealthContext)
+  const access = useCapabilities()
+  return (
+    health?.conditions.map((condition) => ({
+      ...condition,
+      href: canReviewHealthCondition(condition, access) ? condition.href : null,
+    })) ?? []
+  )
+}
+
+// The destination names the selected live condition, including on pages
+// where the service status and this check are independent.
+export function AlertContext() {
+  const { state, pathname } = useLocation()
+  const conditions = useAlertLinks()
+  const selected = conditions.find(
+    (item) =>
+      item.id === state?.platformAlert &&
+      item.href &&
+      parsePath(item.href).pathname === pathname,
+  )
+  return selected ? (
+    <p role="status" className="platform-alert-context">
+      {selected.message}
+    </p>
+  ) : null
+}
+
+function AlertLink({
+  condition,
+  onFollow,
+}: {
+  readonly condition: HealthStripCondition
+  readonly onFollow?: () => void
+}) {
+  if (condition.href === null) return null
+  const label = condition.linkLabel ?? 'Review'
+  return isRunbookHref(condition.href) ? (
+    <a href={condition.href} target="_blank" rel="noopener noreferrer">
+      {label}
+    </a>
+  ) : (
+    <Link
+      to={condition.href}
+      state={{ platformAlert: condition.id }}
+      onClick={onFollow}
+    >
+      {condition.occurredAt ? 'Open Audit log' : label}
+    </Link>
+  )
+}
+
 /** The session-dismissible strip for the conditions the shell shares. */
 export function HealthBanner() {
   const health = useContext(PlatformHealthContext)
-  const access = useCapabilities()
+  const conditions = useAlertLinks()
   if (health === null) return null
   return (
     <DismissibleHealthStrip
-      conditions={health.conditions.map((condition) => ({
-        ...condition,
-        href: canReviewHealthCondition(condition, access)
-          ? condition.href
-          : null,
-      }))}
+      conditions={conditions.filter(isUrgent)}
       settled={health.settled && !health.unavailable}
       onDismissEvents={health.dismissEvents}
     />
@@ -377,11 +442,12 @@ export function HealthBanner() {
 
 /** The top-bar pill for the conditions the shell shares. */
 export function ShellHealthPill() {
+  const conditions = useAlertLinks()
   const health = useContext(PlatformHealthContext)
   if (health === null) return null
   return (
     <HealthPill
-      conditions={health.conditions}
+      conditions={conditions}
       readState={
         health.unavailable
           ? 'unavailable'
@@ -857,19 +923,20 @@ export function DismissibleHealthStrip({
 
 /**
  * The top-bar platform health pill: one status word, with the count when
- * something needs attention, always linking to the System settings page.
+ * something needs attention. The count opens the full list of current checks.
  */
 export function HealthPill({
   conditions,
   readState = 'checked',
 }: {
-  readonly conditions: readonly PlatformHealthCondition[]
+  readonly conditions: readonly HealthStripCondition[]
   /**
    * Whether the health reads have answered: OK is reserved for a platform
    * every source confirmed, never for one still being read or unreachable.
    */
   readonly readState?: 'checked' | 'checking' | 'unavailable'
 }) {
+  const [open, setOpen] = useState(false)
   const count = conditions.length
   const state =
     count > 0
@@ -881,17 +948,59 @@ export function HealthPill({
           : ({ status: 'ok', label: 'OK' } as const)
   const note =
     count > 0 ? `${count} ${count === 1 ? 'needs' : 'need'} attention` : ''
+  if (count > 0)
+    return (
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger
+          className="platform-health-pill"
+          aria-label={`Platform health WARN ${note}, open alerts`}
+        >
+          <StatusWord {...state} /> <span>{count}</span>
+          <span className="platform-health-pill__note">
+            {count === 1 ? 'needs' : 'need'} attention
+          </span>
+        </SheetTrigger>
+        <SheetContent className="platform-alert-list">
+          <SheetTitle>Platform alerts</SheetTitle>
+          <ul>
+            {conditions.map((item) => (
+              <li key={item.id}>
+                {item.message}{' '}
+                {item.occurredAt && (
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: item.occurredAt }}
+                  />
+                )}{' '}
+                <AlertLink condition={item} onFollow={() => setOpen(false)} />
+              </li>
+            ))}
+          </ul>
+        </SheetContent>
+      </Sheet>
+    )
   return (
     <Link
       className="platform-health-pill"
       to="/settings/system"
-      aria-label={`Platform health ${count || readState === 'checked' ? state.label : state.label.toLowerCase()}${note ? ' ' + note : ''}, open System settings`}
+      aria-label={`Platform health ${readState === 'checked' ? state.label : state.label.toLowerCase()}, open System settings`}
     >
       <StatusWord {...state} />
-      {note ? (
-        <span className="platform-health-pill__note">{` ${note}`}</span>
-      ) : null}
     </Link>
+  )
+}
+
+function isUrgent({ id, urgent, occurredAt }: HealthStripCondition) {
+  if (urgent !== undefined) return urgent
+  return (
+    occurredAt !== undefined ||
+    id.startsWith('credential:') ||
+    id.startsWith('maintenance:') ||
+    (id.startsWith('nodes:') &&
+      ![
+        'nodes:clock-step',
+        'nodes:tls-unobserved',
+        'nodes:superseded-waiting',
+      ].includes(id))
   )
 }
 
@@ -917,27 +1026,8 @@ export function HealthStrip({
   // including when two event times differ by less than a millisecond.
   const latest = emergency[0]
   const count = emergency.length
-  // Keep stopped work, credential alarms and emergency events in view.
-  // Group repeated provider and delivery notices without losing their remedies.
-  const routine = health.filter(({ id }) =>
-    /^(advisory|notification):/u.test(id),
-  )
-  const urgent = health.filter((item) => !routine.includes(item))
-  const warnings = (items: readonly HealthStripCondition[]) =>
-    items.map((condition) => (
-      <li key={condition.id}>
-        {condition.message}{' '}
-        {condition.href !== null ? (
-          isRunbookHref(condition.href) ? (
-            <a href={condition.href} target="_blank" rel="noopener noreferrer">
-              {condition.linkLabel ?? 'Review'}
-            </a>
-          ) : (
-            <Link to={condition.href}>{condition.linkLabel ?? 'Review'}</Link>
-          )
-        ) : null}
-      </li>
-    ))
+  const urgent = health.filter(isUrgent)
+  if (urgent.length === 0 && count === 0) return null
   return (
     <section
       className="platform-health-banner"
@@ -949,8 +1039,11 @@ export function HealthStrip({
           Platform health needs attention
         </h2>
         <ul>
-          {warnings(urgent)}
-          {warnings(routine.slice(0, 1))}
+          {urgent.map((condition) => (
+            <li key={condition.id}>
+              {condition.message} <AlertLink condition={condition} />
+            </li>
+          ))}
           {latest?.occurredAt === undefined ? null : (
             <li>
               {`${count} emergency access ${count === 1 ? 'event' : 'events'}${latest.moreEmergencyEvents ? ' shown' : ''}. Latest: `}
@@ -977,16 +1070,6 @@ export function HealthStrip({
             </li>
           )}
         </ul>
-        {routine.length > 1 && (
-          <details>
-            <summary>
-              {routine.length - 1} more{' '}
-              {routine.length === 2 ? 'warning' : 'warnings'}
-            </summary>
-            <ul>{warnings(routine.slice(1))}</ul>
-          </details>
-        )}
-        <Link to="/settings/system">Open System settings</Link>
       </div>
       {onDismiss === undefined ? null : (
         <button

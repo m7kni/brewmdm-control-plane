@@ -26,6 +26,7 @@ import {
   sectionIcons,
 } from './Navigation'
 import {
+  AlertContext,
   HealthBanner,
   PlatformHealthProvider,
   ShellHealthPill,
@@ -340,7 +341,11 @@ function ShellFrame() {
         }
         subheader={
           <>
-            {!deviceGroupScoped && <HealthBanner />}
+            {!deviceGroupScoped && (
+              <div className="platform-health-slot">
+                <HealthBanner />
+              </div>
+            )}
             <Breadcrumbs recordTitle={recordTitle} />
             <SectionTabs narrow />
             <SetupReturnLink />
@@ -371,6 +376,7 @@ function ShellFrame() {
         >
           <PageHeaderSlot.Provider value={headingSlot}>
             <DeviceRecordTitle.Provider value={publishRecordTitle}>
+              {!deviceGroupScoped && <AlertContext />}
               <Outlet />
             </DeviceRecordTitle.Provider>
           </PageHeaderSlot.Provider>

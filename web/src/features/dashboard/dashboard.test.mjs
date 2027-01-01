@@ -1225,7 +1225,7 @@ test('retained shared evidence does not attest a quiet refresh', async () => {
   }
 })
 
-test('the platform health strip shows only while something fails and links to Settings > System', () => {
+test('notification failures stay in the header and never add a strip', () => {
   assert.equal(
     renderInRouter(createElement(HealthStrip, { conditions: [] })),
     '',
@@ -1242,11 +1242,7 @@ test('the platform health strip shows only while something fails and links to Se
       ],
     }),
   )
-  assert.match(markup, /Platform health needs attention/u)
-  assert.match(
-    markup,
-    /<a href="\/settings\/system"[^>]*>Open System settings<\/a>/u,
-  )
+  assert.equal(markup, '')
 })
 
 test('maintenance health banner includes only actionable persisted conditions', () => {
@@ -1277,7 +1273,8 @@ test('maintenance health banner includes only actionable persisted conditions', 
       {
         id: 'maintenance:quota',
         message: 'quota maintenance needs attention.',
-        href: '/settings/system',
+        urgent: false,
+        href: '/settings/governance',
       },
     ],
   )
@@ -1444,7 +1441,11 @@ test('the TLS chain alarm joins the health banner like the other credential life
   assert.deepEqual(tls, {
     id: 'credential:tls-chain',
     message: 'TLS certificate chain expires within 14 days.',
-    href: '/settings/system',
+    href: new URL(
+      '../../guide/self-hosting/renewal-calendar/#tls-chain-expiry-alarm',
+      adeTokenRenewalRunbookHref,
+    ).href,
+    linkLabel: 'Renew server certificates',
   })
   assert.deepEqual(
     credentialAlarmHealthConditions({
