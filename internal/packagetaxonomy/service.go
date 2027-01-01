@@ -395,7 +395,7 @@ func (service *Service) authorized(ctx context.Context, session auth.Session, op
 		return operation(tx)
 	})
 	if err != nil {
-		if errors.Is(err, ErrForbidden) || errors.Is(err, ErrInvalidInput) || errors.Is(err, ErrNotFound) {
+		if errors.Is(err, ErrForbidden) || errors.Is(err, ErrInvalidInput) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrUnclassified) {
 			return err
 		}
 		return ErrUnavailable

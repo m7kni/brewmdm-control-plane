@@ -74,12 +74,12 @@ import {
   conflictFallback,
   nameNeedsRepairMessage,
   editReadFailure,
+  editBlockMessage,
   editMissingFailure,
   freshOwnerEditMessage,
   identifierTaken,
   loadFailedMessage,
   targetsUnknownMessage,
-  notEditableMessage,
   capabilityMessage,
   assignPartialMessage,
   failedMessage,
@@ -369,18 +369,56 @@ export function ConfigurationEditPage() {
   if (configurationId === undefined) return <NotFoundPage subject="page" />
   if (family !== 'declaration')
     return (
-      <section className="flex flex-col gap-3 px-6 py-8">
-        <p role="alert" className="m-0">
-          <StatusWord status="info" /> {notEditableMessage}
-        </p>
-        <div>
-          <Button variant="secondary" href="/library">
+      <UnsupportedConfigurationEdit
+        key={configurationId}
+        configurationId={configurationId}
+      />
+    )
+  return (
+    <BuilderWorkspace
+      key={`${scope.key}:${configurationId}`}
+      editId={configurationId}
+    />
+  )
+}
+
+function UnsupportedConfigurationEdit({
+  configurationId,
+}: {
+  readonly configurationId: string
+}) {
+  const [name, setName] = useState<string | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    void readLibraryEntry(configurationId, controller.signal).then(
+      (entry) => {
+        const item = entry.items.find(
+          (candidate) => candidate.id === configurationId,
+        )
+        if (item !== undefined && !controller.signal.aborted)
+          setName(displayName(item))
+      },
+      () => {},
+    )
+    return () => controller.abort()
+  }, [configurationId])
+
+  return (
+    <div className="flex flex-col">
+      <Header
+        title={`Edit ${name ?? `configuration ${configurationId}`}`}
+        back={
+          <Button variant="ghost" href="/library">
             ‹ Configuration
           </Button>
-        </div>
-      </section>
-    )
-  return <BuilderWorkspace key={scope.key} editId={configurationId} />
+        }
+      />
+      <FailureCard
+        failure={{ kind: 'not-editable', reason: 'unsupported-editor' }}
+        onRetry={() => undefined}
+      />
+    </div>
+  )
 }
 
 function Steps({
@@ -484,7 +522,7 @@ function FailureCard({
     case 'not-editable':
       return (
         <p role="alert" className="m-0 px-6 py-3">
-          <StatusWord status="info" /> {notEditableMessage}
+          <StatusWord status="info" /> {editBlockMessage(failure.reason)}
         </p>
       )
     case 'partial':
@@ -1205,6 +1243,7 @@ function BuilderWorkspace({
   }, [relayFormAvailable, relayScope, stagedRelay])
   // False when the assignments walk failed, so the saved targets are unknown.
   const [targetsKnown, setTargetsKnown] = useState(true)
+  const [editName, setEditName] = useState<string | null>(null)
   const [editLoadFailure, setEditLoadFailure] = useState<
     SaveFailure | 'not-found' | null
   >(null)
@@ -1281,15 +1320,18 @@ function BuilderWorkspace({
       .catch(async (error: unknown) => {
         if (controller.signal.aborted) return
         let failure = editReadFailure(error)
-        if (failure === 'not-found') {
-          try {
-            failure = editMissingFailure(
-              await readLibrary(controller.signal),
-              editId,
-            )
-          } catch {
-            // An unreadable library cannot establish that the item exists.
-          }
+        try {
+          const entry = await readLibraryEntry(editId, controller.signal)
+          const item = entry.items.find(
+            (candidate) =>
+              candidate.kind === 'declaration' && candidate.id === editId,
+          )
+          if (item !== undefined && !controller.signal.aborted)
+            setEditName(displayName(item))
+          if (failure === 'not-found')
+            failure = editMissingFailure(entry, editId)
+        } catch {
+          // An unreadable library entry cannot establish that the item exists.
         }
         if (!controller.signal.aborted) setEditLoadFailure(failure)
       })
@@ -1986,7 +2028,7 @@ function BuilderWorkspace({
               ‹ Configuration
             </Button>
           }
-          title="Configuration"
+          title={`${editId === undefined ? 'Duplicate' : 'Edit'} ${editName ?? `configuration ${sourceId}`}`}
         />
         {editLoadFailure === 'not-found' ? (
           <NotFoundPage subject="page" />
