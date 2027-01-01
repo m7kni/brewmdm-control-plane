@@ -46,7 +46,11 @@ export function consoleAction(name: string) {
 // never reach the SDK. Exclude authentication and secret-handling routes.
 const excluded =
   /(?:^|\/)(?:session|access|auth|login|credentials?|(?:api-)?tokens?|secrets?|recovery|step-up)(?:\/|$)/u
-export function observeRequest(path: string, method: string) {
+export function observeRequest(
+  path: string,
+  method: string,
+  background: boolean,
+) {
   const observer = current
   if (!observer || !path.startsWith('/api/v1/') || excluded.test(path)) return
   const view = observer.currentView()
@@ -60,6 +64,7 @@ export function observeRequest(path: string, method: string) {
         performance.now() - start,
         response?.headers.get('X-Request-ID') ?? undefined,
         view,
+        background,
       )
     } catch {
       // Diagnostics cannot affect the result of a request.

@@ -275,6 +275,24 @@ func TestDashboardOperationsTileIgnoresOldTerminalTargets(t *testing.T) {
 	assertLatestFailure(finished, finishedAt)
 	seedFailure(operation, "dashboard-operation-tie-three", finishedAt)
 	assertLatestFailure(uuid.Nil, finishedAt)
+	seedFailure(seedOperation(), "dashboard-old-failure", now.Add(-26*time.Hour))
+	dashboard, err = service.Dashboard(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(dashboard.Operations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var summary struct {
+		CompletedFailures struct {
+			Count      int
+			ObservedAt time.Time
+		}
+	}
+	if err := json.Unmarshal(data, &summary); err != nil || summary.CompletedFailures.Count != 1 || summary.CompletedFailures.ObservedAt.Before(now) {
+		t.Fatalf("completed failures = %s, %v", data, err)
+	}
 }
 
 func TestDashboardCountsOnlyAgentsBehindTheActiveRelease(t *testing.T) {

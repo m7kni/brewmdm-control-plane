@@ -132,6 +132,14 @@ test(
   async () => {
     const sourceOperation = makeOperation(sourceOperationId, {
       nextCursor: 'unfiltered-page-2',
+      failureGroups: [
+        {
+          platform: 'macos',
+          outcome: 'prediction-unavailable-or-ambiguous',
+          policyUnchanged: true,
+          count: 2,
+        },
+      ],
     })
     const retriedOperation = makeOperation(retriedAllOperationId, {
       state: 'active',
@@ -232,6 +240,13 @@ test(
         })
         await expect(dialog).toContainText('3 devices (2 failed, 1 expired)')
         await expect(dialog).toContainText('include-self-updating')
+        await expect(dialog).toContainText('2 devices')
+        await expect(dialog).toContainText(
+          'Homebrew could not preview the change',
+        )
+        await expect(dialog).toContainText(
+          'policy is unchanged since the last attempt',
+        )
         await dialog
           .getByRole('button', { name: 'Retry operation', exact: true })
           .click()

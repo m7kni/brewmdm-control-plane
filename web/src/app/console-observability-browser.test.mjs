@@ -206,17 +206,18 @@ async function visitDevices(page) {
   ).toBeVisible()
 }
 
-async function readFixture(page) {
-  const response = await page.evaluate(async () => {
+async function readFixture(page, background = false) {
+  const response = await page.evaluate(async (poll) => {
     const result = await fetch(
       '/api/v1/wirecanary-request?token=wirecanary-secret',
+      poll ? { headers: { 'X-BrewMDM-Background': '1' } } : undefined,
     )
     return [
       result.status,
       result.headers.get('X-Request-ID'),
       await result.json(),
     ]
-  })
+  }, background)
   assert.deepEqual(response, [202, requestID, { result: 'wirecanary-body' }])
 }
 
@@ -437,4 +438,55 @@ test('collector failure leaves navigation and same-origin responses intact', asy
   await visitDevices(page)
   await readFixture(page)
   assert.deepEqual(blocked, [])
+})
+
+test('background polls stay measurable without keeping the operator session alive', async (t) => {
+  const { page, fields, spans, wire, apiHeaders } = await open(t, {
+    replay: false,
+  })
+  await check.poll(() => fields('session_start').length).toBe(1)
+  const start = Date.now()
+  const reads = () =>
+    wire.flatMap(({ body }) =>
+      (body.events ?? [])
+        .filter(
+          ({ name, attributes }) =>
+            name === 'console.request' && attributes.request_id === requestID,
+        )
+        .map(({ attributes }) => ({
+          kind: attributes.request_kind,
+          session: body.meta.session.id,
+        })),
+    )
+  for (const at of [6, 12]) {
+    await page.clock.setFixedTime(new Date(start + at * 60000))
+    await readFixture(page, true)
+  }
+  await check.poll(() => reads().length).toBe(2)
+  await page.clock.setFixedTime(new Date(start + 16 * 60000))
+  await readFixture(page)
+  await check.poll(() => reads().length).toBe(3)
+  const [first, second, manual] = reads()
+  assert.equal(first.session, second.session)
+  assert.notEqual(second.session, manual.session)
+  const expected = ['background', 'background', 'foreground']
+  assert.deepEqual(
+    reads().map((item) => item.kind),
+    expected,
+  )
+  assert.deepEqual(
+    apiHeaders.map((h) => h['x-brewmdm-background']),
+    ['1', '1', undefined],
+  )
+  const kinds = () =>
+    spans()
+      .map((span) =>
+        Object.fromEntries(
+          span.attributes.map(({ key, value }) => [key, value.stringValue]),
+        ),
+      )
+      .filter((attrs) => attrs['request.id'] === requestID)
+      .map((attrs) => attrs['request.kind'])
+  await check.poll(kinds).toEqual(expected)
+  assert.doesNotMatch(JSON.stringify(wire), /wirecanary/)
 })

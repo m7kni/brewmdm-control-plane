@@ -214,6 +214,7 @@ func addOwnerDashboardOpenAPI(document map[string]any) {
 	})
 	schemas["DashboardOperationsV1"] = closedOpenAPIObject([]string{"running", "queued", "recentlyFailed", "observedAt"}, map[string]any{
 		"running": count, "queued": count, "recentlyFailed": count, "observedAt": observedAt,
+		"completedFailures": closedOpenAPIObject([]string{"count", "observedAt"}, map[string]any{"count": count, "observedAt": map[string]any{"type": "string", "format": "date-time"}}),
 		"latestFailure": closedOpenAPIObject([]string{"operationId", "observedAt"}, map[string]any{
 			"operationId": map[string]any{"type": []string{"string", "null"}, "format": "uuid", "description": "Null when the latest failed targets belong to different operations."},
 			"observedAt":  map[string]any{"type": "string", "format": "date-time", "description": "Latest failed target terminal observation in the last 24 hours."},

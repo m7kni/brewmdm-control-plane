@@ -219,6 +219,69 @@ test('a fleet Audit reader with scoped operations can read events without export
   )
 })
 
+test('an Audit reader filters sign-in names without guessing unnamed actors', async () => {
+  const name = 'Fixture Sign-In Person'
+  const deletedActor = '22222222-2222-4222-8222-222222222222'
+  const eventType = 'user.authenticated'
+  const named = {
+    ...auditEvent(eventType, 'fixture-sso-event', fixtureUser),
+    actorUserName: name,
+  }
+  const unnamed = auditEvent(eventType, 'fixture-removed-event', deletedActor)
+  const timelineActors = []
+  await withConsole(
+    ['audit.read'],
+    (url) => {
+      if (url.pathname === timelinePath) {
+        const actor = url.searchParams.get('actor')
+        timelineActors.push(actor)
+        return {
+          json: {
+            items: actor === fixtureUser ? [named] : [named, unnamed],
+            hasMore: false,
+            windowTruncated: false,
+            windowToken: 'fixture-window',
+            nextCursor: '',
+          },
+        }
+      }
+      if (url.pathname === '/api/v1/audit-events/people')
+        return {
+          json: {
+            items:
+              url.searchParams.get('q') === 'sign-in pers'
+                ? [{ id: fixtureUser, name }]
+                : [],
+          },
+        }
+      if (url.pathname === '/api/v1/audit-events/export-event-types')
+        return { json: { items: [eventType] } }
+    },
+    async (page, origin) => {
+      await page.goto(origin + auditPath)
+      const table = page.getByRole('table', { name: 'Audit event timeline' })
+      await expect(table.getByText(name, { exact: true })).toBeVisible()
+      await expect(
+        table.getByText('Person (name unavailable)', { exact: true }),
+      ).toBeVisible()
+      const person = page.getByRole('searchbox', { name: 'Find a person' })
+      await person.fill('sign-in pers')
+      await page
+        .getByRole('combobox', { name: 'Actor', exact: true })
+        .selectOption({ label: name })
+      await page.getByRole('button', { name: 'Apply actor' }).click()
+      await expect(
+        table.getByText('Person (name unavailable)', { exact: true }),
+      ).toHaveCount(0)
+      await expect(table.getByText(name, { exact: true })).toBeVisible()
+      assert.equal(timelineActors.at(-1), fixtureUser)
+      assert.equal(new URL(page.url()).searchParams.get('actor'), fixtureUser)
+      assert.ok(!page.url().includes('sign-in+pers'))
+    },
+    { role: 'auditor', ownerAuthority: false },
+  )
+})
+
 test(
   'the Audit log shows local command outcomes from the reporting device',
   { timeout: 60_000 },
@@ -270,7 +333,7 @@ test(
             .getByRole('button', { name: 'View', exact: true })
             .nth(index)
             .click()
-          const details = page.getByRole('complementary', {
+          const details = page.getByRole('dialog', {
             name: 'Audit event details',
           })
           await expect(
@@ -285,7 +348,9 @@ test(
           await expect(
             details.getByText('Fixture Mac', { exact: true }).first(),
           ).toBeVisible()
-          await details.getByRole('button', { name: 'Close details' }).click()
+          await details
+            .getByRole('button', { name: 'Close Audit event details' })
+            .click()
         }
       },
     )
@@ -376,9 +441,14 @@ test(
         await timeline
           .getByRole('button', { name: 'View', exact: true })
           .click()
+        const details = page.getByRole('dialog', {
+          name: 'Audit event details',
+        })
         await expect(
-          timeline.getByRole('link', { name: second.id }),
+          details.getByRole('link', { name: second.id }),
         ).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(details).toHaveCount(0)
         await actor.selectOption({ label: 'System' })
         await expect(exportButton).toBeDisabled()
 
@@ -407,7 +477,7 @@ test(
             timeline.getByRole('button', { name: 'Previous' }),
           ).toBeDisabled()
           await expect(
-            timeline.getByRole('complementary', {
+            page.getByRole('dialog', {
               name: 'Audit event details',
             }),
           ).toHaveCount(0)
@@ -465,6 +535,76 @@ test(
           .click()
         await expect(retained.getByLabel('Format')).toHaveValue('csv')
       },
+    )
+  },
+)
+
+test(
+  'an audit event opens in view and Escape returns focus to its row',
+  { timeout: 60_000 },
+  async () => {
+    const eventType = 'operation.created'
+    const events = Array.from({ length: 40 }, (_, index) =>
+      auditEvent(eventType, `fixture-event-${index}`),
+    )
+    await withConsole(
+      ['audit.read'],
+      (url) => {
+        if (url.pathname === timelinePath)
+          return {
+            json: {
+              items: events,
+              hasMore: false,
+              windowTruncated: false,
+              windowToken: 'fixture-window',
+              nextCursor: '',
+            },
+          }
+        if (url.pathname === '/api/v1/audit-events/people')
+          return { json: { items: [] } }
+        if (url.pathname === '/api/v1/audit-events/export-event-types')
+          return { json: { items: [eventType] } }
+      },
+      async (page, origin) => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(origin + auditPath)
+        const table = page.getByRole('table', { name: 'Audit event timeline' })
+        const rowAction = table
+          .getByRole('button', { name: 'View', exact: true })
+          .first()
+        await expect(rowAction).toBeInViewport()
+        const currentScroll = () =>
+          page
+            .locator('tbody tr')
+            .first()
+            .evaluate((row) => {
+              const positions = [window.scrollY]
+              for (
+                let parent = row.parentElement;
+                parent;
+                parent = parent.parentElement
+              )
+                positions.push(parent.scrollTop)
+              return positions
+            })
+        const before = await currentScroll()
+        await rowAction.click()
+        await expect(
+          page.getByRole('link', { name: events[0].id }),
+        ).toBeInViewport()
+        assert.deepEqual(await currentScroll(), before)
+        const details = page.getByRole('dialog', {
+          name: 'Audit event details',
+        })
+        await expect(
+          details.getByRole('heading', { name: 'Audit event details' }),
+        ).toBeInViewport()
+        await page.keyboard.press('Escape')
+        await expect(details).toHaveCount(0)
+        await expect(rowAction).toBeFocused()
+        assert.deepEqual(await currentScroll(), before)
+      },
+      { role: 'auditor', ownerAuthority: false },
     )
   },
 )
@@ -573,13 +713,15 @@ test(
           .first()
           .getByRole('button', { name: 'View', exact: true })
           .click()
-        const details = page.getByRole('complementary', {
+        const details = page.getByRole('dialog', {
           name: 'Audit event details',
         })
         await expect(
           details.getByText(events[0].id, { exact: true }),
         ).toBeVisible()
-        await details.getByRole('button', { name: 'Close details' }).click()
+        await details
+          .getByRole('button', { name: 'Close Audit event details' })
+          .click()
         await expect(details).toHaveCount(0)
         await expect(search).toHaveValue('operation')
         await expect(rows).toHaveCount(events.length)
@@ -923,9 +1065,12 @@ describe('mounted audit export completion', { timeout: 90_000 }, () => {
   test('a replacement session cannot export the old timeline window', async () => {
     await withAuditFixture(async (page) => {
       await openNextPage(page)
-      await page.getByRole('button', { name: 'View', exact: true }).click()
       await expectOldActor(page)
       await expect(currentExport(page)).toBeEnabled()
+      await page.getByRole('button', { name: 'View', exact: true }).click()
+      await expect(
+        page.getByRole('dialog', { name: 'Audit event details' }),
+      ).toContainText(oldActorName)
       await replaceSession(page)
 
       // A DOM click does not wait for an enabled button as Playwright would.
@@ -938,7 +1083,7 @@ describe('mounted audit export completion', { timeout: 90_000 }, () => {
       await expect(currentExport(page)).toBeDisabled()
       await expect(oldActor(page)).toHaveCount(0)
       await expect(
-        page.getByRole('complementary', { name: 'Audit event details' }),
+        page.getByRole('dialog', { name: 'Audit event details' }),
       ).toHaveCount(0)
       await expect(page.getByText('Page 1', { exact: true })).toBeVisible()
       await expect
@@ -1320,7 +1465,7 @@ test(
           Object.fromEntries(exactQuery),
         )
         await page.getByRole('button', { name: 'View', exact: true }).click()
-        const details = page.getByRole('complementary', {
+        const details = page.getByRole('dialog', {
           name: 'Audit event details',
         })
         await expect(
@@ -2077,7 +2222,7 @@ for (const theme of ['light', 'dark']) {
           await timeline
             .getByRole('button', { name: 'View', exact: true })
             .click()
-          const details = timeline.getByRole('complementary', {
+          const details = page.getByRole('dialog', {
             name: 'Audit event details',
           })
           await expect(details).toContainText('Audit log record')
@@ -2139,7 +2284,7 @@ for (const theme of ['light', 'dark']) {
           await timeline
             .getByRole('button', { name: 'View', exact: true })
             .click()
-          await timeline.getByRole('link', { name: eventId }).click()
+          await details.getByRole('link', { name: eventId }).click()
           await expect(page).toHaveURL(
             `${origin}${auditPath}?eventId=${eventId}`,
           )

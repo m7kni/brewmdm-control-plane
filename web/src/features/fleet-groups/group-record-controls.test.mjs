@@ -127,6 +127,183 @@ async function checkInitialDensity(
 }
 
 test(
+  'group list marks partial assignments as not counted for each role',
+  { timeout: 60_000 },
+  async (t) => {
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0, ws: false },
+    })
+    t.after(() => server.close())
+    await server.listen()
+    const browser = await chromium.launch({
+      headless: true,
+      ...browserLaunchOptions(),
+    })
+    t.after(() => browser.close())
+
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    const layer = {
+      id: zebraId,
+      kind: 'profile-layer',
+      name: 'Fixture standalone layer',
+      relation: 'targeted',
+    }
+    const directGroup = { ...group, id: alpineId, name: 'Fixture direct group' }
+    const choicesPath = '/api/v1/mdm/cohorts/sources'
+    let owner = true
+    let choicesFailed = false
+    let choicesReads = 0
+    let assignedReads = 0
+    await page.route('**/*', async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (url.origin !== origin) return route.abort()
+      const path = url.pathname
+      if (!path.startsWith('/api/')) return route.continue()
+      if (request.method() !== 'GET') return route.abort()
+      if (path === '/api/v1/session')
+        return route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+          },
+          json: {
+            authenticated: true,
+            userId: owner ? actorId : unknownId,
+            displayName: 'Fixture operator',
+            role: owner ? 'owner' : 'auditor',
+            ownerAuthority: owner,
+            capabilities: owner
+              ? [
+                  'device-groups.read',
+                  'fleet.read',
+                  'operations.read',
+                  'brewfiles.manage',
+                ]
+              : ['device-groups.read'],
+            scope: 'general',
+            idleExpiresAt: '2099-12-10T12:00:00Z',
+            absoluteExpiresAt: '2099-12-10T12:00:00Z',
+          },
+        })
+      if (path === '/api/v1/device-groups')
+        return route.fulfill({
+          json: { items: [group, directGroup], nextCursor: null },
+        })
+      if (path === choicesPath) {
+        choicesReads++
+        if (choicesFailed) return route.fulfill({ status: 503, json: {} })
+        return route.fulfill({
+          json: {
+            asOf: saved,
+            complete: true,
+            sources: [
+              { id: zebraId, kind: 'profile', name: 'Fixture toolkit' },
+            ],
+            devices: [],
+            groups: [],
+            workloads: [
+              {
+                id: zebraId,
+                kind: 'profile',
+                sourceId: zebraId,
+                includeGroups: [directGroup.id],
+                excludeGroups: [],
+              },
+            ],
+          },
+        })
+      }
+      if (path === '/api/v1/brewfiles')
+        return route.fulfill({ json: { items: [] } })
+      if (path === '/api/v1/mdm/builder/library')
+        return route.fulfill({
+          json: { status: 'empty', readAt: saved, items: [] },
+        })
+      if (path === apiPath)
+        return route.fulfill({
+          json: {
+            result: {
+              group,
+              revision: revision(group.currentRevision),
+              replayed: false,
+              endpointMembers,
+            },
+          },
+        })
+      if (path === `${apiPath}/assigned-items`) {
+        assignedReads++
+        return route.fulfill({
+          json: {
+            groupId,
+            items: owner ? [layer] : [],
+            restricted: !owner,
+            truncated: false,
+          },
+        })
+      }
+      return route.fulfill({ status: 404, json: { error: 'not-found' } })
+    })
+
+    const list = page.getByRole('table', { name: 'Saved device groups' })
+    const row = (name) => list.getByRole('row').filter({ hasText: name })
+    const layerGroup = row(group.name)
+    const direct = row(directGroup.name)
+    const assignedLink = layerGroup.getByRole('link', { name: 'Not counted' })
+    const table = page.getByRole('table', {
+      name: 'Items assigned to this group',
+    })
+
+    await page.goto(`${origin}/devices/groups`)
+    await expect(direct).toContainText(
+      'Fixture toolkit (Configuration profile)',
+    )
+    await expect(layerGroup).toContainText('Not counted')
+    await expect(direct).toContainText('Not counted')
+    await expect(layerGroup).toContainText('Layers are not included')
+    await expect(
+      list.getByRole('cell', { name: 'None', exact: true }),
+    ).toHaveCount(0)
+    assert.equal(assignedReads, 0)
+
+    await assignedLink.click()
+    await expect(table.getByText(layer.name, { exact: true })).toBeVisible()
+    await expect(table.getByText('Standing profile layer')).toBeVisible()
+
+    choicesFailed = true
+    await page.goto(`${origin}/devices/groups`)
+    await page
+      .getByRole('button', { name: 'Assignment coverage notes' })
+      .click()
+    await expect(
+      page.getByText(/assigned to groups could not be loaded/u),
+    ).toBeVisible()
+    await expect(assignedLink).toBeVisible()
+    await expect(direct).toContainText('Not counted')
+    await expect(direct).not.toContainText('Fixture toolkit')
+
+    const priorReads = choicesReads
+    owner = false
+    await page.goto(`${origin}/devices/groups`)
+    await page
+      .getByRole('button', { name: 'Assignment coverage notes' })
+      .click()
+    await expect(
+      page.getByText(/Your role cannot read the profiles/u),
+    ).toBeVisible()
+    await expect(layerGroup).toContainText('Layers are not included')
+    await expect(direct).toContainText('Not counted')
+    await assignedLink.click()
+    await expect(
+      table.getByText('No assignments to show for this group.'),
+    ).toBeVisible()
+    await expect(table.getByText(layer.name, { exact: true })).toHaveCount(0)
+    assert.equal(choicesReads, priorReads)
+  },
+)
+
+test(
   'group record controls sort loaded rows and keep search during reads',
   { timeout: 90_000 },
   async (t) => {

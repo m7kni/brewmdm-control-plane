@@ -215,24 +215,37 @@ func (service *Service) People(ctx context.Context, search string) ([]PersonOpti
 	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '1500ms'`); err != nil {
 		return fail(obs.ReadStageConfigure, err)
 	}
-	if actor, ok := auth.AdmittedAgent(ctx); ok {
+	actor, agent := auth.AdmittedAgent(ctx)
+	if agent {
 		if err := auth.RequireAgentGrant(ctx, tx, actor, authz.AuditRead, false); err != nil {
 			return nil, err
 		}
 	}
+	search = strings.TrimSpace(search)
 	rows, err := tx.Query(ctx, `SELECT id::text, COALESCE(display_name, id::text) FROM users
 		WHERE $1::text = '' OR strpos(lower(display_name), lower($1)) > 0 OR id::text = $1
-		ORDER BY lower(display_name) NULLS LAST, id LIMIT $2`, strings.TrimSpace(search), TimelinePageSize)
+		ORDER BY lower(display_name) NULLS LAST, id LIMIT $2`, search, TimelinePageSize)
 	if err != nil {
 		return fail(obs.ReadStagePage, err)
 	}
-	defer rows.Close()
 	result, err := pgx.CollectRows(rows, pgx.RowToStructByPos[PersonOption])
 	if err != nil {
 		return fail(obs.ReadStagePage, err)
 	}
 	if result == nil {
 		result = []PersonOption{}
+	}
+	if agent || service.ssoProfiles == nil {
+		return result, nil
+	}
+	if err := service.labelPeople(ctx, tx, result); err != nil && (search != "" || ctx.Err() != nil) {
+		return fail(obs.ReadStagePage, err)
+	}
+	if search != "" {
+		result, err = service.appendSSONameMatches(ctx, tx, result, search)
+		if err != nil {
+			return fail(obs.ReadStagePage, err)
+		}
 	}
 	return result, nil
 }

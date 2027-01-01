@@ -3,22 +3,6 @@
   background: var(--color-bg-canvas);
 }
 
-.app-shell__skip-link {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 50;
-  padding: var(--space-2) var(--space-3);
-  color: var(--color-fg-on-accent);
-  background: var(--color-bg-accent);
-  border-radius: var(--radius-control);
-  transform: translateY(calc(var(--space-16) * -1));
-}
-
-.app-shell__skip-link:focus {
-  transform: translateY(var(--space-2));
-}
-
 .appearance-control__heading {
   margin: 0;
   color: var(--color-fg-muted);

@@ -1,3 +1,7 @@
+import {
+  pendingHomebrew,
+  pendingManagedApps,
+} from '../requests/pending-requests'
 import { useEffect, useMemo, useState } from 'react'
 import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -59,28 +63,18 @@ function useAttentionRead<T>(
 }
 
 async function readCataloguePending(options: ConsoleReadOptions) {
-  const page = await createCatalogueRequestsApiClient().listRequests(
-    { state: 'pending' },
+  const page = await pendingHomebrew(
+    createCatalogueRequestsApiClient(),
     options,
   )
-  return {
-    count: page.items.filter(({ state }) => state === 'pending').length,
-    more: page.nextCursor !== null,
-  }
+  return { count: page.items.length, more: page.nextCursor !== null }
 }
-
 async function readManagedAppsPending(options: ConsoleReadOptions) {
-  const page = await createOwnerApiClient().selfService.readRequests(
-    undefined,
-    undefined,
+  const page = await pendingManagedApps(
+    createOwnerApiClient().selfService,
     options,
-    { state: 'awaiting-approval' },
   )
-  return {
-    count: page.items.filter(({ state }) => state === 'awaiting-approval')
-      .length,
-    more: page.nextCursor !== null,
-  }
+  return { count: page.items.length, more: page.nextCursor !== null }
 }
 
 async function readRemediationHalt(options: ConsoleReadOptions) {

@@ -248,7 +248,7 @@ func ownerResponseFixtures() map[string]any {
 			Liveness: &ownerread.DashboardLiveness{Current: 1, NeverSeen: int64Ptr(0), ObservedAt: &now,
 				CurrentByManagement: &ownerread.DashboardManagementCounts{AgentOnly: 1}, StaleByManagement: &ownerread.DashboardManagementCounts{}},
 			PolicyDeviation: &ownerread.DashboardPolicyDeviation{DashboardCount: ownerread.DashboardCount{Count: 1, ObservedAt: &now}, ByManagement: &ownerread.DashboardManagementCounts{AgentOnly: 1}},
-			Operations:      &ownerread.DashboardOperations{Running: 1, Queued: 1, RecentlyFailed: 1, ObservedAt: &now},
+			Operations:      &ownerread.DashboardOperations{CompletedFailures: &ownerread.DashboardCount{Count: 1, ObservedAt: &now}, Running: 1, Queued: 1, RecentlyFailed: 1, ObservedAt: &now},
 		},
 		"getHomebrewComplianceHistory": ownerread.ComplianceHistoryPage{DeviceID: deviceID, Items: []ownerread.ComplianceHistoryItem{{ExecutionID: executionID, Operation: "install", TargetKind: "formula", TargetIdentity: identity, EffectiveRevision: 1, Outcome: "executed-contained", Status: "compliant", AcceptedAt: now}}, NextCursor: nil},
 		"getDeviceTimeline":            ownerread.TimelinePage{DeviceID: deviceID, Items: []ownerread.TimelineItem{{Kind: "enrollment", OccurredAt: now}}, NextCursor: nil},

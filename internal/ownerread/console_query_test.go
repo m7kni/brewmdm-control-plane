@@ -149,7 +149,7 @@ func TestFleetListAcceptsOnlyClosedActiveLivenessFilters(t *testing.T) {
 }
 
 func TestFleetListAcceptsOnlyClosedDashboardFilters(t *testing.T) {
-	for _, key := range []string{"agentReleaseMismatch", "policyDeviation", "retired"} {
+	for _, key := range []string{"agentReleaseMismatch", "policyDeviation"} {
 		query, err := normalizeDeviceListQuery(ListQuery{Filters: map[string]string{key: "true"}})
 		if err != nil || query.Filters[key] != "true" {
 			t.Fatalf("normalize %s=true = %#v, %v", key, query, err)
@@ -159,6 +159,18 @@ func TestFleetListAcceptsOnlyClosedDashboardFilters(t *testing.T) {
 				t.Fatalf("invalid %s=%s error = %v, want invalid input", key, value, err)
 			}
 		}
+	}
+}
+
+func TestFleetListAcceptsOnlyClosedRetirementFilters(t *testing.T) {
+	for _, value := range []string{"true", "false"} {
+		query, err := normalizeDeviceListQuery(ListQuery{Filters: map[string]string{"retired": value}})
+		if err != nil || query.Filters["retired"] != value {
+			t.Fatalf("normalize retired=%s = %#v, %v", value, query, err)
+		}
+	}
+	if _, err := normalizeDeviceListQuery(ListQuery{Filters: map[string]string{"retired": "unknown"}}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("invalid retired filter error = %v, want invalid input", err)
 	}
 }
 

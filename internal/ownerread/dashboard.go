@@ -104,11 +104,12 @@ type DashboardPolicyDevice struct {
 }
 
 type DashboardOperations struct {
-	Running        int64                      `json:"running"`
-	Queued         int64                      `json:"queued"`
-	RecentlyFailed int64                      `json:"recentlyFailed"`
-	ObservedAt     *time.Time                 `json:"observedAt"`
-	LatestFailure  *DashboardOperationFailure `json:"latestFailure,omitempty"`
+	CompletedFailures *DashboardCount            `json:"completedFailures,omitempty"`
+	Running           int64                      `json:"running"`
+	Queued            int64                      `json:"queued"`
+	RecentlyFailed    int64                      `json:"recentlyFailed"`
+	ObservedAt        *time.Time                 `json:"observedAt"`
+	LatestFailure     *DashboardOperationFailure `json:"latestFailure,omitempty"`
 }
 
 // DashboardOperationFailure identifies the latest failed-target observation.
@@ -189,6 +190,8 @@ func (service *Service) Dashboard(ctx context.Context, session auth.Session) (Da
 		}
 		if capabilities.Has(authz.OperationsRead) {
 			var tile DashboardOperations
+			var completed DashboardCount
+			var completedBy time.Time
 			var observed, failedAt pgtype.Timestamptz
 			var operationID *string
 			batch.Queue(`
@@ -206,10 +209,24 @@ SELECT running, queued, recently_failed, observed_at, failed_at,
        CASE WHEN failed_at IS NOT NULL THEN (
            SELECT CASE WHEN min(operation_id::text) = max(operation_id::text) THEN min(operation_id::text) END
            FROM operation_targets WHERE state='failed' AND terminal_at=summary.failed_at
-       ) END
+       ) END,
+       (SELECT count(*) FROM (
+           SELECT operation_id FROM operation_targets
+           GROUP BY operation_id
+           HAVING bool_or(state='failed')
+              AND NOT bool_or(state IN ('queued','offered','acknowledged','running'))
+              AND max(terminal_at) BETWEEN statement_timestamp()-interval '24 hours' AND statement_timestamp()
+       ) AS completed), statement_timestamp()
 FROM summary`).QueryRow(func(row pgx.Row) error {
-				if err := row.Scan(&tile.Running, &tile.Queued, &tile.RecentlyFailed, &observed, &failedAt, &operationID); err != nil {
+				if err := row.Scan(&tile.Running, &tile.Queued, &tile.RecentlyFailed, &observed, &failedAt, &operationID, &completed.Count, &completedBy); err != nil {
 					return fmt.Errorf("dashboard operations: %w", err)
+				}
+				// Only a drill-through needs a fixed end of the window. An empty
+				// dashboard must not acquire a new timestamp on every poll.
+				if completed.Count > 0 {
+					completedBy = completedBy.UTC()
+					completed.ObservedAt = &completedBy
+					tile.CompletedFailures = &completed
 				}
 				tile.ObservedAt = dashboardObservedAt(observed)
 				if failureTime := dashboardObservedAt(failedAt); failureTime != nil {

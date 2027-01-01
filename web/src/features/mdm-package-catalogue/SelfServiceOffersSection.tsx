@@ -150,7 +150,9 @@ export function SelfServiceOffersSection({
       <h3 id="signed-package-self-service">Self-service</h3>
       {!deviceGroupScoped && hasCapability('fleet.read') ? (
         <p>
-          <Link to={consoleHref('requests')}>View managed app requests</Link>
+          <Link to={consoleHref('requests', undefined, { view: 'tools' })}>
+            View managed app requests
+          </Link>
         </p>
       ) : null}
       {offers === 'loading' ? (

@@ -633,6 +633,10 @@
         "unknownPosture": 0
       },
       "operations": {
+        "completedFailures": {
+          "count": 1,
+          "observedAt": "2026-08-08T10:00:00Z"
+        },
         "running": 1,
         "queued": 1,
         "recentlyFailed": 1,

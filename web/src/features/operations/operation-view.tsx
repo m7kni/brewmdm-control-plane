@@ -1,3 +1,4 @@
+import { outcomeHint, presentation } from '../../lib/homebrew-outcomes'
 import { useUnsavedChanges } from '../../components/unsaved-changes'
 import type { OperationDeviceReturn } from './activity-links'
 import { skippedTargetsNotice } from '../../lib/skipped-targets'
@@ -71,6 +72,8 @@ import {
   tooManyDevicesRefusal,
 } from './operation-presentation'
 import type {
+  FailureCause,
+  FailureGroup,
   CampaignV1,
   OperationDetailV1,
   CaskUpgradePolicy,
@@ -404,11 +407,18 @@ export function OperationFilters({
         ? undefined
         : {
             key: 'state',
-            label: `State: ${state}`,
+            label: `State: ${state === 'completed-with-failures' ? 'Completed with failures' : state}`,
             onRemove: () => {
               setState('')
               apply({ state: undefined })
             },
+          },
+      filters.completedBy === undefined
+        ? undefined
+        : {
+            key: 'completedBy',
+            label: `Completed in the 24 hours to ${filters.completedBy}`,
+            onRemove: () => apply({ completedBy: undefined }),
           },
       endpointId.trim() === ''
         ? undefined
@@ -495,6 +505,9 @@ export function OperationFilters({
                 Cancelled
               </NativeSelectOption>
               <NativeSelectOption value="terminal">Complete</NativeSelectOption>
+              <NativeSelectOption value="completed-with-failures">
+                Completed with failures
+              </NativeSelectOption>
             </NativeSelect>
           </Field>
           <details className="operations-page__endpoint-filter">
@@ -566,6 +579,7 @@ export function OperationCreatePanel({
   open,
   onCreate,
   initialTargetEndpointIDs,
+  inventoryUpgrade,
   operationListQuery,
 }: {
   readonly api: OperationsApiClient
@@ -576,16 +590,28 @@ export function OperationCreatePanel({
   readonly open: boolean
   readonly onCreate: () => Promise<void>
   readonly initialTargetEndpointIDs?: readonly string[]
+  readonly inventoryUpgrade?: {
+    readonly kind: PackageKind
+    readonly identity: string
+    readonly installed: string
+    readonly target: string
+    readonly deviceId: string
+  }
   readonly operationListQuery?: string
 }) {
   const intentKey = useRef(createIntentKeyHolder())
-  const [packageKind, setPackageKind] = useState<PackageKind>('formula')
-  const [operationKind, setOperationKind] =
-    useState<OperationKind>('homebrew-install')
+  const [packageKind, setPackageKind] = useState<PackageKind>(
+    inventoryUpgrade?.kind ?? 'formula',
+  )
+  const [operationKind, setOperationKind] = useState<OperationKind>(
+    inventoryUpgrade ? 'homebrew-upgrade' : 'homebrew-install',
+  )
   const [caskUpgradePolicy, setCaskUpgradePolicy] = useState<
     CaskUpgradePolicy | undefined
   >()
-  const [packageIdentity, setPackageIdentity] = useState('')
+  const [packageIdentity, setPackageIdentity] = useState(
+    inventoryUpgrade?.identity ?? '',
+  )
   const [targetEndpointIds, setTargetEndpointIds] = useState<readonly string[]>(
     initialTargetEndpointIDs ?? [],
   )
@@ -627,12 +653,13 @@ export function OperationCreatePanel({
     targetMode,
   ])
   const [savedOptions, setSavedOptions] = useState(options)
+  const [savedIdentity, setSavedIdentity] = useState(packageIdentity)
   const [initialTargets, setInitialTargets] = useState(
     initialTargetEndpointIDs ?? [],
   )
   useUnsavedChanges(
     options !== savedOptions ||
-      packageIdentity !== '' ||
+      packageIdentity !== savedIdentity ||
       selectedGroupID !== '' ||
       targetEndpointIds.length !== initialTargets.length ||
       targetEndpointIds.some((id, index) => id !== initialTargets[index]),
@@ -723,6 +750,7 @@ export function OperationCreatePanel({
         setSavedOptions(options)
         setInitialTargets([])
         setPackageIdentity('')
+        setSavedIdentity('')
         setTargetEndpointIds([])
         setSelectedGroupID('')
         if ('campaignId' in created) setCreatedCampaignID(created.campaignId)
@@ -744,6 +772,18 @@ export function OperationCreatePanel({
 
   return (
     <form onSubmit={submit}>
+      {inventoryUpgrade &&
+      targetMode === 'endpoints' &&
+      targetEndpointIds.length === 1 &&
+      targetEndpointIds[0] === inventoryUpgrade.deviceId &&
+      operationKind === 'homebrew-upgrade' &&
+      packageKind === inventoryUpgrade.kind &&
+      packageIdentity === inventoryUpgrade.identity ? (
+        <p>
+          Installed: {inventoryUpgrade.installed} · Target:{' '}
+          {inventoryUpgrade.target} (last reported by this Mac)
+        </p>
+      ) : null}
       <div className="operations-page__form-grid">
         <Field id="operation-package-kind" label="Package kind">
           <NativeSelect
@@ -780,7 +820,7 @@ export function OperationCreatePanel({
           <Field
             id="operation-cask-upgrade-policy"
             label="Self-updating applications"
-            hint="Choose whether Homebrew includes applications that update themselves."
+            hint="Choose Include to upgrade applications that update themselves. Skip leaves those applications alone."
           >
             <NativeSelect
               value={caskUpgradePolicy ?? ''}
@@ -1123,6 +1163,47 @@ export function OperationDetailActions({
   )
 }
 
+function failureAdvice(cause: FailureCause, kind: PackageKind) {
+  return (
+    outcomeHint(cause.outcome, cause.platform, kind) ??
+    presentation(cause.outcome)
+  )
+}
+
+export function FailureSummary({
+  groups,
+  kind,
+  canRetry,
+}: {
+  readonly groups?: readonly FailureGroup[]
+  readonly kind: PackageKind
+  readonly canRetry: boolean
+}) {
+  if (!groups?.length) return null
+  return (
+    <div>
+      <h3 className="ui-panel__title">Failures by cause</h3>
+      <ul>
+        {groups.map((group) => (
+          <li key={group.platform + group.outcome}>
+            <strong>
+              {group.count} {group.count === 1 ? 'device' : 'devices'} (
+              {group.platform === 'linux' ? 'Linux' : 'macOS'})
+            </strong>{' '}
+            · {failureAdvice(group, kind)}
+            {canRetry && group.policyUnchanged ? (
+              <p>
+                The recorded policy is unchanged since the last attempt. Retry
+                uses the same command and package. Check the cause first.
+              </p>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function OperationDetailPanels({
   operation,
   mayReadFleet,
@@ -1152,6 +1233,11 @@ export function OperationDetailPanels({
     <Panel padding="var(--space-3)" style={{ gap: 'var(--space-2)' }}>
       <h2 className="ui-panel__title">Target outcomes</h2>
       <OperationTargetProgress operation={operation} compact />
+      <FailureSummary
+        groups={operation.failureGroups}
+        kind={operation.operation.target.kind}
+        canRetry={canRetry && canRetryOperation(operation)}
+      />
       {targetControls}
       <div className="operations-page__outcomes-table">
         <Table
@@ -1279,12 +1365,22 @@ const targetColumns = (
     render: (target) => (
       <div className="operations-page__output">
         <p>{outputManifestPresentation(target.outputManifest)}</p>
-        <p className="operations-page__muted">
-          {outputSummaryPresentation(
-            target.outputSummary,
-            target.terminalDisposition,
-          )}
-        </p>
+        {target.failureCause ? (
+          <p>
+            {failureAdvice(
+              target.failureCause,
+              operation.operation.target.kind,
+            )}
+          </p>
+        ) : null}
+        {target.outputSummary || !target.failureCause ? (
+          <p className="operations-page__muted">
+            {outputSummaryPresentation(
+              target.outputSummary,
+              target.terminalDisposition,
+            )}
+          </p>
+        ) : null}
       </div>
     ),
   },
@@ -1544,7 +1640,9 @@ export function OperationTargetProgress({
   const mixed = counts.succeeded > 0 && counts.failed + unrun > 0
   const meter = operationMeterCounts(counts)
   const progress =
-    meter.total === 0 ? null : (
+    meter.total === 0 ||
+    (counts.failed > 0 &&
+      meter.total === counts.failed + counts.succeeded) ? null : (
       <>
         <p>
           Share of active and finished targets with a result, including failures

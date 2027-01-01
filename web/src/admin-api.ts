@@ -1639,6 +1639,7 @@ export interface FleetDashboard {
     readonly running: number
     readonly queued: number
     readonly recentlyFailed: number
+    readonly completedFailures?: { readonly count: number; readonly observedAt: string }
     readonly observedAt: string | null
     readonly latestFailure?: { readonly operationId: string | null; readonly observedAt: string }
   }
@@ -5483,8 +5484,12 @@ function parseFleetDashboard(value: unknown): FleetDashboard {
 		result.liveness = tile as unknown as NonNullable<FleetDashboard['liveness']>
 	}
 	if (record.operations !== undefined) {
-		const tile = responseRecord(record.operations, ['running', 'queued', 'recentlyFailed', 'observedAt'], ['latestFailure'])
+		const tile = responseRecord(record.operations, ['running', 'queued', 'recentlyFailed', 'observedAt'], ['latestFailure', 'completedFailures'])
 		if (!isCount(tile.running) || !isCount(tile.queued) || !isCount(tile.recentlyFailed) || !isNullableUTCTimestamp(tile.observedAt)) throw ConsoleAPIError.invalidResponse()
+		if (tile.completedFailures !== undefined) {
+			const completed = exactResponseRecord(tile.completedFailures, ['count', 'observedAt'])
+			if (!isCount(completed.count) || !isUTCTimestamp(completed.observedAt)) throw ConsoleAPIError.invalidResponse()
+		}
 		if (tile.latestFailure !== undefined) {
 			const failure = exactResponseRecord(tile.latestFailure, ['operationId', 'observedAt'])
 			if (tile.recentlyFailed === 0 || !(failure.operationId === null || isCanonicalUUID(failure.operationId)) || !isUTCTimestamp(failure.observedAt)) throw ConsoleAPIError.invalidResponse()
