@@ -180,9 +180,12 @@ function LastManualProfileRetry({
         ) : deadline !== undefined ? (
           <>
             The last profile was refused. Wait until{' '}
-            <Timestamp value={{ kind: 'rfc3339', value: deadline }} />, or end
-            the hold now, then refresh before retrying with a freshly issued
-            profile. The refused file cannot be used again.
+            <Timestamp
+              preserveWireTime
+              value={{ kind: 'rfc3339', value: deadline }}
+            />
+            , or end the hold now, then refresh before retrying with a freshly
+            issued profile. The refused file cannot be used again.
           </>
         ) : state.status === 'error' || state.status === 'partial' ? (
           'Could not check the retry time. Refresh to try again.'

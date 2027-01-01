@@ -14,13 +14,20 @@ export type TimestampProps = {
   readonly value: TimestampValue
   readonly className?: string
   readonly now?: Date
+  /** Keep the recorded offset and precision on evidence and deadline elements. */
+  readonly preserveWireTime?: boolean
 }
 
 export const TableTime = createContext(false)
 const rfc3339 =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u
 
-export function Timestamp({ value, className, now }: TimestampProps) {
+export function Timestamp({
+  value,
+  className,
+  now,
+  preserveWireTime,
+}: TimestampProps) {
   const table = useContext(TableTime)
   const date = timestampDate(value)
   if (date === null)
@@ -35,7 +42,11 @@ export function Timestamp({ value, className, now }: TimestampProps) {
     <span className="ui-timestamp">
       <time
         className={machineValueClassName}
-        dateTime={date.toISOString()}
+        dateTime={
+          preserveWireTime && value.kind === 'rfc3339'
+            ? value.value
+            : date.toISOString()
+        }
         title={hover}
       >
         {table ? relativeTimestamp(date, now) : absolute}

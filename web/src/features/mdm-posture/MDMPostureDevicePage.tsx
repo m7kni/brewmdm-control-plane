@@ -148,7 +148,11 @@ export function RuleEvidenceDetails({
         <>
           {' '}
           Grace ends{' '}
-          <Timestamp value={{ kind: 'rfc3339', value: rule.graceEndsAt }} />.
+          <Timestamp
+            preserveWireTime
+            value={{ kind: 'rfc3339', value: rule.graceEndsAt }}
+          />
+          .
         </>
       )}
       {osBounds === null ? null : <> {osBounds}.</>}
@@ -220,7 +224,10 @@ export function RuleEvidenceDetails({
             <li key={`${item.source}-${item.observedAt}`}>
               {evidenceText(item, rule.state)} · {evidenceChannels[item.source]}{' '}
               ·{' '}
-              <Timestamp value={{ kind: 'rfc3339', value: item.observedAt }} />
+              <Timestamp
+                preserveWireTime
+                value={{ kind: 'rfc3339', value: item.observedAt }}
+              />
             </li>
           ))}
         </ul>
@@ -570,6 +577,7 @@ function DevicePostureRead({
             <p>
               MDM declaration status report ·{' '}
               <Timestamp
+                preserveWireTime
                 value={{ kind: 'rfc3339', value: focusedEvidence.observedAt }}
               />
             </p>
@@ -685,6 +693,7 @@ function DevicePostureRead({
                 <p>
                   Reported by the Mac agent ·{' '}
                   <Timestamp
+                    preserveWireTime
                     value={{
                       kind: 'rfc3339',
                       value: commandLineTools.collectedAt,

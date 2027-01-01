@@ -1175,7 +1175,7 @@ test('posture details lead from a reported failure to the matching rule observat
   const observedAt = view.device.verdict.rules.find(
     (rule) => rule.ruleId === 'storage-encryption',
   ).evidence[0].observedAt
-  assert.ok(record.includes(`dateTime="${new Date(observedAt).toISOString()}"`))
+  assert.ok(record.includes(`dateTime="${observedAt}"`))
 })
 
 test('the posture drawer opens the exact rule result even when no observation exists', async () => {

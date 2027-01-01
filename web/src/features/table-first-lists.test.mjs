@@ -293,9 +293,7 @@ test(
           await selected.getByRole('button', { name: 'Report details' }).click()
           await expect(details).toContainText('Upcoming at read')
           await expect(
-            details.locator(
-              `time[datetime="${new Date(readAt).toISOString()}"]`,
-            ),
+            details.locator(`time[datetime="${readAt}"]`),
           ).toBeVisible()
         } finally {
           refresh.resolve([200, { ...body, asOf: laterReadAt }])
@@ -303,9 +301,7 @@ test(
         await expect(selected).toContainText('Elapsed at read')
         await expect(details).toContainText('Elapsed at read')
         await expect(
-          details.locator(
-            `time[datetime="${new Date(laterReadAt).toISOString()}"]`,
-          ),
+          details.locator(`time[datetime="${laterReadAt}"]`),
         ).toBeVisible()
         await expect(
           details.locator(
@@ -313,9 +309,7 @@ test(
           ),
         ).toBeVisible()
         await expect(
-          details.locator(
-            `time[datetime="${new Date(deadlineAt).toISOString()}"]`,
-          ),
+          details.locator(`time[datetime="${deadlineAt}"]`),
         ).toBeVisible()
         await expect(details).toContainText('Not reached when reported')
         await expect(details.getByText(/Stale report snapshot/u)).toBeHidden()
@@ -377,16 +371,14 @@ test(
         await expect(details).toBeVisible()
         await expect(details.getByText(/Stale report snapshot/u)).toBeVisible()
         await expect(
-          details.locator(`time[datetime="${new Date(readAt).toISOString()}"]`),
+          details.locator(`time[datetime="${readAt}"]`),
         ).toBeVisible()
         await expect(details).toContainText('Upcoming at read')
         await expect(
           details.getByText('Design Mac', { exact: true }),
         ).toBeVisible()
         await expect(
-          details.locator(
-            `time[datetime="${new Date(deadlineAt).toISOString()}"]`,
-          ),
+          details.locator(`time[datetime="${deadlineAt}"]`),
         ).toBeVisible()
         await expect(
           details.getByText('Not reached when reported', { exact: false }),
@@ -449,7 +441,7 @@ test(
         ).toBeVisible()
         await expect(stale).toBeVisible()
         await expect(
-          details.locator(`time[datetime="${new Date(readAt).toISOString()}"]`),
+          details.locator(`time[datetime="${readAt}"]`),
         ).toBeVisible()
 
         await details
@@ -461,9 +453,7 @@ test(
         ).toBeVisible()
         await expect(stale).toBeHidden()
         await expect(
-          details.locator(
-            `time[datetime="${new Date(laterReadAt).toISOString()}"]`,
-          ),
+          details.locator(`time[datetime="${laterReadAt}"]`),
         ).toBeVisible()
       },
     )
@@ -489,9 +479,7 @@ test(
             .click()
           await selected.getByRole('button', { name: 'Report details' }).click()
           await expect(
-            details.locator(
-              `time[datetime="${new Date(readAt).toISOString()}"]`,
-            ),
+            details.locator(`time[datetime="${readAt}"]`),
           ).toBeVisible()
         } finally {
           refresh.resolve([
@@ -504,7 +492,7 @@ test(
         ).toBeVisible()
         await expect(details.getByText(/Stale report snapshot/u)).toBeVisible()
         await expect(
-          details.locator(`time[datetime="${new Date(readAt).toISOString()}"]`),
+          details.locator(`time[datetime="${readAt}"]`),
         ).toBeVisible()
         await expect(details).toContainText('Blocking app reported')
       },

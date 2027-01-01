@@ -414,6 +414,7 @@ export function PPPCEditor({
                   <li key={revision.id}>
                     {revision.displayName} · <code>{revision.id}</code> ·{' '}
                     <Timestamp
+                      preserveWireTime
                       value={{ kind: 'rfc3339', value: revision.createdAt }}
                     />{' '}
                     <EditorRevisionDownloadButton

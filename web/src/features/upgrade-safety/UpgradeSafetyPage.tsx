@@ -329,7 +329,11 @@ export function UpgradeSafetyReports({
       )}
       {page.items.length > 0 && (
         <p>
-          Read at <Timestamp value={{ kind: 'rfc3339', value: page.asOf }} />
+          Read at{' '}
+          <Timestamp
+            preserveWireTime
+            value={{ kind: 'rfc3339', value: page.asOf }}
+          />
         </p>
       )}
       {page.truncated && (
@@ -355,7 +359,10 @@ function ReportedDeadline({
   if (report.deadlineAt === null) return timing
   return (
     <>
-      <Timestamp value={{ kind: 'rfc3339', value: report.deadlineAt }} />{' '}
+      <Timestamp
+        preserveWireTime
+        value={{ kind: 'rfc3339', value: report.deadlineAt }}
+      />{' '}
       {timing}
       <br />
       {upgradeDeadlineDispositions[report.deadlineDisposition]}
@@ -374,8 +381,11 @@ function ReportReceived({
   if (Date.parse(acceptedAt) > now.getTime()) {
     return (
       <>
-        <Timestamp value={{ kind: 'rfc3339', value: acceptedAt }} /> (age
-        unavailable)
+        <Timestamp
+          preserveWireTime
+          value={{ kind: 'rfc3339', value: acceptedAt }}
+        />{' '}
+        (age unavailable)
       </>
     )
   }
@@ -407,7 +417,12 @@ function UpgradeReportDrawer({
           { label: 'Package', value: packageLabel(selected) },
           {
             label: 'Read at',
-            value: <Timestamp value={{ kind: 'rfc3339', value: asOf }} />,
+            value: (
+              <Timestamp
+                preserveWireTime
+                value={{ kind: 'rfc3339', value: asOf }}
+              />
+            ),
           },
           {
             label: 'Reported state',

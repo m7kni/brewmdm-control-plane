@@ -310,6 +310,7 @@ export function RegisterLocationForm({
             <dt>Token expiry reported by Apple (local time)</dt>
             <dd>
               <Timestamp
+                preserveWireTime
                 value={{ kind: 'rfc3339', value: preview.expiresAt }}
               />
             </dd>

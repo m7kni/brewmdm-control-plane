@@ -124,7 +124,10 @@ export function ExportComparisonResult({ result, error }: View) {
         Recorded Git revision{' '}
         <code className="break-all">{result.sourceRevision}</code>
         {' · '}Compared{' '}
-        <Timestamp value={{ kind: 'rfc3339', value: result.comparedAt }} />
+        <Timestamp
+          preserveWireTime
+          value={{ kind: 'rfc3339', value: result.comparedAt }}
+        />
       </p>
       {result.resources.length > 0 ? (
         <Table

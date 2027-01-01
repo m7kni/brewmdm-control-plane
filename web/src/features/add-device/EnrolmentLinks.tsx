@@ -341,7 +341,10 @@ export function EnrolmentLinks() {
           {page === null ? null : (
             <p>
               Link service, read at{' '}
-              <Timestamp value={{ kind: 'rfc3339', value: page.observedAt }} />
+              <Timestamp
+                preserveWireTime
+                value={{ kind: 'rfc3339', value: page.observedAt }}
+              />
             </p>
           )}
         </div>
@@ -381,6 +384,7 @@ export function EnrolmentLinks() {
                     </td>
                     <td>
                       <Timestamp
+                        preserveWireTime
                         value={{ kind: 'rfc3339', value: link.expiresAt }}
                       />
                     </td>
