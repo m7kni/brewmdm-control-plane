@@ -102,6 +102,8 @@ import {
   correlatedMDMEnrolmentId,
   loadDeviceMDMIdentity,
 } from '../mdm-configuration/load-device-mdm-identity'
+import type { PendingLifecycleReceipt } from '../mdm-enrolments/enrolment-lifecycle'
+import { LifecycleReceiptRecovery } from './LifecycleReceiptRecovery'
 import { MDMCommandHistory } from '../mdm-enrolments/MDMCommandHistory'
 import { SecurityBaselinePanel } from '../security-baseline/security-baseline-panel'
 import { ComplianceSection } from './device-detail-compliance-panel'
@@ -167,7 +169,12 @@ export function DeviceDetailPage() {
   const [lifecycleVisit, setLifecycleVisit] = useState<{
     owner: { deviceId: string | undefined; session: object }
     receipt: LifecycleReceipt | null
-  }>(() => ({ owner: { deviceId, session: sessionIdentity }, receipt: null }))
+    pending: readonly PendingLifecycleReceipt[]
+  }>(() => ({
+    owner: { deviceId, session: sessionIdentity },
+    receipt: null,
+    pending: [],
+  }))
   const { owner: lifecycleOwner } = lifecycleVisit
   const ownsLifecycleReceipt =
     lifecycleOwner.deviceId === deviceId &&
@@ -176,16 +183,43 @@ export function DeviceDetailPage() {
     setLifecycleVisit({
       owner: { deviceId, session: sessionIdentity },
       receipt: null,
+      pending: [],
     })
   const lifecycleReceipt = ownsLifecycleReceipt ? lifecycleVisit.receipt : null
   const lifecycleReceiptRef = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     if (lifecycleReceipt) lifecycleReceiptRef.current?.focus()
   }, [lifecycleReceipt])
-  const receiveLifecycleReceipt = (enrolmentId: string, message: ReactNode) =>
+  const receiveLifecycleReceipt = useCallback(
+    (enrolmentId: string, message: ReactNode, requestKey: string) =>
+      setLifecycleVisit((current) =>
+        current.owner === lifecycleOwner
+          ? {
+              ...current,
+              receipt: { enrolmentId, message },
+              pending: current.pending.filter(({ key }) => key !== requestKey),
+            }
+          : current,
+      ),
+    [lifecycleOwner],
+  )
+  const recordPendingLifecycle = useCallback(
+    (request: PendingLifecycleReceipt) =>
+      setLifecycleVisit((current) =>
+        current.owner === lifecycleOwner &&
+        !current.pending.some(({ key }) => key === request.key)
+          ? { ...current, pending: [...current.pending, request] }
+          : current,
+      ),
+    [lifecycleOwner],
+  )
+  const dismissPendingLifecycle = (requestKey: string) =>
     setLifecycleVisit((current) =>
       current.owner === lifecycleOwner
-        ? { ...current, receipt: { enrolmentId, message } }
+        ? {
+            ...current,
+            pending: current.pending.filter(({ key }) => key !== requestKey),
+          }
         : current,
     )
   const workspaceGeneration = useRef(0)
@@ -568,6 +602,19 @@ export function DeviceDetailPage() {
                 {lifecycleReceipt.message}
               </p>
             )}
+            {ownsLifecycleReceipt &&
+            !appleMDMDisabled &&
+            hasCapability('identity.manage')
+              ? lifecycleVisit.pending.map((request) => (
+                  <LifecycleReceiptRecovery
+                    key={request.key}
+                    request={request}
+                    api={ownerApi}
+                    onRecovered={receiveLifecycleReceipt}
+                    onDismiss={dismissPendingLifecycle}
+                  />
+                ))
+              : null}
             {workspace.device.platform === 'macos' &&
             mayReviewLinks(
               hasFleetCapability('device-groups.manage'),
@@ -675,6 +722,7 @@ export function DeviceDetailPage() {
                     detail={mdmVisit.detail}
                     verified={linkedMDM !== null}
                     onLifecycleCompleted={receiveLifecycleReceipt}
+                    onLifecycleUncertain={recordPendingLifecycle}
                     tab={tab}
                   />
                 </Suspense>

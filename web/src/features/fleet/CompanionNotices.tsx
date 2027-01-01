@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import {
   Button,
   CreateDialog,
@@ -25,16 +25,18 @@ import {
   type NoticeTarget,
 } from './companion-notices-api'
 
-const api = createCompanionNoticesAPI()
+const defaultApi = createCompanionNoticesAPI()
 
 export function SendCompanionNotice({
   target,
   targetName,
   onQueued,
+  api = defaultApi,
 }: {
   readonly target: NoticeTarget
   readonly targetName: string
   readonly onQueued?: () => void
+  readonly api?: typeof defaultApi
 }) {
   const id = useId()
   const [intent] = useState(() => createIntentKeyHolder())
@@ -228,6 +230,7 @@ export function DeviceNoticePanel({
   canSend,
   canRead,
   managementApp = false,
+  pairedFetch,
 }: {
   readonly deviceId: string
   readonly name: string
@@ -235,7 +238,15 @@ export function DeviceNoticePanel({
   readonly canRead: boolean
   /** The target is an iPhone or iPad whose management app reads messages. */
   readonly managementApp?: boolean
+  readonly pairedFetch?: typeof fetch
 }) {
+  const api = useMemo(
+    () =>
+      pairedFetch
+        ? createCompanionNoticesAPI({ fetch: pairedFetch })
+        : defaultApi,
+    [pairedFetch],
+  )
   // Mount the history query only when the session can read receipts.
   return canRead ? (
     <DeviceNoticeHistory
@@ -243,6 +254,7 @@ export function DeviceNoticePanel({
       name={name}
       canSend={canSend}
       managementApp={managementApp}
+      api={api}
     />
   ) : (
     <Panel>
@@ -250,6 +262,7 @@ export function DeviceNoticePanel({
       <SendCompanionNotice
         target={{ kind: 'device', id: deviceId }}
         targetName={name}
+        api={api}
       />
     </Panel>
   )
@@ -260,11 +273,13 @@ function DeviceNoticeHistory({
   name,
   canSend,
   managementApp,
+  api,
 }: {
   readonly deviceId: string
   readonly name: string
   readonly canSend: boolean
   readonly managementApp: boolean
+  readonly api: typeof defaultApi
 }) {
   const { state, reload } = useConsoleQuery({
     key: deviceId,
@@ -290,6 +305,7 @@ function DeviceNoticeHistory({
             target={{ kind: 'device', id: deviceId }}
             targetName={name}
             onQueued={reload}
+            api={api}
           />
         )}
       </header>

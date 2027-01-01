@@ -50,6 +50,9 @@ func (s *Service) Retire(ctx context.Context, r RetirementRequest) (RetirementRe
 		}
 		return receipt, nil
 	}
+	if r.ReceiptOnly {
+		return RetirementReceipt{}, ErrConflict
+	}
 	channel, err := retirementTarget(ctx, tx, r.EnrolmentID)
 	if err != nil {
 		return RetirementReceipt{}, err

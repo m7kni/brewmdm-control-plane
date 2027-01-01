@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -13,6 +14,7 @@ import {
   createOwnerApiClient,
   type MDMDeclarativeFact,
   type MDMFleetEnrolmentDetail,
+  type OwnerApiClient,
   type MDMInventoryQueryType,
 } from '../../admin-api'
 import {
@@ -29,6 +31,12 @@ import { useCapabilities } from '../../auth/CapabilityContext'
 import { DeviceNoticePanel } from '../fleet/CompanionNotices'
 import { mayReviewLinks, SuggestedLinkReview } from '../fleet/SuggestedLinks'
 import { consoleRoutes, consoleRouteVisible } from '../../app/route-manifest'
+import {
+  isUncertainLifecycleResult,
+  UnverifiedEnrolmentPair,
+  unverifiedPairMessage,
+  usePairedEnrolmentSubmit,
+} from '../device-record/paired-enrolment-write'
 import { useVerifiedDeviceWorkspace } from '../device-record/use-verified-device-workspace'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import type { DeviceRecordTabId } from '../device-record/device-record-tabs'
@@ -61,6 +69,7 @@ import { EnrolmentOverviewSide } from './enrolment-overview-side'
 import { OperatorMetadataPanel } from './OperatorMetadataPanel'
 import { EnrolmentIdentityReplacement } from './EnrolmentIdentityReplacement'
 import { EnrolmentLifecycleActions } from './EnrolmentLifecycleActions'
+import type { PendingLifecycleReceipt } from './enrolment-lifecycle'
 import { LastReportedLocation, LostModeActions } from './lost-mode'
 import { SettingsCommandActions } from './settings-commands'
 import { LogicalNameEditor } from '../fleet/LogicalNameEditor'
@@ -140,6 +149,8 @@ export interface EnrolmentRecordProps {
   readonly detail: MDMFleetEnrolmentDetail
   readonly embeddedTab?: DeviceRecordTabId
   readonly verifiedAgentId?: string
+  readonly actionApi?: OwnerApiClient
+  readonly pairedFetch?: typeof fetch
   readonly workspaceUncertain?: boolean
   readonly onNativeReview?: (open: boolean) => void
   readonly busy: boolean
@@ -158,6 +169,7 @@ export interface EnrolmentRecordProps {
   readonly onLifecycleCompleted: (
     enrolmentId: string,
     message: ReactNode,
+    requestKey: string,
   ) => void
   readonly onLifecycleRefused: (enrolmentId: string) => void
 }
@@ -283,7 +295,10 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
           className="device-record__overview-side"
           aria-label="Device summary"
         >
-          <EnrolmentOverviewSide detail={detail} api={ownerApi} />
+          <EnrolmentOverviewSide
+            detail={detail}
+            api={props.actionApi ?? ownerApi}
+          />
         </aside>
       </div>
     )
@@ -412,10 +427,12 @@ function ManagementAppNotices({
   deviceId,
   name,
   active,
+  pairedFetch,
 }: {
   readonly deviceId: string
   readonly name: string
   readonly active: boolean
+  readonly pairedFetch?: typeof fetch
 }) {
   const { hasCapability } = useCapabilities()
   const canSend = active && hasCapability('operations.create')
@@ -427,6 +444,7 @@ function ManagementAppNotices({
       canSend={canSend}
       canRead={canRead}
       managementApp
+      pairedFetch={pairedFetch}
     />
   ) : null
 }
@@ -436,7 +454,7 @@ function sectionBody(
   props: EnrolmentRecordProps,
   deviceName: string,
 ) {
-  const { detail } = props
+  const { detail, actionApi = ownerApi, pairedFetch } = props
   const enrolmentId = detail.enrolment.enrolmentId
   switch (id) {
     case 'effective-configuration':
@@ -450,13 +468,14 @@ function sectionBody(
             <h2>Details</h2>
             <LogicalNameEditor
               detail={detail}
+              pairedFetch={pairedFetch}
               onSaved={props.onNameSaved ?? props.onRefresh}
             />
             <FactList items={enrolmentDetailItems(detail)} />
             <EnrolmentIdentityReplacement
               detail={detail}
               deviceName={deviceName}
-              api={ownerApi}
+              api={actionApi}
               busy={props.busy}
               setBusy={props.setBusy}
               onRefresh={props.onRefreshIdentity}
@@ -466,12 +485,14 @@ function sectionBody(
           !detail.personallyOwned ? (
             <OperatorMetadataPanel
               id={enrolmentId}
+              pairedFetch={pairedFetch}
               active={detail.enrolment.state === 'active'}
             />
           ) : null}
           {detail.managementApp !== undefined ? (
             <ManagementAppNotices
               deviceId={enrolmentId}
+              pairedFetch={pairedFetch}
               name={deviceName}
               active={detail.enrolment.state === 'active'}
             />
@@ -482,7 +503,7 @@ function sectionBody(
       return (
         <SetupProgressPanel
           key={`setup-progress-${enrolmentId}`}
-          api={ownerApi.setupProgress}
+          api={actionApi.setupProgress}
           source="enrolment"
           id={enrolmentId}
           recordSnapshot={detail}
@@ -490,14 +511,18 @@ function sectionBody(
       )
     case 'groups':
       return (
-        <EnrolmentGroups detail={detail.enrolment} deviceName={deviceName} />
+        <EnrolmentGroups
+          detail={detail.enrolment}
+          deviceName={deviceName}
+          readOnly={pairedFetch !== undefined}
+        />
       )
     case 'reported-location':
       return detail.lostMode === null ? null : (
         <LastReportedLocation
           enrolmentId={enrolmentId}
           lostMode={detail.lostMode}
-          api={ownerApi}
+          api={actionApi}
         />
       )
     case 'lifecycle':
@@ -509,7 +534,7 @@ function sectionBody(
           ade={detail.enrolment.ade}
           serialNumber={detail.enrolment.serialNumber}
           removeManagement={detail.removeManagement}
-          api={ownerApi}
+          api={actionApi}
           busy={props.busy}
           setBusy={props.setBusy}
           onConfirmationOpenChange={props.onNativeReview}
@@ -553,7 +578,7 @@ function sectionBody(
         <DeviceAppInstallsPanel
           key={`app-installs-${enrolmentId}`}
           enrolmentId={enrolmentId}
-          api={ownerApi.appsCatalogue}
+          api={actionApi.appsCatalogue}
         />
       )
     case 'app-auto-patch':
@@ -568,6 +593,7 @@ function sectionBody(
         <DeviceManagedAppRequests
           key={`self-service-${enrolmentId}`}
           mac={{ enrolmentId }}
+          api={actionApi.selfService}
         />
       )
     case 'certificates':
@@ -639,7 +665,7 @@ function sectionBody(
           key={`activation-lock-${enrolmentId}`}
           enrolmentId={enrolmentId}
           deviceName={deviceName}
-          api={ownerApi}
+          api={actionApi}
         />
       )
     case 'recovery-lock':
@@ -648,7 +674,7 @@ function sectionBody(
           key={`recovery-lock-${enrolmentId}`}
           enrolmentId={enrolmentId}
           deviceName={deviceName}
-          api={ownerApi}
+          api={actionApi}
         />
       )
     case 'local-admin':
@@ -657,7 +683,7 @@ function sectionBody(
           key={`local-admin-${enrolmentId}`}
           enrolmentId={enrolmentId}
           deviceName={deviceName}
-          api={ownerApi}
+          api={actionApi}
         />
       )
     case 'filevault-recovery-key':
@@ -667,7 +693,7 @@ function sectionBody(
           enrolmentId={enrolmentId}
           deviceName={deviceName}
           locator={detail.fileVaultReveal}
-          api={ownerApi}
+          api={actionApi}
         />
       )
     case 'profile-deliveries':
@@ -679,8 +705,8 @@ function sectionBody(
             key={`package-delivery-${enrolmentId}`}
             enrolmentId={enrolmentId}
             deviceName={deviceName}
-            api={ownerApi.packageDelivery}
-            catalogue={ownerApi.packageCatalogue}
+            api={actionApi.packageDelivery}
+            catalogue={actionApi.packageCatalogue}
             onAgentDelivery={props.onRefresh}
           />
           {(detail.agentPackages !== undefined ||
@@ -697,18 +723,18 @@ function sectionBody(
     case 'enrolment-history':
       return <EnrolmentHistory detail={detail} />
     case 'mdm-command-history':
-      return <MDMCommandHistory enrolmentId={enrolmentId} api={ownerApi} />
+      return <MDMCommandHistory enrolmentId={enrolmentId} api={actionApi} />
     case 'beta-policy':
       return detail.enrolment.serialNumber === null ? null : (
         <DeviceBetaPolicy
           key={enrolmentId}
           serialNumber={detail.enrolment.serialNumber}
           os={detail.enrolment.platform === 'macos' ? 'macOS' : 'iOS'}
-          api={ownerApi.ade}
+          api={actionApi.ade}
         />
       )
     case 'ade-observations':
-      return <ADEPanel api={ownerApi.ade} enrolmentId={enrolmentId} />
+      return <ADEPanel api={actionApi.ade} enrolmentId={enrolmentId} />
   }
 }
 
@@ -1005,6 +1031,7 @@ const actionCategories = [
 
 function DeviceActions({
   detail,
+  actionApi = ownerApi,
   actionVisit,
   busy,
   setBusy,
@@ -1053,7 +1080,7 @@ function DeviceActions({
               enrolmentId={enrolmentId}
               deviceName={deviceName}
               lostMode={detail.lostMode}
-              api={ownerApi}
+              api={actionApi}
               busy={busy}
               setBusy={setBusy}
             />
@@ -1194,7 +1221,7 @@ function DeviceActions({
             returnToService={
               returnOpen ? (returnChoices ?? undefined) : undefined
             }
-            api={ownerApi}
+            api={actionApi}
             busy={busy}
             setBusy={setBusy}
             onClose={() => {
@@ -1209,7 +1236,7 @@ function DeviceActions({
               enrolmentId={enrolmentId}
               deviceName={deviceName}
               settingsCommands={detail.settingsCommands}
-              api={ownerApi}
+              api={actionApi}
               busy={busy}
               setBusy={setBusy}
             />
@@ -1403,6 +1430,7 @@ export function MDMEnrolmentDetailPage() {
 export function VerifiedMDMRecordTab({
   agentDeviceId,
   onLifecycleCompleted,
+  onLifecycleUncertain,
   verified,
   detail,
   tab,
@@ -1412,12 +1440,20 @@ export function VerifiedMDMRecordTab({
   readonly agentDeviceId: string
   readonly tab: DeviceRecordTabId
   readonly onLifecycleCompleted: EnrolmentRecordProps['onLifecycleCompleted']
+  readonly onLifecycleUncertain: (request: PendingLifecycleReceipt) => void
 }) {
   return (
     <EnrolmentDetail
       key={detail.enrolment.enrolmentId}
       enrolmentId={detail.enrolment.enrolmentId}
-      embedded={{ detail, tab, verified, agentDeviceId, onLifecycleCompleted }}
+      embedded={{
+        detail,
+        tab,
+        verified,
+        agentDeviceId,
+        onLifecycleCompleted,
+        onLifecycleUncertain,
+      }}
     />
   )
 }
@@ -1429,6 +1465,7 @@ function EnrolmentDetail({
   readonly enrolmentId: string | undefined
   readonly embedded?: {
     readonly onLifecycleCompleted: EnrolmentRecordProps['onLifecycleCompleted']
+    readonly onLifecycleUncertain: (request: PendingLifecycleReceipt) => void
     readonly agentDeviceId: string
     readonly verified: boolean
     readonly detail: MDMFleetEnrolmentDetail
@@ -1436,7 +1473,7 @@ function EnrolmentDetail({
   }
 }) {
   const location = useLocation()
-  const { appleMDMDisabled, hasCapability } = useCapabilities()
+  const { appleMDMDisabled, hasCapability, sessionIdentity } = useCapabilities()
   const [nativeReview, setNativeReview] = useState(false)
   const keepNativeVisit = useCallback((open: boolean) => {
     if (open) setNativeReview(true)
@@ -1473,6 +1510,61 @@ function EnrolmentDetail({
     enrolmentId,
     currentRecord,
   )
+  const agentId = embedded?.agentDeviceId
+  const onLifecycleUncertain = embedded?.onLifecycleUncertain
+  const submit = usePairedEnrolmentSubmit(
+    ownerApi,
+    agentId,
+    enrolmentId,
+    sessionIdentity,
+    embedded?.verified,
+  )
+  const pairedFetch = useCallback<typeof fetch>(
+    (input, init) => {
+      const method =
+        init?.method ?? (input instanceof Request ? input.method : 'GET')
+      return method.toUpperCase() === 'GET'
+        ? fetch(input, init)
+        : submit(() => fetch(input, init))
+    },
+    [submit],
+  )
+  const pairedApi = useMemo<OwnerApiClient | undefined>(() => {
+    if (agentId === undefined) return undefined
+    return {
+      ...createOwnerApiClient({ fetch: pairedFetch }),
+      retireMDMEnrolment(target, key) {
+        return submit(async () => {
+          try {
+            return await ownerApi.retireMDMEnrolment(target, key)
+          } catch (error) {
+            if (isUncertainLifecycleResult(error))
+              onLifecycleUncertain?.({
+                action: 'retire',
+                enrolmentId: target,
+                key,
+              })
+            throw error
+          }
+        }, target)
+      },
+      releaseMDMEnrolmentChannel(target, key) {
+        return submit(async () => {
+          try {
+            return await ownerApi.releaseMDMEnrolmentChannel(target, key)
+          } catch (error) {
+            if (isUncertainLifecycleResult(error))
+              onLifecycleUncertain?.({
+                action: 'release',
+                enrolmentId: target,
+                key,
+              })
+            throw error
+          }
+        }, target)
+      },
+    }
+  }, [agentId, pairedFetch, submit, onLifecycleUncertain])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<ReactNode>('')
   const showNotice = (message: string, commandUuid?: string) => {
@@ -1555,10 +1647,11 @@ function EnrolmentDetail({
     setNotice('')
     try {
       if (action !== 'inventory' && action !== 'declarative-sync') return
+      const api = pairedApi ?? ownerApi
       const commandUuid =
         action === 'inventory'
-          ? await ownerApi.refreshMDMInventory(enrolmentId)
-          : await ownerApi.syncDeclarativeManagement(enrolmentId)
+          ? await api.refreshMDMInventory(enrolmentId)
+          : await api.syncDeclarativeManagement(enrolmentId)
       if (current.active && request === current.generation)
         showNotice(
           action === 'inventory'
@@ -1566,14 +1659,16 @@ function EnrolmentDetail({
             : 'Request accepted into the queue. Device acknowledgement and fresh facts are still pending.',
           commandUuid,
         )
-    } catch {
+    } catch (error) {
       if (current.active && request === current.generation)
         setNotice(
-          'Request was not accepted. Refresh availability and authenticate again if required.',
+          error instanceof UnverifiedEnrolmentPair
+            ? unverifiedPairMessage
+            : 'Request was not accepted. Refresh availability and authenticate again if required.',
         )
     } finally {
       // A newer read supersedes the notice, not this visit's busy action.
-      if (current.active) setBusy(false)
+      setBusy(false)
     }
   }
   const confirmPower = async (action: PowerAction): Promise<boolean> => {
@@ -1594,12 +1689,14 @@ function EnrolmentDetail({
     setBusy(true)
     setNotice('')
     try {
-      const commandUuid = await queueRemoteOperation(
-        enrolmentId,
-        powerCommands[action],
-        '',
-        request.key,
-      )
+      const queue = () =>
+        queueRemoteOperation(
+          enrolmentId,
+          powerCommands[action],
+          '',
+          request.key,
+        )
+      const commandUuid = await (embedded ? submit(queue) : queue())
       if (!current.active) return false
       delete powerRequests.current[action]
       showNotice(
@@ -1609,6 +1706,10 @@ function EnrolmentDetail({
       return true
     } catch (error) {
       if (!current.active) return false
+      if (error instanceof UnverifiedEnrolmentPair) {
+        setNotice(unverifiedPairMessage)
+        return false
+      }
       const failure = remoteOperationFailure(error)
       if (failure.kind === 'unknown') request.uncertain = true
       setNotice(
@@ -1620,15 +1721,19 @@ function EnrolmentDetail({
       )
       return false
     } finally {
-      if (current.active) setBusy(false)
+      setBusy(false)
     }
   }
-  const lifecycleCompleted = (completedId: string, message: ReactNode) => {
+  const lifecycleCompleted: EnrolmentRecordProps['onLifecycleCompleted'] = (
+    completedId,
+    message,
+    key,
+  ) => {
     if (completedId !== enrolmentId) return
     // A poll can hide the embedded record while a submitted request settles.
     // The agent visit owns its receipt regardless of the current proof.
     if (embedded) {
-      embedded.onLifecycleCompleted(completedId, message)
+      embedded.onLifecycleCompleted(completedId, message, key)
       return
     }
     if (!visit.current?.active) return
@@ -1671,6 +1776,8 @@ function EnrolmentDetail({
         <EnrolmentRecord
           detail={detail}
           embeddedTab={embedded?.tab}
+          actionApi={pairedApi}
+          pairedFetch={embedded ? pairedFetch : undefined}
           onNativeReview={embedded ? undefined : keepNativeVisit}
           verifiedAgentId={
             embedded?.verified ? embedded.agentDeviceId : undefined

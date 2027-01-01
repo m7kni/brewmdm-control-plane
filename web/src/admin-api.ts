@@ -1982,9 +1982,9 @@ export interface OwnerApiClient {
   requestMDMRemoveManagement(enrolmentId: string, idempotencyKey: string): Promise<string>
   requestMDMACMEReplacement(enrolmentId: string, expectedIdentity: string, idempotencyKey: string): Promise<string>
   approveMDMEnrolmentReturn(enrolmentId: string, requestId: string): Promise<void>
-  releaseMDMEnrolmentChannel(enrolmentId: string, idempotencyKey: string): Promise<MDMEnrolmentChannelRelease>
+  releaseMDMEnrolmentChannel(enrolmentId: string, idempotencyKey: string, options?: { readonly receiptOnly: true }): Promise<MDMEnrolmentChannelRelease>
   endMDMEnrolmentHold(issuanceId: string, idempotencyKey: string): Promise<MDMEnrolmentHoldEnd>
-  retireMDMEnrolment(enrolmentId: string, idempotencyKey: string): Promise<MDMEnrolmentRetirement>
+  retireMDMEnrolment(enrolmentId: string, idempotencyKey: string, options?: { readonly receiptOnly: true }): Promise<MDMEnrolmentRetirement>
   getMDMInactiveRetirementSettings(): Promise<MDMInactiveRetirementSettingsRead>
   updateMDMInactiveRetirementSettings(update: MDMInactiveRetirementSettingsUpdate): Promise<MDMInactiveRetirementSettingsRead>
   getMDMInactiveRetirementCandidates(): Promise<MDMInactiveRetirementCandidates>
@@ -2459,11 +2459,11 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         { method: 'POST', body: { enrolmentId }, idempotencyKey: requestId },
         (value) => parseMDMEnrolmentReturnApproval(value, requestId))
     },
-    releaseMDMEnrolmentChannel(enrolmentId, lifecycleIdempotencyKey) {
+    releaseMDMEnrolmentChannel(enrolmentId, lifecycleIdempotencyKey, options) {
       if (!isCanonicalUUID(enrolmentId) || !isLifecycleIdempotencyKey(lifecycleIdempotencyKey)) return Promise.reject(ConsoleAPIError.invalidResponse())
       return request<MDMEnrolmentChannelRelease>(
         '/api/v1/mdm/enrolment-channel-releases',
-        { method: 'POST', body: { enrolmentId }, idempotencyKey: lifecycleIdempotencyKey },
+        { method: 'POST', body: { enrolmentId, ...(options?.receiptOnly ? { receiptOnly: true } : {}) }, idempotencyKey: lifecycleIdempotencyKey },
         (value) => parseMDMEnrolmentChannelRelease(value, enrolmentId),
       )
     },
@@ -2475,11 +2475,11 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         (value) => parseMDMEnrolmentHoldEnd(value, issuanceId),
       )
     },
-    retireMDMEnrolment(enrolmentId, lifecycleIdempotencyKey) {
+    retireMDMEnrolment(enrolmentId, lifecycleIdempotencyKey, options) {
       if (!isCanonicalUUID(enrolmentId) || !isLifecycleIdempotencyKey(lifecycleIdempotencyKey)) return Promise.reject(ConsoleAPIError.invalidResponse())
       return request<MDMEnrolmentRetirement>(
         '/api/v1/mdm/enrolment-retirements',
-        { method: 'POST', body: { enrolmentId }, idempotencyKey: lifecycleIdempotencyKey },
+        { method: 'POST', body: { enrolmentId, ...(options?.receiptOnly ? { receiptOnly: true } : {}) }, idempotencyKey: lifecycleIdempotencyKey },
         (value) => parseMDMEnrolmentRetirement(value, enrolmentId),
       )
     },

@@ -10756,11 +10756,9 @@ for (const action of [
       proof.reverse = undefined
       await open.click()
       await expect(
-        embedded
-          .getByRole('status')
-          .filter({
-            hasText: /could not be verified|Request was not accepted/u,
-          }),
+        embedded.getByRole('status').filter({
+          hasText: /could not be verified|Request was not accepted/u,
+        }),
       ).toBeVisible()
     } else {
       await open.click()

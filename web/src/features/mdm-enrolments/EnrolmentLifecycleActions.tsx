@@ -130,7 +130,11 @@ export interface EnrolmentLifecycleActionsProps {
   readonly busy: boolean
   readonly setBusy: (busy: boolean) => void
   readonly notice: ReactNode
-  readonly onCompleted: (enrolmentId: string, message: ReactNode) => void
+  readonly onCompleted: (
+    enrolmentId: string,
+    message: ReactNode,
+    requestKey: string,
+  ) => void
   readonly onRefused: (enrolmentId: string) => void
 }
 
@@ -215,6 +219,7 @@ export function EnrolmentLifecycleActions({
     )
       return
     const action = selected
+    const requestKey = key.current
     inFlight.current = true
     setBusy(true)
     setFailure('')
@@ -223,7 +228,7 @@ export function EnrolmentLifecycleActions({
       if (action === 'remove-management') {
         const commandUuid = await api.requestMDMRemoveManagement(
           enrolmentId,
-          key.current,
+          requestKey,
         )
         message = (
           <>
@@ -237,17 +242,17 @@ export function EnrolmentLifecycleActions({
         )
       } else if (action === 'release') {
         message = enrolmentReleaseSuccess(
-          await api.releaseMDMEnrolmentChannel(enrolmentId, key.current),
+          await api.releaseMDMEnrolmentChannel(enrolmentId, requestKey),
         )
       } else {
         message = enrolmentRetirementSuccess(
-          await api.retireMDMEnrolment(enrolmentId, key.current),
+          await api.retireMDMEnrolment(enrolmentId, requestKey),
         )
       }
       setSelected(null)
       key.current = null
       setResultFocus((count) => count + 1)
-      onCompleted(enrolmentId, message)
+      onCompleted(enrolmentId, message, requestKey)
     } catch (error) {
       setFailure(
         action === 'remove-management'

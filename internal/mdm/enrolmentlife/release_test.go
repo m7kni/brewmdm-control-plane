@@ -43,6 +43,53 @@ func releaseRequest(owner IssueRequest, target uuid.UUID) ReleaseRequest {
 	return ReleaseRequest{IssueRequest: owner, EnrolmentID: target}
 }
 
+func TestLifecycleReceiptOnlyNeverStartsAnOperation(t *testing.T) {
+	t.Parallel()
+	for _, operation := range []string{"retire", "release"} {
+		t.Run(operation, func(t *testing.T) {
+			h := lifecycleDatabase(t)
+			ctx := context.Background()
+			owner := lifecycleOwner(t, h)
+			fixture := seedRetirement(t, h)
+			service := &Service{config: Config{Pool: h.ApplicationPool(), Audit: audit.NewPostgresAppender()}}
+			key := uuid.NewString()
+			run := func(key string, receiptOnly bool) (uuid.UUID, error) {
+				request := owner
+				request.ReceiptOnly = receiptOnly
+				if operation == "retire" {
+					request.IdempotencyDigest, request.RequestFingerprint = Digests(key, &fixture.target)
+					receipt, err := service.Retire(ctx, RetirementRequest{IssueRequest: request, EnrolmentID: fixture.target})
+					return receipt.RetirementID, err
+				}
+				request.IdempotencyDigest, request.RequestFingerprint = ReleaseDigests(key, fixture.target)
+				receipt, err := service.Release(ctx, ReleaseRequest{IssueRequest: request, EnrolmentID: fixture.target})
+				return receipt.ReleaseID, err
+			}
+			if id, err := run(key, true); !errors.Is(err, ErrConflict) || id != uuid.Nil {
+				t.Fatalf("receipt-only request with no receipt returned %s, %v", id, err)
+			}
+			var enabled, receipts, audits int
+			err := h.ApplicationPool().QueryRow(ctx, `SELECT
+				(SELECT count(*) FROM mdm_enrolments WHERE device_channel_id=$1 AND enabled),
+				(SELECT count(*) FROM mdm_enrolment_retirement_receipts)+(SELECT count(*) FROM mdm_device_channel_release_receipts),
+				(SELECT count(*) FROM audit_events WHERE event_type IN ('mdm.enrolment.retired','mdm.enrolment.channel-released'))`, fixture.channel).Scan(&enabled, &receipts, &audits)
+			if err != nil || enabled != 2 || receipts != 0 || audits != 0 {
+				t.Fatalf("receipt-only changed state: %d enabled, %d receipts, %d audits, %v", enabled, receipts, audits, err)
+			}
+			committed, err := run(key, false)
+			if err != nil || committed == uuid.Nil {
+				t.Fatalf("normal request returned %s, %v", committed, err)
+			}
+			if replay, err := run(key, true); err != nil || replay != committed {
+				t.Fatalf("exact receipt recovery returned %s, %v, want %s", replay, err, committed)
+			}
+			if id, err := run(uuid.NewString(), true); !errors.Is(err, ErrConflict) || id != uuid.Nil {
+				t.Fatalf("different receipt key returned %s, %v", id, err)
+			}
+		})
+	}
+}
+
 // BMC-0323: an Owner release lets a re-enrolment from another profile lineage
 // Authenticate onto a channel that could not send CheckOut. An identity refused
 // before the release is not spent (#2884): it is the re-enrolment.

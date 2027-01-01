@@ -81,6 +81,9 @@ func (s *Service) Release(ctx context.Context, r ReleaseRequest) (ReleaseReceipt
 		}
 		return receipt, nil
 	}
+	if r.ReceiptOnly {
+		return ReleaseReceipt{}, ErrConflict
+	}
 	channel, err := retirementTarget(ctx, tx, r.EnrolmentID)
 	if err != nil {
 		return ReleaseReceipt{}, err

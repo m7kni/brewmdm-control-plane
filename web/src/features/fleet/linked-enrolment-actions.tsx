@@ -6,7 +6,6 @@ import {
   type ReactNode,
 } from 'react'
 import {
-  OwnerApiError,
   type MDMDeviceRead,
   type MDMFleetEnrolmentEligibility,
   type OwnerApiClient,
@@ -14,6 +13,11 @@ import {
 import { Button } from '../../components'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { consoleHref } from '../../lib/console-links'
+import {
+  isUncertainLifecycleResult,
+  submitForCurrentEnrolmentPair,
+  UnverifiedEnrolmentPair,
+} from '../device-record/paired-enrolment-write'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import { correlatedMDMEnrolmentId } from '../mdm-configuration/load-device-mdm-identity'
 import { DestructiveCommandDialog } from '../mdm-enrolments/destructive-commands'
@@ -114,7 +118,11 @@ function VerifiedEnrolment({
   onConfirmationOpenChange,
 }: LinkedEnrolmentProps & { readonly enrolmentId: string }) {
   const { sessionIdentity } = useCapabilities()
-  const activeSession = useRef<object | null>(null)
+  const activeVisit = useRef<{
+    session: object
+    deviceId: string
+    enrolmentId: string
+  } | null>(null)
   const [detail, setDetail] = useState<MDMFleetEnrolmentEligibility | null>(
     null,
   )
@@ -128,11 +136,11 @@ function VerifiedEnrolment({
   const [openingRetirement, setOpeningRetirement] = useState(false)
   const confirming = action !== null || openingLostMode || openingRetirement
   useLayoutEffect(() => {
-    activeSession.current = sessionIdentity
+    activeVisit.current = { session: sessionIdentity, deviceId, enrolmentId }
     return () => {
-      activeSession.current = null
+      activeVisit.current = null
     }
-  }, [sessionIdentity])
+  }, [sessionIdentity, deviceId, enrolmentId])
   useLayoutEffect(() => {
     onConfirmationOpenChange(confirming)
     return () => onConfirmationOpenChange(false)
@@ -164,71 +172,77 @@ function VerifiedEnrolment({
   // Only the identical request from this visit can recover a receipt after
   // retirement. Every new attempt still needs both active directions.
   const uncertainRetirement = useRef<{
-    session: object
+    visit: object
     key: string
     target: string
   } | null>(null)
-  async function verifyLink(target: string, recoveringRetirement = false) {
-    // An enrolment can change while a confirmation is open. Re-read the
-    // binding and refuse the request before the command producer in that case.
-    if (activeSession.current !== sessionIdentity || target !== enrolmentId)
-      throw new OwnerApiError(409)
-    const [read, eligibility] = await Promise.all([
-      api.getDeviceMDM(deviceId).catch(() => null),
-      api
-        .getMDMEnrolment(enrolmentId, { view: 'eligibility' })
-        .catch(() => null),
-    ])
-    if (
-      recoveringRetirement &&
-      activeSession.current === sessionIdentity &&
-      eligibility?.enrolment.enrolmentId === target &&
-      eligibility.enrolment.state === 'retired'
+  const currentVisit = () => {
+    const visit = activeVisit.current
+    return visit?.session === sessionIdentity &&
+      visit.deviceId === deviceId &&
+      visit.enrolmentId === enrolmentId
+      ? visit
+      : null
+  }
+  function submitForLink<T>(target: string, submit: () => Promise<T>) {
+    const visit = currentVisit()
+    return submitForCurrentEnrolmentPair(
+      {
+        api,
+        deviceId,
+        enrolmentId,
+        isCurrent: () =>
+          visit !== null && visit === currentVisit() && target === enrolmentId,
+        readAgentEnrolment: async () => {
+          const read = await api.getDeviceMDM(deviceId)
+          return read.deviceId === deviceId
+            ? correlatedMDMEnrolmentId(read.mdm)
+            : null
+        },
+      },
+      submit,
     )
-      return
-    if (
-      activeSession.current !== sessionIdentity ||
-      eligibility?.enrolment.enrolmentId !== target ||
-      eligibility.verifiedAgentDeviceId !== deviceId ||
-      read?.deviceId !== deviceId ||
-      correlatedMDMEnrolmentId(read.mdm) !== enrolmentId
-    )
-      throw new OwnerApiError(409)
   }
   const guarded: OwnerApiClient = {
     ...api,
-    async queueDestructiveCommand(...args) {
-      await verifyLink(args[0])
-      return api.queueDestructiveCommand(...args)
+    queueDestructiveCommand(...args) {
+      return submitForLink(args[0], () => api.queueDestructiveCommand(...args))
     },
     async retireMDMEnrolment(target, key) {
+      const visit = currentVisit()
       const previous = uncertainRetirement.current
       const replay =
-        previous?.session === sessionIdentity &&
+        visit !== null &&
+        previous?.visit === visit &&
         previous.target === target &&
         previous.key === key
       if (!replay) uncertainRetirement.current = null
-      await verifyLink(target, replay)
       try {
-        const receipt = await api.retireMDMEnrolment(target, key)
+        const receipt = await submitForLink(target, () =>
+          api.retireMDMEnrolment(target, key),
+        ).catch((error: unknown) => {
+          if (
+            error instanceof UnverifiedEnrolmentPair &&
+            replay &&
+            visit === currentVisit()
+          )
+            return api.retireMDMEnrolment(target, key, { receiptOnly: true })
+          throw error
+        })
         uncertainRetirement.current = null
         return receipt
       } catch (error) {
         if (
-          !(error instanceof OwnerApiError) ||
-          ![400, 401, 403, 409].includes(error.status ?? 0)
+          visit !== null &&
+          visit === currentVisit() &&
+          isUncertainLifecycleResult(error)
         )
-          uncertainRetirement.current = {
-            session: sessionIdentity,
-            key,
-            target,
-          }
+          uncertainRetirement.current = { visit, key, target }
         throw error
       }
     },
-    async queueLostModeCommand(...args) {
-      await verifyLink(args[0])
-      return api.queueLostModeCommand(...args)
+    queueLostModeCommand(...args) {
+      return submitForLink(args[0], () => api.queueLostModeCommand(...args))
     },
   }
   // A retirement receipt ends this enrolment visit. The retired channel
