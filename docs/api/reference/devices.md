@@ -143,27 +143,25 @@ Read current Homebrew compliance state. Requires paired session/CSRF cookies and
 
 Review the current Homebrew breach and preview the clearance for this device. Requires an Owner or Admin.
 
-- Agent credential: `fleet.read`.
 - Parameters:
-    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
-    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
-    - `X-CSRF-Token` (header)
+    - `Sec-Fetch-Mode` (header, required). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header, required). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header, required)
     - `deviceId` (path, required)
-- Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Breach or device unavailable; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+- Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Breach or device unavailable; 503 Unavailable.
 
 ## `POST /api/v1/devices/{deviceId}/compliance/homebrew/breach/clear`
 
 Record why the reviewed Homebrew breach was cleared. Requires an Owner or Admin. A different current breach returns 409.
 
-- Agent credential: `fleet.read`.
 - Parameters:
-    - `Origin` (header)
-    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
-    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
-    - `X-CSRF-Token` (header)
+    - `Origin` (header, required)
+    - `Sec-Fetch-Mode` (header, required). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header, required). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header, required)
     - `deviceId` (path, required)
 - Request body: `application/json` with `executionId` (required), `reason` (required).
-- Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Breach or device unavailable; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+- Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Breach or device unavailable; 409 Conflict; 503 Unavailable.
 
 ## `GET /api/v1/devices/{deviceId}/compliance/homebrew/history`
 
