@@ -1,4 +1,5 @@
 import { consoleRoutes } from '../src/app/route-manifest'
+import { operatorHome } from '../src/app/operator-navigation'
 import { Buffer } from 'node:buffer'
 import { stdout } from 'node:process'
 import type { Locator, Page, Route } from '@playwright/test'
@@ -17175,7 +17176,7 @@ const redirectTargets = new Map([
 ])
 
 for (const theme of ['light', 'dark'] as const) {
-  for (const { id, testPath, section, navigation, tab } of consoleRoutes) {
+  for (const { id, testPath, navigation, tab } of consoleRoutes) {
     test(`manifest route ${id} in ${theme}`, async ({ page }) => {
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(error.message))
@@ -17194,11 +17195,15 @@ for (const theme of ['light', 'dark'] as const) {
       const headings = page.getByRole('heading', { level: 1 })
       if (navigation && tab !== null && target === undefined) {
         const tabs = page.getByRole('navigation', {
-          name: `${section} navigation`,
+          name: `${operatorHome({ id })?.section} navigation`,
         })
         await expect(headings).toHaveCount(1)
         await expect(
-          tabs.locator('a[aria-current="page"], button').first(),
+          tabs
+            .locator(
+              'a[aria-current="page"], button.console-navigation__trigger',
+            )
+            .first(),
         ).toBeVisible()
       } else {
         await expect(headings.last()).toBeVisible()
