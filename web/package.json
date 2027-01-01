@@ -20,8 +20,14 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@grafana/faro-instrumentation-replay": "2.18.0",
+    "@grafana/faro-web-sdk": "2.18.0",
     "@m7kni/tokens": "3.0.3",
     "@m7kni/ui": "3.2.4",
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/otlp-transformer": "0.223.3",
+    "@opentelemetry/resources": "2.12.2",
+    "@opentelemetry/sdk-trace": "2.12.2",
     "@phosphor-icons/react": "2.1.10",
     "react": "19.3.1",
     "react-dom": "19.3.1",

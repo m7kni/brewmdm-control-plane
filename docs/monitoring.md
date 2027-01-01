@@ -72,6 +72,43 @@ validated source digests before/after, committed forward steps and measured appl
 Fresh authoritative creation applies zero forward steps. Unknown stored digests stay `unknown`;
 a failed later transaction reports only the already committed checkpoint, never attempted steps.
 
+## Browser diagnostics
+
+To investigate a slow console journey, create a Grafana Frontend Observability application
+named `brewmdm-console`. Limit its allowed origins to the console sites and turn off geolocation.
+Set `BREWMDM_FARO_COLLECTOR_URL` to the application's public ingestion URL and restart the daemon.
+Anyone loading the console can read that URL. Never substitute an administrative token.
+
+For [masked session replay](https://grafana.com/docs/grafana-cloud/observe-and-act/monitor-applications/session-replay/),
+restrict recording access, inform operators and obtain any required consent before setting
+`BREWMDM_FARO_REPLAY_ENABLED=true`. The account menu shows the deployment setting.
+Restart the daemon and reload existing tabs after changing either setting.
+Set replay to `false` to retain diagnostics without recording. Remove both settings to stop collection.
+
+The browser loads the SDK after an operator enters the console with a general session.
+Sign-in and employee enrolment pages do not start it. Each page load or new operator gets
+a fresh session ID. Long-running tabs renew their session before idle and lifetime limits.
+All eligible sessions are sampled. Delivery depends on browser support,
+connectivity and collector availability. A failed upload does not block console work.
+
+1. In Frontend Observability, select the application, environment and release. Open a session.
+   Look for the starting viewport group, display density and theme. Views and pages use stable
+   route names, such as `fleet`. The browser sends no record paths, search terms or operator IDs.
+2. Use `view_changed` to follow pages and `console.action` to locate navigation, searches and
+   repeated clicks. Use Web Vitals, document and resource timings and error types to narrow the
+   problem. Error fingerprints can identify the generated script position. Raw exception
+   messages, stack traces and console output stay in the browser.
+3. For a slow or failed `console.request`, inspect the initiating view
+   (`request_view`), method, status and `duration_ms`.
+   Status zero means no response arrived. When present, match `request_id` to `request.id`
+   on the browser span and `http.request.id` in the server request log. Follow the log's trace
+   ID to the server span. The console adds no tracing headers. Authentication and step-up
+   requests are excluded from request tracking.
+4. For recorded sessions, open the replay to inspect movement, clicks, scrolling and layout
+   changes. A fixed stylesheet approximates the layout. Text is masked apart from approved
+   navigation labels. The recorder excludes form values and original assets. Use the view
+   and event list when a hidden control makes the replay hard to interpret.
+
 ## Health probes
 
 `GET /healthz` proves that the process can serve HTTP. `GET /readyz` proves aggregate readiness:

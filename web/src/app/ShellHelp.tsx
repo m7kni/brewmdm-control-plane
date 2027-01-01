@@ -1,3 +1,4 @@
+import { consoleAction } from '../lib/console-observation'
 import { useState } from 'react'
 import { useLocation } from 'react-router'
 import {
@@ -347,7 +348,13 @@ export function ShellHelp() {
   const { pathname } = useLocation()
   const contextualHelp = contextualHelpForPath(pathname)
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) consoleAction('support.open')
+        setOpen(next)
+      }}
+    >
       <PopoverTrigger
         className={actionClassName({ variant: 'outline', size: 'sm' })}
       >

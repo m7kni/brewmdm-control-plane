@@ -302,7 +302,7 @@ func run(ctx context.Context, arguments []string, stdout io.Writer) error {
 
 var (
 	startupSBOMValidator = newProductionSBOMValidator
-	startupConsole       = webui.Handler
+	startupConsole       = webui.HandlerWithFaro
 )
 
 func runServer(ctx context.Context) (resultErr error) {
@@ -999,7 +999,7 @@ func runServer(ctx context.Context) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	ui, err := startupConsole()
+	ui, err := startupConsole(processConfig.Faro)
 	if err != nil {
 		return err
 	}

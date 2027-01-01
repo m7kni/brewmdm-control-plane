@@ -1,3 +1,4 @@
+import { consoleAction } from '../../lib/console-observation'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
 import { NativeSelect, NativeSelectOption, Input } from '@m7kni/ui'
@@ -3116,9 +3117,13 @@ function FleetFilters({
   const update = <Key extends keyof FleetListFilters>(
     key: Key,
     value: FleetListFilters[Key] | undefined,
-  ) => applyDraft.current((current) => ({ ...current, [key]: value }))
+  ) => {
+    consoleAction('filters.apply')
+    applyDraft.current((current) => ({ ...current, [key]: value }))
+  }
 
   const clearAll = () => {
+    consoleAction('filters.clear')
     if (searchTimer.current !== null) window.clearTimeout(searchTimer.current)
     if (placementTimer.current !== null)
       window.clearTimeout(placementTimer.current)

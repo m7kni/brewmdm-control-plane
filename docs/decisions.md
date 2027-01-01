@@ -27,16 +27,21 @@ Design: `docs/design/account-driven-enrolment.md`.
 
 ### Every finished feature is on
 
-A feature has an on or off switch only when turning it on has a significant effect elsewhere that an
-administrator may reasonably want to avoid. That switch is a setting in the console. Environment variables
-carry only what the server needs to start: database, listen addresses, origins and secret references. Every
-other setting is in Settings, with a sensible default.
+A product feature has an on or off switch only when turning it on has a significant effect elsewhere
+that an administrator may reasonably want to avoid. That switch is a setting in the console. Environment
+variables carry deployment configuration such as the database, listen addresses, origins and secret
+references. Other product settings belong in Settings, with sensible defaults.
+
+Each deployment chooses its own telemetry destination. Browser diagnostics stay off until you configure
+a destination. Masked session replay requires separate authorisation in the deployment configuration,
+so the person responsible for that installation decides whether recordings can leave it. See
+[Browser diagnostics](monitoring.md#browser-diagnostics).
 
 Why: a feature that has to be switched on at deployment is a feature most administrators never get.
 
 Turned down: an environment variable for each feature.
 
-Decided 2026-11-28.
+Decided 2027-01-01.
 
 Code: `internal/runtimesettings`.
 

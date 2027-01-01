@@ -48,6 +48,12 @@ SHIPPED_DEV_PACKAGES = ("tailwindcss", "vite")
 # Licence texts read from this repository for packages that publish none of their
 # own. Each one is reviewed against the package's source repository.
 REVIEWED_TEXTS = {
+    # grafana/rrweb v2.0.0-grafana.3, 4e3b360a562b9f0e9c012e2ec69eaaeaeb4b13bb.
+    "@grafana/rrdom": "tools/notices/texts/rrweb.txt",
+    "@grafana/rrweb": "tools/notices/texts/rrweb.txt",
+    "@grafana/rrweb-snapshot": "tools/notices/texts/rrweb.txt",
+    "@grafana/rrweb-types": "tools/notices/texts/rrweb.txt",
+    "@grafana/rrweb-utils": "tools/notices/texts/rrweb.txt",
     "@m7kni/tokens": "tools/notices/texts/design-system.txt",
     "@m7kni/ui": "tools/notices/texts/design-system.txt",
 }

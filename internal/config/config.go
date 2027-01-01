@@ -3,6 +3,7 @@
 package config
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -57,6 +58,7 @@ type Config struct {
 	Environment               Environment
 	// TelemetryEnvironment overrides the exported label only. Empty uses Environment.
 	TelemetryEnvironment obs.Environment
+	Faro                 Faro
 	LogLevel             slog.Level
 	// TraceSampleRatio is the fraction of request traces kept, from 0 to 1; default 1.
 	TraceSampleRatio float64
@@ -499,6 +501,13 @@ func loadProcess(lookup LookupEnv, labBuild, historicalAuthentication bool) (Con
 			return Config{}, invalid(telemetryEnvironmentKey, obs.CauseConfigChoice, errors.New(telemetryEnvironmentKey+" is invalid"))
 		}
 	}
+	faro, err := LoadFaro(lookup, cmp.Or(telemetryEnvironment, obs.Environment(environment)))
+	if err != nil {
+		return Config{}, err
+	}
+	if faro.CollectorURL() != "" {
+		faro.ReleaseVersion = releaseVersion
+	}
 	// A non-production posture alone does not make the console origin private.
 	// Use the same local or tailnet origin boundary as development authentication.
 	if labBuild && !devauth.PermittedOrigin(publicOrigin) {
@@ -602,6 +611,7 @@ func loadProcess(lookup LookupEnv, labBuild, historicalAuthentication bool) (Con
 		ReleaseVersion:                          releaseVersion,
 		Environment:                             environment,
 		TelemetryEnvironment:                    telemetryEnvironment,
+		Faro:                                    faro,
 		LogLevel:                                logLevel,
 		TraceSampleRatio:                        traceSampleRatio,
 		TrustedProxies:                          trustedProxies,
