@@ -97,7 +97,7 @@ const evidence = {
   ]),
 }
 
-test('Compliance has seven tabs in order, Overview first, and no More menu', () => {
+test('Security groups all seven Compliance destinations and opens the Overview first', () => {
   const tabs = manifest.consoleRoutes
     .filter(
       (route) =>
@@ -141,7 +141,19 @@ test('Compliance has seven tabs in order, Overview first, and no More menu', () 
     [...markup.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/gu)].map(
       ([, href, label]) => [label, href],
     ),
-    tabs.map(([label, path]) => [label, path]),
+    [
+      ['Compliance', '/compliance'],
+      ['Device posture', '/compliance/device-posture'],
+      ['OS updates', '/compliance/os-updates'],
+      ['Ubuntu security updates', '/activity/ubuntu-security-updates'],
+      ['Standards', '/compliance/conformance'],
+      ['macOS baseline', '/compliance/macos-baseline'],
+      ['Benchmarks', '/compliance/benchmarks'],
+      ['Auto-fix', '/compliance/remediation'],
+      ['Quiet hours', '/compliance/maintenance-windows'],
+      ['Automatic remediation', '/settings/remediation'],
+      ['Exceptions', '/compliance/device-posture#posture-group-exceptions'],
+    ],
   )
   assert.doesNotMatch(markup, />More</u)
   // Overview is the section's own tab: it is the current one on /compliance.
@@ -151,11 +163,11 @@ test('Compliance has seven tabs in order, Overview first, and no More menu', () 
   )
 })
 
-test('the Compliance rail entry opens the Overview and the old paths redirect', () => {
+test('the Security rail entry opens the Overview and the old paths redirect', () => {
   const rail = shellNavigation('/', (capability) => capability === 'fleet.read')
   assert.ok(
     rail.some(
-      (entry) => entry.label === 'Compliance' && entry.href === '/compliance',
+      (entry) => entry.label === 'Security' && entry.href === '/compliance',
     ),
   )
   for (const [from, to] of [

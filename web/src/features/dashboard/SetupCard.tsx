@@ -53,7 +53,7 @@ export function SetupCardBody({
           <h2 className="ui-panel__title">Set up BrewMDM</h2>
           <p className="dashboard-panel__description">
             {next.id === 'push-certificate'
-              ? 'For a Mac, set up Apple push, then go to Enrolment > Add a device. '
+              ? 'For a Mac, set up Apple push, then go to Devices > Add devices. '
               : null}
             Linux agents can enrol without an Apple push certificate.
           </p>

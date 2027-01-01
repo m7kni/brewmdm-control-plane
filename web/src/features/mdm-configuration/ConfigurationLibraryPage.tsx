@@ -16,6 +16,7 @@ import {
   Button,
   DataLoadingState,
   ErrorState,
+  ListControls,
   ListPage,
   StatusWord,
   Table,
@@ -379,7 +380,7 @@ export function ConfigurationLibraryView({
       eyebrow="Library"
       title="Configuration"
       toolbarActions={
-        <>
+        <ListControls>
           <PublishedButton
             size="sm"
             variant="outline"
@@ -397,7 +398,7 @@ export function ConfigurationLibraryView({
           >
             Refresh
           </PublishedButton>
-        </>
+        </ListControls>
       }
       description="Profiles and declarations with assignment totals and links to delivery evidence."
       actions={

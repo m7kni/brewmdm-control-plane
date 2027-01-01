@@ -1211,7 +1211,11 @@ test('Git refresh distinguishes no result from stale, empty and changed source',
     await refreshComparison(source, good.result, cookie, failed),
   )
   assert.match(stale, /Stale/)
-  assert.match(stale, /2026-01-01T12:00:00Z/)
+  assert.match(
+    stale,
+    /<time[^>]*dateTime="2026-01-01T12:00:00\.000Z"[^>]*title="1 Jan 2026, 12:00:00 UTC"/u,
+  )
+  assert.doesNotMatch(stale, />2026-01-01T12:00:00/u)
   assert.match(stale, /macs/)
   assert.equal(
     (

@@ -413,7 +413,9 @@ export function BenchmarksPage() {
     {
       key: 'importedAt',
       header: 'Imported',
-      render: (item) => item.importedAt,
+      render: (item) => (
+        <Timestamp value={{ kind: 'rfc3339', value: item.importedAt }} />
+      ),
     },
     {
       key: 'id',

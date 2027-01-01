@@ -366,19 +366,17 @@ export function SettingsSetupPage() {
         </UnsavedQuery.Provider>
       ) : (
         <>
+          <ConnectorStatusTable
+            rows={rows}
+            pushAction={
+              retryPush === undefined ? null : (
+                <Button variant="secondary" onClick={retryPush}>
+                  Retry status read
+                </Button>
+              )
+            }
+          />
           <RequiredSetup rows={rows} />
-          <Panel>
-            <ConnectorStatusTable
-              rows={rows}
-              pushAction={
-                retryPush === undefined ? null : (
-                  <Button variant="secondary" onClick={retryPush}>
-                    Retry status read
-                  </Button>
-                )
-              }
-            />
-          </Panel>
           {hasCapability('governance.read') ? (
             <nav className="settings-setup-related" aria-label="More setup">
               <Link

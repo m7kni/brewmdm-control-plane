@@ -1071,7 +1071,7 @@ test(
         await page.goto(origin)
         await page
           .getByRole('navigation', { name: 'Sections', exact: true })
-          .getByRole('link', { name: 'Compliance', exact: true })
+          .getByRole('link', { name: 'Security', exact: true })
           .click()
         await Promise.all([
           page.waitForRequest(
@@ -1080,7 +1080,7 @@ test(
               request.url() === `${origin}${updateLatestPath}`,
           ),
           page
-            .getByRole('navigation', { name: 'Compliance navigation' })
+            .getByRole('navigation', { name: 'Security navigation' })
             .getByRole('link', { name: 'OS updates', exact: true })
             .click(),
         ])

@@ -24,11 +24,13 @@ export function ScriptRunAsField({
   id,
   value,
   disabled,
+  error,
   onChange,
 }: {
   readonly id: string
   readonly value: ScriptRunAs | undefined
   readonly disabled: boolean
+  readonly error?: string
   readonly onChange: (runAs: ScriptRunAs) => void
 }) {
   return (
@@ -36,6 +38,7 @@ export function ScriptRunAsField({
       <Field
         id={id}
         label="Run as"
+        error={error}
         hint="Root can change anything on the Mac. The signed-in user can change only what that person can."
       >
         <NativeSelect

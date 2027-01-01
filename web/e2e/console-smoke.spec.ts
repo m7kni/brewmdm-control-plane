@@ -1,4 +1,5 @@
 import { consoleRoutes } from '../src/app/route-manifest'
+import { operatorHome } from '../src/app/operator-navigation'
 import { Buffer } from 'node:buffer'
 import { stdout } from 'node:process'
 import type { Locator, Page, Route } from '@playwright/test'
@@ -1730,9 +1731,9 @@ test('Devices and Enrolment retain one title and their controls', async ({
     )
   })
 
-  await openConsoleTab(page, 'Enrolment', 'Add a device')
+  await openConsoleTab(page, 'Devices', 'Add devices')
   await expect(
-    content.getByRole('link', { name: 'Mac', exact: true }),
+    content.getByRole('link', { name: 'Already in use', exact: true }),
   ).toBeVisible()
   const addTitle = page.getByRole('heading', {
     level: 1,
@@ -1743,8 +1744,8 @@ test('Devices and Enrolment retain one title and their controls', async ({
   await expect
     .soft(
       page
-        .getByRole('navigation', { name: 'Enrolment navigation' })
-        .getByRole('link', { name: 'Add a device', exact: true }),
+        .getByRole('navigation', { name: 'Devices navigation' })
+        .getByRole('link', { name: 'Add devices', exact: true }),
     )
     .toBeVisible()
 
@@ -2019,7 +2020,7 @@ test('Library opens the wide Apps catalogue and keeps retained licence evidence 
   )
 
   await signIn(page)
-  await openConsoleTab(page, 'Software', 'Apps')
+  await openConsoleTab(page, 'Software', 'Catalogue')
   await expect(page).toHaveURL(/\/library\/apps$/u)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(['Apps'])
   const content = page.locator('#console-content')
@@ -2148,7 +2149,7 @@ test('Apps catalogue explains optional assignment blockers before group uninstal
   )
 
   await page.goto('/')
-  await openConsoleTab(page, 'Software', 'Apps')
+  await openConsoleTab(page, 'Software', 'Catalogue')
   await page.getByRole('button', { name: 'Uninstall managed app' }).click()
   const drawer = page.getByRole('dialog', { name: 'Uninstall a managed app' })
   await expect(
@@ -2402,7 +2403,7 @@ for (const role of ['owner', 'admin'] as const) {
       },
     )
     await page.goto('/')
-    await openConsoleTab(page, 'Library', 'Commands')
+    await openConsoleTab(page, 'Configuration', 'Commands')
     await expect(page).toHaveURL(/\/library\/commands$/u)
     await page.getByRole('button', { name: 'Save a vetted command' }).click()
     const create = page.getByRole('dialog', { name: 'Save a vetted command' })
@@ -3591,7 +3592,9 @@ test('Change review lives in Library, is searchable and keeps old Git links', as
   await expect(exportLink).toHaveCount(0)
   await finder.fill('APNs')
   await expect(
-    page.getByRole('link', { name: 'Push certificate', exact: true }),
+    page
+      .locator('#console-content')
+      .getByRole('link', { name: 'Push certificate', exact: true }),
   ).toHaveAttribute('href', '/settings/mdm-onboarding')
   await finder.fill('')
   await categories.getByRole('link', { name: /^Connections/ }).click()
@@ -3687,6 +3690,180 @@ test('Change review withholds Library tools and search results without planning 
   await expect(
     palette.getByRole('option', { name: /Change review/u }),
   ).toHaveCount(0)
+})
+
+test('a 2,000-device fleet scrolls and checks a row within 200 ms', async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+  await installConsole(page, { signedInOwner: true })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const devices = Array.from({ length: 2_000 }, (_, index) => {
+    const suffix = String(index + 1).padStart(4, '0')
+    return {
+      ...device,
+      id: `12345678-1234-4123-8123-00000000${suffix}`,
+      name: `Synthetic Mac ${suffix}`,
+      deviceName: null,
+    }
+  })
+  const offsets: number[] = []
+  await page.route(
+    (url) => url.pathname === '/api/v1/devices',
+    (route) => {
+      const offset = Number(
+        new URL(route.request().url()).searchParams.get('cursor') ?? 0,
+      )
+      offsets.push(offset)
+      const next = offset + 50
+      return route.fulfill({
+        json: {
+          ...ownerReadResponseFixtures.listDevices,
+          items: devices.slice(offset, next),
+          nextCursor: next < devices.length ? String(next) : null,
+        },
+      })
+    },
+  )
+  await page.goto('/devices?status=active&agentPages=40')
+  await expect(page.locator('.fleet-inventory__count')).toContainText(
+    /2000 matching(?:$| ·)/u,
+    { timeout: 75_000 },
+  )
+  expect(new Set(offsets).size).toBe(40)
+  const table = page.getByRole('table', { name: 'All devices' })
+  const frame = table.locator('..')
+  const header = table.getByRole('columnheader', { name: 'Name' })
+  await expect(header).toBeVisible()
+  const scrollStarted = await frame.evaluate((element) => {
+    const top = element.scrollTop
+    element.addEventListener(
+      'wheel',
+      () => {
+        const start = performance.now()
+        const measure = () => {
+          if (element.scrollTop <= top) {
+            requestAnimationFrame(measure)
+            return
+          }
+          element.setAttribute(
+            'data-scroll-latency',
+            String(performance.now() - start),
+          )
+        }
+        requestAnimationFrame(measure)
+      },
+      { once: true, passive: true },
+    )
+    return top
+  })
+  const frameBox = (await frame.boundingBox())!
+  const headerTop = (await header.boundingBox())!.y
+  await page.mouse.move(frameBox.x + frameBox.width / 2, frameBox.y + 90)
+  await page.mouse.wheel(0, 368)
+  await expect(frame).toHaveAttribute('data-scroll-latency', /^\d/u)
+  const scrolled = await frame.evaluate((element) => element.scrollTop)
+  expect(scrolled).toBeGreaterThan(scrollStarted)
+  expect((await header.boundingBox())!.y).toBeCloseTo(headerTop, 0)
+  const scrollMs = Number(await frame.getAttribute('data-scroll-latency'))
+
+  const checkboxName = await table
+    .locator('tbody input[type=checkbox]')
+    .evaluateAll((boxes) => {
+      const frame = boxes[0]!
+        .closest('table')!
+        .parentElement!.getBoundingClientRect()
+      return boxes
+        .find((box) => {
+          const rect = box.getBoundingClientRect()
+          return rect.top > frame.top + 60 && rect.bottom < frame.bottom
+        })
+        ?.getAttribute('aria-label')
+    })
+  expect(checkboxName).toMatch(/^Select Synthetic Mac /u)
+  const checkbox = table.getByRole('checkbox', {
+    name: checkboxName!,
+    exact: true,
+  })
+  await checkbox.evaluate((element) => {
+    element.addEventListener(
+      'click',
+      () => {
+        const start = performance.now()
+        const observer = new MutationObserver(() => {
+          const status = document.querySelector('.fleet-bulk-bar__count')
+          if (!status?.textContent?.includes('1 device checked')) return
+          observer.disconnect()
+          requestAnimationFrame(() => {
+            element.setAttribute(
+              'data-selection-latency',
+              String(performance.now() - start),
+            )
+          })
+        })
+        observer.observe(document.querySelector('#console-content')!, {
+          childList: true,
+          subtree: true,
+        })
+      },
+      { once: true },
+    )
+  })
+  await checkbox.check()
+  await expect(checkbox).toBeChecked()
+  await expect(checkbox).toHaveAttribute('data-selection-latency', /^\d/u)
+  const selectionMs = Number(
+    await checkbox.getAttribute('data-selection-latency'),
+  )
+  stdout.write(
+    `fleet 2000 devices, ${offsets.length} reads, scroll ${scrollMs.toFixed(1)} ms, check ${selectionMs.toFixed(1)} ms\n`,
+  )
+  expect(scrollMs).toBeLessThan(200)
+  expect(selectionMs).toBeLessThan(200)
+  await expect(table.locator('tbody tr')).toHaveCount(100)
+  await page.getByRole('button', { name: 'Next page', exact: true }).click()
+  await expect(
+    page.getByText('Showing 101 to 200 of 2000 loaded devices'),
+  ).toBeVisible()
+})
+
+test('fleet keeps the device name and its checkbox pinned in wide tables', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await installConsole(page, { signedInOwner: true })
+  await page.goto('/devices')
+  const table = page.getByRole('table', { name: 'All devices' })
+  const name = table.getByRole('link', { name: 'Lab Mac', exact: true })
+  await expect(name).toBeInViewport()
+  await expect(
+    table.getByRole('columnheader', { name: 'Compliance' }),
+  ).toBeInViewport()
+
+  await page.goto(
+    '/devices?columns=name,platform,management,compliance,facts,sourceVersions,lastSeenAt,groups,model,mdmEnrolment,enrolmentMethod,supervision,serialNumber,policyAssignmentState,createdAt,placement,assignedUser,department,location',
+  )
+  const scroller = table.locator('..')
+  const check = table.getByRole('checkbox', {
+    name: 'Select Lab Mac',
+    exact: true,
+  })
+  await expect(scroller).toHaveAttribute('data-overflowing', '')
+  await expect(name).toBeVisible()
+  await expect(check).toBeVisible()
+  const scrollFrame = (await scroller.boundingBox())!
+  const startX = (await name.boundingBox())!.x
+  const checkX = (await check.boundingBox())!.x
+  await scroller.evaluate((node) => {
+    node.scrollLeft = node.scrollWidth
+  })
+  await expect
+    .poll(() => scroller.evaluate((node) => node.scrollLeft))
+    .toBeGreaterThan(0)
+  expect((await name.boundingBox())!.x).toBeCloseTo(startX, 0)
+  expect((await check.boundingBox())!.x).toBeCloseTo(checkX, 0)
+  expect(startX).toBeGreaterThan(scrollFrame.x)
+  expect(checkX).toBeGreaterThanOrEqual(scrollFrame.x)
 })
 
 test('row density selects three laptop heights from the list and account', async ({
@@ -3795,8 +3972,10 @@ test('an operator signs in, moves through the shell and opens a device record', 
       .locator('[aria-current="page"]'),
   ).toHaveText(device.name)
   await expect(
-    page.getByRole('navigation', { name: 'Devices navigation' }),
-  ).toHaveCount(0)
+    page
+      .getByRole('navigation', { name: 'Devices navigation' })
+      .getByRole('link', { name: 'All devices', exact: true }),
+  ).toHaveAttribute('aria-current', 'page')
 
   const tasks = page.getByRole('table', { name: 'Setup tasks' })
   const taskRow = (name: string) =>
@@ -4085,7 +4264,7 @@ test('Managed administrator finds profiles and keeps the review action in view',
 
   await page.goto('/')
   try {
-    await openConsoleTab(page, 'Devices', 'Managed administrator')
+    await openConsoleTab(page, 'Devices', 'Administrator passwords')
     await expect(page).toHaveURL(/\/devices\/enrolment\/local-admin$/u)
     await expect(
       page.getByRole('status', { name: 'Loading ADE profiles' }),
@@ -4579,6 +4758,167 @@ test('Automated profiles filters the current page without hiding enrolment evide
     ).toBeVisible()
   })
 })
+
+for (const viewport of [
+  { width: 1440, height: 900, firstRowLimit: 200 },
+  { width: 1280, height: 800, firstRowLimit: 220 },
+]) {
+  for (const fixture of [
+    {
+      path: '/devices/enrolment/automated/profiles',
+      table: 'Automated enrolment profiles',
+      filter: 'Search profiles',
+    },
+    {
+      path: '/devices/certificates',
+      table: 'Observed certificates',
+      filter: 'Issuer',
+    },
+    {
+      path: '/compliance',
+      table: 'Compliance findings by rule',
+      filter: 'Search rules',
+    },
+    {
+      path: '/compliance/macos-baseline',
+      table: 'Baseline controls',
+      filter: 'Search supported controls',
+    },
+    {
+      path: '/compliance/device-posture',
+      table: 'Device posture',
+      filter: 'Search devices',
+    },
+    {
+      path: '/settings',
+      table: 'Connector status',
+      filter: 'Find a setting',
+    },
+  ]) {
+    test(`secondary lists start in the first viewport: ${fixture.table} at ${viewport.width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport)
+      await installConsole(page, { signedInOwner: true })
+      await page.goto(fixture.path)
+      const row = page.locator('#console-content tbody tr').first()
+      await expect(row).toBeVisible()
+      await expect(
+        page.getByLabel(fixture.filter, { exact: true }),
+      ).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      const box = await row.boundingBox()
+      stdout.write(`${fixture.table} ${viewport.width} first row ${box?.y}px\n`)
+      expect(box!.y).toBeLessThan(viewport.firstRowLimit)
+    })
+  }
+}
+
+test('the Automated toolbar keeps the runbook and filters for a reader without sending Apple Business requests', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: {
+        ...owner,
+        role: 'auditor',
+        ownerAuthority: false,
+        capabilities: ['fleet.read'],
+      },
+    }),
+  )
+  const activity: unknown[] = []
+  await page.route(
+    '**/api/v1/mdm/apple-business/device-activities',
+    (route) => {
+      activity.push(route.request().postDataJSON())
+      return route.fulfill({ json: { connected: true } })
+    },
+  )
+  await page.goto('/devices/enrolment/automated')
+  await expect(
+    page.getByRole('table', { name: 'ADE device records' }),
+  ).toBeVisible()
+  const toolbar = page.locator('.console-list-page__toolbar')
+  await expect(
+    toolbar.getByRole('link', { name: 'ADE token renewal runbook' }),
+  ).toBeVisible()
+  await toolbar.getByRole('button', { name: 'Additional filters' }).click()
+  await expect(
+    toolbar.getByLabel('Profile UUID', { exact: true }),
+  ).toBeVisible()
+  for (const name of [
+    'Sync ADE devices',
+    'Find Apple Business device',
+    'Assign profile',
+    'Add to migration wave',
+  ]) {
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
+  }
+  expect(activity).toEqual([])
+})
+
+for (const [width, height, limit] of [
+  [1440, 900, 200],
+  [1280, 800, 220],
+] as const) {
+  test(`automated enrolment filters keep the device table in place at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await installConsole(page, { signedInOwner: true })
+    const activity: unknown[] = []
+    await page.route(
+      '**/api/v1/mdm/apple-business/device-activities',
+      (route) => {
+        activity.push(route.request().postDataJSON())
+        return route.fulfill({ json: { connected: true } })
+      },
+    )
+    await page.goto('/devices/enrolment/automated')
+    const row = page.locator('#console-content tbody tr').first()
+    await expect(row.getByRole('link').first()).toBeVisible()
+    const toolbar = page.locator('.console-list-page__toolbar')
+    const lookup = toolbar.getByRole('button', {
+      name: 'Find Apple Business device',
+    })
+    await expect(lookup).toBeInViewport({ ratio: 0.99 })
+    const assign = toolbar.getByRole('button', {
+      name: 'Assign profile',
+      exact: true,
+    })
+    await expect(assign).toBeDisabled()
+    await page.evaluate(() => document.fonts.ready)
+    const top = (await row.boundingBox())!.y
+    stdout.write(`Automated enrolment at ${width}, first row ${top}px\n`)
+    expect(top).toBeLessThan(limit)
+    await page
+      .getByRole('button', { name: 'Additional filters', exact: true })
+      .click()
+    await expect(page.getByLabel('Profile UUID', { exact: true })).toBeVisible()
+    expect((await row.boundingBox())!.y).toBe(top)
+    await toolbar.getByRole('button', { name: 'Additional filters' }).click()
+    const device = page
+      .getByRole('table', { name: 'ADE device records' })
+      .getByRole('checkbox')
+      .first()
+    await device.check()
+    await expect(assign).toBeEnabled()
+    await expect(
+      page.getByRole('button', { name: 'Add to migration wave' }),
+    ).toBeEnabled()
+    await lookup.click()
+    await expect(
+      page.getByRole('dialog', { name: 'Find Apple Business device' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(lookup).toBeFocused()
+    await expect(device).toBeChecked()
+    expect(activity).toEqual([{ action: 'status' }])
+  })
+}
 
 test('Automated profile density in the initial 1440 × 900 viewport', async ({
   page,
@@ -6427,7 +6767,7 @@ test('Assigned users keeps private search and loaded sort on both returns within
     })
   })
   await signIn(page)
-  await openConsoleTab(page, 'Devices', 'Assigned users')
+  await openConsoleTab(page, 'Devices', 'People')
   const search = page.getByRole('searchbox', { name: 'Search users' })
   const users = page.getByRole('table', { name: 'Assigned users' })
   const first = users.getByRole('row').nth(1)
@@ -6515,7 +6855,7 @@ test('an auditor follows current and earlier device assignments in both directio
 }) => {
   await installConsole(page, { assignedUsers: true })
   await signIn(page)
-  await openConsoleTab(page, 'Devices', 'Assigned users')
+  await openConsoleTab(page, 'Devices', 'People')
   const users = page.getByRole('table', { name: 'Assigned users' })
   await expect(
     users.getByRole('link', { name: assignedName, exact: true }),
@@ -6802,7 +7142,7 @@ test('assigned user filters reach a capped CSV on Exports', async ({
     })
   })
   await signIn(page)
-  await openConsoleTab(page, 'Devices', 'Assigned users')
+  await openConsoleTab(page, 'Devices', 'People')
   await Promise.all([
     page.waitForRequest(
       (request) =>
@@ -7631,7 +7971,7 @@ for (const theme of ['light', 'dark'] as const) {
     ).toBeVisible()
 
     // Returning to the Dashboard with the step still open keeps it leading.
-    await openConsoleSection(page, 'Overview')
+    await openConsoleSection(page, 'Home')
     await expect(page).toHaveURL(/\/$/u)
     await expect(setup).toBeVisible()
 
@@ -7697,11 +8037,13 @@ for (const [mode, hasClaims] of [
       },
     )
     await signIn(page)
-    await openConsoleTab(page, 'Enrolment', 'Add a device')
+    await openConsoleTab(page, 'Devices', 'Add devices')
     const content = page.locator('#console-content')
-    await content.getByRole('link', { name: 'Mac', exact: true }).click()
-    const agent = content.getByRole('link', { name: 'Agent', exact: true })
-    await agent.click()
+    const agentRequests = content.getByRole('link', {
+      name: 'Agent enrolment requests',
+      exact: true,
+    })
+    await agentRequests.click()
     const setup = content.getByRole('region', {
       name: 'Enrol a Mac with the agent',
     })
@@ -7728,7 +8070,9 @@ for (const [mode, hasClaims] of [
       waiting,
       'Do not direct a new Mac to the approval queue',
     ).toHaveCount(0)
-    await expect(agent).not.toHaveAccessibleDescription(/waits for approval/iu)
+    await expect(agentRequests).not.toHaveAccessibleDescription(
+      /waits for approval/iu,
+    )
     await expect(setup.getByText(/Approve the claim below/u)).toHaveCount(0)
     const preauthorisations = setup.getByRole('link', {
       name: 'Pre-authorisations',
@@ -7754,7 +8098,10 @@ for (const [mode, hasClaims] of [
         content.getByRole('table', { name: 'Authorisations, newest first' }),
       ).toBeVisible()
       await page.getByRole('link', { name: 'Back to Add a device' }).click()
-      await expect(agent).toHaveAttribute('aria-current', 'true')
+      await expect(setup).toBeVisible()
+      await expect(
+        content.getByRole('link', { name: 'Already in use' }),
+      ).toHaveAttribute('aria-current', 'true')
     } else {
       await expect(preauthorisations).toHaveCount(0)
       await expect(
@@ -7784,15 +8131,16 @@ test('Mac agent setup and Pre-authorisations stay out of a non-Owner session', a
     },
   )
   await signIn(page)
-  await openConsoleSection(page, 'Enrolment')
+  await openConsoleSection(page, 'Devices')
   const nav = page.getByRole('navigation', {
-    name: 'Enrolment navigation',
+    name: 'Devices navigation',
     exact: true,
   })
-  for (const label of ['Add a device', 'Pre-authorisations'])
+  for (const label of ['Add devices', 'Pre-authorisations'])
     await expect(
       nav.getByRole('link', { name: label, exact: true }),
     ).toHaveCount(0)
+  await nav.getByRole('button', { name: 'All devices pages' }).click()
   await expect(
     nav.getByRole('link', { name: 'MDM-only enrolments' }),
   ).toBeVisible()
@@ -7834,7 +8182,7 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
   })
   await signIn(page)
   const tabs = page.getByRole('navigation', {
-    name: 'Enrolment navigation',
+    name: 'Devices navigation',
     exact: true,
   })
   const content = page.locator('#console-content')
@@ -7843,7 +8191,7 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
     ['MDM-only enrolments', 'mdm'],
     ['Pre-authorisations', 'pre-authorisations'],
   ]) {
-    await openConsoleTab(page, 'Enrolment', label)
+    await openConsoleTab(page, 'Devices', label)
     await expect(page).toHaveURL(`${localOrigin}/devices/enrolment/${suffix}`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText([label])
     if (suffix === 'mdm') {
@@ -7871,7 +8219,7 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
       if (!wideViewport) throw new Error('Expected a browser viewport')
       await page.setViewportSize({ width: 390, height: 844 })
       const picker = tabs.getByRole('button')
-      await expect(picker).toHaveText('EnrolmentPre-authorisations')
+      await expect(picker).toHaveText('DevicesPre-authorisations')
       await expect(picker).toBeInViewport({ ratio: 1 })
       await picker.click()
       await expect(page.getByRole('menuitem', { name: label })).toHaveAttribute(
@@ -7882,7 +8230,7 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
       await page.setViewportSize(wideViewport)
     }
   }
-  await openConsoleTab(page, 'Enrolment', 'Add a device')
+  await openConsoleTab(page, 'Devices', 'Add devices')
   const enrolmentWork = content.getByRole('navigation', {
     name: 'Manage existing enrolment work',
   })
@@ -7893,12 +8241,12 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
   await page
     .getByRole('link', { name: 'Back to Add a device', exact: true })
     .click()
+  const situation = content.getByRole('link', {
+    name: 'Bought through Apple or a reseller',
+  })
+  await situation.click()
   const mac = content.getByRole('link', { name: 'Mac', exact: true })
   await mac.click()
-  const method = content
-    .getByRole('group', { name: 'Method', exact: true })
-    .getByRole('link', { name: /automated/iu })
-  await method.click()
   await content
     .getByRole('link', { name: 'Automated enrolment status', exact: true })
     .click()
@@ -7909,7 +8257,7 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
     /\/devices\/enrolment\?platform=mac&method=automated$/u,
   )
   await expect(mac).toHaveAttribute('aria-current', 'true')
-  await expect(method).toHaveAttribute('aria-current', 'true')
+  await expect(situation).toHaveAttribute('aria-current', 'true')
 
   // An operator's console sign-in is not an employee portal sign-in.
   await page.route('**/api/v1/user-enrolment', (route) => {
@@ -7928,9 +8276,9 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
     })
   })
   await content
-    .getByRole('group', { name: 'Method', exact: true })
-    .getByRole('link', { name: 'Sign-in page', exact: true })
+    .getByRole('link', { name: 'Already in use', exact: true })
     .click()
+  await mac.click()
   await content
     .getByRole('link', { name: 'Open the Mac enrolment page', exact: true })
     .click()
@@ -8310,7 +8658,7 @@ test('Dashboard daily finding coverage distinguishes zero, partial and missing',
     })
   })
   await page.goto('/devices')
-  await openConsoleSection(page, 'Overview')
+  await openConsoleSection(page, 'Home')
   await page.getByLabel('Measure').selectOption('vulnerabilities')
   await page.getByText('Daily counts and source times (30 days)').click()
   const history = page.getByRole('table', {
@@ -8852,7 +9200,7 @@ test('ACME replacement uses a confirmed OTA revision and reports only a queued c
     },
   )
   await page.goto('/')
-  await openConsoleTab(page, 'Enrolment', 'MDM-only enrolments')
+  await openConsoleTab(page, 'Devices', 'MDM-only enrolments')
   await openMDMOnlyEnrolment(page, `${modelFamily} · ${serialNumber}`)
 
   const choice = page.getByRole('button', {
@@ -8937,7 +9285,7 @@ test('ACME replacement stays absent without an eligible OTA identity and Owner p
   await installConsole(page, { signedInOwner: true })
   await installMDMSoftwareFixture(page, [noRevision, ade])
   await page.goto('/')
-  await openConsoleTab(page, 'Enrolment', 'MDM-only enrolments')
+  await openConsoleTab(page, 'Devices', 'MDM-only enrolments')
   const choice = page.getByRole('button', {
     name: acmeReplacementChoice,
     exact: true,
@@ -11870,7 +12218,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(record.getByRole('heading', { level: 1 })).toHaveText(
         shortName,
       )
-      await expect(sectionTabs).toHaveCount(0)
+      await expect(sectionTabs).toBeVisible()
+      await expect(sectionTabs.locator('a[aria-current="page"]')).toHaveCount(1)
       const crumb = page
         .getByRole('navigation', { name: 'Breadcrumb' })
         .locator('[aria-current="page"]')
@@ -12850,6 +13199,39 @@ for (const [width, height, scheme] of [
         expect.soft(metrics.height, caption).toBe(36)
         if (width === 1440)
           expect.soft(metrics.visible, caption).toBeGreaterThanOrEqual(15)
+        const controls = page.getByRole('group', {
+          name: 'List controls',
+          exact: true,
+        })
+        await expect(
+          controls.getByRole('button', { name: 'Refresh', exact: true }),
+        ).toBeVisible()
+        await expect(controls.locator('..')).toHaveClass(
+          /console-list-page__actions/u,
+        )
+        if (route !== '/devices/groups')
+          await expect(
+            controls.getByRole('button', { name: /columns/iu }),
+          ).toBeVisible()
+        if (route !== '/library')
+          await expect(
+            controls
+              .getByRole('button', { name: /^(?:Export|Download visible)/u })
+              .first(),
+          ).toBeVisible()
+        if (route === '/software') {
+          const before = (await rows.first().boundingBox())!.y
+          await page
+            .getByRole('button', { name: 'More filters', exact: true })
+            .click()
+          await expect(
+            page.getByLabel('Outdated installations only'),
+          ).toBeVisible()
+          expect((await rows.first().boundingBox())!.y).toBe(before)
+          await page
+            .getByRole('button', { name: 'More filters', exact: true })
+            .click()
+        }
         const header = table.getByRole('columnheader').first()
         const start = (await header.boundingBox())!.y
         await scroller.evaluate((node) => (node.scrollTop = node.scrollHeight))
@@ -12862,6 +13244,78 @@ for (const [width, height, scheme] of [
       }
     },
   )
+}
+
+for (const [width, height, limit] of [
+  [1440, 900, 200],
+  [1280, 800, 220],
+] as const) {
+  test(`software requests keep partial-source recovery and the first row visible at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await installConsole(page, { signedInOwner: true })
+    let lifecycleAvailable = false
+    await page.route('**/api/v1/catalogue/requests*', (route) =>
+      lifecycleAvailable
+        ? route.fulfill({
+            json: {
+              items: [],
+              nextCursor: null,
+              limits: {
+                justificationUtf8BytesMaximum: 500,
+                rejectionReasonUtf8BytesMaximum: 500,
+              },
+            },
+          })
+        : route.fulfill({ status: 503 }),
+    )
+    const offered = managedRequestsFixture.items[0]!
+    await page.route('**/api/v1/mdm/self-service/requests*', (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              ...offered,
+              state: 'awaiting-approval',
+              decidedByUserId: null,
+              deliveryId: null,
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+    )
+    await page.goto('/software/requests')
+    const row = page
+      .getByRole('table', { name: 'Software requests' })
+      .getByRole('row')
+      .filter({ hasText: offered.itemDisplayName })
+    await expect(row).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const y = (await row.boundingBox())!.y
+    stdout.write(`Software requests at ${width}, first row ${y}px\n`)
+    expect(y).toBeLessThan(limit)
+    await expect(
+      page.getByText('Homebrew requests unavailable', { exact: true }),
+    ).toBeVisible()
+    await page
+      .getByRole('button', {
+        name: 'Homebrew requests unavailable',
+        exact: true,
+      })
+      .click()
+    await expect(
+      page.getByRole('button', { name: 'Try again', exact: true }),
+    ).toBeVisible()
+    expect((await row.boundingBox())!.y).toBe(y)
+    lifecycleAvailable = true
+    await page.getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Homebrew requests unavailable' }),
+    ).toHaveCount(0)
+    await expect(row).toBeVisible()
+  })
 }
 
 test('list return polish restores the Library row and scroll after the list refreshes', async ({
@@ -13064,14 +13518,14 @@ test('Library shows an Operator layered profile counts and declaration evidence 
     },
   )
   await signIn(page)
-  await openConsoleTab(page, 'Library', 'Configuration')
+  await openConsoleTab(page, 'Configuration', 'Profiles and declarations')
   const libraryUrl = page.url()
   const libraryTabs = page.getByRole('navigation', {
-    name: 'Library navigation',
+    name: 'Configuration navigation',
     exact: true,
   })
   const configurationTab = libraryTabs.getByRole('link', {
-    name: 'Configuration',
+    name: 'Profiles and declarations',
     exact: true,
   })
   await page.getByRole('link', { name: 'Declaration diagnostics' }).click()
@@ -13245,7 +13699,7 @@ test('Library finds a sign-in policy by task and resumes the draft from the same
   )
 
   await signIn(page)
-  await openConsoleSection(page, 'Library')
+  await openConsoleSection(page, 'Configuration')
   const content = page.locator('#console-content')
   await page.getByRole('link', { name: 'New configuration' }).first().click()
   const search = content.getByLabel('Search types')
@@ -14751,7 +15205,7 @@ for (const scope of ['group', 'fleet'] as const) {
       }),
     )
     await page.goto('/devices')
-    await openConsoleTab(page, 'Library', 'Scripts')
+    await openConsoleTab(page, 'Configuration', 'Scripts and checks')
     await page.getByRole('link', { name: summary.name, exact: true }).click()
     await expect(page).toHaveURL(`/library/scripts/${summary.id}`)
     const assignments = page.getByRole('region', { name: 'Group assignments' })
@@ -17520,7 +17974,7 @@ const redirectTargets = new Map([
 ])
 
 for (const theme of ['light', 'dark'] as const) {
-  for (const { id, testPath, section, navigation, tab } of consoleRoutes) {
+  for (const { id, testPath, navigation, tab } of consoleRoutes) {
     test(`manifest route ${id} in ${theme}`, async ({ page }) => {
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(error.message))
@@ -17539,11 +17993,15 @@ for (const theme of ['light', 'dark'] as const) {
       const headings = page.getByRole('heading', { level: 1 })
       if (navigation && tab !== null && target === undefined) {
         const tabs = page.getByRole('navigation', {
-          name: `${section} navigation`,
+          name: `${operatorHome({ id })?.section} navigation`,
         })
         await expect(headings).toHaveCount(1)
         await expect(
-          tabs.locator('a[aria-current="page"], button').first(),
+          tabs
+            .locator(
+              'a[aria-current="page"], button.console-navigation__trigger',
+            )
+            .first(),
         ).toBeVisible()
       } else {
         await expect(headings.last()).toBeVisible()
@@ -17628,8 +18086,8 @@ test('posture results open the matching MDM observation and survive a tab change
       }),
   )
   await signIn(page)
-  await openConsoleSection(page, 'Compliance')
-  await page.getByRole('link', { name: 'Device posture', exact: true }).click()
+  await openConsoleSection(page, 'Security')
+  await openConsoleTab(page, 'Security', 'Device posture')
   const result = page.locator(
     `a[href^="/compliance/devices/${enrolmentId}?"][href$="#posture-result-storage-encryption"]`,
   )
@@ -17929,7 +18387,7 @@ test('profile deployment results survive a device evidence round trip', async ({
     (route) => route.fulfill({ json: { deliveries: [receipt] } }),
   )
   await signIn(page)
-  await openConsoleSection(page, 'Library')
+  await openConsoleSection(page, 'Configuration')
   await page
     .getByRole('link', { name: 'Delivery evidence for Legacy VPN' })
     .click()
@@ -17970,6 +18428,54 @@ test('profile deployment results survive a device evidence round trip', async ({
   ).toContainText(receipt.status)
 })
 
+test('task navigation opens the ten regular jobs in two clicks and reveals a direct bookmark', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await installConsole(page, { signedInOwner: true })
+  await page.goto('/software/homebrew-settings?source=bookmark#settings')
+  const rail = page.getByRole('navigation', { name: 'Sections', exact: true })
+  const current = rail.getByRole('link', {
+    name: 'Homebrew settings',
+    exact: true,
+  })
+  await expect(current).toHaveAttribute('aria-current', 'page')
+  await expect(current).toBeInViewport({ ratio: 1 })
+  await expect(
+    rail.getByRole('link', { name: 'Requests', exact: true }),
+  ).toBeInViewport({ ratio: 1 })
+  await expect(page).toHaveURL(
+    /\/software\/homebrew-settings\?source=bookmark#settings$/u,
+  )
+  expect(
+    await rail
+      .locator('.console-navigation__tabs')
+      .evaluate((node) => node.scrollHeight <= node.clientHeight + 1),
+  ).toBe(true)
+  for (const [section, task, path] of [
+    ['Devices', 'All devices', '/devices'],
+    ['Configuration', 'Scripts and checks', '/library/scripts'],
+    [
+      'Activity',
+      'Failed operations',
+      '/activity?state=completed-with-failures',
+    ],
+    ['Software', 'Requests', '/software/requests'],
+    ['Security', 'Vulnerabilities', '/software/vulnerabilities'],
+    ['Devices', 'Add devices', '/devices/enrolment'],
+    ['Configuration', 'Profiles and declarations', '/library'],
+    ['Security', 'OS updates', '/compliance/os-updates'],
+    ['Activity', 'Audit log', '/activity/audit-export'],
+    ['Settings', 'Push certificate', '/settings/mdm-onboarding'],
+  ] as const) {
+    await rail.getByRole('link', { name: section, exact: true }).click()
+    const link = rail.getByRole('link', { name: task, exact: true })
+    await expect(link).toBeInViewport({ ratio: 1 })
+    await link.click()
+    await expect(page).toHaveURL(localOrigin + path)
+  }
+})
+
 test('the longest software navigation keeps every section accessible on a laptop', async ({
   page,
 }) => {
@@ -17977,11 +18483,12 @@ test('the longest software navigation keeps every section accessible on a laptop
   await installConsole(page, { signedInOwner: true })
   await page.goto('/software')
   const nav = page.getByRole('navigation', { name: 'Sections', exact: true })
-  const active = nav.getByRole('link', { name: 'Packages', exact: true })
+  const active = nav.getByRole('link', { name: 'Installed', exact: true })
   const last = nav.getByRole('link', { name: 'Homebrew settings', exact: true })
   await expect(active).toHaveAttribute('aria-current', 'page')
+  await nav.getByRole('button', { name: 'Rules pages' }).click()
   await expect(last).toHaveCount(1)
-  for (const label of ['Overview', 'Activity', 'Settings']) {
+  for (const label of ['Home', 'Activity', 'Settings']) {
     await expect(
       nav.getByRole('link', { name: label, exact: true }),
     ).toBeInViewport({ ratio: 1 })
@@ -17989,7 +18496,7 @@ test('the longest software navigation keeps every section accessible on a laptop
   await last.focus()
   await expect(last).toBeInViewport({ ratio: 1 })
   await expect(
-    nav.getByRole('link', { name: 'Overview', exact: true }),
+    nav.getByRole('link', { name: 'Home', exact: true }),
   ).toBeInViewport({ ratio: 1 })
   await expect(
     page.locator('#console-session-panel .session-menu__summary'),
@@ -18027,7 +18534,7 @@ test('the side rail changes section without reloading the console', async ({
   // A modified click stays the browser's, so the link can open a new tab. Read
   // what the console did with it, then stop it here instead of opening one.
   const kept = await rail
-    .getByRole('link', { name: 'Library', exact: true })
+    .getByRole('link', { name: 'Configuration', exact: true })
     .evaluate((link) => {
       let untouched = false
       window.addEventListener(
@@ -19422,7 +19929,7 @@ async function linuxFormulaConsole(
         .click()
     },
     async package() {
-      await openConsoleTab(page, 'Software', 'Packages')
+      await openConsoleTab(page, 'Software', 'Installed')
       await page
         .getByRole('table', { name: 'Fleet packages' })
         .getByRole('row')
@@ -20208,7 +20715,7 @@ test.describe('cross-domain links follow destination access', () => {
           [`${api}/changes`]: { items: [], truncated: false },
           [`${api}/trend`]: { items: [] },
         })
-        await openConsoleTab(page, 'Software', 'Vulnerabilities')
+        await openConsoleTab(page, 'Security', 'Vulnerabilities')
         await expect(
           main(page).getByText('No advisory assessment is available yet', {
             exact: true,
@@ -20703,7 +21210,7 @@ test('compliance investigates evidence, returns to a finding and opens managemen
   )
 
   await page.goto('/')
-  await openConsoleSection(page, 'Compliance')
+  await openConsoleSection(page, 'Security')
   const findings = page.getByRole('table', {
     name: 'Compliance findings by rule',
   })
@@ -20894,7 +21401,7 @@ test('quiet hours reviews named current members and requires review after a memb
     return route.fulfill({ status: 201, json: { window } })
   })
   await page.goto('/')
-  await openConsoleSection(page, 'Compliance')
+  await openConsoleSection(page, 'Security')
   const related = page.getByRole('button', { name: 'Related compliance pages' })
   await related.click()
   await expect(related).toHaveAttribute('aria-expanded', 'true')
@@ -20947,6 +21454,73 @@ test('quiet hours reviews named current members and requires review after a memb
   ).toContainText('Fixture freeze')
   expect(writes).toBe(1)
   expect(saved?.scope).toEqual({ fleetWide: false, groupIds })
+})
+
+test('operation targets use the authorised device name and copy the original ID from a menu', async ({
+  page,
+  context,
+}) => {
+  await installConsole(page)
+  const operationId = '55555555-5555-4555-8555-555555555555'
+  const endpointId = device.id
+  await page.route(`**/api/v1/operations/${operationId}*`, (route) =>
+    route.fulfill({
+      json: {
+        operation: {
+          schemaVersion: 1,
+          operationId,
+          operation: {
+            kind: 'homebrew-install',
+            target: { kind: 'formula', identity: 'example-package' },
+          },
+          createdAt: Math.floor(Date.parse('2027-01-01T18:22:00Z') / 1000),
+          creator: { kind: 'console-user', userId: owner.userId },
+          targetSnapshotDigest: 'a'.repeat(64),
+          state: 'active',
+          targetCounts: {
+            queued: 1,
+            offered: 0,
+            acknowledged: 0,
+            running: 0,
+            succeeded: 0,
+            failed: 0,
+            cancelled: 0,
+            expired: 0,
+            targetAuthorityRevoked: 0,
+          },
+          targets: [
+            {
+              endpointId,
+              endpointName: 'Reception Mac',
+              state: 'queued',
+              attemptCount: 0,
+              terminalDisposition: null,
+              outputManifest: null,
+              outputSummary: null,
+            },
+          ],
+          nextCursor: null,
+        },
+      },
+    }),
+  )
+  await signIn(page)
+  await page.goto('/activity/operations/' + operationId)
+  const targets = page.getByRole('table', { name: 'Operation target outcomes' })
+  const link = targets.getByRole('link', {
+    name: 'View device activity for Reception Mac',
+  })
+  await expect(link).toHaveText('Reception Mac')
+  await expect(link).toHaveAttribute('href', new RegExp(endpointId))
+  await expect(targets).not.toContainText(endpointId)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: new URL(page.url()).origin,
+  })
+  await targets.getByRole('button', { name: 'Device actions' }).click()
+  await page.getByRole('menuitem', { name: 'Copy device ID' }).click()
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(endpointId)
 })
 
 for (const theme of ['light', 'dark'] as const) {

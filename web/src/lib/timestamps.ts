@@ -53,3 +53,44 @@ export function humanDuration(seconds: number): string {
   const count = Math.round(seconds / value)
   return `${count} ${name}${count === 1 ? '' : 's'}`
 }
+
+const localMinute = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+const utcSecond = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'UTC',
+})
+
+/** Text-only contexts such as option labels and status announcements. */
+export function localTimestamp(value: Date | string): string {
+  const date = typeof value === 'string' ? new Date(value) : value
+  return Number.isFinite(date.getTime())
+    ? localMinute.format(date)
+    : 'Recorded time unavailable'
+}
+export function utcTimestamp(date: Date): string {
+  return Number.isFinite(date.getTime()) && date.getUTCFullYear() <= 9999
+    ? utcSecond.format(date) + ' UTC'
+    : 'Recorded time unavailable'
+}
+
+// A device-local deadline has no UTC offset. Use the UTC calendar here to
+// preserve its wall clock across viewer time zones, never to infer an instant.
+export function deviceLocalTime(value: string): string {
+  const date = new Date(value + 'Z')
+  if (!Number.isFinite(date.getTime())) return 'Recorded time unavailable'
+  const stamp = utcSecond.format(date)
+  return stamp.endsWith(':00') ? stamp.slice(0, -3) : stamp
+}

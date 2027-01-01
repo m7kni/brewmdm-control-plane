@@ -57,7 +57,6 @@ import {
   targetsText,
   targetsTruncatedNote,
   type DeclarationTargetsNotice,
-  utcMinute,
 } from './library-presentation'
 import { carriesSoftware } from './declaration-software'
 import { RevisionHistory } from './revision-history'
@@ -822,7 +821,12 @@ export function ConfigurationDetail({
                   ? `${revisionText(item.revisionId)} (${item.libraryRevision ?? item.revisionCount} of ${item.revisionCount})`
                   : revisionText(item.revisionId),
             },
-            { label: 'Updated', value: utcMinute(item.updatedAt) },
+            {
+              label: 'Updated',
+              value: (
+                <Timestamp value={{ kind: 'rfc3339', value: item.updatedAt }} />
+              ),
+            },
             {
               label: 'Assigned groups',
               value: <ConfigurationGroups item={item} cohorts={groups} />,

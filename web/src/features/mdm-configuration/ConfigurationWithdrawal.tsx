@@ -1,3 +1,4 @@
+import { deviceLocalTime } from '../../lib/timestamps'
 import { DeviceResultsTable } from '../../components/device-results-table'
 import { useEffect, useId, useRef, useState } from 'react'
 import cohortLimits from '../../../../api/cohort-limits.v1.json' with { type: 'json' }
@@ -248,8 +249,8 @@ function WithdrawalAction({
                       <li key={`${enrolmentId}/${version}`}>
                         <p>
                           Enrolment <code>{enrolmentId}</code>: OS {version}{' '}
-                          deadline moves from {beforeDeadline} to{' '}
-                          {afterDeadline} (device-local).
+                          deadline moves from {deviceLocalTime(beforeDeadline)}{' '}
+                          to {deviceLocalTime(afterDeadline)} (device-local).
                         </p>
                         <Field
                           id={`${reasonId}-${index}`}

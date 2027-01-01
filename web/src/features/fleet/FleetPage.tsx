@@ -1,3 +1,4 @@
+import { IdentifierMenu } from '../../components/identifier-menu'
 import { consoleAction } from '../../lib/console-observation'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
@@ -36,6 +37,7 @@ import {
   DataLoadingState,
   Field,
   Icon,
+  ListControls,
   ListPage,
   Panel,
   QueryBoundary,
@@ -179,6 +181,7 @@ type LoadState = 'idle' | 'loading' | 'ready' | 'failed' | 'partial-failed'
 type FleetSort = AllDevicesSort
 const sortedDisplayPageParam = 'devicePage'
 const sortedDisplayPageSize = 25
+const incrementalDisplayPageSize = 100
 const sourceDepthParameters = ['agentPages', 'mdmPages', 'adePages'] as const
 
 function sourceDepth(
@@ -1935,15 +1938,21 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const rawPage = searchParameters.get(sortedDisplayPageParam) ?? ''
   const pageNumber = /^[1-9]\d*$/.test(rawPage) ? Number(rawPage) : 1
   const requestedPage = Number.isSafeInteger(pageNumber) ? pageNumber : 1
+  const displayPageSize = sortAcrossPages
+    ? sortedDisplayPageSize
+    : incrementalDisplayPageSize
   const pageCount = Math.max(
     1,
-    Math.ceil(displayedRows.length / sortedDisplayPageSize),
+    Math.ceil(displayedRows.length / displayPageSize),
   )
   const displayPage = Math.min(requestedPage, pageCount)
-  const pageStart = (displayPage - 1) * sortedDisplayPageSize
-  const pageRows = sortAcrossPages
-    ? displayedRows.slice(pageStart, pageStart + sortedDisplayPageSize)
-    : displayedRows
+  const pageStart = (displayPage - 1) * displayPageSize
+  // Bound mounted rows after source pages are restored. Matching exports and
+  // bulk reviews still use the full authorised result and its completeness.
+  const pageRows =
+    pageCount > 1
+      ? displayedRows.slice(pageStart, pageStart + displayPageSize)
+      : displayedRows
   // Choose the targets after filtering, reconciliation, inactivity and
   // pagination. A pending ADE record has no enrolment to evaluate.
   const targets: PostureTarget[] = []
@@ -2216,7 +2225,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const returnQuery = fleetFiltersToSearchParams(fleetFilters, initialReturn)
   if (fleetFilters.search?.trim() === '') returnQuery.delete('search')
   if (!triage && showHidden) returnQuery.set('showHidden', '1')
-  if (sortAcrossPages && displayPage > 1)
+  if (displayPage > 1)
     returnQuery.set(sortedDisplayPageParam, String(displayPage))
   for (const [source, depth] of [
     [
@@ -2384,102 +2393,106 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         }
       />
 
-      <ColumnPicker
-        visibleColumnKeys={visibleColumnKeys}
-        canReadRing={canReadRing}
-        saving={
-          viewPreferences.busy ||
-          (preferences === null && !viewPreferences.unavailable)
-        }
-        notice={
-          viewPreferences.unavailable
-            ? 'Column changes apply to this URL only while preferences are unavailable.'
-            : preferences === null
-              ? 'Loading saved columns…'
-              : viewPreferences.notice
-        }
-        onChange={changeColumns}
-      />
-      <details
-        data-console-menu
-        className="fleet-tools"
-        name="devices-toolbar-menu"
-      >
-        <summary className={fleetDisclosureClassName}>
-          <Icon name="download" size={16} />
-          Export
-        </summary>
-        <div className="fleet-tools__menu">
-          <p>{`${visibleRows.length} ${visibleRows.length === 1 ? 'row' : 'rows'} on this page. Uses the selected columns.`}</p>
-          <Button
-            variant="secondary"
-            icon="download"
-            disabled={
-              visibleRows.length === 0 ||
-              awaitingOtherChannels ||
-              staleSecondary
-            }
-            onClick={() => {
-              if (!currentFleetRead()) return
-              downloadFleetCSV(
-                allDevicesVisibleCSV(
-                  visibleRows,
-                  exportedColumnKeys,
-                  policyAssignmentStates,
-                  staleAssignments,
-                  triage ? triageCoverage : undefined,
-                ),
-              )
-            }}
-          >
-            Download visible CSV
-          </Button>
-          {matchingAgentView ? (
-            matchingDeviceColumns.length === exportedColumnKeys.length &&
-            matchingDeviceColumns.length > 0 ? (
-              <MatchingExportButton
-                input={{
-                  model: 'devices',
-                  query: consoleListPath('', {
-                    ...fleetFilters,
-                    filters: {
-                      ...fleetFiltersToAPIParameters(fleetFilters),
-                      showHidden: showHidden ? '1' : '',
-                    },
-                  }).slice(1),
-                  columns: matchingDeviceColumns,
-                }}
-              />
-            ) : (
-              <span>
-                To export all matching rows, select at least one supported
-                column. Download visible CSV keeps every selected column.
-                {matchingDeviceColumns.length < exportedColumnKeys.length
-                  ? ` Remove unsupported selections: ${exportedColumnKeys
-                      .filter((key) => matchingAgentColumn(key).length === 0)
-                      .map((key) => fleetColumnLabels[key])
-                      .join(', ')}.`
-                  : ''}
-              </span>
-            )
-          ) : null}
-          {matchingAgentView ? null : (
-            <p>All matching CSV is available for supported agent-only views.</p>
-          )}
-        </div>
-      </details>
       {moreActions}
-      <Button
-        variant="ghost"
-        icon="refresh"
-        loading={loadState === 'loading'}
-        onClick={() => {
-          viewPreferences.reload()
-          void reloadAll()
-        }}
-      >
-        {loadState === 'loading' ? 'Refreshing…' : 'Refresh'}
-      </Button>
+      <ListControls>
+        <ColumnPicker
+          visibleColumnKeys={visibleColumnKeys}
+          canReadRing={canReadRing}
+          saving={
+            viewPreferences.busy ||
+            (preferences === null && !viewPreferences.unavailable)
+          }
+          notice={
+            viewPreferences.unavailable
+              ? 'Column changes apply to this URL only while preferences are unavailable.'
+              : preferences === null
+                ? 'Loading saved columns…'
+                : viewPreferences.notice
+          }
+          onChange={changeColumns}
+        />
+        <details
+          data-console-menu
+          className="fleet-tools"
+          name="devices-toolbar-menu"
+        >
+          <summary className={fleetDisclosureClassName}>
+            <Icon name="download" size={16} />
+            Export
+          </summary>
+          <div className="fleet-tools__menu">
+            <p>{`${visibleRows.length} ${visibleRows.length === 1 ? 'row' : 'rows'} on this page. Uses the selected columns.`}</p>
+            <Button
+              variant="secondary"
+              icon="download"
+              disabled={
+                visibleRows.length === 0 ||
+                awaitingOtherChannels ||
+                staleSecondary
+              }
+              onClick={() => {
+                if (!currentFleetRead()) return
+                downloadFleetCSV(
+                  allDevicesVisibleCSV(
+                    visibleRows,
+                    exportedColumnKeys,
+                    policyAssignmentStates,
+                    staleAssignments,
+                    triage ? triageCoverage : undefined,
+                  ),
+                )
+              }}
+            >
+              Download visible CSV
+            </Button>
+            {matchingAgentView ? (
+              matchingDeviceColumns.length === exportedColumnKeys.length &&
+              matchingDeviceColumns.length > 0 ? (
+                <MatchingExportButton
+                  input={{
+                    model: 'devices',
+                    query: consoleListPath('', {
+                      ...fleetFilters,
+                      filters: {
+                        ...fleetFiltersToAPIParameters(fleetFilters),
+                        showHidden: showHidden ? '1' : '',
+                      },
+                    }).slice(1),
+                    columns: matchingDeviceColumns,
+                  }}
+                />
+              ) : (
+                <span>
+                  To export all matching rows, select at least one supported
+                  column. Download visible CSV keeps every selected column.
+                  {matchingDeviceColumns.length < exportedColumnKeys.length
+                    ? ` Remove unsupported selections: ${exportedColumnKeys
+                        .filter((key) => matchingAgentColumn(key).length === 0)
+                        .map((key) => fleetColumnLabels[key])
+                        .join(', ')}.`
+                    : ''}
+                </span>
+              )
+            ) : null}
+            {matchingAgentView ? null : (
+              <p>
+                All matching CSV is available for supported agent-only views.
+              </p>
+            )}
+          </div>
+        </details>
+        <Button
+          variant="ghost"
+          icon="refresh"
+          loading={loadState === 'loading'}
+          onClick={() => {
+            viewPreferences.reload()
+            void reloadAll()
+          }}
+        >
+          {loadState === 'loading' ? 'Refreshing…' : 'Refresh'}
+        </Button>
+      </ListControls>
     </div>
   )
 
@@ -2500,7 +2513,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     incrementalLoading ||
     (complianceNotice !== '' && complianceEvidence.status === 'loading')
   const resultCount = `${loadedCount} loaded · ${displayedRows.length} matching${
-    sortAcrossPages && visibleRows.length < displayedRows.length
+    visibleRows.length < displayedRows.length
       ? ` · ${visibleRows.length} on this page`
       : ''
   }`
@@ -2856,7 +2869,8 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         {activeFleetFailure === null || loadState === 'failed'
           ? deviceTable
           : null}
-        {sortAcrossPages && visibleRows.length > 0 ? (
+        {(sortAcrossPages || pageCount > 1 || requestedPage > 1) &&
+        visibleRows.length > 0 ? (
           <>
             {requestedPage > pageCount ? (
               <p className="fleet-muted" role="status">
@@ -3017,7 +3031,11 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           <div className="fleet-observations">
             {includesAgents && lastRead ? (
               <p className="fleet-muted">
-                Agent devices last read {lastRead.toLocaleTimeString()}.{' '}
+                Agent devices last read{' '}
+                <Timestamp
+                  value={{ kind: 'rfc3339', value: lastRead.toISOString() }}
+                />
+                .{' '}
                 {pauseList &&
                   'Updates paused for this selection or multi-page view.'}
               </p>
@@ -3849,6 +3867,20 @@ function DeviceTable({
             >
               <span>{row.name}</span>
             </Link>
+            <IdentifierMenu
+              subject="Device"
+              ids={[
+                ...(row.agent?.id
+                  ? [{ label: 'device ID', value: row.agent.id }]
+                  : []),
+                ...(row.mdm?.enrolmentId
+                  ? [{ label: 'enrolment ID', value: row.mdm.enrolmentId }]
+                  : []),
+                ...(row.ade?.id
+                  ? [{ label: 'ADE record ID', value: row.ade.id }]
+                  : []),
+              ]}
+            />
             {context ? (
               <small
                 className="fleet-table__identity-context"
@@ -4039,6 +4071,13 @@ function DeviceTable({
                 )}
               </Fragment>
             ))}
+            <IdentifierMenu
+              subject="Group"
+              ids={row.groups.map(({ id, name }) => ({
+                label: name + ' group ID',
+                value: id,
+              }))}
+            />
             {row.groupMembershipPartial ? partialGroupMembership : null}
           </>
         ),

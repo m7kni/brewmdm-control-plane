@@ -1,3 +1,4 @@
+import { localTimestamp } from './timestamps'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import {
   consoleAPIErrorIsPermission,
@@ -56,7 +57,7 @@ export function useLivePage<T>(
     invalidate,
     failed,
     status: [
-      lastRead && 'Last read ' + lastRead.toLocaleTimeString() + '.',
+      lastRead && 'Last read ' + localTimestamp(lastRead) + '.',
       extended
         ? 'Updates paused while showing more rows.'
         : failed

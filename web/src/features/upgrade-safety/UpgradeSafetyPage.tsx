@@ -330,9 +330,10 @@ export function UpgradeSafetyReports({
       {page.items.length > 0 && (
         <p>
           Read at{' '}
-          <time className="ui-machine-value" dateTime={page.asOf}>
-            {page.asOf}
-          </time>
+          <Timestamp
+            preserveWireTime
+            value={{ kind: 'rfc3339', value: page.asOf }}
+          />
         </p>
       )}
       {page.truncated && (
@@ -358,9 +359,10 @@ function ReportedDeadline({
   if (report.deadlineAt === null) return timing
   return (
     <>
-      <time className="ui-machine-value" dateTime={report.deadlineAt}>
-        {report.deadlineAt}
-      </time>{' '}
+      <Timestamp
+        preserveWireTime
+        value={{ kind: 'rfc3339', value: report.deadlineAt }}
+      />{' '}
       {timing}
       <br />
       {upgradeDeadlineDispositions[report.deadlineDisposition]}
@@ -377,7 +379,15 @@ function ReportReceived({
 }) {
   const now = new Date(asOf)
   if (Date.parse(acceptedAt) > now.getTime()) {
-    return <time dateTime={acceptedAt}>{acceptedAt} (age unavailable)</time>
+    return (
+      <>
+        <Timestamp
+          preserveWireTime
+          value={{ kind: 'rfc3339', value: acceptedAt }}
+        />{' '}
+        (age unavailable)
+      </>
+    )
   }
   return <Timestamp value={{ kind: 'rfc3339', value: acceptedAt }} now={now} />
 }
@@ -408,9 +418,10 @@ function UpgradeReportDrawer({
           {
             label: 'Read at',
             value: (
-              <time className="ui-machine-value" dateTime={asOf}>
-                {asOf}
-              </time>
+              <Timestamp
+                preserveWireTime
+                value={{ kind: 'rfc3339', value: asOf }}
+              />
             ),
           },
           {

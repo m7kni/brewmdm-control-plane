@@ -128,4 +128,4 @@ Requires fresh native Owner or Admin authority re-resolved and locked in the sam
     - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
     - `X-CSRF-Token` (header)
     - `declarationId` (path, required)
-- Responses: 200 Current document or asset edit metadata; no-store; 400 Invalid request; 401 Unauthenticated; 403 Fresh native Owner or Admin authority required; 404 No admitted current operator document; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+- Responses: 200 Current document or asset edit metadata; no-store; 400 Invalid request; 401 Unauthenticated; 403 Fresh native Owner or Admin authority required; 404 No admitted current operator document. A known blocked document can identify its edit restriction by reason; 409 Conflict; 429 Too Many Requests; 503 Unavailable.

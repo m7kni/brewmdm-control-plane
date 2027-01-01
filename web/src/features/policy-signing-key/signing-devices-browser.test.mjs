@@ -95,7 +95,11 @@ test(
         : route.fulfill({ json: answer })
     })
     await page.goto(origin + '/settings/all?q=policy+signing+key')
-    await page.locator('a[href="/settings/policy-signing-key"]').first().click()
+    await page
+      .getByRole('main')
+      .locator('a[href="/settings/policy-signing-key"]')
+      .first()
+      .click()
     await expect(page.getByRole('heading', { name: 'Old keys' })).toBeVisible()
     // Keep the session's role and authority flag unchanged. Only the
     // capability to retire a key enables the list.

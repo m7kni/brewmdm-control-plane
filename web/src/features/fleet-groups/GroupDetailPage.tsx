@@ -1,3 +1,4 @@
+import { IdentifierMenu } from '../../components/identifier-menu'
 import {
   groupLayerPriorityMaximum,
   groupLayerPriorityMinimum,
@@ -465,7 +466,12 @@ export function GroupDetailPage({
                 },
                 {
                   label: 'Group ID',
-                  value: <span className="ui-machine-value">{group.id}</span>,
+                  value: (
+                    <IdentifierMenu
+                      subject="Group"
+                      ids={[{ label: 'group ID', value: group.id }]}
+                    />
+                  ),
                 },
               ]}
             />

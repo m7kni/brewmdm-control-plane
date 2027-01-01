@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -78,6 +79,7 @@ func TestOperationScopedReadListAndCancelEnforceStoredTargets(t *testing.T) {
 		exec(`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2)`, groupID, endpointID)
 		return groupID
 	}
+	exec(`UPDATE managed_endpoints SET name=CASE WHEN id=$1 THEN 'Reception Mac' ELSE 'Hidden Mac' END WHERE id IN ($1,$2)`, ep1.endpointID, ep2.endpointID)
 	groupA := seedGroup("Ops Group A", ep1.endpointID)
 	groupB := seedGroup("Ops Group B", ep2.endpointID)
 	groupC := seedGroup("Ops Group C", ep3.endpointID)
@@ -106,6 +108,11 @@ func TestOperationScopedReadListAndCancelEnforceStoredTargets(t *testing.T) {
 	}
 	if len(viewA.Targets) != 1 || viewA.Targets[0].EndpointID != ep1.endpointID || viewA.Counts.Queued != 1 {
 		t.Fatalf("opA Read = targets=%+v counts=%+v, want only ep1", viewA.Targets, viewA.Counts)
+	}
+	var label struct{ EndpointName string }
+	encoded, _ := json.Marshal(viewA.Targets[0])
+	if json.Unmarshal(encoded, &label) != nil || label.EndpointName != "Reception Mac" {
+		t.Fatal("the authorised target has no device name")
 	}
 	listA, err := s.List(ctx, ListInput{OwnerUserID: opA, SessionID: opASession, PageItems: 10})
 	if err != nil || len(listA.Operations) != 1 || listA.Operations[0].Counts.Queued != 1 {

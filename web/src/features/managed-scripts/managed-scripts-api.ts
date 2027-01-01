@@ -366,70 +366,148 @@ export function undeliverableReason(
   return `Macs do not receive this revision: parameter ${refused.map((parameter) => parameter.name).join(', ')} is not allowed. Publish a new revision with names that start with PARAM_.`
 }
 
+export type ScriptDraftIssue = {
+  readonly field:
+    | 'name'
+    | 'description'
+    | 'runAs'
+    | 'body'
+    | 'timeout'
+    | 'output'
+    | 'parameters'
+  readonly message: string
+}
+
 export function validateScriptDraft(
   draft: ManagedScriptDraftInput,
 ): string | null {
-  const protocolLimits = managedScriptLimits.protocol
-  if (!runsOnMacs(draft)) return 'Choose who this script runs as.'
-  if (draft.body.length === 0) return 'Enter or upload a script body.'
-  // It hides the interpreter line from macOS.
-  if (draft.body.charCodeAt(0) === 0xfeff)
-    return 'Remove the leading byte order mark before saving.'
-  if (utf8ByteLength(draft.body) > protocolLimits.bodyBytes)
-    return `The script body exceeds the ${protocolLimits.bodyBytes}-byte limit.`
-  if (draft.body.includes('\u0000'))
-    return 'The script body cannot contain NUL bytes.'
-  if (
-    !Number.isInteger(draft.timeoutMilliseconds) ||
-    draft.timeoutMilliseconds < 1 ||
-    draft.timeoutMilliseconds > protocolLimits.timeoutMillisecondsMaximum
-  )
-    return `Time-out must be between 1 and ${Math.floor(protocolLimits.timeoutMillisecondsMaximum / 1000)} seconds.`
-  if (
-    !Number.isInteger(draft.outputBytesPerStream) ||
-    draft.outputBytesPerStream < 1 ||
-    draft.outputBytesPerStream > protocolLimits.outputBytesPerStreamMaximum
-  )
-    return `Output cap per stream must be between 1 and ${protocolLimits.outputBytesPerStreamMaximum} bytes.`
-  if (draft.parameters.length > managedScriptLimits.parameters)
-    return `At most ${managedScriptLimits.parameters} parameters are allowed.`
-  const seen = new Set<string>()
-  for (const parameter of draft.parameters) {
-    if (!parameterIdentifierPattern.test(parameter.name))
-      return `Parameter "${parameter.name || '(blank)'}" must start with PARAM_ and then use only letters, digits and underscores.`
-    if (utf8ByteLength(parameter.name) > managedScriptLimits.parameterNameBytes)
-      return `Parameter "${parameter.name}" exceeds ${managedScriptLimits.parameterNameBytes} bytes.`
-    if (seen.has(parameter.name))
-      return `Parameter "${parameter.name}" is listed more than once.`
-    if (sensitiveKeyName(parameter.name))
-      return `Parameter "${parameter.name}" looks like a secret name; secrets never travel as script parameters.`
-    if (
-      utf8ByteLength(parameter.value) > managedScriptLimits.parameterValueBytes
-    )
-      return `Parameter "${parameter.name}" value exceeds ${managedScriptLimits.parameterValueBytes} bytes.`
-    if (hasDisallowedControlCharacters(parameter.value))
-      return `Parameter "${parameter.name}" value cannot contain line breaks or control characters.`
-    seen.add(parameter.name)
-  }
-  return null
+  return scriptDraftIssue(draft)?.message ?? null
 }
 
 export function validateCreateScript(
   input: CreateManagedScriptInput,
 ): string | null {
+  return createScriptIssue(input)?.message ?? null
+}
+
+export function scriptDraftIssue(
+  draft: ManagedScriptDraftInput,
+): ScriptDraftIssue | null {
+  const protocolLimits = managedScriptLimits.protocol
+  if (!runsOnMacs(draft))
+    return { field: 'runAs', message: 'Choose who this script runs as.' }
+  if (draft.body.length === 0)
+    return { field: 'body', message: 'Enter or upload a script body.' }
+  // It hides the interpreter line from macOS.
+  if (draft.body.charCodeAt(0) === 0xfeff)
+    return {
+      field: 'body',
+      message: 'Remove the leading byte order mark before saving.',
+    }
+  if (utf8ByteLength(draft.body) > protocolLimits.bodyBytes)
+    return {
+      field: 'body',
+      message: `The script body exceeds the ${protocolLimits.bodyBytes}-byte limit.`,
+    }
+  if (draft.body.includes('\u0000'))
+    return {
+      field: 'body',
+      message: 'The script body cannot contain NUL bytes.',
+    }
+  if (
+    !Number.isInteger(draft.timeoutMilliseconds) ||
+    draft.timeoutMilliseconds < 1 ||
+    draft.timeoutMilliseconds > protocolLimits.timeoutMillisecondsMaximum
+  )
+    return {
+      field: 'timeout',
+      message: `Time-out must be between 1 and ${Math.floor(protocolLimits.timeoutMillisecondsMaximum / 1000)} seconds.`,
+    }
+  if (
+    !Number.isInteger(draft.outputBytesPerStream) ||
+    draft.outputBytesPerStream < 1 ||
+    draft.outputBytesPerStream > protocolLimits.outputBytesPerStreamMaximum
+  )
+    return {
+      field: 'output',
+      message: `Output cap per stream must be between 1 and ${protocolLimits.outputBytesPerStreamMaximum} bytes.`,
+    }
+  if (draft.parameters.length > managedScriptLimits.parameters)
+    return {
+      field: 'parameters',
+      message: `At most ${managedScriptLimits.parameters} parameters are allowed.`,
+    }
+  const seen = new Set<string>()
+  for (const parameter of draft.parameters) {
+    if (!parameterIdentifierPattern.test(parameter.name))
+      return {
+        field: 'parameters',
+        message: `Parameter "${parameter.name || '(blank)'}" must start with PARAM_ and then use only letters, digits and underscores.`,
+      }
+    if (utf8ByteLength(parameter.name) > managedScriptLimits.parameterNameBytes)
+      return {
+        field: 'parameters',
+        message: `Parameter "${parameter.name}" exceeds ${managedScriptLimits.parameterNameBytes} bytes.`,
+      }
+    if (seen.has(parameter.name))
+      return {
+        field: 'parameters',
+        message: `Parameter "${parameter.name}" is listed more than once.`,
+      }
+    if (sensitiveKeyName(parameter.name))
+      return {
+        field: 'parameters',
+        message: `Parameter "${parameter.name}" looks like a secret name; secrets never travel as script parameters.`,
+      }
+    if (
+      utf8ByteLength(parameter.value) > managedScriptLimits.parameterValueBytes
+    )
+      return {
+        field: 'parameters',
+        message: `Parameter "${parameter.name}" value exceeds ${managedScriptLimits.parameterValueBytes} bytes.`,
+      }
+    if (hasDisallowedControlCharacters(parameter.value))
+      return {
+        field: 'parameters',
+        message: `Parameter "${parameter.name}" value cannot contain line breaks or control characters.`,
+      }
+    seen.add(parameter.name)
+  }
+  return null
+}
+
+export function createScriptIssue(
+  input: CreateManagedScriptInput,
+): ScriptDraftIssue | null {
   const trimmedName = input.name.trim()
-  if (trimmedName.length === 0) return 'Enter a script name.'
+  if (trimmedName.length === 0)
+    return { field: 'name', message: 'Enter a script name.' }
   if (trimmedName !== input.name)
-    return 'Remove leading or trailing spaces from the script name.'
+    return {
+      field: 'name',
+      message: 'Remove leading or trailing spaces from the script name.',
+    }
   if (utf8ByteLength(input.name) > managedScriptLimits.nameBytes)
-    return `Script name must be at most ${managedScriptLimits.nameBytes} bytes.`
+    return {
+      field: 'name',
+      message: `Script name must be at most ${managedScriptLimits.nameBytes} bytes.`,
+    }
   if (hasDisallowedControlCharacters(input.name))
-    return 'Script name must be a single line of plain text.'
+    return {
+      field: 'name',
+      message: 'Script name must be a single line of plain text.',
+    }
   if (utf8ByteLength(input.description) > managedScriptLimits.descriptionBytes)
-    return `Description must be at most ${managedScriptLimits.descriptionBytes} bytes.`
+    return {
+      field: 'description',
+      message: `Description must be at most ${managedScriptLimits.descriptionBytes} bytes.`,
+    }
   if (input.description.includes('\u0000'))
-    return 'Description cannot contain NUL bytes.'
-  return validateScriptDraft(input)
+    return {
+      field: 'description',
+      message: 'Description cannot contain NUL bytes.',
+    }
+  return scriptDraftIssue(input)
 }
 
 export function validateAssignmentInputs(

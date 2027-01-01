@@ -516,7 +516,7 @@ test('run status and duration helpers format start/end and outcomes clearly', ()
   assert.equal(api.frequencyLabel('on-demand', null), 'On demand')
 })
 
-test('Scripts is reachable under Library only with scripts.run and has record breadcrumbs', () => {
+test('Scripts is reachable under Configuration only with scripts.run and has record breadcrumbs', () => {
   const listRoute = consoleRoutes.find(
     (route) => route.id === 'managed-scripts',
   )
@@ -546,7 +546,7 @@ test('Scripts is reachable under Library only with scripts.run and has record br
     ),
   )
   assert.match(ownerTabs, /href="\/library\/scripts"/u)
-  assert.match(ownerTabs, />Scripts<\/a>/u)
+  assert.match(ownerTabs, />Scripts and checks<\/a>/u)
 
   const readerTabs = renderToStaticMarkup(
     createElement(
@@ -573,8 +573,8 @@ test('Scripts is reachable under Library only with scripts.run and has record br
   assert.deepEqual(
     trail.map((item) => [item.label, item.href]),
     [
-      ['Library', '/library'],
-      ['Scripts', '/library/scripts'],
+      ['Configuration', '/library'],
+      ['Scripts and checks', '/library/scripts'],
       ['Script detail', null],
     ],
   )

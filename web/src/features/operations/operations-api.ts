@@ -166,6 +166,7 @@ export interface FailureGroup extends FailureCause {
 
 export interface OperationTargetV1 {
   readonly failureCause?: FailureCause
+  readonly endpointName?: string
   readonly endpointId: string
   readonly state: OperationTargetState
   readonly attemptCount: number
@@ -1183,6 +1184,7 @@ function parseOperationTarget(value: unknown): OperationTargetV1 {
       'outputSummary',
     ],
     [
+      'endpointName',
       'initialQueueEvidence',
       'acceptanceEvidence',
       'terminalEvidence',
@@ -1192,6 +1194,7 @@ function parseOperationTarget(value: unknown): OperationTargetV1 {
   )
   if (
     !nonEmptyString(item.endpointId) ||
+    (item.endpointName !== undefined && !nonEmptyString(item.endpointName)) ||
     typeof item.state !== 'string' ||
     !isTargetState(item.state) ||
     !safeCount(item.attemptCount) ||
@@ -1208,6 +1211,9 @@ function parseOperationTarget(value: unknown): OperationTargetV1 {
   }
   return {
     endpointId: item.endpointId,
+    ...(item.endpointName === undefined
+      ? {}
+      : { endpointName: item.endpointName }),
     state: item.state,
     attemptCount: item.attemptCount,
     ...(item.failureCause === undefined

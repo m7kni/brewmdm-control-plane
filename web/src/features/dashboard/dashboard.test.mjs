@@ -1073,9 +1073,7 @@ test('a newer expiring alarm supersedes the older expired push certificate recor
   assert.match(markup, /Credential alarm.*2026-11-01T11:45:00\.000Z/u)
   const card = markup.match(/APNs certificate expiry.*?<\/article>/u)?.[0] ?? ''
   assert.ok(
-    card.includes(
-      new Date(expiresAt).toLocaleDateString(undefined, { timeZone: 'UTC' }),
-    ),
+    card.includes('dateTime="' + new Date(expiresAt).toISOString() + '"'),
   )
   assert.match(card, /Credential alarm.*2026-11-01T11:45:00\.000Z/u)
   const source =

@@ -36,7 +36,13 @@ export function CampaignsPage({ cursor }: { readonly cursor?: string }) {
       }
     >
       {query.lastRead && (
-        <p>Last read {query.lastRead.toLocaleTimeString()}.</p>
+        <p>
+          Last read{' '}
+          <Timestamp
+            value={{ kind: 'rfc3339', value: query.lastRead.toISOString() }}
+          />
+          .
+        </p>
       )}
       {cursor && <Link to="/activity?list=campaigns">Newest campaigns</Link>}
       <QueryBoundary

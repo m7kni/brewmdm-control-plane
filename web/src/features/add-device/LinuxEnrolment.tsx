@@ -321,6 +321,23 @@ export function LinuxEnrolment() {
       <section className="add-device__panel" aria-labelledby="linux-heading">
         <h2 id="linux-heading">Enrol a Linux machine</h2>
         <p>
+          <strong>Agent only.</strong> The agent reports Linux inventory.
+        </p>
+        {!hasCapability('device.approve') ? (
+          <p role="status">
+            Ask someone with device enrolment approval to issue the Linux token.
+          </p>
+        ) : linuxEnrolmentDisabled ? (
+          <p role="status">
+            The server needs a pre-authorisation key before it can enrol a Linux
+            machine.
+          </p>
+        ) : (
+          <p>
+            You will need a single-use Linux enrolment token for this machine.
+          </p>
+        )}
+        <p>
           The Linux agent reports inventory. Open the{' '}
           <a
             className="ui-inline-link"

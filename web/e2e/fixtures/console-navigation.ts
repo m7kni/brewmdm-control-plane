@@ -84,7 +84,7 @@ export async function openConsoleSection(page: Page, section: string) {
         .click()
     }
   })
-  if (section !== 'Overview') {
+  if (section !== 'Home') {
     await expect(
       page.getByRole('navigation', {
         name: `${section} navigation`,
@@ -107,7 +107,17 @@ export async function openConsoleTab(
   if (!(await tabs.isVisible())) await openConsoleSection(page, section)
   await expect(tabs).toBeVisible()
   const link = tabs.getByRole('link', { name: label, exact: true })
-  if (await link.isVisible()) {
+  if (await tabs.locator(':scope > ul').isVisible()) {
+    if (!(await link.isVisible())) {
+      const group = tabs.locator(':scope > ul > li').filter({
+        has: page.getByRole('link', {
+          name: label,
+          exact: true,
+          includeHidden: true,
+        }),
+      })
+      await group.getByRole('button').click()
+    }
     await link.click()
   } else {
     const picker = tabs.getByRole('button')

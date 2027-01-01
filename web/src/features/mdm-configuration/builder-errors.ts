@@ -11,6 +11,17 @@ import { displayName, shortType } from './library-presentation'
 // parts are filled from server data. The server's status and parameter decide
 // the frame; nothing here guesses a field the server did not name.
 
+const editBlockMessages = {
+  'group-managed':
+    'This configuration is published through a group. Edit its workload from the group assignment.',
+  'unsupported-editor':
+    'The builder does not support editing this configuration.',
+  'protected-values':
+    'This configuration contains a protected value. It cannot be opened in this editor.',
+} as const
+
+type EditBlockReason = keyof typeof editBlockMessages
+
 export type SaveFailure =
   | {
       readonly kind: 'field'
@@ -60,6 +71,7 @@ export type SaveFailure =
     }
   | {
       readonly kind: 'not-editable'
+      readonly reason?: EditBlockReason
     }
   | {
       // An unassign the server refused part way: what was withdrawn, what is
@@ -234,7 +246,11 @@ export const conflictFallback = 'The request conflicts with current state.'
 export const freshOwnerEditMessage =
   'Editing this configuration needs a recent sign-in confirmed with your identity provider. An API token does not count.'
 export const notEditableMessage =
-  "This configuration can't be edited here. It is published to a group, it was not created in this builder, or it holds a secret value. Nothing was changed."
+  'This configuration cannot be opened in the builder.'
+
+export function editBlockMessage(reason: EditBlockReason | undefined): string {
+  return reason === undefined ? notEditableMessage : editBlockMessages[reason]
+}
 export const devicesFailedMessage =
   'The device list could not be loaded. Nothing was changed.'
 export const groupsFailedMessage =
@@ -252,8 +268,12 @@ export function editReadFailure(error: unknown): SaveFailure | 'not-found' {
     case 401:
     case 403:
       return { kind: 'fresh-owner' }
-    case 404:
-      return 'not-found'
+    case 404: {
+      const reason = error.cause.reason
+      return reason !== undefined && Object.hasOwn(editBlockMessages, reason)
+        ? { kind: 'not-editable', reason: reason as EditBlockReason }
+        : 'not-found'
+    }
     case 409:
       return { kind: 'not-editable' }
     default:

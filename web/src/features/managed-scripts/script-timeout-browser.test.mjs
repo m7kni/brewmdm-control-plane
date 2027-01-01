@@ -220,9 +220,10 @@ for (const flow of [
       await field.fill('')
       await expect(field).toHaveValue('')
       await submit.click()
-      await expect(dialog.getByRole('alert')).toContainText(
-        'Time-out must be between',
+      await expect(field).toHaveAccessibleDescription(
+        /Time-out must be between/u,
       )
+      await expect(field).toHaveAttribute('aria-invalid', 'true')
       await expect(field).toHaveValue('')
       assert.deepEqual(writes, [])
 

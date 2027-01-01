@@ -11,6 +11,7 @@ import { ProfileDeliveryIssueControl } from '../mdm-profiles/ProfileDeliveryIssu
 import {
   Button,
   DataLoadingState,
+  IdentifierMenu,
   StatusWord,
   Table,
   type TableColumn,
@@ -88,7 +89,33 @@ const columns = [
     key: 'assignment',
     header: 'Source assignment',
     render: (row: EffectiveRow) => (
-      <span className="font-mono">{row.assignment}</span>
+      <>
+        {row.assignment}
+        <IdentifierMenu
+          subject="Assignment"
+          ids={[
+            ...(row.assignmentId
+              ? [{ label: 'assignment ID', value: row.assignmentId }]
+              : []),
+            ...(row.selectorId
+              ? [
+                  {
+                    label:
+                      row.selectorKind === 'group'
+                        ? 'group ID'
+                        : row.selectorKind === 'device'
+                          ? 'device ID'
+                          : 'selector ID',
+                    value: row.selectorId,
+                  },
+                ]
+              : []),
+            ...(row.origin === 'intent' && row.revision !== 'not reported'
+              ? [{ label: 'revision ID', value: row.revision }]
+              : []),
+          ]}
+        />
+      </>
     ),
   },
   {

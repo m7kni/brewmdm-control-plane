@@ -1,6 +1,9 @@
 package httpapi
 
-import adminapi "github.com/m7kni/brewmdm-control-plane/api"
+import (
+	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
+)
 
 func addMDMDeclarationsReadOpenAPI(document map[string]any) {
 	paths := document["paths"].(map[string]any)
@@ -42,6 +45,13 @@ func addMDMDeclarationsReadOpenAPI(document map[string]any) {
 	documentResponse := closedOpenAPIObject([]string{"declarationId", "revisionId", "identifier", "type", "payload"}, map[string]any{
 		"declarationId": identifier, "revisionId": identifier, "identifier": text, "type": text, "payload": map[string]any{"type": "object", "additionalProperties": true},
 	})
+	blockedDocument := closedOpenAPIObject([]string{"error"}, map[string]any{
+		"error": map[string]any{"const": "not_found"},
+		"reason": map[string]any{"type": "string", "enum": []string{
+			string(declarative.DocumentGroupManaged), string(declarative.DocumentUnsupported), string(declarative.DocumentProtectedValues),
+		}},
+		"requestId": text, "retryable": map[string]any{"type": "boolean"},
+	})
 	paths["/api/v1/mdm/declarations/{declarationId}/document"] = map[string]any{"get": map[string]any{
 		"summary":     "Reopen the current operator document of an editable declaration",
 		"description": "Requires fresh native Owner or Admin authority re-resolved and locked in the same transaction as the current revision read; fleet.read and operations.create alone are insufficient. Only the fourteen admitted productivity/privacy configuration types, package configurations, management properties, organisation information, and supported file-backed data and credential assets or explicitly public data references, with operator origin and no cohort-owned assignment, are admitted. A package, properties or organisation information payload holding a member the masking list hides is refused whole. For a private asset the payload projects only MDM authentication, the base media type and any supported keychain accessibility setting. No private locator, file bytes, credential value, size or digest is returned. Public data references retain their public URL and integrity metadata without a fetch. Screen-sharing credential references remain identifiers. No revision selector, query, body, Content-Type or Idempotency-Key is accepted. The broad collection remains payload-free.",
@@ -49,7 +59,7 @@ func addMDMDeclarationsReadOpenAPI(document map[string]any) {
 		"parameters":  []map[string]any{{"name": "declarationId", "in": "path", "required": true, "schema": identifier}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": text}, {"name": "Sec-Fetch-Site", "in": "header", "required": true, "schema": map[string]any{"const": "same-origin"}}, {"name": "Sec-Fetch-Mode", "in": "header", "required": true, "schema": map[string]any{"const": "cors"}}},
 		"responses": map[string]any{
 			"200": map[string]any{"description": "Current document or asset edit metadata; no-store", "content": map[string]any{"application/json": map[string]any{"schema": documentResponse}}},
-			"400": map[string]any{"description": "Invalid request"}, "401": map[string]any{"description": "Unauthenticated"}, "403": map[string]any{"description": "Fresh native Owner or Admin authority required"}, "404": map[string]any{"description": "No admitted current operator document"}, "503": map[string]any{"description": "Unavailable"},
+			"400": map[string]any{"description": "Invalid request"}, "401": map[string]any{"description": "Unauthenticated"}, "403": map[string]any{"description": "Fresh native Owner or Admin authority required"}, "404": map[string]any{"description": "No admitted current operator document. A known blocked document can identify its edit restriction by reason.", "content": map[string]any{"application/json": map[string]any{"schema": blockedDocument}}}, "503": map[string]any{"description": "Unavailable"},
 		},
 	}}
 	addMDMDeclarationAssignmentsReadOpenAPI(paths, identifier, timestamp, text, nullable)

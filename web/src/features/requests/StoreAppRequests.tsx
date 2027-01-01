@@ -1,5 +1,6 @@
 import { useLivePage } from '../../lib/use-live-page'
 import {
+  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -171,8 +172,9 @@ export function StoreAppRequests({
     setSearchDraft('')
     setSearch('')
   }
+  const Section = renderQueue ? Fragment : Panel
   return (
-    <Panel>
+    <Section>
       {renderQueue ? null : (
         <>
           <header className="ui-panel__header">
@@ -318,6 +320,6 @@ export function StoreAppRequests({
           ) : null}
         </>
       )}
-    </Panel>
+    </Section>
   )
 }

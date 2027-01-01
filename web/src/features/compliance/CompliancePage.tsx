@@ -493,7 +493,6 @@ function ReadableCompliancePage() {
         </FilterBar>
       }
     >
-      <ComplianceDestinations />
       <QueryBoundary
         state={query.state}
         subject="compliance overview"
@@ -530,6 +529,7 @@ function ReadableCompliancePage() {
           </>
         )}
       </QueryBoundary>
+      <ComplianceDestinations />
       {state.status === 'ready' && selected === undefined ? (
         <FleetTrends
           metrics={['posture']}
@@ -592,13 +592,6 @@ export function ComplianceOverview({
       : rows.find((row) => row.rule.key === selected.key)
   return (
     <>
-      <p role="status">
-        {sources.rows.length} {sources.rows.length === 1 ? 'device' : 'devices'}{' '}
-        in the loaded scope, including devices hidden for MDM inactivity. Rules
-        exclude devices where the rule is excepted, inapplicable or switched
-        off.
-      </p>
-      <SourceNotes notes={sources.notes} />
       {selected !== undefined && rule !== undefined ? (
         <FindingDevices
           row={rule}
@@ -628,6 +621,13 @@ export function ComplianceOverview({
           }
         />
       )}
+      <p role="status">
+        {sources.rows.length} {sources.rows.length === 1 ? 'device' : 'devices'}{' '}
+        in the loaded scope, including devices hidden for MDM inactivity. Rules
+        exclude devices where the rule is excepted, inapplicable or switched
+        off.
+      </p>
+      <SourceNotes notes={sources.notes} />
       {selected === undefined &&
       show === 'all' &&
       query === '' &&
@@ -814,12 +814,6 @@ export function BaselineControlRows({
   )
   return (
     <>
-      {sources.notes.length > 0 ? (
-        <details>
-          <summary>Control counts have limited coverage</summary>
-          <SourceNotes notes={sources.notes} />
-        </details>
-      ) : null}
       {controls.length === 0 ? (
         <p className="text-ink-muted">
           No supported baseline controls are listed by the posture policy.
@@ -834,6 +828,12 @@ export function BaselineControlRows({
           rows={ruleRows(sources, shown)}
         />
       )}
+      {sources.notes.length > 0 ? (
+        <details>
+          <summary>Control counts have limited coverage</summary>
+          <SourceNotes notes={sources.notes} />
+        </details>
+      ) : null}
       <UnsupportedPostureRules
         rules={rules.filter((rule) => rule.ruleSet === 'unsupported-posture')}
       />
@@ -873,33 +873,27 @@ export function BaselineControlsPanel({ search }: { readonly search: string }) {
   }
   return (
     <section aria-labelledby="baseline-controls-heading">
-      <Panel>
-        <header className="ui-panel__header">
-          <div className="ui-panel__heading">
-            <h2 className="ui-panel__title" id="baseline-controls-heading">
-              Baseline controls
-            </h2>
-          </div>
-        </header>
-        {!mayRead ? (
-          <p className="text-ink-muted">
-            Baseline control counts need the fleet.read capability.
-          </p>
-        ) : failed || (sources !== null && sources.fleet === null) ? (
-          <ErrorState
-            message="Baseline control counts could not be loaded."
-            action={
-              <Button variant="outline" size="sm" onClick={retry}>
-                Try again
-              </Button>
-            }
-          />
-        ) : sources === null ? (
-          <Skeleton label="Loading baseline controls" />
-        ) : (
-          <BaselineControlRows sources={sources} search={search} />
-        )}
-      </Panel>
+      <h2 className="sr-only" id="baseline-controls-heading">
+        Baseline controls
+      </h2>
+      {!mayRead ? (
+        <p className="text-ink-muted">
+          Baseline control counts need the fleet.read capability.
+        </p>
+      ) : failed || (sources !== null && sources.fleet === null) ? (
+        <ErrorState
+          message="Baseline control counts could not be loaded."
+          action={
+            <Button variant="outline" size="sm" onClick={retry}>
+              Try again
+            </Button>
+          }
+        />
+      ) : sources === null ? (
+        <Skeleton label="Loading baseline controls" />
+      ) : (
+        <BaselineControlRows sources={sources} search={search} />
+      )}
     </section>
   )
 }

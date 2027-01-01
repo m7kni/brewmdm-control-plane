@@ -1,3 +1,4 @@
+import { localTimestamp } from '../../lib/timestamps'
 import type {
   ConfigurationSource,
   MDMConfigurationData,
@@ -23,6 +24,9 @@ export type EffectiveRow = {
   readonly appleType: string | null
   readonly source: 'Direct' | 'Cohort' | 'Layer' | 'All devices'
   readonly assignment: string
+  readonly assignmentId?: string
+  readonly selectorId?: string
+  readonly selectorKind?: string
   readonly revision: string
   readonly route: string
   readonly desired: 'present' | 'absent'
@@ -51,6 +55,12 @@ export function effectiveRows(
   titles?: ReadonlyMap<string, string>,
 ): readonly EffectiveRow[] {
   const intents = configuration.intents.map((intent): EffectiveRow => {
+    const source =
+      intent.sourceKind === 'all-devices'
+        ? 'All devices'
+        : intent.sourceKind === 'direct'
+          ? 'Direct'
+          : 'Cohort'
     const overlappingSettings = configuration.settingOverlaps
       .filter((overlap) =>
         overlap.sources.some(
@@ -78,13 +88,9 @@ export function effectiveRows(
         (intent.payloadTypes.length > 0
           ? intent.payloadTypes.join(', ')
           : null),
-      source:
-        intent.sourceKind === 'all-devices'
-          ? 'All devices'
-          : intent.sourceKind === 'direct'
-            ? 'Direct'
-            : 'Cohort',
-      assignment: `${intent.sourceKind === 'direct' ? 'Direct' : 'Cohort'} assignment ${intent.id}`,
+      source,
+      assignment: `${source} assignment`,
+      assignmentId: intent.id,
       revision: intent.revisionId ?? notReported,
       route: intent.delivery?.desiredRoute ?? 'none',
       desired: intent.desired,
@@ -110,7 +116,10 @@ export function effectiveRows(
           : entry.sourceKind === 'layer'
             ? 'Layer'
             : 'Cohort',
-      assignment: assignmentText(entry.source),
+      assignment: entry.selectorName ?? assignmentText(entry.source),
+      assignmentId: entry.source.assignmentId,
+      selectorId: entry.source.selectorId,
+      selectorKind: entry.source.selectorKind,
       revision: String(entry.source.revision),
       route: entry.delivery?.desiredRoute ?? 'none',
       desired: entry.desired,
@@ -139,12 +148,24 @@ export function effectiveRows(
       kind: 'Layer entry',
       appleType: null,
       source: source?.selectorKind === 'all-devices' ? 'All devices' : 'Layer',
-      assignment: source === undefined ? notReported : assignmentText(source),
+      assignment:
+        source === undefined
+          ? notReported
+          : (configuration.entries.find(
+              (entry) => entry.source.selectorId === source.selectorId,
+            )?.selectorName ?? assignmentText(source)),
+      ...(source === undefined
+        ? {}
+        : {
+            assignmentId: source.assignmentId,
+            selectorId: source.selectorId,
+            selectorKind: source.selectorKind,
+          }),
       revision: source === undefined ? notReported : String(source.revision),
       route: 'none',
       desired: 'present',
       state: null,
-      note: `withheld ${item.kind} since ${item.withheldSince}`,
+      note: `withheld ${item.kind} since ${localTimestamp(item.withheldSince)}`,
       withheld: true,
       overlappingSettings: [],
       clashingPayloads: [],

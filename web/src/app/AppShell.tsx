@@ -48,11 +48,12 @@ import { GlobalSearchPalette } from '../features/global-search/GlobalSearchPalet
 import { ElevatedModeIndicator } from '../features/auth/elevated-mode-indicator'
 import {
   consoleRouteForPath,
-  consoleDestinations,
   consoleRouteVisible,
   consoleTitleForPath,
   type ConsoleRouteDefinition,
 } from './route-manifest'
+
+import { operatorDestinations, operatorHome } from './operator-navigation'
 
 const savedViews = [
   { label: 'Stale devices', href: '/devices?liveness=stale', glyph: ClockIcon },
@@ -67,11 +68,11 @@ const savedViews = [
 /** Shared capability derivation for the published sidebar and narrow drawer. */
 export function shellNavigation(
   pathname: string,
-  hasCapability: Parameters<typeof consoleDestinations>[0],
+  hasCapability: Parameters<typeof operatorDestinations>[0],
   deviceGroupScoped = false,
 ) {
-  const activeSection = consoleRouteForPath(pathname)?.section
-  return consoleDestinations(hasCapability, deviceGroupScoped).map(
+  const activeSection = operatorHome(consoleRouteForPath(pathname))?.section
+  return operatorDestinations(hasCapability, deviceGroupScoped).map(
     ({ section, path }) => {
       const Icon = sectionIcons[section]
       return {
@@ -315,7 +316,7 @@ function ShellFrame() {
             alt="BrewMDM mark"
           />
         }
-        context={route?.section}
+        context={operatorHome(route)?.section}
 
         productName="BrewMDM"
         nav={[]}
@@ -333,7 +334,7 @@ function ShellFrame() {
                     {item.icon}
                     {item.label}
                   </Link>
-                  {item.active && <SectionTabs />}
+                  {item.active && <SectionTabs key={pathname} />}
                 </div>
               ))}
               {visibleSavedViews.length > 0 && (
