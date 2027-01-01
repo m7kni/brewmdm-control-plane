@@ -5882,6 +5882,47 @@ test('software readers compare two version locks from the real navigation', asyn
   await expect(compareDialog.getByLabel('From manifest')).toHaveValue(from)
 })
 
+test('inventory upgrade carries the selected cask into a new operation', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const item = {
+    kind: 'cask',
+    tap: 'homebrew/cask',
+    token: 'sample-app',
+    installedVersions: ['1.3'],
+    currentVersion: '2.0',
+    outdated: true,
+  }
+  await page.route(/\/inventory\/homebrew(?:\?|$)/u, (route) =>
+    route.fulfill({
+      json: {
+        ...ownerReadResponseFixtures.getHomebrewInventory,
+        deviceId: device.id,
+        items: [item],
+      },
+    }),
+  )
+  await page.goto('/devices/' + device.id + '?tab=software')
+  await page
+    .getByRole('row')
+    .filter({ hasText: item.token })
+    .getByRole('link', { name: 'Upgrade', exact: true })
+    .click()
+  const form = page.getByRole('dialog', { name: 'New operation' })
+  await expect(form.getByLabel('Package kind')).toHaveValue('cask')
+  await expect(form.getByLabel('Operation', { exact: true })).toHaveValue(
+    'homebrew-upgrade',
+  )
+  await expect(form.getByLabel('Package identity')).toHaveValue(
+    'homebrew/cask/sample-app',
+  )
+  await expect(form.getByLabel('Self-updating applications')).toHaveValue('')
+  await expect(form.getByText(/Installed: 1\.3.*Target: 2\.0/u)).toBeVisible()
+  await form.getByLabel('Package identity').fill('different-app')
+  await expect(form.getByText(/Installed: 1\.3/u)).toHaveCount(0)
+})
+
 test('version lock drift links to the device inventory without treating a receipt as evidence', async ({
   page,
 }) => {
