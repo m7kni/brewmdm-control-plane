@@ -37,7 +37,7 @@ channel shapes and mismatched identities or topics remain HTTP 400 refusals.
 Apple's HTTP 410 opt-out is for the initial UserAuthenticate request, not
 TokenUpdate.
 
-The `mdm.ade.macosMinimumVersion` runtime setting (Settings > Features) sets the
+The `mdm.ade.macosMinimumVersion` runtime setting (Settings > All settings > Features) sets the
 macOS floor the ADE MachineInfo endpoint (`/mdm/v1/ade/enroll`) enforces, read
 at each MachineInfo request. It defaults to 27.0, the product floor, and a lower
 value or one over the MachineInfo `OS_VERSION` byte budget is refused when an

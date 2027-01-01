@@ -11,7 +11,7 @@ configure, what can this enrolment receive, and what has the device reported?
 
 ## Profiles: choose the configuration, not the delivery route
 
-Open **Library > Configuration** to build a profile or use **Import** for an
+Open **Configuration > Profiles and declarations** to build a profile or use **Import** for an
 unsigned `.mobileconfig`. See [raw profile upload](../../mdm-profile-upload.md)
 for the format and ownership rules, and
 [profile layering](../../mdm-profile-layering.md#selection-and-conflict-rule)
@@ -69,7 +69,7 @@ or in Git if Git manages that priority. Review the eligibility preview before
 assigning. The assignment follows group membership and pins the selected
 profile revision, even if you later replace the profile.
 
-Open **Library > Configuration** and choose **Profile history and policy
+Open **Configuration > Profiles and declarations** and choose **Profile history and policy
 tools** to see standing group assignments. You can also open an assignment
 from **Assigned items** on its group page.
 Choose **View delivery** to see current and removed members and their latest
@@ -129,7 +129,7 @@ applies to eligible saved revisions under their own download rules.
 
 ## Declarations: configured is not active
 
-Author native declarations in **Library > Configuration**. On the same page,
+Author native declarations in **Configuration > Profiles and declarations**. On the same page,
 select **Declaration diagnostics** to inspect configured intent. A device can advertise
 support for a declaration type without supporting every key in its payload.
 BrewMDM checks both the type advertisement and the pinned Apple support rules
@@ -241,7 +241,7 @@ re-fetch a declaration revision or profile they already hold.
   the device's hardware. It also covers iPhone and iPad, and can be unknown
   when evidence is missing. It neither publishes a target nor installs one.
 
-**Compliance > OS updates** resolves each cohort's intent against ordinary
+**Security > OS updates** resolves each cohort's intent against ordinary
 releases in Apple's public or managed catalogue, using the members' hardware
 to determine what they can install. The delay sets the enforcement deadline,
 not when the update is offered. Missing catalogue or hardware evidence does
@@ -267,7 +267,7 @@ programme on an enrolled device leaves the choice of OS build separate.
 BrewMDM stores the programme token for you. Keep it out of ordinary declarations.
 See [Apple beta support](../../apple-beta-support.md) for the supported schemas.
 
-1. As an Owner, open **Enrolment > Automated** and choose
+1. As an Owner, open **Devices > Add devices > Automated** and choose
    **Sync ADE devices**. After a successful sync BrewMDM checks which
    programmes Apple offers your organisation. A failed lookup keeps the
    last list. An empty list or disabled access retires the programmes.

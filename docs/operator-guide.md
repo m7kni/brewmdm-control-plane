@@ -33,7 +33,7 @@ these pages:
 
 ## Audit a manual script run
 
-In **Library > Scripts**, a group-limited Operator can run a revision approved
+In **Configuration > Scripts and checks**, a group-limited Operator can run a revision approved
 for another group. Approval covers the exact revision. The Operator's role
 covers the target Macs. Recurring group assignments and their retries stay in the assigned group.
 
@@ -127,7 +127,7 @@ sidecars. It gives input shapes and code defaults, not deployment settings.
 Environment keys carry only what the server needs to start: databases, listen
 addresses, origins, keys and secret references. Every finished feature ships
 on with no key, and every other setting is a runtime setting an Owner edits in
-the console under Settings > Features (see "Runtime settings" below).
+the console under Settings > All settings > Features (see "Runtime settings" below).
 "From the protocol limits" means the default or bound comes from the
 `*-limits.v1.json` files. The Slack destination file key is listed separately
 from the environment. `TestOperatorGuideNamesEveryEnvironmentKey` in
@@ -436,8 +436,7 @@ route and issues the agent token at employee sign-in, with three effects:
 ### Email
 
 Outbound email starts unconfigured.
-First Owner sign-in does not require an email provider. Go to Settings >
-Features > Outbound email to configure the sender and choose the Cloudflare
+First Owner sign-in does not require an email provider. Go to Settings > All settings > Features > Outbound email to configure the sender and choose the Cloudflare
 API or the fixed Cloudflare SMTP relay with implicit TLS. A save replaces the
 credential; Settings never shows it again. Send a test before restarting the
 server to apply the saved connection to notifications and scheduled reports.
@@ -453,15 +452,14 @@ replaced. Invitation and recovery delivery are not part of this connection.
 
 ### Package storage
 
-Packages are kept in the server's directories until you choose a bucket in Settings > Features > Package
+Packages are kept in the server's directories until you choose a bucket in Settings > All settings > Features > Package
 storage. A save tests the bucket first, replaces the credential and takes effect when a node next
 starts. Copy the stored packages before you restart: see
 [shared package storage](guide/self-hosting/package-storage.md#shared-package-storage).
 
 ### Notification destinations
 
-Before upgrading from a release with file-backed destinations, open Settings >
-Notifications. Edit each email or Slack destination that says Service configuration.
+Before upgrading from a release with file-backed destinations, open Settings > All settings > Notifications. Edit each email or Slack destination that says Service configuration.
 Choose Enter destination now and re-enter the existing recipient or webhook.
 Save the same destination rather than creating another one, then send a test. This
 keeps the subscriptions and delivery history attached to it.
@@ -473,7 +471,7 @@ re-entered and tested. The new server does not read them.
 
 ### Maintenance tuning
 
-In Settings > Features, open Database maintenance to set the cadence and
+In Settings > All settings > Features, open Database maintenance to set the cadence and
 batch size for each cleanup job. A waiting job picks up a new cadence within
 about half a minute. A new batch size applies at the next pass. A retry of a
 transient-state cleanup keeps the batch size recorded when it started.
@@ -484,7 +482,7 @@ The invitation job no longer runs. Its past runs stay recorded.
 ### Advisory provider
 
 The vulnerability advisory providers ship on. Whether the server contacts them
-is the `advisory.providersEnabled` runtime setting (Settings > Features), which
+is the `advisory.providersEnabled` runtime setting (Settings > All settings > Features), which
 an Owner can turn off: the daily refresh sends package names and versions from
 the fleet to these public services. The four base URL keys are accepted only
 when the environment is `test`; in every other environment the provider uses
@@ -500,7 +498,7 @@ its built-in public endpoints.
 ### External device metadata
 
 Intune starts disconnected. The default sync interval is one hour.
-In **Settings > Features > Intune connection**, an Owner can supply the tenant
+In **Settings > All settings > Features > Intune connection**, an Owner can supply the tenant
 ID, application ID, client secret and sync interval. Grant the application
 Microsoft Graph application permissions `DeviceManagementManagedDevices.Read.All`
 and `Device.Read.All` and give admin consent in that tenant. The connection
@@ -530,7 +528,7 @@ BrewMDM supports macOS 27.0 and later for MDM, including imperative
 inventory and profile delivery. This is the product support floor, not the
 first macOS version on which Apple provides those commands.
 
-As an Owner, open **Settings > Setup** and choose **Set up push certificate**.
+As an Owner, open **Settings > Push certificate**.
 Select **Create signing request**, then **Download signed request**. Submit the
 request in the Apple Push Certificates Portal and download the certificate.
 Back in BrewMDM, fill in **Apple Account hint**, choose the file under
@@ -549,7 +547,7 @@ feature switch: declarative status
 subscriptions and custom predicates, the declarative profile route, profile
 layering, Apps and Books location setup, remote operations, iOS Settings and
 device commands, Activation Lock escrow, and the scheduled ADE device sync (which
-does nothing until an ADE token is stored). Settings > Features shows each
+does nothing until an ADE token is stored). Settings > All settings > Features shows each
 capability's state and what still needs setup.
 
 FileVault escrow runs wherever Apple device management is configured. A Mac
@@ -566,7 +564,7 @@ the escrowed key keeps working until the Mac reports its new key. Once the Mac
 reports it, a reveal waits until the Mac confirms the new key.
 
 An Owner can turn on Rotate a FileVault recovery key after reveal in
-Settings > Features. The server then rotates a Mac's key a set time after it is
+Settings > All settings > Features. The server then rotates a Mac's key a set time after it is
 first revealed: one hour unless an Owner changes it. Revealing the same key
 again does not restart the timer. The setting ships off.
 
@@ -574,7 +572,7 @@ Connect or rotate Apple Business in [Settings > Setup](#apple-business-connectio
 Device details show recorded observations for the effective device management service only.
 A recorded match is not proof that the connection is working now.
 
-Settings > Features reports server setup, not what a particular declaration channel supports.
+Settings > All settings > Features reports server setup, not what a particular declaration channel supports.
 An enabled declarative channel is served one `com.apple.management.server-capabilities` declaration
 (`com.brewmdm.server-capabilities`) if its target supports the type and the client advertises both the type and protocol
 version 1.0.0. The server derives the declaration from the running build. An optional feature that needs negotiation is
@@ -653,10 +651,10 @@ interactive claim must not write anonymously to the Owner approval queue from th
 origin. For Linux, [enrol with a single-use token](guide/getting-started/index.md#enrol-a-linux-machine)
 at the origin bound to the agent API for this instance.
 
-If the Mac agent is bound to the separate device origin, the **Agent** method
-under **Enrolment > Add a device > Mac** explains the restriction. Configure
+If the Mac agent is bound to the separate device origin, open
+**Devices > Add devices > Agent enrolment requests** to check the restriction. Configure
 [pre-authorised enrolment custody](#pre-authorised-enrolment-custody) first.
-As an Owner, go to **Enrolment > Pre-authorisations**, select **New authorisations**
+As an Owner, go to **Devices > Add devices > Pre-authorisations**, select **New authorisations**
 and issue a token. Supply it through the Mac's protected provisioning file before
 running the agent. A token for one Mac and a token for many are supplied the same
 way, without the instance or authorisation ID. Use a release built for the split and provision its agent API
@@ -680,13 +678,12 @@ To save a value, use `PUT /api/v1/settings/runtime/{key}` with
 managed by [Git](configuration-from-git.md) in the repository. Look for
 `settings.runtime.changed` in the audit log.
 
-Settings > All settings, reached from the search on Settings > Setup, lists
-every setting an account can read by the task it is for and links to the one
-page that edits it. The search palette finds the same settings.
+Open **Settings > All settings** to find the settings your account can read.
+They are grouped by task. Each links to the page where you can edit it. The search palette finds the same settings.
 
-Settings > Features also lists what the server runs. A feature that needs setup
+Settings > All settings > Features also lists what the server runs. A feature that needs setup
 names the missing start-up key, host command or connector. A connector's status
-there is the one Settings > Setup and the dashboard show. A status that could
+there matches the status on Settings > Setup and Home. A status that could
 not be read is shown as unknown, which is not the same as off.
 
 | Setting | Default | Bounds | What reads it |
@@ -893,11 +890,11 @@ keys. Remove them from the deployment.
 | Key | Now |
 | --- | --- |
 | `BREWMDM_ADVISORY_PROVIDER_ENABLED` | The `advisory.providersEnabled` runtime setting, on by default |
-| `BREWMDM_CF_ACCOUNT_ID`, `BREWMDM_CF_EMAIL_API_TOKEN`, `BREWMDM_EMAIL_ENABLED`, `BREWMDM_EMAIL_FROM_ADDRESS`, `BREWMDM_EMAIL_FROM_NAME`, `BREWMDM_EMAIL_TRANSPORT`, `BREWMDM_SMTP_HOST`, `BREWMDM_SMTP_PASSWORD`, `BREWMDM_SMTP_PORT`, `BREWMDM_SMTP_USERNAME` | Outbound email in Settings > Features |
+| `BREWMDM_CF_ACCOUNT_ID`, `BREWMDM_CF_EMAIL_API_TOKEN`, `BREWMDM_EMAIL_ENABLED`, `BREWMDM_EMAIL_FROM_ADDRESS`, `BREWMDM_EMAIL_FROM_NAME`, `BREWMDM_EMAIL_TRANSPORT`, `BREWMDM_SMTP_HOST`, `BREWMDM_SMTP_PASSWORD`, `BREWMDM_SMTP_PORT`, `BREWMDM_SMTP_USERNAME` | Outbound email in Settings > All settings > Features |
 | `BREWMDM_CYCLONEDX_CLI_PATH` | No replacement; the server validates CycloneDX itself |
-| `BREWMDM_NOTIFICATION_EMAIL_RECIPIENT_PATH`, `BREWMDM_NOTIFICATION_SLACK_DESTINATION_PATH` | Sealed destinations in Settings > Notifications |
+| `BREWMDM_NOTIFICATION_EMAIL_RECIPIENT_PATH`, `BREWMDM_NOTIFICATION_SLACK_DESTINATION_PATH` | Sealed destinations in Settings > All settings > Notifications |
 | `BREWMDM_ENDPOINT_STOPPED_REPORTING_THRESHOLD_SECONDS` | The `notifications.endpointStoppedReportingSeconds` runtime setting |
-| `BREWMDM_EXTERNAL_DEVICE_METADATA_CLIENT_ID`, `BREWMDM_EXTERNAL_DEVICE_METADATA_CONFIGURATION_ID`, `BREWMDM_EXTERNAL_DEVICE_METADATA_ENABLED`, `BREWMDM_EXTERNAL_DEVICE_METADATA_SECRET_MATERIAL`, `BREWMDM_EXTERNAL_DEVICE_METADATA_SECRET_REFERENCE`, `BREWMDM_EXTERNAL_DEVICE_METADATA_SECRET_VERSION`, `BREWMDM_EXTERNAL_DEVICE_METADATA_SYNC_CADENCE_SECONDS`, `BREWMDM_EXTERNAL_DEVICE_METADATA_TENANT_ID` | Connect Intune in Settings > Features; see [External device metadata](#external-device-metadata) |
+| `BREWMDM_EXTERNAL_DEVICE_METADATA_CLIENT_ID`, `BREWMDM_EXTERNAL_DEVICE_METADATA_CONFIGURATION_ID`, `BREWMDM_EXTERNAL_DEVICE_METADATA_ENABLED`, `BREWMDM_EXTERNAL_DEVICE_METADATA_SECRET_MATERIAL`, `BREWMDM_EXTERNAL_DEVICE_METADATA_SECRET_REFERENCE`, `BREWMDM_EXTERNAL_DEVICE_METADATA_SECRET_VERSION`, `BREWMDM_EXTERNAL_DEVICE_METADATA_SYNC_CADENCE_SECONDS`, `BREWMDM_EXTERNAL_DEVICE_METADATA_TENANT_ID` | Connect Intune in Settings > All settings > Features; see [External device metadata](#external-device-metadata) |
 | `BREWMDM_INVITATION_BATCH_SIZE` | No replacement; the invitation job no longer runs |
 | `BREWMDM_INVITATION_CADENCE_SECONDS` | No replacement; the invitation job no longer runs |
 | `BREWMDM_MDM_ACTIVATION_LOCK_ESCROW_ENABLED` | Activation Lock escrow always runs with MDM |
@@ -917,8 +914,8 @@ keys. Remove them from the deployment.
 | `BREWMDM_MDM_PROFILE_DECLARATIVE_ROUTE_ENABLED` | The declarative profile route always runs with MDM, through the asset origin |
 | `BREWMDM_MDM_PROFILE_LAYERING_ENABLED` | Profile layering always runs with MDM |
 | `BREWMDM_MDM_PUSH_SECRET_REFERENCE` | Upload the push certificate in Settings > Setup; the server stores it in instance custody |
-| `BREWMDM_MDM_PUSH_SECRET_VERSION` | The server selects the active custody version of the push certificate uploaded in Settings > Setup |
-| `BREWMDM_MDM_TOPIC` | The validated push certificate uploaded in Settings > Setup sets the topic |
+| `BREWMDM_MDM_PUSH_SECRET_VERSION` | The server selects the active custody version of the push certificate uploaded in Settings > Push certificate |
+| `BREWMDM_MDM_TOPIC` | The validated upload in Settings > Push certificate sets the topic |
 | `BREWMDM_MDM_REMOTE_OPERATIONS_ENABLED` | Remote operations always run with MDM |
 | `BREWMDM_MDM_SETTINGS_COMMANDS_ENABLED` | iOS Settings and device commands always run with MDM |
 | `BREWMDM_MDM_SIGNATURE_SKEW_SECONDS` | Device signature verification uses the shipped tolerance |
@@ -963,7 +960,7 @@ what its process reads at startup.
 The check does not see what imported modules, the Go runtime or child processes
 read (see "Inputs read by libraries"), and it is not a defence against code
 written to evade it, for example through reflection or assembly. A value an Owner
-may change belongs in Settings > Features (see "Runtime settings"), and its old
+may change belongs in Settings > All settings > Features (see "Runtime settings"), and its old
 key moves to "Retired keys".
 
 | Class | Meaning |

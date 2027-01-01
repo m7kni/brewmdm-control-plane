@@ -45,7 +45,7 @@ The nodes must share the packages you upload. Choose one of two ways:
 | | Shared directory | Bucket |
 | --- | --- | --- |
 | What you supply | A file system that every host mounts, such as NFS | A bucket on any S3-compatible service, reached over HTTPS |
-| Where you choose it | The directory mounts of each node | **Settings > Features > Package storage**, once for all nodes |
+| Where you choose it | The directory mounts of each node | **Settings > All settings > Features > Package storage**, once for all nodes |
 | What each node keeps | Nothing of its own | Its own directories, as copies of the packages it has handled |
 | When it is unavailable | Package uploads and downloads fail | Uploads fail. A node still serves the packages it has a copy of. |
 

@@ -86,9 +86,8 @@ Changing tags is audited as a `device.details.changed` event that names the fiel
 ### Assigned users
 
 A device record's **Attributes** tab shows the directory user the device is assigned to, where the assignment came
-from and the earlier assignments. Each user links to their own page. **Devices**, then **Assigned users**, goes the
-other way: it lists the directory users who hold or have held a device, and a user's page lists their current and
-earlier devices.
+from and the earlier assignments. Each user links to their own page. **Devices > People** lists directory
+users who hold or have held a device. Open a person’s page to see their current and earlier devices.
 
 - A user is the directory's provider and stable ID. Renaming them in the directory keeps their devices, and two users
   with the same name stay separate; the account name beside each tells them apart.
@@ -142,7 +141,7 @@ It runs during development. The server checks personal access at delivery.
 
 ## Managed scripts
 
-**Library**, then **Scripts** holds scripts that run on Macs, as root or as the signed-in user. Each saved change is a new
+**Configuration > Scripts and checks** holds scripts that run on Macs, as root or as the signed-in user. Each saved change is a new
 revision, and a revision never changes. The server signs each Mac's scripts for that Mac alone. They are not part of its policy.
 
 A Mac needs an agent with a script runner. Until its agent reports one, the Mac gets no scripts, and the script page and
@@ -190,7 +189,7 @@ An Owner or Admin's agent credential can do it within its issuer's authority. Cu
   is lost and restored between two fetches leaves the run in place. If several people asked for the same run,
   it lasts while one of them could still ask. A Mac that already started it still reports the result. The run list
   shows a run that ended before it started, with the reason. Group-assigned scripts, their retries and package scripts do not depend on a person.
-- If you can run scripts only on some groups, open **Library > Scripts** to see approved revisions. You can run them
+- If you can run scripts only on some groups, open **Configuration > Scripts and checks** to see approved revisions. You can run them
   on eligible Macs in your groups even when another group holds the only approval. You see counts and results for your
   groups, not drafts, script bodies or other groups' assignments. Only the latest revision is visible, and only while it
   is approved. A direct link to an unapproved or archived script shows a not-found page. Recurring group assignments and their retries stay
@@ -198,7 +197,7 @@ An Owner or Admin's agent credential can do it within its issuer's authority. Cu
 
 ### Create a script
 
-1. With fleet-wide `scripts.manage`, open **Library > Scripts** and choose **Upload script**.
+1. With fleet-wide `scripts.manage`, open **Configuration > Scripts and checks** and choose **Upload script**.
 2. Enter a name. Use **Upload script file (optional)** or enter the **Script body**.
 3. Check **Interpreter**, **Run as** and **Time-out (seconds)**. A new script
    starts with zsh, **Root** and 300 seconds. Choose **Signed-in user** for a
@@ -218,7 +217,7 @@ changes nothing.
 
 ### Queue a script and check the result
 
-1. In **Library > Scripts**, open the script. Check its latest revision and **Run as**.
+1. In **Configuration > Scripts and checks**, open the script. Check its latest revision and **Run as**.
 2. Choose **Run now**, select the active Macs under **Target Macs** and confirm the count.
    You can also select devices in **Devices > All devices** and choose **Run script now**.
    Check which devices the confirmation leaves out.
@@ -280,7 +279,7 @@ macOS does not come with the tools, and a run never installs them. Without them 
 
 To see whether a Mac has the tools, open the Mac, then its **Inventory** tab, and read **Command Line Tools**.
 
-BrewMDM does not install the tools. **Software > Signed packages** holds installers that put an app on a Mac, and the
+BrewMDM does not install the tools. **Software > Catalogue > Signed packages** holds installers that put an app on a Mac, and the
 tools are not an app. Install them in one of these ways:
 
 - On the Mac, run `xcode-select --install` in Terminal and follow the prompts.
@@ -365,7 +364,7 @@ agent credential and its issuer.
 
 ## Third-Party-Patcher profile
 
-Use **Software > Third-Party-Patcher** to roll out App Auto-Patch.
+Use **Software > Updates > Third-Party-Patcher** to roll out App Auto-Patch.
 It updates selected apps already on a Mac. To install an app for the first time,
 see [software delivery](guide/software-delivery/index.md). **Previous provider**
 only keeps profile revisions. Publishing there sends nothing to Macs.
@@ -387,8 +386,7 @@ you review and assign it again.
 1. Check **App Auto-Patch assignments**. Rollout starts off. If it is already on,
    confirming an assignment starts delivery to eligible Macs.
 2. Approve the [definitions package](#app-auto-patch-definitions-package) and
-   the reviewed App Auto-Patch installer before assigning Macs. In **Software >
-   Signed packages**, use the **App Auto-Patch** delivery route for the title
+   the reviewed App Auto-Patch installer before assigning Macs. In **Software > Catalogue > Signed packages**, use the **App Auto-Patch** delivery route for the title
    to update. Changing the route alone assigns nothing.
 3. Under **Preview**, choose a **Proposed device group**, add the catalogue titles
    and review the settings. With no title selected the patcher updates nothing.
@@ -749,7 +747,7 @@ These rules also apply:
 
 ## Security benchmarks
 
-**Compliance > Device posture > Benchmarks** shows the security benchmarks BrewMDM ships, rule by rule. Each
+**Security > Standards > Benchmarks** shows the security benchmarks BrewMDM ships, rule by rule. Each
 rule is enforceable (a configuration sets it and a posture check confirms it), check only (a posture
 check confirms it) or unsupported, with the reason. Search or filter the rule catalogue and use its
 page controls to see more results. A count of rules is not a verdict on a Mac.

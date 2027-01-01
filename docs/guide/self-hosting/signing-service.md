@@ -63,7 +63,7 @@ The [MDM vendor licence constraints](../../security/mdm-vendor-licence-constrain
 ## The call
 
 The control plane makes this call once for each signing attempt, and again when you recover a pending
-request. The endpoint is the **Push certificate signing URL** in **Settings > Features**, saved by an
+request. The endpoint is the **Push certificate signing URL** in **Settings > All settings > Features**, saved by an
 Owner after identity confirmation.
 
 ### Endpoint

@@ -11,14 +11,14 @@ alarms below are notifications from the control plane, so route them somewhere a
 
 Alarm windows are 60, 30, 14 and 7 days before expiry, and again once expired. The enrolment CA rows
 use the certificate expiry notice instead: subscribe to **Device certificate expiring or expired**
-(`mdm.device-certificate.expiry`) in **Settings > Notifications**. It is sent once for each
+(`mdm.device-certificate.expiry`) in **Settings > All settings > Notifications**. It is sent once for each
 certificate when it comes within **Certificate expiry warning (days)**, 30 by default.
 
 | Item | Lifetime | Warned by | Renew by | If it lapses |
 | --- | --- | --- | --- | --- |
 | ADE server token | One year | Alarm, console health strip | Open **Manage ADE token** and [renew on the same service](../../runbooks/ade-token-renewal.md). A host import requires decrypted JSON. | ADE sync stops and new ADE enrolments are refused. Enrolled devices keep their management channel. |
 | Apple Business API key | Your own `expiresAt`, no limit at Apple | Alarm | Stage a new key version file, save the version in Settings, restart. | The organisation device sync stops. |
-| Apple push certificate | One year | Console expiry and `mdm.credential.expiring` alarm. | Renew in the Push Certificates Portal with the same account, upload in the console. | Devices cannot be woken until renewed. A different topic orphans them. |
+| Apple push certificate | One year | Console expiry and `mdm.credential.expiring` alarm. | Renew in the Push Certificates Portal with the same account. Upload in **Settings > Push certificate**. | Devices cannot be woken until renewed. A different topic orphans them. |
 | Public and asset server certificates | Per your certificate authority | [TLS chain expiry alarm](#tls-chain-expiry-alarm), when observed | Your ACME client or your authority's process | Browsers or devices refuse the affected origin. The asset origin needs TLS-ALPN-01 or another method that works through your passthrough. |
 | Separate device origin server certificate | Per your certificate authority | [TLS chain expiry alarm](#tls-chain-expiry-alarm) and device path check | Your ACME client or your authority's process | Devices lose their management connection. |
 | SCEP issuing CA | Three years from `mdm-bootstrap`, or as your certificate authority sets | Certificate expiry notice, for the issuing CA and every intermediate above it, and a warning in **Settings > Setup > Enrolment identity issuer**. The built-in issuer stops issuing identities 30 days before its certificate expires. The health banner warns 60 days before that cutoff. | Issue a new intermediate with the offline root (BrewMDM provides no command for it), deliver it as a new version and point `BREWMDM_MDM_SCEP_CA_SECRET_VERSION` at it. Under [your own certificate authority](../../mdm-scep-bootstrap.md#use-your-own-certificate-authority), repeat the request and install steps in a new directory | New device identities and renewals stop. |

@@ -10,7 +10,7 @@ where MDM is configured, the package catalogue (`/var/lib/brewmdm/package-catalo
 [node](../../monitoring.md#control-plane-nodes) must share both, in one of two ways:
 
 - **Directories**, the default. All nodes mount the same directory for each store.
-- **A bucket** on an S3-compatible service, chosen in Settings > Features > Package storage. Each node keeps its
+- **A bucket** on an S3-compatible service, chosen in Settings > All settings > Features > Package storage. Each node keeps its
   own directories, which hold its checked copies. See [use a bucket](#use-a-bucket).
 
 The storage of each store holds a small file or object, `.brewmdm-store-id`, and the database records the
@@ -93,7 +93,7 @@ package on each node.
 
 Devices cannot check in while the nodes are stopped in step 3. Back up the package directories first.
 
-1. Save the bucket in Settings > Features > Package storage. The running nodes keep using the directories.
+1. Save the bucket in Settings > All settings > Features > Package storage. The running nodes keep using the directories.
 2. Copy the packages. Run the command inside a running node's container, which has the configuration and the
     directories it needs:
 

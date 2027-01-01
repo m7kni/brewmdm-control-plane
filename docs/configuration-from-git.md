@@ -81,7 +81,7 @@ overlay, the plan leaves the existing resource alone.
 
 ## Connect an installation
 
-1. In **Settings > Features**, choose **Edit runtime settings** and find **Configuration from Git**. Set **Configuration
+1. In **Settings > All settings > Features**, choose **Edit runtime settings** and find **Configuration from Git**. Set **Configuration
    repository** to `owner/repository`. **Configuration branch** accepts a branch,
    tag or commit and defaults to `main`. Set **Configuration environment** to
    `preprod` or `prod`. Saving the connection applies nothing.
@@ -91,7 +91,7 @@ Do the same on the other installation with the other environment.
 
 ## Plan and apply a change
 
-1. In **Library > Change review**, open **Plan changes from Git** and choose
+1. In **Configuration > Compare with Git**, open **Plan changes from Git** and choose
    **Prepare plan**. Check the commit and environment.
 2. Review each change. Every row shows the resource here and the resource in Git.
 3. Review **Differences between preprod and prod in Git**. It shows how the two
@@ -211,7 +211,7 @@ This is optional. Without a proposal token the group stays read-only.
    proposal token can change files and open or merge pull requests where
    repository rules allow. Protect your saved branch. BrewMDM only commits
    to a new branch and opens a pull request. It never merges.
-2. In **Settings > Features**, enter it under **Configuration proposal token** and choose **Save proposal token**.
+2. In **Settings > All settings > Features**, enter it under **Configuration proposal token** and choose **Save proposal token**.
    The server encrypts it with the instance key and never shows it again.
    BrewMDM binds the token to the repository saved when you enter it. If you
    change repositories, save a new proposal token. You can remove it at any
@@ -253,7 +253,7 @@ the next apply that includes it restores ownership.
 
 1. On GitHub, create a fine-grained personal access token for the configuration
    repository only, with read-only access to its contents.
-2. In **Settings > Features**, under **Configuration repository token**, paste it
+2. In **Settings > All settings > Features**, under **Configuration repository token**, paste it
    and save. An Owner who signed in some time ago is asked to confirm first.
 
 The token is encrypted with the instance key before it is stored. No page, API
@@ -262,7 +262,7 @@ the saved repository.
 
 ### Compare a public repository without connecting it
 
-In **Library > Change review**, **Compare groups from GitHub** reads a
+In **Configuration > Compare with Git**, **Compare groups from GitHub** reads a
 public repository without the saved token. **Groups only** reads the three `groups.json` files. **All resources,
 including settings** also requires `ade-definitions.json` and
 `profile-assignments.json` in each folder. Use `[]` for empty files.
@@ -299,7 +299,7 @@ hour. Without a token a push changes nothing. GitHub must be able to reach
 a firewall guards that origin, let this one path through. Otherwise leave the webhook
 out and rely on the schedule.
 
-1. In **Settings > Features**, under **GitHub webhook**, choose **Create webhook
+1. In **Settings > All settings > Features**, under **GitHub webhook**, choose **Create webhook
    secret**. An Owner who signed in some time ago is asked to confirm first. Copy the
    payload URL and the secret. The secret is shown once.
 2. On GitHub, open the webhook settings of the configuration repository and add a
@@ -666,7 +666,7 @@ An assignment that the console made is not changed until you
 
 ### Propose an assignment change in the console
 
-Open the package in **Software > Signed packages** or the app in **Software > Apps**. Each assignment that Git
+Open the package in **Software > Catalogue > Signed packages** or the app in **Software > Catalogue**. Each assignment that Git
 owns shows **Code-owned** and the commit that last set it. An Owner or Admin
 can choose **Propose a change** beside the assignment. Without a
 [proposal token](#propose-a-dynamic-group-change), it stays read-only. Choose **Save a proposal token** to open the setting.

@@ -135,7 +135,7 @@ erases or locks a device when it stops checking in.
 Apple starts the move on a device only after the new service has assigned it an
 ADE profile, and that profile must hold the device in Setup Assistant.
 
-1. On **Enrolment > Automated**, create an enrolment profile for
+1. On **Devices > Add devices > Automated**, create an enrolment profile for
    each platform. Answer **Yes** to **Does Setup Assistant wait for the first
    settings?**. The profile list then shows **Waits for settings**.
 2. Use **Make default** to make it the platform default, or **Assign profile**
@@ -163,7 +163,7 @@ A migration wave is a named list of serial numbers that you plan to move
 together. Making one moves nothing, and a serial number in a wave gives a
 device no right to enrol. A device can be in one open wave at a time.
 
-1. In **Enrolment > Move from another MDM**, choose
+1. In **Devices > Add devices > Move from another MDM**, choose
    **New wave**. Give it a name, and a planned deadline if you want one. The
    planned deadline is a note for you and is not sent to Apple.
 2. Open the wave and select **Add devices**. Paste serial numbers one a line,
@@ -187,7 +187,7 @@ status comes from what BrewMDM and Apple last reported, so it can lag behind
 Apple.
 
 **All devices** adds up the waiting, moved and failed devices of every open wave.
-To be told instead, subscribe a destination in **Settings > Notifications** to
+To be told instead, subscribe a destination in **Settings > All settings > Notifications** to
 **Devices failed in a migration wave** and **Migration wave has no waiting
 devices**. A new subscription covers what happens from then on.
 
@@ -199,7 +199,7 @@ another wave.
 
 Apple's steps are in
 [Migrate devices to a new management service in Apple Business](https://support.apple.com/guide/business/migrate-devices-to-a-new-management-service-axm3a49a769d/web).
-In short: in **Devices > Inventory**, select the devices, choose
+In short: in **Devices > All devices**, select the devices, choose
 **Assign Device Management**, select BrewMDM, select **Add Deadline** and set
 the deadline. Apple Business accepts a deadline more than a day and less than
 90 days away. Keep it within 30 days when apps purchased in volume are
@@ -238,7 +238,7 @@ have asked about is left out of further requests until it has been read again.
 
 ### Schedule one device
 
-On **Enrolment > Automated**, use **Find Apple Business device**,
+On **Devices > Add devices > Automated**, use **Find Apple Business device**,
 enter the serial number, then **Schedule migration**, **Change deadline** or
 **Cancel migration**.
 
@@ -344,7 +344,7 @@ read. BrewMDM does not send it again by itself.
 
 Failed. Apple refused to assign the ADE profile, so the device cannot start to move.
 Check in Apple Business that the device is still in your organisation and assigned
-to BrewMDM. Then on **Enrolment > Automated**, use **Assign profile** for
+to BrewMDM. Then on **Devices > Add devices > Automated**, use **Assign profile** for
 the device again.
 
 ### The deadline passed
