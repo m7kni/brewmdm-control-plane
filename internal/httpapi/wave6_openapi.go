@@ -224,6 +224,7 @@ func addOwnerDashboardOpenAPI(document map[string]any) {
 	})
 	schemas["DashboardMDMDeclarationsV1"] = closedOpenAPIObject([]string{"invalid", "observedAt", "firstIdentifier"}, map[string]any{
 		"invalid": count, "observedAt": map[string]any{"type": "string", "format": "date-time"}, "firstIdentifier": map[string]any{"type": []string{"string", "null"}, "maxLength": statusfacts.DeclarationEvidenceIdentifierChars},
+		"firstName": map[string]any{"type": "string"},
 		"firstInvalid": closedOpenAPIObject([]string{"enrolmentId", "observedAt", "focusKey"}, map[string]any{
 			"enrolmentId": map[string]any{"type": "string", "format": "uuid"},
 			"observedAt":  map[string]any{"type": "string", "format": "date-time", "pattern": "Z$", "description": "Time of this device-reported declaration observation, not the fleet aggregate time."},
@@ -236,7 +237,14 @@ func addOwnerDashboardOpenAPI(document map[string]any) {
 		"policyDeviation": ref("DashboardPolicyDeviationV1"), "operations": ref("DashboardOperationsV1"), "mdmPushExpiry": ref("DashboardMDMPushExpiryV1"), "mdmDeclarations": ref("DashboardMDMDeclarationsV1"),
 		"dailyHistory": map[string]any{"$ref": "#/components/schemas/FleetTrendHistoryV1", "description": "Daily UTC device liveness, plus open findings only with vulnerabilities.read. Omitted when history is unavailable."},
 	})
-	paths["/api/v1/dashboard"] = map[string]any{"get": waveSixBrowserOperation("Read capability-gated fleet dashboard aggregates", nil, ref("OwnerDashboardV1"), "200")}
+	declaration := closedOpenAPIObject([]string{"enrolmentId", "device", "name", "class", "identifier", "observedAt"}, map[string]any{
+		"enrolmentId": map[string]any{"type": "string", "format": "uuid"}, "device": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"},
+		"class": map[string]any{"enum": []string{"configuration", "activation", "asset", "management"}}, "identifier": map[string]any{"type": "string", "maxLength": statusfacts.DeclarationEvidenceIdentifierChars}, "observedAt": map[string]any{"type": "string", "format": "date-time"},
+	})
+	schemas["InvalidDeclarationPageV1"] = closedOpenAPIObject([]string{"total", "items"}, map[string]any{"total": count, "items": map[string]any{"type": "array", "items": declaration}})
+	dashboard := waveSixBrowserOperation("Read capability-gated fleet dashboard aggregates", nil, map[string]any{"oneOf": []map[string]any{ref("OwnerDashboardV1"), ref("InvalidDeclarationPageV1")}}, "200")
+	dashboard["parameters"] = []map[string]any{{"name": "invalidDeclarations", "in": "query", "required": false, "description": "Return a page of invalid status items on active device enrolments, starting at this zero-based offset.", "schema": map[string]any{"type": "integer", "minimum": 0}}}
+	paths["/api/v1/dashboard"] = map[string]any{"get": dashboard}
 	addBrowserSessionPaths(document, paths)
 }
 

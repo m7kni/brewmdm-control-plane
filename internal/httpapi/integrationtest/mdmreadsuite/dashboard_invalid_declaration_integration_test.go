@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -144,6 +145,26 @@ VALUES($1,'long-declaration-fixture','long-declaration-fixture','device',true,1,
 		}
 		return body, response.InvalidDeclaration
 	}
+	// A status investigation includes every invalid item, even when it does
+	// not belong to an operator-authored configuration or exceeds the label bound.
+	const reports = dashboard + "?invalidDeclarations="
+	checkReports := func(want []string) {
+		t.Helper()
+		for offset, wantRow := range want {
+			var page ownerread.InvalidDeclarationPage
+			body := read(reports+strconv.Itoa(offset), &page)
+			if page.Total != int64(len(want)) || len(page.Items) != 1 || page.Items[0].EnrolmentID+"/"+page.Items[0].Class != wantRow || page.Items[0].Device == "" || page.Items[0].Name == "" {
+				t.Fatalf("invalid declaration page %d: %+v", offset, page)
+			}
+			for _, secret := range []string{originalReport, "fixture-token-marker", "fixture-reason-marker", channel} {
+				if strings.Contains(body, secret) {
+					t.Fatal("status investigation disclosed a private input")
+				}
+			}
+		}
+	}
+	active := []string{longEnrolment + "/activation", target + "/configuration", target + "/asset", agentRouteEnrolment + "/configuration", agentRouteEnrolment + "/configuration"}
+	checkReports(active)
 	body, link, invalid, aggregateAt, identifier := readDashboard()
 	if invalid != 5 || !aggregateAt.Equal(later) || identifier != "test.invalid" {
 		t.Fatalf("legacy aggregate changed: %d, %s, %q", invalid, aggregateAt, identifier)
@@ -235,21 +256,23 @@ VALUES($1,'long-declaration-fixture','long-declaration-fixture','device',true,1,
 		})
 	}
 
-	assertUnaddressable := func(reason string, wantCount int) {
+	assertScope := func(reason string, expected []string, representative string) {
 		t.Helper()
+		checkReports(expected)
 		body, got, count, _, _ := readDashboard()
-		if got != nil || strings.Contains(body, `"firstInvalid"`) || count != wantCount {
-			t.Fatalf("%s winner substituted or removed from aggregate: %s", reason, body)
+		if count != len(expected) || (representative == "" && got != nil) || (representative != "" && (got == nil || got.EnrolmentID != representative)) {
+			t.Fatalf("%s aggregate and investigation disagree: %s", reason, body)
 		}
 	}
+	withoutTarget := []string{active[0], active[3], active[4]}
 	seed(target, declarationPath, observation, at)
 	exec(`UPDATE mdm_enrolments SET enabled=false,token_update_tally=0,topic=NULL,push_magic=NULL,token_hex=NULL WHERE id=$1`, target)
-	assertUnaddressable("disabled", 5)
+	assertScope("disabled", withoutTarget, agentRouteEnrolment)
 	exec(`UPDATE mdm_enrolments SET enabled=true,token_update_tally=1,topic='topic',push_magic='magic',token_hex='aa',checked_out=true WHERE id=$1`, target)
-	assertUnaddressable("checked-out", 5)
+	assertScope("checked-out", withoutTarget, agentRouteEnrolment)
 	exec(`UPDATE mdm_enrolments SET checked_out=false WHERE id=$1`, target)
 	exec(`UPDATE mdm_devices SET platform='tvos',model_family='Apple TV',operating_system='tvOS' WHERE device_channel_id=$1`, channel)
-	assertUnaddressable("unsupported platform", 5)
+	assertScope("unsupported platform", active, "")
 	exec(`UPDATE mdm_devices SET platform='macos',model_family='Mac',operating_system='macOS' WHERE device_channel_id=$1`, channel)
 
 	userEnrolment := uuid.NewString()
@@ -257,7 +280,7 @@ VALUES($1,'long-declaration-fixture','long-declaration-fixture','device',true,1,
 	exec(`INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,user_channel_id,enrolment_type,enabled,token_update_tally,topic,push_magic,token_hex)
 VALUES($1,$2 || ':fixture-user-channel',$2,'fixture-user-channel','user',true,1,'topic','magic','aa')`, userEnrolment, channel)
 	seed(userEnrolment, declarationPath, observation, later)
-	assertUnaddressable("user channel", 7)
+	assertScope("user channel", active, target)
 	exec(`DELETE FROM mdm_declaration_status_facts WHERE enrolment_id=$1`, userEnrolment)
 
 	exec(`UPDATE mdm_devices SET authentication_generation=gen_random_uuid() WHERE device_channel_id=$1`, channel)
@@ -270,7 +293,7 @@ VALUES($1,$2 || ':fixture-user-channel',$2,'fixture-user-channel','user',true,1,
 	exec(`INSERT INTO mdm_enrolment_retirement_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,target_enrolment_id,device_channel_id,retired_at,enrolment_count,identity_count,lineage_count,parked_command_count)
 VALUES($1,decode(repeat('11',32),'hex'),$2,decode(repeat('22',32),'hex'),$3,$4,now(),1,1,1,0)`, retirement, f.session.UserID, target, channel)
 	exec(`INSERT INTO mdm_retirement_enrolments(retirement_id,enrolment_id) VALUES($1,$2)`, retirement, target)
-	assertUnaddressable("retired", 5)
+	assertScope("retired", withoutTarget, agentRouteEnrolment)
 	if body, item := readEvidence(); item != nil || strings.Contains(body, `"invalidDeclaration"`) {
 		t.Fatalf("retirement membership still returned exact evidence: %s", body)
 	}
@@ -278,7 +301,7 @@ VALUES($1,decode(repeat('11',32),'hex'),$2,decode(repeat('22',32),'hex'),$3,$4,n
 	exec(`UPDATE custom_role_capabilities SET capability='audit.read' WHERE role_id=$1`, role)
 	requestID := regexp.MustCompile(`"requestId":"[^"]*"`)
 	var refusal string
-	for _, path := range []string{postureDetail, "/api/v1/posture/devices/" + uuid.NewString(), dashboard} {
+	for _, path := range []string{postureDetail, "/api/v1/posture/devices/" + uuid.NewString(), dashboard, reports + "0"} {
 		r := f.get(path, nil)
 		if r.Code != http.StatusForbidden || strings.Contains(r.Body.String(), target) || strings.Contains(r.Body.String(), "test.invalid") {
 			t.Fatalf("under-scoped GET %s = %d %s", path, r.Code, r.Body)

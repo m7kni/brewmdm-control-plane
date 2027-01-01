@@ -89,16 +89,16 @@ test('reported invalid MDM declarations become attention, without treating missi
       {
         title: 'Invalid MDM declarations',
         count: 1,
-        href: '/compliance/device-posture',
+        href: '/library/declarations?status=invalid',
       },
     ],
   )
   assert.equal(
     failed[0].detail,
-    'Device-reported invalid declaration: test.invalid.',
+    'MDM declaration. Invalid items reported by active device enrolments.',
   )
-  assert.equal(failed[0].actionLabel, 'Open device posture')
-  assert.match(failed[0].source, /fleet aggregate time/u)
+  assert.equal(failed[0].actionLabel, 'View invalid items')
+  assert.match(failed[0].source, /active device enrolments/u)
   assert.deepEqual(dashboardFindings({}, access), [])
 })
 
@@ -111,15 +111,15 @@ test('the declaration action addresses the exact enrolment and uses the report t
       invalid: 2,
       observedAt: '2026-09-25T00:00:00Z',
       firstIdentifier: 'test.invalid',
+      firstName: 'Office Wi-Fi',
       firstInvalid: { enrolmentId, observedAt, focusKey },
     },
   }
   const [item] = dashboardFindings(dashboard, access)
-  assert.equal(item.actionLabel, 'Open declaration evidence')
-  assert.equal(
-    item.href,
-    `/devices/enrolments/${enrolmentId}?tab=compliance&returnTo=%2F%23invalid-declarations#ddm-invalid-${focusKey}`,
-  )
+  assert.equal(item.actionLabel, 'View invalid items')
+  assert.equal(item.href, '/library/declarations?status=invalid')
+  assert.match(item.detail, /Office Wi-Fi and 1 more/)
+  assert.equal(item.count, 2)
   assert.equal(item.observedAt, observedAt)
   assert.deepEqual(
     dashboardFindings(dashboard, { ...access, fleet: false }),
@@ -1646,7 +1646,7 @@ test('a specific failure record leads an equally urgent aggregate handoff', () =
   assertOrder(
     markup,
     `href="/activity/operations/${operationId}?state=failed"`,
-    'href="/compliance/device-posture"',
+    'href="/library/declarations?status=invalid"',
     'Fleet health scorecards',
   )
 })

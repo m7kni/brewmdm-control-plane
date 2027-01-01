@@ -105,6 +105,7 @@ export interface DashboardAttentionItem {
   readonly countIsLowerBound?: boolean
   readonly detail: string
   readonly href?: string
+  readonly evidenceHref?: string
   readonly actionLabel?: string
   readonly icon:
     | 'activity'
@@ -1320,26 +1321,18 @@ function collectDashboardAttentionItems(
     const evidence = mdm.firstInvalid
     items.push({
       count: mdm.invalid,
-      detail:
-        typeof mdm.firstIdentifier !== 'string'
-          ? 'Device-reported invalid declarations.'
-          : `Device-reported invalid declaration: ${mdm.firstIdentifier}.`,
-      href:
+      detail: `${mdm.firstName ?? 'MDM declaration'}${mdm.invalid > 1 ? ` and ${mdm.invalid - 1} more` : ''}. Invalid items reported by active device enrolments.`,
+      href: `${consoleHref('mdm-declarations')}?status=invalid`,
+      actionLabel: 'View invalid items',
+      evidenceHref:
         evidence === undefined
-          ? consoleHref('mdm-posture')
+          ? undefined
           : `${deviceRecordHref('enrolment', evidence.enrolmentId, 'compliance', { returnTo: '/#invalid-declarations' })}#${declarationFocusPrefix}${evidence.focusKey}`,
-      actionLabel:
-        evidence === undefined
-          ? 'Open device posture'
-          : 'Open declaration evidence',
       icon: 'triangle-alert',
       observedAt: evidence?.observedAt ?? mdm.observedAt,
       priority:
         evidence === undefined ? priority.aggregateFailure : priority.failed,
-      source:
-        evidence === undefined
-          ? 'MDM declaration status (fleet aggregate time). Device posture shows the wider fleet.'
-          : 'MDM declaration status report',
+      source: 'MDM declaration status reports on active device enrolments',
       state: 'Invalid',
       title: 'Invalid MDM declarations',
       tone: 'danger',
@@ -1568,6 +1561,15 @@ const attentionColumns: readonly TableColumn<DashboardAttentionItem>[] = [
           <>
             {' '}
             <DashboardLink href={item.href}>{item.actionLabel}</DashboardLink>
+            {item.evidenceHref ? (
+              <>
+                {' '}
+                ·{' '}
+                <DashboardLink href={item.evidenceHref}>
+                  Open declaration evidence
+                </DashboardLink>
+              </>
+            ) : null}
           </>
         )}
       </span>

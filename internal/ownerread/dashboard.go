@@ -37,6 +37,7 @@ type DashboardMDMPushExpiry struct {
 }
 
 type DashboardMDMDeclarations struct {
+	FirstName       *string                      `json:"firstName,omitempty"`
 	Invalid         int64                        `json:"invalid"`
 	ObservedAt      *time.Time                   `json:"observedAt"`
 	FirstIdentifier *string                      `json:"firstIdentifier"`
@@ -235,28 +236,11 @@ FROM summary`).QueryRow(func(row pgx.Row) error {
 		// and so does a report from an earlier authentication generation.
 		var mdm DashboardMDMDeclarations
 		var factObservation pgtype.Timestamptz
-		batch.Queue(`
-SELECT count(*) FILTER (WHERE declaration.item->>'valid'='invalid' AND COALESCE(declaration.item->>'identifier','')<>''),
-       COALESCE(
-           max(facts.observed_at) FILTER (WHERE declaration.item->>'valid'='invalid' AND COALESCE(declaration.item->>'identifier','')<>''),
-           max(facts.observed_at)
-       )
-FROM mdm_declaration_status_facts AS facts
-LEFT JOIN LATERAL jsonb_array_elements(
-    CASE WHEN jsonb_typeof(facts.value->'activations') = 'array' THEN facts.value->'activations' ELSE '[]'::jsonb END ||
-    CASE WHEN jsonb_typeof(facts.value->'configurations') = 'array' THEN facts.value->'configurations' ELSE '[]'::jsonb END ||
-    CASE WHEN jsonb_typeof(facts.value->'assets') = 'array' THEN facts.value->'assets' ELSE '[]'::jsonb END ||
-    CASE WHEN jsonb_typeof(facts.value->'management') = 'array' THEN facts.value->'management' ELSE '[]'::jsonb END
-) WITH ORDINALITY AS declaration(item, ordinal) ON true
-WHERE facts.path='management.declarations'
-  AND ` + statusfacts.UsableStatusFactPredicate("facts") + `
-  AND (
-      jsonb_typeof(facts.value->'activations') = 'array'
-      OR jsonb_typeof(facts.value->'configurations') = 'array'
-      OR jsonb_typeof(facts.value->'assets') = 'array'
-      OR jsonb_typeof(facts.value->'management') = 'array'
-  )`).QueryRow(func(row pgx.Row) error {
-			if err := row.Scan(&mdm.Invalid, &factObservation); err != nil {
+		batch.Queue(dashboardDeclarations + `
+SELECT count(*),coalesce(max(observed_at),(SELECT max(observed_at) FROM reports)),
+ (SELECT name FROM named ` + declarationOrder + ` LIMIT 1)
+FROM invalid`).QueryRow(func(row pgx.Row) error {
+			if err := row.Scan(&mdm.Invalid, &factObservation, &mdm.FirstName); err != nil {
 				return fmt.Errorf("dashboard MDM declarations: %w", err)
 			}
 			mdm.ObservedAt = dashboardObservedAt(factObservation)

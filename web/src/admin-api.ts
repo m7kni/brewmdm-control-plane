@@ -1603,6 +1603,18 @@ export interface DashboardPolicyDevice {
   readonly mdm: boolean
   readonly observedAt: string
 }
+export interface InvalidDeclarationPage {
+  readonly total: number
+  readonly items: readonly {
+    readonly enrolmentId: string
+    readonly device: string
+    readonly name: string
+    readonly class: string
+    readonly identifier: string
+    readonly observedAt: string
+  }[]
+}
+
 export interface FleetDashboard {
   readonly dailyHistory?: FleetTrendRead
   readonly outdatedPackages?: DashboardCount & { readonly packages: readonly DashboardPackage[] }
@@ -1635,6 +1647,7 @@ export interface FleetDashboard {
     readonly invalid: number
     readonly observedAt: string
     readonly firstIdentifier: string | null
+    readonly firstName?: string
     readonly firstInvalid?: { readonly enrolmentId: string; readonly observedAt: string; readonly focusKey: string }
   }
 }
@@ -2041,6 +2054,7 @@ export interface OwnerApiClient {
 	listObservedTaps(): Promise<ObservedTapPage>
 	getLicenseRollups(): Promise<LicenseRollupPage>
 	getFleetDashboard(options?: ConsoleReadOptions): Promise<FleetDashboard>
+  getInvalidDeclarations(offset: number, signal: AbortSignal): Promise<InvalidDeclarationPage>
   getHomebrewComplianceHistory(deviceId: string, query?: ConsoleListInput): Promise<HomebrewComplianceHistory>
   getDeviceTimeline(deviceId: string, query?: ConsoleListInput): Promise<DeviceTimeline>
   getPackageAdoption(deviceId: string): Promise<PackageAdoptionPage>
@@ -2782,7 +2796,22 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
     },
 	listObservedTaps() { return request<ObservedTapPage>('/api/v1/taps', {}, parseObservedTapPage) },
 	getLicenseRollups() { return request<LicenseRollupPage>('/api/v1/inventory/homebrew/licence-rollups', {}, parseLicenseRollupPage) },
-	getFleetDashboard(options) {
+	getInvalidDeclarations(offset, signal) {
+    return request<InvalidDeclarationPage>(`/api/v1/dashboard?invalidDeclarations=${offset}`, { signal }, value => {
+      const page = exactResponseRecord(value, ['total', 'items'])
+      if (!isCount(page.total) || !Array.isArray(page.items) || page.items.length > Math.max(0, page.total - offset) ||
+        (offset < page.total && page.items.length === 0)) throw ConsoleAPIError.invalidResponse()
+      for (const value of page.items) {
+        const item = exactResponseRecord(value, ['enrolmentId', 'device', 'name', 'class', 'identifier', 'observedAt'])
+        if (!isCanonicalUUID(item.enrolmentId) || !isDeclarationObservedAt(item.observedAt) ||
+          typeof item.device !== 'string' || !item.device || typeof item.name !== 'string' || !item.name ||
+          typeof item.class !== 'string' || !['configuration', 'activation', 'asset', 'management'].includes(item.class) ||
+          !isDeclarationIdentifier(item.identifier)) throw ConsoleAPIError.invalidResponse()
+      }
+      return page as unknown as InvalidDeclarationPage
+    })
+  },
+  getFleetDashboard(options) {
 	  return request<FleetDashboard>('/api/v1/dashboard', { method: 'GET', background: options?.background === true }, parseFleetDashboard)
 	},
     getHomebrewComplianceHistory(deviceId, query) {
@@ -5466,7 +5495,8 @@ function parseFleetDashboard(value: unknown): FleetDashboard {
 		result.mdmPushExpiry = tile as unknown as NonNullable<FleetDashboard['mdmPushExpiry']>
 	}
 	if (record.mdmDeclarations !== undefined) {
-		const tile = responseRecord(record.mdmDeclarations, ['invalid', 'observedAt', 'firstIdentifier'], ['firstInvalid'])
+		const tile = responseRecord(record.mdmDeclarations, ['invalid', 'observedAt', 'firstIdentifier'], ['firstInvalid', 'firstName'])
+		if (tile.firstName !== undefined && (typeof tile.firstName !== 'string' || !tile.firstName)) throw ConsoleAPIError.invalidResponse()
 		if (!isCount(tile.invalid) || !isUTCTimestamp(tile.observedAt) || !(tile.firstIdentifier === null || isDeclarationIdentifier(tile.firstIdentifier))) throw ConsoleAPIError.invalidResponse()
 		if (Object.hasOwn(tile, 'firstInvalid')) {
 			const evidence = exactResponseRecord(tile.firstInvalid, ['enrolmentId', 'observedAt', 'focusKey'])

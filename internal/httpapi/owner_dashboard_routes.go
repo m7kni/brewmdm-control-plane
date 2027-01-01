@@ -6,6 +6,8 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -14,6 +16,7 @@ import (
 )
 
 type OwnerDashboardReads interface {
+	InvalidDeclarations(context.Context, auth.Session, int64) (ownerread.InvalidDeclarationPage, error)
 	Dashboard(context.Context, auth.Session) (ownerread.Dashboard, error)
 }
 type OwnerDashboardRoutesConfig struct {
@@ -40,6 +43,11 @@ type ownerDashboardRoutes struct {
 }
 
 func (routes ownerDashboardRoutes) dashboard(writer http.ResponseWriter, request *http.Request) {
+	offset, valid := declarationOffset(request.URL.RawQuery)
+	if !valid {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return
+	}
 	if !routes.validGET(writer, request) {
 		return
 	}
@@ -47,7 +55,14 @@ func (routes ownerDashboardRoutes) dashboard(writer http.ResponseWriter, request
 	if !ok {
 		return
 	}
-	result, err := routes.config.Reads.Dashboard(request.Context(), session)
+	var result ownerread.Dashboard
+	var page ownerread.InvalidDeclarationPage
+	var err error
+	if offset != nil {
+		page, err = routes.config.Reads.InvalidDeclarations(request.Context(), session, *offset)
+	} else {
+		result, err = routes.config.Reads.Dashboard(request.Context(), session)
+	}
 	if err != nil {
 		if errors.Is(err, ownerread.ErrForbidden) {
 			writeFailure(writer, FailureSet{Authorization: err})
@@ -56,7 +71,12 @@ func (routes ownerDashboardRoutes) dashboard(writer http.ResponseWriter, request
 		writeFailure(writer, FailureSet{Dependency: err})
 		return
 	}
-	encoded, err := json.Marshal(result)
+	var encoded []byte
+	if offset != nil {
+		encoded, err = json.Marshal(page)
+	} else {
+		encoded, err = json.Marshal(result)
+	}
 	if result.MDMDeclarations != nil && result.MDMDeclarations.FirstInvalid != nil && (err != nil || uint64(len(encoded)+1) > routes.config.ResponseBytes) {
 		tile := *result.MDMDeclarations
 		tile.FirstInvalid = nil
@@ -76,7 +96,7 @@ func (routes ownerDashboardRoutes) dashboard(writer http.ResponseWriter, request
 	_, _ = writer.Write(append(encoded, '\n'))
 }
 func (routes ownerDashboardRoutes) validGET(writer http.ResponseWriter, request *http.Request) bool {
-	if request.URL.RawQuery != "" || !ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") || !ownerTransportHeader(request, "Sec-Fetch-Mode", "cors") || headerPresent(request, "Content-Type") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") {
+	if !ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") || !ownerTransportHeader(request, "Sec-Fetch-Mode", "cors") || headerPresent(request, "Content-Type") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return false
 	}
@@ -86,4 +106,20 @@ func (routes ownerDashboardRoutes) validGET(writer http.ResponseWriter, request 
 		return false
 	}
 	return true
+}
+
+func declarationOffset(raw string) (*int64, bool) {
+	if raw == "" {
+		return nil, true
+	}
+	values, err := url.ParseQuery(raw)
+	if err != nil || len(values) != 1 || len(values["invalidDeclarations"]) != 1 {
+		return nil, false
+	}
+	value := values.Get("invalidDeclarations")
+	offset, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || offset < 0 || strconv.FormatInt(offset, 10) != value {
+		return nil, false
+	}
+	return &offset, true
 }
