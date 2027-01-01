@@ -438,11 +438,12 @@ func (routes ownerOperationRoutes) listFilter(request *http.Request, permit bool
 				return OwnerOperationListFilter{}, false
 			}
 			parsed = parsed.UTC()
-			if key == "completedBy" {
+			switch key {
+			case "completedBy":
 				filter.CompletedBy = &parsed
-			} else if key == "from" {
+			case "from":
 				filter.From = &parsed
-			} else {
+			case "to":
 				filter.To = &parsed
 			}
 		case "search":
