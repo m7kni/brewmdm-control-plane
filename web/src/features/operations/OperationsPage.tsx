@@ -12,7 +12,7 @@ import {
 import { ArrowsClockwiseIcon, PlusIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CreateDrawer } from '../../components/create-drawer'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import {
   ConfirmWithBlastRadius,
   DataEmptyState,
@@ -153,6 +153,18 @@ function OperationLists() {
   const endpointSearch = parameters.get('endpointSearch')?.trim() ?? ''
   const prefilledTargetEndpointIDs =
     operationPrefillTargetEndpointIDs(parameters)
+  // Keep package details in navigation state, out of copied URLs. A bulk
+  // selection or another device must never inherit an inventory suggestion.
+  const candidate = useLocation().state?.inventoryUpgrade
+  const upgrade =
+    prefilledTargetEndpointIDs.length === 1 &&
+    candidate?.deviceId === prefilledTargetEndpointIDs[0] &&
+    (candidate.kind === 'formula' || candidate.kind === 'cask') &&
+    typeof candidate.identity === 'string' &&
+    typeof candidate.installed === 'string' &&
+    typeof candidate.target === 'string'
+      ? candidate
+      : undefined
   const visibleColumnKeys = operationColumnsFromSearchParams(parameters)
   const [state, setState] = useState<OperationListLoadState>('loading')
   const [failure, setFailure] = useState<ConsoleAPIError | null>(null)
@@ -772,6 +784,7 @@ function OperationLists() {
               onCreate={reloadActiveOperations}
               operationListQuery={operationListQuery}
               initialTargetEndpointIDs={prefilledTargetEndpointIDs}
+              inventoryUpgrade={upgrade}
             />
           </div>
         </CreateDrawer>

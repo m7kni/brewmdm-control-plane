@@ -278,6 +278,30 @@ function ScalarControl({
   readonly exactProperty: boolean
   readonly storeVersion: boolean
 }) {
+  if (field.valueType === 'boolean' && !field.required) {
+    const appleDefault =
+      field.default === 'true' ? 'On' : field.default === 'false' ? 'Off' : null
+    return (
+      <NativeSelect
+        id={id}
+        value={typeof value === 'boolean' ? String(value) : ''}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        onChange={(event) => {
+          const next = event.target.value
+          onChange(next === '' ? undefined : next === 'true')
+        }}
+      >
+        <option value="">
+          {appleDefault === null
+            ? 'Not set'
+            : `Not set (Apple default is ${appleDefault})`}
+        </option>
+        <option value="true">On</option>
+        <option value="false">Off</option>
+      </NativeSelect>
+    )
+  }
   if (field.valueType === 'boolean')
     return (
       <label className="flex items-center gap-2">
@@ -765,11 +789,12 @@ export function ValueField({
     )
   }
 
+  const checkbox = field.valueType === 'boolean' && field.required
   return (
     <FieldRow
       label={managedAppVersion ? 'App Store version pin' : label}
-      labelFor={field.valueType === 'boolean' ? undefined : id}
-      labelId={field.valueType === 'boolean' ? `${id}-label` : undefined}
+      labelFor={checkbox ? undefined : id}
+      labelId={checkbox ? `${id}-label` : undefined}
       required={field.required}
       facts={facts}
       stacked={insideArray}

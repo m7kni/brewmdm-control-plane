@@ -5989,6 +5989,47 @@ test('software readers compare two version locks from the real navigation', asyn
   await expect(compareDialog.getByLabel('From manifest')).toHaveValue(from)
 })
 
+test('inventory upgrade carries the selected cask into a new operation', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const item = {
+    kind: 'cask',
+    tap: 'homebrew/cask',
+    token: 'sample-app',
+    installedVersions: ['1.3'],
+    currentVersion: '2.0',
+    outdated: true,
+  }
+  await page.route(/\/inventory\/homebrew(?:\?|$)/u, (route) =>
+    route.fulfill({
+      json: {
+        ...ownerReadResponseFixtures.getHomebrewInventory,
+        deviceId: device.id,
+        items: [item],
+      },
+    }),
+  )
+  await page.goto('/devices/' + device.id + '?tab=software')
+  await page
+    .getByRole('row')
+    .filter({ hasText: item.token })
+    .getByRole('link', { name: 'Upgrade', exact: true })
+    .click()
+  const form = page.getByRole('dialog', { name: 'New operation' })
+  await expect(form.getByLabel('Package kind')).toHaveValue('cask')
+  await expect(form.getByLabel('Operation', { exact: true })).toHaveValue(
+    'homebrew-upgrade',
+  )
+  await expect(form.getByLabel('Package identity')).toHaveValue(
+    'homebrew/cask/sample-app',
+  )
+  await expect(form.getByLabel('Self-updating applications')).toHaveValue('')
+  await expect(form.getByText(/Installed: 1\.3.*Target: 2\.0/u)).toBeVisible()
+  await form.getByLabel('Package identity').fill('different-app')
+  await expect(form.getByText(/Installed: 1\.3/u)).toHaveCount(0)
+})
+
 test('version lock drift links to the device inventory without treating a receipt as evidence', async ({
   page,
 }) => {
@@ -11076,6 +11117,146 @@ async function installMDMSoftwareFixture(
   }
 }
 
+test('list return polish keeps the device result address in the footer and after clearing a command', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await installMDMSoftwareFixture(page, [reportedMDM])
+  const enrolmentId = reportedMDM.enrolment.enrolmentId
+  const commandUuid = '55555555-5555-4555-8555-555555555555'
+  await page.route(
+    (url) => url.pathname === `/api/v1/mdm/enrolments/${enrolmentId}/commands`,
+    (route) =>
+      route.fulfill({
+        json: {
+          commands: [
+            {
+              commandUuid,
+              requestType: 'DeviceInformation',
+              queuedAt: activationAt,
+              state: 'acknowledged',
+              failure: null,
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+  )
+  const address = (row: string) =>
+    `/devices?search=Fixture&platform=macos&sort=name&direction=asc&mdmPages=2#fleet-row-${encodeURIComponent(row)}`
+  const agentReturn = address(`agent:${device.id}`)
+  const mdmReturn = address(`mdm:${enrolmentId}`)
+  const withReturn = (path: string, params: Record<string, string>) =>
+    `${path}?${new URLSearchParams(params)}`
+  await page.goto(
+    withReturn(`/devices/${device.id}`, {
+      tab: 'overview',
+      returnTo: agentReturn,
+    }),
+  )
+  const footer = page.getByRole('link', {
+    name: 'Back to devices',
+    exact: true,
+  })
+  await expect(
+    page.getByRole('link', { name: 'Back to results', exact: true }),
+  ).toHaveAttribute('href', agentReturn)
+  await expect(footer).toHaveAttribute('href', agentReturn)
+  await footer.click()
+  await expect(page).toHaveURL(`${localOrigin}${agentReturn}`)
+
+  await page.goto(
+    withReturn(`/devices/enrolments/${enrolmentId}`, {
+      tab: 'activity',
+      command: commandUuid,
+      returnTo: mdmReturn,
+    }),
+  )
+  await expect(
+    page.getByText('DeviceInformation', { exact: true }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'All MDM commands' }).click()
+  await expect(page).toHaveURL(
+    (url) =>
+      !url.searchParams.has('command') &&
+      url.searchParams.get('returnTo') === mdmReturn,
+  )
+  await page
+    .getByRole('navigation', { name: 'Device record tabs' })
+    .getByRole('link', { name: 'Overview' })
+    .click()
+  await page.getByRole('link', { name: 'Back to results', exact: true }).click()
+  await expect(page).toHaveURL(`${localOrigin}${mdmReturn}`)
+
+  for (const returnTo of ['', '//external.invalid/devices']) {
+    await page.goto(
+      withReturn(`/devices/${device.id}`, { tab: 'overview', returnTo }),
+    )
+    await expect(footer).toHaveAttribute('href', '/devices')
+    await expect(
+      page.getByRole('link', { name: 'Back to results', exact: true }),
+    ).toHaveCount(0)
+  }
+})
+
+for (const density of ['compact', 'comfortable'] as const) {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`list return polish keeps narrow record tabs in view (${density}, ${theme})`, async ({
+      page,
+    }) => {
+      await installConsole(page, { signedInOwner: true })
+      await installMDMSoftwareFixture(page, [reportedMDM])
+      await page.addInitScript(
+        ({ density, theme, userId }) => {
+          localStorage.setItem('brewmdm.appearance', theme)
+          localStorage.setItem(`brewmdm.console.density.v1:${userId}`, density)
+        },
+        { density, theme, userId: owner.userId },
+      )
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto(
+        `/devices/enrolments/${reportedMDM.enrolment.enrolmentId}?tab=activity`,
+      )
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-density',
+        density,
+      )
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      const tabs = page.getByRole('navigation', { name: 'Device record tabs' })
+      const activity = tabs.getByRole('link', { name: 'Activity' })
+      const assertFits = async () => {
+        await expect(tabs.locator('[aria-current="page"]')).toBeInViewport({
+          ratio: 1,
+        })
+        expect(
+          await tabs.evaluate(
+            (tabStrip) => tabStrip.scrollWidth <= tabStrip.clientWidth,
+          ),
+        ).toBe(true)
+      }
+      await expect(activity).toHaveAttribute('aria-current', 'page')
+      await assertFits()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const headings = await tabs
+        .getByRole('link')
+        .evaluateAll((links) =>
+          links.map((link) => link.getBoundingClientRect().top),
+        )
+      expect(new Set(headings).size).toBe(1)
+      await page.setViewportSize({ width: 390, height: 844 })
+      await assertFits()
+      const compliance = tabs.getByRole('link', { name: 'Compliance' })
+      await compliance.focus()
+      await compliance.press('Enter')
+      await expect(compliance).toHaveAttribute('aria-current', 'page')
+      await assertFits()
+      await page.goBack()
+      await expect(activity).toHaveAttribute('aria-current', 'page')
+      await assertFits()
+    })
+  }
+}
+
 test('Devices reloads server views in another browser and imports local views without replacing them', async ({
   page,
   isolatedPage,
@@ -11901,6 +12082,71 @@ async function expectLibraryColumnsInView(
     })
   }
 }
+
+test('list return polish restores the Library row and scroll after the list refreshes', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const rows = Array.from({ length: 32 }, (_, index) => ({
+    ...libraryFixture.items[0]!,
+    id: `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`,
+    name: `Fixture configuration ${String(index).padStart(2, '0')}`,
+  }))
+  const selected = rows[18]!
+  let reads = 0
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/builder/library',
+    (route) => {
+      const id = new URL(route.request().url()).searchParams.get(
+        'configurationId',
+      )
+      const items = id
+        ? rows.filter((row) => row.id === id)
+        : rows.map((row, index) =>
+            index === 0 && reads > 0
+              ? { ...row, name: `${row.name} refreshed` }
+              : row,
+          )
+      if (!id) reads += 1
+      return route.fulfill({ json: { ...libraryFixture, items } })
+    },
+  )
+  await page.goto('/library?sort=name&direction=asc')
+  const link = page.getByRole('link', { name: selected.name, exact: true })
+  const scrollTop = () =>
+    link.evaluate((anchor) => {
+      let total = 0
+      for (
+        let ancestor = anchor.parentElement;
+        ancestor && ancestor.tagName !== 'MAIN';
+        ancestor = ancestor.parentElement
+      )
+        total += ancestor.scrollTop
+      return total
+    })
+  await link.scrollIntoViewIfNeeded()
+  const scroll = await scrollTop()
+  expect(scroll).toBeGreaterThan(400)
+  const row = page.getByRole('row').filter({ has: link })
+  const height = (await row.boundingBox())!.height
+  const before = reads
+  await link.click()
+  await expect(
+    page.getByRole('heading', { name: selected.name, exact: true }),
+  ).toBeVisible()
+  await page.goBack()
+  await expect(
+    page.getByRole('link', {
+      name: 'Fixture configuration 00 refreshed',
+      exact: true,
+    }),
+  ).toBeAttached()
+  expect(reads).toBeGreaterThan(before)
+  await expect
+    .poll(async () => Math.abs((await scrollTop()) - scroll))
+    .toBeLessThanOrEqual(height)
+  await expect(row).toHaveAttribute('data-returned-row', '')
+})
 
 test('Library lets an Owner import a profile in place', async ({ page }) => {
   await installConsole(page, { signedInOwner: true })
