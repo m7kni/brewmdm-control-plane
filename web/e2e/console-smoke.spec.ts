@@ -10557,16 +10557,19 @@ test('bulk restart shows review and sending progress from Devices', async ({
       })
     },
   )
-  const bulk = page.getByRole('region', { name: 'Bulk MDM actions' })
+  const bulk = page.getByRole('region', {
+    name: 'Bulk actions for checked devices',
+  })
   try {
-    await bulk.getByRole('button', { name: 'Review 2 checked devices' }).click()
     await bulk.getByRole('button', { name: 'Restart', exact: true }).click()
     await expect(
-      bulk.getByRole('status'),
+      bulk.getByRole('status').filter({ hasText: 'Checking MDM enrolments' }),
       'review shows how many devices were checked',
     ).toContainText('0 of 2')
     firstReview.resolve()
-    await expect(bulk.getByRole('status')).toContainText('1 of 2')
+    await expect(
+      bulk.getByRole('status').filter({ hasText: 'Checking MDM enrolments' }),
+    ).toContainText('1 of 2')
     secondReview.resolve()
     const review = page.getByRole('dialog', {
       name: 'Restart on multiple devices?',
@@ -10574,10 +10577,14 @@ test('bulk restart shows review and sending progress from Devices', async ({
     await expect(review).toBeVisible()
     expect(requests).toEqual([])
     await review.getByRole('button', { name: 'Queue Restart' }).click()
-    await expect(bulk.getByRole('status')).toContainText('0 of 2')
+    await expect(
+      bulk.getByRole('status').filter({ hasText: 'Sending MDM commands' }),
+    ).toContainText('0 of 2')
     await expect.poll(() => requests.length).toBe(1)
     firstSend.resolve()
-    await expect(bulk.getByRole('status')).toContainText('1 of 2')
+    await expect(
+      bulk.getByRole('status').filter({ hasText: 'Sending MDM commands' }),
+    ).toContainText('1 of 2')
     await expect.poll(() => requests.length).toBe(2)
     secondSend.resolve()
     await expect(
@@ -10611,7 +10618,7 @@ test('bulk lock shows verification and keeps a long target list scrollable', asy
   const dialog = page.getByRole('dialog', { name: `Lock ${count} devices?` })
   try {
     await bulk
-      .getByRole('button', { name: 'Send MDM command', exact: true })
+      .getByRole('button', { name: 'More actions', exact: true })
       .click()
     await bulk.getByRole('button', { name: 'Lock', exact: true }).click()
     await expect(
@@ -17862,6 +17869,10 @@ test.describe('fleet edge states after a new read', () => {
     )
     await page.goto('/devices?liveness=never-seen')
     await page.getByLabel('Select Unseen Mac', { exact: true }).check()
+    await page
+      .getByRole('region', { name: 'Bulk actions for checked devices' })
+      .getByRole('button', { name: 'More actions', exact: true })
+      .click()
     await page.getByRole('button', { name: 'Retire', exact: true }).click()
     const dialog = page.getByRole('dialog', {
       name: 'Retire selected devices?',
