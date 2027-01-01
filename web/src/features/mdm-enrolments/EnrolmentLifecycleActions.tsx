@@ -122,6 +122,9 @@ export interface EnrolmentLifecycleActionsProps {
   readonly state: MDMFleetEnrolment['state']
   readonly ade?: boolean
   readonly serialNumber?: string | null | undefined
+  readonly retirementOnly?: boolean
+  readonly portal?: boolean
+  readonly onConfirmationOpenChange?: (open: boolean) => void
   readonly removeManagement?: MDMRemoveManagementState | undefined
   readonly api: LifecycleApi
   readonly busy: boolean
@@ -139,6 +142,9 @@ export function EnrolmentLifecycleActions({
   state,
   ade,
   serialNumber,
+  retirementOnly = false,
+  portal = false,
+  onConfirmationOpenChange,
   removeManagement,
   api,
   busy,
@@ -161,6 +167,11 @@ export function EnrolmentLifecycleActions({
   useEffect(() => {
     if (resultFocus > 0) noticeRef.current?.focus()
   }, [resultFocus])
+  const confirming = selected !== null
+  useEffect(() => {
+    onConfirmationOpenChange?.(confirming)
+    return () => onConfirmationOpenChange?.(false)
+  }, [confirming, onConfirmationOpenChange])
   if (!allowed && removeManagement === undefined) return null
 
   const availability = (action: Action) => {
@@ -253,13 +264,23 @@ export function EnrolmentLifecycleActions({
   const dialog = selected === null ? null : confirmations[selected]
   const selectedAvailability = selected === null ? null : availability(selected)
   const actions: Action[] = []
-  if (removeManagement !== undefined) actions.push('remove-management')
-  if (allowed) actions.push('release', 'retire')
+  if (retirementOnly) {
+    if (allowed) actions.push('retire')
+  } else {
+    if (removeManagement !== undefined) actions.push('remove-management')
+    if (allowed) actions.push('release', 'retire')
+  }
   const objectName = `${deviceName} enrolment ${enrolmentId}`
   return (
     <Panel>
-      <section aria-label="Re-enrolment and retirement">
-        <h2>Re-enrolment and retirement</h2>
+      <section
+        aria-label={
+          retirementOnly ? 'MDM retirement' : 'Re-enrolment and retirement'
+        }
+      >
+        <h2>
+          {retirementOnly ? 'MDM retirement' : 'Re-enrolment and retirement'}
+        </h2>
         <ul>
           {actions.map((action) => {
             const { available, reason } = availability(action)
@@ -295,11 +316,14 @@ export function EnrolmentLifecycleActions({
                   : ' If the device cannot connect, ask an Owner or Admin to use Release for re-enrolment.')}
             </p>
           )}
-        <p role="status" ref={noticeRef} tabIndex={-1}>
-          {notice}
-        </p>
+        {!retirementOnly || notice ? (
+          <p role="status" ref={noticeRef} tabIndex={-1}>
+            {notice}
+          </p>
+        ) : null}
         <ConfirmWithBlastRadius
           open={selected !== null}
+          portal={portal}
           title={dialog === null ? '' : dialog.title(deviceName)}
           actionLabel={dialog === null ? '' : dialog.actionLabel}
           object={{ kind: 'MDM enrolment', name: objectName }}

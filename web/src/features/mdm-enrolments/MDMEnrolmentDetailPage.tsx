@@ -976,6 +976,16 @@ function DeviceActions({
             Availability is checked by the server. Queued requests do not prove
             device execution.
           </p>
+          {detail.lostMode !== null && (
+            <LostModeActions
+              enrolmentId={enrolmentId}
+              deviceName={deviceName}
+              lostMode={detail.lostMode}
+              api={ownerApi}
+              busy={busy}
+              setBusy={setBusy}
+            />
+          )}
           {actionCategories.map(({ title, matches }) => {
             const offered = actions.filter(({ action }) => matches(action))
             return offered.length === 0 ? null : (
@@ -1121,16 +1131,6 @@ function DeviceActions({
             }}
             onNotice={setNotice}
           />
-          {detail.lostMode !== null && (
-            <LostModeActions
-              enrolmentId={enrolmentId}
-              deviceName={deviceName}
-              lostMode={detail.lostMode}
-              api={ownerApi}
-              busy={busy}
-              setBusy={setBusy}
-            />
-          )}
           {detail.settingsCommands !== null && (
             <SettingsCommandActions
               key={enrolmentId}
