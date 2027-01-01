@@ -307,3 +307,17 @@ func TestDraftOverlapUsesOnlyKnownSettingNames(t *testing.T) {
 		t.Fatalf("draft overlap: %+v, %+v", draft, got)
 	}
 }
+
+func TestDraftNestedKeysMatchOnlyTheSameSetting(t *testing.T) {
+	draft := DraftPayload(false, "example.update", softwareUpdateDeclaration, []string{"RapidSecurityResponse.Enable", "RapidSecurityResponse.NotAnAppleKey"})
+	assigned := DraftPayload(true, "example.restrictions", restrictionsProfile, []string{"allowRapidSecurityResponseInstallation"})
+	assigned.ID = "assigned"
+	got := Overlaps([]Payload{draft, assigned})
+	if len(draft.Settings) != 1 || len(got) != 1 || got[0].Setting != softwareUpdateDeclaration+"/RapidSecurityResponse.Enable" {
+		t.Fatalf("nested draft did not match its profile alias: %+v", draft.Settings)
+	}
+	assigned.Settings = DeclarationSettings("configuration", softwareUpdateDeclaration, []byte(`{"RapidSecurityResponse":{"EnableRollback":true}}`))
+	if len(Overlaps([]Payload{draft, assigned})) != 0 {
+		t.Fatal("a sibling key is not the same setting")
+	}
+}
