@@ -2726,6 +2726,7 @@ test(
     await withTargetBuilder('?profile', async (page) => {
       const evidence = page.locator('html')
       const path = '/library/configuration/profile/' + targetID(5)
+      await page.getByRole('button', { name: 'Detail columns' }).click()
       await page
         .getByRole('link', { name: /Revisions for Fixture profile/u })
         .click()

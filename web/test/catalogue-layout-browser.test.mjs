@@ -187,8 +187,19 @@ test(
                 .getByRole('button', { name: 'Related software' })
                 .click()
             } else {
-              await expect(moreFilters).toBeHidden()
+              const before = await page
+                .locator('tbody tr')
+                .first()
+                .boundingBox()
+              await expect(dependencies).toBeHidden()
+              await moreFilters.click()
               await expect(dependencies).toBeVisible()
+              assert.equal(
+                (await page.locator('tbody tr').first().boundingBox())?.y,
+                before?.y,
+              )
+              await moreFilters.click()
+              await expect(dependencies).toBeHidden()
             }
             await expect(columns).toBeVisible()
             await expect(

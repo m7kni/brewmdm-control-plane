@@ -438,6 +438,7 @@ for (const refused of [false, true]) {
               .getByRole('row')
               .filter({ hasText: 'com.example.act.eng' })
             await expect(row).toContainText('All devices (standing)')
+            await page.getByRole('button', { name: 'Detail columns' }).click()
             await expect(row).toContainText('All devices (macOS)')
             await expect(row).toContainText('0 assigned targets')
             await expect(row).toContainText('0 deployed, 0 pending, 0 failed')

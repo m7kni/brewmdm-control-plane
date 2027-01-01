@@ -61,7 +61,7 @@ function MatchingExportNavigation({
         void navigate(consoleHref('exports'), { state: { matchingExport: id } })
       }}
     >
-      Export all matching rows
+      Export<span className="sr-only"> all matching rows</span>
     </Button>
   )
 }

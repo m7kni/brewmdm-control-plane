@@ -97,7 +97,7 @@ const pages = [
 ]
 
 for (const page of pages) {
-  test(`${page.title} is a list page: one subtitle line, an info popover, then the toolbar and the collection`, async () => {
+  test(`${page.title} is a list page: an accessible subtitle, an info popover, then the toolbar and the collection`, async () => {
     if (page.loadsFirst === true) {
       // These pages render a skeleton until their first read settles, so the
       // header is asserted on the source: one ListPage, the subtitle, an about
@@ -143,8 +143,11 @@ for (const page of pages) {
     if (page.noAbout !== true)
       assert.match(markup, /aria-label="About this page"/)
     assert.ok(
-      markup.includes(`console-page-header__description">${page.subtitle}</p>`),
-      'the subtitle is the header description',
+      markup.includes(`aria-description="${page.subtitle}"`) &&
+        !markup.includes(
+          `console-page-header__description">${page.subtitle}</p>`,
+        ),
+      'the subtitle describes the heading without adding a line above the results',
     )
     const header = markup.indexOf('</header>')
     const collection = markup.indexOf('console-list-page__collection')

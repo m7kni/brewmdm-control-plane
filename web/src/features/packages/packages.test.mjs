@@ -151,7 +151,11 @@ test('Packages is a table-first list page: toolbar, then the collection, no stac
     'Save view',
     'Download visible CSV',
   ])
-    assert.ok(toolbarMarkup.includes(control), `toolbar offers ${control}`)
+    assert.ok(
+      toolbarMarkup.replaceAll(/<[^>]+>/gu, '').includes(control) ||
+        toolbarMarkup.includes(control),
+      `toolbar offers ${control}`,
+    )
   assert.doesNotMatch(markup, /Visible columns/)
   // The read has not answered: the collection is a loading state, never a zero.
   assert.match(markup.slice(collection), /aria-label="Loading packages"/)
