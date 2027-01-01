@@ -236,7 +236,7 @@ export function Table<
   sort = null,
   onSortChange,
   busy = false,
-  stickyHeader = false,
+  stickyHeader = true,
   density = 'comfortable',
   layout = 'scroll',
   rowHref,

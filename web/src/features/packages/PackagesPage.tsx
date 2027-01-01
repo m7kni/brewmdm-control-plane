@@ -442,12 +442,12 @@ export function PackagesPage() {
       sortKey: 'installation',
       render: (item) =>
         item.installation === 'explicit' ? (
-          <Badge tone="success" dot>
-            Installation: explicit
+          <Badge tone="neutral">
+            <span className="sr-only">Installation: </span>explicit
           </Badge>
         ) : (
-          <Badge tone="neutral" dot>
-            Installation: dependency
+          <Badge tone="neutral">
+            <span className="sr-only">Installation: </span>dependency
           </Badge>
         ),
     },
@@ -580,6 +580,13 @@ export function PackagesPage() {
     <ListPage
       eyebrow="Software"
       title="Packages"
+      titleAside={
+        page?.truncated ? (
+          <span className="ui-text-secondary" role="status">
+            First {page.items.length} matches · refine the search for more
+          </span>
+        ) : null
+      }
       description="Installed Homebrew formulae on Macs and Linux devices, and casks on Macs. Managed offers and delivery results are not part of this inventory."
       about={
         <p>
@@ -666,6 +673,7 @@ export function PackagesPage() {
           </PublishedButton>
           <Field id="package-search" label="Search packages">
             <input
+              placeholder="Search packages"
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
             />
@@ -743,7 +751,7 @@ export function PackagesPage() {
                 )
               }
             >
-              Download visible CSV
+              Download<span className="sr-only"> visible CSV</span>
             </Button>
             {canReadFleet && taxonomyTag === '' ? (
               <MatchingExportButton
@@ -783,7 +791,7 @@ export function PackagesPage() {
                 packageKind={kind}
               />
             </PackageControls>
-            <PackageFleetHistory linked={historyLinked} />
+            {historyLinked && <PackageFleetHistory linked />}
           </>
         ) : null}
         {tagsQuery.state.status === 'error' ? (
@@ -804,14 +812,8 @@ export function PackagesPage() {
             view: emptyView,
           }}
         >
-          {(result) => (
+          {() => (
             <>
-              {result.truncated ? (
-                <p role="status">
-                  Only the first {result.items.length} matching packages are
-                  shown. Refine the search to narrow the result.
-                </p>
-              ) : null}
               {taxonomyTag === '' ? (
                 table
               ) : (
@@ -828,6 +830,9 @@ export function PackagesPage() {
             </>
           )}
         </QueryBoundary>
+        {canReadFleet && !historyLinked && (
+          <PackageFleetHistory linked={false} />
+        )}
       </div>
     </ListPage>
   )
@@ -845,7 +850,16 @@ function PackageControls({
   const [open, setOpen] = useState(false)
   const id = useId()
   return (
-    <div className="package-controls">
+    <div
+      className="package-controls"
+      data-toolbar={
+        label === 'More filters'
+          ? 'filters'
+          : label === 'Related software'
+            ? 'related'
+            : 'actions'
+      }
+    >
       <PublishedButton
         type="button"
         variant="outline"
@@ -963,7 +977,9 @@ function PackageVersionDistribution({
   if (state.status === 'unavailable')
     return (
       <span className="packages-page__version-status">
-        Version data unavailable
+        <span title="Version data unavailable">
+          <span className="sr-only">Version data </span>unavailable
+        </span>
       </span>
     )
   const values = current ? state.summary.current : state.summary.installed

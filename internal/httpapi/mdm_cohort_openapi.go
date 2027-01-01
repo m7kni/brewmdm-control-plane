@@ -99,7 +99,8 @@ func addMDMCohortOpenAPI(document map[string]any) {
 	addMDMDeadlineAcknowledgementSchemas(schemas)
 	security["BrowserSessionCookie"] = map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-brewmdm-session"}
 	security["BrowserCSRFCookie"] = map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-brewmdm-csrf"}
-	schemas["MDMCohortRequest"] = cohortSchema(reflect.TypeFor[cohort.Request](), limits)
+	schemas["MDMCohortRequest"] = cohortSchema(reflect.TypeFor[cohortPreviewInput](), limits)
+	schemas["MDMCohortPreviewResult"] = map[string]any{"oneOf": []any{map[string]any{"$ref": "#/components/schemas/MDMCohortPreview"}, cohortSchema(reflect.TypeFor[cohort.Impact](), limits)}}
 	schemas["MDMCohortPreview"] = cohortSchema(reflect.TypeFor[cohort.Preview](), limits)
 	schemas["MDMCohortPage"] = cohortSchema(reflect.TypeFor[cohort.Page](), limits)
 	schemas["MDMCohortPublication"] = cohortSchema(reflect.TypeFor[cohort.Publication](), limits)
@@ -139,8 +140,8 @@ func addMDMCohortOpenAPI(document map[string]any) {
 	}
 	prefix := "/api/v1/mdm/cohorts/"
 	previewPath := prefix + "previews"
-	add(previewPath, "post", "previewMDMCohort", "MDMCohortPreview", "MDMCohortRequest", "", false)
-	paths[previewPath].(map[string]any)["post"].(map[string]any)["description"] = "Select at least one include group or enrolment profile role. All devices (macOS) is the built-in group id all-macos-devices; use it as the sole include group. It is not an exclude group and does not bypass enrolment, role or delivery eligibility. Excluded groups and per-device exceptions retain their existing precedence. Preview does not publish the assignment."
+	add(previewPath, "post", "previewMDMCohort", "MDMCohortPreviewResult", "MDMCohortRequest", "", false)
+	paths[previewPath].(map[string]any)["post"].(map[string]any)["description"] = "Select at least one include group or enrolment profile role. All devices (macOS) is the built-in group id all-macos-devices; use it as the sole include group. It is not an exclude group and does not bypass enrolment, role or delivery eligibility. Excluded groups and per-device exceptions retain their existing precedence. Preview does not publish the assignment. A browser Owner or Admin can supply draft setting keys for one workload to estimate impact without saving a source or issuing a publication receipt."
 	add(prefix+"previews/{previewId}", "get", "readMDMCohortPreview", "MDMCohortPage", "", "previewId", true)
 	publishPath := prefix + "previews/{previewId}/publish"
 	add(publishPath, "post", "publishMDMCohort", "MDMCohortPublication", "MDMCohortPublishRequest", "previewId", false)

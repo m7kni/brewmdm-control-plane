@@ -476,3 +476,46 @@ func WithoutClashes(overlaps []Overlap, clashes []Clash) []Overlap {
 		})
 	})
 }
+
+// DraftPayload compares only Apple schema keys, never free-form names or values.
+func DraftPayload(profile bool, identifier, payloadType string, keys []string) Payload {
+	p := Payload{Kind: KindDeclaration, ID: "draft", Identifier: identifier}
+	if !profile {
+		body := map[string]any{}
+		// Use schema segments, as a literal Apple wire key can contain dots.
+		// Reconstruct only the object's shape for the saved-body reader.
+		selected := map[string]bool{}
+		for _, key := range keys {
+			selected[key] = true
+		}
+		for _, item := range schema.Items {
+			if item.Family != schema.FamilyDeclaration || item.Name != payloadType || !selected[item.Path] || len(item.Segments) == 0 || slices.Contains(item.Segments, "ANY") {
+				continue
+			}
+			current := body
+			for _, part := range item.Segments {
+				child, ok := current[part].(map[string]any)
+				if !ok {
+					child = map[string]any{}
+					current[part] = child
+				}
+				current = child
+			}
+		}
+		raw, _ := json.Marshal(body)
+		p.Settings = DeclarationSettings("configuration", payloadType, raw)
+		return p
+	}
+	p.Kind = KindProfile
+	for _, key := range keys {
+		if schema.IsProfileEnvelopeKey(key) || !appleKey(schema.FamilyProfile, payloadType, key) {
+			continue
+		}
+		name := canonical(payloadType, key)
+		if mapped, ok := profileCanonical[name]; ok {
+			name = mapped
+		}
+		p.Settings = append(p.Settings, Setting{Canonical: name, Type: payloadType, Key: key})
+	}
+	return p
+}
