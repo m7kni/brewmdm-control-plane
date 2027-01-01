@@ -65,12 +65,13 @@ func (s *Service) DraftImpact(ctx context.Context, session auth.Session, request
 		index := map[string]int{}
 		for _, d := range snapshot.Decisions {
 			row := ImpactTarget{ID: d.DeviceID, Delta: d.Delta, Overlaps: []string{}}
-			if d.Class == Unknown {
+			switch d.Class {
+			case Unknown:
 				row.Reason = "Eligibility could not be confirmed."
 				if len(d.Reasons) > 0 {
 					row.Reason = d.Reasons[len(d.Reasons)-1].Detail
 				}
-			} else if d.Class == Included {
+			case Included:
 				index[row.ID] = len(result.Targets)
 				members = append(members, uuid.MustParse(row.ID))
 			}
