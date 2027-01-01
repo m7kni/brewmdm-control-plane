@@ -607,10 +607,7 @@ export function OperationDetailPage({
                 {loadedOperation.operation.target.identity}
               </span>
             </span>
-            <OperationStateBadge
-              operation={loadedOperation}
-              showPrefix={false}
-            />
+            <OperationStateBadge operation={loadedOperation} />
             {campaign === undefined ? null : (
               <Link
                 className="operations-page__link"

@@ -1871,13 +1871,15 @@ test('operation target dispositions stay visible without access to the narrowed 
   )
   const withoutFleet = render(false)
   assert.doesNotMatch(withoutFleet, /href="\/devices\//)
-  assert.match(withoutFleet, /Disposition: Failed<\/span>/)
+  assert.match(withoutFleet, /<\/span>Failed<\/span>/)
+  assert.doesNotMatch(withoutFleet, /Disposition: Failed/)
   assert.match(withoutFleet, /ui-machine-value[^>]*>endpoint-a<\/code>/)
   assert.match(markup, /ui-machine-value[^>]*><a[^>]*>endpoint-a<\/a><\/code>/)
-  assert.match(markup, /Disposition: Failed<\/span>/)
+  assert.match(markup, /<\/span>Failed<\/span>/)
+  assert.doesNotMatch(markup, /Disposition: Failed/)
   assert.match(
     markup,
-    /class="ui-badge ui-badge--danger"[^>]*>[\s\S]*Disposition: Failed<\/span>/,
+    /class="ui-badge ui-badge--danger"><span[^>]+><\/span>Failed<\/span>/,
   )
 })
 

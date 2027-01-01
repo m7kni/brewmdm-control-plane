@@ -1207,6 +1207,7 @@ export function RequestsPage() {
               mayManage && row.state === 'pending' ? (
                 <div className="requests-page__actions">
                   <Button
+                    variant="secondary"
                     disabled={busy || requestsFailure !== null}
                     onClick={() => void approve(row)}
                   >
@@ -1242,7 +1243,11 @@ export function RequestsPage() {
             </p>
           )}
           {requestNextCursor !== null && (
-            <Button disabled={busy} onClick={() => void loadRequestMore()}>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void loadRequestMore()}
+            >
               Load more Homebrew requests
             </Button>
           )}
@@ -1505,8 +1510,8 @@ function CatalogueTable({
       header: 'Kind',
       sortKey: 'kind',
       render: (entry) => (
-        <Badge tone={entry.kind === 'formula' ? 'info' : 'warn'}>
-          Package: {entry.kind}
+        <Badge tone="outline">
+          {entry.kind === 'formula' ? 'Formula' : 'Cask'}
         </Badge>
       ),
     },
@@ -1521,7 +1526,7 @@ function CatalogueTable({
       header: 'Policy',
       render: (entry) =>
         entry.required ? (
-          <Badge tone="success">Policy: required</Badge>
+          <Badge tone="outline">Required</Badge>
         ) : (
           'Not required'
         ),
@@ -1642,7 +1647,6 @@ export function RequestTable({
       render: (request: CatalogueRequest) => (
         <>
           <Badge tone={requestStateTone(request.state)}>
-            Request:{' '}
             {request.state === 'approved'
               ? request.activatedPolicyRevision === null
                 ? 'Approved, awaiting activation'
@@ -1681,7 +1685,7 @@ export function RequestTable({
         mayManage && request.state === 'pending' ? (
           <div className="requests-page__actions">
             <Button
-              variant="primary"
+              variant="secondary"
               onClick={() => void onApprove(request)}
               disabled={busy}
             >

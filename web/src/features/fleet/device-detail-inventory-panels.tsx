@@ -1503,18 +1503,7 @@ function InventoryChanges({
       key: 'changeKind',
       header: 'Change',
       render: (change) => (
-        <Badge
-          tone={
-            change.changeKind === 'added'
-              ? 'success'
-              : change.changeKind === 'removed'
-                ? 'warn'
-                : 'info'
-          }
-          dot
-        >
-          Package: {presentation(change.changeKind)}
-        </Badge>
+        <Badge tone="outline">{presentation(change.changeKind)}</Badge>
       ),
       sortKey: 'changeKind',
     },

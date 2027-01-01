@@ -470,7 +470,7 @@ function PolicyWorkbench({
               </Field>
               <Button
                 type="button"
-                variant="primary"
+                variant="secondary"
                 onClick={() => applyHistoryFilters(historyFilterDraft)}
               >
                 Apply filters

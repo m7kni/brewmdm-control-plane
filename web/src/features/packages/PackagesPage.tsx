@@ -440,16 +440,11 @@ export function PackagesPage() {
       key: 'installation',
       header: 'Installation',
       sortKey: 'installation',
-      render: (item) =>
-        item.installation === 'explicit' ? (
-          <Badge tone="success" dot>
-            Installation: explicit
-          </Badge>
-        ) : (
-          <Badge tone="neutral" dot>
-            Installation: dependency
-          </Badge>
-        ),
+      render: (item) => (
+        <Badge tone="outline">
+          {item.installation === 'explicit' ? 'Explicit' : 'Dependency'}
+        </Badge>
+      ),
     },
     {
       key: 'outdatedDevices',

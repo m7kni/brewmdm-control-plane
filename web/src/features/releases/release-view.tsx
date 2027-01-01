@@ -18,10 +18,31 @@ import {
 } from './release-presentation'
 import { EndpointUpdateVariantBadge } from '../endpoint-update-variant'
 import type {
+  RolloutState,
   ReleaseDetailV1,
   ReleaseSort,
   ReleaseSummaryV1,
 } from './releases-api'
+
+const rolloutTones = {
+  pending: 'neutral',
+  active: 'info',
+  halted: 'danger',
+  complete: 'success',
+} as const satisfies Record<RolloutState, string>
+
+export function ReleaseStateBadge({
+  release,
+}: {
+  readonly release: ReleaseSummaryV1
+}) {
+  const { state, label } = releaseRollup(release)
+  return (
+    <Badge dot tone={rolloutTones[state]}>
+      {label}
+    </Badge>
+  )
+}
 
 export function ReleaseOutcomes({
   release,
@@ -60,17 +81,8 @@ export function ReleaseRingBreakdown({
           >
             <div className="release-ring__heading">
               <h3>{ringName(name)}</h3>
-              <Badge
-                dot
-                tone={
-                  ring.state === 'halted'
-                    ? 'danger'
-                    : ring.state === 'complete'
-                      ? 'success'
-                      : 'neutral'
-                }
-              >
-                {ringName(name)} ring: {releaseStatePresentation(ring.state)}
+              <Badge dot tone={rolloutTones[ring.state]}>
+                {releaseStatePresentation(ring.state)}
               </Badge>
             </div>
             <dl className="release-ring__counts">
@@ -182,25 +194,7 @@ const columns: readonly TableColumn<ReleaseSummaryV1, ReleaseSort>[] = [
   {
     key: 'state',
     header: 'Status',
-    render: (release) => {
-      const rollup = releaseRollup(release)
-      return (
-        <Badge
-          dot
-          tone={
-            rollup.state === 'complete'
-              ? 'success'
-              : rollup.state === 'halted'
-                ? 'danger'
-                : rollup.state === 'active'
-                  ? 'info'
-                  : 'neutral'
-          }
-        >
-          Release: {rollup.label}
-        </Badge>
-      )
-    },
+    render: (release) => <ReleaseStateBadge release={release} />,
   },
   {
     key: 'rings',

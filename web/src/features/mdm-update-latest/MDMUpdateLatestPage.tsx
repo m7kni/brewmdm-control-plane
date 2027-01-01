@@ -1359,6 +1359,7 @@ export function MDMUpdateLatestPage() {
           ) : null}
           {mayWrite && view !== null ? (
             <Button
+              variant="secondary"
               disabled={busy || loading || view.catalogue.state !== 'current'}
               onClick={() => void resolve()}
             >
@@ -1659,6 +1660,7 @@ function CohortDetail(props: {
                 />
               </Field>
               <Button
+                variant="secondary"
                 disabled={busy || props.reason.trim() === '' || reasonTooLong}
                 onClick={props.onAcknowledge}
               >
