@@ -212,36 +212,36 @@ func TestMDMConfigurationHTTPPersistedSources(t *testing.T) {
 	if refused.Code != 401 {
 		t.Fatalf("CSRF refusal=%d", refused.Code)
 	}
-	t.Run("effective settings group name follows delegated scope", func(t *testing.T) {
-		// The enrolment belongs to both groups. Only one group's metadata is
-		// visible to this reader at a time, even when both grant the device.
-		scopeGroup, owner := uuid.New(), uuid.New()
-		migration := h.MigrationPool()
-		setup, err := migration.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = setup.Rollback(ctx) }()
-		for _, stmt := range []struct {
-			sql  string
-			args []any
-		}{
-			{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+	// The enrolment belongs to both groups. Only one group's metadata is
+	// visible to this reader at a time, even when both grant the device.
+	scopeGroup, owner := uuid.New(), uuid.New()
+	migration := h.MigrationPool()
+	setup, err := migration.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = setup.Rollback(ctx) }()
+	for _, stmt := range []struct {
+		sql  string
+		args []any
+	}{
+		{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
 				INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner}},
-			{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
+		{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
 				VALUES($1,'Settings scope group',1,$2,now(),now())`, []any{scopeGroup, owner}},
-			{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+		{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
 				VALUES($1,1,'Settings scope group',$2,$3,now())`, []any{scopeGroup, make([]byte, 32), owner}},
-			{`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id)
+		{`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id)
 				VALUES($1,1,$3),($2,9,$3)`, []any{scopeGroup, group, enrolment}},
-		} {
-			if _, err := setup.Exec(ctx, stmt.sql, stmt.args...); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := setup.Commit(ctx); err != nil {
+	} {
+		if _, err := setup.Exec(ctx, stmt.sql, stmt.args...); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := setup.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("effective settings group name follows delegated scope", func(t *testing.T) {
 		defer func() {
 			if err := rolefixture.SetScope(ctx, migration, rolefixture.ScopeSpec{UserID: actor}); err != nil {
 				t.Error(err)
@@ -305,29 +305,6 @@ func TestMDMConfigurationHTTPPersistedSources(t *testing.T) {
 	// The accepted selector and a second group both include this enrolment.
 	// Access through one group must not reveal the name of the other.
 	t.Run("selector name follows group scope", func(t *testing.T) {
-		scopeGroup, owner := uuid.New(), uuid.New()
-		setup, err := h.MigrationPool().Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = setup.Rollback(ctx) }()
-		for _, stmt := range []struct {
-			sql  string
-			args []any
-		}{
-			{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
-			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner}},
-			{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Visible group',1,$2,now(),now())`, []any{scopeGroup, owner}},
-			{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Visible group',$2,$3,now())`, []any{scopeGroup, make([]byte, 32), owner}},
-			{`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$3),($2,9,$3)`, []any{scopeGroup, group, enrolment}},
-		} {
-			if _, err := setup.Exec(ctx, stmt.sql, stmt.args...); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := setup.Commit(ctx); err != nil {
-			t.Fatal(err)
-		}
 		for _, tc := range []struct {
 			access uuid.UUID
 			want   string
