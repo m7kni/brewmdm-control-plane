@@ -11919,6 +11919,15 @@ for (const [width, height, scheme] of [
             ...libraryFixture,
             items: groups.map((g, i) => ({
               ...libraryFixture.items[i % 5],
+              ...(i === 0
+                ? {
+                    layerAssignments: {
+                      groups: 3,
+                      devices: 0,
+                      groupNames: ['Workstations', 'Studio'],
+                    },
+                  }
+                : {}),
               id: g.id,
               name: 'Workstation ' + g.name,
             })),
@@ -11935,6 +11944,12 @@ for (const [width, height, scheme] of [
         const table = page.getByRole('table', { name: caption, exact: true })
         const rows = table.locator('tbody tr')
         await expect(rows).toHaveCount(28)
+        if (route === '/library')
+          await expect(
+            rows
+              .first()
+              .getByRole('link', { name: /3 group layer assignments/ }),
+          ).toHaveText('3 group layers')
         await page.evaluate(() => document.fonts.ready.then(() => undefined))
         const scroller = table.locator('..')
         const metrics = await rows.evaluateAll((list) => {

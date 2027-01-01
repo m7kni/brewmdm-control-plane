@@ -409,6 +409,24 @@ export function DeviceGroupsPanel({
       render: (group) => group.memberCount,
     },
     {
+      key: 'ownership',
+      header: 'Ownership',
+      render: (group) => (
+        <>
+          <OwnershipBadge ownership={group.ownership} />{' '}
+          {group.ownership === null ? null : (
+            <Button
+              variant="secondary"
+              onClick={() => setOwnershipGroupID(group.id)}
+            >
+              Ownership details
+              <span className="sr-only"> for {group.name}</span>
+            </Button>
+          )}
+        </>
+      ),
+    },
+    {
       key: 'id',
       header: 'Group ID',
       render: (group) => (
@@ -471,24 +489,6 @@ export function DeviceGroupsPanel({
           },
         ]
       : []),
-    {
-      key: 'ownership',
-      header: 'Ownership',
-      render: (group) => (
-        <>
-          <OwnershipBadge ownership={group.ownership} />{' '}
-          {group.ownership === null ? null : (
-            <Button
-              variant="secondary"
-              onClick={() => setOwnershipGroupID(group.id)}
-            >
-              Ownership details
-              <span className="sr-only"> for {group.name}</span>
-            </Button>
-          )}
-        </>
-      ),
-    },
     {
       key: 'description',
       header: 'Description',

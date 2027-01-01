@@ -100,13 +100,14 @@ export function FleetGroupsPage() {
     <section className="console-page" aria-labelledby="fleet-groups-heading">
       <PageHeader
         title={<span id="fleet-groups-heading">Groups</span>}
-
+        titleAside={
+          <span className="ui-text-secondary">
+            Static rosters and rules that every assignment targets.
+          </span>
+        }
         about={
           <>
-            <p>
-              Static rosters and rules that every assignment targets. Membership
-              revisions are immutable.
-            </p>
+            <p>Immutable membership revisions.</p>
             {canReadWorkloads || hasCapability('endpoint.update.read') ? (
               <p>
                 Group diagnostics and MDM assignments do not apply to Linux

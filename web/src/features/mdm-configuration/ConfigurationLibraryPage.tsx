@@ -192,10 +192,10 @@ function libraryColumns(
                     item.layerAssignments.devices)
                 ? [
                     item.layerAssignments.groups
-                      ? `${item.layerAssignments.groups} group${item.layerAssignments.groups === 1 ? '' : 's'}`
+                      ? `${item.layerAssignments.groups} group layer${item.layerAssignments.groups === 1 ? '' : 's'}`
                       : '',
                     item.layerAssignments.devices
-                      ? `${item.layerAssignments.devices} device${item.layerAssignments.devices === 1 ? '' : 's'}`
+                      ? `${item.layerAssignments.devices} device layer${item.layerAssignments.devices === 1 ? '' : 's'}`
                       : '',
                   ]
                     .filter(Boolean)
