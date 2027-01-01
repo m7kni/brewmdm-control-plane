@@ -481,6 +481,15 @@ function InventoryTable({
           <Link
             className="fleet-table__device-link"
             to={inventoryUpgradeHref(inventory.deviceId)}
+            state={{
+              inventoryUpgrade: {
+                deviceId: inventory.deviceId,
+                kind: item.kind,
+                identity: inventoryPackageIdentity(item),
+                installed: item.installedVersions.join(', ') || 'Unknown',
+                target: item.currentVersion || 'Unknown',
+              },
+            }}
           >
             Upgrade
           </Link>
