@@ -167,6 +167,7 @@ const (
 // OwnerOperationTarget reports server-recorded evidence, not inventory observations.
 type OwnerOperationTarget struct {
 	FailureCause         *command.FailureCause             `json:"failureCause,omitempty"`
+	EndpointName         string                            `json:"endpointName,omitempty"`
 	EndpointID           string                            `json:"endpointId"`
 	State                string                            `json:"state"`
 	AttemptCount         int64                             `json:"attemptCount"`

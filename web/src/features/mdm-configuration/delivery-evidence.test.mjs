@@ -809,22 +809,34 @@ test(
       const table = page.getByRole('table', {
         name: 'Devices this profile was delivered to',
       })
-      const first = table.getByRole('row').filter({ hasText: id(1) })
+      const first = table.getByRole('row').filter({
+        has: page.locator(`a[href^="/devices/enrolments/${id(1)}"]`),
+      })
       await expect(
         first.getByRole('link', { name: 'Fixture named Mac' }),
       ).toHaveAttribute(
         'href',
         /\/devices\/enrolments\/00000000-0000-4000-8000-000000000001/u,
       )
+      await expect(first).not.toContainText(id(1))
+      await first.getByRole('button', { name: 'Enrolment actions' }).click()
+      await expect(
+        page.getByRole('menuitem', { name: 'Copy enrolment ID' }),
+      ).toBeVisible()
+      await page.keyboard.press('Escape')
       await expect(first).toContainText('Acknowledged')
       await expect(
         first.getByRole('cell', { name: /Acknowledged/u }).locator('time'),
       ).toHaveAttribute('datetime', '2026-10-12T08:00:00.000Z')
       await expect(
-        table.getByRole('row').filter({ hasText: id(2) }),
+        table.getByRole('row').filter({
+          has: page.locator(`a[href^="/devices/enrolments/${id(2)}"]`),
+        }),
       ).toHaveCount(0)
       await page.getByRole('button', { name: 'Load more devices' }).click()
-      const second = table.getByRole('row').filter({ hasText: id(2) })
+      const second = table.getByRole('row').filter({
+        has: page.locator(`a[href^="/devices/enrolments/${id(2)}"]`),
+      })
       await expect(
         second.getByRole('link', { name: 'Fixture Mac 2' }),
       ).toBeVisible()
@@ -929,7 +941,9 @@ test(
         name: 'Devices with profile delivery receipts',
         exact: true,
       })
-      const row = table.getByRole('row').filter({ hasText: id(1) })
+      const row = table.getByRole('row').filter({
+        has: page.locator(`a[href^="/devices/enrolments/${id(1)}"]`),
+      })
       await expect(row).toContainText('Current library revision')
       await expect(row).toContainText('Send time unavailable')
       await expect(

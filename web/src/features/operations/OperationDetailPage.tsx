@@ -773,7 +773,13 @@ export function OperationDetailPage({
         open={confirmCancel}
         title="Cancel operation"
         actionLabel={cancelling ? 'Cancelling…' : 'Cancel operation'}
-        object={{ kind: 'Operation', name: loadedOperation.operationId }}
+        object={{
+          kind: 'Operation',
+          name:
+            operationLabel(loadedOperation.operation.kind) +
+            ' ' +
+            loadedOperation.operation.target.identity,
+        }}
         blastRadius="Every target in this operation that has not started."
         impact={{
           kind: 'fleet-change',
@@ -798,8 +804,8 @@ export function OperationDetailPage({
         }}
         blastRadius={
           retryDialog?.kind === 'single'
-            ? `Device ${retryDialog.target.endpointId} from operation ${loadedOperation.operationId}.`
-            : `${retryableCount.toLocaleString('en-GB')} ${retryableCount === 1 ? 'device' : 'devices'} (${retryOperationBreakdown(loadedOperation.targetCounts)}) from operation ${loadedOperation.operationId}. Succeeded, cancelled, and authority-revoked targets are left out.`
+            ? `Device ${retryDialog.target.endpointName ?? retryDialog.target.endpointId} from operation ${loadedOperation.operation.target.identity}.`
+            : `${retryableCount.toLocaleString('en-GB')} ${retryableCount === 1 ? 'device' : 'devices'} (${retryOperationBreakdown(loadedOperation.targetCounts)}) from operation ${loadedOperation.operation.target.identity}. Succeeded, cancelled, and authority-revoked targets are left out.`
         }
         impact={{
           kind: 'fleet-change',

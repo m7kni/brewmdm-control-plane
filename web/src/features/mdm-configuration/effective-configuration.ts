@@ -23,6 +23,9 @@ export type EffectiveRow = {
   readonly appleType: string | null
   readonly source: 'Direct' | 'Cohort' | 'Layer' | 'All devices'
   readonly assignment: string
+  readonly assignmentId?: string
+  readonly selectorId?: string
+  readonly selectorKind?: string
   readonly revision: string
   readonly route: string
   readonly desired: 'present' | 'absent'
@@ -84,7 +87,8 @@ export function effectiveRows(
           : intent.sourceKind === 'direct'
             ? 'Direct'
             : 'Cohort',
-      assignment: `${intent.sourceKind === 'direct' ? 'Direct' : 'Cohort'} assignment ${intent.id}`,
+      assignment: `${intent.sourceKind === 'direct' ? 'Direct' : 'Cohort'} assignment`,
+      assignmentId: intent.id,
       revision: intent.revisionId ?? notReported,
       route: intent.delivery?.desiredRoute ?? 'none',
       desired: intent.desired,
@@ -110,7 +114,10 @@ export function effectiveRows(
           : entry.sourceKind === 'layer'
             ? 'Layer'
             : 'Cohort',
-      assignment: assignmentText(entry.source),
+      assignment: entry.selectorName ?? assignmentText(entry.source),
+      assignmentId: entry.source.assignmentId,
+      selectorId: entry.source.selectorId,
+      selectorKind: entry.source.selectorKind,
       revision: String(entry.source.revision),
       route: entry.delivery?.desiredRoute ?? 'none',
       desired: entry.desired,
@@ -139,7 +146,19 @@ export function effectiveRows(
       kind: 'Layer entry',
       appleType: null,
       source: source?.selectorKind === 'all-devices' ? 'All devices' : 'Layer',
-      assignment: source === undefined ? notReported : assignmentText(source),
+      assignment:
+        source === undefined
+          ? notReported
+          : (configuration.entries.find(
+              (entry) => entry.source.selectorId === source.selectorId,
+            )?.selectorName ?? assignmentText(source)),
+      ...(source === undefined
+        ? {}
+        : {
+            assignmentId: source.assignmentId,
+            selectorId: source.selectorId,
+            selectorKind: source.selectorKind,
+          }),
       revision: source === undefined ? notReported : String(source.revision),
       route: 'none',
       desired: 'present',

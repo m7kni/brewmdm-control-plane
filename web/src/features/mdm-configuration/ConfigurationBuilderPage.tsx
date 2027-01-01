@@ -1,3 +1,4 @@
+import { IdentifierMenu } from '../../components/identifier-menu'
 import {
   useCallback,
   useEffect,
@@ -3844,7 +3845,24 @@ export function TargetsStep({
                                 {enrolmentLabel(byId.get(row.enrolmentId)!)}
                               </div>
                             ) : null}
-                            <span className="font-mono">{row.deviceId}</span>
+                            {byId.has(row.enrolmentId) ? null : (
+                              <span className="font-mono">{row.deviceId}</span>
+                            )}
+                            <IdentifierMenu
+                              subject="Device"
+                              ids={[
+                                { label: 'device ID', value: row.deviceId },
+                                ...(row.enrolmentId &&
+                                row.deviceId !== row.enrolmentId
+                                  ? [
+                                      {
+                                        label: 'enrolment ID',
+                                        value: row.enrolmentId,
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            />
                           </td>
                           <td>
                             <StatusWord

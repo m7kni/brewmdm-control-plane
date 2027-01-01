@@ -1,3 +1,4 @@
+import { IdentifierMenu } from '../../components/identifier-menu'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -133,9 +134,10 @@ function ProfileTargetsRead({ item, onHistory }: ProfileTargetsProps) {
                       {row.deviceName?.trim() ||
                         (row.modelFamily ?? row.platform ?? 'MDM enrolment')}
                     </Link>
-                    <div>
-                      <code>{row.enrolmentId}</code>
-                    </div>
+                    <IdentifierMenu
+                      subject="Enrolment"
+                      ids={[{ label: 'enrolment ID', value: row.enrolmentId }]}
+                    />
                   </>
                 ),
               },

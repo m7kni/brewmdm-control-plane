@@ -37,6 +37,7 @@ import {
   type ColumnVisibilityOption,
   type FactListItem,
   IdentifierCopy,
+  IdentifierMenu,
   type TableColumn,
   type TableSort,
 } from '../../components'
@@ -234,10 +235,27 @@ export function OperationsTable({
                 </span>
               </span>
             </Link>
-            <IdentifierCopy
-              variant="ghost"
-              label="operation ID"
-              value={operation.operationId}
+            <IdentifierMenu
+              subject="Operation"
+              ids={[
+                { label: 'operation ID', value: operation.operationId },
+                ...(operation.campaign
+                  ? [
+                      {
+                        label: 'campaign ID',
+                        value: operation.campaign.campaignId,
+                      },
+                    ]
+                  : []),
+                ...(operation.targetGroup
+                  ? [
+                      {
+                        label: 'group ID',
+                        value: operation.targetGroup.groupId,
+                      },
+                    ]
+                  : []),
+              ]}
             />
             {operation.campaign === undefined ? null : (
               <Link
@@ -1017,6 +1035,10 @@ export function operationFactItems(
           <span className="ui-machine-value">
             {operation.operation.target.identity}
           </span>
+          <IdentifierMenu
+            subject="Operation"
+            ids={[{ label: 'operation ID', value: operation.operationId }]}
+          />
         </>
       ),
     },
@@ -1067,8 +1089,17 @@ export function operationFactItems(
           {
             key: 'group',
             label: 'Target group',
-            value:
-              `${operation.targetGroup.name} (revision ${operation.targetGroup.revision}) ${skippedTargetsNotice(operation.targetGroup.skippedTargets)}`.trim(),
+            value: (
+              <>
+                {`${operation.targetGroup.name} (revision ${operation.targetGroup.revision}) ${skippedTargetsNotice(operation.targetGroup.skippedTargets)}`.trim()}
+                <IdentifierMenu
+                  subject="Group"
+                  ids={[
+                    { label: 'group ID', value: operation.targetGroup.groupId },
+                  ]}
+                />
+              </>
+            ),
           },
         ]),
     ...(operation.campaign === undefined
@@ -1286,15 +1317,11 @@ const targetColumns = (
     header: 'Device',
     primary: true,
     render: (target) => (
-      <IdentifierCopy
-        variant="ghost"
-        label="device ID"
-        value={target.endpointId}
-      >
+      <>
         {mayReadFleet ? (
           <Link
             className="operations-page__link"
-            aria-label={`View device activity for ${target.endpointId}`}
+            aria-label={`View device activity for ${target.endpointName ?? target.endpointId}`}
             state={deviceReturn}
             to={consoleHref(
               'fleet-device',
@@ -1306,10 +1333,16 @@ const targetColumns = (
               },
             )}
           >
-            {target.endpointId}
+            {target.endpointName ?? target.endpointId}
           </Link>
-        ) : null}
-      </IdentifierCopy>
+        ) : (
+          target.endpointId
+        )}
+        <IdentifierMenu
+          subject="Device"
+          ids={[{ label: 'device ID', value: target.endpointId }]}
+        />
+      </>
     ),
     sortKey: 'endpointId',
   },

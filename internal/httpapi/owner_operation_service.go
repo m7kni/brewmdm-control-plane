@@ -457,6 +457,7 @@ func ownerOperationTargetFromView(target command.TargetView) (OwnerOperationTarg
 	result := OwnerOperationTarget{
 		EndpointID: target.EndpointID, State: string(target.State), AttemptCount: target.AttemptCount,
 		OfferBlockReason: target.OfferBlockReason, FailureCause: target.FailureCause,
+		EndpointName:         target.EndpointName,
 		InitialQueueEvidence: ownerOperationEvidence(target.InitialQueuedAt, operationQueueEvidenceSource),
 		AcceptanceEvidence:   ownerOperationEvidence(target.AcknowledgedAt, operationAcceptanceEvidenceSource),
 		TerminalEvidence:     ownerOperationEvidence(target.TerminalAt, operationTerminalEvidenceSource),

@@ -1,3 +1,4 @@
+import { IdentifierMenu } from '../../components/identifier-menu'
 import { consoleAction } from '../../lib/console-observation'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
@@ -3787,6 +3788,20 @@ function DeviceTable({
             >
               <span>{row.name}</span>
             </Link>
+            <IdentifierMenu
+              subject="Device"
+              ids={[
+                ...(row.agent?.id
+                  ? [{ label: 'device ID', value: row.agent.id }]
+                  : []),
+                ...(row.mdm?.enrolmentId
+                  ? [{ label: 'enrolment ID', value: row.mdm.enrolmentId }]
+                  : []),
+                ...(row.ade?.id
+                  ? [{ label: 'ADE record ID', value: row.ade.id }]
+                  : []),
+              ]}
+            />
             {context ? (
               <small
                 className="fleet-table__identity-context"
@@ -3975,6 +3990,10 @@ function DeviceTable({
                 ) : (
                   name
                 )}
+                <IdentifierMenu
+                  subject="Group"
+                  ids={[{ label: 'group ID', value: id }]}
+                />
               </Fragment>
             ))}
             {row.groupMembershipPartial ? partialGroupMembership : null}
