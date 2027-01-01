@@ -1914,7 +1914,11 @@ test('failed operation status and process exit stay distinct; attempts use the r
       }),
     ),
   )
-  assert.match(list, /Operation: Completed with failures/)
+  assert.match(
+    list,
+    /ui-badge--danger"><span[^>]+><\/span>Completed with failures<\/span>/,
+  )
+  assert.doesNotMatch(list, /Operation: Completed with failures/)
   const detail = renderToStaticMarkup(
     createElement(
       MemoryRouter,
@@ -1928,7 +1932,11 @@ test('failed operation status and process exit stay distinct; attempts use the r
       }),
     ),
   )
-  assert.match(detail, /Operation: Completed with failures/)
+  assert.match(
+    detail,
+    /ui-badge--danger"><span[^>]+><\/span>Completed with failures<\/span>/,
+  )
+  assert.doesNotMatch(detail, /Operation: Completed with failures/)
   assert.match(detail, /Process exit: status 0; target outcome: Failed/)
   assert.doesNotMatch(detail, /Termination: Completed successfully/)
 })
@@ -2029,7 +2037,11 @@ test('the operation list shows a segmented progress meter beside the failure-nam
     /aria-valuetext="Succeeded: 3, Failed: 1, Running: 1, Queued: 1"/,
   )
   assert.match(markup, /4\/6 · 66%/)
-  assert.match(markup, /Operation: Completed with failures/)
+  assert.match(
+    markup,
+    /ui-badge--danger"><span[^>]+><\/span>Completed with failures<\/span>/,
+  )
+  assert.doesNotMatch(markup, /Operation: Completed with failures/)
   // Targets outside the meter stay visible rather than being folded into it.
   assert.match(markup, /2<\/strong> cancelled/)
 })
@@ -3063,4 +3075,40 @@ test('completed failures group the device cause across pages and explain unchang
   assert.doesNotMatch(markup, /No diagnostic summary/)
   cause.outcome = 'untrusted'
   await assert.rejects(api.getOperation(operation.operationId))
+})
+
+test('operation outcomes distinguish success, partial completion, failure and activity', () => {
+  const seed = sampleOperation()
+  for (const [state, count, tone, label] of [
+    ['terminal', 'succeeded', 'success', 'Complete'],
+    ['terminal', 'failed', 'danger', 'Completed with failures'],
+    ['terminal', 'expired', 'warn', 'Settled with targets not completed'],
+    ['active', 'running', 'info', 'Active'],
+    ['cancelled', 'cancelled', 'neutral', 'Cancelled'],
+  ]) {
+    const operation = {
+      ...seed,
+      state,
+      targetCounts: { ...seed.targetCounts, [count]: 1 },
+    }
+    const markup = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(OperationsTable, {
+          items: [operation],
+          mayCancel: false,
+          busy: false,
+          onCancel: () => undefined,
+          sort: { key: 'createdAt', direction: 'descending' },
+          onSortChange: () => undefined,
+        }),
+      ),
+    )
+    assert.match(
+      markup,
+      new RegExp(`ui-badge--${tone}"><span[^>]+></span>${label}</span>`),
+    )
+    assert.doesNotMatch(markup, /Operation: /)
+  }
 })

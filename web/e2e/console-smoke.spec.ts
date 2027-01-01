@@ -20490,3 +20490,73 @@ test('quiet hours reviews named current members and requires review after a memb
   expect(writes).toBe(1)
   expect(saved?.scope).toEqual({ fleetWide: false, groupIds })
 })
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`page actions keep a single main action and neutral facts (${theme})`, async ({
+    page,
+  }) => {
+    test.setTimeout(165_000)
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    await page.setViewportSize(
+      theme === 'light'
+        ? { width: 1440, height: 900 }
+        : { width: 1280, height: 800 },
+    )
+    await installRetirementCandidateHandlers(page)
+    const violations: string[] = []
+    const paths = new Set(consoleRoutes.map((r) => r.testPath))
+    for (const path of paths) {
+      await page.goto(path)
+      const content = page.locator('#console-content')
+      await expect(content).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1 }).last()).toBeVisible()
+      await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
+      const { primary, utility, misleading } = await content.evaluate(
+        async (root) => {
+          await document.fonts.ready
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          )
+          const shown = (element: Element) =>
+            !!element.getClientRects().length &&
+            !element.closest(
+              '[role="dialog"],[role="alertdialog"],dialog,[hidden]',
+            )
+          const label = (element: Element) =>
+            (element.getAttribute('aria-label') || element.textContent || '')
+              .trim()
+              .replace(/\s+/gu, ' ')
+          const actions = [
+            ...root.querySelectorAll('button,a,[role="button"]'),
+          ].filter((el) => shown(el) && el.classList.contains('bg-action'))
+          const primary = actions.map(label)
+          const utility = actions
+            .filter(
+              (el) =>
+                el.hasAttribute('aria-haspopup') ||
+                /^(refresh|apply filters?|filter|clear filters?|more actions|columns|search|next page|previous page)(\b|$)/iu.test(
+                  label(el),
+                ),
+            )
+            .map(label)
+          const misleading = [...root.querySelectorAll('.ui-badge--warn')]
+            .filter(
+              (el) =>
+                shown(el) &&
+                /^(Package: )?(canary|test device|production|formula|cask)$/iu.test(
+                  label(el),
+                ),
+            )
+            .map(label)
+          return { primary, utility, misleading }
+        },
+      )
+      if (primary.length > 1 || utility.length || misleading.length)
+        violations.push(
+          path + ' ' + JSON.stringify({ primary, utility, misleading }),
+        )
+    }
+    expect(paths.size).toBeGreaterThan(40)
+    expect(violations).toEqual([])
+  })
+}

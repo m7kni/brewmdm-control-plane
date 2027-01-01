@@ -613,7 +613,11 @@ test('a release row rolls its worst ring state into one status and keeps per-rin
     ),
   )
   assert.match(markup, />Status</)
-  assert.match(markup, /Release: Active at Early/)
+  assert.match(
+    markup,
+    /ui-badge--info"><span[^>]+><\/span>Active at Early<\/span>/,
+  )
+  assert.doesNotMatch(markup, /Release: Active at Early/)
   assert.doesNotMatch(markup, /Ring progress/)
   assert.doesNotMatch(markup, /Canary complete/)
 })
