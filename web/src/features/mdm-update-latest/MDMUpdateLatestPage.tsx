@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { Link } from 'react-router'
-import { Input, NativeSelect } from '@m7kni/ui'
+import { Button as PublishedButton, Input, NativeSelect } from '@m7kni/ui'
 import { createOwnerApiClient } from '../../admin-api'
 import {
   CapabilityContext,
@@ -210,7 +210,14 @@ function groupColumns(
       key: 'key',
       header: 'Target',
       primary: true,
-      render: (group) => `${familyLabel(role)} ${group.key}`,
+      render: (group) => {
+        const target = group.resolution.effective
+        if (target === null)
+          return `${familyLabel(role)} ${group.key}: ${group.resolution.reason}`
+        return group.key === target.productVersion
+          ? targetText(target, role)
+          : `${group.key}: ${targetText(target, role)}`
+      },
     },
     {
       key: 'hardware',
@@ -528,6 +535,74 @@ function intentText(intent: api.Intent | null): string {
     : `${intent.delayDays} days delay, deadline ${intent.deadlineTime}, major upgrades ${intent.majorUpgrades === 'exclude' ? 'excluded' : 'included'}`
 }
 
+function CohortDeadline({
+  value,
+  label,
+}: {
+  readonly value: string
+  readonly label?: string
+}) {
+  return (
+    <span className="update-latest__note">
+      {label === undefined ? (
+        <span className="sr-only">Device-local deadline </span>
+      ) : (
+        `${label} `
+      )}
+      <time dateTime={value}>{deviceLocalTime(value)}</time>
+    </span>
+  )
+}
+
+function TargetPreview({ cohort }: { readonly cohort: api.Cohort }) {
+  const [first] = cohort.groups
+  if (first === undefined) return <>No current target</>
+  if (cohort.groups.length > 1) {
+    const [earliest] = cohort.groups
+      .flatMap(({ resolution }) =>
+        resolution.effective === null ? [] : [resolution.effective.deadline],
+      )
+      .sort()
+    return (
+      <>
+        {cohort.groups.length} hardware groups
+        {earliest === undefined ? null : (
+          <CohortDeadline value={earliest} label="Earliest deadline" />
+        )}
+      </>
+    )
+  }
+  const target = first.resolution.effective
+  const accepted = cohort.accepted
+  if (
+    target !== null &&
+    accepted !== null &&
+    target.productVersion === accepted.productVersion &&
+    target.targetBuildVersion === accepted.targetBuildVersion &&
+    target.deadline === accepted.deadline &&
+    target.builds.length === accepted.builds.length &&
+    target.builds.every((build, index) => build === accepted.builds[index])
+  )
+    return (
+      <>
+        Matches accepted
+        <span className="update-latest__note">
+          {deviceCountText(first.deviceIds.length)}
+        </span>
+      </>
+    )
+  return (
+    <>
+      {target === null
+        ? 'No current target'
+        : `${familyLabel(cohort.role)} ${target.productVersion}`}
+      {' · '}
+      {deviceCountText(first.deviceIds.length)}
+      {target === null ? null : <CohortDeadline value={target.deadline} />}
+    </>
+  )
+}
+
 type CohortSortKey = 'scope' | 'state'
 
 function cohortScope(cohort: api.Cohort): string {
@@ -535,9 +610,10 @@ function cohortScope(cohort: api.Cohort): string {
 }
 
 function cohortState(cohort: api.Cohort): string {
-  return cohort.preview === null
-    ? 'No resolution'
-    : stateLabels[cohort.preview.state]
+  if (cohort.preview === null) return 'No resolution'
+  if (cohort.preview.state === 'held' && cohort.preview.hold !== null)
+    return 'Extension held'
+  return stateLabels[cohort.preview.state]
 }
 
 // The summary stays in the row. Intent, groups and held devices open in the
@@ -587,7 +663,7 @@ export function CohortsTable({
         <>
           {cohortScope(c)}{' '}
           {c.groupPriority === undefined ? (
-            <Badge tone="neutral">Default</Badge>
+            <span className="update-latest__default">Default</span>
           ) : c.groupName === undefined ? (
             <Badge tone="warn">Group removed</Badge>
           ) : (
@@ -606,14 +682,11 @@ export function CohortsTable({
       sortKey: 'state',
       render: (c) => (
         <>
-          {c.error !== '' ? <span role="alert">{c.error} </span> : null}
+          {c.error !== '' ? <span role="alert">Resolution error </span> : null}
           {c.preview === null ? (
             cohortState(c)
           ) : (
-            <>
-              <Badge tone={stateTones[c.preview.state]}>{cohortState(c)}</Badge>{' '}
-              {c.preview.reason}
-            </>
+            <Badge tone={stateTones[c.preview.state]}>{cohortState(c)}</Badge>
           )}
         </>
       ),
@@ -622,30 +695,28 @@ export function CohortsTable({
       key: 'accepted',
       header: 'Accepted target',
       render: (c) =>
-        c.accepted === null
-          ? 'No target accepted yet.'
-          : `${targetText(c.accepted, c.role)}, deadline ${deviceLocalTime(c.accepted.deadline)}`,
+        c.accepted === null ? (
+          'Not accepted'
+        ) : (
+          <>
+            {familyLabel(c.role)} {c.accepted.productVersion}
+            <CohortDeadline value={c.accepted.deadline} />
+          </>
+        ),
     },
     {
       key: 'groups',
       header: 'Target preview',
-      render: (c) =>
-        c.groups.length === 0 ? (
-          'No current target'
-        ) : (
-          <ul>
-            {c.groups.map((group) => (
-              <li key={group.key}>
-                {group.resolution.effective === null
-                  ? `${group.key}: ${group.resolution.reason}`
-                  : `${targetText(group.resolution.effective, c.role)}, deadline ${deviceLocalTime(group.resolution.effective.deadline)}`}{' '}
-                ({deviceCountText(group.deviceIds.length)})
-              </li>
-            ))}
-          </ul>
-        ),
+      render: (c) => <TargetPreview cohort={c} />,
     },
-    { key: 'intent', header: 'Intent', render: (c) => intentText(c.intent) },
+    {
+      key: 'intent',
+      header: 'Intent',
+      render: ({ intent }) =>
+        intent === null
+          ? 'No intent'
+          : `${intent.delayDays}-day delay · ${intent.deadlineTime.replace(/:00$/u, '')}`,
+    },
     {
       key: 'heldDevices',
       header: 'No target',
@@ -667,9 +738,15 @@ export function CohortsTable({
       header: 'Details',
       hideable: false,
       render: (c) => (
-        <Button variant="secondary" size="sm" onClick={() => onReview(c.role)}>
-          Review {cohortScope(c)}
-        </Button>
+        <PublishedButton
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label={`Review ${cohortScope(c)}`}
+          onClick={() => onReview(c.role)}
+        >
+          Review
+        </PublishedButton>
       ),
     },
   ]
@@ -1596,6 +1673,15 @@ function CohortDetail(props: {
       : submitAttempted && draft.deadlineTime.trim() === ''
         ? 'Choose a device-local deadline time. No default is applied.'
         : undefined
+  const hardwareTargets = (
+    <Table
+      caption={`${label} hardware groups`}
+      columns={groupColumns(props.names, cohort.role)}
+      rows={cohort.groups}
+      rowKey={(group) => group.key}
+      layout="cards"
+    />
+  )
   return (
     <div>
       {cohort.error !== '' ? <p role="alert">{cohort.error}</p> : null}
@@ -1610,22 +1696,27 @@ function CohortDetail(props: {
       )}
       {cohort.intent === null ? (
         <p>No intent is set for this cohort.</p>
-      ) : preview !== null ? (
+      ) : (
         <>
-          <p>
-            <Badge tone={stateTones[preview.state]}>
-              {stateLabels[preview.state]}
-            </Badge>{' '}
-            {preview.reason}
-          </p>
-          {preview.candidate !== null && preview.state !== 'resolved' ? (
+          <p>Saved intent: {intentText(cohort.intent)}.</p>
+          {preview !== null ? (
+            <p>
+              <Badge tone={stateTones[preview.state]}>
+                {stateLabels[preview.state]}
+              </Badge>{' '}
+              {preview.reason}
+            </p>
+          ) : null}
+          {preview &&
+          preview.candidate !== null &&
+          preview.state !== 'resolved' ? (
             <Target
               update={preview.candidate}
               label="Would resolve to"
               cohortRole={cohort.role}
             />
           ) : null}
-          {preview.state === 'resolved' &&
+          {preview?.state === 'resolved' &&
           preview.effective !== null &&
           cohort.accepted?.deadline !== preview.effective.deadline ? (
             <Target
@@ -1635,7 +1726,7 @@ function CohortDetail(props: {
             />
           ) : null}
         </>
-      ) : null}
+      )}
       {preview?.state === 'held' && preview.hold !== null ? (
         <div role="group" aria-label={`${label} held extension`}>
           <p>
@@ -1684,14 +1775,13 @@ function CohortDetail(props: {
             its own target. Resolving the cohorts stores each group's target,
             which fixes its deadline. Storing a target does not publish it.
           </p>
-          <Table
-            caption={`${label} hardware groups`}
-            columns={groupColumns(props.names, cohort.role)}
-            rows={cohort.groups}
-            rowKey={(group) => group.key}
-            layout="cards"
-          />
+          {hardwareTargets}
         </div>
+      ) : cohort.groups.length > 0 ? (
+        <details>
+          <summary>Target preview details</summary>
+          {hardwareTargets}
+        </details>
       ) : null}
       {cohort.storedGroups.length > 0 ? (
         <div role="group" aria-label={`${label} stored group targets`}>
