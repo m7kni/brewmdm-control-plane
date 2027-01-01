@@ -87,7 +87,8 @@ Set replay to `false` to retain diagnostics without recording. Remove both setti
 
 The browser loads the SDK after an operator enters the console with a general session.
 Sign-in and employee enrolment pages do not start it. Each page load or new operator gets
-a fresh session ID. Long-running tabs renew their session before idle and lifetime limits.
+a fresh session ID. Long-running tabs renew their session on activity when nearing idle or lifetime
+limits. Background polls do not extend the diagnostics session's idle clock.
 All eligible sessions are sampled. Delivery depends on browser support,
 connectivity and collector availability. A failed upload does not block console work.
 
@@ -99,7 +100,8 @@ connectivity and collector availability. A failed upload does not block console 
    problem. Error fingerprints can identify the generated script position. Raw exception
    messages, stack traces and console output stay in the browser.
 3. For a slow or failed `console.request`, inspect the initiating view
-   (`request_view`), method, status and `duration_ms`.
+   (`request_view`), method, status and `duration_ms`. The event's `request_kind` and the
+   client span's `request.kind` distinguish `background` polls from `foreground` requests.
    Status zero means no response arrived. The console omits authentication and step-up
    requests and adds no tracing headers. When you have a `request_id`, follow the steps below.
    Either trace may be absent if the backend sampled it out.

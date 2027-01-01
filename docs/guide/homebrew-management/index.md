@@ -45,6 +45,15 @@ particular, allowing a cask does not enable remote cask installation. The
 where checks run, what divergence means and why a later contained operation
 does not clear a prior breach.
 
+## Upgrade a package on a Mac
+
+Open a Mac under **Devices**, choose **Software** and select **Upgrade** beside an
+outdated formula or cask. The new operation starts with that Mac, package kind,
+identity and upgrade action selected. The installed and target versions are the
+Mac's last reported values; they disappear from the form if you change the matching
+device, package or operation. Review the selection before creating the operation.
+For a cask, choose whether to skip or include self-updating applications.
+
 ## Change one formula on Linux
 
 Open **Devices**, choose a Linux device and open **Software**. Choose
