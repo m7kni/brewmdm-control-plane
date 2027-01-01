@@ -5,7 +5,7 @@ declaration builder). The freeze covers
 the UI contract, the generated schema catalogue, its descriptor shape and the two read routes that
 serve it. This contract was frozen before the builder shipped.
 
-In **Library > Configuration**, choose **New configuration** or open a configuration and choose
+In **Configuration > Profiles and declarations**, choose **New configuration** or open a configuration and choose
 **Edit** where available. See the [Apple configuration guide](../guide/apple-configuration/index.md).
 
 A change to the shape (sections 3 and 6) is a new format version (`brewmdm.mdm-builder/v2`), except
