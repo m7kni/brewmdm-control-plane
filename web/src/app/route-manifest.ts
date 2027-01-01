@@ -17,6 +17,7 @@ export interface ConsoleRouteDefinition {
   readonly rail: boolean
   readonly tab: string | null
   readonly capability: ConsoleCapability | null
+  readonly requiredCapability?: ConsoleCapability
   /** A second, independently authorised panel can make the same page useful. */
   readonly alternateCapability?: ConsoleCapability
   /** The page supplies the title; workspace selects the shell's content measure. */
@@ -59,6 +60,7 @@ export const consoleRoutes = [
   { id: 'directory-user-detail', path: '/devices/users/:directoryUserId', testPath: '/devices/users/11111111-1111-4111-8111-111111111111', label: 'Assigned user', navigation: false, section: 'Devices', rail: false, tab: 'directory-users', capability: 'fleet.metadata.read', legacyPath: '/devices/users/:directoryUserId' },
   { id: 'mdm-configuration', path: '/library', testPath: '/library', label: 'Configuration', navigation: true, section: 'Library', rail: true, tab: 'mdm-configuration', capability: 'fleet.read', legacyPath: '/fleet/mdm-configuration', workspace: 'table', shellTitleWhenDenied: true },
   { id: 'mdm-configuration-new', path: '/library/configuration/new', testPath: '/library/configuration/new', label: 'New configuration', navigation: false, section: 'Library', rail: false, tab: 'mdm-configuration', capability: 'fleet.read', legacyPath: '/fleet/mdm-configuration/new' },
+  { id: 'mdm-configuration-rollouts', path: '/library/configuration/rollouts', testPath: '/library/configuration/rollouts', label: 'Configuration rollouts', navigation: true, section: 'Library', rail: false, tab: 'mdm-configuration', capability: 'operations.read', requiredCapability: 'fleet.read', legacyPath: '/library/configuration/rollouts', workspace: 'page' },
   { id: 'mdm-configuration-detail', path: '/library/configuration/:family/:configurationId', testPath: '/library/configuration/declaration/11111111-1111-4111-8111-111111111111', label: 'Configuration detail', navigation: false, section: 'Library', rail: false, tab: 'mdm-configuration', capability: 'fleet.read', legacyPath: '/fleet/mdm-configuration/:family/:configurationId' },
   { id: 'mdm-configuration-edit', path: '/library/configuration/:family/:configurationId/edit', testPath: '/library/configuration/declaration/11111111-1111-4111-8111-111111111111/edit', label: 'Edit configuration', navigation: false, section: 'Library', rail: false, tab: 'mdm-configuration', capability: 'fleet.read', legacyPath: '/fleet/mdm-configuration/:family/:configurationId/edit' },
   { id: 'mdm-profiles', path: '/library/configuration/import', testPath: '/library/configuration/import', label: 'Import', navigation: false, section: 'Library', rail: false, tab: 'mdm-configuration', capability: 'operations.read', legacyPath: '/fleet/mdm-profiles' },
@@ -136,12 +138,13 @@ export function consoleRouteForPath(pathname: string): ConsoleRouteDefinition | 
 
 /** Whether a console route is visible to the current session's capabilities and device-group scope (#2927). */
 export function consoleRouteVisible(
-  route: Pick<ConsoleRouteDefinition, 'capability' | 'alternateCapability' | 'deviceGroupScoped'>,
+  route: Pick<ConsoleRouteDefinition, 'capability' | 'requiredCapability' | 'alternateCapability' | 'deviceGroupScoped'>,
   hasCapability: (capability: ConsoleCapability, scope?: 'fleet') => boolean,
   deviceGroupScoped = false,
 ): boolean {
   if (deviceGroupScoped && route.deviceGroupScoped !== true) return false
   const scope = route.deviceGroupScoped ? undefined : 'fleet'
+  if (route.requiredCapability !== undefined && !hasCapability(route.requiredCapability, scope)) return false
   return route.capability === null || hasCapability(route.capability, scope) ||
     (route.alternateCapability !== undefined && hasCapability(route.alternateCapability, scope))
 }

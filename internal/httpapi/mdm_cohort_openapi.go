@@ -136,8 +136,24 @@ func addMDMCohortOpenAPI(document map[string]any) {
 			schema := response["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 			schema["properties"].(map[string]any)["error"] = map[string]any{"enum": codes}
 		}
-		paths[path] = map[string]any{method: operation}
+		if paths[path] == nil {
+			paths[path] = map[string]any{}
+		}
+		paths[path].(map[string]any)[method] = operation
 	}
+	schemas["MDMConfigurationRollout"] = cohortSchema(reflect.TypeFor[cohort.Rollout](), limits)
+	schemas["MDMConfigurationRolloutView"] = cohortSchema(reflect.TypeFor[cohort.RolloutView](), limits)
+	schemas["MDMConfigurationRolloutPage"] = cohortSchema(reflect.TypeFor[cohort.RolloutPage](), limits)
+	schemas["MDMConfigurationRolloutStart"] = cohortSchema(reflect.TypeFor[cohort.RolloutStart](), limits)
+	add(configurationRolloutsPath, "get", "listMDMConfigurationRollouts", "MDMConfigurationRolloutPage", "", "", false)
+	list := paths[configurationRolloutsPath].(map[string]any)["get"].(map[string]any)
+	list["parameters"] = append(list["parameters"].([]any), map[string]any{
+		"name": "status", "in": "query", "required": false, "schema": map[string]any{"enum": []string{"halted"}},
+	})
+	add(configurationRolloutPath, "get", "readMDMConfigurationRollout", "MDMConfigurationRolloutView", "", "rolloutId", false)
+	add(configurationRolloutsPath, "post", "startMDMConfigurationRollout", "MDMConfigurationRollout", "MDMConfigurationRolloutStart", "", false)
+	add(configurationRolloutPath+"/approve", "post", "approveMDMConfigurationRollout", "MDMConfigurationRollout", "MDMCohortEmpty", "rolloutId", false)
+
 	prefix := "/api/v1/mdm/cohorts/"
 	previewPath := prefix + "previews"
 	add(previewPath, "post", "previewMDMCohort", "MDMCohortPreviewResult", "MDMCohortRequest", "", false)

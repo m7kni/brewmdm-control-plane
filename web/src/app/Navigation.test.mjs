@@ -1361,6 +1361,43 @@ test('each role sees exactly its permitted destinations, including nested tasks'
     }
 })
 
+test('Configuration rollouts needs both fleet-wide grants in the menu and search', async () => {
+  const { visibleTasks } = await server.ssrLoadModule(
+    '/src/app/operator-navigation.ts',
+  )
+  const { pageSearchResults } = await server.ssrLoadModule(
+    '/src/features/global-search/global-search-api.ts',
+  )
+  const path = '/library/configuration/rollouts'
+  const all = ['fleet.read', 'operations.read']
+  for (const [grants, scoped, expected] of [
+    [all, false, true],
+    [all, true, false],
+    [['fleet.read'], false, false],
+    [['operations.read'], false, false],
+  ]) {
+    const permits = (capability, scope) =>
+      scope === 'fleet' && grants.includes(capability)
+    const groups = visibleTasks('Configuration', permits, scoped)
+    const task = groups.find(
+      (group) => group.title === 'Profiles and declarations',
+    )
+    assert.equal(
+      task?.rest.some((route) => route.path === path) ?? false,
+      expected,
+    )
+    assert.equal(
+      pageSearchResults(
+        'Configuration rollouts',
+        consoleRoutes,
+        permits,
+        scoped,
+      ).some((result) => result.href === path),
+      expected,
+    )
+  }
+})
+
 test('device detail redirects and shared record frame cover the retired detail destinations', async () => {
   const [routerSource, devicePage, enrolmentPage, adeSurface] =
     await Promise.all([

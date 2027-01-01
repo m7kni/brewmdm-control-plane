@@ -184,6 +184,7 @@ export const consoleRouter = createBrowserRouter([
       { id: 'library-change-review', path: 'library/change-review', lazy: async () => ({ Component: (await import('../features/library-change-review/ChangeReviewPage')).ChangeReviewPage }) },
       { id: 'mdm-configuration', path: 'library', lazy: async () => ({ Component: (await import('../features/mdm-configuration/ConfigurationLibraryPage')).ConfigurationLibraryPage }) },
       { id: 'mdm-configuration-new', path: 'library/configuration/new', lazy: async () => ({ Component: (await import('../features/mdm-configuration/ConfigurationBuilderPage')).ConfigurationBuilderPage }) },
+      { id: 'mdm-configuration-rollouts', path: 'library/configuration/rollouts', lazy: async () => ({ Component: (await import('../features/mdm-configuration/ConfigurationRolloutsPage')).ConfigurationRolloutsPage }) },
       { id: 'mdm-configuration-detail', path: 'library/configuration/:family/:configurationId', lazy: async () => ({ Component: (await import('../features/mdm-configuration/ConfigurationDetailPage')).ConfigurationDetailPage }) },
       { id: 'mdm-configuration-edit', path: 'library/configuration/:family/:configurationId/edit', lazy: async () => ({ Component: (await import('../features/mdm-configuration/ConfigurationBuilderPage')).ConfigurationEditPage }) },
       { id: 'mdm-update-latest', path: 'compliance/os-updates', lazy: async () => ({ Component: (await import('../features/mdm-update-latest/MDMUpdateLatestPage')).MDMUpdateLatestPage }) },

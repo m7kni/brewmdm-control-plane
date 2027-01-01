@@ -77,6 +77,8 @@ const (
 	personIdentityBinding personOnlyReason = "identity-binding"
 	// personApprovesAgent: the route is a person's approval of an agent's request.
 	personApprovesAgent personOnlyReason = "person-approval"
+	// The person approving a staged configuration authorises its later publication.
+	personRolloutApproval personOnlyReason = "rollout-approval"
 )
 
 func needs(capabilities ...authz.Capability) routeAuthority {

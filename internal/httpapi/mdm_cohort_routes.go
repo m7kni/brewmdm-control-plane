@@ -40,6 +40,10 @@ func MountMDMCohortRoutes(router chi.Router, config MDMCohortRoutesConfig) error
 	router.Method(http.MethodGet, "/api/v1/mdm/cohorts/sources", agentOperation{authz.OperationsRead, routes.sources})
 	router.Method(http.MethodGet, "/api/v1/mdm/cohorts/update-preview", agentOperation{authz.OperationsRead, routes.updatePreview})
 	router.Method(http.MethodPut, "/api/v1/mdm/cohorts/profile-roles/{issuanceId}", agentOperation{authz.OperationsCreate, routes.role})
+	router.Method(http.MethodGet, configurationRolloutsPath, agentOperation{authz.OperationsRead, routes.rolloutList})
+	router.Method(http.MethodGet, configurationRolloutPath, agentOperation{authz.OperationsRead, routes.rolloutDetail})
+	router.Post(configurationRolloutsPath, routes.rolloutStart)
+	router.Post(configurationRolloutPath+"/approve", routes.rolloutApprove)
 	return nil
 }
 

@@ -32,7 +32,10 @@ export const tasks = {
     { title: 'Administrator passwords', pages: ['mdm-local-admin'] },
   ],
   Configuration: [
-    { title: 'Profiles and declarations', pages: ['mdm-configuration'] },
+    {
+      title: 'Profiles and declarations',
+      pages: ['mdm-configuration', 'mdm-configuration-rollouts'],
+    },
     {
       title: 'Scripts and checks',
       pages: ['managed-scripts', 'check-policies'],

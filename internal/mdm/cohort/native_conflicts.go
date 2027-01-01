@@ -9,6 +9,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layercompose"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layering"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
+	"strings"
 	"time"
 )
 
@@ -127,6 +128,23 @@ func (s *Service) nativeConfigurationGuard(ctx context.Context, tx pgx.Tx, body 
 	proposed, err := bodyEntries(body, head.Enrolment)
 	if err != nil {
 		return err
+	}
+	// An opted-in rollout cannot take over an existing setting or recompose an
+	// existing PPPC unit on the target. Ordinary cohort reconciliation keeps its
+	// established resolution rules.
+	staged, err := stagedWorkload(ctx, tx, head.Workload)
+	if err != nil {
+		return err
+	}
+	if staged {
+		for _, candidate := range proposed {
+			for _, existing := range combined {
+				sameUnit := strings.HasPrefix(candidate.Key, "pppc/") && strings.HasPrefix(existing.Key, "pppc/")
+				if len(existing.Candidates) != 0 && (candidate.Key == existing.Key || sameUnit) {
+					return ErrConflict
+				}
+			}
+		}
 	}
 	combined = append(combined, proposed...)
 	byKey := map[string][]layering.Candidate{}

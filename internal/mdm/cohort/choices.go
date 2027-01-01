@@ -289,6 +289,9 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	if err := s.RefreshObservations(operation, ""); err != nil {
 		return soft(err)
 	}
+	if err := s.reconcileRollouts(operation); err != nil {
+		return soft(err)
+	}
 	// Page and wall-clock bounds both apply. Multiple eligible pages can drain
 	// a busy ledger without imposing an artificial rows-per-cadence growth cap.
 	for operation.Err() == nil {

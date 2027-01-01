@@ -15,10 +15,11 @@ import (
 )
 
 type Observation struct {
-	State      string     `json:"state"`
-	Reason     string     `json:"reason"`
-	ReportID   string     `json:"reportId"`
-	ObservedAt *time.Time `json:"observedAt"`
+	State              string     `json:"state"`
+	Reason             string     `json:"reason"`
+	ReportID           string     `json:"reportId"`
+	ObservedAt         *time.Time `json:"observedAt"`
+	invalidDeclaration bool
 }
 
 // Observation describes accepted current-generation device evidence. Native
@@ -148,6 +149,9 @@ func (s *Service) observeDocument(ctx context.Context, tx pgx.Tx, enrolment, gen
 				continue
 			}
 			found = true
+			if entry.ServerToken == token && entry.Valid == "invalid" {
+				result.invalidDeclaration = true
+			}
 			if entry.ServerToken == token && statusfacts.DeclarationReportedActive(class, entry.Active) && entry.Valid == "valid" {
 				result.State = "present"
 				result.Reason = "The current generation reports the exact accepted declaration token active and valid."
@@ -315,6 +319,15 @@ func (s *Service) deliveryTx(ctx context.Context, tx pgx.Tx, enrolment, generati
 
 func (s *Service) currentDelivery(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, body Body, native *uuid.UUID, observation Observation, present bool) (string, error) {
 	if body.Proposal.Kind == DeclarationWorkload || body.Proposal.Kind == UpdateWorkload {
+		if present && body.Proposal.Kind == DeclarationWorkload && observation.invalidDeclaration {
+			staged, err := stagedWorkload(ctx, tx, body.Proposal.ID)
+			if err != nil {
+				return "unknown", err
+			}
+			if staged {
+				return "failed", nil
+			}
+		}
 		if present && observation.State == "present" {
 			return "delivered", nil
 		}

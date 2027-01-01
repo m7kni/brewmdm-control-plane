@@ -88,8 +88,8 @@ func RequireAcceptedCohortAuthorityTx(ctx context.Context, tx pgx.Tx, scope *Tar
 	a := &AcceptedCohortAuthority{tx: tx}
 	var valid bool
 	var overridden, mobileUpdate bool
-	var session, credential, identity, agentUse uuid.NullUUID
-	err := tx.QueryRow(ctx, `SELECT o.enrolment_id,p.actor_user_id,p.session_id,r.kind,r.body,o.desired_present,r.workload_id,
+	var session, credential, identity, agentUse, stagedRollout uuid.NullUUID
+	err := tx.QueryRow(ctx, `SELECT o.enrolment_id,p.actor_user_id,COALESCE(p.session_id,pilot.session_id),r.kind,r.body,o.desired_present,r.workload_id,
  (r.kind='app' OR u.state='active')
  AND e.enabled AND NOT e.checked_out AND d.authentication_generation IS NOT NULL AND d.authentication_generation=o.authentication_generation
  AND head.effective_revision_id=r.id AND head.authority_outbox_id=o.id AND head.authentication_generation=o.authentication_generation AND head.desired_present=o.desired_present AND o.state='pending'
@@ -102,15 +102,17 @@ func RequireAcceptedCohortAuthorityTx(ctx context.Context, tx pgx.Tx, scope *Tar
  JOIN mdm_profile_issuance_receipts receipt ON receipt.challenge_sha256=issued.challenge_sha256
  JOIN mdm_cohort_profile_roles role ON role.issuance_id=receipt.id
  WHERE association.device_channel_id=e.device_channel_id
- AND NOT EXISTS(SELECT 1 FROM mdm_retired_profile_lineages retired WHERE retired.challenge_sha256=issued.challenge_sha256))=1),p.credential_id,p.oidc_identity_id,p.override_reason IS NOT NULL,p.agent_use_id,mobile.eligible
+ AND NOT EXISTS(SELECT 1 FROM mdm_retired_profile_lineages retired WHERE retired.challenge_sha256=issued.challenge_sha256))=1),p.credential_id,COALESCE(p.oidc_identity_id,pilot.oidc_identity_id),p.override_reason IS NOT NULL,p.agent_use_id,mobile.eligible,p.staged_rollout_id
 
  FROM mdm_cohort_outbox o JOIN mdm_cohort_desired_revisions r ON r.id=o.revision_id
  JOIN mdm_cohort_publications p ON p.id=r.publication_id
+ LEFT JOIN mdm_configuration_rollouts rollout ON rollout.id=p.staged_rollout_id AND rollout.final_publication_id=p.id
+ LEFT JOIN mdm_cohort_publications pilot ON pilot.id=rollout.pilot_publication_id AND pilot.actor_user_id=p.actor_user_id
  JOIN mdm_cohort_target_heads head ON head.workload_id=r.workload_id AND head.enrolment_id=o.enrolment_id
  JOIN users u ON u.id=p.actor_user_id
  JOIN mdm_enrolments e ON e.id=o.enrolment_id JOIN mdm_devices d ON d.device_channel_id=e.device_channel_id
  CROSS JOIN LATERAL (SELECT COALESCE(r.kind='update-policy' AND starts_with(r.body->>'declarationIdentifier',$2),false) AS eligible) mobile
- WHERE o.id=$1`, item, updateenforcement.LatestIOSSourcePrefix).Scan(&a.enrolment, &a.actor, &session, &a.kind, &a.body, &a.present, &a.workload, &valid, &credential, &identity, &overridden, &agentUse, &mobileUpdate)
+ WHERE o.id=$1`, item, updateenforcement.LatestIOSSourcePrefix).Scan(&a.enrolment, &a.actor, &session, &a.kind, &a.body, &a.present, &a.workload, &valid, &credential, &identity, &overridden, &agentUse, &mobileUpdate, &stagedRollout)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
@@ -150,10 +152,15 @@ func RequireAcceptedCohortAuthorityTx(ctx context.Context, tx pgx.Tx, scope *Tar
 			return nil, err
 		}
 		op := auth.OperationFor("cohort.materialise", authz.OperationsCreate)
-		if overridden {
+		target := []devicescope.Target{{Kind: devicescope.TargetEnrolment, ID: a.enrolment}}
+		if stagedRollout.Valid {
+			op = auth.OperationFor("configuration-rollout.materialise", authz.OperationsCreate, authz.OperationsRead, authz.FleetRead)
+			target = nil
+		}
+		if overridden || stagedRollout.Valid {
 			op.AnyOf[0].Presets = authz.AdministrativePresets()
 		}
-		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, op, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: a.enrolment})
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, op, target...)
 		if err != nil {
 			return nil, err
 		}

@@ -46,7 +46,10 @@ func (s *Service) MaterialiseOne(ctx context.Context, id string) error {
 		var credential, identity, agentUse uuid.NullUUID
 		var publishedApp bool
 		item := uuid.MustParse(id)
-		err := tx.QueryRow(ctx, `SELECT o.enrolment_id,r.workload_id,r.id,p.actor_user_id,p.credential_id,p.oidc_identity_id,p.agent_use_id,r.kind='app' FROM mdm_cohort_outbox o JOIN mdm_cohort_desired_revisions r ON r.id=o.revision_id JOIN mdm_cohort_publications p ON p.id=r.publication_id WHERE o.id=$1`, item).Scan(&enrolment, &workload, &revisionID, &actor, &credential, &identity, &agentUse, &publishedApp)
+		err := tx.QueryRow(ctx, `SELECT o.enrolment_id,r.workload_id,r.id,p.actor_user_id,p.credential_id,COALESCE(p.oidc_identity_id,pilot.oidc_identity_id),p.agent_use_id,r.kind='app' FROM mdm_cohort_outbox o JOIN mdm_cohort_desired_revisions r ON r.id=o.revision_id JOIN mdm_cohort_publications p ON p.id=r.publication_id
+ LEFT JOIN mdm_configuration_rollouts rollout ON rollout.id=p.staged_rollout_id AND rollout.final_publication_id=p.id
+ LEFT JOIN mdm_cohort_publications pilot ON pilot.id=rollout.pilot_publication_id AND pilot.actor_user_id=p.actor_user_id
+ WHERE o.id=$1`, item).Scan(&enrolment, &workload, &revisionID, &actor, &credential, &identity, &agentUse, &publishedApp)
 		if err != nil {
 			return err
 		}

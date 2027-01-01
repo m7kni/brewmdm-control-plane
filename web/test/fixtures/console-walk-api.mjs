@@ -690,6 +690,8 @@ export function consoleAnswer(path, url) {
         backlogState: 'not-indicated',
       })),
     }
+  if (path === '/api/v1/mdm/configuration-rollouts')
+    return { items: [], haltedCount: 0, truncated: false }
   if (path === '/api/v1/mdm/cohorts/sources') return cohortsChoicesFixture
   if (path === '/api/v1/mdm/apps-catalogue/assignments')
     return { asOf: '2026-08-08T10:10:00Z', items: [] }
