@@ -968,7 +968,7 @@ Read one package's automatic and effective categories
     - `X-CSRF-Token` (header)
     - `identity` (path, required). Percent-encoded package identity, for example homebrew%2Fcore%2Fopenssl
     - `kind` (path, required)
-- Responses: 200 Package categories; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Package unknown; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+- Responses: 200 Package categories, or null for an installed package with no classified record; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Package unknown; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `DELETE /api/v1/package-taxonomy/packages/{kind}/{identity}/override`
 

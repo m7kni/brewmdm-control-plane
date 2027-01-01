@@ -154,7 +154,11 @@ test('a package and management properties can be edited, under their own class o
       editable,
       `${declarationClass} ${type}`,
     )
-  assert.match(errors.notEditableMessage, /secret value/u)
+  assert.match(errors.editBlockMessage('protected-values'), /protected value/u)
+  assert.doesNotMatch(
+    errors.notEditableMessage,
+    /protected value|secret value/u,
+  )
 })
 
 for (const [declarationClass, type, identifier] of [

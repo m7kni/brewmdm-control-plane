@@ -45,6 +45,17 @@ func NewProductivityDocumentReader(pool *pgxpool.Pool) ProductivityDocumentReade
 	return &OperatorService{pool: pool}
 }
 
+type DocumentBlockReason string
+
+const (
+	DocumentGroupManaged    DocumentBlockReason = "group-managed"
+	DocumentUnsupported     DocumentBlockReason = "unsupported-editor"
+	DocumentProtectedValues DocumentBlockReason = "protected-values"
+)
+
+func (reason DocumentBlockReason) Error() string { return string(reason) }
+func (DocumentBlockReason) Unwrap() error        { return ErrOperatorConflict }
+
 func admittedProductivityType(kind string) bool {
 	switch kind {
 	case "com.apple.configuration.intelligence.settings", "com.apple.configuration.external-intelligence.settings",
@@ -129,18 +140,23 @@ func (service *OperatorService) ReadProductivityDocument(ctx context.Context, se
 			return err
 		}
 		var class, origin string
-		err := tx.QueryRow(ctx, `SELECT d.id::text,r.id::text,d.identifier,d.declaration_type,d.declaration_class,d.origin
+		var groupManaged bool
+		err := tx.QueryRow(ctx, `SELECT d.id::text,r.id::text,d.identifier,d.declaration_type,d.declaration_class,d.origin,
+   EXISTS (SELECT 1 FROM mdm_declaration_assignments a WHERE a.declaration_id=d.id AND a.cohort_workload_id IS NOT NULL)
    FROM mdm_declarations d JOIN mdm_declaration_revisions r ON r.id=d.current_revision_id AND r.declaration_id=d.id
-   WHERE d.id=$1 AND d.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM mdm_declaration_assignments a WHERE a.declaration_id=d.id AND a.cohort_workload_id IS NOT NULL)`, declarationID).Scan(&document.DeclarationID, &document.RevisionID, &document.Identifier, &document.Type, &class, &origin)
+   WHERE d.id=$1 AND d.archived_at IS NULL`, declarationID).Scan(&document.DeclarationID, &document.RevisionID, &document.Identifier, &document.Type, &class, &origin, &groupManaged)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrOperatorConflict
 		}
 		if err != nil {
 			return ErrOperatorUnavailable
 		}
+		if groupManaged {
+			return DocumentGroupManaged
+		}
 		admitted, open := documentAdmission(class, document.Type)
 		if !admitted || origin != "operator" {
-			return ErrOperatorConflict
+			return DocumentUnsupported
 		}
 		// Only after admission, fetch this exact selected revision. Never fetch
 		// an unadmitted declaration body (or resolve an asset reference).
@@ -154,6 +170,9 @@ func (service *OperatorService) ReadProductivityDocument(ctx context.Context, se
 		}
 		if class == "asset" {
 			document.Payload, err = assetEditorPayload(ctx, tx, declarationID, document.Type, document.Payload)
+			if errors.Is(err, ErrOperatorConflict) {
+				return DocumentUnsupported
+			}
 			if err != nil {
 				return err
 			}
@@ -165,8 +184,13 @@ func (service *OperatorService) ReadProductivityDocument(ctx context.Context, se
 			if err := decoder.Decode(&payload); err != nil || payload == nil {
 				return ErrOperatorUnavailable
 			}
-			if nonPublicBetaProgramme(document.Type, payload) || holdsMaskedMember(payload) {
+			// Private programme material is outside the ordinary editor. Even
+			// the reason for refusing it must use the absent-document envelope.
+			if nonPublicBetaProgramme(document.Type, payload) {
 				return ErrOperatorConflict
+			}
+			if holdsMaskedMember(payload) {
+				return DocumentProtectedValues
 			}
 		}
 		return service.requireFreshNative(ctx, tx, actor, sessionID)

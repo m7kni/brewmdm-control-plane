@@ -51,7 +51,7 @@ import {
   runsOnMacs,
   undeliverableReason,
   validateAssignmentInputs,
-  validateScriptDraft,
+  scriptDraftIssue,
   type ManagedScriptAssignment,
   type ManagedScriptAssignmentInput,
   type ManagedScriptDetail,
@@ -714,6 +714,7 @@ function ScriptDetail({
     useState<ManagedScriptDraftInput>(defaultScriptDraft)
   const [reviseBusy, setReviseBusy] = useState(false)
   const [reviseError, setReviseError] = useState('')
+  const [triedRevision, setTriedRevision] = useState(false)
 
   const [archiving, setArchiving] = useState(false)
   const [archiveConfirmed, setArchiveConfirmed] = useState(false)
@@ -806,17 +807,15 @@ function ScriptDetail({
       setReviseDraft(defaultScriptDraft())
     }
     setReviseError('')
+    setTriedRevision(false)
     setRevising(true)
   }
 
   async function submitRevise() {
-    const validation = validateScriptDraft(reviseDraft)
-    if (validation !== null) {
-      setReviseError(validation)
-      return
-    }
-    setReviseBusy(true)
+    setTriedRevision(true)
     setReviseError('')
+    if (scriptDraftIssue(reviseDraft) !== null) return
+    setReviseBusy(true)
     try {
       const updated = await client.revise(script.id, reviseDraft)
       setPublished(updated)
@@ -1254,6 +1253,7 @@ function ScriptDetail({
           </div>
           <ScriptDraftFields
             draft={reviseDraft}
+            issue={triedRevision ? scriptDraftIssue(reviseDraft) : null}
             busy={reviseBusy}
             onChange={setReviseDraft}
           />

@@ -1,5 +1,4 @@
-.operations-page__target-summary,
-.operations-page__form-grid {
+.operations-page__target-summary {
   display: grid;
   gap: var(--space-3);
 }
@@ -10,13 +9,6 @@
   line-height: 1.5;
 }
 
-.operations-page__form-grid {
-  grid-template-columns: repeat(
-    auto-fit,
-    minmax(min(var(--console-content-max), 100%), 1fr)
-  );
-}
-
 .operations-page__status,
 .operations-page__muted {
   color: var(--color-fg-soft);
@@ -24,7 +16,6 @@
   line-height: 1.45;
 }
 
-.operations-page__form-actions,
 .operations-page__target-summary,
 .operations-page__detail-actions {
   display: flex;

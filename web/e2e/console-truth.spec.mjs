@@ -331,6 +331,7 @@ test('first Mac profile explains prerequisites, an empty history and an unavaila
       : route.fulfill({ json: { schemaVersion: 1, profiles: [] } }),
   )
   await page.goto('/devices/enrolment')
+  await page.getByRole('link', { name: 'No Apple Business account' }).click()
   await page.getByText('Mac', { exact: true }).click()
   const download = page.getByRole('button', {
     name: 'Download macOS enrolment profile',
@@ -368,6 +369,7 @@ test('first iPhone separates a manual profile from account-driven sign-in', asyn
   page,
 }) => {
   await page.goto('/devices/enrolment')
+  await page.getByRole('link', { name: 'No Apple Business account' }).click()
   await page.getByText('iPhone or iPad', { exact: true }).click()
   const content = page.locator('#console-content')
   await expect(

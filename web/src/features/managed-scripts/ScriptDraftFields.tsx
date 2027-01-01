@@ -11,6 +11,7 @@ import {
   utf8ByteLength,
   type ManagedScriptDraftInput,
   type ManagedScriptInterpreter,
+  type ScriptDraftIssue,
   parameterNamePrefix,
   parameterSources,
 } from './managed-scripts-api'
@@ -22,10 +23,12 @@ const maxTimeoutSeconds = Math.floor(
 export function ScriptDraftFields({
   draft,
   busy = false,
+  issue,
   onChange,
 }: {
   readonly draft: ManagedScriptDraftInput
   readonly busy?: boolean
+  readonly issue?: ScriptDraftIssue | null
   readonly onChange: (next: ManagedScriptDraftInput) => void
 }) {
   const idPrefix = useId()
@@ -119,7 +122,7 @@ export function ScriptDraftFields({
         : Math.max(1, Math.round(draft.timeoutMilliseconds / 1000))
 
   return (
-    <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
+    <div className="ui-form-grid">
       <Field
         id={`${idPrefix}-file`}
         label="Upload script file (optional)"
@@ -134,13 +137,7 @@ export function ScriptDraftFields({
         />
       </Field>
 
-      <div
-        style={{
-          display: 'grid',
-          gap: 'var(--space-3)',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(12rem, 1fr))',
-        }}
-      >
+      <div className="ui-form-grid ui-form-columns">
         <Field
           id={`${idPrefix}-interpreter`}
           label="Interpreter"
@@ -164,6 +161,7 @@ export function ScriptDraftFields({
 
         <ScriptRunAsField
           id={`${idPrefix}-run-as`}
+          error={issue?.field === 'runAs' ? issue.message : undefined}
           value={
             isScriptRunAs(draft.executionContext)
               ? draft.executionContext
@@ -179,6 +177,7 @@ export function ScriptDraftFields({
       <Field
         id={`${idPrefix}-body`}
         label="Script body"
+        error={issue?.field === 'body' ? issue.message : undefined}
         hint={`${usedBytes} / ${maxBodyBytes} UTF-8 bytes. Anyone who can open the script can read it, so leave out passwords and keys.`}
       >
         <Textarea
@@ -198,16 +197,11 @@ export function ScriptDraftFields({
         ]}
       />
 
-      <div
-        style={{
-          display: 'grid',
-          gap: 'var(--space-3)',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(12rem, 1fr))',
-        }}
-      >
+      <div className="ui-form-grid ui-form-columns">
         <Field
           id={`${idPrefix}-timeout`}
           label="Time-out (seconds)"
+          error={issue?.field === 'timeout' ? issue.message : undefined}
           hint={`1 to ${maxTimeoutSeconds} seconds.`}
         >
           <Input
@@ -231,6 +225,7 @@ export function ScriptDraftFields({
         <Field
           id={`${idPrefix}-output`}
           label="Output cap per stream (bytes)"
+          error={issue?.field === 'output' ? issue.message : undefined}
           hint={`1 to ${managedScriptLimits.protocol.outputBytesPerStreamMaximum} bytes each for standard output and standard error.`}
         >
           <Input
@@ -253,7 +248,12 @@ export function ScriptDraftFields({
 
       <section
         aria-label="Optional parameters"
-        style={{ display: 'grid', gap: 'var(--space-2)' }}
+        className="ui-form-grid"
+        aria-describedby={
+          issue?.field === 'parameters'
+            ? `${idPrefix}-parameters-error`
+            : undefined
+        }
       >
         <div
           style={{
@@ -281,17 +281,17 @@ export function ScriptDraftFields({
           </Button>
         </div>
 
-        {draft.parameters.map((parameter, index) => (
-          <div
-            key={index}
-            style={{
-              display: 'grid',
-              gridTemplateColumns:
-                'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto',
-              gap: 'var(--space-2)',
-              alignItems: 'end',
-            }}
+        {issue?.field === 'parameters' ? (
+          <p
+            className="ui-field__error"
+            id={`${idPrefix}-parameters-error`}
+            role="alert"
           >
+            {issue.message}
+          </p>
+        ) : null}
+        {draft.parameters.map((parameter, index) => (
+          <div key={index} className="ui-form-grid ui-form-columns">
             <Field id={`${idPrefix}-param-name-${index}`} label="Name">
               <Input
                 type="text"

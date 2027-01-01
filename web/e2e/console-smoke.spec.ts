@@ -1732,7 +1732,7 @@ test('Devices and Enrolment retain one title and their controls', async ({
 
   await openConsoleTab(page, 'Enrolment', 'Add a device')
   await expect(
-    content.getByRole('link', { name: 'Mac', exact: true }),
+    content.getByRole('link', { name: 'Already in use', exact: true }),
   ).toBeVisible()
   const addTitle = page.getByRole('heading', {
     level: 1,
@@ -7699,9 +7699,11 @@ for (const [mode, hasClaims] of [
     await signIn(page)
     await openConsoleTab(page, 'Enrolment', 'Add a device')
     const content = page.locator('#console-content')
-    await content.getByRole('link', { name: 'Mac', exact: true }).click()
-    const agent = content.getByRole('link', { name: 'Agent', exact: true })
-    await agent.click()
+    const agentRequests = content.getByRole('link', {
+      name: 'Agent enrolment requests',
+      exact: true,
+    })
+    await agentRequests.click()
     const setup = content.getByRole('region', {
       name: 'Enrol a Mac with the agent',
     })
@@ -7728,7 +7730,9 @@ for (const [mode, hasClaims] of [
       waiting,
       'Do not direct a new Mac to the approval queue',
     ).toHaveCount(0)
-    await expect(agent).not.toHaveAccessibleDescription(/waits for approval/iu)
+    await expect(agentRequests).not.toHaveAccessibleDescription(
+      /waits for approval/iu,
+    )
     await expect(setup.getByText(/Approve the claim below/u)).toHaveCount(0)
     const preauthorisations = setup.getByRole('link', {
       name: 'Pre-authorisations',
@@ -7754,7 +7758,10 @@ for (const [mode, hasClaims] of [
         content.getByRole('table', { name: 'Authorisations, newest first' }),
       ).toBeVisible()
       await page.getByRole('link', { name: 'Back to Add a device' }).click()
-      await expect(agent).toHaveAttribute('aria-current', 'true')
+      await expect(setup).toBeVisible()
+      await expect(
+        content.getByRole('link', { name: 'Already in use' }),
+      ).toHaveAttribute('aria-current', 'true')
     } else {
       await expect(preauthorisations).toHaveCount(0)
       await expect(
@@ -7893,12 +7900,12 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
   await page
     .getByRole('link', { name: 'Back to Add a device', exact: true })
     .click()
+  const situation = content.getByRole('link', {
+    name: 'Bought through Apple or a reseller',
+  })
+  await situation.click()
   const mac = content.getByRole('link', { name: 'Mac', exact: true })
   await mac.click()
-  const method = content
-    .getByRole('group', { name: 'Method', exact: true })
-    .getByRole('link', { name: /automated/iu })
-  await method.click()
   await content
     .getByRole('link', { name: 'Automated enrolment status', exact: true })
     .click()
@@ -7909,7 +7916,7 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
     /\/devices\/enrolment\?platform=mac&method=automated$/u,
   )
   await expect(mac).toHaveAttribute('aria-current', 'true')
-  await expect(method).toHaveAttribute('aria-current', 'true')
+  await expect(situation).toHaveAttribute('aria-current', 'true')
 
   // An operator's console sign-in is not an employee portal sign-in.
   await page.route('**/api/v1/user-enrolment', (route) => {
@@ -7928,9 +7935,9 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
     })
   })
   await content
-    .getByRole('group', { name: 'Method', exact: true })
-    .getByRole('link', { name: 'Sign-in page', exact: true })
+    .getByRole('link', { name: 'Already in use', exact: true })
     .click()
+  await mac.click()
   await content
     .getByRole('link', { name: 'Open the Mac enrolment page', exact: true })
     .click()

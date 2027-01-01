@@ -1,6 +1,7 @@
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 
+import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities, useCapability } from '../../auth/CapabilityContext'
 import type { AuthClient } from '../../auth-client'
 import { PageHeader, Panel } from '../../components'
@@ -13,25 +14,35 @@ import {
   visibleEnrolmentHubTabs,
   type EnrolmentHubTab,
 } from '../enrolment-hub/enrolment-hub'
+import type { ADETokenStatus } from '../fleet/ade-api'
 import { EnrollmentClaimQueue } from '../fleet/EnrollmentClaimQueue'
 import type { AgentEnrollmentMode } from '../fleet/enrollment-queue-api'
 import { MDMEnrolmentProfileDownloads } from '../mdm-enrolments/MDMEnrolmentProfileDownloads'
 import { settingHref } from '../runtime-settings/runtime-settings-model'
 import {
   addDeviceHref,
-  addDeviceMethods,
   addDevicePlatforms,
-  methodsForPlatform,
   parseAddDeviceSelection,
   profilePlatformFor,
-  selectionForPlatform,
   type AddDeviceMethod,
   type ApplePlatform,
   addDeviceSetupHref,
 } from './add-device'
+import {
+  getPushOnboardingStatus,
+  type PushOnboardingStatus,
+} from '../mdm-onboarding/mdm-onboarding-api'
+import {
+  enrolmentSituations,
+  situationFor,
+  situationHref,
+  situationPlatformHref,
+} from './enrolment-situations'
 import { enrolmentLinksHref } from './enrolment-links'
 import { LinuxEnrolment } from './LinuxEnrolment'
 import './add-device.css'
+
+const ownerApi = createOwnerApiClient()
 
 const enrolmentTasks = [
   { id: 'automated', label: 'Automated enrolment status' },
@@ -109,7 +120,13 @@ function EnrolmentWork() {
 /** Add a device by platform and method, or open existing enrolment work directly. */
 export function AddDevicePage({ client }: { readonly client: AuthClient }) {
   const [parameters] = useSearchParams()
-  const { platform, method } = parseAddDeviceSelection(parameters)
+  const selection = parseAddDeviceSelection(parameters)
+  const { platform, method } = selection
+  const situation = situationFor(parameters, selection)
+  const platforms: readonly string[] =
+    enrolmentSituations.find((option) => option.id === situation)?.platforms ??
+    []
+  const { appleMDMDisabled } = useCapabilities()
   useFragmentScroll({
     enabled: platform === 'mac' && method === 'agent',
     pending: false,
@@ -122,31 +139,33 @@ export function AddDevicePage({ client }: { readonly client: AuthClient }) {
         title="Add a device"
         description="Start an enrolment, review requests and issued items, or follow an automated enrolment or move."
       />
-      <EnrolmentWork />
       <ChoiceGroup
-        legend="Platform"
-        value={platform}
-        options={addDevicePlatforms}
-        hrefFor={(id) => addDeviceHref(selectionForPlatform(id, method))}
+        legend="What are you adding?"
+        value={situation}
+        options={enrolmentSituations}
+        hrefFor={situationHref}
       />
-      {platform === undefined ? null : platform === 'linux' ? (
-        <LinuxEnrolment />
-      ) : (
-        <>
-          <ChoiceGroup
-            legend="Method"
-            value={method}
-            options={methodsForPlatform(platform).map((id) => ({
-              id,
-              ...addDeviceMethods[id],
-            }))}
-            hrefFor={(id) => addDeviceHref({ platform, method: id })}
-          />
-          {method === undefined ? null : (
-            <MethodPanel client={client} platform={platform} method={method} />
+      {situation !== undefined && situation !== 'linux' ? (
+        <ChoiceGroup
+          legend="Platform"
+          value={platform}
+          options={addDevicePlatforms.filter((option) =>
+            platforms.includes(option.id),
           )}
-        </>
+          hrefFor={(id) => situationPlatformHref(situation, id, selection)}
+        />
+      ) : null}
+      {platform === 'linux' ? (
+        <LinuxEnrolment />
+      ) : platform === undefined ||
+        method === undefined ? null : appleMDMDisabled &&
+        method !== 'agent' &&
+        method !== 'portal' ? (
+        <p role="status">Apple MDM is disabled on this deployment.</p>
+      ) : (
+        <MethodPanel client={client} platform={platform} method={method} />
       )}
+      <EnrolmentWork />
     </div>
   )
 }
@@ -233,6 +252,9 @@ function AgentMethod({ client }: { readonly client: AuthClient }) {
         aria-labelledby="add-device-agent"
       >
         <h2 id="add-device-agent">Enrol a Mac with the agent</h2>
+        <p>
+          <strong>Agent only.</strong> Use this path for Homebrew management.
+        </p>
         <EnrollmentClaimQueue
           client={client}
           canApprove={canApprove}
@@ -271,6 +293,7 @@ function agentEnrollmentIntroduction(mode: AgentEnrollmentMode | undefined) {
   if (mode === 'interactive')
     return (
       <>
+        {agentInstallerNote()}
         <ol className="add-device__steps">
           <li>
             Run the BrewMDM agent on the Mac. It creates an enrolment claim.
@@ -287,7 +310,6 @@ function agentEnrollmentIntroduction(mode: AgentEnrollmentMode | undefined) {
           </EnrolmentWorkLink>
           .
         </p>
-        {agentInstallerNote()}
         <VerifyAgentCheckIn />
         <h3>Waiting for approval</h3>
         <p>
@@ -452,6 +474,54 @@ function AppleEnrolmentScope({
 
 // Issuing a profile requires an Owner or Admin with a fresh session on the server; the
 // download component offers it only to a session that holds the capability.
+function ApplePushPrerequisite({
+  showForProfileIssuer = false,
+}: {
+  readonly showForProfileIssuer?: boolean
+}) {
+  const { administrativeAuthority, hasFleetCapability } = useCapabilities()
+  const mayOpenSetup =
+    administrativeAuthority ||
+    (showForProfileIssuer && hasFleetCapability('identity.manage'))
+  const [status, setStatus] = useState<PushOnboardingStatus | null>(null)
+  useEffect(() => {
+    if (!administrativeAuthority) return
+    const request = new AbortController()
+    void getPushOnboardingStatus(request.signal).then(
+      (result) => {
+        if (!request.signal.aborted) setStatus(result)
+      },
+      () => {},
+    )
+    return () => request.abort()
+  }, [administrativeAuthority])
+
+  let requirement = 'An active Apple push certificate is required.'
+  if (administrativeAuthority && status !== null) {
+    if (status.certificate === null)
+      requirement = 'The Apple push certificate is missing.'
+    else if (status.certificate.status === 'expired')
+      requirement = 'The Apple push certificate has expired.'
+    else if (status.readiness?.pushCredentialReady === false)
+      requirement = 'The server cannot use its Apple push credential.'
+    else requirement = 'The Apple push certificate is active.'
+  }
+  return (
+    <p role="status">
+      {requirement}
+      {mayOpenSetup ? (
+        <>
+          {' '}
+          <EnrolmentWorkLink to={consoleHref('mdm-onboarding')}>
+            Check the Apple push certificate
+          </EnrolmentWorkLink>
+          .
+        </>
+      ) : null}
+    </p>
+  )
+}
+
 function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
   const mayIssue = useCapability('identity.manage')
   const mayReadEnrolments = consoleLinkVisible(
@@ -466,18 +536,24 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
         aria-labelledby="add-device-profile"
       >
         <h2 id="add-device-profile">Enrol {name} with a manual MDM profile</h2>
+        <p>
+          <strong>MDM only.</strong> Use this path to manage Apple settings from
+          BrewMDM.{' '}
+          {platform === 'mac'
+            ? 'The agent alone does not enrol the Mac in MDM.'
+            : null}
+        </p>
+        <ApplePushPrerequisite showForProfileIssuer />
+        {!mayIssue ? (
+          <p role="status">
+            Your current role does not include permission to issue enrolment
+            profiles.
+          </p>
+        ) : null}
         {platform === 'mac' || platform === 'ios' ? (
           <AppleEnrolmentScope platform={platform} />
         ) : null}
         <ol className="add-device__steps">
-          {(platform === 'mac' || platform === 'ios') && mayIssue ? (
-            <li>
-              <EnrolmentWorkLink to={consoleHref('mdm-onboarding')}>
-                Check the Apple push certificate
-              </EnrolmentWorkLink>{' '}
-              before you download the profile.
-            </li>
-          ) : null}
           {installSteps[platform].map((step) => (
             <li key={step}>{step}</li>
           ))}
@@ -488,12 +564,7 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
               platform={profilePlatformFor(platform)}
             />
           </div>
-        ) : (
-          <p role="status">
-            Your current role does not include permission to issue enrolment
-            profiles.
-          </p>
-        )}
+        ) : null}
         {mayReadEnrolments ? (
           <p>
             For devices without a linked BrewMDM agent, open{' '}
@@ -510,6 +581,7 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
 }
 
 function PortalMethod() {
+  const { appleMDMDisabled } = useCapabilities()
   const mayReadSettings = consoleLinkVisible(
     'runtime-settings',
     useCapabilities(),
@@ -521,7 +593,24 @@ function PortalMethod() {
         aria-labelledby="add-device-portal"
       >
         <h2 id="add-device-portal">Let people enrol their own Mac</h2>
-        <AppleEnrolmentScope platform="mac" />
+        <p>
+          <strong>
+            {appleMDMDisabled ? 'Agent only.' : 'Agent, MDM or both.'}
+          </strong>{' '}
+          The enrolment page offers the downloads this deployment allows.
+        </p>
+        <p>
+          The Mac enrolment page must be enabled and the person needs an
+          eligible work account.
+        </p>
+        {mayReadSettings ? (
+          <p>
+            <EnrolmentWorkLink to={settingHref('enrolmentPage.enabled')}>
+              Check enrolment page access
+            </EnrolmentWorkLink>
+          </p>
+        ) : null}
+        {!appleMDMDisabled && <AppleEnrolmentScope platform="mac" />}
         <p>
           Share the page address with the person enrolling the Mac. They open it
           on that Mac, sign in with their work account and follow the steps for
@@ -532,14 +621,19 @@ function PortalMethod() {
             Open the Mac enrolment page
           </a>
         </p>
+        {!appleMDMDisabled && (
+          <p>
+            <Link
+              className="ui-inline-link"
+              to={addDeviceHref({ platform: 'mac', method: 'account-driven' })}
+            >
+              Enrol directly with a Managed Apple Account
+            </Link>
+          </p>
+        )}
         {mayReadSettings ? (
           <p>
-            Check whether the page is open and who can use it in{' '}
-            <EnrolmentWorkLink to={settingHref('enrolmentPage.enabled')}>
-              Features
-            </EnrolmentWorkLink>
-            . Set the name and help desk details people see after signing in
-            under{' '}
+            Set the name and help desk details people see after signing in under{' '}
             <EnrolmentWorkLink to={consoleHref('organisation')}>
               Organisation
             </EnrolmentWorkLink>
@@ -569,6 +663,11 @@ function AccountDrivenMethod({
         <h2 id="add-device-account-driven">
           Account-driven enrolment for {name}
         </h2>
+        <p>
+          <strong>MDM only.</strong> The person needs a Managed Apple Account, a
+          federated domain and SCIM.
+        </p>
+        <ApplePushPrerequisite />
         <p>
           People enrol directly from{' '}
           {platform === 'mac' ? 'System Settings' : 'Settings'} with a Managed
@@ -619,6 +718,39 @@ function AccountDrivenMethod({
   )
 }
 
+function AutomatedPrerequisite() {
+  const { hasFleetCapability } = useCapabilities()
+  const mayRead = hasFleetCapability('fleet.read')
+  const [status, setStatus] = useState<ADETokenStatus | null>(null)
+  useEffect(() => {
+    if (!mayRead) return
+    let active = true
+    void ownerApi.ade.tokenStatus().then(
+      (value) => {
+        if (active) setStatus(value)
+      },
+      () => {},
+    )
+    return () => {
+      active = false
+    }
+  }, [mayRead])
+  let message = 'An active Apple Business server token is required.'
+  if (mayRead && status !== null) {
+    if (status.token === null)
+      message = 'The Apple Business server token is missing.'
+    else if (status.token.expiryWindow === 'expired')
+      message = 'The Apple Business server token has expired.'
+    else message = 'The Apple Business server token is active.'
+  }
+  return (
+    <p role="status">
+      {message} To connect or renew a token, an Owner can choose Manage ADE
+      token on the Automated page.
+    </p>
+  )
+}
+
 // Apple Business assigns the device to this service; local lists show the
 // last sync, while completed enrolment comes from device evidence.
 function AutomatedMethod({ platform }: { readonly platform: ApplePlatform }) {
@@ -632,13 +764,24 @@ function AutomatedMethod({ platform }: { readonly platform: ApplePlatform }) {
       >
         <h2 id="add-device-automated">Automated enrolment for {name}</h2>
         <p>
-          Assign the device to this server in Apple Business, then assign an
-          enrolment profile before the device reaches Setup Assistant.
+          {platform === 'mac' ? (
+            <>
+              <strong>MDM enrolment.</strong> The Mac can also get the agent
+              when you assign agent rollout.
+            </>
+          ) : (
+            <strong>MDM only.</strong>
+          )}
         </p>
-        <p>
-          To connect or renew a server token, an Owner can choose Manage ADE
-          token on the Automated page.
-        </p>
+        <ApplePushPrerequisite />
+        <AutomatedPrerequisite />
+        <ol className="add-device__steps">
+          <li>Assign the device to this server in Apple Business.</li>
+          <li>
+            Assign an enrolment profile before the device reaches Setup
+            Assistant.
+          </li>
+        </ol>
         {mayReadEnrolments ? (
           <p>
             Devices the last ADE sync found are listed under{' '}

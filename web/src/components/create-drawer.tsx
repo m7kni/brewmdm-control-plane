@@ -160,7 +160,9 @@ export function CreateDrawer({
         tabIndex={-1}
       >
         <header className="ui-create-drawer__header">
-          <h2 id={titleID}>{title}</h2>
+          <h2 className="ui-dialog__title" id={titleID}>
+            {title}
+          </h2>
           <button
             type="button"
             onClick={requestClose}

@@ -72,6 +72,55 @@ type packageTaxonomyOverrideRecord struct {
 	Overridden    bool     `json:"overridden"`
 }
 
+func TestPackageTaxonomyReadWithoutCategories(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	source, err := dbschema.Source()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := testdb.StartWithSchema(t, source)
+	owner := seedPackageTaxonomyOverrideActor(ctx, t, h, "owner", 0x41)
+	// The current inventory can report an installation without catalogue metadata.
+	if _, err := h.ApplicationPool().Exec(ctx, `
+		WITH endpoint AS (
+		    INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix)
+		    VALUES(gen_random_uuid(),'Taxonomy fixture','test','active',$1,clock_timestamp(),'macos','/opt/homebrew') RETURNING id,created_at
+		), descriptor AS (
+		    INSERT INTO homebrew_inventory_evidence_descriptors(device_id,evidence_digest,codec,raw_byte_length,created_at)
+		    SELECT id,'\x01','gzip',1,created_at FROM endpoint RETURNING device_id,evidence_digest,created_at
+		), observation AS (
+		    INSERT INTO homebrew_inventory_observations(device_id,observation_id,collected_at,accepted_at,last_seen_collected_at,
+		        last_seen_accepted_at,agent_version,homebrew_version,content_hash,evidence_digest,became_current,projection_outcome)
+		    SELECT device_id,gen_random_uuid(),created_at,created_at,created_at,created_at,'test','test','test',evidence_digest,true,'baseline'
+		    FROM descriptor RETURNING device_id,observation_id,collected_at
+		)
+		INSERT INTO device_homebrew_inventory_current_packages(device_id,kind,tap_key,token,observation_id,first_observed_at,facts)
+		SELECT device_id,'formula','','secure-client',observation_id,collected_at,'{"installed":[{"version":"1"}]}' FROM observation`,
+		owner.userID); err != nil {
+		t.Fatal(err)
+	}
+	service := packagetaxonomy.NewService(h.ApplicationPool())
+	router := chi.NewRouter()
+	if err := MountPackageTaxonomyRoutes(router, PackageTaxonomyRoutesConfig{
+		Sessions: auth.NewStore(h.ApplicationPool()), Reads: service, Writes: service,
+		ExpectedOrigin: packageTaxonomyOverrideTestOrigin, ResponseBytes: 4096,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	request := owner.request(http.MethodGet, packageTaxonomyOverridePath, "")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != "null" {
+		t.Fatalf("missing taxonomy should be a successful empty read: HTTP %d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, packageTaxonomyOverridePath, nil))
+	if response.Code == http.StatusOK {
+		t.Fatal("missing taxonomy bypassed browser authentication")
+	}
+}
+
 func TestPackageTaxonomyOverrideRoutesSetClearAuditAndSurviveRederivation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
