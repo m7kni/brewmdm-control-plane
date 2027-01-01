@@ -634,11 +634,8 @@ function licenceTest(name, run, prepare = () => {}) {
       prepare({ ...fixture, saved, asset, row: asset.snapshot.rows[0] })
 
       await withSoftwareFixture(
-        { theme: 'light', edit: '1', entry: '/library/signed-packages' },
+        { theme: 'light', edit: '1', entry: '/library/apps' },
         async (page) => {
-          await page
-            .getByRole('link', { name: 'Browse managed apps and licences' })
-            .click()
           await openGroupAssignment(page)
           const drawer = page.getByRole('dialog')
           const allocate = drawer.getByRole('checkbox', {
@@ -1153,11 +1150,8 @@ test(
     })
     const writes = []
     await withSoftwareFixture(
-      { theme: 'light', edit: '1', entry: '/library/signed-packages' },
+      { theme: 'light', edit: '1', entry: '/library/apps' },
       async (page) => {
-        await page
-          .getByRole('link', { name: 'Browse managed apps and licences' })
-          .click()
         await openGroupAssignment(page)
         const drawer = page.getByRole('dialog')
         const open = drawer.getByRole('button', { name: configurationChoices })
@@ -1555,7 +1549,7 @@ test(
       [`${itemPath}/assignment-status`, signedStatus],
     ])
     await withSoftwareFixture(
-      { theme: 'light' },
+      { theme: 'light', entry: '/library/signed-packages' },
       async (page) => {
         let checks = []
         let held = null
@@ -1567,11 +1561,6 @@ test(
           }
           return route.fulfill({ json: { customHost: null, checks } })
         })
-        const link = page.getByRole('link', {
-          name: 'Browse signed Mac packages',
-        })
-        await expect(link).toHaveAttribute('href', '/library/signed-packages')
-        await link.click()
         const item = page.getByRole('link', {
           name: signedItem.item.displayName,
           exact: true,

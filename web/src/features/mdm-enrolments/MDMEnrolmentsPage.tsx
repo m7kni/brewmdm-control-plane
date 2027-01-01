@@ -5,7 +5,6 @@ import { useCapability } from '../../auth/CapabilityContext'
 import { Button } from '../../components'
 import { UnsavedQuery } from '../../components/unsaved-changes'
 import { CreateDrawer } from '../../components/create-drawer'
-import { consoleHref } from '../../lib/console-links'
 import { ListActions } from '../enrolment-hub/BulkBar'
 
 import { CorrelationReviewSection } from './CorrelationReviewSection'
@@ -28,8 +27,6 @@ export function MDMEnrolmentsBody({
   readonly eyebrow?: ReactNode
 } = {}) {
   const mayManageIdentity = useCapability('identity.manage')
-  // Add a device needs device.approve; without it the link would bounce back.
-  const mayAddDevice = useCapability('device.approve')
   const [parameters, setParameters] = useSearchParams()
   const { state } = useLocation()
   const requested = enrolmentWork(parameters)
@@ -47,30 +44,29 @@ export function MDMEnrolmentsBody({
     <MDMFleetSection
       stateFilter
       eyebrow={eyebrow}
-      toolbarActions={
-        <ListActions label="MDM-only enrolment actions">
-          {mayAddDevice ? (
-            <Button variant="secondary" href={consoleHref('fleet-enrollment')}>
-              Add a device
-            </Button>
-          ) : null}
-          <Button variant="secondary" onClick={() => setDrawer('correlation')}>
-            Correlation review
-          </Button>
-          {mayManageIdentity ? (
+      actions={
+        mayManageIdentity ? (
+          <ListActions label="MDM-only enrolment actions">
             <Button variant="secondary" onClick={() => setDrawer('issued')}>
               Issued profiles
             </Button>
-          ) : null}
-          {mayManageIdentity && !retirementAbsent ? (
-            <Button variant="secondary" onClick={() => setDrawer('retire')}>
-              Retire inactive enrolments
-            </Button>
-          ) : null}
+            {!retirementAbsent ? (
+              <Button variant="secondary" onClick={() => setDrawer('retire')}>
+                Retire inactive enrolments
+              </Button>
+            ) : null}
+          </ListActions>
+        ) : undefined
+      }
+      toolbarActions={
+        <>
+          <Button variant="secondary" onClick={() => setDrawer('correlation')}>
+            Correlation review
+          </Button>
           <Button variant="secondary" onClick={() => setDrawer('refusals')}>
             Refused re-enrolments
           </Button>
-        </ListActions>
+        </>
       }
       overlays={
         <>

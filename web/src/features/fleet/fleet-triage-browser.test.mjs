@@ -550,6 +550,97 @@ for (const colorScheme of ['light', 'dark']) {
         ratio: 1,
       })
 
+      const phoneName = 'iPhone · SYNTHETIC-SERIAL'
+      const phone = table.getByRole('link', { name: phoneName, exact: true })
+      await check(phone).toHaveAttribute('title', phoneName)
+      for (const width of [1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 })
+        const layout = await table.evaluate((node) => {
+          const rows = [...node.querySelectorAll('tbody tr')]
+          const frame = node.parentElement
+          const heading = (label) => {
+            const cell = [...node.querySelectorAll('th')].find(
+              (cell) => cell.textContent === label,
+            )
+            const text = document.createRange()
+            text.selectNodeContents(cell)
+            return text.getBoundingClientRect()
+          }
+          return {
+            heights: rows.map((row) => row.getBoundingClientRect().height),
+            overflow: frame.scrollWidth - frame.clientWidth,
+            gap: heading('Management').left - heading('Platform').right,
+            aligned: rows.every((row) => {
+              const cell = row.querySelector('[data-label="Name"]')
+              const name = cell.querySelector('a').getBoundingClientRect()
+              const menu = cell.querySelector('button').getBoundingClientRect()
+              return (
+                menu.left >= name.right - 1 &&
+                menu.right <= cell.getBoundingClientRect().right &&
+                name.bottom > menu.top &&
+                name.top < menu.bottom
+              )
+            }),
+            badges: rows
+              .filter((row) => row.textContent.includes('Awaiting enrolment'))
+              .every((row) =>
+                ['Status', 'Management'].every(
+                  (label) =>
+                    row
+                      .querySelector(`[data-label="${label}"]`)
+                      .querySelector('.ui-badge, [data-slot="status-word"]')
+                      .getBoundingClientRect().height <= 32,
+                ),
+              ),
+          }
+        })
+        t.diagnostic(JSON.stringify({ width, ...layout }))
+        assert.equal(layout.overflow, 0)
+        assert.deepEqual(layout.heights, [36, 36, 36, 36])
+        assert.ok(layout.aligned, 'device actions stay next to the device name')
+        assert.ok(layout.badges, 'both ADE labels fit a single line')
+        assert.ok(
+          layout.gap >= 12,
+          'Platform and Management have distinct headings',
+        )
+      }
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          value: {
+            writeText: async (value) => {
+              document.documentElement.dataset.copiedDevice = value
+            },
+          },
+        })
+      })
+      for (const [label, name] of [
+        ['device ID', 'Lab Mac'],
+        ['enrolment ID', phoneName],
+        ['ADE record ID', 'UNKNOWN'],
+      ]) {
+        const row = table
+          .getByRole('row')
+          .filter({ has: page.getByRole('link', { name, exact: true }) })
+        const href = await row
+          .getByRole('link', { name, exact: true })
+          .getAttribute('href')
+        const actions = row.getByRole('button', {
+          name: 'Device actions',
+          exact: true,
+        })
+        await actions.focus()
+        await page.keyboard.press('Enter')
+        await page
+          .getByRole('menuitem', { name: 'Copy ' + label, exact: true })
+          .click()
+        await check(row.getByRole('status')).toHaveText(label + ' copied')
+        await check(page.locator('html')).toHaveAttribute(
+          'data-copied-device',
+          new URL(href, origin).pathname.split('/').at(-1),
+        )
+      }
+
       await page.goto(
         `${origin}/devices?columns=name,platform,management,compliance,facts,sourceVersions,lastSeenAt,groups,model,mdmEnrolment,enrolmentMethod,supervision,serialNumber,policyAssignmentState,createdAt,placement,assignedUser,department,location`,
       )
@@ -915,6 +1006,26 @@ for (const colorScheme of ['light', 'dark']) {
         const name = table.getByRole('link', { name: longDeviceName })
         await check(name).toBeVisible()
         await check(name).toHaveAttribute('title', longDeviceName)
+        if (size === 'laptop') {
+          const row = rows.filter({
+            has: page.getByRole('link', { name: longDeviceName, exact: true }),
+          })
+          const actions = row.getByRole('button', { name: 'Device actions' })
+          await check(actions).toBeInViewport({ ratio: 1 })
+          await actions.focus()
+          await page.keyboard.press('Shift+Tab')
+          await check(name).toBeFocused()
+          assert.ok(
+            await name.evaluate(
+              (link) =>
+                link.scrollHeight <= link.clientHeight &&
+                link.scrollWidth <= link.clientWidth,
+            ),
+            'Keyboard focus exposes the full name',
+          )
+          await page.keyboard.press('Tab')
+          await check(actions).toBeFocused()
+        }
         await check(state).toBeInViewport()
         await ensureNoPageOverflow()
         empty = true

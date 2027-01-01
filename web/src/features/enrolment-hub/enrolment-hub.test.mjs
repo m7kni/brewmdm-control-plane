@@ -196,18 +196,24 @@ test('selection toggles return a new set', () => {
   assert.deepEqual([...toggledSelection(one, 'a', false)], [])
 })
 
-test('the MDM-only enrolments list has no tab strip, a way back and an Add a device action', () => {
+test('the MDM-only enrolments list keeps its own actions without repeating the Devices menu', () => {
   const markup = render('/devices/enrolment/mdm', 'profiles', ownerCapabilities)
   assert.match(markup, /<h1[^>]*>MDM-only enrolments<\/h1>/)
   assert.doesNotMatch(markup, /aria-label="Enrolment sections"/)
-  assert.match(markup, /href="\/devices\/enrolment"[^>]*>Back to Add a device</)
+  assert.doesNotMatch(
+    markup,
+    /href="\/devices\/enrolment"[^>]*>Back to Add a device</,
+  )
   const actions = markup.slice(
     markup.indexOf('aria-label="MDM-only enrolment actions"'),
   )
   assert.notEqual(actions, markup)
   // Downloading a profile belongs to Add a device, so the list carries none.
   assert.doesNotMatch(markup, /Download (macOS|iPhone\/iPad) enrolment profile/)
-  assert.match(actions, /href="\/devices\/enrolment"[^>]*>[^<]*Add a device</)
+  assert.doesNotMatch(
+    actions,
+    /href="\/devices\/enrolment"[^>]*>[^<]*Add a device</,
+  )
   assert.ok(actions.indexOf('Retire inactive enrolments') >= 0)
   assert.ok(actions.indexOf('Refused re-enrolments') >= 0)
 })
@@ -265,7 +271,10 @@ test('Pre-authorisations is a list page behind Add a device', () => {
     ownerCapabilities,
   )
   assert.match(markup, /<h1[^>]*>Pre-authorisations<\/h1>/)
-  assert.match(markup, /href="\/devices\/enrolment"[^>]*>Back to Add a device</)
+  assert.doesNotMatch(
+    markup,
+    /href="\/devices\/enrolment"[^>]*>Back to Add a device</,
+  )
 })
 
 test('Automated leads with the list and exposes token guidance through page help', () => {

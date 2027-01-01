@@ -365,3 +365,84 @@ test('Apps and Books cancellation keeps the same location and clears the token w
   await expect(token).toBeEmpty()
   expect(renewalRequests).toBe(1)
 })
+
+for (const [route, caption, name, status, optional] of [
+  [
+    '/library/apps',
+    'Recorded assets for Unnamed Apps and Books location',
+    'opaque-id',
+    '0 deployed, 0 pending, 0 failed',
+    'Device assignable',
+  ],
+  [
+    '/library/signed-packages',
+    'Catalogue items',
+    'Example Tool',
+    'Revision 1, version 1.2.3',
+    null,
+  ],
+  [
+    '/devices/enrolment/mdm',
+    'MDM-only device enrolments',
+    'iPhone · SYNTHETIC-SERIAL',
+    'Active',
+    'Bootstrap token',
+  ],
+] as const) {
+  test(`compact catalogue and enrolment lists keep ${caption} in view`, async ({
+    page,
+  }) => {
+    await installConsole(page)
+    await page.addInitScript(
+      (key) => localStorage.setItem(key, 'compact'),
+      'brewmdm.console.density.v1:' + sessionId,
+    )
+    await page.goto(route)
+    const table = page.getByRole('table', { name: caption, exact: true })
+    const row = table.locator('tbody tr').first()
+    await expect(row).toContainText(name)
+    await expect(row).toContainText(status)
+    await page.evaluate(() => document.fonts.ready)
+    for (const [width, height, limit] of [
+      [1440, 900, 200],
+      [1280, 800, 220],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
+      )
+      const metrics = await row.evaluate((node) => {
+        const box = node.getBoundingClientRect()
+        const frame = node.closest('[data-slot="table-container"]')!
+        return {
+          first: box.top,
+          height: box.height,
+          overflow: frame.scrollWidth - frame.clientWidth,
+          page: document.documentElement.scrollWidth - innerWidth,
+        }
+      })
+      expect.soft(metrics.first, caption).toBeLessThanOrEqual(limit)
+      expect.soft(metrics.height, caption).toBe(36)
+      expect.soft(metrics.overflow, caption).toBe(0)
+      expect.soft(metrics.page, caption).toBe(0)
+      await expect
+        .soft(row.getByRole('cell').filter({ hasText: name }).first())
+        .toBeInViewport({ ratio: 0.99 })
+      await expect
+        .soft(row.getByRole('cell').filter({ hasText: status }).first())
+        .toBeInViewport({ ratio: 0.99 })
+    }
+    if (optional) {
+      const column = table.getByRole('columnheader', { name: optional })
+      await expect(column).toHaveCount(0)
+      await page.getByRole('button', { name: 'Columns', exact: true }).click()
+      await page.getByRole('menuitemcheckbox', { name: optional }).click()
+      await expect(column).toBeVisible()
+      await page.reload()
+      await expect(column).toBeVisible()
+    }
+  })
+}

@@ -408,7 +408,7 @@ test('a conflict says what to check, and any other failure keeps its message', (
   assert.equal(model.importFailureText({}), 'The request failed.')
 })
 
-test('benchmarks are a Compliance route reached from Device posture', async () => {
+test('Device posture offers Benchmarks in Security without a duplicate body link', async () => {
   const entry = manifest.consoleRoutes.find(
     (route) => route.id === 'benchmarks',
   )
@@ -426,26 +426,28 @@ test('benchmarks are a Compliance route reached from Device posture', async () =
   const { CapabilityProvider } = await server.ssrLoadModule(
     '/src/auth/CapabilityContext.tsx',
   )
-  const render = (component) =>
+  const { SectionTabs } = await server.ssrLoadModule('/src/app/Navigation.tsx')
+  const render = (component, capabilities = ['fleet.read']) =>
     renderToStaticMarkup(
       createElement(
         MemoryRouter,
-        {},
+        { initialEntries: ['/compliance/device-posture'] },
         createElement(
           CapabilityProvider,
           {
             role: 'owner',
             ownerAuthority: true,
             sessionIdentity: {},
-            capabilities: ['fleet.read'],
+            capabilities,
           },
           createElement(component),
         ),
       ),
     )
-  assert.match(
-    render(posture.MDMPosturePage),
-    /<a [^>]*href="\/compliance\/benchmarks"[^>]*>Benchmarks<\/a>/u,
-  )
+  const destination =
+    /<a [^>]*href="\/compliance\/benchmarks"[^>]*>Benchmarks<\/a>/u
+  assert.match(render(SectionTabs), destination)
+  assert.doesNotMatch(render(SectionTabs, []), destination)
+  assert.doesNotMatch(render(posture.MDMPosturePage), destination)
   assert.match(render(page.BenchmarksPage), /Benchmarks<\/h1>/u)
 })

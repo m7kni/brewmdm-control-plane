@@ -73,20 +73,20 @@ function EnrolmentWorkLink({
   )
 }
 
-function EnrolmentWork() {
+function EnrolmentWork({ keepSelection }: { readonly keepSelection: boolean }) {
   const { hasCapability, hasFleetCapability, linuxEnrolmentDisabled } =
     useCapabilities()
   const visible = visibleEnrolmentHubTabs(hasCapability)
   const canIssueProfiles = hasFleetCapability('identity.manage')
-  const tasks = enrolmentTasks.flatMap<{ href: string; label: string }>(
-    ({ id, label }) => {
-      if (id === 'preauthorisations' && linuxEnrolmentDisabled) return []
-      const destination = visible.find((tab) => tab.id === id)
-      return destination === undefined
-        ? []
-        : [{ href: destination.path, label }]
-    },
-  )
+  const tasks: { href: string; label: string }[] = keepSelection
+    ? enrolmentTasks.flatMap(({ id, label }) => {
+        if (id === 'preauthorisations' && linuxEnrolmentDisabled) return []
+        const destination = visible.find((tab) => tab.id === id)
+        return destination === undefined
+          ? []
+          : [{ href: destination.path, label }]
+      })
+    : []
   if (hasFleetCapability('device.approve'))
     tasks.unshift({
       href: `${addDeviceHref({ platform: 'mac', method: 'agent' })}#enrolment-requests`,
@@ -165,7 +165,9 @@ export function AddDevicePage({ client }: { readonly client: AuthClient }) {
       ) : (
         <MethodPanel client={client} platform={platform} method={method} />
       )}
-      <EnrolmentWork />
+      <EnrolmentWork
+        keepSelection={situation !== undefined || platform !== undefined}
+      />
     </div>
   )
 }

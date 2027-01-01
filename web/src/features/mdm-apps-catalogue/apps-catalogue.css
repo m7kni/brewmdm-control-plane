@@ -28,3 +28,25 @@
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
 }
+
+@media (min-width: 64rem) and (pointer: fine) {
+  .console-list-page:has(#apps-catalogue-search) {
+    gap: var(--space-1);
+  }
+
+  .console-list-page__toolbar:has(#apps-catalogue-search)
+    :is([data-slot='button'], #apps-catalogue-search) {
+    min-height: var(--row-quiet);
+    height: var(--row-quiet);
+  }
+
+  .ui-field:has(#apps-catalogue-search) > label {
+    white-space: nowrap;
+  }
+
+  .apps-catalogue__assets
+    .ui-table-wrap
+    :is([data-slot='table-head'], [data-slot='table-cell']) {
+    padding-inline: var(--space-1);
+  }
+}

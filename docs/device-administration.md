@@ -15,15 +15,21 @@ Compact is the default. The choice is saved for your account in this browser and
 across its tabs. If the browser cannot save it, the console says the choice applies only for
 the session. Table row spacing changes on wider screens with a fine pointer.
 
-When a section has more than seven destinations available to you, the first six appear in its
-navigation and the rest are under **More**. When you open one from **More**, its name also appears
-beside or below the menu while the main destinations stay in order.
+The console groups related pages under tasks. See [Find a task in the console](guide/getting-started/index.md#find-a-task-in-the-console)
+for how to open them.
+
+Formatted timestamps in tables show relative times. Outside tables, they use your
+browser's local time. Hover over one to see its UTC time.
 
 ## Saved device views
 
 On **Devices > All devices**, use **Full list** or **Triage** and use **Saved views** to keep the current view, filters, sort and columns under a name. The console keeps your views and column choices on the server, so they follow your sign-in to another browser. A link or saved view with its own columns still opens with those columns instead of your defaults.
 
 **Triage** prioritises devices for follow-up. It includes inactive MDM enrolments and excludes pending automated enrolments. **Needs attention** includes devices whose status is other than **Checking in** or whose reported compliance is non-compliant. Search and triage filters apply to loaded devices; load more to extend the results. The loaded and matching counts do not necessarily cover the whole fleet. A saved view does not save how many pages you loaded.
+
+Use **Next page** and **Previous page** to move through loaded devices. Loading another
+display page does not fetch more devices. Selections and matching exports can include
+authorised matches on other loaded pages.
 
 Use **Columns** to choose the fields in the list and its CSV export. Device names remain visible
 as record links even when **Name in CSV** is not selected. Under **Export**, **Download visible CSV** includes the

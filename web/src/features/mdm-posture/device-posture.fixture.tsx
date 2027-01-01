@@ -44,6 +44,7 @@ function Fixture() {
       >
         Use Auditor fixture session
       </button>
+      <Link to="/compliance/device-posture">Open fixture device posture</Link>
       <Routes>
         <Route path="/devices/enrolments/:id" element={<FixtureDevice />} />
         <Route path="/compliance/device-posture" element={<MDMPosturePage />} />

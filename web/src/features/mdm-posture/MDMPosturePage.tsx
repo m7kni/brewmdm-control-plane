@@ -42,7 +42,6 @@ import {
   complianceSelectionParameter,
   postureOutcome,
 } from '../compliance/compliance-model'
-import { consoleLinkVisible } from '../../lib/console-links'
 import { settingHref } from '../runtime-settings/runtime-settings-model'
 import {
   latestExpiryDate,
@@ -337,23 +336,16 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
       }
       actions={
         <>
-          <Link
-            className="ui-inline-link"
-            to={location}
-            aria-current={!showManagement ? 'page' : undefined}
-          >
-            Device evidence
-          </Link>
-          <Link
-            className="ui-inline-link"
-            to={`${location}#${groupExceptionsAnchor}`}
-            aria-current={showManagement ? 'page' : undefined}
-          >
-            Rules and exceptions
-          </Link>
-          {consoleLinkVisible('check-policies', session) ? (
-            <Link className="ui-inline-link" to="/compliance/check-policies">
-              Check policies
+          {search !== '' ? (
+            <Link
+              className="ui-inline-link"
+              to={
+                showManagement
+                  ? location
+                  : `${location}#${groupExceptionsAnchor}`
+              }
+            >
+              {showManagement ? 'Device evidence' : 'Rules and exceptions'}
             </Link>
           ) : null}
           {mayReadFleetReport ? (
@@ -364,9 +356,6 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
               Fleet posture report
             </Link>
           ) : null}
-          <Link className="ui-inline-link" to="/compliance/benchmarks">
-            Benchmarks
-          </Link>
           {mayReadSettings ? (
             <Link
               className="ui-inline-link"

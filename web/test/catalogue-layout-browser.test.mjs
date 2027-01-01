@@ -217,8 +217,25 @@ test(
               page.getByRole('button', { name: 'Export all matching rows' }),
             ).toBeVisible()
             await expect(
-              workflows.getByRole('link', { name: 'Managed software' }),
-            ).toHaveAttribute('href', '/library/apps')
+              workflows.getByRole('link', { name: 'Updates', exact: true }),
+            ).toHaveAttribute('href', '/software?outdated=true')
+            await expect(
+              workflows.locator('a[href="/library/apps"]'),
+            ).toHaveCount(0)
+            const software = page.getByRole('navigation', {
+              name: 'Software navigation',
+            })
+            if (width === 390) await software.getByRole('button').click()
+            const catalogue =
+              width === 390
+                ? page.getByRole('menuitem', { name: 'Catalogue', exact: true })
+                : software.getByRole('link', { name: 'Catalogue', exact: true })
+            await expect(catalogue).toHaveAttribute('href', '/library/apps')
+            await catalogue.click()
+            await expect(page).toHaveURL(origin + '/library/apps')
+            await expect(
+              page.getByRole('searchbox', { name: 'Search assets' }),
+            ).toBeVisible()
           } finally {
             await context.close()
           }
