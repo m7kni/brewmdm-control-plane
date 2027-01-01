@@ -10561,7 +10561,20 @@ async function selectBulkPhoneFixture(
   }))
   await page.route(
     (url) => url.pathname === '/api/v1/mdm/enrolments',
-    (route) => route.fulfill({ json: { enrolments, nextCursor: null } }),
+    (route) => {
+      const search =
+        new URL(route.request().url()).searchParams
+          .get('search')
+          ?.toLowerCase() ?? ''
+      return route.fulfill({
+        json: {
+          enrolments: enrolments.filter(({ serialNumber }) =>
+            serialNumber.toLowerCase().includes(search),
+          ),
+          nextCursor: null,
+        },
+      })
+    },
   )
   await page.route(
     (url) =>
@@ -10599,6 +10612,68 @@ async function selectBulkPhoneFixture(
       .check()
   }
 }
+
+test('reviewed bulk bar keeps filtered selections visible and sends only reviewed devices', async ({
+  page,
+}) => {
+  const writes: string[] = []
+  await selectBulkPhoneFixture(page, 2, async () => {})
+  await page.route('**/api/v1/mdm/enrolments/*/remote-operations', (route) => {
+    const enrolmentId = new URL(route.request().url()).pathname
+      .split('/')
+      .at(-2)!
+    writes.push(enrolmentId)
+    return route.fulfill({
+      status: 202,
+      json: {
+        enrolmentId,
+        commandUuid: enrolmentId,
+        command: 'RestartDevice',
+        state: 'queued',
+        requestedAt: activationAt,
+      },
+    })
+  })
+  const bar = page.getByRole('region', {
+    name: 'Bulk actions for checked devices',
+  })
+  await expect(bar).toHaveCount(1)
+  await expect(
+    page.getByRole('region', { name: 'Bulk MDM actions' }),
+  ).toHaveCount(0)
+  await expect(
+    bar.getByRole('button', { name: 'Restart', exact: true }),
+  ).toBeVisible()
+  await expect(
+    bar.getByRole('button', { name: 'Lock', exact: true }),
+  ).toBeHidden()
+  await bar.getByRole('button', { name: 'More actions', exact: true }).click()
+  await expect(
+    bar.getByRole('button', { name: 'Lock', exact: true }),
+  ).toBeVisible()
+
+  await page
+    .getByRole('searchbox', { name: 'Search', exact: true })
+    .fill('BULK-FIXTURE-00')
+  await expect(
+    bar.getByText('1 checked device outside these results'),
+  ).toBeVisible()
+  await bar.getByRole('button', { name: 'Restart', exact: true }).click()
+  const review = page.getByRole('dialog', {
+    name: 'Restart on multiple devices?',
+  })
+  await expect(review.getByText(/Eligible: 1. Skipped: 1/u)).toBeVisible()
+  await expect(
+    review.getByText(/Skipped: Outside the current results/u),
+  ).toBeVisible()
+  expect(writes).toEqual([])
+  await review
+    .getByRole('button', { name: 'Queue Restart', exact: true })
+    .click()
+  await expect
+    .poll(() => writes)
+    .toEqual(['30303030-3030-4030-8030-000000000000'])
+})
 
 test('bulk restart shows review and sending progress from Devices', async ({
   page,
