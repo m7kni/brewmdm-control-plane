@@ -2187,14 +2187,14 @@ test(
       await expect(
         page.getByRole('heading', { name: 'New Passcode:Settings' }),
       ).toBeVisible()
-      await expect(page.locator('#field-RequirePasscode')).toBeChecked()
+      await expect(page.locator('#field-RequirePasscode')).toHaveValue('true')
       await expect(page.locator('#field-MinimumLength')).toHaveValue('8')
       await expect(
         page.locator('#field-MaximumInactivityInMinutes'),
       ).toHaveValue('15')
       await expect(
-        page.locator('#field-RequireComplexPasscode'),
-      ).not.toBeChecked()
+        page.locator('#field-RequireComplexPasscode option:checked'),
+      ).toHaveText('Not set (Apple default is Off)')
       await expect(page.locator('#field-MaximumPasscodeAgeInDays')).toHaveValue(
         '',
       )
@@ -2235,8 +2235,10 @@ test(
         page.getByRole('heading', { name: 'New Firewall' }),
       ).toBeVisible()
       await expect(page.locator('#field-EnableFirewall')).toBeChecked()
-      await expect(page.locator('#field-EnableStealthMode')).not.toBeChecked()
-      await expect(page.locator('#field-BlockAllIncoming')).not.toBeChecked()
+      await expect(page.locator('#field-EnableStealthMode')).toHaveValue(
+        'false',
+      )
+      await expect(page.locator('#field-BlockAllIncoming')).toHaveValue('false')
       const preview = page.getByLabel('Configuration preview')
       await expect(preview).toContainText('<key>EnableFirewall</key><true/>')
       await expect(preview).toContainText(
@@ -2279,10 +2281,10 @@ test(
       await expect(
         page.getByRole('heading', { name: 'New System Policy Control' }),
       ).toBeVisible()
-      await expect(page.locator('#field-EnableAssessment')).toBeChecked()
+      await expect(page.locator('#field-EnableAssessment')).toHaveValue('true')
       await expect(
         page.locator('#field-AllowIdentifiedDevelopers'),
-      ).toBeChecked()
+      ).toHaveValue('true')
       const preview = page.getByLabel('Configuration preview')
       await expect(preview).toContainText('<key>EnableAssessment</key><true/>')
       await expect(preview).toContainText(
