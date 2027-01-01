@@ -10275,6 +10275,7 @@ async function installVerifiedMac(
   options: {
     readonly ade?: boolean
     readonly inventoryAvailable?: boolean
+    readonly shutdownAvailable?: boolean
   } = {},
 ) {
   const enrolmentId = '90909090-9090-4090-8090-909090909090'
@@ -10294,6 +10295,7 @@ async function installVerifiedMac(
     settingsCommands: null,
     actions: mdmDetailFixture.actions.map((item) =>
       item.action === 'restart' ||
+      (options.shutdownAvailable && item.action === 'shutdown') ||
       (options.inventoryAvailable && item.action === 'inventory')
         ? { ...item, available: true, reason: null }
         : item,
@@ -10788,6 +10790,99 @@ for (const action of [
   })
 }
 
+for (const [action, command] of [
+  ['Restart', 'RestartDevice'],
+  ['Shut down', 'ShutDownDevice'],
+] as const) {
+  test(`embedded power retains the ${action} request through agent refresh and tabs`, async ({
+    page,
+  }) => {
+    await installConsole(page, { signedInOwner: true })
+    const { proof, enrolmentId } = await installVerifiedMac(page, {
+      shutdownAvailable: true,
+    })
+    let failRefresh = false
+    await page.route(
+      (url) => url.pathname === `/api/v1/devices/${device.id}`,
+      (route) => {
+        if (!failRefresh) return route.fallback()
+        failRefresh = false
+        return route.fulfill({ status: 503 })
+      },
+    )
+    const posts: { key: string; body: unknown }[] = []
+    await page.route(
+      `**/api/v1/mdm/enrolments/${enrolmentId}/remote-operations`,
+      (route) => {
+        posts.push({
+          key: route.request().headers()['idempotency-key'] ?? '',
+          body: route.request().postDataJSON(),
+        })
+        return route.abort('failed')
+      },
+    )
+    await page.goto(`/devices/${device.id}`)
+    const embedded = page.getByRole('region', { name: 'MDM record evidence' })
+    const menu = embedded.getByRole('button', {
+      name: 'MDM actions',
+      exact: true,
+    })
+    const dialog = page.getByRole('dialog', { name: `${action} device?` })
+    const review = async () => {
+      await expect(menu).toBeVisible()
+      if ((await menu.getAttribute('aria-expanded')) === 'false')
+        await menu.click()
+      await embedded.getByRole('button', { name: action, exact: true }).click()
+      await expect(dialog).toContainText(enrolmentId)
+    }
+    const submit = dialog.getByRole('button', { name: action, exact: true })
+    await review()
+    await submit.click()
+    await expect(dialog.getByRole('status')).toContainText(
+      'The queue result is unknown.',
+    )
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    const refreshDevice = async () => {
+      await page
+        .locator('header.device-record__summary')
+        .getByRole('button', { name: 'Actions', exact: true })
+        .click()
+      await page
+        .getByRole('button', { name: 'Refresh device', exact: true })
+        .click()
+      await page.keyboard.press('Escape')
+    }
+    failRefresh = true
+    await refreshDevice()
+    await expect(
+      page.getByText(/Device refresh could not be completed/u),
+    ).toBeVisible()
+    await expect(embedded).toBeHidden()
+    await refreshDevice()
+    await expect(embedded).toBeVisible()
+    const tabs = page.getByRole('navigation', { name: 'Device record tabs' })
+    await tabs.getByRole('link', { name: 'Activity', exact: true }).click()
+    await tabs.getByRole('link', { name: 'Overview', exact: true }).click()
+    proof.reverse = undefined
+    const poll = () =>
+      page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await poll()
+    await expect(embedded).toBeHidden()
+    expect(posts).toHaveLength(1)
+    proof.reverse = device.id
+    await poll()
+    await review()
+    await submit.click()
+    await expect(dialog.getByRole('status')).toContainText(
+      'The queue result is unknown.',
+    )
+    expect(posts).toEqual([
+      { key: expect.stringMatching(/^[a-f0-9-]{36}$/u), body: { command } },
+      posts[0],
+    ])
+  })
+}
+
 for (const action of ['retire', 'release'] as const) {
   test(`embedded MDM recovers the original ${action} receipt after a lost reply`, async ({
     page,
@@ -10884,6 +10979,13 @@ for (const action of ['retire', 'release'] as const) {
     ])
     await expect(recovery).toHaveCount(0)
     await expect(embedded).toBeHidden()
+    proof.enrolmentState = 'active'
+    proof.reverse = device.id
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange')),
+    )
+    await expect(embedded).toBeVisible()
+    await expect(dialog).toHaveCount(0)
   })
 }
 
