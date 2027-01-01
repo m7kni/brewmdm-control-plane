@@ -232,6 +232,26 @@ for (const colorScheme of ['light', 'dark']) {
         first.getByRole('link').first(),
       )
 
+      await expect(table.locator('..')).toBeVisible()
+      expect(
+        await table.evaluate(
+          (node) =>
+            node.parentElement.scrollWidth - node.parentElement.clientWidth,
+        ),
+      ).toBe(0)
+      await expect(
+        first.getByText('Policy deviations', { exact: true }),
+      ).toBeVisible()
+      await expect(first.getByText('Source time unavailable')).toBeVisible()
+      await first.locator('summary').tap()
+      await expect(first.getByText('Agent-managed devices only.')).toBeVisible()
+      await first.locator('summary').tap()
+      await expect(
+        first.getByRole('link', {
+          name: 'Inspect failing devices for No policy deviation',
+        }),
+      ).toBeVisible()
+
       const repeated = page.getByRole('button', {
         name: 'Related compliance pages',
       })

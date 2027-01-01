@@ -43,7 +43,7 @@ const finding = (deviceId, rule, outcome) => ({
 test(
   'Compliance overview counts missing findings as unknown only when the read is truncated',
   { timeout: 60_000 },
-  async () => {
+  async (t) => {
     const server = await preview({
       preview: { host: '127.0.0.1', port: 0, strictPort: true },
     })
@@ -171,6 +171,66 @@ test(
       await expect(packages).toHaveText(['1', '1', '1'])
       await expect(licences).toHaveText(['1', '0', '2'])
       await expect(conformanceNote).toHaveCount(0)
+
+      const table = page.getByRole('table', {
+        name: 'Compliance findings by rule',
+      })
+      const licenceRow = table
+        .getByRole('row')
+        .filter({ hasText: 'Licence evidence covers every package' })
+      const count = licences.last()
+      const inspect = licenceRow.getByRole('link', {
+        name: /Inspect unknown devices/,
+      })
+      await expect(inspect).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      for (const width of [1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 })
+        const layout = await licenceRow.evaluate((row) => {
+          const frame = row.closest('table').parentElement
+          const label = document.querySelector('label[for="compliance-search"]')
+          const singleLine = (node) =>
+            node.getBoundingClientRect().height <=
+            parseFloat(getComputedStyle(node).lineHeight) + 1
+          return {
+            height: row.getBoundingClientRect().height,
+            overflow: frame.scrollWidth - frame.clientWidth,
+            singleLabel: singleLine(label),
+            singleName: singleLine(row.querySelector('strong')),
+            timeLines: row.querySelector('time').getClientRects().length,
+          }
+        })
+        t.diagnostic(JSON.stringify({ width, ...layout }))
+        expect(layout).toEqual({
+          height: 36,
+          overflow: 0,
+          singleLabel: true,
+          singleName: true,
+          timeLines: 1,
+        })
+        const countBox = await count.boundingBox()
+        const inspectBox = await inspect.boundingBox()
+        expect(Math.abs(countBox.y - inspectBox.y)).toBeLessThan(2)
+        expect(inspectBox.x).toBeGreaterThan(countBox.x + countBox.width)
+      }
+      await expect(
+        licenceRow.getByText('Conformance checks', { exact: true }),
+      ).toBeVisible()
+      const details = licenceRow.locator('summary')
+      await details.focus()
+      await page.keyboard.press('Enter')
+      await expect(
+        licenceRow.getByText(
+          'A package with no licence evidence is unknown, not a violation and not a pass.',
+        ),
+      ).toBeVisible()
+      await expect(count).toBeVisible()
+      await page.keyboard.press('Space')
+      await expect(licenceRow.locator('details')).not.toHaveAttribute(
+        'open',
+        '',
+      )
+      await expect(licenceRow.locator('time')).toBeVisible()
 
       // Hold all evidence fixed except completeness, including other sources.
       truncated = true
