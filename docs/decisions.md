@@ -41,7 +41,7 @@ Why: a feature that has to be switched on at deployment is a feature most admini
 
 Turned down: an environment variable for each feature.
 
-Decided 2026-11-28. The telemetry exception was decided 2027-01-01.
+Decided 2027-01-01.
 
 Code: `internal/runtimesettings`.
 
