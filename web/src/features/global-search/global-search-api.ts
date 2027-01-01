@@ -112,6 +112,8 @@ type GlobalSearchSources = {
   readonly settings?: Pick<RuntimeSettingsApi, 'read'>
 }
 
+import { operatorHome } from '../../app/operator-navigation'
+
 type PageRoute = Pick<
   ConsoleRouteDefinition,
   | 'id'
@@ -618,7 +620,7 @@ export function pageSearchResults(
       (route) =>
         !route.path.includes(':') &&
         consoleRouteVisible(route, hasCapability, deviceGroupScoped) &&
-        `${route.label} ${route.section} ${route.searchTerms ?? ''}`
+        `${route.label} ${route.section} ${route.searchTerms ?? ''} ${operatorHome(route)?.section ?? ''} ${operatorHome(route)?.task.title ?? ''}`
           .toLocaleLowerCase()
           .includes(query),
     )
@@ -627,7 +629,7 @@ export function pageSearchResults(
       kind: 'page',
       id: route.id,
       label: route.label,
-      description: `${route.section} page`,
+      description: `${operatorHome(route)?.section ?? route.section} page`,
       href: route.path,
     }))
 }

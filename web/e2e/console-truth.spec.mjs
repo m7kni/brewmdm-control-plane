@@ -1737,7 +1737,7 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
 
   await page.keyboard.press('Escape')
   const compliance = sections.getByRole('link', {
-    name: 'Compliance',
+    name: 'Security',
     exact: true,
   })
   await expect(compliance).toHaveAttribute('href', '/compliance/conformance')
@@ -2652,11 +2652,11 @@ test('scoped office operator opens Library > Scripts, sees approved revision wit
   await page.goto('/devices')
   await page.getByRole('link', { name: 'Software', exact: true }).click()
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
-  await page.getByRole('link', { name: 'Library', exact: true }).click()
+  await page.getByRole('link', { name: 'Configuration', exact: true }).click()
   await expect(page).toHaveURL(/\/library\/scripts$/u)
   await page
-    .getByRole('navigation', { name: 'Library navigation' })
-    .getByRole('link', { name: 'Scripts', exact: true })
+    .getByRole('navigation', { name: 'Configuration navigation' })
+    .getByRole('link', { name: 'Scripts and checks', exact: true })
     .click()
   await expect(page).toHaveURL(/\/library\/scripts$/u)
   await expect(page.locator('body')).toContainText('Check Disk Space')

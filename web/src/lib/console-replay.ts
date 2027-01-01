@@ -1,4 +1,5 @@
 import type { ReplayInstrumentationOptions } from '@grafana/faro-instrumentation-replay'
+import { operatorSections, tasks } from '../app/operator-navigation.ts'
 import { consoleRoutes, consoleSections } from '../app/route-manifest.ts'
 
 type ReplayEvent = Parameters<
@@ -103,6 +104,10 @@ function attributes(raw: Record<string, unknown>) {
 
 const navigationLabels = new Set<string>([
   ...consoleSections,
+  ...operatorSections,
+  ...Object.values(tasks).flatMap((groups) =>
+    groups.map((group) => group.title),
+  ),
   ...consoleRoutes
     .filter((route) => route.navigation && route.tab !== null)
     .map((route) => route.label),

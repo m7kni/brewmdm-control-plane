@@ -1730,7 +1730,7 @@ test('Devices and Enrolment retain one title and their controls', async ({
     )
   })
 
-  await openConsoleTab(page, 'Enrolment', 'Add a device')
+  await openConsoleTab(page, 'Devices', 'Add devices')
   await expect(
     content.getByRole('link', { name: 'Mac', exact: true }),
   ).toBeVisible()
@@ -1743,8 +1743,8 @@ test('Devices and Enrolment retain one title and their controls', async ({
   await expect
     .soft(
       page
-        .getByRole('navigation', { name: 'Enrolment navigation' })
-        .getByRole('link', { name: 'Add a device', exact: true }),
+        .getByRole('navigation', { name: 'Devices navigation' })
+        .getByRole('link', { name: 'Add devices', exact: true }),
     )
     .toBeVisible()
 
@@ -2019,7 +2019,7 @@ test('Library opens the wide Apps catalogue and keeps retained licence evidence 
   )
 
   await signIn(page)
-  await openConsoleTab(page, 'Software', 'Apps')
+  await openConsoleTab(page, 'Software', 'Catalogue')
   await expect(page).toHaveURL(/\/library\/apps$/u)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(['Apps'])
   const content = page.locator('#console-content')
@@ -2148,7 +2148,7 @@ test('Apps catalogue explains optional assignment blockers before group uninstal
   )
 
   await page.goto('/')
-  await openConsoleTab(page, 'Software', 'Apps')
+  await openConsoleTab(page, 'Software', 'Catalogue')
   await page.getByRole('button', { name: 'Uninstall managed app' }).click()
   const drawer = page.getByRole('dialog', { name: 'Uninstall a managed app' })
   await expect(
@@ -2402,7 +2402,7 @@ for (const role of ['owner', 'admin'] as const) {
       },
     )
     await page.goto('/')
-    await openConsoleTab(page, 'Library', 'Commands')
+    await openConsoleTab(page, 'Configuration', 'Commands')
     await expect(page).toHaveURL(/\/library\/commands$/u)
     await page.getByRole('button', { name: 'Save a vetted command' }).click()
     const create = page.getByRole('dialog', { name: 'Save a vetted command' })
@@ -3950,7 +3950,7 @@ test('Managed administrator finds profiles and keeps the review action in view',
 
   await page.goto('/')
   try {
-    await openConsoleTab(page, 'Devices', 'Managed administrator')
+    await openConsoleTab(page, 'Devices', 'Administrator passwords')
     await expect(page).toHaveURL(/\/devices\/enrolment\/local-admin$/u)
     await expect(
       page.getByRole('status', { name: 'Loading ADE profiles' }),
@@ -6292,7 +6292,7 @@ test('Assigned users keeps private search and loaded sort on both returns within
     })
   })
   await signIn(page)
-  await openConsoleTab(page, 'Devices', 'Assigned users')
+  await openConsoleTab(page, 'Devices', 'People')
   const search = page.getByRole('searchbox', { name: 'Search users' })
   const users = page.getByRole('table', { name: 'Assigned users' })
   const first = users.getByRole('row').nth(1)
@@ -6380,7 +6380,7 @@ test('an auditor follows current and earlier device assignments in both directio
 }) => {
   await installConsole(page, { assignedUsers: true })
   await signIn(page)
-  await openConsoleTab(page, 'Devices', 'Assigned users')
+  await openConsoleTab(page, 'Devices', 'People')
   const users = page.getByRole('table', { name: 'Assigned users' })
   await expect(
     users.getByRole('link', { name: assignedName, exact: true }),
@@ -6667,7 +6667,7 @@ test('assigned user filters reach a capped CSV on Exports', async ({
     })
   })
   await signIn(page)
-  await openConsoleTab(page, 'Devices', 'Assigned users')
+  await openConsoleTab(page, 'Devices', 'People')
   await Promise.all([
     page.waitForRequest(
       (request) =>
@@ -7496,7 +7496,7 @@ for (const theme of ['light', 'dark'] as const) {
     ).toBeVisible()
 
     // Returning to the Dashboard with the step still open keeps it leading.
-    await openConsoleSection(page, 'Overview')
+    await openConsoleSection(page, 'Home')
     await expect(page).toHaveURL(/\/$/u)
     await expect(setup).toBeVisible()
 
@@ -7562,7 +7562,7 @@ for (const [mode, hasClaims] of [
       },
     )
     await signIn(page)
-    await openConsoleTab(page, 'Enrolment', 'Add a device')
+    await openConsoleTab(page, 'Devices', 'Add devices')
     const content = page.locator('#console-content')
     await content.getByRole('link', { name: 'Mac', exact: true }).click()
     const agent = content.getByRole('link', { name: 'Agent', exact: true })
@@ -7649,15 +7649,16 @@ test('Mac agent setup and Pre-authorisations stay out of a non-Owner session', a
     },
   )
   await signIn(page)
-  await openConsoleSection(page, 'Enrolment')
+  await openConsoleSection(page, 'Devices')
   const nav = page.getByRole('navigation', {
-    name: 'Enrolment navigation',
+    name: 'Devices navigation',
     exact: true,
   })
-  for (const label of ['Add a device', 'Pre-authorisations'])
+  for (const label of ['Add devices', 'Pre-authorisations'])
     await expect(
       nav.getByRole('link', { name: label, exact: true }),
     ).toHaveCount(0)
+  await nav.getByRole('button', { name: 'All devices pages' }).click()
   await expect(
     nav.getByRole('link', { name: 'MDM-only enrolments' }),
   ).toBeVisible()
@@ -7699,7 +7700,7 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
   })
   await signIn(page)
   const tabs = page.getByRole('navigation', {
-    name: 'Enrolment navigation',
+    name: 'Devices navigation',
     exact: true,
   })
   const content = page.locator('#console-content')
@@ -7708,7 +7709,7 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
     ['MDM-only enrolments', 'mdm'],
     ['Pre-authorisations', 'pre-authorisations'],
   ]) {
-    await openConsoleTab(page, 'Enrolment', label)
+    await openConsoleTab(page, 'Devices', label)
     await expect(page).toHaveURL(`${localOrigin}/devices/enrolment/${suffix}`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText([label])
     if (suffix === 'mdm') {
@@ -7736,7 +7737,7 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
       if (!wideViewport) throw new Error('Expected a browser viewport')
       await page.setViewportSize({ width: 390, height: 844 })
       const picker = tabs.getByRole('button')
-      await expect(picker).toHaveText('EnrolmentPre-authorisations')
+      await expect(picker).toHaveText('DevicesPre-authorisations')
       await expect(picker).toBeInViewport({ ratio: 1 })
       await picker.click()
       await expect(page.getByRole('menuitem', { name: label })).toHaveAttribute(
@@ -7747,7 +7748,7 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
       await page.setViewportSize(wideViewport)
     }
   }
-  await openConsoleTab(page, 'Enrolment', 'Add a device')
+  await openConsoleTab(page, 'Devices', 'Add devices')
   const enrolmentWork = content.getByRole('navigation', {
     name: 'Manage existing enrolment work',
   })
@@ -8181,7 +8182,7 @@ test('Dashboard daily finding coverage distinguishes zero, partial and missing',
     })
   })
   await page.goto('/devices')
-  await openConsoleSection(page, 'Overview')
+  await openConsoleSection(page, 'Home')
   await page.getByLabel('Measure').selectOption('vulnerabilities')
   await page.getByText('Daily counts and source times (30 days)').click()
   const history = page.getByRole('table', {
@@ -8679,7 +8680,7 @@ test('ACME replacement uses a confirmed OTA revision and reports only a queued c
     },
   )
   await page.goto('/')
-  await openConsoleTab(page, 'Enrolment', 'MDM-only enrolments')
+  await openConsoleTab(page, 'Devices', 'MDM-only enrolments')
   await openMDMOnlyEnrolment(page, `${modelFamily} · ${serialNumber}`)
 
   const choice = page.getByRole('button', {
@@ -8764,7 +8765,7 @@ test('ACME replacement stays absent without an eligible OTA identity and Owner p
   await installConsole(page, { signedInOwner: true })
   await installMDMSoftwareFixture(page, [noRevision, ade])
   await page.goto('/')
-  await openConsoleTab(page, 'Enrolment', 'MDM-only enrolments')
+  await openConsoleTab(page, 'Devices', 'MDM-only enrolments')
   const choice = page.getByRole('button', {
     name: acmeReplacementChoice,
     exact: true,
@@ -12175,14 +12176,14 @@ test('Library shows an Operator layered profile counts and declaration evidence 
     },
   )
   await signIn(page)
-  await openConsoleTab(page, 'Library', 'Configuration')
+  await openConsoleTab(page, 'Configuration', 'Profiles and declarations')
   const libraryUrl = page.url()
   const libraryTabs = page.getByRole('navigation', {
-    name: 'Library navigation',
+    name: 'Configuration navigation',
     exact: true,
   })
   const configurationTab = libraryTabs.getByRole('link', {
-    name: 'Configuration',
+    name: 'Profiles and declarations',
     exact: true,
   })
   await page.getByRole('link', { name: 'Declaration diagnostics' }).click()
@@ -12353,7 +12354,7 @@ test('Library finds a sign-in policy by task and resumes the draft from the same
   )
 
   await signIn(page)
-  await openConsoleSection(page, 'Library')
+  await openConsoleSection(page, 'Configuration')
   const content = page.locator('#console-content')
   await page.getByRole('link', { name: 'New configuration' }).first().click()
   const search = content.getByLabel('Search types')
@@ -13859,7 +13860,7 @@ for (const scope of ['group', 'fleet'] as const) {
       }),
     )
     await page.goto('/devices')
-    await openConsoleTab(page, 'Library', 'Scripts')
+    await openConsoleTab(page, 'Configuration', 'Scripts and checks')
     await page.getByRole('link', { name: summary.name, exact: true }).click()
     await expect(page).toHaveURL(`/library/scripts/${summary.id}`)
     const assignments = page.getByRole('region', { name: 'Group assignments' })
@@ -16729,7 +16730,7 @@ test('posture results open the matching MDM observation and survive a tab change
       }),
   )
   await signIn(page)
-  await openConsoleSection(page, 'Compliance')
+  await openConsoleSection(page, 'Security')
   await page.getByRole('link', { name: 'Device posture', exact: true }).click()
   const result = page.locator(
     `a[href^="/compliance/devices/${enrolmentId}?"][href$="#posture-result-storage-encryption"]`,
@@ -17030,7 +17031,7 @@ test('profile deployment results survive a device evidence round trip', async ({
     (route) => route.fulfill({ json: { deliveries: [receipt] } }),
   )
   await signIn(page)
-  await openConsoleSection(page, 'Library')
+  await openConsoleSection(page, 'Configuration')
   await page
     .getByRole('link', { name: 'Delivery evidence for Legacy VPN' })
     .click()
@@ -17078,11 +17079,12 @@ test('the longest software navigation keeps every section accessible on a laptop
   await installConsole(page, { signedInOwner: true })
   await page.goto('/software')
   const nav = page.getByRole('navigation', { name: 'Sections', exact: true })
-  const active = nav.getByRole('link', { name: 'Packages', exact: true })
+  const active = nav.getByRole('link', { name: 'Installed', exact: true })
   const last = nav.getByRole('link', { name: 'Homebrew settings', exact: true })
   await expect(active).toHaveAttribute('aria-current', 'page')
+  await nav.getByRole('button', { name: 'Rules pages' }).click()
   await expect(last).toHaveCount(1)
-  for (const label of ['Overview', 'Activity', 'Settings']) {
+  for (const label of ['Home', 'Activity', 'Settings']) {
     await expect(
       nav.getByRole('link', { name: label, exact: true }),
     ).toBeInViewport({ ratio: 1 })
@@ -17090,7 +17092,7 @@ test('the longest software navigation keeps every section accessible on a laptop
   await last.focus()
   await expect(last).toBeInViewport({ ratio: 1 })
   await expect(
-    nav.getByRole('link', { name: 'Overview', exact: true }),
+    nav.getByRole('link', { name: 'Home', exact: true }),
   ).toBeInViewport({ ratio: 1 })
   await expect(
     page.locator('#console-session-panel .session-menu__summary'),
@@ -17128,7 +17130,7 @@ test('the side rail changes section without reloading the console', async ({
   // A modified click stays the browser's, so the link can open a new tab. Read
   // what the console did with it, then stop it here instead of opening one.
   const kept = await rail
-    .getByRole('link', { name: 'Library', exact: true })
+    .getByRole('link', { name: 'Configuration', exact: true })
     .evaluate((link) => {
       let untouched = false
       window.addEventListener(
@@ -18416,7 +18418,7 @@ async function linuxFormulaConsole(
         .click()
     },
     async package() {
-      await openConsoleTab(page, 'Software', 'Packages')
+      await openConsoleTab(page, 'Software', 'Installed')
       await page
         .getByRole('table', { name: 'Fleet packages' })
         .getByRole('row')
@@ -19202,7 +19204,7 @@ test.describe('cross-domain links follow destination access', () => {
           [`${api}/changes`]: { items: [], truncated: false },
           [`${api}/trend`]: { items: [] },
         })
-        await openConsoleTab(page, 'Software', 'Vulnerabilities')
+        await openConsoleTab(page, 'Security', 'Vulnerabilities')
         await expect(
           main(page).getByText('No advisory assessment is available yet', {
             exact: true,
@@ -19697,7 +19699,7 @@ test('compliance investigates evidence, returns to a finding and opens managemen
   )
 
   await page.goto('/')
-  await openConsoleSection(page, 'Compliance')
+  await openConsoleSection(page, 'Security')
   const findings = page.getByRole('table', {
     name: 'Compliance findings by rule',
   })
@@ -19888,7 +19890,7 @@ test('quiet hours reviews named current members and requires review after a memb
     return route.fulfill({ status: 201, json: { window } })
   })
   await page.goto('/')
-  await openConsoleSection(page, 'Compliance')
+  await openConsoleSection(page, 'Security')
   const related = page.getByRole('button', { name: 'Related compliance pages' })
   await related.click()
   await expect(related).toHaveAttribute('aria-expanded', 'true')
