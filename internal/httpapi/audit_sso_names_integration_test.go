@@ -190,13 +190,18 @@ func TestAuditSSOActorNamesMountedPostgres(t *testing.T) {
 		t.Fatal("exact actor ID was not labelled with the sign-in name")
 	}
 
-	export, err := json.Marshal(map[string]any{"format": "json", "scope": map[string]any{"eventTypes": []string{}, "windowToken": filtered.WindowToken}})
+	export, err := json.Marshal(map[string]any{
+		"format": "json",
+		"scope": auditexport.Scope{
+			EventTypes: []string{eventType}, ActorID: person.user, WindowToken: filtered.WindowToken,
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	artifact := request(http.MethodPost, "/api/v1/audit-events/export", string(export), http.StatusCreated)
-	if bytes.Contains(artifact, []byte(signInName)) {
-		t.Fatal("audit export included the browser-only sign-in name")
+	if !bytes.Contains(artifact, []byte(person.event)) || bytes.Contains(artifact, []byte(signInName)) {
+		t.Fatal("audit export did not return the event without its browser-only sign-in name")
 	}
 	var retained bool
 	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM audit_events WHERE strpos(data::text,$1)>0) OR EXISTS(SELECT 1 FROM users WHERE display_name=$1)`, signInName).Scan(&retained); err != nil || retained {

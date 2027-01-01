@@ -43,6 +43,41 @@ func (f *TxCipherFactory) OpenOIDCDisplayInTx(ctx context.Context, tx pgx.Tx, bi
 	return openOIDCDisplay(dek, aad, sealed)
 }
 
+// BoundOIDCDisplay pairs display ciphertext with the exact identity selected by
+// an authorised reader.
+type BoundOIDCDisplay struct {
+	Binding OIDCDisplayContext
+	Sealed  SealedOIDCDisplay
+}
+
+// OpenOIDCDisplaysInTx opens one bounded page of display snapshots using the
+// instance DEK from the caller's read transaction. A malformed entry produces
+// a nil result at its position. The caller clears the returned plaintext.
+func (f *TxCipherFactory) OpenOIDCDisplaysInTx(ctx context.Context, tx pgx.Tx, snapshots []BoundOIDCDisplay) ([][]byte, error) {
+	if f == nil {
+		return nil, ErrEnvelopeUnavailable
+	}
+	dek, err := f.readEnvelopeDEK(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(dek)
+	opened := make([][]byte, len(snapshots))
+	for i, snapshot := range snapshots {
+		if err := ctx.Err(); err != nil {
+			for _, plain := range opened {
+				clear(plain)
+			}
+			return nil, err
+		}
+		aad, err := oidcDisplayAAD(f.instance, snapshot.Binding)
+		if err == nil {
+			opened[i], _ = openOIDCDisplay(dek, aad, snapshot.Sealed)
+		}
+	}
+	return opened, nil
+}
+
 // Rewrapping changes the wrapping key, not the DEK. A snapshot read is enough
 // here and avoids taking a second connection or changing login lock order.
 func (f *TxCipherFactory) readEnvelopeDEK(ctx context.Context, tx pgx.Tx) ([]byte, error) {
