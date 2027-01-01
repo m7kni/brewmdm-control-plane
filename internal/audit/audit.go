@@ -170,6 +170,7 @@ func KnownFoundationEventNames() []string {
 		string(FleetConfigResourceApplied),
 		"foundation.started",
 		"homebrew-inventory-observation-accepted",
+		string(HomebrewContainmentCleared),
 		"homebrew.containment-recorded",
 		"homebrew.containment-violation",
 		"homebrew.mirror-assignment.published",
@@ -1458,6 +1459,8 @@ type postgresAuditRecord struct {
 
 func postgresEvent(entry Entry) (postgresAuditRecord, error) {
 	switch typed := entry.(type) {
+	case homebrewClearanceEntry:
+		return typed.record()
 	case customAttributeDefinitionsPublishedEntry:
 		return typed.record()
 	case customRoleEntry:
