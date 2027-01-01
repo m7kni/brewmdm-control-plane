@@ -3582,6 +3582,34 @@ test('Change review withholds Library tools and search results without planning 
   ).toHaveCount(0)
 })
 
+test('row density selects three laptop heights from the list and account', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await page.goto('/devices')
+  const menu = page.getByRole('combobox', { name: 'Table density' })
+  const row = page.getByRole('row').filter({ hasText: 'Lab Mac' }).first()
+  const height = () =>
+    row.evaluate((tr) => Math.round(tr.getBoundingClientRect().height))
+  await expect(row).toBeVisible()
+  await expect.poll(height).toBe(36)
+  for (const [value, px] of [
+    ['dense', 28],
+    ['comfortable', 44],
+    ['compact', 36],
+  ] as const) {
+    await menu.selectOption(value)
+    await expect.poll(height).toBe(px)
+    await page.reload()
+    await expect(menu).toHaveValue(value)
+    await expect.poll(height).toBe(px)
+  }
+  await page.locator('summary.session-menu__summary:visible').click()
+  await page.getByRole('button', { name: 'Dense', exact: true }).click()
+  await expect(menu).toHaveValue('dense')
+  await expect.poll(height).toBe(28)
+})
+
 test('an operator signs in, moves through the shell and opens a device record', async ({
   page,
 }) => {

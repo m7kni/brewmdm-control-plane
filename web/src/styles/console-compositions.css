@@ -283,27 +283,27 @@
   padding-block: var(--space-1);
 }
 
-/* Desktop density changes data rows while keeping headers, controls and
-   narrow touch layouts at their normal size. */
+/* Density changes read-only rows. Let expanded content and form controls
+   grow rather than clipping them, and keep the touch layout independent. */
 @media (min-width: 40rem) and (pointer: fine) {
-  html[data-density='compact'] .ui-table-wrap [data-slot='table-body'] > tr {
-    height: var(--row-quiet);
+  html[data-density] {
+    --console-data-row: var(--row-table);
   }
-  html[data-density='comfortable']
-    .ui-table-wrap
-    [data-slot='table-body']
-    > tr {
-    height: var(--row-narrow);
+  html[data-density='dense'] {
+    --console-data-row: var(--row-quiet);
   }
-  html[data-density='compact']
-    .ui-table-wrap:not(.console-table--dense)
-    [data-slot='table-cell'] {
-    padding-block: calc(var(--space-1) / 2);
+  html[data-density='comfortable'] {
+    --console-data-row: var(--row-narrow);
   }
-  html[data-density='comfortable']
-    .ui-table-wrap:not(.console-table--dense)
-    [data-slot='table-cell'] {
-    padding-block: var(--space-2);
+  html[data-density] .ui-table-wrap [data-slot='table-body'] > tr {
+    height: var(--console-data-row);
+  }
+  html[data-density] .ui-table-wrap [data-slot='table-cell'] {
+    padding-block: 0;
+    vertical-align: middle;
+  }
+  html[data-density='dense'] .ui-table-wrap [data-slot='badge'] {
+    padding-block: 0;
   }
 }
 

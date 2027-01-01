@@ -281,6 +281,7 @@ function ShellFrame() {
         search={
           <>
             <GlobalSearchPalette />
+            <div id="console-density-panel" />
             {!deviceGroupScoped && <ShellHealthPill />}
             <ShellHelp />
             <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
