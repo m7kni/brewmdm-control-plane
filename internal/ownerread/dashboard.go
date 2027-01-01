@@ -220,9 +220,13 @@ FROM summary`).QueryRow(func(row pgx.Row) error {
 				if err := row.Scan(&tile.Running, &tile.Queued, &tile.RecentlyFailed, &observed, &failedAt, &operationID, &completed.Count, &completedBy); err != nil {
 					return fmt.Errorf("dashboard operations: %w", err)
 				}
-				completedBy = completedBy.UTC()
-				completed.ObservedAt = &completedBy
-				tile.CompletedFailures = &completed
+				// Only a drill-through needs a fixed end of the window. An empty
+				// dashboard must not acquire a new timestamp on every poll.
+				if completed.Count > 0 {
+					completedBy = completedBy.UTC()
+					completed.ObservedAt = &completedBy
+					tile.CompletedFailures = &completed
+				}
 				tile.ObservedAt = dashboardObservedAt(observed)
 				if failureTime := dashboardObservedAt(failedAt); failureTime != nil {
 					tile.LatestFailure = &DashboardOperationFailure{OperationID: operationID, ObservedAt: *failureTime}
