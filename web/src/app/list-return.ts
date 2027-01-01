@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react'
+import { useLayoutEffect, useRef, type MouseEvent } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
 
 type ListReturn = {
@@ -32,10 +32,10 @@ export function useListReturn(sessionIdentity: unknown) {
   const navigationType = useNavigationType()
   // A history entry keeps only the clicked link and the list's position. A
   // new session and a reload both start without any remembered records.
-  const entries = useMemo(
-    () => new Map<string, ListReturn>(),
-    [sessionIdentity],
-  )
+  const history = useRef(new Map<string, ListReturn>())
+  useLayoutEffect(() => {
+    history.current.clear()
+  }, [sessionIdentity])
 
   function rememberRow(event: MouseEvent<HTMLDivElement>) {
     if (
@@ -63,6 +63,7 @@ export function useListReturn(sessionIdentity: unknown) {
     )
       return
     const tableScrollTop = tableScroller(link, content)?.scrollTop
+    const entries = history.current
     entries.delete(key)
     entries.set(key, {
       href: link.href,
@@ -77,7 +78,8 @@ export function useListReturn(sessionIdentity: unknown) {
   useLayoutEffect(() => {
     const content = contentRef.current
     const scroll = content?.parentElement
-    const entry = navigationType === 'POP' ? entries.get(key) : undefined
+    const entry =
+      navigationType === 'POP' ? history.current.get(key) : undefined
     if (!entry || !content || !scroll) return
     let markedRow: Element | null = null
     let scrolled = false
@@ -121,7 +123,7 @@ export function useListReturn(sessionIdentity: unknown) {
       observer.disconnect()
       markedRow?.removeAttribute('data-returned-row')
     }
-  }, [entries, key, navigationType])
+  }, [sessionIdentity, key, navigationType])
 
   return { contentRef, rememberRow }
 }
