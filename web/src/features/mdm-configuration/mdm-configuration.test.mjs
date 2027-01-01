@@ -2069,6 +2069,103 @@ test(
 )
 
 test(
+  'optional Firewall booleans distinguish Apple defaults and save only explicit values',
+  { timeout: 60_000 },
+  async () => {
+    const configure = async (page) => {
+      await page
+        .getByRole('link', { name: 'New configuration', exact: true })
+        .first()
+        .click()
+      await page
+        .getByRole('region', { name: 'Starting points' })
+        .getByRole('button', { name: 'Firewall', exact: true })
+        .click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('com.example.firewall')
+    }
+    const next = (page) =>
+      page.getByRole('button', { name: 'Next: targets', exact: true }).click()
+    const save = async (page) => {
+      await page
+        .getByRole('button', { name: 'Save without assigning', exact: true })
+        .click()
+      await expect(
+        page.getByRole('link', { name: 'Open saved configuration' }),
+      ).toBeVisible()
+      return page.locator('html').getAttribute('data-last-profile')
+    }
+
+    await withTargetBuilder('?optional-booleans', async (page) => {
+      await configure(page)
+      for (const name of ['AllowSigned', 'AllowSignedApp']) {
+        const control = page.getByRole('combobox', { name, exact: true })
+        await expect(control.locator('option:checked')).toHaveText(
+          'Not set (Apple default is On)',
+        )
+      }
+      await next(page)
+      const contents = await save(page)
+      assert.match(contents, /<key>EnableFirewall<\/key><true\/>/u)
+      assert.doesNotMatch(contents, /<key>AllowSigned(?:App)?<\/key>/u)
+    })
+
+    await withTargetBuilder('?optional-booleans', async (page) => {
+      await configure(page)
+      const builtIn = page.getByRole('combobox', {
+        name: 'AllowSigned',
+        exact: true,
+      })
+      const downloaded = page.getByRole('combobox', {
+        name: 'AllowSignedApp',
+        exact: true,
+      })
+      const noDefault = page.getByRole('combobox', {
+        name: 'BlockAllIncoming',
+        exact: true,
+      })
+      await builtIn.selectOption({ label: 'Off' })
+      await downloaded.selectOption({ label: 'On' })
+      await noDefault.selectOption({ label: 'Not set' })
+      await next(page)
+      await page
+        .getByRole('button', { name: '‹ Configure', exact: true })
+        .click()
+      await expect(builtIn.locator('option:checked')).toHaveText('Off')
+      await expect(downloaded.locator('option:checked')).toHaveText('On')
+      await expect(noDefault.locator('option:checked')).toHaveText('Not set')
+      await next(page)
+      const contents = await save(page)
+      assert.match(contents, /<key>AllowSigned<\/key><false\/>/u)
+      assert.match(contents, /<key>AllowSignedApp<\/key><true\/>/u)
+      assert.doesNotMatch(contents, /<key>BlockAllIncoming<\/key>/u)
+    })
+
+    await withTargetBuilder('?optional-booleans-reader', async (page) => {
+      await configure(page)
+      await expect(
+        page.getByRole('combobox', { name: 'AllowSignedApp', exact: true }),
+      ).toBeVisible()
+      await next(page)
+      await expect(
+        page.getByRole('region', { name: 'Preview before publish' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('button', {
+          name: 'Save without assigning',
+          exact: true,
+        }),
+      ).toHaveCount(0)
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-profile-writes',
+        '0',
+      )
+    })
+  },
+)
+
+test(
   'all four Mac starting points open the editor prefilled and save cleanly including FileVault',
   { timeout: 60_000 },
   async () => {
@@ -2090,14 +2187,14 @@ test(
       await expect(
         page.getByRole('heading', { name: 'New Passcode:Settings' }),
       ).toBeVisible()
-      await expect(page.locator('#field-RequirePasscode')).toBeChecked()
+      await expect(page.locator('#field-RequirePasscode')).toHaveValue('true')
       await expect(page.locator('#field-MinimumLength')).toHaveValue('8')
       await expect(
         page.locator('#field-MaximumInactivityInMinutes'),
       ).toHaveValue('15')
       await expect(
-        page.locator('#field-RequireComplexPasscode'),
-      ).not.toBeChecked()
+        page.locator('#field-RequireComplexPasscode option:checked'),
+      ).toHaveText('Not set (Apple default is Off)')
       await expect(page.locator('#field-MaximumPasscodeAgeInDays')).toHaveValue(
         '',
       )
@@ -2138,8 +2235,10 @@ test(
         page.getByRole('heading', { name: 'New Firewall' }),
       ).toBeVisible()
       await expect(page.locator('#field-EnableFirewall')).toBeChecked()
-      await expect(page.locator('#field-EnableStealthMode')).not.toBeChecked()
-      await expect(page.locator('#field-BlockAllIncoming')).not.toBeChecked()
+      await expect(page.locator('#field-EnableStealthMode')).toHaveValue(
+        'false',
+      )
+      await expect(page.locator('#field-BlockAllIncoming')).toHaveValue('false')
       const preview = page.getByLabel('Configuration preview')
       await expect(preview).toContainText('<key>EnableFirewall</key><true/>')
       await expect(preview).toContainText(
@@ -2182,10 +2281,10 @@ test(
       await expect(
         page.getByRole('heading', { name: 'New System Policy Control' }),
       ).toBeVisible()
-      await expect(page.locator('#field-EnableAssessment')).toBeChecked()
+      await expect(page.locator('#field-EnableAssessment')).toHaveValue('true')
       await expect(
         page.locator('#field-AllowIdentifiedDevelopers'),
-      ).toBeChecked()
+      ).toHaveValue('true')
       const preview = page.getByLabel('Configuration preview')
       await expect(preview).toContainText('<key>EnableAssessment</key><true/>')
       await expect(preview).toContainText(
