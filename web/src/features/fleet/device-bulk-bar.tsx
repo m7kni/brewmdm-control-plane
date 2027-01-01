@@ -46,6 +46,7 @@ import {
   type BulkCommandReceipt,
 } from './bulk-command-delivery'
 import { BulkTagActions } from './device-bulk-tags'
+import { BulkExclusions, type BulkExcludedDevice } from './bulk-selection'
 import { BulkRunScriptAction } from './device-bulk-run-script'
 import type { ManagedScriptsApiClient } from '../managed-scripts/managed-scripts-api'
 import type { DeviceDetailsClient } from './device-details-api'
@@ -208,6 +209,7 @@ function bulkCommandRefusal(error: unknown) {
 /** Reviews one exact set of fleet rows and invokes their existing producers. */
 export function FleetMDMBulkActions({
   checkedRows,
+  hiddenRows = [],
   resultRows,
   resultLabel,
   resultComplete,
@@ -217,6 +219,7 @@ export function FleetMDMBulkActions({
   isCurrentSession,
 }: {
   readonly checkedRows: readonly AllDevicesRow[]
+  readonly hiddenRows?: readonly BulkExcludedDevice[]
   readonly resultRows: readonly AllDevicesRow[]
   readonly resultLabel: string | null
   readonly resultComplete: boolean
@@ -230,10 +233,13 @@ export function FleetMDMBulkActions({
     readonly context: string
   } | null>(null)
   const scope =
-    reviewScope !== null && reviewScope.context === reviewContext
+    reviewScope?.context === reviewContext
       ? reviewScope.kind
-      : null
-  if (scope === null && reviewScope !== null) setScope(null)
+      : checkedRows.length > 0
+        ? 'checked'
+        : null
+  if (reviewScope !== null && reviewScope.context !== reviewContext)
+    setScope(null)
   const [choice, setChoice] = useState<{
     readonly command: FleetCommand
     readonly signature: string
@@ -277,8 +283,10 @@ export function FleetMDMBulkActions({
         : []
   const scopeLabel = scope === 'result' ? resultLabel : 'Checked devices'
   const signature = JSON.stringify([
+    reviewContext,
     scope,
     scopeLabel,
+    hiddenRows.map(({ key }) => key),
     rows.map(({ key, platformValue, managementValue, selectable }) => [
       key,
       platformValue,
@@ -375,12 +383,24 @@ export function FleetMDMBulkActions({
     )
       return
     running.current = true
-    setSendProgress({ completed: 0, total: targets.length })
+    setSendProgress({
+      completed: 0,
+      total: targets.length + (scope === 'checked' ? hiddenRows.length : 0),
+    })
     // The app's in-session step-up prompt can now take focus on its own.
     setChoice(null)
     setResults(null)
-    const outcomes: BulkCommandResult[] = []
-    let skipped = targets.length - eligible
+    const exclusions = scope === 'checked' ? hiddenRows : []
+    const outcomes: BulkCommandResult[] = exclusions.map(
+      ({ key, name, reason }) => ({
+        key,
+        name,
+        outcome: `Skipped: ${reason}`,
+        enrolmentId: null,
+        receipt: null,
+      }),
+    )
+    let skipped = targets.length - eligible + exclusions.length
     let submitted = 0
     const current = () => active.current && isCurrentSession()
     const record = (
@@ -396,7 +416,10 @@ export function FleetMDMBulkActions({
         receipt,
       })
       if (current())
-        setSendProgress({ completed: outcomes.length, total: targets.length })
+        setSendProgress({
+          completed: outcomes.length,
+          total: targets.length + exclusions.length,
+        })
     }
     let stopped = false
     try {
@@ -476,17 +499,7 @@ export function FleetMDMBulkActions({
   )
     return null
   return (
-    <section className="fleet-bulk-bar" aria-label="Bulk MDM actions">
-      {canReviewChecked ? (
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={busy}
-          onClick={() => setReviewScope('checked')}
-        >
-          {`Review ${checkedRows.length} checked devices`}
-        </Button>
-      ) : null}
+    <>
       {resultLabel !== null ? (
         <Button
           variant="secondary"
@@ -516,17 +529,23 @@ export function FleetMDMBulkActions({
           aria-label={`MDM commands for ${scopeLabel ?? 'devices'}`}
         >
           {offered.map((item) => (
-            <Button
+            <span
               key={item.command}
-              variant="secondary"
-              size="sm"
-              disabled={
-                busy || !rows.some((row) => canUseFleetCommand(row, item))
+              className={
+                item.permission === 'restart' ? undefined : 'fleet-bulk-risk'
               }
-              onClick={() => void prepare(item)}
             >
-              {item.label}
-            </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={
+                  busy || !rows.some((row) => canUseFleetCommand(row, item))
+                }
+                onClick={() => void prepare(item)}
+              >
+                {item.label}
+              </Button>
+            </span>
           ))}
         </div>
       ) : null}
@@ -551,7 +570,7 @@ export function FleetMDMBulkActions({
           title={`${command.label} on multiple devices?`}
           actionLabel={`Queue ${command.label}`}
           object={{ kind: 'Selection', name: scopeLabel ?? 'Devices' }}
-          blastRadius={`${targets.length} device${targets.length === 1 ? '' : 's'} reviewed. Eligible: ${eligible}. Skipped: ${targets.length - eligible}. Only the listed eligible enrolments can be submitted.`}
+          blastRadius={`${targets.length + (scope === 'checked' ? hiddenRows.length : 0)} devices reviewed. Eligible: ${eligible}. Skipped: ${targets.length - eligible + (scope === 'checked' ? hiddenRows.length : 0)}. Only the listed eligible enrolments can be submitted.`}
           impact={{
             kind: 'fleet-change',
             description:
@@ -581,6 +600,7 @@ export function FleetMDMBulkActions({
               </li>
             ))}
           </ul>
+          {scope === 'checked' ? <BulkExclusions devices={hiddenRows} /> : null}
           {command.command === 'EnableLostMode' ? (
             <Field label="Lock screen message" id={messageId}>
               <input
@@ -614,7 +634,7 @@ export function FleetMDMBulkActions({
           />
         </details>
       ) : null}
-    </section>
+    </>
   )
 }
 
@@ -654,6 +674,7 @@ export function bulkTargets(rows: readonly AllDevicesRow[]) {
 
 export interface DevicesBulkBarProps {
   readonly rows: readonly AllDevicesRow[]
+  readonly hiddenRows?: readonly BulkExcludedDevice[]
   readonly hasCapability: (capability: ConsoleCapability) => boolean
   readonly deviceGroupScoped?: boolean
   readonly offerRename?: boolean
@@ -680,6 +701,7 @@ export interface DevicesBulkBarProps {
   readonly mdmTargetCache: MDMTargetCache
   readonly onChanged: () => Promise<void>
   readonly onClear: () => void
+  readonly onOpenOperation?: (href: string) => void
   /** Results outlive the bar: retiring clears the selection that shows it. */
   readonly onNotice: (notice: string, receiptLinks?: ReactNode) => void
 }
@@ -687,6 +709,7 @@ export interface DevicesBulkBarProps {
 /** The only place list actions start; each confirms in its existing dialog. */
 export function DevicesBulkBar({
   rows,
+  hiddenRows = [],
   hasCapability,
   deviceGroupScoped = false,
   offerRename = false,
@@ -701,6 +724,7 @@ export function DevicesBulkBar({
   mdmTargetCache,
   onChanged,
   onClear,
+  onOpenOperation,
   onNotice: setNotice,
 }: DevicesBulkBarProps) {
   const platform = rows[0]?.platformValue
@@ -709,6 +733,13 @@ export function DevicesBulkBar({
     rows.length <= fleetBulkSelectionLimit &&
     rows.every((row) => row.selectable && row.platformValue === platform)
   const { agents } = bulkTargets(allowedSelection ? rows : [])
+  const noAgent = rows.flatMap(({ key, name, agent }) =>
+    agent === null || agent.authorityStatus !== 'active'
+      ? [{ key, name, reason: 'No active agent enrolment.' }]
+      : [],
+  )
+  const operationHref = operationTargetHref(agents.map(({ id }) => id))
+  const [operationReview, setOperationReview] = useState(false)
   const agentPlatform = platform === 'macos' || platform === 'linux'
   const canRetire =
     allowedSelection && agentPlatform && hasCapability('device.revoke')
@@ -721,11 +752,19 @@ export function DevicesBulkBar({
   const canGroup = allowedSelection && hasCapability('device-groups.manage')
   const canChangeGroup = canGroup && groupTargets.length === rows.length
   const canInventory =
-    platform !== 'linux' && hasCapability('operations.create')
+    allowedSelection &&
+    platform !== 'linux' &&
+    hasCapability('operations.create')
   // The capability gates the controls; the server checks authority and
   // eligibility per enrolment. A refusal is reported as not queued.
-  const canSync = platform !== 'linux' && hasCapability('mdm.remote-operations')
-  const canDestroy = platform !== 'linux' && hasCapability('device.destructive')
+  const canSync =
+    allowedSelection &&
+    platform !== 'linux' &&
+    hasCapability('mdm.remote-operations')
+  const canDestroy =
+    allowedSelection &&
+    platform !== 'linux' &&
+    hasCapability('device.destructive')
   // Bulk rename sends the native request. Do not use the page's cached
   // endpoint correlations as rename targets, even in a mixed selection.
   const nativeRenameTargets = [
@@ -797,15 +836,25 @@ export function DevicesBulkBar({
     mdmCommand === 'rename' ||
     mdmCommand === 'bluetooth-on' ||
     mdmCommand === 'bluetooth-off'
-  const mdmReviewCounts = `${serverDecides ? 'Targeted' : 'Eligible'}: ${commandTargets.length}. Skipped: ${rows.length - commandTargets.length}.`
-  const skippedDetail =
-    mdmCommand === 'rename'
-      ? rows.some((row) => row.agent !== null)
-        ? ' Endpoint records are not included in bulk rename.'
-        : ''
-      : unresolvedMDM === 0
-        ? ''
-        : ` ${unresolvedMDM} checked device${unresolvedMDM === 1 ? ' has' : 's have'} no resolvable active MDM enrolment.`
+  const unused = new Set(commandTargets.map(({ enrolmentId }) => enrolmentId))
+  const mdmExcluded = rows.flatMap(({ key, name, agent, mdm: enrolled }) => {
+    const enrolledId =
+      enrolled?.enrolmentId ??
+      (agent === null ? null : mdmTargetCache.get(agent.id))
+    const reason =
+      mdmCommand === 'rename' && agent !== null
+        ? 'Bulk rename uses native MDM records only.'
+        : enrolledId != null && unused.delete(enrolledId)
+          ? null
+          : enrolledId != null &&
+              commandTargets.some(
+                ({ enrolmentId }) => enrolmentId === enrolledId,
+              )
+            ? 'This enrolment is already listed.'
+            : 'No eligible active MDM enrolment.'
+    return reason === null ? [] : [{ key, name, reason }]
+  })
+  const mdmReviewCounts = `${serverDecides ? 'Targeted' : 'Eligible'}: ${commandTargets.length}. Skipped: ${mdmExcluded.length + hiddenRows.length}.`
   const [destructiveChoice, setDestructive] = useState<{
     readonly action: DestructiveAction
     readonly resolution: NonNullable<typeof resolution>
@@ -1141,53 +1190,59 @@ export function DevicesBulkBar({
   }
 
   return (
-    <section
-      className="fleet-bulk-bar"
-      aria-label="Bulk actions for checked devices"
-    >
+    <>
       <p className="fleet-bulk-bar__count" role="status">
-        {rows.length} device{rows.length === 1 ? '' : 's'} checked
-        {!allowedSelection ? ' Select devices from one platform only.' : ''}
+        {rows.length + hiddenRows.length} device
+        {rows.length + hiddenRows.length === 1 ? '' : 's'} checked
+        {!allowedSelection
+          ? ' Select devices from one platform for other actions.'
+          : ''}
       </p>
-      <p>
-        Changing the view or refreshing clears these checks, not submitted
-        commands.
-      </p>
-      {canRetire && agents.length > retireLimit ? (
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled
-          disabledReason={`Retire supports at most ${retireLimit} agent devices at a time.`}
-        >
-          Retire
-        </Button>
-      ) : canRetire ? (
-        <DeviceRetirementControl
-          devices={agents}
-          resolveDevice={api.getDevice}
-          retireDevices={api.retireDevices}
-          onRetired={async (result) => {
-            setNotice(
-              retiredDevicesMessage(result.receipt.members.length, agents),
-            )
-            onClear()
-            await onChanged()
-          }}
-        />
-      ) : null}
       {canRunOperation ? (
         <Button
           variant="secondary"
           size="sm"
-          href={operationTargetHref(agents.map((device) => device.id))}
+          href={rows.length + hiddenRows.length > 1 ? undefined : operationHref}
+          onClick={
+            rows.length + hiddenRows.length > 1
+              ? () => setOperationReview(true)
+              : undefined
+          }
           disabled={agents.length === 0}
           disabledReason="Operations run on agent-enrolled devices."
         >
           Run operation
         </Button>
       ) : null}
-      {canInventory || canSync || canDestroy || canRename || canBluetooth ? (
+      <ConfirmWithBlastRadius
+        open={operationReview && canRunOperation}
+        title="Review devices for this operation"
+        actionLabel="Continue to operation"
+        object={{ kind: 'Selection', name: `${agents.length} agent devices` }}
+        blastRadius={`Only the listed agent devices will be offered in the operation form. Skipped: ${noAgent.length + hiddenRows.length}.`}
+        impact={{
+          kind: 'fleet-change',
+          description: 'Choose and confirm the operation on the next screen.',
+        }}
+        onCancel={() => setOperationReview(false)}
+        onConfirm={() => {
+          if (agents.length > 0) onOpenOperation?.(operationHref)
+        }}
+        confirmDisabled={agents.length === 0}
+      >
+        <ul
+          aria-label="Devices for the operation"
+          className="fleet-bulk-targets"
+        >
+          {rows
+            .filter(({ agent }) => agent?.authorityStatus === 'active')
+            .map(({ key, name }) => (
+              <li key={key}>{name}</li>
+            ))}
+        </ul>
+        <BulkExclusions devices={[...hiddenRows, ...noAgent]} />
+      </ConfirmWithBlastRadius>
+      {canInventory || canSync || canRename || canBluetooth ? (
         <div className="fleet-bulk-bar__menu">
           <Button
             variant="secondary"
@@ -1268,31 +1323,55 @@ export function DevicesBulkBar({
                     ),
                   )
                 : null}
-              {canDestroy
-                ? (Object.keys(destructiveLabels) as DestructiveAction[]).map(
-                    (action) => (
-                      <Button
-                        key={action}
-                        variant="ghost"
-                        size="sm"
-                        disabled={(target === null && !bulkReady) || mdmBusy}
-                        disabledReason="Check devices that each have one active MDM enrolment."
-                        onClick={() => {
-                          setMDMMenuOpen(false)
-                          void (bulkReady
-                            ? reviewBulkDestructive(action)
-                            : reviewDestructiveCommand(action))
-                        }}
-                      >
-                        {destructiveLabels[action]}
-                      </Button>
-                    ),
-                  )
-                : null}
             </div>
           ) : null}
         </div>
       ) : null}
+      <div className="fleet-bulk-risk fleet-bulk-bar__menu-items">
+        {canRetire && agents.length > retireLimit ? (
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled
+            disabledReason={`Retire supports at most ${retireLimit} agent devices at a time.`}
+          >
+            Retire
+          </Button>
+        ) : canRetire ? (
+          <DeviceRetirementControl
+            devices={agents}
+            resolveDevice={api.getDevice}
+            retireDevices={api.retireDevices}
+            onRetired={async (result) => {
+              setNotice(
+                retiredDevicesMessage(result.receipt.members.length, agents),
+              )
+              onClear()
+              await onChanged()
+            }}
+          />
+        ) : null}
+        {canDestroy
+          ? (Object.keys(destructiveLabels) as DestructiveAction[]).map(
+              (action) => (
+                <Button
+                  key={action}
+                  variant="ghost"
+                  size="sm"
+                  disabled={(target === null && !bulkReady) || mdmBusy}
+                  disabledReason="Check devices that each have one active MDM enrolment."
+                  onClick={() => {
+                    void (bulkReady
+                      ? reviewBulkDestructive(action)
+                      : reviewDestructiveCommand(action))
+                  }}
+                >
+                  {destructiveLabels[action]}
+                </Button>
+              ),
+            )
+          : null}
+      </div>
       {bulkDestructive?.targets === null ? (
         <p role="status">{`Verifying MDM enrolments: ${verifiedCount} of ${bulkDestructive.resolution.targets.length} devices verified.`}</p>
       ) : destructive?.review === null ? (
@@ -1331,6 +1410,7 @@ export function DevicesBulkBar({
         ) : (
           <BulkTagActions
             rows={rows}
+            hiddenRows={hiddenRows}
             client={tagsClient}
             onChanged={onChanged}
             onNotice={setNotice}
@@ -1343,6 +1423,7 @@ export function DevicesBulkBar({
       (!deviceGroupScoped || hasCapability('fleet.read')) ? (
         <BulkRunScriptAction
           rows={rows}
+          hiddenRows={hiddenRows}
           client={scriptsClient}
           onNotice={setNotice}
         />
@@ -1368,7 +1449,7 @@ export function DevicesBulkBar({
             commandTargets.length === 1 ? 'MDM enrolment' : 'MDM enrolment set',
           name: `${commandTargets.length} exact enrolment ${commandTargets.length === 1 ? 'ID' : 'IDs'}`,
         }}
-        blastRadius={`${mdmReviewCounts} The console will submit requests only for the listed MDM enrolments.${skippedDetail}`}
+        blastRadius={`${mdmReviewCounts} The console will submit requests only for the listed MDM enrolments.`}
         impact={{
           kind: 'fleet-change',
           description:
@@ -1404,6 +1485,7 @@ export function DevicesBulkBar({
             settings accept this. Others are refused and listed in the result.
           </p>
         ) : null}
+        <BulkExclusions devices={[...hiddenRows, ...mdmExcluded]} />
         <ul
           className="fleet-bulk-targets"
           aria-label="Exact MDM devices for this command"
@@ -1421,6 +1503,7 @@ export function DevicesBulkBar({
           key={bulkDestructive.targets.map((item) => item.enrolmentId).join()}
           action={bulkDestructive.action}
           targets={bulkDestructive.targets}
+          reviewNotes={<BulkExclusions devices={hiddenRows} />}
           api={api}
           busy={mdmBusy}
           setBusy={setMDMBusy}
@@ -1436,6 +1519,7 @@ export function DevicesBulkBar({
           deviceName={target.name}
           serialNumber={destructive.review.serialNumber}
           platform={target.platform}
+          reviewNotes={<BulkExclusions devices={hiddenRows} />}
           api={api}
           busy={mdmBusy}
           setBusy={setMDMBusy}
@@ -1483,6 +1567,7 @@ export function DevicesBulkBar({
           if (groupAction !== null) void changeMembership(groupAction)
         }}
       >
+        <BulkExclusions devices={hiddenRows} />
         <Field id="devices-bulk-group" label="Group">
           <NativeSelect
             id="devices-bulk-group"
@@ -1525,6 +1610,6 @@ export function DevicesBulkBar({
           </p>
         )}
       </ConfirmWithBlastRadius>
-    </section>
+    </>
   )
 }

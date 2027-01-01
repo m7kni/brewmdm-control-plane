@@ -985,14 +985,15 @@ const osColumn = {
   render: (row) => row.os,
 }
 
-test('Table options stay off by default', () => {
+test('Tables keep headings visible by default and leave card and dense modes optional', () => {
   const markup = renderToStaticMarkup(
     createElement(Table, {
       ...tableBase,
       columns: [{ key: 'name', header: 'Device', render: (row) => row.name }],
     }),
   )
-  assert.doesNotMatch(markup, /console-table/)
+  assert.match(markup, /console-table--sticky/)
+  assert.doesNotMatch(markup, /console-table--(dense|cards)/)
   assert.doesNotMatch(markup, /data-label/)
 })
 

@@ -1,6 +1,6 @@
 import { observationConfig } from './lib/console-observation'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button as PublishedButton } from '@m7kni/ui'
+import { Button as PublishedButton, NativeSelect } from '@m7kni/ui'
 import { createPortal } from 'react-dom'
 import { DisplayControl } from './app/Navigation'
 import mark from './app/brewmdm-mark.svg'
@@ -11,7 +11,11 @@ import {
 } from './auth-client'
 import { Button, Icon, Panel, Timestamp } from './components'
 import { useAccountElevation } from './features/auth/account-elevation'
-import { useAppearancePreference, useDisplayDensity } from './lib/appearance'
+import {
+  displayDensities,
+  useAppearancePreference,
+  useDisplayDensity,
+} from './lib/appearance'
 import { subscribeUnauthenticated } from './lib/session-signal'
 import { enrolPagePath } from './lib/user-enrolment'
 import {
@@ -433,7 +437,7 @@ function AuthenticatedSession({
             />
             <DisplayControl
               heading="Display density"
-              options={['compact', 'comfortable'] as const}
+              options={displayDensities}
               value={density}
               onChange={changeDensity}
             />
@@ -498,7 +502,34 @@ function AuthenticatedSession({
       </div>
     </details>
   )
-  return target === null ? content : createPortal(content, target)
+  const densityPanel = target?.ownerDocument.getElementById(
+    'console-density-panel',
+  )
+  return (
+    <>
+      {target === null ? content : createPortal(content, target)}
+      {densityPanel &&
+        createPortal(
+          <NativeSelect
+            aria-label="Table density"
+            value={density}
+            onChange={(event) => {
+              const next = displayDensities.find(
+                (option) => option === event.target.value,
+              )
+              if (next) changeDensity(next)
+            }}
+          >
+            {displayDensities.map((option) => (
+              <option key={option} value={option}>
+                {option[0].toUpperCase() + option.slice(1)}
+              </option>
+            ))}
+          </NativeSelect>,
+          densityPanel,
+        )}
+    </>
+  )
 }
 
 function sessionEndHintStorage(): Storage | null {

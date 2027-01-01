@@ -111,7 +111,11 @@ export function testPageOrder(chromium, width) {
           )
           const actions = [
             ...document.querySelectorAll('.console-page-header__actions'),
-          ].map((node) => box(node).top)
+          ].map((node) => ({
+            top: box(node).top,
+            left: box(node).left,
+            inline: node.closest('.console-page-header') !== null,
+          }))
           return {
             headings: document.querySelectorAll('h1').length,
             sideways:
@@ -119,6 +123,7 @@ export function testPageOrder(chromium, width) {
               document.querySelector('main').clientWidth,
             titleTop: box(title)?.top,
             titleBottom: box(title)?.bottom,
+            titleRight: box(title)?.right,
             tabsTop: box(nav).top,
             navRight: box(nav).right,
             mainLeft: box(document.querySelector('main')).left,
@@ -139,7 +144,15 @@ export function testPageOrder(chromium, width) {
         if (narrow && layout.titleTop < layout.tabsBottom - 1) {
           faults.push(`${path}: picker overlaps title`)
         }
-        if (layout.actions.some((top) => top < layout.titleBottom - 1)) {
+        if (
+          layout.actions.some(
+            ({ top, left, inline }) =>
+              top < layout.titleBottom - 1 &&
+              (!inline ||
+                left < layout.titleRight ||
+                top < layout.titleTop - 8),
+          )
+        ) {
           faults.push(`${path}: actions above the title`)
         }
         if (layout.sideways > 0) {

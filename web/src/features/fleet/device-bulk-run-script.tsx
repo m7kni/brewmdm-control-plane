@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button } from '../../components'
+import { BulkExclusions, type BulkExcludedDevice } from './bulk-selection'
 import type { AllDevicesRow } from './all-devices-model'
 import {
   managedScriptLimits,
@@ -37,10 +38,12 @@ export function bulkRunScriptTargets(rows: readonly AllDevicesRow[]): {
 /** Queues one managed script run across every checked active Mac. */
 export function BulkRunScriptAction({
   rows,
+  hiddenRows = [],
   client,
   onNotice,
 }: {
   readonly rows: readonly AllDevicesRow[]
+  readonly hiddenRows?: readonly BulkExcludedDevice[]
   readonly client?: Pick<ManagedScriptsApiClient, 'list' | 'runNow'>
   readonly onNotice: (notice: string) => void
 }) {
@@ -67,6 +70,18 @@ export function BulkRunScriptAction({
         open={open}
         devices={devices}
         skippedCount={skipped}
+        reviewNotes={
+          <BulkExclusions
+            devices={[
+              ...hiddenRows,
+              ...rows.flatMap(({ key, name, agent }) =>
+                devices.some(({ id }) => id === agent?.id)
+                  ? []
+                  : [{ key, name, reason: 'No active Mac agent.' }],
+              ),
+            ]}
+          />
+        }
         client={client}
         onClose={() => setOpen(false)}
         onQueued={onNotice}

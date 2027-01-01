@@ -920,7 +920,7 @@ function ScriptDetail({
             <>
               {runnable ? (
                 <Button
-                  variant="primary"
+                  variant="secondary"
                   size="sm"
                   onClick={() => {
                     setRunNowError('')

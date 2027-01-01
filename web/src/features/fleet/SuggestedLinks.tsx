@@ -127,7 +127,9 @@ export function SuggestedLinksPage() {
       ) : state === 'failed' ? (
         <Panel>
           Could not load suggested links.{' '}
-          <Button onClick={refresh}>Try again</Button>
+          <Button variant="secondary" onClick={refresh}>
+            Try again
+          </Button>
         </Panel>
       ) : state === 'disabled' ? (
         <p>MDM is unavailable.</p>
@@ -265,6 +267,7 @@ export function SuggestedLinkReview({
             : 'Could not check for a suggested link.'}
         </p>
         <Button
+          variant="secondary"
           onClick={() => {
             setOutcome('ready')
             refresh()

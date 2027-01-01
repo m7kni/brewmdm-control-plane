@@ -493,6 +493,11 @@
   border-radius: var(--radius-control);
 }
 
+.fleet-bulk-bar:empty,
+.fleet-bulk-bar[data-more='closed'] .fleet-bulk-risk {
+  display: none;
+}
+
 .fleet-bulk-bar__count,
 .fleet-bulk-bar__notice {
   margin: 0;
@@ -652,7 +657,7 @@ main:has(.fleet-inventory) .console-page-header__description {
 
 /* Give Compact inventory space back from the shell and toolbar gutters.
    Keep the warning, search, action targets and count at their usual sizes. */
-html[data-density='compact'] main:has(.fleet-inventory) {
+html:is([data-density='compact'], [data-density='dense']) main:has(.fleet-inventory) {
   & > [data-slot='app-shell-subheader'] {
     margin-block-start: var(--space-2);
   }
@@ -858,7 +863,7 @@ html[data-density='compact'] main:has(.fleet-inventory) {
 /* Compact laptop rows keep short values together and leave variable
    identifiers, group lists and expanded evidence free to wrap. */
 @media (min-width: 64rem) and (pointer: fine) {
-  html[data-density='compact'] .fleet-inventory .fleet-table {
+  html[data-density] .fleet-inventory .fleet-table {
     & :is([data-slot='table-cell'], [data-slot='table-head']) {
       padding-inline: var(--space-1);
       font-size: var(--font-size-sm);
@@ -866,7 +871,7 @@ html[data-density='compact'] main:has(.fleet-inventory) {
     }
 
     & [data-slot='table-cell'] {
-      padding-block: calc(var(--space-1) / 2);
+      padding-block: 0;
       line-height: 1.35;
     }
 
@@ -918,10 +923,26 @@ html[data-density='compact'] main:has(.fleet-inventory) {
       padding-inline: var(--space-1);
     }
 
+    & [data-label='Last seen'] details:not([open]) {
+      display: inline-block;
+      margin-inline-start: var(--space-1);
+      vertical-align: middle;
+    }
+
+    & [data-label='Last seen'] summary {
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    & [data-label='Last seen'] summary svg {
+      width: var(--space-8);
+    }
+
     & [data-label='Last seen'] .fleet-muted {
       font-size: var(--font-size-xs);
       line-height: 1.25;
-      text-wrap: balance;
+      white-space: nowrap;
     }
 
     /* Pending ADE adds a management badge and a longer status label.

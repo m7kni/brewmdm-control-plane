@@ -62,7 +62,7 @@ h1,h2,h3,p{margin:4px 0 8px}h1{font-size:24px}h2{font-size:20px}
 button,summary{padding:6px 12px;border:1px solid var(--edge);border-radius:6px;background:var(--surface);color:var(--ink)}
 .ui-table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;background:var(--surface)}
 th,td{text-align:left;padding:2px 10px;border-bottom:1px solid var(--edge);white-space:nowrap}
-th{height:36px;background:var(--panel)}td{height:1.75rem}html[data-replay-density=comfortable] td{height:2.75rem}
+th{height:36px;background:var(--panel)}td{height:2.25rem}html[data-replay-density=dense] td{height:1.75rem}html[data-replay-density=comfortable] td{height:2.75rem}
 dialog[open],.replay-dialog{position:fixed;inset:10vh 0 auto;margin:auto;z-index:20;width:min(560px,92vw);max-height:80vh;overflow:auto;background:var(--surface);padding:20px;border-radius:12px;box-shadow:0 0 0 100vmax #08262866}
 `,
     },
@@ -80,7 +80,11 @@ function attributes(raw: Record<string, unknown>) {
   // Translate known states into constants. Never forward style or data attributes.
   if ('data-density' in raw)
     result['data-replay-density'] =
-      raw['data-density'] === 'comfortable' ? 'comfortable' : 'compact'
+      raw['data-density'] === 'comfortable'
+        ? 'comfortable'
+        : raw['data-density'] === 'dense'
+          ? 'dense'
+          : 'compact'
   if ('open' in raw) result.open = raw.open === null ? null : ''
   if (raw.class === null) result.class = null
   if (typeof raw.class === 'string')

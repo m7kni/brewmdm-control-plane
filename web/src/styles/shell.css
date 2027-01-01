@@ -241,7 +241,37 @@
   gap: var(--space-1);
 }
 
+/* Keep one line stable while independent checks settle. Routine alerts
+   appear only in the header and never add a row. */
+.platform-health-slot {
+  flex: 1 1 0;
+  height: var(--space-8);
+  min-width: 0;
+}
+
+.platform-alert-list {
+  overflow-y: auto;
+}
+
+.platform-alert-list li,
+.platform-alert-context {
+  padding-block: var(--space-3);
+  border-bottom: var(--console-hairline) solid var(--color-border-default);
+  overflow-wrap: anywhere;
+}
+
+.platform-alert-list a {
+  display: block;
+  width: fit-content;
+  margin-block-start: var(--space-1);
+  text-decoration: underline;
+}
+
 .platform-health-banner {
+  box-sizing: border-box;
+  height: var(--space-8);
+  align-items: center;
+  overflow: hidden;
   display: flex;
   gap: var(--space-3);
   padding: var(--space-1) var(--space-3);
@@ -253,7 +283,7 @@
 }
 
 .platform-health-banner__dismiss {
-  align-self: flex-start;
+  align-self: center;
   white-space: nowrap;
   margin-inline-start: auto;
   padding: calc(var(--space-1) / 2) var(--space-2);
@@ -266,6 +296,13 @@
   font-weight: var(--font-weight-regular);
   line-height: 1.45;
   cursor: pointer;
+}
+
+button.platform-health-pill {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding-inline: 0;
 }
 
 .platform-health-pill {
@@ -341,28 +378,23 @@
 }
 
 .platform-health-banner > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
   font-size: var(--font-size-sm);
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-/* Short alerts share a line with their remedies. */
 .platform-health-banner ul {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-5);
+  align-items: center;
+  gap: var(--space-5);
   padding-inline-start: 0;
   list-style: none;
+  white-space: nowrap;
 }
 
-.platform-health-banner summary {
-  cursor: pointer;
-  text-decoration: underline;
+.platform-health-banner li {
+  flex: none;
 }
 
 .platform-health-banner a {
@@ -455,19 +487,19 @@
 }
 
 /* Tighten the workspace without shrinking action targets or clipping descriptions. */
-html[data-density='compact'] .console-v2-shell {
+html:is([data-density='compact'], [data-density='dense']) .console-v2-shell {
   --console-section-gap: var(--space-2);
 }
 
-html[data-density='compact'] .console-v2-shell__section-heading {
+html:is([data-density='compact'], [data-density='dense']) .console-v2-shell__section-heading {
   margin-block-end: var(--space-1);
 }
 
-html[data-density='compact'] .console-v2-shell__page-actions:not(:empty) {
+html:is([data-density='compact'], [data-density='dense']) .console-v2-shell__page-actions:not(:empty) {
   margin-block-start: var(--space-2);
 }
 
-html[data-density='compact'] .console-page-header__title {
+html:is([data-density='compact'], [data-density='dense']) .console-page-header__title {
   font-size: var(--font-size-2xl);
 }
 
@@ -480,11 +512,11 @@ html[data-density='compact'] .console-page-header__title {
 }
 
 @media (width >= 56rem) {
-  html[data-density='compact'] .console-navigation a {
+  html:is([data-density='compact'], [data-density='dense']) .console-navigation a {
     min-height: calc(var(--space-6) + var(--space-1));
   }
 
-  html[data-density='compact']
+  html:is([data-density='compact'], [data-density='dense'])
     .console-navigation
     .console-navigation__section {
     margin-block: calc(var(--space-1) / 2);
@@ -785,4 +817,27 @@ html[data-density='compact'] .console-page-header__title {
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+/* The alert region uses free header space on a laptop. Late warnings
+   cannot displace the list, its current row or an open confirmation. */
+.console-v2-shell [data-slot='app-shell-search']:has(.platform-health-slot) {
+  min-width: 0;
+  flex: 1 1 0;
+}
+@media (width < 64rem) {
+  .console-v2-shell [data-slot='app-shell-search']:has(.platform-health-slot) {
+    flex-basis: 100%;
+  }
+  .platform-health-slot {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+#console-density-panel {
+  width: calc(var(--space-16) * 2);
+}
+@media (max-width: 56rem) {
+  #console-density-panel { display: none; }
 }

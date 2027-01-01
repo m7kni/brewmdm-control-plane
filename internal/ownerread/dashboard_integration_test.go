@@ -479,7 +479,7 @@ func TestDashboardUsesRecordedPushExpiryAndInvalidDeclarationReport(t *testing.T
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO mdm_devices(device_channel_id,authentication_generation) VALUES ('dashboard-mdm-device',gen_random_uuid())`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type) VALUES ($1,'dashboard-mdm-device','dashboard-mdm-device','device')`, enrolment); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,enabled,token_update_tally,topic,push_magic,token_hex) VALUES ($1,'dashboard-mdm-device','dashboard-mdm-device','device',true,1,'topic','magic','aa')`, enrolment); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO mdm_declaration_status_reports(id,enrolment_id,report,report_digest,authentication_generation) VALUES ($1,$2,'{}'::jsonb,decode(repeat('ab',32),'hex'),(SELECT device.authentication_generation FROM mdm_enrolments enrolment JOIN mdm_devices device ON device.device_channel_id=enrolment.device_channel_id WHERE enrolment.id=$2))`, report, enrolment); err != nil {
@@ -520,7 +520,7 @@ func TestDashboardUsesRecordedPushExpiryAndInvalidDeclarationReport(t *testing.T
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO mdm_devices(device_channel_id,authentication_generation) VALUES ('dashboard-valid-device',gen_random_uuid())`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type) VALUES ($1,'dashboard-valid-device','dashboard-valid-device','device')`, validEnrolment); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,enabled,token_update_tally,topic,push_magic,token_hex) VALUES ($1,'dashboard-valid-device','dashboard-valid-device','device',true,1,'topic','magic','aa')`, validEnrolment); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO mdm_declaration_status_reports(id,enrolment_id,report,report_digest,authentication_generation) VALUES ($1,$2,'{}'::jsonb,decode(repeat('cd',32),'hex'),(SELECT device.authentication_generation FROM mdm_enrolments enrolment JOIN mdm_devices device ON device.device_channel_id=enrolment.device_channel_id WHERE enrolment.id=$2))`, validReport, validEnrolment); err != nil {
@@ -535,6 +535,13 @@ func TestDashboardUsesRecordedPushExpiryAndInvalidDeclarationReport(t *testing.T
 	withNewerValid, err := service.Dashboard(ctx, owner)
 	if err != nil || withNewerValid.MDMDeclarations == nil || withNewerValid.MDMDeclarations.Invalid != 2 || withNewerValid.MDMDeclarations.ObservedAt == nil || !withNewerValid.MDMDeclarations.ObservedAt.Equal(invalidObservedAt) {
 		t.Fatalf("newer valid report changed failure freshness: %+v, %v", withNewerValid.MDMDeclarations, err)
+	}
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE mdm_enrolments SET enabled=false,token_update_tally=0,topic=NULL,push_magic=NULL,token_hex=NULL WHERE id=$1`, enrolment); err != nil {
+		t.Fatal(err)
+	}
+	inactive, err := service.Dashboard(ctx, owner)
+	if err != nil || inactive.MDMDeclarations == nil || inactive.MDMDeclarations.Invalid != 0 || inactive.MDMDeclarations.FirstIdentifier != nil || inactive.MDMDeclarations.FirstInvalid != nil {
+		t.Fatalf("inactive enrolment counted: %+v, %v", inactive.MDMDeclarations, err)
 	}
 }
 
@@ -555,7 +562,7 @@ func TestDashboardIgnoresDeclarationReportFromEarlierAuthenticationGeneration(t 
 	}
 	enrolment := uuid.New()
 	exec(`INSERT INTO mdm_devices(device_channel_id,authentication_generation) VALUES ('dashboard-reenrol-device',gen_random_uuid())`)
-	exec(`INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type) VALUES ($1,'dashboard-reenrol-device','dashboard-reenrol-device','device')`, enrolment)
+	exec(`INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,enabled,token_update_tally,topic,push_magic,token_hex) VALUES ($1,'dashboard-reenrol-device','dashboard-reenrol-device','device',true,1,'topic','magic','aa')`, enrolment)
 	report := func(digest string) {
 		t.Helper()
 		id := uuid.New()

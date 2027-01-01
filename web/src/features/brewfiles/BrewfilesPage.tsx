@@ -470,11 +470,11 @@ export function BrewfilesPage() {
       render: (item) =>
         item.compiledPolicyRevision === null ? (
           <Badge tone="neutral" dot>
-            Activation: not activated
+            Not activated
           </Badge>
         ) : (
           <Badge tone="success" dot>
-            Activation: signed revision {item.compiledPolicyRevision}
+            Signed revision {item.compiledPolicyRevision}
           </Badge>
         ),
     },

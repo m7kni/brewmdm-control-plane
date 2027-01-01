@@ -58,9 +58,14 @@ async function install(page, origin) {
 
 async function show(page, origin, path) {
   await page.goto(origin + path)
+  const alerts = page.getByRole('button', { name: /^Platform health WARN/u })
+  await expect(alerts).toBeInViewport()
+  await alerts.click()
   await expect(
-    page.getByRole('region', { name: 'Platform health needs attention' }),
+    page.getByRole('dialog').getByText(/OSV advisory provider is failing/u),
   ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
   await page.evaluate(async () => {
     await document.fonts.ready
   })
@@ -187,8 +192,19 @@ test(
                 .getByRole('button', { name: 'Related software' })
                 .click()
             } else {
-              await expect(moreFilters).toBeHidden()
+              const before = await page
+                .locator('tbody tr')
+                .first()
+                .boundingBox()
+              await expect(dependencies).toBeHidden()
+              await moreFilters.click()
               await expect(dependencies).toBeVisible()
+              assert.equal(
+                (await page.locator('tbody tr').first().boundingBox())?.y,
+                before?.y,
+              )
+              await moreFilters.click()
+              await expect(dependencies).toBeHidden()
             }
             await expect(columns).toBeVisible()
             await expect(

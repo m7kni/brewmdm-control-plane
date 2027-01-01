@@ -221,7 +221,7 @@ export function OperationsTable({
         header: 'Operation',
         primary: true,
         render: (operation) => (
-          <div>
+          <div className="operation-list-name">
             <Link
               className="operations-page__link operations-page__operation-name"
               to={`/activity/operations/${encodeURIComponent(operation.operationId)}`}
@@ -234,11 +234,14 @@ export function OperationsTable({
                 </span>
               </span>
             </Link>
-            <IdentifierCopy
-              variant="ghost"
-              label="operation ID"
-              value={operation.operationId}
-            />
+            <details>
+              <summary> ID </summary>
+              <IdentifierCopy
+                variant="ghost"
+                label="operation ID"
+                value={operation.operationId}
+              />
+            </details>
             {operation.campaign === undefined ? null : (
               <Link
                 to={`/activity/campaigns/${encodeURIComponent(operation.campaign.campaignId)}`}
@@ -261,11 +264,7 @@ export function OperationsTable({
       {
         key: 'state',
         header: 'State',
-        render: (operation) => (
-          <Badge dot tone={operationStateTone(operation)}>
-            Operation: {operationStatePresentation(operation)}
-          </Badge>
-        ),
+        render: (operation) => <OperationStateBadge operation={operation} />,
       },
       {
         key: 'createdAt',
@@ -282,7 +281,28 @@ export function OperationsTable({
         key: 'targetCounts',
         header: 'Targets',
         render: (operation) => (
-          <OperationTargetProgress operation={operation} />
+          <details className="operation-list-progress">
+            <summary>
+              {operation.targetCounts.succeeded} succeeded ·{' '}
+              {operation.targetCounts.failed} failed ·{' '}
+              {operation.targetCounts.queued +
+                operation.targetCounts.offered +
+                operation.targetCounts.acknowledged +
+                operation.targetCounts.running}{' '}
+              pending
+              {operation.targetCounts.cancelled +
+                operation.targetCounts.targetAuthorityRevoked +
+                operation.targetCounts.expired >
+              0
+                ? ' · ' +
+                  (operation.targetCounts.cancelled +
+                    operation.targetCounts.targetAuthorityRevoked +
+                    operation.targetCounts.expired) +
+                  ' not run'
+                : null}
+            </summary>
+            <OperationTargetProgress operation={operation} />
+          </details>
         ),
       },
       {
@@ -291,7 +311,8 @@ export function OperationsTable({
         render: (operation) =>
           mayCancel && canCancelOperationSummary(operation) ? (
             <PublishedButton
-              variant="destructive"
+              variant="outline"
+              size="sm"
               onClick={() => onCancel(operation)}
               disabled={busy}
             >
@@ -1085,15 +1106,13 @@ export function operationFactItems(
 
 export function OperationStateBadge({
   operation,
-  showPrefix = true,
 }: {
-  readonly operation: OperationSummaryV1
-  readonly showPrefix?: boolean
+  readonly operation: Pick<OperationSummaryV1, 'state' | 'targetCounts'>
 }) {
+  const { label, tone } = operationStatePresentation(operation)
   return (
-    <Badge dot tone={operationStateTone(operation)}>
-      {showPrefix ? 'Operation: ' : ''}
-      {operationStatePresentation(operation)}
+    <Badge dot tone={tone}>
+      {label}
     </Badge>
   )
 }
@@ -1706,19 +1725,12 @@ function toLocalDateTime(value: string | undefined): string {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16)
 }
 
-function operationStateTone(operation: OperationSummaryV1): BadgeProps['tone'] {
-  if (operation.state === 'terminal')
-    return operation.targetCounts.failed > 0 ? 'danger' : 'neutral'
-  if (operation.state === 'cancelled') return 'warn'
-  return 'info'
-}
-
 function targetDispositionBadge(
   disposition: OperationDetailV1['targets'][number]['terminalDisposition'],
 ) {
   return (
     <Badge dot tone={targetDispositionTone(disposition)}>
-      Disposition: {terminalDispositionPresentation(disposition)}
+      {terminalDispositionPresentation(disposition)}
     </Badge>
   )
 }
@@ -1809,7 +1821,8 @@ function targetStateTone(
   if (state === 'succeeded') return 'success'
   if (state === 'failed' || state === 'target-authority-revoked')
     return 'danger'
-  if (state === 'cancelled' || state === 'expired') return 'warn'
+  if (state === 'cancelled') return 'neutral'
+  if (state === 'expired') return 'warn'
   return 'info'
 }
 

@@ -66,7 +66,11 @@ export function FleetCheckInStrip({
   const [open, setOpen] = useState(false)
   const hours = device.checkInHours
   if (hours === undefined)
-    return <div className="fleet-muted">Agent check-in history unavailable</div>
+    return (
+      <div className="fleet-muted" title="Agent check-in history unavailable">
+        <span className="sr-only">Agent check-in </span>history unavailable
+      </div>
+    )
 
   const observed = [...hours].flatMap((value, index) =>
     value === '+' ? [index] : [],

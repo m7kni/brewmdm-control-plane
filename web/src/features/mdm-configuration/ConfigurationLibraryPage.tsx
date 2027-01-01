@@ -112,7 +112,108 @@ function libraryColumns(
   groups: AssignedGroupsState,
   librarySearch: string,
   platforms: ReadonlyMap<LibraryItem, string>,
+  detailed: boolean,
 ): readonly TableColumn<LibraryItem, LibrarySortKey>[] {
+  if (!detailed)
+    return [
+      {
+        key: 'name',
+        header: 'Name',
+        primary: true,
+        sortKey: 'name',
+        render: (item) => (
+          <Link
+            to={detailPath(item)}
+            state={{ librarySearch }}
+            className="console-row-name"
+            title={`${displayName(item)} · ${revisionText(item.revisionId)}`}
+          >
+            {displayName(item)}
+          </Link>
+        ),
+      },
+      {
+        key: 'worst',
+        header: 'State',
+        sortKey: 'state',
+        render: (item) => (
+          <StatusWord status={statusWord(item.worst)} note={stateNote(item)} />
+        ),
+      },
+      {
+        key: 'kind',
+        header: 'Kind',
+        sortKey: 'kind',
+        render: (item) => (
+          <span
+            title={[kindText(item).main, kindText(item).sub]
+              .filter(Boolean)
+              .join(' · ')}
+          >
+            {item.kind === 'profile' ? 'Profile' : 'Declaration'}
+          </span>
+        ),
+      },
+      {
+        key: 'targets',
+        header: 'Targets',
+        render: (item) => (
+          <Link
+            to={detailPath(item)}
+            state={{ librarySearch, openDeliveryEvidence: true }}
+            title={deploymentText(item)}
+            aria-label={`Delivery evidence for ${displayName(item)}`}
+          >
+            {item.targets.total}
+            <span className="sr-only">
+              {' '}
+              {item.targets.total === 1
+                ? 'assigned target'
+                : 'assigned targets'}
+              . {deploymentText(item)}
+            </span>
+          </Link>
+        ),
+      },
+      {
+        key: 'layerAssignments',
+        header: 'Assigned to',
+        render: (item) => (
+          <Link
+            to={detailPath(item) + '#assignments'}
+            state={{ librarySearch }}
+            title={assignedText(item)}
+            aria-label={assignedText(item)}
+          >
+            {item.standingPlatforms?.length
+              ? 'All devices (standing)'
+              : item.layerAssignments &&
+                  (item.layerAssignments.groups ||
+                    item.layerAssignments.devices)
+                ? [
+                    item.layerAssignments.groups
+                      ? `${item.layerAssignments.groups} group layer${item.layerAssignments.groups === 1 ? '' : 's'}`
+                      : '',
+                    item.layerAssignments.devices
+                      ? `${item.layerAssignments.devices} device layer${item.layerAssignments.devices === 1 ? '' : 's'}`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : targetsText(item)}
+          </Link>
+        ),
+      },
+      {
+        key: 'updatedAt',
+        header: 'Updated',
+        sortKey: 'updated',
+        initialDirection: 'descending',
+        render: (item) => (
+          <Timestamp value={{ kind: 'rfc3339', value: item.updatedAt }} />
+        ),
+      },
+    ]
   return [
     {
       key: 'name',
@@ -271,11 +372,33 @@ export function ConfigurationLibraryView({
       .catch(() => {}) // The library stays available if catalogue metadata is withheld.
     return () => controller.abort()
   }, [loaded])
+  const [detailed, setDetailed] = useState(false)
   const rows = loaded === null ? [] : libraryRows(loaded.items, view, platforms)
   return (
     <ListPage
       eyebrow="Library"
       title="Configuration"
+      toolbarActions={
+        <>
+          <PublishedButton
+            size="sm"
+            variant="outline"
+            aria-pressed={detailed}
+            onClick={() => setDetailed(!detailed)}
+          >
+            {detailed ? 'Summary columns' : 'Detail columns'}
+          </PublishedButton>
+          <PublishedButton
+            size="sm"
+            variant="ghost"
+            focusableWhenDisabled
+            disabled={state.kind === 'loading'}
+            onClick={onRetry}
+          >
+            Refresh
+          </PublishedButton>
+        </>
+      }
       description="Profiles and declarations with assignment totals and links to delivery evidence."
       actions={
         <ConfigurationHeaderActions
@@ -284,12 +407,12 @@ export function ConfigurationLibraryView({
         />
       }
       filters={
-        loaded === null ? undefined : (
+        loaded === null && state.kind !== 'loading' ? undefined : (
           <LibraryFilters
             query={query}
             view={view}
             shown={rows.length}
-            total={loaded.items.length}
+            total={loaded?.items.length}
             onChange={update}
           />
         )
@@ -336,6 +459,7 @@ export function ConfigurationLibraryView({
         </section>
       ) : (
         <LoadedLibrary
+          detailed={detailed}
           library={loaded}
           librarySearch={location.search}
           rows={rows}
@@ -344,28 +468,30 @@ export function ConfigurationLibraryView({
           onSortChange={(sort) => update({ sort })}
         />
       )}
-      <div className="flex flex-wrap gap-4 px-6 py-3 text-sm">
-        <Link
-          className="ui-inline-link"
-          to="/library/configuration/new?family=profile"
-        >
-          New profile
-        </Link>
-        <Link
-          className="ui-inline-link"
-          to="/library/configuration/new?family=declaration"
-        >
-          New declaration
-        </Link>
-        <Link className="ui-inline-link" to={consoleHref('mdm-declarations')}>
-          Declaration diagnostics
-        </Link>
-        {canReadProfileTools ? (
-          <Link className="ui-inline-link" to="/library/configuration/import">
-            Profile history and policy tools
+      {state.kind !== 'loading' && (
+        <div className="flex flex-wrap gap-4 px-6 py-3 text-sm">
+          <Link
+            className="ui-inline-link"
+            to="/library/configuration/new?family=profile"
+          >
+            New profile
           </Link>
-        ) : null}
-      </div>
+          <Link
+            className="ui-inline-link"
+            to="/library/configuration/new?family=declaration"
+          >
+            New declaration
+          </Link>
+          <Link className="ui-inline-link" to={consoleHref('mdm-declarations')}>
+            Declaration diagnostics
+          </Link>
+          {canReadProfileTools ? (
+            <Link className="ui-inline-link" to="/library/configuration/import">
+              Profile history and policy tools
+            </Link>
+          ) : null}
+        </div>
+      )}
     </ListPage>
   )
 }
@@ -380,18 +506,18 @@ function LibraryFilters({
   readonly query: string
   readonly view: LibraryView
   readonly shown: number
-  readonly total: number
+  readonly total?: number
   readonly onChange: (change: Partial<LibraryView>) => void
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-center gap-2">
       <label className="sr-only" htmlFor="configuration-search">
         Search configurations
       </label>
       <Input
         id="configuration-search"
-        className="font-mono sm:w-64"
-        placeholder="Name, identifier or platform"
+        className="font-mono sm:w-48"
+        placeholder="Search configurations"
         value={query}
         onChange={(event) => onChange({ search: event.target.value })}
       />
@@ -431,13 +557,16 @@ function LibraryFilters({
         ))}
       </NativeSelect>
       <span className="ml-auto font-mono text-xs text-ink-muted">
-        {libraryCountText(shown, total, view.sort)}
+        {total === undefined
+          ? 'Loading…'
+          : libraryCountText(shown, total, view.sort)}
       </span>
     </div>
   )
 }
 
 function LoadedLibrary({
+  detailed,
   library,
   librarySearch,
   rows,
@@ -445,6 +574,7 @@ function LoadedLibrary({
   sort,
   onSortChange,
 }: {
+  readonly detailed: boolean
   readonly library: Library
   readonly librarySearch: string
   readonly rows: readonly LibraryItem[]
@@ -455,10 +585,6 @@ function LoadedLibrary({
   const { state: groups } = useAssignedGroups()
   return (
     <>
-      <StatStrip
-        stats={statCells(libraryStats(library.items))}
-        className="grid grid-cols-3 [&>*]:px-2 [&>*]:py-2 sm:[&>*]:px-3"
-      />
       {library.status === 'partial' ? (
         <p role="status" className="px-6 py-2 text-sm">
           <StatusWord status="warn" note="partial" />
@@ -466,11 +592,15 @@ function LoadedLibrary({
       ) : null}
       <Table
         caption="Configurations"
-        columns={libraryColumns(groups, librarySearch, platforms)}
+        columns={libraryColumns(groups, librarySearch, platforms, detailed)}
         rows={rows}
         rowKey={(item) => `${item.kind}:${item.id}`}
         sort={sort}
         onSortChange={onSortChange}
+      />
+      <StatStrip
+        stats={statCells(libraryStats(library.items))}
+        className="grid grid-cols-3 [&>*]:px-2 [&>*]:py-2 sm:[&>*]:px-3"
       />
       <p className="m-0 px-6 py-3 text-sm text-ink-muted">
         Target and delivery totals read{' '}

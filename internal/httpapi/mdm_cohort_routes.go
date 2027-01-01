@@ -166,8 +166,14 @@ func (r mdmCohortRoutes) respond(w http.ResponseWriter, value any, err error) {
 	writeNoStoreJSON(w, http.StatusOK, value)
 }
 func marshalCohortResponse(value any) []byte { raw, _ := json.Marshal(value); return raw }
+
+type cohortPreviewInput struct {
+	cohort.Request
+	Draft *cohort.Draft `json:"draft,omitempty"`
+}
+
 func (r mdmCohortRoutes) preview(w http.ResponseWriter, request *http.Request) {
-	var input cohort.Request
+	var input cohortPreviewInput
 	if !r.body(w, request, &input) {
 		return
 	}
@@ -175,7 +181,12 @@ func (r mdmCohortRoutes) preview(w http.ResponseWriter, request *http.Request) {
 	if !ok {
 		return
 	}
-	value, err := r.config.Service.Preview(request.Context(), session, input)
+	if input.Draft != nil {
+		value, err := r.config.Service.DraftImpact(request.Context(), session, input.Request, *input.Draft)
+		r.respond(w, value, err)
+		return
+	}
+	value, err := r.config.Service.Preview(request.Context(), session, input.Request)
 	r.respond(w, value, err)
 }
 func (r mdmCohortRoutes) previewPage(w http.ResponseWriter, request *http.Request) {
