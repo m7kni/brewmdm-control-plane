@@ -2221,7 +2221,7 @@ for (const theme of ['light', 'dark']) {
           await timeline
             .getByRole('button', { name: 'View', exact: true })
             .click()
-          await timeline.getByRole('link', { name: eventId }).click()
+          await details.getByRole('link', { name: eventId }).click()
           await expect(page).toHaveURL(
             `${origin}${auditPath}?eventId=${eventId}`,
           )
