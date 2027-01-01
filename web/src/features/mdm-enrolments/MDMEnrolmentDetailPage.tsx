@@ -1503,8 +1503,7 @@ function EnrolmentDetail({
     const current = { active: true, generation: 0 }
     visit.current = current
     void Promise.resolve().then(() => {
-      if (standalone && current.active && current.generation === 0)
-        void load()
+      if (standalone && current.active && current.generation === 0) void load()
     })
     return () => {
       current.active = false
