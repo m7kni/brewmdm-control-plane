@@ -1334,7 +1334,7 @@ test(
 )
 
 test(
-  'duplicate identities stay distinct and filter changes clear checked devices',
+  'duplicate identities stay distinct and filters retain the checked identity',
   { timeout: 60_000 },
   async (t) => {
     const page = await browser.newPage({ serviceWorkers: 'block' })
@@ -1375,6 +1375,12 @@ test(
       .getByRole('searchbox', { name: 'Search', exact: true })
       .fill('LAB-MAC-01')
     await check(checks).toHaveCount(1)
+    await check(checks.first()).toBeChecked()
+    await check(names.first()).toHaveAttribute(
+      'href',
+      new RegExp('/devices/' + duplicates[0].id),
+    )
+    await checks.first().uncheck()
     await check(checks.first()).not.toBeChecked()
 
     const exports = page
