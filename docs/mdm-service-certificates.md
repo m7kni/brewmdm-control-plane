@@ -157,7 +157,7 @@ matching and uses the configured validity period instead.
   excludes unreadable or superseded observations and macOS user channels. An
   absent row is not evidence that a certificate is absent or revoked.
 
-In **Settings > Features > Device inventory** (`/settings/features`), use
+In **Settings > All settings > Features > Device inventory** (`/settings/features`), use
 **Ask devices for their certificates every**
 (`mdm.inventory.certificateListCadenceSeconds`) to set how often the maintenance
 sweep asks an eligible device for its list. Use **Certificate expiry warning (days)**
@@ -168,7 +168,7 @@ individual enrolment's warning or a service certificate's renewal window.
 The settings view requires `governance.read`; changes require a signed-in
 browser session with `governance.mutate`.
 
-To receive alerts, use **Settings > Notifications** (`/settings/notifications`,
+To receive alerts, use **Settings > All settings > Notifications** (`/settings/notifications`,
 `notifications.manage`) to subscribe a destination to **Device certificate
 expiring or expired** (`mdm.device-certificate.expiry`). Subscribe before you
 need the warning: a new subscription does not replay earlier alerts.

@@ -77,7 +77,7 @@ new PostgreSQL cluster. Make a new preview, check it and publish that one.
 
 The server signs every policy with a private key that it creates and seals under
 `BREWMDM_POLICY_WRAPPING_KEY`. A Mac learns the public key when it enrols and refuses policy signed with
-any other. **Settings > All settings > Policy signing key** shows each key, its fingerprint and how many devices
+any other. **Settings > Setup > Policy signing key** shows each key, its fingerprint and how many devices
 hold it.
 
 - **Change key** creates a new key for Macs that enrol from then on. Enrolled Macs keep the key they hold

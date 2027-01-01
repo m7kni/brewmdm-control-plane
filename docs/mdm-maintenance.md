@@ -41,7 +41,7 @@ failure remains visible until the server can evaluate the manifest again.
 - The server raises a push certificate alarm at 60, 30, 14 and 7 days
   before expiry and once expired. A repeated pass within the same window
   does not repeat the alarm for that expiry. Subscribe to
-  `mdm.credential.expiring` in **Settings > Notifications**. See the
+  `mdm.credential.expiring` in **Settings > All settings > Notifications**. See the
   [renewal calendar](guide/self-hosting/renewal-calendar.md) for the
   other credentials to monitor.
 

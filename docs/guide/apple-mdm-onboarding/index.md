@@ -19,8 +19,7 @@ Apple MDM must already be configured on the server before you can use the
 push certificate setup in the console. Confirm that the instance has a verified
 customer record if you use the default signing service.
 
-1. As an Owner, open **Settings > Setup**. Under **Apple push certificate**,
-   select **Set up push certificate**.
+1. As an Owner, open **Settings > Push certificate**.
 2. Select **Create signing request**, then **Download signed request**. The
    private key stays in the control plane. If signing fails after BrewMDM saves
    the request, correct the fault and select **Recover pending request**.
@@ -54,8 +53,9 @@ Business about the devices assigned to its MDM server.
 
 ## Choose an enrolment method
 
-Open **Enrolment > Add a device**. Choose a platform for the methods it supports,
-or open [Enrolment links](#send-an-enrolment-link) to invite someone directly.
+Open **Devices > Add devices**. [Choose the device’s situation](../getting-started/index.md#5-enrol-a-test-device),
+then its platform. To invite someone directly, open [Enrolment links](#send-an-enrolment-link)
+on the same page.
 
 - **Manual MDM profile** is available for Mac, iPhone or iPad, Apple TV and Apple Vision.
   As an Owner, download the profile for the chosen platform. Confirm your
@@ -72,7 +72,7 @@ or open [Enrolment links](#send-an-enrolment-link) to invite someone directly.
   If your enrolment profile skips Location Services, an iPhone or iPad without
   a cellular connection keeps its factory time zone. Set
   [a default time zone](../../operator-guide.md#set-a-default-time-zone-for-iphones-and-ipads)
-  in **Settings > Features** to correct it at each enrolment.
+  in **Settings > All settings > Features** to correct it at each enrolment.
 - **Agent** enrolment is a separate Mac management channel. Installing or
   approving the agent does not enrol the Mac in Apple MDM, and installing an
   MDM profile does not enrol the agent. When the
@@ -151,7 +151,7 @@ record can prevent deletion of the target group; see
 
 ## Account-driven enrolment
 
-Use **Settings > Features > Account-driven enrolment** to choose separately
+Use **Settings > All settings > Features > Account-driven enrolment** to choose separately
 for Mac, iPhone and iPad. **User Enrolment** is the default for personal
 devices. Apple limits inventory to the managed context and identifies the
 enrolment by EnrollmentID. **Device Enrolment** is for organisation devices
@@ -190,7 +190,7 @@ The enrolment exchange does not create a console account or session.
 Use this for a Mac, iPhone or iPad. You need `mdm.enrolment-links.manage`,
 included in the Owner and Admin roles.
 
-1. Open **Enrolment > Add a device > Enrolment links**. Choose **Platform**
+1. Open **Devices > Add devices > Enrolment links**. Choose **Platform**
    and set **Expiry** to a preset or a custom date and time within the next
    30 days. The default is 24 hours. The 30-day preset expires 60 seconds
    short of 30 days to allow for clock differences.
@@ -217,13 +217,13 @@ before sending a link.
 The Mac page offers device enrolment. For personal devices that need Apple
 User Enrolment, see [account-driven enrolment](#account-driven-enrolment).
 
-1. Under **Settings > Features > Enrolment page**, check **Let people enrol their
+1. Under **Settings > All settings > Features > Enrolment page**, check **Let people enrol their
    own Mac**. It starts on. To restrict access, enter SCIM group IDs in
    **Limit the enrolment page to directory groups**. An active user must belong
    to at least one listed group. An empty list allows every active user.
 2. Check the [portal routes](../self-hosting/network-and-tls.md#employee-enrolment-portal-routes)
-   on the public origin. In **Enrolment > Add a device**, select **Mac**, then
-   **Sign-in page**. Use **Open the Mac enrolment page** to get the address
+   on the public origin. In **Devices > Add devices**, select **Already in use**,
+   then **Mac**. Use **Open the Mac enrolment page** to get the address
    to share. People sign in at `/enrol` with their work account.
 
 On the Mac, use **Download enrolment profile** if offered. Open the download
@@ -246,7 +246,7 @@ assignment and sync happen before the device checks in. In **All devices**,
 **ADE pending** is still only an assignment. Look for an MDM enrolment there to
 confirm the device joined.
 
-An Owner can choose **Manage ADE token** in **Enrolment > Automated**. Select **Create certificate**
+An Owner can choose **Manage ADE token** in **Devices > Add devices > Automated**. Select **Create certificate**
 and download the public certificate. The private key stays on the instance.
 Upload the certificate to your service in Apple Business and download the server token.
 Choose the `.p7m` file in BrewMDM and select **Check token**. Verify the service name,

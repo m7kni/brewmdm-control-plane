@@ -13,7 +13,7 @@ replaces admission policy.
 
 ## Check package availability
 
-In **Software > Packages**, choose **Formulae** or **Casks** and open a
+In **Software > Installed**, choose **Formulae** or **Casks** and open a
 package. With `catalogue.requests.read`, you can read **Package availability**
 for macOS and Linux on ARM64 and x86_64. The list uses the full tap and package
 name. Without it the console cannot look up the package.
@@ -30,7 +30,7 @@ your agents have reported.
 
 ## Decide what is allowed
 
-Open **Software > Admission** to review the active policy. Formulae and casks
+Open **Software > Rules** to review the active policy. Formulae and casks
 have separate lists. **Open** admits packages by default, subject to policy
 restrictions. **Allowlist** restricts admission to packages named by the policy.
 An allowed package is not necessarily required, and listing a package as
@@ -47,7 +47,7 @@ does not clear a prior breach.
 
 ## Upgrade a package on a Mac
 
-Open a Mac under **Devices**, choose **Software** and select **Upgrade** beside an
+Open a Mac under **Devices > All devices**, choose **Software** and select **Upgrade** beside an
 outdated formula or cask. The new operation starts with that Mac, package kind,
 identity and upgrade action selected. The installed and target versions are the
 Mac's last reported values; they disappear from the form if you change the matching
@@ -56,12 +56,12 @@ For a cask, choose whether to skip or include self-updating applications.
 
 ## Change one formula on Linux
 
-Open **Devices**, choose a Linux device and open **Software**. Choose
+Open **Devices > All devices**, choose a Linux device and open **Software**. Choose
 **Upgrade** beside an outdated formula or **Remove** beside an installed one.
 To install a formula, enter its full name in **Formula to install**, for
 example `homebrew/core/tree`, then choose **Install tree**.
 
-You can also start in **Software > Packages**. Open a formula with a full tap
+You can also start in **Software > Installed**. Open a formula with a full tap
 name, then choose one Linux device. The console checks that device’s inventory
 before showing the available actions. If the device has no active session
 that supports changes, update its Linux agent, let it check in and refresh
@@ -77,7 +77,7 @@ the next inventory report to verify the installed version.
   would move a dependency above the ceiling. Check the ceiling and the
   newest available version.
 - The agent can hold an upgrade while a blocking app runs or during quiet
-  hours. Check **Software > Upgrade safety** for the last reported reason.
+  hours. Check **Software > Updates > Upgrade safety** for the last reported reason.
 - An install or upgrade needs a current bottle for the Linux architecture.
   If a bottle disappears after you confirm, the operation waits and other
   eligible work can proceed. A removal needs no bottle.
@@ -128,7 +128,7 @@ for devices left out at creation. Before retrying, follow the
 
 ## Declare package lists in Brewfiles
 
-Use **Software > Brewfiles** when you want a reviewable package list for the
+Use **Software > Catalogue > Brewfiles** when you want a reviewable package list for the
 fleet, a group or a device. Under **Deployment scope**, choose **Fleet default**,
 **One saved group** or **One device**. The fleet default is selected for a new
 Brewfile and applies to current and future devices where no more specific target
@@ -155,7 +155,7 @@ for that distinction.
 
 ## Set Homebrew variables and proxies
 
-In **Software > Homebrew settings**, choose **New configuration** to publish
+In **Software > Rules > Homebrew settings**, choose **New configuration** to publish
 variables and proxies to the fleet or one saved group. **Fleet default** is
 selected for a new configuration. For **One saved group**, select the group
 and review its exact revision. Clearing the group leaves the target incomplete;
@@ -165,7 +165,7 @@ configuration state by device** for what each device acknowledged and reported.
 
 ## Read version intent and drift separately
 
-**Software > Version locks** shows immutable manifests, signed advisory
+**Software > Updates > Version locks** shows immutable manifests, signed advisory
 assignments and observed drift. An assignment can travel in signed effective
 policy without becoming an enforcement rule. An application receipt concerns
 a particular assignment; it does not prove the Mac still matches it. Matching
@@ -239,7 +239,7 @@ Mac has fetched the new policy and reported on it.
 
 ## Separate observed taps from managed tap operations
 
-**Software > Taps** is an inventory view of tap names found in package
+**Software > Catalogue > Taps** is an inventory view of tap names found in package
 identities. A name appearing there does not grant permission to use a tap, and
 an absent name is not proof that its repository is absent from the Mac.
 

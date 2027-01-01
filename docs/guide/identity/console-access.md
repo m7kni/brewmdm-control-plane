@@ -23,7 +23,7 @@ active connection, not by email or display name. Just-in-time admission is off
 by default. Assign the provider subject in **People and roles** or provision
 the person through the directory (SCIM) with a mapped group. If the provider
 already restricts who can use the application, an Owner or Admin signed in to
-**Settings > Authentication** can enable just-in-time admission. An eligible new
+**Settings > People and roles > Authentication** can enable just-in-time admission. An eligible new
 subject gets the Auditor role on first verified sign-in. This does not give a
 role to a directory user with **No role** or reinstate a disabled identity.
 
@@ -162,13 +162,13 @@ completion, while a standing assignment follows its current published group
 membership.
 
 Scoped script runners (`scripts.run` with `fleet.read`) can open
-**Library > Scripts** to see live approved revisions and run them on eligible
+**Configuration > Scripts and checks** to see live approved revisions and run them on eligible
 Macs inside their assigned groups, even when the approving assignment targets a
 different group. List, detail, history and direct links omit drafts, script
 bodies, unrelated assignments, unrelated group names and other devices' output.
 Scheduled script runs and automatic retries stay tied to their assigned groups.
 
-In **Signed packages**, Owners, Admins and fleet-wide Operators can install any
+In **Software > Catalogue > Signed packages**, Owners, Admins and fleet-wide Operators can install any
 approved catalogue package on a Mac without a standing assignment or offer. A
 group-limited person sees only approved packages assigned or offered to at least
 one visible Mac, with device counts, delivery results and request history
@@ -204,7 +204,7 @@ administrators keep unrestricted editing.
 
 ## Use saved Homebrew checks
 
-As an Owner or Admin, open **Library > Commands** and choose **Save a vetted
+As an Owner or Admin, open **Configuration > Commands** and choose **Save a vetted
 command**. Choose the default devices for the `doctor` check. Open the saved
 check to assign groups or choose **Associate schedule** to link an existing
 schedule. A group assignment pins its published revision; update the assignment
@@ -247,7 +247,7 @@ current stored membership. For a mapped group, the membership change,
 role updates and provisioning audit record commit together. See the
 [SCIM API reference](../../api/reference/scim.md) for the group routes.
 
-In **Settings > Authentication**, open **SCIM provisioning** to map a directory
+In **Settings > People and roles > Authentication**, open **SCIM provisioning** to map a directory
 group to Admin, Operator, Auditor or an active custom role. Choose which devices
 that role covers. An Admin mapping must be fleet-wide. The directory cannot grant
 Owner or take control of an Owner or the emergency identity.
@@ -283,7 +283,7 @@ for session lifetime and elevation details.
 
 ## Give automation a separate credential
 
-Choose a credential in **Settings > API tokens** according to the job.
+Choose a credential in **Settings > People and roles > API tokens** according to the job.
 
 - For broad administration, open **New agent credential**. **Full access** is
   preselected for both Owners and Admins. A full [agent credential](../../agent-credentials.md)
@@ -304,7 +304,7 @@ Choose a credential in **Settings > API tokens** according to the job.
 
 ### Issue an API token with selected actions
 
-1. As an active Owner or Admin, open **Settings > API tokens > New agent credential**
+1. As an active Owner or Admin, open **Settings > People and roles > API tokens > New agent credential**
    and switch from **Full access** to selected actions.
 2. Name the token, choose an expiry and select only the actions the job needs.
    Include the supporting reads below. Choose the fleet or eligible device groups.
@@ -349,7 +349,7 @@ unless it also requested the run.
 
 ### Review, rotate or revoke a selected token
 
-In **Settings > API tokens**, review the token's actions, device scope and expiry.
+In **Settings > People and roles > API tokens**, review the token's actions, device scope and expiry.
 Select **Show API token audit log** to search or filter recent activity. The log
 records actions at the time of each event and attributes use to the issuer and
 credential, without recording the secret. Device groups and expiry reflect the token now.
