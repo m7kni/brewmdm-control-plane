@@ -22,6 +22,7 @@ import { correlatedMDMEnrolmentId } from '../mdm-configuration/load-device-mdm-i
 import { MDMCommandReceiptLink } from '../mdm-enrolments/MDMCommandHistory'
 import { RunScriptOnDeviceAction } from '../managed-scripts/DeviceScriptRunsSection'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { LinkedEnrolmentActions } from './linked-enrolment-actions'
 
 export type RemoteOperationFailure =
   | { readonly kind: 'refused'; readonly message: string }
@@ -97,11 +98,19 @@ export function DeviceActionsMenu({
     !appleMDMDisabled &&
     platform === 'macos' &&
     hasCapability('operations.create')
+  const allowDestructive = hasCapability('device.destructive')
+  const allowRetirement = hasCapability('identity.manage')
+  const allowLostMode = hasCapability('mdm.lost-mode.manage')
+  const showLinkedActions =
+    !linux &&
+    !appleMDMDisabled &&
+    authorityStatus === 'active' &&
+    (allowDestructive || allowRetirement || allowLostMode)
   const { read, outcome } = useDeviceMDMRead(
     api,
     deviceId,
     mdmAttempt,
-    opened && (showMDMFleetChange || canDiscoverInventory),
+    opened && (showMDMFleetChange || canDiscoverInventory || showLinkedActions),
   )
   const inventoryEnrolmentId =
     open && canDiscoverInventory && outcome === 'read' && read !== null
@@ -151,13 +160,18 @@ export function DeviceActionsMenu({
     (isOpen: boolean) => setConfirmation('script', isOpen),
     [setConfirmation],
   )
+  const onLinkedConfirmation = useCallback(
+    (isOpen: boolean) => setConfirmation('linked-mdm', isOpen),
+    [setConfirmation],
+  )
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
         if (!next && confirmations.current.size > 0) return
         if (next) {
-          if (opened && canDiscoverInventory) refreshMDM()
+          if (opened && (canDiscoverInventory || showLinkedActions))
+            refreshMDM()
           setOpened(true)
         }
         setOpen(next)
@@ -285,6 +299,25 @@ export function DeviceActionsMenu({
                       />
                     ) : null}
                   </section>
+                ) : null}
+                {showLinkedActions ? (
+                  <LinkedEnrolmentActions
+                    deviceId={deviceId}
+                    deviceName={deviceName}
+                    mdm={outcome === 'read' ? (read?.mdm ?? null) : null}
+                    pending={outcome === null}
+                    failed={outcome === 'failed'}
+                    api={api}
+                    allowDestructive={allowDestructive}
+                    allowRetirement={allowRetirement}
+                    allowLostMode={allowLostMode}
+                    canBrowse={
+                      !deviceGroupScoped && hasCapability('fleet.read')
+                    }
+                    onFollow={close}
+                    onRetry={refreshMDM}
+                    onConfirmationOpenChange={onLinkedConfirmation}
+                  />
                 ) : null}
                 {administrativeAuthority ||
                 (role !== 'auditor' && role !== 'custom') ? (

@@ -122,12 +122,20 @@ export interface EnrolmentLifecycleActionsProps {
   readonly state: MDMFleetEnrolment['state']
   readonly ade?: boolean
   readonly serialNumber?: string | null | undefined
+  readonly retirementOnly?: boolean
+  readonly portal?: boolean
+  readonly onConfirmationOpenChange?: (open: boolean) => void
   readonly removeManagement?: MDMRemoveManagementState | undefined
   readonly api: LifecycleApi
   readonly busy: boolean
   readonly setBusy: (busy: boolean) => void
   readonly notice: ReactNode
-  readonly onCompleted: (enrolmentId: string, message: ReactNode) => void
+  readonly settledRequestKeys?: ReadonlySet<string>
+  readonly onCompleted: (
+    enrolmentId: string,
+    message: ReactNode,
+    requestKey: string,
+  ) => void
   readonly onRefused: (enrolmentId: string) => void
 }
 
@@ -139,19 +147,29 @@ export function EnrolmentLifecycleActions({
   state,
   ade,
   serialNumber,
+  retirementOnly = false,
+  portal = false,
+  onConfirmationOpenChange,
   removeManagement,
   api,
   busy,
   setBusy,
   notice,
+  settledRequestKeys,
   onCompleted,
   onRefused,
 }: EnrolmentLifecycleActionsProps) {
   const allowed = useCapability('identity.manage')
-  const [selected, setSelected] = useState<Action | null>(null)
+  const [selection, setSelection] = useState<{
+    action: Action
+    key: string
+  } | null>(null)
+  const selected =
+    selection !== null && !settledRequestKeys?.has(selection.key)
+      ? selection.action
+      : null
   const [failure, setFailure] = useState('')
   const [resultFocus, setResultFocus] = useState(0)
-  const key = useRef<string | null>(null)
   const inFlight = useRef(false)
   const noticeRef = useRef<HTMLParagraphElement>(null)
   // A success closes the dialog, which returns focus to the trigger, and the
@@ -161,6 +179,11 @@ export function EnrolmentLifecycleActions({
   useEffect(() => {
     if (resultFocus > 0) noticeRef.current?.focus()
   }, [resultFocus])
+  const confirming = selected !== null
+  useEffect(() => {
+    onConfirmationOpenChange?.(confirming)
+    return () => onConfirmationOpenChange?.(false)
+  }, [confirming, onConfirmationOpenChange])
   if (!allowed && removeManagement === undefined) return null
 
   const availability = (action: Action) => {
@@ -184,26 +207,25 @@ export function EnrolmentLifecycleActions({
   }
   const close = () => {
     if (inFlight.current) return
-    setSelected(null)
+    setSelection(null)
     setFailure('')
-    key.current = null
   }
   const open = (action: Action) => {
     if (busy || !availability(action).available) return
-    key.current = crypto.randomUUID()
     setFailure('')
-    setSelected(action)
+    setSelection({ action, key: crypto.randomUUID() })
   }
   const confirm = async () => {
     if (
       selected === null ||
-      key.current === null ||
+      selection === null ||
       busy ||
       inFlight.current ||
       !availability(selected).available
     )
       return
     const action = selected
+    const requestKey = selection.key
     inFlight.current = true
     setBusy(true)
     setFailure('')
@@ -212,7 +234,7 @@ export function EnrolmentLifecycleActions({
       if (action === 'remove-management') {
         const commandUuid = await api.requestMDMRemoveManagement(
           enrolmentId,
-          key.current,
+          requestKey,
         )
         message = (
           <>
@@ -226,17 +248,16 @@ export function EnrolmentLifecycleActions({
         )
       } else if (action === 'release') {
         message = enrolmentReleaseSuccess(
-          await api.releaseMDMEnrolmentChannel(enrolmentId, key.current),
+          await api.releaseMDMEnrolmentChannel(enrolmentId, requestKey),
         )
       } else {
         message = enrolmentRetirementSuccess(
-          await api.retireMDMEnrolment(enrolmentId, key.current),
+          await api.retireMDMEnrolment(enrolmentId, requestKey),
         )
       }
-      setSelected(null)
-      key.current = null
+      setSelection(null)
       setResultFocus((count) => count + 1)
-      onCompleted(enrolmentId, message)
+      onCompleted(enrolmentId, message, requestKey)
     } catch (error) {
       setFailure(
         action === 'remove-management'
@@ -253,13 +274,23 @@ export function EnrolmentLifecycleActions({
   const dialog = selected === null ? null : confirmations[selected]
   const selectedAvailability = selected === null ? null : availability(selected)
   const actions: Action[] = []
-  if (removeManagement !== undefined) actions.push('remove-management')
-  if (allowed) actions.push('release', 'retire')
+  if (retirementOnly) {
+    if (allowed) actions.push('retire')
+  } else {
+    if (removeManagement !== undefined) actions.push('remove-management')
+    if (allowed) actions.push('release', 'retire')
+  }
   const objectName = `${deviceName} enrolment ${enrolmentId}`
   return (
     <Panel>
-      <section aria-label="Re-enrolment and retirement">
-        <h2>Re-enrolment and retirement</h2>
+      <section
+        aria-label={
+          retirementOnly ? 'MDM retirement' : 'Re-enrolment and retirement'
+        }
+      >
+        <h2>
+          {retirementOnly ? 'MDM retirement' : 'Re-enrolment and retirement'}
+        </h2>
         <ul>
           {actions.map((action) => {
             const { available, reason } = availability(action)
@@ -295,11 +326,14 @@ export function EnrolmentLifecycleActions({
                   : ' If the device cannot connect, ask an Owner or Admin to use Release for re-enrolment.')}
             </p>
           )}
-        <p role="status" ref={noticeRef} tabIndex={-1}>
-          {notice}
-        </p>
+        {notice !== undefined && (!retirementOnly || notice) ? (
+          <p role="status" ref={noticeRef} tabIndex={-1}>
+            {notice}
+          </p>
+        ) : null}
         <ConfirmWithBlastRadius
           open={selected !== null}
+          portal={portal}
           title={dialog === null ? '' : dialog.title(deviceName)}
           actionLabel={dialog === null ? '' : dialog.actionLabel}
           object={{ kind: 'MDM enrolment', name: objectName }}

@@ -32,6 +32,7 @@ import {
 } from '../../components'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
+import { correlatedMDMEnrolmentId } from '../mdm-configuration/load-device-mdm-identity'
 import { TypedDeviceFacts } from './typed-device-facts'
 import { AgentPackageStatusPanel } from './agent-package-status-panel'
 import { MDMCommandReceiptLink } from '../mdm-enrolments/MDMCommandHistory'
@@ -45,9 +46,11 @@ const ownerApi = createOwnerApiClient()
 
 export function DeviceDeclarationsTab({
   deviceId,
+  expectedEnrolmentId,
   view = 'delivery',
 }: {
   readonly deviceId: string
+  readonly expectedEnrolmentId?: string
   readonly view?: 'delivery' | 'facts'
 }) {
   const session = useCapabilities()
@@ -101,7 +104,13 @@ export function DeviceDeclarationsTab({
   if (loading) return <DataLoadingState label="Loading declarations" rows={5} />
   if (failure !== null)
     return <WholeReadUnavailable failure={failure} retry={load} />
-  if (read === null) return <WholeReadUnavailable retry={load} />
+  if (
+    read === null ||
+    (expectedEnrolmentId !== undefined &&
+      (read.deviceId !== deviceId ||
+        correlatedMDMEnrolmentId(read.mdm) !== expectedEnrolmentId))
+  )
+    return <WholeReadUnavailable retry={load} />
   if (read.mdm.declarative.status === 'unavailable')
     return (
       <Panel>

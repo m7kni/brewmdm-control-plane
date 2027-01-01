@@ -123,6 +123,7 @@ func admitDeviceRead(ctx context.Context, tx pgx.Tx, session auth.Session, devic
 type deviceCorrelation struct {
 	Correlation
 	channelID          string
+	readerPair         bool
 	model, os, version *string
 }
 
@@ -162,9 +163,75 @@ func readDeviceCorrelation(ctx context.Context, tx pgx.Tx, device uuid.UUID, sco
 		if err != nil || link.Status != mdm.CorrelationVerified || links[device].paired != link.channelID {
 			return nil, ErrUnavailable
 		}
+		link.readerPair = true
 		evidence = CorrelationEvidence{Basis: "current-correlation-evaluation", Tuple: "unavailable"}
 	}
 	link.Evidence = evidence
 	link.EvaluatedAt = link.EvaluatedAt.UTC()
 	return &link, nil
+}
+
+// The enrolment's FleetRead gate runs before this independent agent check.
+// A missing, unreadable or ambiguous link leaves the enrolment usable on its own.
+func (service *Service) verifiedEnrolmentAgent(ctx context.Context, tx pgx.Tx, session auth.Session, enrolment uuid.UUID) *string {
+	var device uuid.UUID
+	var channel string
+	if err := tx.QueryRow(ctx, `
+		SELECT endpoint.id, e.device_channel_id
+		FROM mdm_enrolments AS e
+		JOIN mdm_agent_device_correlations AS c ON c.device_channel_id = e.device_channel_id
+		JOIN managed_endpoints AS endpoint ON endpoint.id = c.agent_device_id
+		WHERE e.id = $1 AND c.status = 'verified' AND c.confidence = 'verified'
+		  AND endpoint.platform = 'macos' AND endpoint.status = 'active' AND endpoint.retired_at IS NULL`, enrolment).Scan(&device, &channel); err != nil {
+		return nil
+	}
+	if _, err := admitDeviceRead(ctx, tx, session, device); err != nil {
+		return nil
+	}
+	// Evaluate the complete association set for uniqueness. Never publish the
+	// reason an additional association prevented the link.
+	resolved, err := readDeviceCorrelation(ctx, tx, device, false)
+	if err != nil || resolved == nil || resolved.Status != mdm.CorrelationVerified || resolved.channelID != channel {
+		return nil
+	}
+	// A caller can arrive before the reconciler has noticed new facts or a
+	// duplicate identity. Recheck a manual link against the current sources;
+	// the signed-reader branch was already revalidated against its occurrence.
+	if !resolved.readerPair {
+		if resolved.Evidence.Basis != "complete-current-tuple" {
+			return nil
+		}
+		var serial *string
+		if err := tx.QueryRow(ctx, `SELECT serial_number FROM mdm_devices WHERE device_channel_id = $1`, channel).Scan(&serial); err != nil {
+			return nil
+		}
+		serials := appendLinkSerial(nil, serial)
+		if len(serials) == 0 {
+			return nil
+		}
+		mdmDevices, err := readMDMDevices(ctx, tx, service.maximumItems, serials)
+		if err != nil {
+			return nil
+		}
+		agents, err := readAgentDevices(ctx, tx, service.maximumItems, serials)
+		if err != nil {
+			return nil
+		}
+		matching := mdm.CorrelationCandidates(mdmDevices, agents)[channel]
+		if len(matching) != 1 || matching[0] != device {
+			return nil
+		}
+	}
+	var unique bool
+	if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (
+		SELECT 1 FROM mdm_enrolment_validation_target
+		WHERE device_channel_id = $1 AND channel = 'device' AND enrolment_id <> $2
+	)`, channel, enrolment).Scan(&unique); err != nil || !unique {
+		return nil
+	}
+	value := device.String()
+	if !canonicalid.Valid(value) {
+		return nil
+	}
+	return &value
 }

@@ -131,6 +131,7 @@ export function DestructiveCommandDialog({
   deviceName,
   serialNumber,
   copySerial = false,
+  portal = false,
   platform,
   returnToService,
   reviewNotes,
@@ -145,6 +146,7 @@ export function DestructiveCommandDialog({
   readonly deviceName: string
   readonly serialNumber: string | null
   readonly copySerial?: boolean
+  readonly portal?: boolean
   readonly platform: string | null
   readonly returnToService?: {
     readonly profiles: ReturnProfileChoices
@@ -329,6 +331,7 @@ export function DestructiveCommandDialog({
   return (
     <ConfirmWithBlastRadius
       open={action !== null}
+      portal={portal}
       title={text === null ? '' : text.title(deviceName)}
       actionLabel={text === null ? '' : text.actionLabel}
       object={{

@@ -28,6 +28,7 @@ type lifecycleRouteService struct {
 	misname                         bool
 	result                          enrolmentlife.IssueResult
 	retirement                      enrolmentlife.RetirementReceipt
+	retirements                     []enrolmentlife.RetirementRequest
 	release                         enrolmentlife.ReleaseReceipt
 	releases                        []enrolmentlife.ReleaseRequest
 	holdEnd                         enrolmentlife.HoldEndReceipt
@@ -73,6 +74,7 @@ func (*lifecycleRouteService) RenewIdentity(context.Context, enrolmentlife.Issue
 
 func (s *lifecycleRouteService) Retire(_ context.Context, r enrolmentlife.RetirementRequest) (enrolmentlife.RetirementReceipt, error) {
 	s.calls++
+	s.retirements = append(s.retirements, r)
 	result := s.retirement
 	result.RetiredByOwnerUserID = r.OwnerUserID
 	return result, s.err
@@ -221,6 +223,50 @@ func TestMDMEnrolmentRetirementBrowserRouteReturnsClosedReceipt(t *testing.T) {
 		if !invalid && (!strings.Contains(response.Body.String(), `"identityDisposition":"retired-enrolment-denied"`) || !strings.Contains(response.Body.String(), `"schemaVersion":1`)) {
 			t.Fatal("retirement response omitted its fixed disposition")
 		}
+	}
+}
+
+func TestMDMEnrolmentLifecycleReceiptOnlyContract(t *testing.T) {
+	t.Parallel()
+	session := auth.Session{ID: uuid.NewString(), UserID: uuid.NewString(), Scope: auth.GeneralSession}
+	sessionToken := bytes.Repeat([]byte{0x11}, int(browserauth.BrowserAuthGeneralSessionTokenBytes))
+	csrf := bytes.Repeat([]byte{0x22}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes))
+	target := uuid.NewString()
+	for name, path := range map[string]string{
+		"retirement": "/api/v1/mdm/enrolment-retirements",
+		"release":    "/api/v1/mdm/enrolment-channel-releases",
+	} {
+		t.Run(name, func(t *testing.T) {
+			service := &lifecycleRouteService{err: enrolmentlife.ErrConflict}
+			router := chi.NewRouter()
+			sessions := ownerEnrollmentSessionAuthorizerFunc(func(context.Context, []byte, []byte, authz.SessionScope) (auth.Session, error) { return session, nil })
+			if err := MountMDMEnrolmentLifecycleRoutes(router, MDMEnrolmentLifecycleRoutesConfig{ExpectedOrigin: ownerEnrollmentTestOrigin, Service: service, Sessions: sessions}); err != nil {
+				t.Fatal(err)
+			}
+			send := func(field string) int {
+				body := `{"enrolmentId":"` + target + `"` + field + `}`
+				req := ownerEnrollmentRequest(http.MethodPost, path, body, sessionToken, csrf)
+				req.Header.Set("Idempotency-Key", "synthetic-receipt-key-01")
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, req)
+				return response.Code
+			}
+			if ordinary, recovery := send(""), send(`,"receiptOnly":true`); ordinary != http.StatusConflict || recovery != http.StatusConflict {
+				t.Fatalf("ordinary HTTP=%d receipt-only HTTP=%d, want service conflicts", ordinary, recovery)
+			}
+			if invalid := send(`,"receiptOnly":"true"`); invalid != http.StatusBadRequest || service.calls != 2 {
+				t.Fatalf("invalid receipt-only type HTTP=%d with %d service calls", invalid, service.calls)
+			}
+			var ordinary, recovery enrolmentlife.IssueRequest
+			if name == "retirement" {
+				ordinary, recovery = service.retirements[0].IssueRequest, service.retirements[1].IssueRequest
+			} else {
+				ordinary, recovery = service.releases[0].IssueRequest, service.releases[1].IssueRequest
+			}
+			if ordinary.ReceiptOnly || !recovery.ReceiptOnly || ordinary.IdempotencyDigest != recovery.IdempotencyDigest || ordinary.RequestFingerprint != recovery.RequestFingerprint {
+				t.Fatal("receipt-only mode must preserve the original key and target binding")
+			}
+		})
 	}
 }
 

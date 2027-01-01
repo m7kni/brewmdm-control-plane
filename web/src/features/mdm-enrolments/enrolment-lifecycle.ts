@@ -3,9 +3,36 @@ import {
   type MDMEnrolmentChannelRelease,
   type MDMEnrolmentRetirement,
   type MDMFleetEnrolment,
+  type OwnerApiClient,
 } from '../../admin-api'
 
 export type EnrolmentLifecycleAction = 'release' | 'retire'
+
+export type PendingLifecycleReceipt = {
+  readonly action: EnrolmentLifecycleAction
+  readonly enrolmentId: string
+  readonly key: string
+}
+
+export async function recoverEnrolmentLifecycleReceipt(
+  api: Pick<
+    OwnerApiClient,
+    'retireMDMEnrolment' | 'releaseMDMEnrolmentChannel'
+  >,
+  request: PendingLifecycleReceipt,
+): Promise<string> {
+  return request.action === 'retire'
+    ? enrolmentRetirementSuccess(
+        await api.retireMDMEnrolment(request.enrolmentId, request.key, {
+          receiptOnly: true,
+        }),
+      )
+    : enrolmentReleaseSuccess(
+        await api.releaseMDMEnrolmentChannel(request.enrolmentId, request.key, {
+          receiptOnly: true,
+        }),
+      )
+}
 
 export interface EnrolmentLifecycleAvailability {
   readonly available: boolean

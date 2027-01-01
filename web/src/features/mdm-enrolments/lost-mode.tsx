@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type {
   MDMFleetLostMode,
   MDMLocation,
@@ -48,6 +48,8 @@ export function LostModeActions({
   api,
   busy,
   setBusy,
+  portal = false,
+  onConfirmationOpenChange,
 }: {
   readonly enrolmentId: string
   readonly deviceName: string
@@ -55,10 +57,17 @@ export function LostModeActions({
   readonly api: OwnerApiClient
   readonly busy: boolean
   readonly setBusy: (busy: boolean) => void
+  readonly portal?: boolean
+  readonly onConfirmationOpenChange?: (open: boolean) => void
 }) {
   const [selected, setSelected] = useState<
     (typeof commandActions)[number] | null
   >(null)
+  const confirming = selected !== null
+  useEffect(() => {
+    onConfirmationOpenChange?.(confirming)
+    return () => onConfirmationOpenChange?.(false)
+  }, [confirming, onConfirmationOpenChange])
   const [message, setMessage] = useState('')
   const [phoneNumber, setPhoneNumber] = useState('')
   const [footnote, setFootnote] = useState('')
@@ -168,6 +177,7 @@ export function LostModeActions({
       </p>
       <Dialog
         open={selected !== null}
+        portal={portal}
         title={selected === null ? '' : `${selected.label} on ${deviceName}?`}
         onClose={close}
         actions={

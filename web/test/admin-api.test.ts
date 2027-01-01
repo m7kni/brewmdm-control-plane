@@ -7048,7 +7048,28 @@ test('getMDMEnrolment eligibility view requests ?view=eligibility and parses str
       prefer: null,
     },
   ])
+  const verified = {
+    ...eligibility,
+    enrolment: {
+      ...detail.enrolment,
+      platform: 'macos',
+      modelFamily: 'Mac',
+      correlation: 'verified',
+    },
+    lostMode: null,
+    verifiedAgentDeviceId: ownerReadResponseFixtures.getDevice.id,
+  }
+  assert.deepEqual(
+    await clientFor(verified).getMDMEnrolment(detail.enrolment.enrolmentId, {
+      view: 'eligibility',
+    }),
+    verified,
+  )
   for (const invalid of [
+    { ...eligibility, verifiedAgentDeviceId: verified.verifiedAgentDeviceId },
+    { ...verified, verifiedAgentDeviceId: 'bad-id' },
+    { ...verified, enrolment: { ...verified.enrolment, correlation: 'high' } },
+    { ...verified, unexpectedServerField: true },
     detail,
     { ...eligibility, unexpectedServerField: true },
     { enrolment: detail.enrolment, actions: detail.actions },

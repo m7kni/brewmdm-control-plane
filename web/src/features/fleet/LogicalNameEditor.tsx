@@ -16,6 +16,7 @@ interface Props {
   readonly device?: DeviceSummary
   /** Native record detail, not evidence of an endpoint's MDM identity. */
   readonly detail?: MDMFleetEnrolmentDetail | null
+  readonly pairedFetch?: typeof fetch
   readonly onSaved: () => void
 }
 
@@ -155,7 +156,7 @@ function EditName(
     setMessage: (message: string) => void
   },
 ) {
-  const { device, detail, onSaved, onCancel, setMessage } = props
+  const { device, detail, onSaved, onCancel, setMessage, pairedFetch } = props
   const { logical, canSend, reported } = logicalNameState(props)
   const [name, setName] = useState(logical ?? '')
   const [busy, setBusy] = useState(false)
@@ -208,14 +209,13 @@ function EditName(
       const change = { logicalName: nameToSave || null }
       if (device) await createDeviceDetailsClient().set(device.id, change)
       else if (detail)
-        await createDeviceMetadataClient().setNativeDetails(
-          detail.enrolment.enrolmentId,
-          change,
-        )
+        await createDeviceMetadataClient({
+          fetch: pairedFetch,
+        }).setNativeDetails(detail.enrolment.enrolmentId, change)
       else return
       saved = true
       if (renameCommand && enrolmentId !== undefined) {
-        await createOwnerApiClient().queueSettingsCommand(
+        await createOwnerApiClient({ fetch: pairedFetch }).queueSettingsCommand(
           enrolmentId,
           pair
             ? { ...renameCommand, expectedDeviceId: pair.deviceId }

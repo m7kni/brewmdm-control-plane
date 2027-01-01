@@ -40,14 +40,20 @@ func addMDMEnrolmentLifecycleOpenAPI(document map[string]any) {
 	schemas["MDMIssuedEnrolmentProfiles"] = closedOpenAPIObject([]string{"schemaVersion", "profiles"}, map[string]any{
 		"schemaVersion": map[string]any{"const": 1}, "profiles": map[string]any{"type": "array", "maxItems": limits.ListedProfiles, "items": ref("MDMIssuedEnrolmentProfile")},
 	})
-	schemas["MDMEnrolmentRetirementRequest"] = closedOpenAPIObject([]string{"enrolmentId"}, map[string]any{"enrolmentId": id})
+	schemas["MDMEnrolmentRetirementRequest"] = closedOpenAPIObject([]string{"enrolmentId"}, map[string]any{
+		"enrolmentId": id,
+		"receiptOnly": map[string]any{"type": "boolean", "description": "When true, return only the receipt for this exact actor, enrolment and idempotency key. If the request never committed, return 409 without changing the enrolment."},
+	})
 	schemas["MDMEnrolmentRetirementReceipt"] = closedOpenAPIObject([]string{"retirementId", "retiredByOwnerUserId", "retiredAt", "targetEnrolmentId", "enrolmentIds", "publicState", "identityDisposition", "identityCount", "lineageCount", "parkedCommandCount"}, map[string]any{
 		"retirementId": id, "retiredByOwnerUserId": id, "retiredAt": timestamp, "targetEnrolmentId": id,
 		"enrolmentIds": map[string]any{"type": "array", "minItems": 1, "maxItems": 1024, "uniqueItems": true, "items": id, "description": "Sorted affected device and subordinate user enrolment UUIDs."},
 		"publicState":  map[string]any{"const": "retired"}, "identityDisposition": map[string]any{"const": "retired-enrolment-denied"},
 		"identityCount": map[string]any{"type": "integer", "minimum": 1, "maximum": 4096}, "lineageCount": map[string]any{"type": "integer", "minimum": 1, "maximum": 4096}, "parkedCommandCount": map[string]any{"type": "integer", "minimum": 0},
 	})
-	schemas["MDMEnrolmentChannelReleaseRequest"] = closedOpenAPIObject([]string{"enrolmentId"}, map[string]any{"enrolmentId": id})
+	schemas["MDMEnrolmentChannelReleaseRequest"] = closedOpenAPIObject([]string{"enrolmentId"}, map[string]any{
+		"enrolmentId": id,
+		"receiptOnly": map[string]any{"type": "boolean", "description": "When true, return only the receipt for this exact actor, enrolment and idempotency key. If the request never committed, return 409 without changing the enrolment."},
+	})
 	schemas["MDMEnrolmentChannelReleaseReceipt"] = closedOpenAPIObject([]string{"releaseId", "releasedByOwnerUserId", "releasedAt", "targetEnrolmentId", "enrolmentCount", "publicState"}, map[string]any{
 		"releaseId": id, "releasedByOwnerUserId": id, "releasedAt": timestamp, "targetEnrolmentId": id,
 		"enrolmentCount": map[string]any{"type": "integer", "minimum": 1, "maximum": 1024, "description": "Device and subordinate user enrolments checked out and disabled by the release."},
@@ -81,8 +87,9 @@ func addMDMEnrolmentLifecycleOpenAPI(document map[string]any) {
 		}
 		return op
 	}
+	schemas["MDMRebindApprovalRequest"] = closedOpenAPIObject([]string{"enrolmentId"}, map[string]any{"enrolmentId": id})
 	schemas["MDMRebindApproval"] = closedOpenAPIObject([]string{"schemaVersion", "requestId"}, map[string]any{"schemaVersion": map[string]any{"const": 1}, "requestId": id})
-	approval := operation("Approve one re-enrolment", "", "MDMEnrolmentRetirementRequest", map[string]any{"200": response("MDMRebindApproval", "Approved request or current replay")})
+	approval := operation("Approve one re-enrolment", "", "MDMRebindApprovalRequest", map[string]any{"200": response("MDMRebindApproval", "Approved request or current replay")})
 	approval["description"] = "A fresh Owner or Admin browser session with identity.manage may approve one refused identity for the named enrolment. The request ID identifies the approval on retry. Expiry, consumption or a changed enrolment returns 409. Approval does not release a hold."
 	approval["parameters"] = append(parameters, map[string]any{"name": "requestId", "in": "path", "required": true, "schema": id})
 	paths[mdmRebindApprovalPath] = map[string]any{"post": approval}

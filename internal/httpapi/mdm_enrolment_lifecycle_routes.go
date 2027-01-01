@@ -63,6 +63,11 @@ type mdmEnrolmentLifecycleRoutes struct {
 
 var mdmRetirementSchema = strictObject{fields: map[string]strictRule{"enrolmentId": {kind: strictString}}, required: required("enrolmentId")}
 
+var mdmChannelLifecycleSchema = strictObject{fields: map[string]strictRule{
+	"enrolmentId": {kind: strictString},
+	"receiptOnly": {kind: strictBoolean},
+}, required: required("enrolmentId")}
+
 // A hold end names the issued profile whose refused identity waits on it.
 var mdmHoldEndSchema = strictObject{fields: map[string]strictRule{"issuanceId": {kind: strictString}}, required: required("issuanceId")}
 
@@ -131,7 +136,9 @@ func (r mdmEnrolmentLifecycleRoutes) request(w http.ResponseWriter, req *http.Re
 	switch kind {
 	case mdmLifecycleRenew:
 		schema, targetField = mdmRenewSchema, "enrolmentId"
-	case mdmLifecycleRetire, mdmLifecycleRelease, mdmLifecycleApproveRebind:
+	case mdmLifecycleRetire, mdmLifecycleRelease:
+		schema, targetField = mdmChannelLifecycleSchema, "enrolmentId"
+	case mdmLifecycleApproveRebind:
 		schema, targetField = mdmRetirementSchema, "enrolmentId"
 	case mdmLifecycleHoldEnd:
 		schema, targetField = mdmHoldEndSchema, "issuanceId"
@@ -195,7 +202,7 @@ func (r mdmEnrolmentLifecycleRoutes) request(w http.ResponseWriter, req *http.Re
 	if retire && kind != mdmLifecycleRenew && session.AgentGrant != nil {
 		digest = auth.OperationDigest(session, string(digest[:]))
 	}
-	return enrolmentlife.IssueRequest{OwnerUserID: owner, SessionID: sessionID, IdempotencyDigest: digest, RequestFingerprint: fingerprint, Platform: platform}, target, true
+	return enrolmentlife.IssueRequest{OwnerUserID: owner, SessionID: sessionID, IdempotencyDigest: digest, RequestFingerprint: fingerprint, Platform: platform, ReceiptOnly: string(fields["receiptOnly"]) == "true"}, target, true
 }
 
 func (r mdmEnrolmentLifecycleRoutes) listIssued(w http.ResponseWriter, req *http.Request) {

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import type { DeviceWorkspace } from '../../admin-api'
+import type { DeviceWorkspace, MDMFleetEnrolmentDetail } from '../../admin-api'
 import { StatusWord, Timestamp } from '../../components'
 import {
   createDeviceRecordModel,
@@ -134,6 +134,7 @@ function LinkedEnrolment({ enrolmentId }: { readonly enrolmentId: string }) {
 /** The six facts an operator reads first, in priority order. */
 export function agentRecordFacts(
   workspace: DeviceWorkspace,
+  verifiedMDM?: MDMFleetEnrolmentDetail | null,
 ): readonly DeviceRecordFact[] {
   const device = workspace.device
   return [
@@ -160,27 +161,45 @@ export function agentRecordFacts(
       priority: 3,
       value: complianceValue(workspace.compliance),
     },
-    ...(device.mdmEnrolment?.status === 'enrolled'
+    ...(verifiedMDM
       ? [
           {
             id: 'mdm-contact',
             label: 'MDM check-in',
             priority: 2,
-            value: device.mdmEnrolment.inactivity ? (
+            value: (
               <Timestamp
                 value={{
                   kind: 'rfc3339',
-                  value: device.mdmEnrolment.inactivity.lastSeenAt,
+                  value: verifiedMDM.enrolment.lastSeenAt,
                 }}
               />
-            ) : device.mdmEnrolment.enrolmentId ? (
-              <LinkedEnrolment enrolmentId={device.mdmEnrolment.enrolmentId} />
-            ) : (
-              'Contact unavailable here'
             ),
           },
         ]
-      : []),
+      : verifiedMDM === undefined && device.mdmEnrolment?.status === 'enrolled'
+        ? [
+            {
+              id: 'mdm-contact',
+              label: 'MDM check-in',
+              priority: 2,
+              value: device.mdmEnrolment.inactivity ? (
+                <Timestamp
+                  value={{
+                    kind: 'rfc3339',
+                    value: device.mdmEnrolment.inactivity.lastSeenAt,
+                  }}
+                />
+              ) : device.mdmEnrolment.enrolmentId ? (
+                <LinkedEnrolment
+                  enrolmentId={device.mdmEnrolment.enrolmentId}
+                />
+              ) : (
+                'Contact unavailable here'
+              ),
+            },
+          ]
+        : []),
     {
       id: 'agent-evidence',
       label: 'Agent facts collected',
@@ -223,17 +242,16 @@ export function agentRecordFacts(
 export function agentDeviceRecordModel(
   workspace: DeviceWorkspace,
   actions: ReactNode,
+  verifiedMDM?: MDMFleetEnrolmentDetail | null,
 ): DeviceRecordModel {
   const device = workspace.device
   const identifiers: DeviceRecordIdentifier[] = []
-  if (
-    device.mdmEnrolment?.status === 'enrolled' &&
-    device.mdmEnrolment.enrolmentId
-  )
-    identifiers.push({
-      label: 'Enrolment ID',
-      value: device.mdmEnrolment.enrolmentId,
-    })
+  const enrolmentId =
+    verifiedMDM === undefined && device.mdmEnrolment?.status === 'enrolled'
+      ? device.mdmEnrolment.enrolmentId
+      : verifiedMDM?.enrolment.enrolmentId
+  if (enrolmentId)
+    identifiers.push({ label: 'Enrolment ID', value: enrolmentId })
   if (device.facts?.serialNumber)
     identifiers.push({
       label: 'Serial number',
@@ -257,8 +275,11 @@ export function agentDeviceRecordModel(
     ].join(' · '),
     platform: agentPlatform(device.platform),
     managementChannels:
-      agentManagement(device) === 'both' ? ['agent', 'mdm'] : ['agent'],
-    facts: agentRecordFacts(workspace),
+      enrolmentId ||
+      (verifiedMDM === undefined && agentManagement(device) === 'both')
+        ? ['agent', 'mdm']
+        : ['agent'],
+    facts: agentRecordFacts(workspace, verifiedMDM),
     identifiers,
     actions,
   })

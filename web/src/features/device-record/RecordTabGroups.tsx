@@ -11,16 +11,26 @@ import { recordSectionAt } from './device-record-tabs'
 
 export interface RecordTabGroupProps {
   readonly id: string
+  readonly anchorPrefix?: 'agent'
   readonly title: string
   readonly children: ReactNode
 }
 
-const anchor = (id: string) => `record-group-${id}`
+const anchor = ({
+  id,
+  anchorPrefix,
+}: Pick<RecordTabGroupProps, 'id' | 'anchorPrefix'>) =>
+  `${anchorPrefix === undefined ? '' : anchorPrefix + '-'}record-group-${id}`
 
 /** One named run of related panels inside a record tab. */
-export function RecordTabGroup({ id, title, children }: RecordTabGroupProps) {
+export function RecordTabGroup({
+  id,
+  anchorPrefix,
+  title,
+  children,
+}: RecordTabGroupProps) {
   return (
-    <div className="device-record__group" id={anchor(id)}>
+    <div className="device-record__group" id={anchor({ id, anchorPrefix })}>
       <p className="device-record__group-title">{title}</p>
       {children}
     </div>
@@ -30,7 +40,7 @@ export function RecordTabGroup({ id, title, children }: RecordTabGroupProps) {
 // Scrolling without a history entry keeps the tab address and its way back.
 function jump(event: MouseEvent<HTMLAnchorElement>, id: string) {
   event.preventDefault()
-  document.getElementById(anchor(id))?.scrollIntoView({ block: 'start' })
+  document.getElementById(id)?.scrollIntoView({ block: 'start' })
 }
 
 /**
@@ -51,11 +61,11 @@ export function RecordTabGroups({
     <>
       {groups.length < 2 ? null : (
         <nav className="device-record__jumps" aria-label="On this tab">
-          {groups.map(({ id, title }) => (
+          {groups.map(({ id, anchorPrefix, title }) => (
             <a
               key={id}
-              href={`#${anchor(id)}`}
-              onClick={(event) => jump(event, id)}
+              href={`#${anchor({ id, anchorPrefix })}`}
+              onClick={(event) => jump(event, anchor({ id, anchorPrefix }))}
             >
               {title}
             </a>
@@ -83,14 +93,14 @@ export function RecordSections({
   )
   const section = recordSectionAt(location.search, location.hash)
   const active = groups.find(({ props }) => props.id === section) ?? groups[0]
-  const activeId = active?.props.id
+  const activeAnchor = active && anchor(active.props)
   useEffect(() => {
-    if (!location.hash || activeId === undefined) return
+    if (!location.hash || activeAnchor === undefined) return
     const target =
       document.getElementById(location.hash.slice(1)) ??
-      document.getElementById(anchor(activeId))
+      document.getElementById(activeAnchor)
     target?.scrollIntoView({ block: 'nearest' })
-  }, [activeId, location.hash])
+  }, [activeAnchor, location.hash])
   if (active === undefined) return null
   return (
     <div className="device-record__sections">
