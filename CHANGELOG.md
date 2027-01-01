@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.26](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.25...v0.1.26) (2027-01-01)
+
+
+### Bug Fixes
+
+* **console:** fit mixed device evidence on compact laptops ([#598](https://github.com/m7kni/brewmdm-control-plane/issues/598)) ([74aa1ea](https://github.com/m7kni/brewmdm-control-plane/commit/74aa1ea71629a00c8aa1d63bdf5115587b305b31))
+* **console:** give operators working links and current navigation guidance ([#603](https://github.com/m7kni/brewmdm-control-plane/issues/603)) ([089f8f7](https://github.com/m7kni/brewmdm-control-plane/commit/089f8f73f86608a7ca0715bd6fdd141325d8b2bf))
+
 ## [0.1.25](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.24...v0.1.25) (2026-12-31)
 
 
