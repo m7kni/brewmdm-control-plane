@@ -12169,12 +12169,13 @@ test('list return polish restores the Library row and scroll after the list refr
   page,
 }) => {
   await installConsole(page, { signedInOwner: true })
-  const rows = Array.from({ length: 32 }, (_, index) => ({
+  // Compact rows fit the former test selection without any scrolling.
+  const rows = Array.from({ length: 64 }, (_, index) => ({
     ...libraryFixture.items[0]!,
     id: `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`,
     name: `Fixture configuration ${String(index).padStart(2, '0')}`,
   }))
-  const selected = rows[18]!
+  const selected = rows[45]!
   let reads = 0
   await page.route(
     (url) => url.pathname === '/api/v1/mdm/builder/library',
