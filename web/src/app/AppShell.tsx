@@ -32,6 +32,7 @@ import {
   sectionIcons,
 } from './Navigation'
 import {
+  AlertContext,
   HealthBanner,
   PlatformHealthProvider,
   ShellHealthPill,
@@ -359,6 +360,11 @@ function ShellFrame() {
         title={title}
         search={
           <>
+            {!deviceGroupScoped && (
+              <div className="platform-health-slot">
+                <HealthBanner />
+              </div>
+            )}
             <GlobalSearchPalette navigate={openSearchResult} />
             {!deviceGroupScoped && <ShellHealthPill />}
             <ShellHelp />
@@ -416,7 +422,6 @@ function ShellFrame() {
         }
         subheader={
           <>
-            {!deviceGroupScoped && <HealthBanner />}
             <Breadcrumbs recordTitle={recordTitle} />
             <SectionTabs narrow />
             <SetupReturnLink />
@@ -448,6 +453,7 @@ function ShellFrame() {
         >
           <PageHeaderSlot.Provider value={headingSlot}>
             <DeviceRecordTitle.Provider value={publishRecordTitle}>
+              {!deviceGroupScoped && <AlertContext />}
               <Outlet />
             </DeviceRecordTitle.Provider>
           </PageHeaderSlot.Provider>

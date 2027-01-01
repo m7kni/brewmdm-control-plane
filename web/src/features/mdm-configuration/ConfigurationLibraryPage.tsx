@@ -284,12 +284,12 @@ export function ConfigurationLibraryView({
         />
       }
       filters={
-        loaded === null ? undefined : (
+        loaded === null && state.kind !== 'loading' ? undefined : (
           <LibraryFilters
             query={query}
             view={view}
             shown={rows.length}
-            total={loaded.items.length}
+            total={loaded?.items.length}
             onChange={update}
           />
         )
@@ -344,28 +344,30 @@ export function ConfigurationLibraryView({
           onSortChange={(sort) => update({ sort })}
         />
       )}
-      <div className="flex flex-wrap gap-4 px-6 py-3 text-sm">
-        <Link
-          className="ui-inline-link"
-          to="/library/configuration/new?family=profile"
-        >
-          New profile
-        </Link>
-        <Link
-          className="ui-inline-link"
-          to="/library/configuration/new?family=declaration"
-        >
-          New declaration
-        </Link>
-        <Link className="ui-inline-link" to={consoleHref('mdm-declarations')}>
-          Declaration diagnostics
-        </Link>
-        {canReadProfileTools ? (
-          <Link className="ui-inline-link" to="/library/configuration/import">
-            Profile history and policy tools
+      {state.kind !== 'loading' && (
+        <div className="flex flex-wrap gap-4 px-6 py-3 text-sm">
+          <Link
+            className="ui-inline-link"
+            to="/library/configuration/new?family=profile"
+          >
+            New profile
           </Link>
-        ) : null}
-      </div>
+          <Link
+            className="ui-inline-link"
+            to="/library/configuration/new?family=declaration"
+          >
+            New declaration
+          </Link>
+          <Link className="ui-inline-link" to={consoleHref('mdm-declarations')}>
+            Declaration diagnostics
+          </Link>
+          {canReadProfileTools ? (
+            <Link className="ui-inline-link" to="/library/configuration/import">
+              Profile history and policy tools
+            </Link>
+          ) : null}
+        </div>
+      )}
     </ListPage>
   )
 }
@@ -380,7 +382,7 @@ function LibraryFilters({
   readonly query: string
   readonly view: LibraryView
   readonly shown: number
-  readonly total: number
+  readonly total?: number
   readonly onChange: (change: Partial<LibraryView>) => void
 }) {
   return (
@@ -431,7 +433,9 @@ function LibraryFilters({
         ))}
       </NativeSelect>
       <span className="ml-auto font-mono text-xs text-ink-muted">
-        {libraryCountText(shown, total, view.sort)}
+        {total === undefined
+          ? 'Loading…'
+          : libraryCountText(shown, total, view.sort)}
       </span>
     </div>
   )
