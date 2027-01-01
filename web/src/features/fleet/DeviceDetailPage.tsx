@@ -105,7 +105,7 @@ import {
   loadDeviceMDMIdentity,
 } from '../mdm-configuration/load-device-mdm-identity'
 import type { PendingLifecycleReceipt } from '../mdm-enrolments/enrolment-lifecycle'
-import type { EnrolmentPowerRequests } from '../device-record/paired-enrolment-write'
+import type { EnrolmentQueueRequests } from '../device-record/paired-enrolment-write'
 import { LifecycleReceiptRecovery } from './LifecycleReceiptRecovery'
 import { MDMCommandHistory } from '../mdm-enrolments/MDMCommandHistory'
 import { SecurityBaselinePanel } from '../security-baseline/security-baseline-panel'
@@ -173,13 +173,13 @@ export function DeviceDetailPage() {
     owner: {
       deviceId: string | undefined
       session: object
-      powerRequests: EnrolmentPowerRequests
+      queueRequests: EnrolmentQueueRequests
     }
     receipt: LifecycleReceipt | null
     pending: readonly PendingLifecycleReceipt[]
     settledKeys: ReadonlySet<string>
   }>(() => ({
-    owner: { deviceId, session: sessionIdentity, powerRequests: new Map() },
+    owner: { deviceId, session: sessionIdentity, queueRequests: new Map() },
     receipt: null,
     pending: [],
     settledKeys: new Set(),
@@ -190,7 +190,7 @@ export function DeviceDetailPage() {
     lifecycleOwner.session === sessionIdentity
   if (!ownsLifecycleReceipt)
     setLifecycleVisit({
-      owner: { deviceId, session: sessionIdentity, powerRequests: new Map() },
+      owner: { deviceId, session: sessionIdentity, queueRequests: new Map() },
       receipt: null,
       pending: [],
       settledKeys: new Set(),
@@ -737,7 +737,7 @@ export function DeviceDetailPage() {
                     verified={linkedMDM !== null}
                     onLifecycleCompleted={receiveLifecycleReceipt}
                     onLifecycleUncertain={recordPendingLifecycle}
-                    powerRequests={lifecycleOwner.powerRequests}
+                    queueRequests={lifecycleOwner.queueRequests}
                     settledLifecycleKeys={
                       ownsLifecycleReceipt
                         ? lifecycleVisit.settledKeys

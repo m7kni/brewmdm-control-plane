@@ -13784,6 +13784,176 @@ test('search action review offers the FileVault failures view only within fleet 
   ).toHaveCount(0)
 })
 
+for (const action of ['inventory', 'sync'] as const) {
+  test(`MDM ${action} distinguishes uncertain replies from refusal and confirms only a valid receipt`, async ({
+    page,
+  }) => {
+    await installConsole(page, { signedInOwner: true })
+    await seedSearchProof(page)
+    const { enrolmentId } = await installVerifiedMac(page, {
+      inventoryAvailable: true,
+      syncAvailable: true,
+    })
+    await page.route(
+      (url) => url.pathname === '/api/v1/mdm/enrolments',
+      (route) => route.fulfill({ json: { enrolments: [], nextCursor: null } }),
+    )
+    const sync = action === 'sync'
+    const routePath = sync
+      ? `/api/v1/mdm/enrolments/${enrolmentId}/declarative-management/sync`
+      : '/api/v1/mdm/inventory-queries'
+    const commandUuid = '55555555-5555-4555-8555-555555555555'
+    const success = sync
+      ? {
+          enrolmentId,
+          commandUuid,
+          requestedAt: activationAt,
+          declarationsToken: 'a'.repeat(64),
+          state: 'queued',
+        }
+      : {
+          commandUuid,
+          requestType: 'DeviceInformation',
+          expiresAt: activationAt,
+        }
+    const keys: string[] = []
+    await page.route(
+      (url) => url.pathname === routePath,
+      (route) => {
+        expect(route.request().postDataJSON()).toEqual(
+          sync ? {} : { enrolmentId, requestType: 'RefreshInventory' },
+        )
+        keys.push(route.request().headers()['idempotency-key'] ?? '')
+        switch (keys.length) {
+          case 1:
+            return route.fulfill({ status: 403 })
+          case 2:
+            return route.abort('failed')
+          case 3:
+            return route.fulfill({ status: 202, json: { commandUuid } })
+          case 4:
+            return route.fulfill({ status: 204 })
+          default:
+            return route.fulfill({ status: 202, json: success })
+        }
+      },
+    )
+    const fromSearch = async () => {
+      await page.getByRole('button', { name: /^Search/u }).click()
+      const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+      await palette.getByRole('combobox').fill('sync ' + device.name)
+      await palette
+        .getByRole('option')
+        .filter({ hasText: 'Sync ' + device.name })
+        .click()
+    }
+    const embedded = page.getByRole('region', { name: 'MDM record evidence' })
+    const controls = embedded.getByRole('region', { name: 'Device actions' })
+    const openControls = async () => {
+      const actions = embedded.getByRole('button', {
+        name: 'MDM actions',
+        exact: true,
+      })
+      if ((await actions.getAttribute('aria-expanded')) === 'false')
+        await actions.click()
+    }
+    const syncReview = page.getByRole('dialog', {
+      name: 'Request declarative sync?',
+    })
+    const submit = async (useSearch = false) => {
+      const command = sync ? 'Request declarative sync' : 'Request inventory'
+      if (useSearch) await fromSearch()
+      else {
+        await openControls()
+        await controls
+          .getByRole('button', { name: command, exact: true })
+          .click()
+      }
+      if (sync)
+        await syncReview
+          .getByRole('button', { name: command, exact: true })
+          .click()
+    }
+    await page.goto(sync ? '/devices' : `/devices/${device.id}`)
+    await submit(sync)
+    const feedback = controls.getByRole('status').filter({
+      hasText:
+        /Request was not accepted|queue result is unknown|Inventory requested|Request accepted into the queue/u,
+    })
+    await expect(feedback).toContainText('Request was not accepted.')
+    for (const count of [2, 3, 4]) {
+      await submit(sync && count === 3)
+      await expect.poll(() => keys.length).toBe(count)
+      await expect(feedback).toContainText('The queue result is unknown.')
+      await expect(
+        controls.getByRole('link', { name: 'View queued command' }),
+      ).toHaveCount(0)
+    }
+    await submit()
+    await expect(feedback).toContainText(
+      sync ? 'Request accepted into the queue.' : 'Inventory requested.',
+    )
+    await expect(
+      controls.getByRole('link', { name: 'View queued command' }),
+    ).toHaveAttribute('href', expect.stringContaining(commandUuid))
+    expect(keys).toHaveLength(5)
+    if (sync) {
+      expect(keys[1]).not.toBe(keys[0])
+      expect(keys.slice(1)).toEqual(Array(4).fill(keys[1]))
+    }
+  })
+}
+
+test('MDM inventory ignores a late queue receipt after leaving the device', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await installVerifiedMac(page, { inventoryAvailable: true })
+  let releaseReply!: () => void
+  const delay = new Promise<void>((resolve) => {
+    releaseReply = resolve
+  })
+  const commandUuid = '55555555-5555-4555-8555-555555555555'
+  await page.route('**/api/v1/mdm/inventory-queries', async (route) => {
+    await delay
+    await route.fulfill({
+      status: 202,
+      json: {
+        commandUuid,
+        requestType: 'DeviceInformation',
+        expiresAt: activationAt,
+      },
+    })
+  })
+  try {
+    await page.goto(`/devices/${device.id}?returnTo=%2Fdevices`)
+    const embedded = page.getByRole('region', { name: 'MDM record evidence' })
+    await embedded
+      .getByRole('button', { name: 'MDM actions', exact: true })
+      .click()
+    const sent = page.waitForRequest('**/api/v1/mdm/inventory-queries')
+    await embedded
+      .getByRole('button', { name: 'Request inventory', exact: true })
+      .click()
+    await sent
+    await page
+      .getByRole('link', { name: 'Back to results', exact: true })
+      .click()
+    await expect(page).toHaveURL(`${localOrigin}/devices`)
+    const reply = page.waitForResponse('**/api/v1/mdm/inventory-queries')
+    releaseReply()
+    expect((await reply).status()).toBe(202)
+    await expect(
+      page.getByText(/Inventory requested\.|The queue result is unknown\./u),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole('link', { name: 'View queued command' }),
+    ).toHaveCount(0)
+  } finally {
+    releaseReply()
+  }
+})
+
 test('search action review uses the MDM remote operations permission for declarative sync', async ({
   page,
 }) => {

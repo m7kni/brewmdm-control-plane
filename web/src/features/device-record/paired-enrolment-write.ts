@@ -5,7 +5,7 @@ import { ConsoleAPIError } from '../../lib/console-api-error'
 export const unverifiedPairMessage =
   'The MDM connection could not be verified. Refresh the device before trying again.'
 
-export type EnrolmentPowerRequests = Map<
+export type EnrolmentQueueRequests = Map<
   string,
   { readonly key: string; uncertain: boolean; inFlight: boolean }
 >
