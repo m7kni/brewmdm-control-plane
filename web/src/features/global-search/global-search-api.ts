@@ -158,6 +158,7 @@ type PageRoute = Pick<
   | 'section'
   | 'searchTerms'
   | 'capability'
+  | 'requiredCapability'
   | 'alternateCapability'
   | 'deviceGroupScoped'
 >

@@ -324,10 +324,11 @@ async function request<T>(
   parse: (value: unknown) => T,
   body?: unknown,
   method = 'POST',
+  resource = 'cohorts/',
 ): Promise<T> {
   const csrf = readCSRFCookie(document.cookie)
   if (!csrf) throw ConsoleAPIError.fromHTTPStatus(401)
-  const response = await fetch(`/api/v1/mdm/cohorts/${path}`, {
+  const response = await fetch(`/api/v1/mdm/${resource}${path}`, {
     method: body === undefined ? 'GET' : method,
     credentials: 'same-origin',
     redirect: 'error',
@@ -449,3 +450,123 @@ export function draftImpact(
     { workloads: [workload], draft },
   )
 }
+
+export type RolloutProgression = 'approval' | 'scheduled'
+export interface Rollout {
+  id: string
+  configurationId: string
+  configurationName: string
+  kind: 'profile' | 'declaration'
+  status: 'monitoring' | 'approval-needed' | 'halted' | 'expanded'
+  progression: RolloutProgression
+  advanceAfter: string
+  pilotPublicationId: string
+  finalPublicationId?: string
+  haltReason?: 'failure-rate' | 'scope-changed' | 'authority-lost'
+}
+
+export interface RolloutTarget {
+  deviceId: string
+  enrolmentId: string
+  name: string
+  stage: 'canary' | 'expansion'
+  status: 'waiting' | 'applied' | 'failed'
+}
+
+export interface RolloutRequest {
+  pilotPreviewId: string
+  finalPreviewId: string
+  waitMinutes: number
+  maximumFailurePercent: number
+  progression: RolloutProgression
+}
+
+function parseRollout(value: unknown): Rollout {
+  const item = object(value)
+  if (
+    !text(item.id) ||
+    !text(item.configurationId) ||
+    !text(item.configurationName) ||
+    !text(item.pilotPublicationId) ||
+    !timestamp(item.advanceAfter) ||
+    (item.kind !== 'profile' && item.kind !== 'declaration') ||
+    (item.progression !== 'approval' && item.progression !== 'scheduled') ||
+    !['monitoring', 'approval-needed', 'halted', 'expanded'].some(
+      (status) => status === item.status,
+    ) ||
+    (item.finalPublicationId !== undefined && !text(item.finalPublicationId)) ||
+    (item.haltReason !== undefined &&
+      !['failure-rate', 'scope-changed', 'authority-lost'].some(
+        (reason) => reason === item.haltReason,
+      ))
+  )
+    return fail()
+  return item as unknown as Rollout
+}
+
+function parseRolloutPage(value: unknown) {
+  const page = object(value)
+  if (
+    !list(page.items, limits.pageItems) ||
+    !Number.isSafeInteger(page.haltedCount) ||
+    (page.haltedCount as number) < 0 ||
+    typeof page.truncated !== 'boolean'
+  )
+    return fail()
+  return {
+    items: page.items.map(parseRollout),
+    haltedCount: page.haltedCount as number,
+    truncated: page.truncated,
+  }
+}
+
+function parseRolloutView(
+  value: unknown,
+): Rollout & { targets: RolloutTarget[] } {
+  const view = object(value)
+  const rollout = parseRollout(view)
+  if (!list(view.targets, limits.targets * 2)) return fail()
+  const targets = view.targets.map((entry) => {
+    const item = object(entry)
+    if (
+      !text(item.deviceId) ||
+      !text(item.enrolmentId) ||
+      !text(item.name) ||
+      (item.stage !== 'canary' && item.stage !== 'expansion') ||
+      (item.status !== 'waiting' &&
+        item.status !== 'applied' &&
+        item.status !== 'failed')
+    )
+      return fail()
+    return item as unknown as RolloutTarget
+  })
+  return { ...rollout, targets }
+}
+
+const rolloutResource = 'configuration-rollouts'
+export const listRollouts = (halted: boolean) =>
+  request(
+    halted ? '?status=halted' : '',
+    parseRolloutPage,
+    undefined,
+    'GET',
+    rolloutResource,
+  )
+export const readRollout = (id: string) =>
+  request(
+    `/${encodeURIComponent(id)}`,
+    parseRolloutView,
+    undefined,
+    'GET',
+    rolloutResource,
+  )
+export const startRollout = (input: RolloutRequest) =>
+  request('', parseRollout, input, 'POST', rolloutResource)
+export const approveRollout = (id: string) =>
+  request(
+    `/${encodeURIComponent(id)}/approve`,
+    parseRollout,
+    {},
+    'POST',
+    rolloutResource,
+  )

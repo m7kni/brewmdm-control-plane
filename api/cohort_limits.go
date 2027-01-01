@@ -15,22 +15,26 @@ import (
 var cohortLimitsJSON []byte
 
 type CohortLimits struct {
-	OperationTimeoutSeconds   uint64 `json:"operationTimeoutSeconds"`
-	LockTimeoutMilliseconds   uint64 `json:"lockTimeoutMilliseconds"`
-	CleanupItems              uint64 `json:"cleanupItems"`
-	GroupLayerPriorityMinimum int32  `json:"groupLayerPriorityMinimum"`
-	GroupLayerPriorityMaximum int32  `json:"groupLayerPriorityMaximum"`
-	RequestBytes              uint64 `json:"requestBytes"`
-	ResponseBytes             uint64 `json:"responseBytes"`
-	PageItems                 uint64 `json:"pageItems"`
-	CursorUTF8Bytes           uint64 `json:"cursorUtf8Bytes"`
-	Workloads                 uint64 `json:"workloads"`
-	Targets                   uint64 `json:"targets"`
-	Rules                     uint64 `json:"rules"`
-	Exceptions                uint64 `json:"exceptions"`
-	PreviewTTLSeconds         uint64 `json:"previewTtlSeconds"`
-	FactsMaxAgeSeconds        uint64 `json:"factsMaxAgeSeconds"`
-	ReasonUTF8Bytes           uint64 `json:"reasonUtf8Bytes"`
+	RolloutWaitMinutesMinimum    int32  `json:"rolloutWaitMinutesMinimum"`
+	RolloutWaitMinutesMaximum    int32  `json:"rolloutWaitMinutesMaximum"`
+	RolloutFailurePercentMinimum int32  `json:"rolloutFailurePercentMinimum"`
+	RolloutFailurePercentMaximum int32  `json:"rolloutFailurePercentMaximum"`
+	OperationTimeoutSeconds      uint64 `json:"operationTimeoutSeconds"`
+	LockTimeoutMilliseconds      uint64 `json:"lockTimeoutMilliseconds"`
+	CleanupItems                 uint64 `json:"cleanupItems"`
+	GroupLayerPriorityMinimum    int32  `json:"groupLayerPriorityMinimum"`
+	GroupLayerPriorityMaximum    int32  `json:"groupLayerPriorityMaximum"`
+	RequestBytes                 uint64 `json:"requestBytes"`
+	ResponseBytes                uint64 `json:"responseBytes"`
+	PageItems                    uint64 `json:"pageItems"`
+	CursorUTF8Bytes              uint64 `json:"cursorUtf8Bytes"`
+	Workloads                    uint64 `json:"workloads"`
+	Targets                      uint64 `json:"targets"`
+	Rules                        uint64 `json:"rules"`
+	Exceptions                   uint64 `json:"exceptions"`
+	PreviewTTLSeconds            uint64 `json:"previewTtlSeconds"`
+	FactsMaxAgeSeconds           uint64 `json:"factsMaxAgeSeconds"`
+	ReasonUTF8Bytes              uint64 `json:"reasonUtf8Bytes"`
 }
 
 func CohortLimitsV1() (CohortLimits, error) { return parseCohortLimits(cohortLimitsJSON) }
@@ -94,6 +98,12 @@ func parseCohortLimits(raw []byte) (CohortLimits, error) {
 		if seconds > uint64(math.MaxInt64)/uint64(time.Second) {
 			return CohortLimits{}, invalid
 		}
+	}
+	if out.RolloutWaitMinutesMinimum <= 0 || out.RolloutWaitMinutesMaximum < out.RolloutWaitMinutesMinimum ||
+		int64(out.RolloutWaitMinutesMaximum) > math.MaxInt64/int64(time.Minute) ||
+		out.RolloutFailurePercentMinimum < 0 || out.RolloutFailurePercentMaximum < out.RolloutFailurePercentMinimum ||
+		out.RolloutFailurePercentMaximum >= 100 {
+		return CohortLimits{}, invalid
 	}
 	if out.LockTimeoutMilliseconds > uint64(math.MaxInt64)/uint64(time.Millisecond) {
 		return CohortLimits{}, invalid

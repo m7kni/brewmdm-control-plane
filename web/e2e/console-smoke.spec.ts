@@ -21,6 +21,7 @@ import type {
   OutboundMailView,
   RuntimeSetting,
 } from '../src/features/runtime-settings/runtime-settings-api'
+import cohortLimits from '../../api/cohort-limits.v1.json' with { type: 'json' }
 import securityBaselineFixture from '../../internal/httpapi/testdata/security-baseline/observed.json' with { type: 'json' }
 import adeProfileFixture from '../../internal/mdm/adeprofile/testdata/console/page.json' with { type: 'json' }
 import adeChangeFixture from '../../internal/mdm/adeprofile/testdata/console/change.json' with { type: 'json' }
@@ -17952,6 +17953,232 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page).toHaveURL(/\/settings\/notifications$/u)
   })
 }
+
+test('configuration rollout previews both stages before starting a canary', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const path = '/library/configuration/rollouts'
+  const cohortPath = '/api/v1/mdm/cohorts'
+  const rolloutPath = '/api/v1/mdm/configuration-rollouts'
+  const [source] = cohortsChoicesFixture.sources
+  const groupId = '824130be-8efa-411a-bbba-19214cdb00ea'
+  const expansion = '0ec1f9be-a699-4489-ae14-c998041bf208'
+  const pilotPreviewId = '15d9e15d-e97a-4afd-aaf8-4458b5e2a287'
+  const finalPreviewId = 'be04d819-2203-4773-a1b2-ef94adfea9b9'
+  const id = '4b719aff-ca60-4725-9db2-24ed353726d8'
+  const receipt = {
+    id,
+    configurationId: source.id,
+    configurationName: 'Office Wi-Fi',
+    kind: 'declaration',
+    status: 'monitoring',
+    progression: 'scheduled',
+    advanceAfter: '2026-10-18T22:42:55Z',
+    pilotPublicationId: 'e4382cc7-8a8b-482e-b8ee-0f16659326e5',
+  }
+  const previews: Array<{
+    id: string
+    sourceId: string
+    includeGroups: string[]
+    excludeGroups: string[]
+  }> = []
+  let start: unknown = null
+  await page.route(`**${cohortPath}/sources`, (route) =>
+    route.fulfill({
+      json: {
+        ...cohortsChoicesFixture,
+        sources: [{ ...source, name: 'Office Wi-Fi' }],
+        groups: [{ id: groupId, name: 'Office canary', memberCount: 1 }],
+        workloads: [],
+      },
+    }),
+  )
+  await page.route(`**${cohortPath}/previews`, (route) => {
+    const [workload] = route.request().postDataJSON().workloads
+    previews.push(workload)
+    const canary = workload.includeGroups[0] === groupId
+    const count = canary ? 1 : 12
+    return route.fulfill({
+      json: {
+        id: canary ? pilotPreviewId : finalPreviewId,
+        asOf: '2026-10-18T21:42:55Z',
+        expiresAt: '2026-10-18T21:57:55Z',
+        total: count,
+        publishable: true,
+        counts: {
+          included: count,
+          add: count,
+          excluded: 0,
+          unknown: 0,
+          conflicting: 0,
+          change: 0,
+          withdraw: 0,
+          unchanged: 0,
+        },
+        deadlineExtensions: [],
+      },
+    })
+  })
+  await page.route(`**${rolloutPath}**`, (route) => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      start = request.postDataJSON()
+      return route.fulfill({ json: receipt })
+    }
+    if (request.url().includes(`/${id}`))
+      return route.fulfill({
+        json: {
+          ...receipt,
+          targets: [
+            {
+              deviceId: groupId,
+              enrolmentId: groupId,
+              name: 'Canary Mac',
+              stage: 'canary',
+              status: 'applied',
+            },
+            {
+              deviceId: expansion,
+              enrolmentId: expansion,
+              name: 'Expansion Mac',
+              stage: 'expansion',
+              status: 'waiting',
+            },
+          ],
+        },
+      })
+    const halted =
+      new URL(request.url()).searchParams.get('status') === 'halted'
+    return route.fulfill({
+      json: {
+        items: halted
+          ? [{ ...receipt, status: 'halted', haltReason: 'failure-rate' }]
+          : [],
+        haltedCount: 1,
+        truncated: false,
+      },
+    })
+  })
+  await page.goto('/fleet/mdm-configuration')
+  await expect(page).toHaveURL(localOrigin + '/library')
+  await openConsoleTab(page, 'Configuration', 'Configuration rollouts')
+  await expect(page).toHaveURL(localOrigin + path)
+  const navigation = page.getByRole('navigation', {
+    name: 'Configuration navigation',
+  })
+  await expect(
+    navigation.getByRole('button', { name: 'Profiles and declarations pages' }),
+  ).toHaveAttribute('aria-expanded', 'true')
+  await expect(
+    navigation.getByRole('link', { name: 'Configuration rollouts' }),
+  ).toHaveAttribute('aria-current', 'page')
+  const wideViewport = page.viewportSize()
+  if (!wideViewport) throw new Error('Expected a browser viewport')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const picker = navigation.getByRole('button')
+  await expect(picker).toHaveText('ConfigurationConfiguration rollouts')
+  await picker.click()
+  await expect(
+    page.getByRole('menuitem', { name: 'Configuration rollouts' }),
+  ).toHaveAttribute('aria-current', 'page')
+  await page.keyboard.press('Escape')
+  await page.setViewportSize(wideViewport)
+  await expect(
+    page.getByRole('heading', { name: 'Configuration rollouts' }),
+  ).toBeVisible()
+  await expect(page.getByText('No configuration rollouts.')).toBeVisible()
+  expect(start).toBeNull()
+  await page.getByRole('link', { name: 'Halted rollouts (1)' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Halted rollouts' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('row', { name: /Office Wi-Fi Halted/u }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'All rollouts' }).click()
+  await page.getByRole('link', { name: 'Plan a rollout' }).click()
+  await page
+    .getByRole('combobox', { name: 'Configuration', exact: true })
+    .selectOption(source.id)
+  await page
+    .getByRole('combobox', { name: 'Canary group' })
+    .selectOption(groupId)
+  await expect(
+    page.getByRole('combobox', { name: 'Expansion approval' }),
+  ).toHaveValue('approval')
+  await page
+    .getByRole('combobox', { name: 'Expansion approval' })
+    .selectOption('scheduled')
+  const wait = page.getByRole('spinbutton', { name: 'Minimum wait in minutes' })
+  const tolerance = page.getByRole('spinbutton', {
+    name: 'Maximum canary failure percentage',
+  })
+  await expect(wait).toHaveAttribute(
+    'min',
+    String(cohortLimits.rolloutWaitMinutesMinimum),
+  )
+  await expect(wait).toHaveAttribute(
+    'max',
+    String(cohortLimits.rolloutWaitMinutesMaximum),
+  )
+  await expect(tolerance).toHaveAttribute(
+    'min',
+    String(cohortLimits.rolloutFailurePercentMinimum),
+  )
+  await expect(tolerance).toHaveAttribute(
+    'max',
+    String(cohortLimits.rolloutFailurePercentMaximum),
+  )
+  await page.getByRole('button', { name: 'Preview stages' }).click()
+  await expect(
+    page.getByText('1 canary device in Office canary.'),
+  ).toBeVisible()
+  await expect(
+    page.getByText('12 additional devices in expansion.'),
+  ).toBeVisible()
+  expect(previews).toHaveLength(2)
+  expect(
+    previews.find((item) => item.includeGroups[0] === groupId)?.excludeGroups,
+  ).toEqual([])
+  expect(
+    previews.find((item) => item.includeGroups[0] === 'all-macos-devices')
+      ?.excludeGroups,
+  ).toEqual([groupId])
+  expect(previews[0].id).not.toBe(previews[1].id)
+  expect(previews.every((item) => item.sourceId === source.id)).toBe(true)
+  expect(start).toBeNull()
+  await page.getByRole('button', { name: 'Start canary' }).click()
+  await expect(
+    page.getByRole('table', { name: 'Device rollout progress' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('row', { name: /Canary Mac Canary Applied/u }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('row', { name: /Expansion Mac Expansion Waiting/u }),
+  ).toBeVisible()
+  await page.route(
+    `**${rolloutPath}/${id}`,
+    (route) => route.fulfill({ status: 503, json: {} }),
+    { times: 1 },
+  )
+  await page.getByRole('button', { name: 'Refresh progress' }).click()
+  await expect(
+    page.getByText('Could not read configuration rollouts.'),
+  ).toBeVisible()
+  const progress = page.getByRole('table', { name: 'Device rollout progress' })
+  await expect(progress).toHaveCount(0)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(progress).toBeVisible()
+  expect(start).toEqual({
+    pilotPreviewId,
+    finalPreviewId,
+    waitMinutes: 60,
+    maximumFailurePercent: 0,
+    progression: 'scheduled',
+  })
+})
 
 test('Settings saves and reopens an attested built-in ACME configuration', async ({
   page,

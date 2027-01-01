@@ -25,7 +25,7 @@ these credentials.
 | [endpoint-update](endpoint-update.md) | 7 |
 | [fleet-config](fleet-config.md) | 13 |
 | [inventory](inventory.md) | 6 |
-| [mdm](mdm.md) | 78 |
+| [mdm](mdm.md) | 82 |
 | [mdm-ade](mdm-ade.md) | 8 |
 | [mdm-apps-catalogue](mdm-apps-catalogue.md) | 12 |
 | [mdm-builder](mdm-builder.md) | 13 |

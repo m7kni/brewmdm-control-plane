@@ -50,6 +50,8 @@ func TestNativeOwnerCallSiteAllowlist(t *testing.T) {
 		"mdm/baseline/postgres.go:authorizeSave:RequireFreshNativeAdministrativeSession",
 		"mdm/builderread/owner_values.go:ReadRevisionDiffValues:RequireFreshNativeAdministrativeSession",
 		"mdm/builderread/profile_diff.go:ReadProfileDiffValues:RequireFreshNativeAdministrativeSession",
+		// Starting or manually advancing a staged rollout authorises configuration delivery.
+		"mdm/cohort/rollouts.go:lockRolloutPublisher:RequireFreshNativeAdministrativeSession",
 		"mdm/declarative/document.go:ReadProductivityDocument:requireFreshNative",
 		"mdm/declarative/document.go:ReadProductivityDocument:requireFreshNative",
 		"mdm/declarative/operator.go:Save:RequireFreshNativeAdministrativeSession",

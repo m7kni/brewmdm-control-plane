@@ -57,10 +57,18 @@ func (s *Service) timeouts(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 func (s *Service) Preview(ctx context.Context, session auth.Session, request Request) (Preview, error) {
+	return s.preview(ctx, session, request, nil)
+}
+
+func (s *Service) preview(ctx context.Context, session auth.Session, request Request, rollout *rolloutApproval) (Preview, error) {
 	if err := validateRequest(request, s.limits); err != nil {
 		return Preview{}, err
 	}
 	actor, sid, err := writerIDs(session)
+	var stagedID any
+	if rollout != nil && rollout.scheduled {
+		actor, sid, err, stagedID = rollout.actor, uuid.Nil, nil, rollout.id
+	}
 	if err != nil {
 		return Preview{}, err
 	}
@@ -88,7 +96,11 @@ func (s *Service) Preview(ctx context.Context, session auth.Session, request Req
 		if err = s.timeouts(ctx, tx); err != nil {
 			return err
 		}
-		if session.AgentGrant != nil {
+		if rollout != nil {
+			if _, err := s.lockRolloutPublisher(ctx, tx, session, actor, sid, rollout); err != nil {
+				return err
+			}
+		} else if session.AgentGrant != nil {
 			// A delegated preview is a write (it stores a receipt): the grant
 			// is rechecked for operations.create, not read.
 			if _, err := requireAgentWriter(ctx, tx, session); err != nil {
@@ -138,7 +150,7 @@ func (s *Service) Preview(ctx context.Context, session auth.Session, request Req
 		if len(result.DeadlineExtensions) > 0 {
 			result.DeadlineMutationFingerprint = DeadlinePublicationFingerprint(result.ID, digest[:], "")
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO mdm_cohort_previews(id,actor_user_id,session_id,agent_use_id,request,source_digest,decisions,created_at,expires_at,source_snapshot)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::pg_snapshot)`, result.ID, actor, sessionColumn(sid), agentUseColumn(session), mustJSON(request), digest[:], encoded, now, expires, snapshot); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO mdm_cohort_previews(id,actor_user_id,session_id,agent_use_id,request,source_digest,decisions,created_at,expires_at,source_snapshot,staged_rollout_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::pg_snapshot,$11)`, result.ID, actor, sessionColumn(sid), agentUseColumn(session), mustJSON(request), digest[:], encoded, now, expires, snapshot, stagedID); err != nil {
 			return err
 		}
 		return auth.RecordAgentResource(ctx, tx, result.ID)
@@ -222,7 +234,11 @@ func (s *Service) Publish(ctx context.Context, session auth.Session, previewID, 
 func (s *Service) PublishAcknowledged(ctx context.Context, session auth.Session, previewID, override string, acks []updateenforcement.Acknowledgement) (Publication, error) {
 	return s.publish(ctx, session, previewID, override, acks)
 }
-func (s *Service) publish(ctx context.Context, session auth.Session, previewID, override string, acks []updateenforcement.Acknowledgement) (Publication, error) {
+func (s *Service) publish(ctx context.Context, session auth.Session, previewID, override string, acks []updateenforcement.Acknowledgement, staged ...rolloutPublication) (Publication, error) {
+	var rollout rolloutPublication
+	if len(staged) != 0 {
+		rollout = staged[0]
+	}
 	if err := updateenforcement.ValidateAcknowledgementInput(acks); err != nil {
 		return Publication{}, ErrInvalid
 	}
@@ -230,6 +246,10 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 		return Publication{}, ErrInvalid
 	}
 	actor, sid, err := writerIDs(session)
+	scheduled := rollout.advance != nil && rollout.advance.scheduled
+	if scheduled {
+		actor, sid, err = rollout.advance.actor, uuid.Nil, nil
+	}
 	if err != nil {
 		return Publication{}, err
 	}
@@ -245,7 +265,13 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))`, retentionKey); err != nil {
 			return err
 		}
-		now, err := beginPublicationWriter(ctx, tx, session, actor, sid)
+		var now time.Time
+		var err error
+		if rollout.start != nil || rollout.advance != nil {
+			now, err = s.lockRolloutPublisher(ctx, tx, session, actor, sid, rollout.advance)
+		} else {
+			now, err = beginPublicationWriter(ctx, tx, session, actor, sid)
+		}
 		if err != nil {
 			return err
 		}
@@ -263,10 +289,12 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 		var snapshot string
 		var expires, created time.Time
 		var mintedBy uuid.UUID
-		if err = tx.QueryRow(ctx, `SELECT request,decisions,source_digest,source_snapshot::text,created_at,expires_at,actor_user_id FROM mdm_cohort_previews WHERE id=$1`, previewID).Scan(&requestRaw, &raw, &digest, &snapshot, &created, &expires, &mintedBy); err != nil {
+		var stagedID *string
+		if err = tx.QueryRow(ctx, `SELECT request,decisions,source_digest,source_snapshot::text,created_at,expires_at,actor_user_id,staged_rollout_id::text FROM mdm_cohort_previews WHERE id=$1`, previewID).Scan(&requestRaw, &raw, &digest, &snapshot, &created, &expires, &mintedBy, &stagedID); err != nil {
 			return err
 		}
-		if mintedBy != actor {
+		if mintedBy != actor || scheduled != (stagedID != nil) ||
+			(stagedID != nil && *stagedID != rollout.advance.id) {
 			return ErrForbidden
 		}
 		// A preview spent by a configuration withdrawal is that withdrawal's
@@ -328,7 +356,16 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 				ids = append(ids, uuid.MustParse(d.EnrolmentID))
 			}
 		}
-		if len(ids) > 0 {
+		var advancing rolloutState
+		if rollout.advance != nil {
+			advancing, err = s.approveExpansionTx(ctx, tx, *rollout.advance, request, now, original)
+			if err != nil {
+				return err
+			}
+			if err = lockRolloutEvidence(ctx, tx, advancing, ids); err != nil {
+				return err
+			}
+		} else if len(ids) > 0 {
 			if _, err = mdm.LockTargetMutationSet(ctx, tx, ids); err != nil {
 				return err
 			}
@@ -336,6 +373,15 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 		for _, p := range request.Workloads {
 			if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "brewmdm.cohort-workload/"+p.ID); err != nil {
 				return err
+			}
+			if rollout.advance == nil {
+				var reserved bool
+				if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_configuration_rollouts WHERE (pilot_workload_id=$1 OR final_workload_id=$1) AND status IN ('monitoring','approval-needed'))`, p.ID).Scan(&reserved); err != nil {
+					return err
+				}
+				if reserved {
+					return ErrConflict
+				}
 			}
 		}
 		// Refuse a publication whose accepted state cannot fit the continuity read
@@ -410,8 +456,33 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 		if override != "" {
 			reason = override
 		}
-		if err = insertPublication(ctx, tx, session, actor, sid, result.ID, previewID, reason, now); err != nil {
+		if scheduled {
+			if _, err = tx.Exec(ctx, `INSERT INTO mdm_cohort_publications(id,preview_id,actor_user_id,staged_rollout_id,published_at)VALUES($1,$2,$3,$4,$5)`,
+				result.ID, previewID, actor, rollout.advance.id, now); err != nil {
+				return err
+			}
+		} else if err = insertPublication(ctx, tx, session, actor, sid, result.ID, previewID, reason, now); err != nil {
 			return err
+		}
+		if rollout.start != nil {
+			if err = s.createRolloutTx(ctx, tx, *rollout.start, actor, sid, now, request, original, result.ID); err != nil {
+				return err
+			}
+		}
+		if rollout.advance != nil {
+			failed, ready, err := s.rolloutEvidenceReady(ctx, tx, advancing)
+			if err != nil {
+				return err
+			}
+			if failed || !ready {
+				return ErrBlocked
+			}
+			if err = verifyNewRolloutWorkloads(ctx, tx, []uuid.UUID{uuid.MustParse(request.Workloads[0].ID)}); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `UPDATE mdm_configuration_rollouts SET status='expanded',final_publication_id=$2 WHERE id=$1`, advancing.ID, result.ID); err != nil {
+				return err
+			}
 		}
 		witnesses := []HeadWitness{}
 		// Every lock is held until commit, so the targets are written in sets
@@ -528,6 +599,9 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 		if err = finalFence(ctx, tx, snapshot, witnesses); err != nil {
 			return err
 		}
+		if scheduled {
+			return closingProvenance(ctx, tx, expires)
+		}
 		if session.AgentGrant != nil {
 			return closeAgentPublicationWriter(ctx, tx, session, expires, extra...)
 		}
@@ -551,6 +625,9 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 	})
 	if err != nil {
 		return Publication{}, err
+	}
+	if scheduled {
+		return result, nil
 	}
 	if session.AgentGrant != nil {
 		read := *session.AgentGrant

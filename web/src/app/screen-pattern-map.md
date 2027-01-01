@@ -35,6 +35,7 @@ compares the first two columns with the manifest. The third column is the page a
 | `directory-user-detail` | Devices | 4, assigned devices |
 | `mdm-configuration` | Library | 3 |
 | `mdm-configuration-new` | Library | 5 |
+| `mdm-configuration-rollouts` | Library | 3/4/5, staged rollout list, progress and planning |
 | `mdm-configuration-detail` | Library | 4 |
 | `mdm-configuration-edit` | Library | 5 |
 | `mdm-profiles` | Library | 3/5, profile import and receipts |

@@ -43,6 +43,7 @@ Owner or permit an Admin. Device erasure permits either. A suffix beginning with
 | `session` | The browser session itself: sign-in state, step-up, refresh and sign-out. |
 | `identity-binding` | Decides who the identity provider lets in, including the emergency Owner, or gives out the secret that the provider uses to provision people. |
 | `person-approval` | A person's approval of a recovery key reveal that a credential asked for. |
+| `rollout-approval` | A person's approval of a staged configuration publication and its exact scope. |
 
 When an agent sets the role of a provisioned group, the provisioning audit records its credential ID. The group mapping names the issuer.
 

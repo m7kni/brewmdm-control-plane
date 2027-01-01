@@ -332,6 +332,57 @@ Owner or Admin only. Select the exact programme title for offer or require. Send
 - Request body: `application/json` with `operatingSystem` (required), `policyMode` (required), `programme` (required), `serialNumber` (required), `minimumBuildVersion`, `minimumOSVersion`.
 - Responses: 204 Choice committed; 400 Invalid or ineligible choice; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
+## `GET /api/v1/mdm/configuration-rollouts`
+
+listMDMConfigurationRollouts
+
+- Agent credential: `operations.read`.
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `status` (query)
+- Responses: 200 Cohort response; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+
+## `POST /api/v1/mdm/configuration-rollouts`
+
+startMDMConfigurationRollout
+
+- Parameters:
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header, required)
+    - `Sec-Fetch-Mode` (header, required). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header, required). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header, required)
+- Request body: `application/json` with `finalPreviewId` (required), `maximumFailurePercent` (required), `pilotPreviewId` (required), `progression` (required), `waitMinutes` (required).
+- Responses: 200 Cohort response; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 503 Service Unavailable.
+
+## `GET /api/v1/mdm/configuration-rollouts/{rolloutId}`
+
+readMDMConfigurationRollout
+
+- Agent credential: `operations.read`.
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `rolloutId` (path, required)
+- Responses: 200 Cohort response; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+
+## `POST /api/v1/mdm/configuration-rollouts/{rolloutId}/approve`
+
+approveMDMConfigurationRollout
+
+- Parameters:
+    - `Idempotency-Key` (header, required)
+    - `Origin` (header, required)
+    - `Sec-Fetch-Mode` (header, required). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header, required). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header, required)
+    - `rolloutId` (path, required)
+- Request body: `application/json`.
+- Responses: 200 Cohort response; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 503 Service Unavailable.
+
 ## `POST /api/v1/mdm/configuration-withdrawals`
 
 Withdraw a configuration from every direct, layer and cohort target as one audited operation
