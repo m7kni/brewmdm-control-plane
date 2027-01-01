@@ -42,6 +42,12 @@ If this browser has older local preferences, the menu offers **Upload browser pr
 
 ## Device details
 
+An active Mac with a unique verified link between its BrewMDM agent and Apple MDM enrolment opens a shared device record. You need access to both records. The record identifies the two connections separately and keeps the device ID and enrolment ID under **More device facts**. If the link cannot be confirmed, the record shows only the channel you opened. Review [suggested device links](guide/fleet-assurance/index.md#confirm-a-suggested-mac-link) when a link needs attention.
+
+For a browser session, the [enrolment eligibility read](api/reference/mdm-enrolments.md) includes `verifiedAgentDeviceId` only when the active Mac's agent link is unique, verified and independently readable by that session. An absent field does not prevent reading the enrolment.
+
+On a linked Mac, available MDM actions include Lock, Erase and Retire. The console checks the link and action eligibility again before sending. If it cannot confirm the target, refresh the device and review the enrolment before trying again. Retiring the MDM enrolment does not retire the BrewMDM agent.
+
 On a device record, **Edit name** changes the logical name shown in the console. Where **Review device rename** is available, it also lets you review and queue an MDM rename for the selected enrolment. Use later device inventory to confirm the reported name.
 
 Operators record a custodian, asset tag, department, location and notes for each device, and optional purchasing
