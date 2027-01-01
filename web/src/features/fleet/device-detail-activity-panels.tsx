@@ -6,10 +6,11 @@ import type {
   OperationListSort,
   OperationState,
 } from '../operations/operations-api'
-import { operationStatePresentation } from '../operations/operation-presentation'
-import { OperationTargetOutcome } from '../operations/operation-view'
 import {
-  Badge,
+  OperationStateBadge,
+  OperationTargetOutcome,
+} from '../operations/operation-view'
+import {
   Button,
   EmptyState,
   ErrorState,
@@ -552,22 +553,7 @@ export function OperationsSection({ deviceId }: { readonly deviceId: string }) {
     {
       key: 'state',
       header: 'Status',
-      render: (row) => (
-        <Badge
-          tone={
-            row.detail.operation.state === 'terminal'
-              ? row.detail.operation.targetCounts.failed > 0
-                ? 'danger'
-                : 'neutral'
-              : row.detail.operation.state === 'cancelled'
-                ? 'warn'
-                : 'info'
-          }
-          dot
-        >
-          Operation: {operationStatePresentation(row.detail.operation)}
-        </Badge>
-      ),
+      render: (row) => <OperationStateBadge operation={row.detail.operation} />,
     },
     {
       key: 'detail',

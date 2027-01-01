@@ -110,7 +110,7 @@ export function GlobalThresholdsEditor({
           <p role="alert">{shown.maximumEvidenceAgeSeconds}</p>
         ) : null}
         {error !== null ? <p role="alert">{error}</p> : null}
-        <Button type="submit" disabled={busy}>
+        <Button variant="secondary" type="submit" disabled={busy}>
           Save thresholds
         </Button>
       </form>
@@ -188,7 +188,7 @@ export function RingRateEditor({
         <p role="alert">{shown.rateWindowSeconds}</p>
       ) : null}
       {error !== null ? <p role="alert">{error}</p> : null}
-      <Button type="submit" disabled={busy}>
+      <Button variant="secondary" type="submit" disabled={busy}>
         Save {ring} rate limit
       </Button>
     </form>

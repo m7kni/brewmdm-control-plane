@@ -20948,3 +20948,166 @@ test('quiet hours reviews named current members and requires review after a memb
   expect(writes).toBe(1)
   expect(saved?.scope).toEqual({ fleetWide: false, groupIds })
 })
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`page actions keep a single main action and neutral facts (${theme})`, async ({
+    page,
+  }) => {
+    test.setTimeout(165_000)
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    await page.setViewportSize(
+      theme === 'light'
+        ? { width: 1440, height: 900 }
+        : { width: 1280, height: 800 },
+    )
+    await installRetirementCandidateHandlers(page)
+    const violations: string[] = []
+    const paths = new Set(consoleRoutes.map((r) => r.testPath))
+    for (const path of paths) {
+      await page.goto(path)
+      const content = page.locator('#console-content')
+      await expect(content).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1 }).last()).toBeVisible()
+      await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
+      const { primary, utility, misleading } = await content.evaluate(
+        async (root) => {
+          await document.fonts.ready
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          )
+          const shown = (element: Element) =>
+            !!element.getClientRects().length &&
+            !element.closest(
+              '[role="dialog"],[role="alertdialog"],dialog,[hidden]',
+            )
+          const label = (element: Element) =>
+            (element.getAttribute('aria-label') || element.textContent || '')
+              .trim()
+              .replace(/\s+/gu, ' ')
+          const actions = [
+            ...root.querySelectorAll('button,a,[role="button"]'),
+          ].filter((el) => shown(el) && el.classList.contains('bg-action'))
+          const primary = actions.map(label)
+          const utility = actions
+            .filter(
+              (el) =>
+                el.hasAttribute('aria-haspopup') ||
+                /^(refresh|apply filters?|filter|clear filters?|more actions|columns|search|next page|previous page)(\b|$)/iu.test(
+                  label(el),
+                ),
+            )
+            .map(label)
+          const misleading = [...root.querySelectorAll('.ui-badge--warn')]
+            .filter(
+              (el) =>
+                shown(el) &&
+                /^(Package: )?(canary|test device|production|formula|cask)$/iu.test(
+                  label(el),
+                ),
+            )
+            .map(label)
+          return { primary, utility, misleading }
+        },
+      )
+      if (primary.length > 1 || utility.length || misleading.length)
+        violations.push(
+          path + ' ' + JSON.stringify({ primary, utility, misleading }),
+        )
+    }
+    expect(paths.size).toBeGreaterThan(40)
+    expect(violations).toEqual([])
+  })
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`populated requests keep a single create action and outlined facts (${theme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    await installRetirementCandidateHandlers(page)
+    const entries = ['cask', 'formula'].map((kind) => ({
+      kind,
+      identity: 'fixture/tools/' + kind,
+      displayName: 'Fixture ' + kind,
+      description: null,
+      homepage: null,
+      availableVersion: null,
+      globalPopularity: null,
+      required: false,
+      selfInstallable: true,
+      selfInstallUnavailableReason: null,
+    }))
+    await page.route(
+      (url) => url.pathname === '/api/v1/catalogue',
+      (route) => route.fulfill({ json: { items: entries, nextCursor: null } }),
+    )
+    await page.route(
+      (url) => url.pathname === '/api/v1/catalogue/requests',
+      (route) =>
+        route.fulfill({
+          json: {
+            items: entries.map(({ identity, kind }) => ({
+              requestId: 'request-' + kind,
+              identity,
+              kind,
+              globalPopularity: null,
+              creator: { kind: 'console-user', userId: owner.userId },
+              justification: 'Fixture request',
+              state: 'pending',
+              createdAt: 1786064400,
+              stateChangedAt: 1786064400,
+              stateChangedByUserId: null,
+              rejectionReason: null,
+              proposedPolicyRevisionId: null,
+              activatedPolicyRevision: null,
+            })),
+            nextCursor: null,
+            limits: {
+              justificationUtf8BytesMaximum: 500,
+              rejectionReasonUtf8BytesMaximum: 500,
+            },
+          },
+        }),
+    )
+    await page.route(
+      (url) => url.pathname === '/api/v1/devices/' + device.id,
+      (route) =>
+        route.fulfill({
+          json: {
+            ...device,
+            updateRing: 'canary',
+            livenessEvaluation:
+              ownerReadResponseFixtures.listDevices.livenessEvaluation,
+          },
+        }),
+    )
+    await page.goto('/software/requests')
+    const main = page.locator('#console-content')
+    for (const table of ['Software requests', 'Catalogue request lifecycle']) {
+      if (table === 'Catalogue request lifecycle')
+        await page.getByRole('link', { name: 'Catalogue and filters' }).click()
+      await expect(
+        page
+          .getByRole('table', { name: table, exact: true })
+          .getByRole('button', { name: 'Approve', exact: true }),
+      ).toHaveCount(2)
+      await expect
+        .soft(main.locator('button.bg-action:visible'))
+        .toHaveText(['New software request'], { timeout: 1500 })
+    }
+    const software = page.getByRole('table', {
+      name: 'Eligible software',
+      exact: true,
+    })
+    await expect(software).toContainText('Fixture cask')
+    await expect
+      .soft(software.locator('.ui-badge--outline'))
+      .toHaveText(['Cask', 'Formula'], { timeout: 1500 })
+    await page.goto('/devices/' + device.id)
+    await expect(main.getByText('Test device', { exact: true })).toBeVisible()
+    for (const fact of ['Test device', 'Canary'])
+      await expect
+        .soft(main.locator('.ui-badge--outline').filter({ hasText: fact }))
+        .toHaveCount(1, { timeout: 1500 })
+  })
+}

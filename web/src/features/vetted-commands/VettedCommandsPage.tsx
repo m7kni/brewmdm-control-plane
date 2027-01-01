@@ -759,6 +759,7 @@ export function VettedCommandsPage() {
             message={saveFailure}
             action={
               <Button
+                variant="secondary"
                 type="button"
                 onClick={() => {
                   setSaveFailure(null)

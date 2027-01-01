@@ -1869,6 +1869,7 @@ export function SchedulePanel({
         </div>
         {mayManage && available ? (
           <Button
+            variant="secondary"
             icon="plus"
             disabled={mutation !== 'idle' || state === 'failed'}
             onClick={() => setCreating(true)}

@@ -280,7 +280,12 @@ export function RemediationExclusions({
               <option value="group">Groups</option>
             </NativeSelect>
           </Field>
-          <Button type="button" disabled={busy} onClick={onAdd}>
+          <Button
+            variant="secondary"
+            type="button"
+            disabled={busy}
+            onClick={onAdd}
+          >
             Add exclusions
           </Button>
         </FilterBar>

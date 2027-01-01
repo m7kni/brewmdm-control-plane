@@ -657,7 +657,7 @@ export function EnrollmentClaimQueue({
         item.state === 'blocked' ? (
           <BlockedEnrollment item={item} />
         ) : (
-          <Badge tone="warn">Enrolment: proof verified</Badge>
+          <Badge tone="success">Proof verified</Badge>
         ),
     },
   ]
