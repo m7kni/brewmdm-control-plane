@@ -93,9 +93,24 @@ func operatorDeclaration(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Declarat
 	return declaration, reportKey, nil
 }
 
-// ReadRevisions lists a declaration's revisions newest first, so a truncated
-// list always keeps the current revision.
+func revisionPageAnchor(before string) (uuid.NullUUID, error) {
+	if before == "" {
+		return uuid.NullUUID{}, nil
+	}
+	id, err := parseDeclarationID(before)
+	return uuid.NullUUID{UUID: id, Valid: err == nil}, err
+}
+
+// ReadRevisions lists the newest page of a declaration's revisions.
 func ReadRevisions(ctx context.Context, tx pgx.Tx, declarationID string) (Revisions, error) {
+	return ReadRevisionPage(ctx, tx, declarationID, "")
+}
+
+func ReadRevisionPage(ctx context.Context, tx pgx.Tx, declarationID, before string) (Revisions, error) {
+	anchor, err := revisionPageAnchor(before)
+	if err != nil {
+		return Revisions{}, err
+	}
 	id, err := parseDeclarationID(declarationID)
 	if err != nil {
 		return Revisions{}, err
@@ -119,28 +134,34 @@ func ReadRevisions(ctx context.Context, tx pgx.Tx, declarationID string) (Revisi
       ) WITH ORDINALITY AS e(item, ordinal)
       WHERE a.declaration_id = $1 AND e.item->>'identifier' = $3
       ORDER BY a.enrolment_id, e.ordinal DESC
-    ), counts AS (SELECT token, count(*) AS reported FROM reported GROUP BY token)
-    SELECT r.id::text, r.created_at, r.id = d.current_revision_id, count(*) OVER (), COALESCE(c.reported, 0), u.display_name
-    FROM mdm_declarations d JOIN mdm_declaration_revisions r ON r.declaration_id = d.id
-    LEFT JOIN counts c ON c.token = r.server_token
-    LEFT JOIN users u ON u.id = r.author_user_id
-    WHERE d.id = $1 ORDER BY r.created_at DESC, r.id DESC LIMIT $4`, id, reportKey, declaration.Identifier, MaximumRevisions+1)
+    ), counts AS (SELECT token, count(*) AS reported FROM reported GROUP BY token), ordered AS (
+      SELECT id, created_at, server_token, author_user_id,
+             row_number() OVER (ORDER BY created_at, id) AS ordinal
+      FROM mdm_declaration_revisions WHERE declaration_id=$1
+    )
+    SELECT r.id::text, r.created_at, r.id=d.current_revision_id, r.ordinal, COALESCE(c.reported,0), u.display_name
+    FROM mdm_declarations d CROSS JOIN ordered r
+    LEFT JOIN counts c ON c.token=r.server_token
+    LEFT JOIN users u ON u.id=r.author_user_id
+    WHERE d.id=$1 AND ($5::uuid IS NULL OR r.ordinal < (SELECT ordinal FROM ordered WHERE id=$5))
+    ORDER BY r.ordinal DESC LIMIT $4`, id, reportKey, declaration.Identifier, MaximumRevisions+1, anchor)
 	if err != nil {
 		return Revisions{}, ErrUnavailable
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var revision Revision
-		var total int
-		if err := rows.Scan(&revision.ID, &revision.CreatedAt, &revision.Current, &total, &revision.ReportedTargets, &revision.Author); err != nil {
+		if err := rows.Scan(&revision.ID, &revision.CreatedAt, &revision.Current, &revision.Ordinal, &revision.ReportedTargets, &revision.Author); err != nil {
 			return Revisions{}, ErrUnavailable
 		}
-		revision.Ordinal = total - len(result.Revisions)
 		revision.CreatedAt = revision.CreatedAt.UTC()
 		result.Revisions = append(result.Revisions, revision)
 	}
 	if rows.Err() != nil {
 		return Revisions{}, ErrUnavailable
+	}
+	if anchor.Valid && len(result.Revisions) == 0 {
+		return Revisions{}, ErrNotFound
 	}
 	if len(result.Revisions) > MaximumRevisions {
 		result.Revisions = result.Revisions[:MaximumRevisions]

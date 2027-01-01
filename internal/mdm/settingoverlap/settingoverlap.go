@@ -477,6 +477,22 @@ func WithoutClashes(overlaps []Overlap, clashes []Clash) []Overlap {
 	})
 }
 
+// KnownProfileSetting limits names exposed by history to Apple's schema.
+func KnownProfileSetting(kind, key string) bool {
+	return appleKey(schema.FamilyProfile, kind, key)
+}
+
+// ProfileSettingName returns the corresponding declaration key when the two
+// forms describe the same setting. Instance-specific profiles are still
+// readable even when they do not participate in overlap detection.
+func ProfileSettingName(kind, key string) string {
+	name := canonical(kind, key)
+	if alias, ok := profileCanonical[name]; ok {
+		return alias
+	}
+	return name
+}
+
 // DraftPayload compares only Apple schema keys, never free-form names or values.
 func DraftPayload(profile bool, identifier, payloadType string, keys []string) Payload {
 	p := Payload{Kind: KindDeclaration, ID: "draft", Identifier: identifier}

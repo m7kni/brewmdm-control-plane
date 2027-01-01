@@ -9,6 +9,16 @@ This page records the current product decisions that reach across BrewMDM: what 
 made and what was turned down. A decision that belongs to one feature stays with that feature's page or
 code. When a decision changes, its entry is replaced, so the page only describes what applies now.
 
+## Configuration values
+
+Owners and Admins with a recent sign-in can view setting values when comparing versions or checking
+a device’s effective configuration. These roles can edit configuration and need the previous and current
+values to understand a change. Other readers can see the setting names and what changed within their
+device scope. Secrets stay hidden for everyone.
+
+Each successful view of values records the actor and the profile, declaration or enrolment in the audit
+log. Version comparisons also record the two revision IDs. The log excludes setting names and values.
+
 ## How features are designed
 
 ### Follow established device management practice

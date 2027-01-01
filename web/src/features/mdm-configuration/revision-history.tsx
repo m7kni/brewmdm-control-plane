@@ -1,42 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
+import { RestoreVersion } from './RestoreVersion'
+import { useRef, useState } from 'react'
 import { Button, StatusWord, Timestamp } from '../../components'
 import {
   readRevisionDiff,
   readRevisions,
   type RevisionDiff,
-  type Revisions,
+  type Revision,
 } from './builder-client'
+import { VersionComparison } from './VersionComparison'
 import { revisionText } from './library-presentation'
-
-// Revision history and key-path diff (frozen frames ConfigDetail and
-// BuilderEdit). The diff read carries key paths and value kinds only; values
-// need the Owner read BMC-0400 adds later, so no value link is shown.
+import {
+  RevisionPageButtons,
+  useRevisionPages,
+  useSelectedRevisions,
+} from './revision-pages'
 
 type Loaded<T> =
   | { readonly kind: 'loading' }
   | { readonly kind: 'failed' }
   | { readonly kind: 'loaded'; readonly value: T }
-
-export function useRevisions(declarationId: string): Loaded<Revisions> {
-  const [state, setState] = useState<{
-    readonly id: string
-    readonly value: Loaded<Revisions>
-  }>({ id: declarationId, value: { kind: 'loading' } })
-  useEffect(() => {
-    const controller = new AbortController()
-    readRevisions(declarationId, controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted)
-          setState({ id: declarationId, value: { kind: 'loaded', value } })
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setState({ id: declarationId, value: { kind: 'failed' } })
-      })
-    return () => controller.abort()
-  }, [declarationId])
-  return state.id === declarationId ? state.value : { kind: 'loading' }
-}
 
 export function DiffChanges({ diff }: { readonly diff: RevisionDiff }) {
   if (diff.changes.length === 0)
@@ -63,39 +45,46 @@ export function DiffChanges({ diff }: { readonly diff: RevisionDiff }) {
 
 export function RevisionHistory({
   declarationId,
+  onSaved,
 }: {
   readonly declarationId: string
+  readonly onSaved?: () => void
 }) {
-  const revisions = useRevisions(declarationId)
-  const [selected, setSelected] = useState<readonly string[]>([])
+  const historyPages = useRevisionPages(declarationId, readRevisions)
+  const { state } = historyPages
+  const { selected, select } = useSelectedRevisions<Revision>(declarationId)
   const [diff, setDiff] = useState<Loaded<RevisionDiff> | null>(null)
   // Only the latest comparison may set the diff; a superseded read is dropped.
   const request = useRef(0)
-  if (revisions.kind === 'loading')
-    return <p role="status">Loading revisions</p>
-  if (revisions.kind === 'failed')
+  if (state.kind === 'loading') return <p role="status">Loading revisions</p>
+  if (state.kind !== 'loaded')
     return (
-      <p role="alert">
-        <StatusWord status="fail" /> The revisions could not be loaded. Nothing
-        was changed.
-      </p>
+      <div className="flex flex-col items-start gap-2">
+        <p role="alert">
+          <StatusWord status="fail" /> The revisions could not be loaded.
+          Nothing was changed.
+        </p>
+        {historyPages.newer ? (
+          <Button variant="secondary" onClick={historyPages.newer}>
+            Newer revisions
+          </Button>
+        ) : null}
+        <Button variant="secondary" onClick={historyPages.retry}>
+          Retry revisions read
+        </Button>
+      </div>
     )
-  const rows = revisions.value.revisions
-  const toggle = (id: string) => {
+  const rows = state.value.revisions
+  const toggle = (revision: Revision) => {
     request.current += 1
     setDiff(null)
-    setSelected((old) =>
-      old.includes(id)
-        ? old.filter((value) => value !== id)
-        : [...old, id].slice(-2),
-    )
+    select(revision)
   }
   const compare = () => {
-    const [first, second] = selected
+    const [first, second] = [...selected].sort((a, b) => a.ordinal - b.ordinal)
     if (first === undefined || second === undefined) return
-    const ordinal = (id: string) => rows.find((r) => r.id === id)?.ordinal ?? 0
-    const [from, to] =
-      ordinal(first) < ordinal(second) ? [first, second] : [second, first]
+    const from = first.id
+    const to = second.id
     setDiff({ kind: 'loading' })
     const token = ++request.current
     readRevisionDiff(declarationId, from, to)
@@ -112,14 +101,15 @@ export function RevisionHistory({
         <p className="m-0 font-mono text-xs uppercase text-ink-muted">
           Revisions, immutable
         </p>
+        <RevisionPageButtons {...historyPages} selected={selected.length} />
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {rows.map((revision) => (
             <li key={revision.id}>
               <label className="flex flex-wrap items-baseline gap-2">
                 <input
                   type="checkbox"
-                  checked={selected.includes(revision.id)}
-                  onChange={() => toggle(revision.id)}
+                  checked={selected.some((choice) => choice.id === revision.id)}
+                  onChange={() => toggle(revision)}
                 />
                 <span className="font-mono">
                   {revision.ordinal} {revisionText(revision.id)}
@@ -128,6 +118,8 @@ export function RevisionHistory({
                   <Timestamp
                     value={{ kind: 'rfc3339', value: revision.createdAt }}
                   />
+                  {' · '}
+                  {revision.author ?? 'Author unavailable'}
                   {revision.current && revision.reportedTargets > 0
                     ? `, live on ${revision.reportedTargets}`
                     : null}
@@ -160,9 +152,26 @@ export function RevisionHistory({
             className="m-0 font-mono text-xs uppercase text-ink-muted"
           >
             Changes against revision{' '}
-            {rows.find((r) => r.id === diff.value.from.id)?.ordinal}
+            {selected.find((r) => r.id === diff.value.from.id)?.ordinal}
           </h2>
           <DiffChanges diff={diff.value} />
+          <VersionComparison
+            key={diff.value.from.id + diff.value.to.id}
+            kind="declaration"
+            id={declarationId}
+            from={diff.value.from.id}
+            to={diff.value.to.id}
+          />
+          {onSaved &&
+          selected.some((row) => row.current && row.id === diff.value.to.id) ? (
+            <RestoreVersion
+              key={diff.value.from.id}
+              id={declarationId}
+              source={diff.value.from.id}
+              current={diff.value.to.id}
+              onSaved={onSaved}
+            />
+          ) : null}
         </section>
       )}
     </div>

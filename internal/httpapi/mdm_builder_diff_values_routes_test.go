@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"sort"
 	"strings"
@@ -559,5 +560,139 @@ func TestMDMBuilderDiffValuesOpenAPIMatchesGoContract(t *testing.T) {
 	}
 	if got, want := documented(items), jsonNames(builderread.ValueChange{}); !reflect.DeepEqual(got, want) {
 		t.Errorf("change members %v differ from Go contract %v", got, want)
+	}
+}
+
+// An exact authorised revision may be older than the Library's bounded list.
+// Its comparison uses the stored file identity, and each values read is audited.
+func TestMDMProfileDiffValuesCompareRetainedRevisionsOutsideHistoryPage(t *testing.T) {
+	t.Parallel()
+	h := startMDMDeclarationSyncHarness(t)
+	ctx := t.Context()
+	pool := h.ApplicationPool()
+	owner := seedDeclarationsReader(ctx, t, h, 0, "owner")
+	admin := seedDeclarationsReader(ctx, t, h, 1, "admin")
+	operator := seedDeclarationsReader(ctx, t, h, 2, "operator")
+	read := valuesServer(t, pool, 0)
+	const identifier = "com.example.history-wifi"
+	now := time.Now().UTC()
+	insert := func(scope string, order int, label, password string) string {
+		t.Helper()
+		id := uuid.New()
+		raw := []byte(`<plist version="1.0"><dict><key>PayloadType</key><string>Configuration</string>
+			<key>PayloadContent</key><array><dict><key>PayloadType</key><string>com.apple.wifi.managed</string>
+			<key>SSID_STR</key><string>` + label + `</string><key>Password</key><string>` + password + `</string></dict></array></dict></plist>`)
+		_, err := pool.Exec(ctx, `INSERT INTO mdm_profiles(id,profile_identifier,profile_uuid,raw_profile,raw_sha256,payload_types,source,created_at)
+			VALUES($1,$2,$3,$4,sha256($4),ARRAY['com.apple.wifi.managed'],'raw_upload',$5)`,
+			id, scope, uuid.New(), raw, now.Add(time.Duration(order)*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id.String()
+	}
+	first := insert(identifier, 0, "Original network", oldWifiCanary)
+	var latest string
+	for i := 1; i <= builderread.MaximumRevisions; i++ {
+		latest = insert(identifier, i, fmt.Sprintf("Network %d", i), newWifiCanary)
+	}
+	foreign := insert("com.example.different-profile", 0, "Foreign network", newWifiCanary)
+	revisions := "/api/v1/mdm/builder/profiles/" + latest + "/revisions"
+	status, body := read(owner, revisions, nil)
+	var history builderread.ProfileRevisions
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &history) != nil || history.Status != "partial" || strings.Contains(body, first) {
+		t.Fatalf("expected the oldest revision to fall outside the bounded page, HTTP %d", status)
+	}
+	t.Run("older profile page includes the exact retained revision", func(t *testing.T) {
+		anchor := history.Revisions[len(history.Revisions)-1].ID
+		status, older := read(owner, revisions, func(r *http.Request) {
+			r.URL.RawQuery = url.Values{"beforeRevisionId": {anchor}}.Encode()
+		})
+		var next builderread.ProfileRevisions
+		if status != http.StatusOK || json.Unmarshal([]byte(older), &next) != nil ||
+			next.Status != "complete" || next.Profile.ID != latest || len(next.Revisions) != 1 || next.Revisions[0].ID != first {
+			t.Fatalf("older profile page HTTP %d, want one retained revision", status)
+		}
+	})
+	comparison := revisions + "/" + first + "/diff/" + latest
+	if status, _ := read(operator, comparison+"/values", nil); status != http.StatusForbidden {
+		t.Fatalf("operator values response = %d, want 403", status)
+	}
+	if status, _ := read(owner, revisions+"/"+foreign+"/diff/"+latest+"/values", nil); status != http.StatusNotFound {
+		t.Fatalf("foreign revision response = %d, want 404", status)
+	}
+	for _, reader := range []mountedSyncIdentity{owner, admin} {
+		status, body := read(reader, comparison+"/values", nil)
+		var diff builderread.ProfileDiff
+		if status != http.StatusOK || json.Unmarshal([]byte(body), &diff) != nil {
+			t.Errorf("retained profile values response = %d, want 200", status)
+			continue
+		}
+		if diff.From.ID != first || diff.To.ID != latest || diff.ProfileID != latest || strings.Contains(body, oldWifiCanary) || strings.Contains(body, newWifiCanary) {
+			t.Error("incorrect revision identity or protected value exposed")
+		}
+		visible, masked := false, false
+		for _, change := range diff.Changes {
+			switch change.Path {
+			case "com.apple.wifi.managed.SSID_STR":
+				visible = !change.Masked && string(change.From) == `"Original network"`
+			case "com.apple.wifi.managed.Password":
+				masked = change.Masked && string(change.From) == "null" && string(change.To) == "null"
+			}
+		}
+		if !visible || !masked {
+			t.Errorf("safe setting visible=%t, protected setting masked=%t", visible, masked)
+		}
+	}
+	var events int
+	err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type=$1 AND subject_id=$2
+		AND actor_user_id IN ($3,$4) AND data=jsonb_build_object('schemaVersion',1,'fromRevisionId',$5::text,'toRevisionId',$6::text)`,
+		string(audit.MDMProfileRevisionValuesRead), latest, owner.session.UserID, admin.session.UserID, first, latest).Scan(&events)
+	if err != nil || events != 2 {
+		t.Errorf("exact value-free audit events=%d, want 2: %v", events, err)
+	}
+}
+
+func TestMDMDeclarationHistoryPagesPreserveOrdinalsAndMembership(t *testing.T) {
+	t.Parallel()
+	h := startMDMDeclarationSyncHarness(t)
+	ctx, pool := t.Context(), h.ApplicationPool()
+	owner := seedDeclarationsReader(ctx, t, h, 0, "owner")
+	read := valuesServer(t, pool, 0)
+	id, first, _, foreign := seedValueDeclaration(ctx, t, pool)
+	_, err := pool.Exec(ctx, `INSERT INTO mdm_declaration_revisions(id,declaration_id,payload,created_at)
+		SELECT gen_random_uuid(), $1, jsonb_build_object('fixtureSequence', sequence),
+			clock_timestamp()+sequence*interval '1 minute' FROM generate_series(1,$2::int) sequence`, id, builderread.MaximumRevisions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/mdm/builder/declarations/" + id + "/revisions"
+	page := func(anchor string) (int, builderread.Revisions) {
+		t.Helper()
+		code, body := read(owner, path, func(r *http.Request) {
+			if anchor != "" {
+				r.URL.RawQuery = url.Values{"beforeRevisionId": {anchor}}.Encode()
+			}
+		})
+		var result builderread.Revisions
+		if code == http.StatusOK && json.Unmarshal([]byte(body), &result) != nil {
+			t.Fatalf("unreadable history page HTTP %d", code)
+		}
+		if strings.Contains(body, oldWifiCanary) || strings.Contains(body, identicalCanary) || strings.Contains(body, newWifiCanary) {
+			t.Fatal("history page exposed a configured value")
+		}
+		return code, result
+	}
+	code, latest := page("")
+	if code != http.StatusOK || latest.Status != "partial" || len(latest.Revisions) != builderread.MaximumRevisions {
+		t.Fatalf("latest declaration page HTTP %d, rows %d", code, len(latest.Revisions))
+	}
+	anchor := latest.Revisions[len(latest.Revisions)-1]
+	code, earlier := page(anchor.ID)
+	if code != http.StatusOK || earlier.Status != "complete" || len(earlier.Revisions) != 2 ||
+		earlier.Revisions[0].Ordinal != anchor.Ordinal-1 || earlier.Revisions[1].Ordinal != 1 || earlier.Revisions[1].ID != first {
+		t.Errorf("older declaration page HTTP %d, want the two oldest revisions with unchanged ordinals", code)
+	}
+	if code, _ := page(foreign); code != http.StatusNotFound {
+		t.Errorf("foreign page anchor HTTP %d, want 404", code)
 	}
 }

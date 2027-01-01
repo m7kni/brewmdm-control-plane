@@ -984,11 +984,17 @@ export function ConfigurationDetail({
             </TabsContent>
             <TabsContent value="revisions" className="pt-3">
               {isDeclaration ? (
-                <RevisionHistory declarationId={item.id} />
+                <RevisionHistory
+                  key={item.revisionId}
+                  declarationId={item.id}
+                  onSaved={refreshAssignments}
+                />
               ) : (
                 <ProfileRevisionHistory
                   key={item.revisionId}
                   profileId={item.revisionId}
+                  libraryRevision={item.libraryRevision}
+                  onSaved={refreshAssignments}
                 />
               )}
             </TabsContent>

@@ -37,6 +37,10 @@ async function withEvidence(state, run, theme) {
           theme,
         )
       }
+      if (state.startsWith('effective-')) {
+        await run({ page })
+        return
+      }
       const name =
         state === 'profile-download'
           ? 'Screen capture'
@@ -672,6 +676,252 @@ test(
         ),
       ).toBeVisible()
     }),
+)
+
+test(
+  'profile versions show audited values to an editor and only changed names to a reader',
+  { timeout: 60000 },
+  async () => {
+    for (const mode of ['profile-values', 'profile-assign']) {
+      await withEvidence(
+        mode,
+        async ({ page }) => {
+          await page.getByRole('tab', { name: /Revisions/u }).click()
+          const choices = page.getByRole('checkbox', {
+            name: /Compare revision/u,
+          })
+          await choices.first().check()
+          await choices.last().check()
+          await page
+            .getByRole('button', { name: 'Compare two revisions' })
+            .click()
+          const changes = page.getByRole('region', { name: 'Setting changes' })
+          await expect(changes).toContainText('SSID_STR')
+          await expect(changes).not.toContainText('Old network')
+          const values = page.getByRole('button', {
+            name: 'Compare setting values',
+          })
+          if (mode === 'profile-values') {
+            await values.click()
+            await expect(changes).toContainText('Old network')
+            await expect(changes).toContainText('New network')
+            await expect(changes).toContainText(
+              'Password · changed · Value hidden',
+            )
+            await choices.first().uncheck()
+            await expect(changes).toHaveCount(0)
+          } else {
+            await expect(values).toHaveCount(0)
+            await expect(
+              page.getByText(/Only Owners and Admins can see setting values/u),
+            ).toBeVisible()
+            await expect(page.locator('html')).not.toHaveAttribute(
+              'data-value-read',
+              'true',
+            )
+          }
+        },
+        mode === 'profile-values' ? 'dark' : 'light',
+      )
+    }
+  },
+)
+
+test(
+  'declaration comparison reads values only on demand',
+  { timeout: 60000 },
+  async () => {
+    await withEvidence(
+      'declaration-values',
+      async ({ page }) => {
+        await page.getByRole('tab', { name: /Revisions/u }).click()
+        const boxes = page
+          .getByRole('navigation', { name: 'Revisions' })
+          .getByRole('checkbox')
+        await boxes.first().check()
+        await boxes.last().check()
+        await page
+          .getByRole('button', { name: 'Compare two revisions' })
+          .click()
+        await expect(page.getByText(/AllowConnections/u)).toBeVisible()
+        await expect(page.locator('html')).not.toHaveAttribute(
+          'data-value-read',
+          'true',
+        )
+        await page
+          .getByRole('button', { name: 'Compare setting values' })
+          .click()
+        await expect(
+          page.getByRole('region', { name: 'Setting changes' }),
+        ).toContainText('false → true')
+      },
+      'dark',
+    )
+  },
+)
+
+test(
+  'restore reviews exact targets and submits only revision references after confirmation',
+  { timeout: 60000 },
+  async () => {
+    for (const mode of ['profile-restore', 'declaration-values']) {
+      await withEvidence(mode, async ({ page }) => {
+        await page.getByRole('tab', { name: /Revisions/u }).click()
+        const boxes =
+          mode === 'profile-restore'
+            ? page.getByRole('checkbox', { name: /Compare revision/u })
+            : page
+                .getByRole('navigation', { name: 'Revisions' })
+                .getByRole('checkbox')
+        await boxes.first().check()
+        await boxes.last().check()
+        await page
+          .getByRole('button', { name: 'Compare two revisions' })
+          .click()
+        await page.getByRole('button', { name: 'Review restore' }).click()
+        const impact = page.getByRole('region', { name: 'Restore impact' })
+        if (mode === 'profile-restore')
+          await expect(impact).toContainText(
+            'No existing devices will reinstall',
+          )
+        else await expect(impact.getByRole('listitem')).toHaveCount(3)
+        await expect(page.locator('html')).not.toHaveAttribute(
+          'data-restore',
+          /./u,
+        )
+        await impact
+          .getByRole('button', { name: 'Restore as new version' })
+          .click()
+        await expect(page.locator('html')).toHaveAttribute(
+          'data-restore',
+          /restore/u,
+        )
+        const body = JSON.parse(
+          await page.locator('html').getAttribute('data-restore'),
+        )
+        if (mode === 'profile-restore')
+          assert.deepEqual(body, {
+            expectedRevision: 2,
+            restoreProfileId: id(10),
+            reinstall: false,
+          })
+        else {
+          assert.deepEqual(body.expectedEnrolmentIds, [id(1), id(2), id(3)])
+          assert.equal(body.restoreRevisionId, id(10))
+          assert.equal('payload' in body, false)
+        }
+      })
+    }
+  },
+)
+
+test(
+  'effective settings compare sources and only show audited values on demand',
+  { timeout: 60000 },
+  async () => {
+    for (const mode of ['effective-owner', 'effective-reader']) {
+      await withEvidence(
+        mode,
+        async ({ page }) => {
+          const table = page.getByRole('table', {
+            name: 'Required settings and sources',
+          })
+          const row = table
+            .getByRole('row')
+            .filter({ hasText: 'MinimumLength' })
+          await expect(row).toContainText('Corporate policy · Pilot ring')
+          await expect(row).toContainText('Standard policy · All devices')
+          await expect(row).toContainText('strictest passcode requirement')
+          await expect(row).toContainText('Not confirmed')
+          await expect(page.locator('html')).not.toHaveAttribute(
+            'data-settings-values',
+            'true',
+          )
+          const button = page.getByRole('button', {
+            name: 'View setting values',
+          })
+          if (mode === 'effective-owner') {
+            await button.click()
+            await expect(
+              row.getByRole('cell', { name: '12', exact: true }),
+            ).toBeVisible()
+            await expect(row).toContainText('All devices · 8')
+            await expect(
+              table.getByRole('row').filter({ hasText: 'Password' }),
+            ).toContainText('Hidden')
+            await page
+              .getByRole('button', { name: 'Hide setting values' })
+              .click()
+            await expect(row).not.toContainText('All devices · 8')
+          } else {
+            await expect(button).toHaveCount(0)
+            await expect(row).toContainText('Hidden')
+          }
+        },
+        mode === 'effective-owner' ? 'dark' : 'light',
+      )
+    }
+  },
+)
+
+test(
+  'older history pages keep the selected current revision and allow a save-only restore',
+  { timeout: 60_000 },
+  async () => {
+    for (const mode of ['profile-paged', 'declaration-unassigned-restore']) {
+      await withEvidence(mode, async ({ page }) => {
+        await page.getByRole('tab', { name: /Revisions/u }).click()
+        const choices = () =>
+          mode === 'profile-paged'
+            ? page
+                .getByRole('table', { name: 'Recorded profile files' })
+                .getByRole('checkbox')
+            : page
+                .getByRole('navigation', { name: 'Revisions' })
+                .getByRole('checkbox')
+        await expect(choices()).toHaveCount(1)
+        await choices().first().check()
+        await page.getByRole('button', { name: 'Older revisions' }).click()
+        await expect(page.getByText('Page 2 · 1 selected')).toBeVisible()
+        await expect(choices()).toHaveCount(1)
+        await choices().first().check()
+        await page
+          .getByRole('button', { name: 'Compare two revisions' })
+          .click()
+        const values = page.getByRole('button', {
+          name: 'Compare setting values',
+        })
+        await values.click()
+        const changes = page.getByRole('region', { name: 'Setting changes' })
+        await expect(changes).toContainText(
+          mode === 'profile-paged' ? 'Old network' : 'false → true',
+        )
+        await page.getByRole('button', { name: 'Newer revisions' }).click()
+        await expect(page.getByText('Page 1 · 2 selected')).toBeVisible()
+        if (mode === 'declaration-unassigned-restore') {
+          await page.getByRole('button', { name: 'Review restore' }).click()
+          const impact = page.getByRole('region', { name: 'Restore impact' })
+          await expect(impact).toContainText('saved without deployment')
+          await expect(page.locator('html')).not.toHaveAttribute(
+            'data-restore',
+            /.+/u,
+          )
+          await impact
+            .getByRole('button', { name: 'Restore as new version' })
+            .click()
+          await expect(page.locator('html')).toHaveAttribute(
+            'data-restore',
+            /restore/u,
+          )
+          const body = JSON.parse(
+            await page.locator('html').getAttribute('data-restore'),
+          )
+          assert.deepEqual(body.expectedEnrolmentIds, [])
+          assert.equal(body.restoreRevisionId, id(10))
+        }
+      })
+    }
+  },
 )
 
 test(

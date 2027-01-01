@@ -273,3 +273,115 @@ func TestValidDeclarationDisplayNameRule(t *testing.T) {
 		t.Error("byte limit not applied inclusively")
 	}
 }
+
+func TestOperatorRestoreCreatesExactCopyAfterImpact(t *testing.T) {
+	fixture := newOperatorFixture(t, true)
+	service := newOperatorFixtureService(fixture)
+	ctx := t.Context()
+	request := OperatorSaveRequest{DeclarationClass: "activation", DeclarationType: "com.apple.activation.simple", Identifier: "com.example.restore", Payload: []byte(`{"StandardConfigurations":[]}`), EnrolmentIDs: []string{fixture.enrolmentA.String()}}
+	first, err := service.Save(ctx, fixture.session, request, "restore-original-save")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := savedDeclarationID(t, first)
+	request.DeclarationID = id
+	request.Payload = []byte(`{"StandardConfigurations":["other"]}`)
+	request.EnrolmentIDs = nil
+	if _, err = service.Save(ctx, fixture.session, request, "restore-revision-save"); err != nil {
+		t.Fatal(err)
+	}
+	revisions := func() []builderread.Revision {
+		return readBuilder(t, fixture, func(ctx context.Context, tx pgx.Tx) (builderread.Revisions, error) {
+			return builderread.ReadRevisions(ctx, tx, id)
+		}).Revisions
+	}
+	rows := revisions()
+	restore := OperatorSaveRequest{DeclarationID: id, Restore: &RevisionRestore{Source: rows[1].ID, Current: rows[0].ID, Targets: []string{fixture.enrolmentB.String()}}}
+	if _, err = service.Save(ctx, fixture.session, restore, "restore-wrong-target"); !errors.Is(err, ErrOperatorConflict) {
+		t.Fatalf("wrong targets: %v", err)
+	}
+	restore.Restore.Targets = []string{fixture.enrolmentA.String()}
+	if _, err = service.Save(ctx, fixture.session, restore, "restore-history-copy"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Save(ctx, fixture.session, restore, "restore-history-copy"); err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if _, err = service.Save(ctx, fixture.session, restore, "restore-stale-target"); !errors.Is(err, ErrOperatorConflict) {
+		t.Fatalf("stale revision: %v", err)
+	}
+	history := revisions()
+	if len(history) != 3 || !history[0].Current || history[0].ID == rows[1].ID {
+		t.Fatalf("history %+v", history)
+	}
+	var copied bool
+	if err := fixture.harness.ApplicationPool().QueryRow(ctx, `SELECT a.payload=b.payload AND a.restored_from=b.id FROM mdm_declaration_revisions a,mdm_declaration_revisions b WHERE a.id=$1 AND b.id=$2`, history[0].ID, rows[1].ID).Scan(&copied); err != nil || !copied {
+		t.Fatalf("exact copy: %t %v", copied, err)
+	}
+}
+
+func TestOperatorRestoresUnassignedDeclarationWithoutDelivery(t *testing.T) {
+	t.Parallel()
+	fixture := newOperatorFixture(t, true)
+	service := newOperatorFixtureService(fixture)
+	ctx, pool := t.Context(), fixture.harness.ApplicationPool()
+	request := OperatorSaveRequest{DeclarationClass: "activation", DeclarationType: "com.apple.activation.simple",
+		Identifier: "com.example.restore.unassigned", Payload: []byte(`{"StandardConfigurations":[]}`), EnrolmentIDs: []string{fixture.enrolmentA.String()}}
+	first, err := service.Save(ctx, fixture.session, request, "restore-unassigned-original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.DeclarationID = savedDeclarationID(t, first)
+	request.Payload = []byte(`{"StandardConfigurations":["active"]}`)
+	request.EnrolmentIDs = nil
+	if _, err := service.Save(ctx, fixture.session, request, "restore-unassigned-newer"); err != nil {
+		t.Fatal(err)
+	}
+	revisions := func() []builderread.Revision {
+		return readBuilder(t, fixture, func(ctx context.Context, tx pgx.Tx) (builderread.Revisions, error) {
+			return builderread.ReadRevisions(ctx, tx, request.DeclarationID)
+		}).Revisions
+	}
+	rows := revisions()
+	restore := OperatorSaveRequest{DeclarationID: request.DeclarationID,
+		Restore: &RevisionRestore{Source: rows[1].ID, Current: rows[0].ID, Targets: []string{}}}
+	if _, err := service.Save(ctx, fixture.session, restore, "restore-empty-impact-went-stale"); !errors.Is(err, ErrOperatorConflict) {
+		t.Errorf("empty impact on an assigned declaration: %v, want conflict", err)
+	}
+	if _, err := service.Unassign(ctx, fixture.session, request.DeclarationID, fixture.enrolmentA.String(), "restore-unassigned-remove"); err != nil {
+		t.Fatal(err)
+	}
+	type delivery struct {
+		manifest, token    string
+		generation, queued int
+	}
+	readDelivery := func() delivery {
+		t.Helper()
+		var state delivery
+		err := pool.QueryRow(ctx, `SELECT manifest::text,declarations_token,manifest_generation,
+			(SELECT count(*) FROM mdm_enrolment_queue WHERE enrolment_id=$1)
+			FROM mdm_enrolment_declaration_manifests WHERE enrolment_id=$1`, fixture.enrolmentA).Scan(&state.manifest, &state.token, &state.generation, &state.queued)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	before := readDelivery()
+	for i := 0; i < 2; i++ {
+		if _, err := service.Save(ctx, fixture.session, restore, "restore-unassigned-copy"); err != nil {
+			t.Fatalf("unassigned restore: %v", err)
+		}
+	}
+	history := revisions()
+	if len(history) != 3 || !history[0].Current || history[0].ID == rows[1].ID {
+		t.Fatalf("expected one new current immutable revision, found %d revisions", len(history))
+	}
+	var copied bool
+	err = pool.QueryRow(ctx, `SELECT copied.payload=original.payload AND copied.restored_from=original.id
+		AND NOT EXISTS(SELECT 1 FROM mdm_declaration_assignments WHERE declaration_id=copied.declaration_id)
+		FROM mdm_declaration_revisions copied JOIN mdm_declaration_revisions original ON original.id=$2 WHERE copied.id=$1`,
+		history[0].ID, rows[1].ID).Scan(&copied)
+	if err != nil || !copied || readDelivery() != before {
+		t.Fatalf("expected exact unassigned copy and unchanged device delivery: copy=%t %v", copied, err)
+	}
+}

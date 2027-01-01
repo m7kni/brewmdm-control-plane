@@ -43,6 +43,10 @@ const standing = mode === 'profile-assign' || mobile || declarationAssign
 const declarationPlatform = television ? 'tvos' : undefined
 const profilePlatform = mobile ? 'ios' : 'macos'
 const item = libraryResponse.items[television ? 2 : 1]!
+const pagedProfile = mode === 'profile-paged'
+const unassignedRestore = mode === 'declaration-unassigned-restore'
+const declarationVersionEditor =
+  mode === 'declaration-values' || unassignedRestore
 const download = mode === 'profile-download'
 const sweep = mode === 'profile-sweep'
 const targetRetry = mode === 'profile-target-retry'
@@ -53,7 +57,10 @@ const profile = withheldProfile
       worst: 'INFO',
     }
   : libraryResponse.items[download ? 0 : 4]!
-const mobileOverlap = mode === 'profile-mobile-assign'
+const mobileOverlap =
+  mode === 'profile-mobile-assign' ||
+  mode === 'effective-owner' ||
+  mode === 'effective-reader'
 const mobileClash = {
   payloadType: 'com.apple.notificationsettings',
   sources: [
@@ -148,13 +155,13 @@ const result: MDMDeclarations = {
       revisionId: mode === 'different-revision' ? id(9) : item.revisionId,
       configuredAt: item.updatedAt,
       assignmentsStatus:
-        mode === 'empty' || television
+        mode === 'empty' || television || unassignedRestore
           ? 'empty'
           : mode === 'partial'
             ? 'partial'
             : 'complete',
       assignments:
-        mode === 'empty' || television
+        mode === 'empty' || television || unassignedRestore
           ? []
           : mode === 'partial'
             ? [rows[1]!]
@@ -232,12 +239,15 @@ window.fetch = async (input, init) => {
         ...libraryResponse,
         items: [
           mode === 'profile' ||
+          mode === 'profile-values' ||
+          pagedProfile ||
+          mode === 'profile-restore' ||
           (standing && !declarationAssign) ||
           withheldProfile ||
           download ||
           sweep ||
           targetRetry
-            ? groupPin
+            ? groupPin || mode === 'profile-restore'
               ? { ...profile, libraryRevision: 2, worst: 'INFO' }
               : profile
             : television
@@ -285,13 +295,93 @@ window.fetch = async (input, init) => {
         },
         { status: 201 },
       )
-    case `/api/v1/mdm/builder/profiles/${profile.revisionId}/revisions`:
+    case `/api/v1/mdm/builder/declarations/${item.id}/revisions`: {
+      const older = url.searchParams.get('beforeRevisionId') === item.revisionId
+      const revisions = [
+        {
+          ...listedProfile,
+          id: item.revisionId,
+          current: true,
+          ordinal: 2,
+          reportedTargets: 0,
+        },
+        {
+          ...previousProfile,
+          current: false,
+          ordinal: 1,
+          reportedTargets: 0,
+        },
+      ].map(({ reinstall: _reinstall, ...rest }) => rest)
       return Response.json({
-        status: 'partial',
+        status: unassignedRestore && !older ? 'partial' : 'complete',
+        declaration: {
+          id: item.id,
+          identifier: item.identifier,
+          class: item.class,
+          type: item.type,
+        },
+        revisions: unassignedRestore ? [revisions[older ? 1 : 0]] : revisions,
+      })
+    }
+    case `/api/v1/mdm/builder/declarations/${item.id}/revisions/${previousProfile.id}/diff/${item.revisionId}`:
+    case `/api/v1/mdm/builder/declarations/${item.id}/revisions/${previousProfile.id}/diff/${item.revisionId}/values`: {
+      const values = url.pathname.endsWith('/values')
+      if (values) document.documentElement.dataset.valueRead = 'true'
+      return Response.json({
+        declaration: {
+          id: item.id,
+          identifier: item.identifier,
+          class: item.class,
+          type: item.type,
+        },
+        from: { id: previousProfile.id, createdAt: previousProfile.createdAt },
+        to: { id: item.revisionId, createdAt: item.updatedAt },
+        truncated: false,
+        changes: [
+          {
+            path: 'AllowConnections',
+            keys: ['AllowConnections'],
+            fromKind: 'boolean',
+            toKind: 'boolean',
+            change: 'changed',
+            ...(values ? { masked: false, from: false, to: true } : {}),
+          },
+        ],
+      })
+    }
+    case `/api/v1/mdm/builder/profiles/${profile.revisionId}/revisions/${previousProfile.id}/diff/${profile.revisionId}`:
+    case `/api/v1/mdm/builder/profiles/${profile.revisionId}/revisions/${previousProfile.id}/diff/${profile.revisionId}/values`: {
+      const values = url.pathname.endsWith('/values')
+      if (values) document.documentElement.dataset.valueRead = 'true'
+      return Response.json({
+        profileId: profile.revisionId,
+        from: { id: previousProfile.id, createdAt: previousProfile.createdAt },
+        to: { id: listedProfile.id, createdAt: listedProfile.createdAt },
+        truncated: false,
+        changes: ['SSID_STR', 'Password'].map((key) => ({
+          path: key,
+          keys: [key],
+          fromKind: 'string',
+          toKind: 'string',
+          change: 'changed',
+          masked: !values || key === 'Password',
+          from: values && key !== 'Password' ? 'Old network' : null,
+          to: values && key !== 'Password' ? 'New network' : null,
+        })),
+      })
+    }
+    case `/api/v1/mdm/builder/profiles/${profile.revisionId}/revisions`: {
+      const older =
+        url.searchParams.get('beforeRevisionId') === profile.revisionId
+      return Response.json({
+        status: older ? 'complete' : 'partial',
         identifier: profile.identifier,
         profile: listedProfile,
-        revisions: [listedProfile, previousProfile],
+        revisions: pagedProfile
+          ? [older ? previousProfile : listedProfile]
+          : [listedProfile, previousProfile],
       })
+    }
     case `/api/v1/mdm/builder/profiles/${previousProfile.id}/revisions`:
       if (previousRevisionReads++ === 0)
         return new Response(null, { status: 503 })
@@ -515,6 +605,46 @@ window.fetch = async (input, init) => {
         inventory: { status: 'unavailable', items: [] },
       })
     }
+    case `/api/v1/mdm/enrolments/${id(1)}/configuration/settings`:
+    case `/api/v1/mdm/enrolments/${id(1)}/configuration/settings/values`: {
+      const values = url.pathname.endsWith('/values')
+      if (values) document.documentElement.dataset.settingsValues = 'true'
+      return Response.json({
+        enrolmentId: id(1),
+        partial: false,
+        rows: [
+          {
+            key: 'com.apple.configuration.passcode.settings/MinimumLength',
+            required: {
+              name: 'Corporate policy',
+              group: 'Pilot ring',
+              masked: !values,
+              value: values ? 12 : null,
+            },
+            others: [
+              {
+                name: 'Standard policy',
+                group: 'All devices',
+                masked: !values,
+                value: values ? 8 : null,
+              },
+            ],
+            rule: 'The strictest passcode requirement applies.',
+          },
+          {
+            key: 'com.apple.wifi.managed/Password',
+            required: {
+              name: 'Wi-Fi',
+              group: 'Pilot ring',
+              masked: true,
+              value: null,
+            },
+            others: [],
+            rule: '',
+          },
+        ],
+      })
+    }
     case `/api/v1/mdm/enrolments/${id(1)}/configuration`:
       return Response.json({
         ...configurationResponse,
@@ -709,7 +839,34 @@ window.fetch = async (input, init) => {
         nextCursor: second || targetRetry ? null : id(1),
       })
     }
+    case `/api/v1/mdm/profiles/library/${profile.revisionId}/revisions`:
+      if (
+        mode !== 'profile-restore' ||
+        init?.method !== 'POST' ||
+        typeof init.body !== 'string'
+      )
+        return new Response(null, { status: 400 })
+      document.documentElement.dataset.restore = init.body
+      return Response.json(
+        {
+          profileId: id(80),
+          revision: 3,
+          previousProfileId: profile.revisionId,
+          reinstall: false,
+          workloads: [],
+          standingAssignments: [],
+        },
+        { status: 201 },
+      )
     case '/api/v1/mdm/declarations':
+      if (
+        declarationVersionEditor &&
+        init?.method === 'POST' &&
+        typeof init.body === 'string'
+      ) {
+        document.documentElement.dataset.restore = init.body
+        return Response.json({ state: 'saved', declarationId: item.id })
+      }
       evidenceReads++
       return mode === 'refused' && evidenceReads === 2
         ? new Response(null, { status: 403 })
@@ -796,25 +953,44 @@ const router = createMemoryRouter(
           ),
         },
   ],
-  { initialEntries: ['/library'] },
+  {
+    initialEntries: [
+      mode?.startsWith('effective-')
+        ? `/devices/enrolments/${id(1)}?tab=configuration#effective-configuration`
+        : '/library',
+    ],
+  },
 )
 
 createRoot(document.getElementById('root')!).render(
   <CapabilityProvider
     deviceGroupScoped={mode === 'profile-group-scoped'}
     role="custom"
-    ownerAuthority={false}
+    ownerAuthority={
+      mode === 'effective-owner' ||
+      mode === 'profile-values' ||
+      pagedProfile ||
+      mode === 'profile-restore' ||
+      declarationVersionEditor
+    }
     capabilities={
-      standing
+      mode === 'profile-restore' || declarationVersionEditor
         ? [
             'fleet.read',
             'operations.read',
             'operations.create',
-            'device-groups.read',
+            'software.manage',
           ]
-        : withheldProfile
-          ? ['fleet.read', 'operations.read', 'operations.create']
-          : ['fleet.read', 'operations.read']
+        : standing
+          ? [
+              'fleet.read',
+              'operations.read',
+              'operations.create',
+              'device-groups.read',
+            ]
+          : withheldProfile
+            ? ['fleet.read', 'operations.read', 'operations.create']
+            : ['fleet.read', 'operations.read']
     }
     sessionIdentity={{}}
   >

@@ -57,7 +57,7 @@ func TestMDMDeclarationOverlappingAProfileIsAssignedAndWarned(t *testing.T) {
 <key>minLength</key><integer>12</integer>
 <key>maxGracePeriod</key><integer>1</integer>
 <key>customRegex</key><dict><key>passwordContentRegex</key><string>private-profile-regex</string></dict>
-</dict>`)
+</dict><dict><key>PayloadType</key><string>com.apple.wifi.managed</string><key>Password</key><string>synthetic-credential</string></dict>`)
 	exec(`INSERT INTO mdm_profiles(id,profile_identifier,profile_uuid,raw_profile,raw_sha256,payload_types,source,display_name) VALUES($1,'com.example.overlap.passcode',$2,$3,sha256($3),ARRAY['com.apple.mobiledevice.passwordpolicy'],'raw_upload','Corporate passcode profile')`, profile, uuid.New(), raw)
 	assignment := uuid.New()
 	exec(`INSERT INTO mdm_profile_assignments(id,enrolment_id,profile_identifier,desired_profile_id,effective_profile_id,desired_present,desired_route,effective_route,route_reason,route_input_digest,generation,transition_state,owner) VALUES($1,$2,'com.example.overlap.passcode',$3,$3,true,'declarative','declarative','declarative_eligible',$4,1,'effective','direct')`, assignment, device, profile, bytes.Repeat([]byte{3}, 32))
@@ -87,6 +87,46 @@ func TestMDMDeclarationOverlappingAProfileIsAssignedAndWarned(t *testing.T) {
 	g.router.ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
 		t.Fatalf("configuration=%d %s", response.Code, response.Body)
+	}
+	for _, values := range []bool{false, true} {
+		req := request.Clone(ctx)
+		req.URL.Path += "/settings"
+		if values {
+			req.URL.Path += "/values"
+		}
+		res := httptest.NewRecorder()
+		g.router.ServeHTTP(res, req)
+		var result layerread.Settings
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &result) != nil || strings.Contains(res.Body.String(), "synthetic-credential") || strings.Contains(res.Body.String(), "private-profile-regex") != values {
+			t.Fatalf("settings %d %.400s", res.Code, res.Body.String())
+		}
+		found, masked := false, false
+		for _, item := range result.Rows {
+			if item.Key == "com.apple.wifi.managed/Password" && item.Required != nil && item.Required.Masked && string(item.Required.Value) == "null" {
+				masked = true
+			}
+			if item.Key != "com.apple.configuration.passcode.settings/MinimumLength" {
+				continue
+			}
+			found = true
+			if item.Required == nil || item.Required.Name != "Corporate passcode profile" || len(item.Others) != 1 || !strings.Contains(item.Rule, "strictest") {
+				t.Fatalf("provenance %+v", item)
+			}
+			if values {
+				if string(item.Required.Value) != "12" || string(item.Others[0].Value) != "8" {
+					t.Fatalf("wrong winner %+v", item)
+				}
+			} else if !item.Required.Masked || !item.Others[0].Masked || string(item.Required.Value) != "null" || string(item.Others[0].Value) != "null" {
+				t.Fatal("read returned values")
+			}
+		}
+		if !found || !masked {
+			t.Fatalf("missing passcode setting or masked credential: %.400s", res.Body.String())
+		}
+	}
+	var views int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.configuration.effective-values-read' AND subject_id=$1 AND data='{"schemaVersion":1}'::jsonb`, device).Scan(&views); err != nil || views != 1 {
+		t.Fatalf("views %d %v", views, err)
 	}
 	body := response.Body.String()
 	if strings.Contains(body, "private-") {

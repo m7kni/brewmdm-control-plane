@@ -2602,3 +2602,28 @@ export async function saveLibraryProfileFormRevision(
     assignmentIds: record.assignmentIds as string[],
   }
 }
+
+export async function restoreLibraryProfile(
+  profileId: string,
+  restoreProfileId: string,
+  expectedRevision: number,
+  key: string,
+) {
+  const response = await fetch(
+    `/api/v1/mdm/profiles/library/${encodeURIComponent(profileId)}/revisions`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      redirect: 'error',
+      headers: mutationHeaders(key),
+      body: JSON.stringify({
+        restoreProfileId,
+        expectedRevision,
+        reinstall: false,
+      }),
+    },
+  )
+  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
+  if (response.status !== 201) throw ConsoleAPIError.invalidResponse()
+  return parseLibraryReplacement(await response.json().catch(() => null))
+}

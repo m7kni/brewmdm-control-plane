@@ -41,6 +41,14 @@ type ProfileRevisions struct {
 // at least one visible device are included, and an invisible profileID returns
 // ErrNotFound.
 func ReadProfileRevisionsScoped(ctx context.Context, tx pgx.Tx, profileID string, scope Scope) (ProfileRevisions, error) {
+	return ReadProfileRevisionPageScoped(ctx, tx, profileID, "", scope)
+}
+
+func ReadProfileRevisionPageScoped(ctx context.Context, tx pgx.Tx, profileID, before string, scope Scope) (ProfileRevisions, error) {
+	anchor, err := revisionPageAnchor(before)
+	if err != nil {
+		return ProfileRevisions{}, err
+	}
 	id, err := canonicalid.Read(profileID)
 	if err != nil {
 		return ProfileRevisions{}, ErrInvalid
@@ -84,13 +92,17 @@ FROM (SELECT DISTINCT ON (p.raw_sha256) p.id, p.created_at, p.author_user_id
                         JOIN mdm_profiles numbered ON numbered.id=library.profile_id
                         WHERE library.profile_identifier=$1 AND numbered.source='raw_upload' AND numbered.raw_sha256=p.raw_sha256)
       ORDER BY p.raw_sha256, p.created_at, p.id) AS unnumbered
+), ordered AS (
+SELECT id, created_at, author_user_id, reinstall,
+       row_number() OVER (ORDER BY created_at DESC, revision DESC NULLS LAST, id DESC) AS position
+FROM revisions
 )
 SELECT r.id::text, r.created_at, u.display_name, r.reinstall
-FROM revisions r
-LEFT JOIN users u ON u.id=r.author_user_id
-ORDER BY r.created_at DESC, r.revision DESC NULLS LAST, r.id DESC LIMIT $2`, result.Identifier, MaximumRevisions+1)
+FROM ordered r LEFT JOIN users u ON u.id=r.author_user_id
+WHERE $3::uuid IS NULL OR position > (SELECT position FROM ordered WHERE id=$3)
+ORDER BY position LIMIT $2`, result.Identifier, MaximumRevisions+1, anchor)
 	} else {
-		rows, err = tx.Query(ctx, visibleProfilesCTESQL("$3", "$4", "$5", "$6")+`, revisions AS (
+		rows, err = tx.Query(ctx, visibleProfilesCTESQL("$4", "$5", "$6", "$7")+`, revisions AS (
 SELECT p.id, p.created_at, COALESCE(p.author_user_id, library.author_user_id) AS author_user_id, library.reinstall, library.revision
 FROM mdm_profile_library_revisions library
 JOIN mdm_profiles p ON p.id=library.profile_id
@@ -107,11 +119,15 @@ FROM (SELECT DISTINCT ON (p.raw_sha256) p.id, p.created_at, p.author_user_id
                         JOIN visible_profile_rows vp2 ON vp2.profile_id=numbered.id
                         WHERE library.profile_identifier=$1 AND numbered.source='raw_upload' AND numbered.raw_sha256=p.raw_sha256)
       ORDER BY p.raw_sha256, p.created_at, p.id) AS unnumbered
+), ordered AS (
+SELECT id, created_at, author_user_id, reinstall,
+       row_number() OVER (ORDER BY created_at DESC, revision DESC NULLS LAST, id DESC) AS position
+FROM revisions
 )
 SELECT r.id::text, r.created_at, u.display_name, r.reinstall
-FROM revisions r
-LEFT JOIN users u ON u.id=r.author_user_id
-ORDER BY r.created_at DESC, r.revision DESC NULLS LAST, r.id DESC LIMIT $2`, result.Identifier, MaximumRevisions+1, scope.UserID, scope.Qualified, standingMacPayloadExclusions, standingIOSPayloadExclusions)
+FROM ordered r LEFT JOIN users u ON u.id=r.author_user_id
+WHERE $3::uuid IS NULL OR position > (SELECT position FROM ordered WHERE id=$3)
+ORDER BY position LIMIT $2`, result.Identifier, MaximumRevisions+1, anchor, scope.UserID, scope.Qualified, standingMacPayloadExclusions, standingIOSPayloadExclusions)
 	}
 	if err != nil {
 		return ProfileRevisions{}, ErrUnavailable
@@ -125,7 +141,13 @@ ORDER BY r.created_at DESC, r.revision DESC NULLS LAST, r.id DESC LIMIT $2`, res
 		revision.CreatedAt = revision.CreatedAt.UTC()
 		result.Revisions = append(result.Revisions, revision)
 	}
-	if rows.Err() != nil || len(result.Revisions) == 0 {
+	if rows.Err() != nil {
+		return ProfileRevisions{}, ErrUnavailable
+	}
+	if len(result.Revisions) == 0 {
+		if anchor.Valid {
+			return ProfileRevisions{}, ErrNotFound
+		}
 		return ProfileRevisions{}, ErrUnavailable
 	}
 	if len(result.Revisions) > MaximumRevisions {

@@ -204,6 +204,34 @@ Requires fleet.read reauthorized in the read snapshot. Accepted provenance is hi
     - `enrolmentId` (path, required)
 - Responses: 200 Layer entries (accepted source history, observations explicitly unavailable), direct and cohort intents, and the separate latest evaluation; 400 Invalid request; 401 Unauthenticated; 403 Forbidden; 404 Missing enrolment; 409 Conflict; 429 Too Many Requests; 503 Unavailable or over budget; no partial view substituted.
 
+## `GET /api/v1/mdm/enrolments/{enrolmentId}/configuration/settings`
+
+Read effective settings and their sources
+
+Requires fleet.read on this enrolment. Returns named settings and precedence without values.
+
+- Agent credential: `fleet.read`.
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `enrolmentId` (path, required)
+- Responses: 200 Required settings, other claims and selection rules; 400 Invalid request; 401 Unauthenticated; 403 Forbidden; 404 Missing enrolment; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+
+## `GET /api/v1/mdm/enrolments/{enrolmentId}/configuration/settings/values`
+
+Read effective settings and their sources
+
+Requires a fresh Owner or Admin session. The value view is audited and secrets remain masked.
+
+- Agent credential: any Owner or Admin credential.
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `enrolmentId` (path, required)
+- Responses: 200 Required settings, other claims and selection rules; 400 Invalid request; 401 Unauthenticated; 403 Forbidden; 404 Missing enrolment; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+
 ## `POST /api/v1/mdm/enrolments/{enrolmentId}/declarative-management`
 
 Request declarative-management enablement

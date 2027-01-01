@@ -131,7 +131,7 @@ Requires a fleet-wide Owner or Admin browser session holding operations.create a
     - `Sec-Fetch-Site` (header). Fixed value: `same-origin`. Required for browser sessions (omit for an agent credential).
     - `X-CSRF-Token` (header). Required for browser sessions (omit for an agent credential).
     - `profileId` (path, required)
-- Request body: `application/json` with `expectedRevision` (required), `profile` (required), `reinstall` (required).
+- Request body: `application/json`.
 - Responses: 201 New revision stored. A replay with the same key and file returns the same revision; 400 Invalid request or profile, including a different PayloadIdentifier; 401 Unauthorized; 403 Forbidden; 404 profileId is not a library profile revision; 409 Conflict: a stale expectedRevision, an archived profile, a file identical to the current revision, a reused PayloadUUID (cause profile-uuid-reused), or the request key reused with a different file; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `POST /api/v1/mdm/profiles/removals`

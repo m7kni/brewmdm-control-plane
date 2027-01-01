@@ -56,6 +56,12 @@ func TestMDMConfigurationProductionRouter(t *testing.T) {
 		router.ServeHTTP(r, mdmDeviceRouteRequest(http.MethodGet, path))
 		return r
 	}
+	if metadata := get(path + "/settings"); metadata.Code != 200 {
+		t.Fatalf("settings status %d %s", metadata.Code, metadata.Body)
+	}
+	if values := get(path + "/settings/values"); values.Code != 403 {
+		t.Fatalf("operator values status %d", values.Code)
+	}
 	response := get(path)
 	var view layerread.Configuration
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.EnrolmentID != enrolment.String() || view.Status != "unavailable" || len(view.Entries) != 0 {

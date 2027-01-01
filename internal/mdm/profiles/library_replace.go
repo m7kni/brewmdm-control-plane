@@ -207,3 +207,33 @@ ORDER BY a.id`, identifier, result.Revision)
 	}
 	return result, nil
 }
+
+// RestoreLibraryProfile keeps earlier installations in place. A historical
+// file goes through the same validation, authority and revision fence as an
+// upload. Its bytes never travel through the browser.
+func (service *Service) RestoreLibraryProfile(ctx context.Context, session auth.Session, libraryID, sourceID string, expected int, key string) (LibraryReplacement, error) {
+	store, ok := service.store.(*PostgresStore)
+	if !ok {
+		return LibraryReplacement{}, ErrInvalidDelivery
+	}
+	id, err := canonicalid.Read(sourceID)
+	if err != nil {
+		return LibraryReplacement{}, ErrInvalidDelivery
+	}
+	var raw []byte
+	err = storepkg.WithTx(ctx, store.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := RequireCustomProfileAuthority(ctx, tx, session); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `SELECT source.raw_profile FROM mdm_profiles source JOIN mdm_profile_library_revisions current ON current.profile_identifier=source.profile_identifier
+ WHERE source.id=$1 AND source.source='raw_upload' AND source.archived_at IS NULL AND current.profile_id=$2`, id, libraryID).Scan(&raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return LibraryReplacement{}, err
+	}
+	return service.Replace(ctx, session, libraryID, raw, expected, false, key)
+}

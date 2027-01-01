@@ -258,6 +258,31 @@ func TestMDMProfileLibraryReplaceStoresRevisionWithoutDeploying(t *testing.T) {
 		t.Fatalf("requested revision reinstall = %v, want true", got)
 	}
 
+	compare := func(identity mountedSyncIdentity, suffix string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/mdm/builder/profiles/"+moved.ProfileID.String()+"/revisions/"+first.String()+"/diff/"+moved.ProfileID.String()+suffix, nil)
+		request.Header = mountedSyncRequest(identity).Header
+		request.Header.Del("Content-Type")
+		request.Header.Del("Idempotency-Key")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		return response
+	}
+	for _, identity := range []mountedSyncIdentity{owner, auditor} {
+		response := compare(identity, "")
+		if response.Code != 200 || !strings.Contains(response.Body.String(), "SSID_STR") || strings.Contains(response.Body.String(), "Fixture network third") {
+			t.Fatalf("metadata returned %d %.400s", response.Code, response.Body.String())
+		}
+	}
+	if response := compare(auditor, "/values"); response.Code != 403 {
+		t.Fatalf("auditor values %d", response.Code)
+	}
+	if response := compare(owner, "/values"); response.Code != 200 || !strings.Contains(response.Body.String(), "Fixture network third") {
+		t.Fatalf("owner values %d %.400s", response.Code, response.Body.String())
+	}
+	var views int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.profile.revision-values-read' AND actor_user_id=$1 AND subject_id=$2 AND data->>'fromRevisionId'=$3 AND data->>'toRevisionId'=$4`, owner.session.UserID, moved.ProfileID, first.String(), moved.ProfileID.String()).Scan(&views); err != nil || views != 1 {
+		t.Fatalf("views %d %v", views, err)
+	}
 	var after int
 	var pinned uuid.UUID
 	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM mdm_commands) + (SELECT count(*) FROM mdm_profile_assignments) + (SELECT count(*) FROM mdm_layer_assignment_revisions),
@@ -405,5 +430,20 @@ VALUES($1,$2,'11111111-1111-4111-8111-111111111111','Fixture rollback one',$3,$4
 		if got.ID != expected.id.String() || got.Reinstall == nil || *got.Reinstall != expected.reinstall || got.Author == nil || *got.Author != author {
 			t.Fatalf("revision %d = %+v, want id=%s reinstall=%t author=%q", i, got, expected.id, expected.reinstall, author)
 		}
+	}
+
+	body := `{"restoreProfileId":"` + rev1.String() + `","expectedRevision":4,"reinstall":false}`
+	path := "/api/v1/mdm/profiles/library/" + rev4.String() + "/revisions"
+	restored := send(path, "fixture-restore-by-id-05", body)
+	var receipt profiles.LibraryReplacement
+	if restored.Code != 201 || json.Unmarshal(restored.Body.Bytes(), &receipt) != nil || receipt.Revision != 5 || receipt.Reinstall || receipt.ProfileID == rev1.String() {
+		t.Fatalf("restore %d %s", restored.Code, restored.Body.String())
+	}
+	var exact bool
+	if err := pool.QueryRow(ctx, `SELECT raw_profile=$2 FROM mdm_profiles WHERE id=$1`, receipt.ProfileID, firstRaw).Scan(&exact); err != nil || !exact {
+		t.Fatalf("file restoration: %t %v", exact, err)
+	}
+	if stale := send(path, "fixture-restore-stale-06", body); stale.Code != 409 {
+		t.Fatalf("stale restore status %d", stale.Code)
 	}
 }

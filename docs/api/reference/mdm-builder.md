@@ -32,6 +32,7 @@ Requires the existing fleet.read capability (owner, admin, operator and auditor)
     - `Sec-Fetch-Mode` (header). Fixed value: `cors`
     - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
     - `X-CSRF-Token` (header)
+    - `beforeRevisionId` (query). Exclusive cursor. Pass the last revision ID from a partial page to read older versions.
     - `declarationId` (path, required)
 - Responses: 200 Revisions, newest first; 400 Invalid request; 401 Unauthenticated; 403 Forbidden; 404 No such operator declaration or revision; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
@@ -135,8 +136,41 @@ Requires the existing fleet.read capability (owner, admin, operator and auditor)
     - `Sec-Fetch-Mode` (header). Fixed value: `cors`
     - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
     - `X-CSRF-Token` (header)
+    - `beforeRevisionId` (query). Exclusive cursor. Pass the last revision ID from a partial page to read older versions.
     - `profileId` (path, required)
 - Responses: 200 The exact stored profile and its recorded files; 400 Invalid request; 401 Unauthenticated; 403 Forbidden; 404 No such recorded raw profile file; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+
+## `GET /api/v1/mdm/builder/profiles/{profileId}/revisions/{fromRevisionId}/diff/{toRevisionId}`
+
+Compare two stored profile revisions
+
+Requires fleet.read. Both records must be visible in the requested profile history. All values are withheld.
+
+- Agent credential: `fleet.read`.
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `fromRevisionId` (path, required)
+    - `profileId` (path, required)
+    - `toRevisionId` (path, required)
+- Responses: 200 Profile setting changes; 400 Invalid request; 401 Unauthenticated; 403 Forbidden; 404 Profile or revision not found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+
+## `GET /api/v1/mdm/builder/profiles/{profileId}/revisions/{fromRevisionId}/diff/{toRevisionId}/values`
+
+Compare two stored profile revisions
+
+Requires a fresh Owner or Admin session. Values are masked for sensitive or unrecognised settings. Each successful view is audited.
+
+- Agent credential: any Owner or Admin credential.
+- Parameters:
+    - `Sec-Fetch-Mode` (header). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header)
+    - `fromRevisionId` (path, required)
+    - `profileId` (path, required)
+    - `toRevisionId` (path, required)
+- Responses: 200 Profile setting changes; 400 Invalid request; 401 Unauthenticated; 403 Forbidden; 404 Profile or revision not found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/mdm/builder/types`
 

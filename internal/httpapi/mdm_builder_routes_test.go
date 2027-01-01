@@ -162,6 +162,8 @@ func TestMDMBuilderRouteShapeIsFrozen(t *testing.T) {
 		"/api/v1/mdm/builder/declarations/{declarationId}/dependencies":                                          resourceStatuses,
 		"/api/v1/mdm/builder/declarations/{declarationId}/revisions/{fromRevisionId}/diff/{toRevisionId}/values": resourceStatuses,
 		profileHistoryPath: resourceStatuses,
+		profileHistoryPath + "/{fromRevisionId}/diff/{toRevisionId}":        resourceStatuses,
+		profileHistoryPath + "/{fromRevisionId}/diff/{toRevisionId}/values": resourceStatuses,
 	}
 	if len(paths) != len(wantPaths) {
 		t.Errorf("advertised %d builder paths, want %d", len(paths), len(wantPaths))

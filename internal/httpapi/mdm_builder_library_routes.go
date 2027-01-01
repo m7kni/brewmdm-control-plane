@@ -38,6 +38,7 @@ const (
 func (routes mdmBuilderRoutes) mountLibraryReads(router chi.Router) {
 	router.Method(http.MethodGet, mdmBuilderLibraryPath, agentOperation{authz.FleetRead, routes.library})
 	router.Method(http.MethodPost, mdmBuilderLibrarySearchPath, agentOperation{authz.FleetRead, routes.searchLibrary})
+	router.Method(http.MethodGet, mdmProfileDiffPath, agentOperation{authz.FleetRead, routes.profileDiff})
 	router.Method(http.MethodGet, mdmBuilderProfileRevisionsPath, agentOperation{authz.FleetRead, routes.profileRevisions})
 	router.Method(http.MethodGet, mdmBuilderRevisionsPath, agentOperation{authz.FleetRead, routes.revisions})
 	router.Method(http.MethodGet, mdmBuilderDiffPath, agentOperation{authz.FleetRead, routes.diff})
@@ -144,25 +145,39 @@ func (routes mdmBuilderRoutes) searchLibrary(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+func revisionPageRequest(r *http.Request) (*http.Request, string, bool) {
+	const parameter = "beforeRevisionId"
+	values, ok := closedQuery(r, nil, parameter)
+	before := values.Get(parameter)
+	if !ok || values.Has(parameter) && !canonicalid.Valid(before) {
+		return r, "", false
+	}
+	request := r.Clone(r.Context())
+	request.URL.RawQuery = ""
+	return request, before, true
+}
+
 func (routes mdmBuilderRoutes) profileRevisions(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "profileId")
-	if !canonicalid.Valid(id) {
+	request, before, valid := revisionPageRequest(r)
+	if !valid || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session, scope builderread.Scope) (any, error) {
-		return builderread.ReadProfileRevisionsScoped(ctx, tx, id, scope)
+	routes.serveRead(w, request, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session, scope builderread.Scope) (any, error) {
+		return builderread.ReadProfileRevisionPageScoped(ctx, tx, id, before, scope)
 	})
 }
 
 func (routes mdmBuilderRoutes) revisions(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "declarationId")
-	if !canonicalid.Valid(id) {
+	request, before, valid := revisionPageRequest(r)
+	if !valid || !canonicalid.Valid(id) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session, _ builderread.Scope) (any, error) {
-		return builderread.ReadRevisions(ctx, tx, id)
+	routes.serveRead(w, request, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session, _ builderread.Scope) (any, error) {
+		return builderread.ReadRevisionPage(ctx, tx, id, before)
 	})
 }
 
@@ -185,5 +200,20 @@ func (routes mdmBuilderRoutes) dependencies(w http.ResponseWriter, r *http.Reque
 	}
 	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session, _ builderread.Scope) (any, error) {
 		return builderread.ReadDependencies(ctx, tx, id)
+	})
+}
+
+func (routes mdmBuilderRoutes) profileDiff(w http.ResponseWriter, r *http.Request) {
+	id, from, to := chi.URLParam(r, "profileId"), chi.URLParam(r, "fromRevisionId"), chi.URLParam(r, "toRevisionId")
+	if !canonicalid.Valid(id) || !canonicalid.Valid(from) || !canonicalid.Valid(to) {
+		writeFailure(w, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	routes.serveRead(w, r, func(ctx context.Context, tx pgx.Tx, _ time.Time, _ auth.Session, scope builderread.Scope) (any, error) {
+		limit, err := routes.responseBytes()
+		if err != nil {
+			return nil, err
+		}
+		return builderread.ReadProfileDiff(ctx, tx, id, from, to, scope, limit)
 	})
 }

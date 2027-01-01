@@ -1,46 +1,38 @@
+import { RestoreVersion } from './RestoreVersion'
+import { VersionComparison } from './VersionComparison'
 import { AssignProfileToGroup } from './AssignProfileToGroup'
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { NotFoundPage } from '../../app/NotFoundPage'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Button, DetailPage, Table, Timestamp } from '../../components'
-import { toConsoleAPIError } from '../../lib/console-api-error'
 import { SavedProfileDownloadButton } from '../mdm-profiles/ProfileDownloadButton'
-import { readProfileRevisions, type ProfileRevisions } from './builder-client'
+import { readProfileRevisions, type ProfileRevision } from './builder-client'
+import {
+  RevisionPageButtons,
+  useRevisionPages,
+  useSelectedRevisions,
+} from './revision-pages'
 
-type ReadState =
-  | { readonly kind: 'loading' | 'failed' | 'missing' }
-  | { readonly kind: 'loaded'; readonly value: ProfileRevisions }
+type ProfileChoice = ProfileRevision & {
+  readonly page: number
+  readonly index: number
+}
 
 export function ProfileRevisionHistory({
   profileId,
   standalone = false,
+  libraryRevision,
+  onSaved,
 }: {
   readonly profileId: string
   readonly standalone?: boolean
+  readonly libraryRevision?: number
+  readonly onSaved?: () => void
 }) {
   const { hasCapability } = useCapabilities()
-  const [state, setState] = useState<ReadState>({ kind: 'loading' })
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    const controller = new AbortController()
-    readProfileRevisions(profileId, controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setState({ kind: 'loaded', value })
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return
-        const cause = toConsoleAPIError(error)?.cause
-        setState({
-          kind:
-            cause?.kind === 'http-status' &&
-            (cause.status === 404 || cause.status === 400)
-              ? 'missing'
-              : 'failed',
-        })
-      })
-    return () => controller.abort()
-  }, [profileId, attempt])
+  const historyPages = useRevisionPages(profileId, readProfileRevisions)
+  const { state } = historyPages
+  const { selected, select } = useSelectedRevisions<ProfileChoice>(profileId)
   if (state.kind === 'loading') return <p role="status">Loading revisions</p>
   if (state.kind === 'missing')
     return standalone ? (
@@ -52,18 +44,20 @@ export function ProfileRevisionHistory({
     return (
       <div className="flex flex-col items-start gap-2">
         <p role="alert">Profile revisions could not be read.</p>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setState({ kind: 'loading' })
-            setAttempt((value) => value + 1)
-          }}
-        >
+        {historyPages.newer ? (
+          <Button variant="secondary" onClick={historyPages.newer}>
+            Newer revisions
+          </Button>
+        ) : null}
+        <Button variant="secondary" onClick={historyPages.retry}>
           Retry revisions read
         </Button>
       </div>
     )
-  const { profile, identifier, revisions, status } = state.value
+  const { profile, identifier, revisions } = state.value
+  const pair = [...selected].sort(
+    (a, b) => a.page - b.page || a.index - b.index,
+  )
   const history = (
     <div className="flex flex-col gap-2">
       <p className="m-0 break-all font-mono text-sm">
@@ -77,12 +71,22 @@ export function ProfileRevisionHistory({
         appear once, at their first recorded time. These dates show when the
         server stored the files, not when a device received them.
       </p>
-      {status === 'partial' ? (
-        <p role="status">Only part of the recorded history is shown.</p>
-      ) : null}
+      <RevisionPageButtons {...historyPages} selected={selected.length} />
       <Table
         caption="Recorded profile files"
         columns={[
+          {
+            key: 'compare',
+            header: 'Compare',
+            render: (row) => (
+              <input
+                type="checkbox"
+                aria-label={'Compare revision ' + row.id}
+                checked={selected.some((choice) => choice.id === row.id)}
+                onChange={() => select(row)}
+              />
+            ),
+          },
           {
             key: 'id',
             header: 'Revision',
@@ -121,9 +125,42 @@ export function ProfileRevisionHistory({
                   : 'Keep earlier revision',
           },
         ]}
-        rows={revisions}
+        rows={revisions.map((row, index) => ({
+          ...row,
+          compare: row.id,
+          page: historyPages.page,
+          index,
+        }))}
         rowKey={(row) => row.id}
       />
+      {pair[0] && pair[1] ? (
+        <>
+          {' '}
+          <VersionComparison
+            key={pair[1].id + pair[0].id}
+            kind="profile"
+            id={profileId}
+            from={pair[1].id}
+            to={pair[0].id}
+          />
+          {libraryRevision !== undefined &&
+          onSaved &&
+          pair[0].id === profileId ? (
+            <RestoreVersion
+              key={pair[1].id}
+              id={profileId}
+              source={pair[1].id}
+              current={profileId}
+              libraryRevision={libraryRevision}
+              onSaved={onSaved}
+            />
+          ) : null}
+        </>
+      ) : (
+        <p className="m-0 text-sm">
+          Select two revisions to compare their settings.
+        </p>
+      )}
     </div>
   )
   return standalone ? (

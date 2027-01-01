@@ -113,6 +113,12 @@ func declarationBody(writer http.ResponseWriter, request *http.Request, schema s
 		}
 		delete(fields, "protectedValues")
 	}
+	if _, restore := fields["restoreRevisionId"]; allowProtected && restore {
+		if len(acks) > 0 || len(protected) > 0 {
+			return fail()
+		}
+		schema = strictObject{fields: map[string]strictRule{"declarationId": {kind: strictString}, "restoreRevisionId": {kind: strictString}, "expectedRevisionId": {kind: strictString}, "expectedEnrolmentIds": {kind: strictStringArray}}, required: required("declarationId", "restoreRevisionId", "expectedRevisionId", "expectedEnrolmentIds")}
+	}
 	remainder, err := json.Marshal(fields)
 	if err != nil {
 		return fail()
@@ -179,6 +185,24 @@ func (routes mdmDeclarationRoutes) save(writer http.ResponseWriter, request *htt
 	}
 	fields, acknowledgements, protectedValues, ok := declarationBody(writer, request, mdmDeclarationSaveSchema, true)
 	if !ok {
+		return
+	}
+	if raw, restore := fields["restoreRevisionId"]; restore {
+		source, _ := decodeJSONString(raw)
+		current, _ := decodeJSONString(fields["expectedRevisionId"])
+		id, _ := decodeJSONString(fields["declarationId"])
+		targets, valid := decodeMDMDeclarationIDs(fields["expectedEnrolmentIds"])
+		key, keyOK := routes.idempotencyKey(request)
+		if !keyOK || !valid || !canonicalid.Valid(source) || !canonicalid.Valid(current) || !canonicalid.Valid(id) || source == current {
+			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+			return
+		}
+		session, ok := routes.authorize(writer, request)
+		if !ok {
+			return
+		}
+		result, err := routes.config.Service.Save(request.Context(), session, declarative.OperatorSaveRequest{DeclarationID: id, Restore: &declarative.RevisionRestore{Source: source, Current: current, Targets: targets}}, key)
+		routes.writeResult(writer, result, err)
 		return
 	}
 	input, ok := declarationSaveFields(fields)

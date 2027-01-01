@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 )
 
@@ -72,8 +73,19 @@ func standingDigest(t *testing.T) []byte {
 // claim records an all-devices claim on the declaration's current revision.
 func (f standingFixture) claim(t *testing.T, declaration uuid.UUID, platform *string, exclusions ...uuid.UUID) uuid.UUID {
 	t.Helper()
+	id := f.recordClaim(t, f.harness.AdminPool().Exec, declaration, platform)
+	for _, group := range exclusions {
+		if _, err := f.harness.AdminPool().Exec(f.ctx, `INSERT INTO mdm_standing_profile_exclusions(assignment_id,group_id) VALUES($1,$2)`, id, group); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return id
+}
+
+func (f standingFixture) recordClaim(t *testing.T, exec func(context.Context, string, ...any) (pgconn.CommandTag, error), declaration uuid.UUID, platform *string) uuid.UUID {
+	t.Helper()
 	id := uuid.New()
-	if _, err := f.harness.AdminPool().Exec(f.ctx, `WITH assignment AS (
+	if _, err := exec(f.ctx, `WITH assignment AS (
  INSERT INTO mdm_layer_assignments(id,authoring_kind,selector_kind,display_name,current_revision,created_by_user_id,created_at,selector_platform)
  VALUES($1,'native-declaration','all-devices','Fleet fixture',1,$3,clock_timestamp(),$5) RETURNING id
 )
@@ -81,11 +93,6 @@ INSERT INTO mdm_layer_assignment_revisions(assignment_id,revision,state,declarat
 SELECT assignment.id,1,'claim',d.current_revision_id,$3,$4,$6,$7,clock_timestamp() FROM assignment JOIN mdm_declarations d ON d.id=$2`,
 		id, declaration, f.session.UserID, f.session.ID, platform, standingDigest(t), standingDigest(t)); err != nil {
 		t.Fatal(err)
-	}
-	for _, group := range exclusions {
-		if _, err := f.harness.AdminPool().Exec(f.ctx, `INSERT INTO mdm_standing_profile_exclusions(assignment_id,group_id) VALUES($1,$2)`, id, group); err != nil {
-			t.Fatal(err)
-		}
 	}
 	return id
 }
@@ -346,5 +353,72 @@ UPDATE device_groups SET current_revision=3 FROM member WHERE id=member.group_id
 	f.sweep(t)
 	if got := f.owner(t, fleet, excluded); got != "" {
 		t.Fatalf("enrolment that rejoined the excluded group kept owner %q", got)
+	}
+}
+
+func TestUnassignedRestoreRefusesStandingDeploymentAuthority(t *testing.T) {
+	t.Parallel()
+	f := newStandingFixture(t)
+	id := f.saveDeclaration(t, "com.example.standing-restore")
+	var original string
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT current_revision_id::text FROM mdm_declarations WHERE id=$1`, id).Scan(&original); err != nil {
+		t.Fatal(err)
+	}
+	request := OperatorSaveRequest{DeclarationID: id.String(), DeclarationClass: "activation", DeclarationType: "com.apple.activation.simple",
+		Identifier: "com.example.standing-restore", Payload: []byte(`{"StandardConfigurations":["active"]}`)}
+	if _, err := f.service.Save(f.ctx, f.session, request, "standing-restore-newer"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Unassign(f.ctx, f.session, id.String(), f.enrolmentA.String(), "standing-restore-unassign"); err != nil {
+		t.Fatal(err)
+	}
+	var current string
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT current_revision_id::text FROM mdm_declarations WHERE id=$1`, id).Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.harness.AdminPool().Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	if locked, err := StandingAssignableTx(f.ctx, tx, id); err != nil || locked.String() != current {
+		t.Fatalf("standing authoring could not pin the current revision: %v", err)
+	}
+	f.recordClaim(t, tx.Exec, id, nil)
+	ctx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
+	defer cancel()
+	input := OperatorSaveRequest{DeclarationID: id.String(), Restore: &RevisionRestore{Source: original, Current: current, Targets: []string{}}}
+	done := make(chan error, 1)
+	go func() {
+		_, restoreErr := f.service.Save(ctx, f.session, input, "standing-restore-refusal")
+		done <- restoreErr
+	}()
+	blockerPID := tx.Conn().PgConn().PID()
+	waitOperatorCondition(ctx, t, func() bool {
+		select {
+		case err := <-done:
+			t.Fatalf("save-only restore completed before the standing claim committed: %v", err)
+		default:
+		}
+		var waiting bool
+		if err := f.harness.AdminPool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid)))`, blockerPID).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		return waiting
+	})
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrOperatorConflict) {
+			t.Fatalf("standing claim with no materialised devices should refuse the save-only restore: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	var retained string
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT current_revision_id::text FROM mdm_declarations WHERE id=$1`, id).Scan(&retained); err != nil || retained != current {
+		t.Fatalf("refused restore changed the head: %v", err)
 	}
 }

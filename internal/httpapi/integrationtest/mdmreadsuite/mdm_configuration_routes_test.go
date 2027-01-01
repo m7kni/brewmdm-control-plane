@@ -15,10 +15,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layering"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layerread"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 // Real browser authentication, persisted fleet.read, canonical PostgreSQL schema,
@@ -47,7 +49,7 @@ func TestMDMConfigurationHTTPPersistedSources(t *testing.T) {
 		exec(`INSERT INTO mdm_devices(device_channel_id,authentication_generation) VALUES($1,gen_random_uuid())`, id.String())
 		exec(`INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,topic,push_magic,token_hex,enabled,token_update_tally) VALUES($1,$2,$2,'device','private-topic','private-magic','aa',true,1)`, id, id.String())
 	}
-	exec(`INSERT INTO mdm_profiles(id,profile_identifier,profile_uuid,raw_profile,raw_sha256,payload_types,source) VALUES($1,'app.example.config',$2,$3,$4,ARRAY['com.apple.loginwindow'],'raw_upload')`, profile, uuid.New(), []byte("private-raw-profile"), bytes.Repeat([]byte{1}, 32))
+	exec(`INSERT INTO mdm_profiles(id,profile_identifier,profile_uuid,raw_profile,raw_sha256,payload_types,source) VALUES($1,'app.example.config',$2,$3,$4,ARRAY['com.apple.loginwindow'],'raw_upload')`, profile, uuid.New(), overlapProfile("app.example.config", `<dict><key>PayloadType</key><string>com.apple.loginwindow</string><key>LoginwindowText</key><string>private-raw-profile</string></dict>`), bytes.Repeat([]byte{1}, 32))
 	tx, err := h.ApplicationPool().Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +122,12 @@ func TestMDMConfigurationHTTPPersistedSources(t *testing.T) {
 		r := httptest.NewRecorder()
 		router.ServeHTTP(r, mdmDeviceRouteRequest(http.MethodGet, path))
 		return r
+	}
+	if denied := get(path + "/settings/values"); denied.Code != http.StatusForbidden {
+		t.Fatalf("operator read values: %d", denied.Code)
+	}
+	if limited := get(path + "/settings"); limited.Code != http.StatusOK || !strings.Contains(limited.Body.String(), "LoginwindowText") || strings.Contains(limited.Body.String(), "private-raw-profile") || !strings.Contains(limited.Body.String(), "Login window") || !strings.Contains(limited.Body.String(), "New group label") {
+		t.Fatalf("operator metadata %d %.450s", limited.Code, limited.Body.String())
 	}
 	response := get(path)
 	if response.Code != 200 {
@@ -204,6 +212,65 @@ func TestMDMConfigurationHTTPPersistedSources(t *testing.T) {
 	if refused.Code != 401 {
 		t.Fatalf("CSRF refusal=%d", refused.Code)
 	}
+	t.Run("effective settings group name follows delegated scope", func(t *testing.T) {
+		// The enrolment belongs to both groups. Only one group's metadata is
+		// visible to this reader at a time, even when both grant the device.
+		scopeGroup, owner := uuid.New(), uuid.New()
+		migration := h.MigrationPool()
+		setup, err := migration.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = setup.Rollback(ctx) }()
+		for _, stmt := range []struct {
+			sql  string
+			args []any
+		}{
+			{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+				INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner}},
+			{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
+				VALUES($1,'Settings scope group',1,$2,now(),now())`, []any{scopeGroup, owner}},
+			{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+				VALUES($1,1,'Settings scope group',$2,$3,now())`, []any{scopeGroup, make([]byte, 32), owner}},
+			{`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id)
+				VALUES($1,1,$3),($2,9,$3)`, []any{scopeGroup, group, enrolment}},
+		} {
+			if _, err := setup.Exec(ctx, stmt.sql, stmt.args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := setup.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := rolefixture.SetScope(ctx, migration, rolefixture.ScopeSpec{UserID: actor}); err != nil {
+				t.Error(err)
+			}
+		}()
+		read := auth.WithOperation(ctx, auth.OperationFor("GET /api/v1/mdm/enrolments/{enrolmentId}/configuration/settings", authz.FleetRead),
+			devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+		for _, tc := range []struct {
+			access uuid.UUID
+			want   string
+		}{{scopeGroup, "Group name restricted"}, {group, "New group label"}} {
+			if err := rolefixture.SetScope(ctx, migration, rolefixture.ScopeSpec{
+				UserID: actor, Limited: true, SetByUserID: uuid.NullUUID{UUID: owner, Valid: true}, GroupIDs: []uuid.UUID{tc.access},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			out := httptest.NewRecorder()
+			router.ServeHTTP(out, mdmDeviceRouteRequest(http.MethodGet, path+"/settings").WithContext(read))
+			var settings layerread.Settings
+			if out.Code != http.StatusOK || json.Unmarshal(out.Body.Bytes(), &settings) != nil || len(settings.Rows) != 1 ||
+				settings.Rows[0].Required == nil || settings.Rows[0].Required.Name != "Login window" {
+				t.Fatalf("lost authorised setting metadata: status %d", out.Code)
+			}
+			if visible := strings.Contains(out.Body.String(), "New group label"); visible != (tc.want == "New group label") ||
+				settings.Rows[0].Required.Group != tc.want {
+				t.Errorf("effective settings group visibility = %t, want %t", visible, tc.want == "New group label")
+			}
+		}
+	})
 	// With no dirty work or blocked evaluation, retained unit transitions alone
 	// must keep the view pending. Tombstones remain desired-absent entries even
 	// though no compile-unit join can establish their per-key delivery evidence.

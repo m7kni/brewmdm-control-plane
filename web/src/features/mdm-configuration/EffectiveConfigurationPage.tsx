@@ -26,11 +26,8 @@ import {
   type EffectiveRow,
   type OverlapRow,
 } from './effective-configuration'
+import { EffectiveSettingsTable } from './EffectiveSettingsTable'
 import { useOverlapPayloadTitles } from './use-overlap-payload-titles'
-
-// Effective configuration on a device (frozen frame EffectiveConfig). The read
-// is the value-free enrolment configuration read; no payload value reaches this
-// page, so there is nothing to mask here.
 
 export type EffectiveConfigurationState =
   | { readonly kind: 'loading' }
@@ -202,6 +199,10 @@ function EffectiveConfigurationBody({
         </p>
       ) : (
         <>
+          <EffectiveSettingsTable
+            key={state.configuration.enrolmentId}
+            enrolmentId={state.configuration.enrolmentId}
+          />
           <p className="m-0 px-6 py-3 text-sm text-ink-muted">
             Each entry names the source it came from. Withheld changes are not
             sent. Accepted generation {state.configuration.acceptedGeneration}
