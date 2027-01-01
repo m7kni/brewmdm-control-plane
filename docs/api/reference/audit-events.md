@@ -7,6 +7,27 @@ reader: integrator
 
 Generated from the served OpenAPI document. See the [API reference](index.md) for authentication.
 
+## `GET /api/v1/audit-events/emergency`
+
+List retained emergency access events awaiting Owner acknowledgement
+
+- Parameters:
+    - `Sec-Fetch-Mode` (header, required). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header, required). Fixed value: `same-origin`
+- Responses: 200 One page of exact event identifiers, kinds and times with a hasMore flag; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 503 Unavailable.
+
+## `POST /api/v1/audit-events/emergency/{eventID}/acknowledge`
+
+Record the Owner's acknowledgement of one emergency access event
+
+- Parameters:
+    - `Origin` (header, required). Must match the configured origin.
+    - `Sec-Fetch-Mode` (header, required). Fixed value: `cors`
+    - `Sec-Fetch-Site` (header, required). Fixed value: `same-origin`
+    - `X-CSRF-Token` (header, required). Must match the paired CSRF cookie.
+    - `eventID` (path, required)
+- Responses: 204 The acknowledgement is recorded, including an already acknowledged event; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 503 Unavailable.
+
 ## `POST /api/v1/audit-events/export`
 
 Download bounded and redacted raw audit evidence

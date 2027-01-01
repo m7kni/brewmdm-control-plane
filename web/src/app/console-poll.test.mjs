@@ -284,7 +284,7 @@ test(
 )
 
 test(
-  'emergency-use alerts follow Audit read access and dismiss the summary for this session',
+  'emergency-use alerts follow Audit read access and Owner acknowledgement across browsers',
   { timeout: 60_000 },
   async () => {
     const server = await createServer({
@@ -323,6 +323,7 @@ test(
       event('fixture-ordinary', ordinary, '2026-01-01T00:00:00Z'),
       event('fixture-denied', denied, '2026-01-01T00:00:00Z'),
     ]
+    const acknowledged = new Set()
     let hasMoreEmergencyEvents = false
     let browser
     try {
@@ -332,9 +333,10 @@ test(
         headless: true,
         ...browserLaunchOptions(),
       })
-      async function open(capabilities) {
+      async function open(capabilities, owner = false) {
         const page = await browser.newPage()
         const timelineReads = []
+        const emergencyReads = []
         const auditWrites = []
         await page.addInitScript(() => {
           document.cookie = '__Host-brewmdm-csrf=fixture-csrf; Path=/; Secure'
@@ -357,12 +359,33 @@ test(
                   capabilities,
                   displayName: 'Fixture reader',
                   idleExpiresAt: '2099-01-01T01:00:00Z',
-                  role: 'auditor',
-                  ownerAuthority: false,
+                  role: owner ? 'owner' : 'auditor',
+                  ownerAuthority: owner,
                   scope: 'general',
                   userId: '11111111-1111-4111-8111-111111111111',
                 },
               })
+            case '/api/v1/audit-events/emergency': {
+              emergencyReads.push(request.headers())
+              if (!capabilities.includes('audit.read'))
+                return route.fulfill({ status: 403, json: {} })
+              return route.fulfill({
+                json: {
+                  events: events
+                    .filter(
+                      ({ id, eventType }) =>
+                        !acknowledged.has(id) &&
+                        [signIn, elevated].includes(eventType),
+                    )
+                    .map(({ id, eventType, occurredAt }) => ({
+                      eventId: id,
+                      kind: eventType === signIn ? 'sign-in' : 'confirmation',
+                      occurredAt,
+                    })),
+                  hasMore: hasMoreEmergencyEvents,
+                },
+              })
+            }
             case '/api/v1/audit-events/timeline': {
               const names = searchParams.get('eventNames')
               const eventId = searchParams.get('eventId')
@@ -393,6 +416,15 @@ test(
                 json: { items: [ordinary, signIn, elevated] },
               })
             default:
+              if (
+                pathname.startsWith('/api/v1/audit-events/emergency/') &&
+                pathname.endsWith('/acknowledge')
+              ) {
+                if (!owner || request.method() !== 'POST')
+                  return route.fulfill({ status: 403 })
+                acknowledged.add(pathname.split('/').at(-2))
+                return route.fulfill({ status: 204 })
+              }
               return route.fulfill({ json: responses.get(pathname) ?? {} })
           }
         })
@@ -400,9 +432,12 @@ test(
         // The audit reader lands on Audit log at /, which also reads the
         // unfiltered timeline. Isolate the shell poll on a shared page.
         await page.goto(`${url}/settings/all`)
-        return { page, timelineReads, auditWrites }
+        return { page, timelineReads, emergencyReads, auditWrites }
       }
-      const { page, timelineReads, auditWrites } = await open(['audit.read'])
+      const { page, timelineReads, emergencyReads, auditWrites } = await open(
+        ['audit.read'],
+        true,
+      )
       const healthStrip = (view) =>
         view.getByRole('region', { name: 'Platform health needs attention' })
       const strip = healthStrip(page)
@@ -410,7 +445,16 @@ test(
       const auditLink = (banner) =>
         banner.getByRole('link', { name: 'Open Audit log' })
       const auditPath = '/activity/audit-export'
-      const eventPath = ({ id }) => `${auditPath}?eventId=${id}`
+      const endByOccurrence = {
+        '2026-01-01T00:00:01Z': '2026-01-01T00:00:01.001Z',
+        '2026-01-01T00:00:02Z': '2026-01-01T00:00:02.001Z',
+      }
+      const eventPath = ({ id, occurredAt }) =>
+        `${auditPath}?${new URLSearchParams({
+          eventId: id,
+          from: occurredAt,
+          until: endByOccurrence[occurredAt],
+        })}`
       const healthy = (view) =>
         view.getByRole('link', { name: /^Platform health OK/ })
       await expect(healthy(page)).toBeVisible({ timeout: 30_000 })
@@ -427,13 +471,9 @@ test(
         'datetime',
         new Date(signInEvent.occurredAt).toISOString(),
       )
-      assert.deepEqual(
-        new Set(timelineReads.map(({ names }) => names)),
-        new Set([`${elevated},${signIn}`]),
-      )
       assert.ok(
-        timelineReads.some(
-          ({ headers }) =>
+        emergencyReads.some(
+          (headers) =>
             headers['x-brewmdm-background'] === '1' &&
             headers['x-csrf-token'] === 'fixture-csrf',
         ),
@@ -457,16 +497,14 @@ test(
       )
       await expect(strip).not.toContainText(signInEvent.id)
       await expect(strip).not.toContainText(elevatedEvent.id)
-      await summary.getByRole('button', { name: 'Dismiss alerts' }).click()
+      await summary.getByRole('button', { name: 'Acknowledge alerts' }).click()
       await expect(strip).toHaveCount(0)
 
       await Promise.all([
         page.waitForResponse((response) => {
-          const { pathname, searchParams } = new URL(response.url())
           return (
-            pathname === '/api/v1/audit-events/timeline' &&
-            searchParams.get('eventNames') === `${elevated},${signIn}` &&
-            response.ok()
+            new URL(response.url()).pathname ===
+              '/api/v1/audit-events/emergency' && response.ok()
           )
         }),
         page.reload(),
@@ -474,22 +512,15 @@ test(
       await expect(healthy(page)).toBeVisible()
       await expect(strip).toHaveCount(0)
 
-      // A separate browser context still sees both original events.
+      // A different browser receives the same server acknowledgements.
       const independent = await open(['audit.read'])
-      const independentStrip = healthStrip(independent.page)
-      const independentSummary = independentStrip.getByRole('listitem')
-      await expect(independentSummary).toContainText(
-        '2 emergency access events',
-      )
-      await expect(independentSummary).toHaveCount(1)
-      await expect(auditLink(independentStrip)).toHaveAttribute(
-        'href',
-        eventPath(elevatedEvent),
-      )
+      await expect(healthy(independent.page)).toBeVisible()
+      await expect(healthStrip(independent.page)).toHaveCount(0)
+      assert.deepEqual(independent.auditWrites, [])
       await independent.page.context().close()
       await expect(strip).toHaveCount(0)
 
-      // The same kind and time as a dismissed event can still be a new use.
+      // A new event with the same kind and time still needs acknowledgement.
       events = [newConfirmation, ...events]
       await page.clock.fastForward(30_000)
       await expect(summary).toContainText('1 emergency access event.')
@@ -538,13 +569,19 @@ test(
       await expect(details).not.toContainText(elevatedEvent.subjectId)
       await expect(auditLink(strip)).toHaveAttribute('href', selectedPath)
 
-      // Dismissing the banner does not remove either event from Audit.
+      // An acknowledgement does not remove the original event from Audit.
       for (const dismissed of [signInEvent, elevatedEvent]) {
         await page.goto(`${url}${eventPath(dismissed)}`)
         await expectExactEvent(dismissed)
         await expect(details).not.toContainText(newConfirmation.subjectId)
       }
-      assert.deepEqual(auditWrites, [])
+      assert.deepEqual(
+        auditWrites,
+        [elevatedEvent, signInEvent].map(({ id }) => ({
+          method: 'POST',
+          pathname: `/api/v1/audit-events/emergency/${id}/acknowledge`,
+        })),
+      )
 
       for (const selection of [missingId, wrongResultId, '', 'malformed']) {
         await page.goto(`${url}${auditPath}?eventId=${selection}`)
@@ -595,6 +632,7 @@ test(
         unauthorised.page.getByRole('table', { name: 'Audit event timeline' }),
       ).toHaveCount(0)
       assert.deepEqual(unauthorised.timelineReads, [])
+      assert.deepEqual(unauthorised.emergencyReads, [])
     } finally {
       await browser?.close()
       await server.close()

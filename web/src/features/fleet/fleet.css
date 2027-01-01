@@ -831,10 +831,10 @@ html:is([data-density='compact'], [data-density='dense']) main:has(.fleet-invent
     [data-slot='table-body']
     [data-slot='table-row'] {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-content: start;
-    gap: var(--space-1) var(--space-3);
-    padding: var(--space-2) var(--space-3);
+    gap: calc(var(--space-1) / 2) var(--space-2);
+    padding: var(--space-1) var(--space-3);
   }
 
   .fleet-inventory .fleet-table [data-slot='table-cell'][data-label] {
@@ -848,7 +848,7 @@ html:is([data-density='compact'], [data-density='dense']) main:has(.fleet-invent
     font-size: var(--font-size-xs);
   }
 
-  .fleet-inventory .fleet-table [data-label='Select']::before,
+  .fleet-inventory .fleet-table [data-label='select' i]::before,
   .fleet-inventory .fleet-table [data-label='Status']::before {
     content: none;
   }
@@ -857,8 +857,30 @@ html:is([data-density='compact'], [data-density='dense']) main:has(.fleet-invent
     grid-column: 1 / -1;
   }
 
-  .fleet-inventory .fleet-table [data-label='Select'] {
-    order: 1;
+  .fleet-inventory
+    .fleet-table
+    .console-table__primary
+    .console-table__value:has(.console-identifier-trigger) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--space-1);
+  }
+
+  .fleet-inventory .fleet-table .fleet-table__identity-context {
+    grid-column: 1 / -1;
+  }
+
+  .fleet-inventory
+    .fleet-table
+    tr:has([data-label='select' i])
+    .console-table__primary {
+    grid-column: 1 / 3;
+  }
+
+  .fleet-inventory .fleet-table [data-label='select' i] {
+    grid-column: 3;
+    grid-row: 1;
     text-align: end;
   }
 
@@ -879,12 +901,22 @@ html:is([data-density='compact'], [data-density='dense']) main:has(.fleet-invent
     .fleet-table
     [data-slot='table-cell']:not(
       .console-table__primary,
-      [data-label='Select'],
+      [data-label='select' i],
       [data-label='Status'],
       [data-label='Management'],
       [data-label='Last seen']
     ) {
+    order: 4;
+  }
+
+  .fleet-inventory
+    .fleet-table
+    [data-slot='table-cell']:is([data-label='Platform'], [data-label='OS version']) {
     order: 3;
+  }
+
+  .fleet-inventory .fleet-table [data-label='OS version'] {
+    grid-column: span 2;
   }
 }
 

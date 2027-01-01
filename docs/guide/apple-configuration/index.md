@@ -144,6 +144,42 @@ bytes were never retained and declarative delivery references show
 **Download unavailable**. **Download saved .mobileconfig** in the library
 applies to eligible saved revisions under their own download rules.
 
+## Compare two revisions and restore an earlier one
+
+Open the record in **Configuration > Profiles and declarations** and choose the two revisions
+in its history. Check which setting names changed. If you need the values, an Owner or Admin
+can choose **Compare setting values** after a recent sign-in. This read is audited.
+The comparison marks changed secrets without displaying them.
+
+Choose **Review restore** on the earlier revision. Check the impact before selecting
+**Restore as new version**. Both revisions stay in history.
+
+- A profile restore creates a new record. Existing devices keep their installed profile and
+  existing group publications keep their selected revision.
+- A declaration restore updates its assigned devices. Check the names in the review.
+  If there are no assignments, the console can save the revision without delivering it.
+  If the scope changes during review, reopen the preview.
+
+On a device, open **Configuration** and inspect **Required settings** in the effective
+configuration. Check the source configuration and group. Where assignments compete,
+read the precedence rule and the other requirements. **Not confirmed** means the evidence
+does not establish the applied value.
+
+## Try a configuration on a small group first
+
+Open **Configuration > Profiles and declarations > Configuration rollouts** and choose
+**Plan a rollout**. Select an unassigned configuration and a **Canary group**.
+The remaining eligible Macs form the expansion stage. Check both stages with **Preview stages**
+before choosing **Start canary**.
+
+Set the minimum wait and the highest failure percentage you will accept. Leave **Wait for approval**
+selected if you want an Owner or Admin to review the evidence before expansion.
+**Authorise scheduled expansion** gives that approval in advance. The minimum wait and evidence
+checks still apply.
+
+If the failure rate exceeds your limit, expansion stops. Open the halted rollout from **Home**
+to check the reason and each device’s stage. Halting expansion leaves existing assignments in place.
+
 ## Declarations: configured is not active
 
 Author native declarations in **Configuration > Profiles and declarations**. On the same page,

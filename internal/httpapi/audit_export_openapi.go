@@ -49,6 +49,17 @@ func addAuditExportOpenAPI(document map[string]any, config *AuditExportRoutesCon
 		"parameters": append([]map[string]any{{"name": "q", "in": "query", "schema": map[string]any{"type": "string", "maxLength": 200}}}, readHeaders...),
 		"responses":  map[string]any{"200": map[string]any{"description": "Up to 50 person IDs and current display labels, without email addresses"}, "400": map[string]any{"description": "Bad Request"}, "401": map[string]any{"description": "Unauthorized"}, "503": map[string]any{"description": "Unavailable"}},
 	}}
+	paths["/api/v1/audit-events/emergency"] = map[string]any{"get": map[string]any{
+		"summary":  "List retained emergency access events awaiting Owner acknowledgement",
+		"security": security, "parameters": readHeaders,
+		"responses": map[string]any{"200": map[string]any{"description": "One page of exact event identifiers, kinds and times with a hasMore flag"}, "400": map[string]any{"description": "Bad Request"}, "401": map[string]any{"description": "Unauthorized"}, "403": map[string]any{"description": "Forbidden"}, "503": map[string]any{"description": "Unavailable"}},
+	}}
+	paths["/api/v1/audit-events/emergency/{eventID}/acknowledge"] = map[string]any{"post": map[string]any{
+		"summary":    "Record the Owner's acknowledgement of one emergency access event",
+		"security":   security,
+		"parameters": append([]map[string]any{{"name": "eventID", "in": "path", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}}}, csrf...),
+		"responses":  map[string]any{"204": map[string]any{"description": "The acknowledgement is recorded, including an already acknowledged event"}, "400": map[string]any{"description": "Bad Request"}, "401": map[string]any{"description": "Unauthorized"}, "403": map[string]any{"description": "Forbidden"}, "404": map[string]any{"description": "Not Found"}, "503": map[string]any{"description": "Unavailable"}},
+	}}
 	addAuditStreamOpenAPI(paths, security, csrf, readHeaders, config, oidcOnly)
 	paths["/api/v1/audit-events/timeline"] = map[string]any{"get": map[string]any{
 		"summary": "List metadata from an anchored 10,000-raw-event window by signed keyset cursor", "security": security,

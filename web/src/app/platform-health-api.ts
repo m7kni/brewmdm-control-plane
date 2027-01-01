@@ -1,4 +1,4 @@
-import { createAuditExportApiClient } from '../features/audit-export/audit-export-api'
+import limits from '../../../api/admin-api-limits.v1.json' with { type: 'json' }
 import {
   parseControlPlaneNodes,
   type ControlPlaneNodes,
@@ -13,7 +13,6 @@ import { readCSRFCookie } from '../lib/csrf-cookie'
 import { exactKeys } from '../lib/wire-json'
 
 export interface EmergencyAccessEvent {
-  readonly dismissalKey: string
   readonly eventId: string
   readonly kind: 'sign-in' | 'confirmation'
   readonly occurredAt: string
@@ -24,50 +23,67 @@ export interface EmergencyAccessRead {
   readonly hasMore: boolean
 }
 
-const emergencySignIn = 'oidc.emergency.signed-in'
-const emergencyConfirmation = 'oidc.emergency.elevated'
+const emergencyAccessPath = '/api/v1/audit-events/emergency'
 
-/** Read the recent used events via the same authorised timeline as the Audit log. */
+/** The exact retained emergency-use events awaiting acknowledgement. */
 export async function getEmergencyAccessEvents(
   options?: ConsoleReadOptions,
 ): Promise<EmergencyAccessRead> {
-  const api = createAuditExportApiClient({
-    fetch: (input, init) => {
-      const headers = new Headers(init?.headers)
-      for (const [name, value] of Object.entries(
-        consolePollHeaders(options?.background),
-      ))
-        headers.set(name, value)
-      return fetch(input, { ...init, headers, cache: 'no-store' })
+  const response = await fetch(emergencyAccessPath, {
+    credentials: 'same-origin',
+    redirect: 'error',
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json',
+      'X-CSRF-Token': csrf(),
+      ...consolePollHeaders(options?.background),
     },
   })
-  const page = await api.timeline({
-    category: '',
-    actor: '',
-    search: '',
-    eventNames: [emergencySignIn, emergencyConfirmation],
-  })
-  const events: EmergencyAccessEvent[] = []
-  for (const { id, eventType, occurredAt } of page.items) {
-    if (eventType !== emergencySignIn && eventType !== emergencyConfirmation)
-      continue
-    // Two events can share a timestamp. Keep the dismissal distinct without
-    // storing the Audit record ID in session storage.
-    const digest = await crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(id),
+  if (!response.ok) throw await failedRead(response)
+  const page: unknown = await response.json()
+  if (
+    !exactKeys(page, ['events', 'hasMore']) ||
+    !Array.isArray(page.events) ||
+    page.events.length > limits.pageItems ||
+    typeof page.hasMore !== 'boolean'
+  )
+    throw ConsoleAPIError.invalidResponse()
+  const seen = new Set<string>()
+  const events = page.events.map((value): EmergencyAccessEvent => {
+    const item: unknown = value
+    if (
+      !exactKeys(item, ['eventId', 'kind', 'occurredAt']) ||
+      typeof item.eventId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
+        item.eventId,
+      ) ||
+      seen.has(item.eventId) ||
+      (item.kind !== 'sign-in' && item.kind !== 'confirmation') ||
+      typeof item.occurredAt !== 'string' ||
+      !Number.isFinite(Date.parse(item.occurredAt))
     )
-    const dismissalKey = Array.from(new Uint8Array(digest), (byte) =>
-      byte.toString(16).padStart(2, '0'),
-    ).join('')
-    events.push({
-      dismissalKey,
-      eventId: id,
-      kind: eventType === emergencySignIn ? 'sign-in' : 'confirmation',
-      occurredAt,
-    })
-  }
+      throw ConsoleAPIError.invalidResponse()
+    seen.add(item.eventId)
+    return {
+      eventId: item.eventId,
+      kind: item.kind,
+      occurredAt: item.occurredAt,
+    }
+  })
   return { events, hasMore: page.hasMore }
+}
+
+export async function acknowledgeEmergencyAccessEvent(eventId: string) {
+  const response = await fetch(
+    `${emergencyAccessPath}/${encodeURIComponent(eventId)}/acknowledge`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      redirect: 'error',
+      headers: { 'X-CSRF-Token': csrf() },
+    },
+  )
+  if (response.status !== 204) throw await failedRead(response)
 }
 
 export interface AdvisoryProviderHealth {

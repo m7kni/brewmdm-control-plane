@@ -79,6 +79,8 @@ const (
 	personApprovesAgent personOnlyReason = "person-approval"
 	// The person approving a staged configuration authorises its later publication.
 	personRolloutApproval personOnlyReason = "rollout-approval"
+	// The queue records emergency browser use and the Owner's acknowledgement.
+	personEmergencyAccess personOnlyReason = "emergency-access"
 )
 
 func needs(capabilities ...authz.Capability) routeAuthority {

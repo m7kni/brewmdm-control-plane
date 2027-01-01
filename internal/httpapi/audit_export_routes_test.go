@@ -30,10 +30,12 @@ func (stub *auditExportSessionStub) AuthorizeReportRequest(request *http.Request
 }
 
 type auditExportServiceStub struct {
-	actor         string
-	openActor     string
-	items         []auditexport.HistoryItem
-	timelineQuery auditexport.TimelineQuery
+	actor          string
+	openActor      string
+	items          []auditexport.HistoryItem
+	timelineQuery  auditexport.TimelineQuery
+	emergencyEvent string
+	emergencyErr   error
 }
 
 func (stub *auditExportServiceStub) Export(_ context.Context, actor string, _ auditexport.Scope, _ auditexport.Format) (auditexport.Artifact, error) {
@@ -58,6 +60,52 @@ func (stub *auditExportServiceStub) Timeline(_ context.Context, query auditexpor
 	return auditexport.TimelinePage{Items: []auditexport.TimelineEvent{{ID: "5a33abf4-14a7-4e75-ad4e-c0e562a5753d", EventType: "device.enrollment.approved"}}}, nil
 }
 
+func (*auditExportServiceStub) OpenEmergencyAccess(context.Context, auth.Session) (auditexport.EmergencyAccessPage, error) {
+	return auditexport.EmergencyAccessPage{Events: []auditexport.EmergencyAccessEvent{}}, nil
+}
+
+func (stub *auditExportServiceStub) AcknowledgeEmergencyAccess(_ context.Context, _ auth.Session, eventID string) error {
+	stub.emergencyEvent = eventID
+	return stub.emergencyErr
+}
+
+func TestEmergencyAcknowledgementRouteBindsExactEventAndBrowserOrigin(t *testing.T) {
+	t.Parallel()
+	const origin = "https://console.example.test"
+	const eventID = "90909090-9090-4090-8090-909090909090"
+	sessions, service := &auditExportSessionStub{}, &auditExportServiceStub{}
+	router := chi.NewRouter()
+	if err := MountAuditExportRoutes(router, &AuditExportRoutesConfig{Sessions: sessions, Service: service, ExpectedOrigin: origin}); err != nil {
+		t.Fatal(err)
+	}
+	send := func(id, requestOrigin, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/audit-events/emergency/"+id+"/acknowledge", strings.NewReader(body))
+		request.Header.Set("Sec-Fetch-Site", "same-origin")
+		request.Header.Set("Sec-Fetch-Mode", "cors")
+		request.Header.Set("Origin", requestOrigin)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		return response
+	}
+	for _, response := range []*httptest.ResponseRecorder{
+		send("invalid", origin, ""),
+		send(eventID, "https://elsewhere.example.test", ""),
+		send(eventID, origin, "{}"),
+	} {
+		if response.Code != http.StatusBadRequest || service.emergencyEvent != "" {
+			t.Fatalf("invalid acknowledgement = %d, event %q", response.Code, service.emergencyEvent)
+		}
+	}
+	response := send(eventID, origin, "")
+	if response.Code != http.StatusNoContent || response.Header().Get("Cache-Control") != "no-store" || service.emergencyEvent != eventID || sessions.capability != authz.AuditRead {
+		t.Fatalf("acknowledgement = %d, event %q, capability %q", response.Code, service.emergencyEvent, sessions.capability)
+	}
+	service.emergencyErr = auth.ErrOwnerSessionForbidden
+	if response = send(eventID, origin, ""); response.Code != http.StatusForbidden {
+		t.Fatalf("non-Owner acknowledgement = %d", response.Code)
+	}
+}
 func TestAuditTimelineUsesAuditCapabilityAndNeverReturnsData(t *testing.T) {
 	t.Parallel()
 	sessions, service := &auditExportSessionStub{}, &auditExportServiceStub{}

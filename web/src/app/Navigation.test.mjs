@@ -989,11 +989,11 @@ test('routine notices stay in the header while blocking warnings and emergency a
   )
   assert.match(markup, /nodes:check-in-refused needs attention/u)
   assert.doesNotMatch(markup, /advisory:one|notification:two|more warning/u)
-  assert.match(markup, />Dismiss alert</u)
+  assert.match(markup, />Acknowledge alert</u)
   assert.match(markup, />Hide strip</u)
 })
 
-test('many emergency alerts share one row and dismiss only the events shown', () => {
+test('many emergency alerts share one row and acknowledge only the events shown', () => {
   const event = (index, occurredAt) => ({
     id: `emergency:${index.toString(16).padStart(64, '0')}`,
     message: 'Emergency access used to sign in.',

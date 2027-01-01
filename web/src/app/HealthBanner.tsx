@@ -1,11 +1,9 @@
 import { scheduleConsolePoll } from '../lib/use-console-poll'
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -55,6 +53,7 @@ import {
   type ControlPlaneNodes,
 } from '../features/system/nodes-api'
 import {
+  acknowledgeEmergencyAccessEvent,
   getAdvisoryProviderHealth,
   getControlPlaneNodes,
   getCredentialAlarms,
@@ -79,6 +78,7 @@ export interface PlatformHealthCondition {
   readonly linkLabel?: string
   /** Present only for an emergency-use event. */
   readonly occurredAt?: string
+  readonly emergencyEventId?: string
   /** The Audit page containing this emergency event has more results. */
   readonly moreEmergencyEvents?: boolean
 }
@@ -272,10 +272,18 @@ function emergencyHealthConditions({
   events,
   hasMore,
 }: EmergencyAccessRead): readonly PlatformHealthCondition[] {
-  return events.map(({ dismissalKey, eventId, occurredAt }) => ({
-    id: `emergency:${dismissalKey}`,
+  return events.map(({ eventId, occurredAt }) => ({
+    id: `emergency:${eventId}`,
+    emergencyEventId: eventId,
     message: 'Emergency access used.',
-    href: consoleHref('audit-export', undefined, { eventId }),
+    // Bound the window by occurrence so newer audit rows cannot displace the
+    // event before the exact-ID filter runs. Keep the original precision in
+    // the inclusive bound and use the first millisecond after it as the end.
+    href: consoleHref('audit-export', undefined, {
+      eventId,
+      from: occurredAt,
+      until: new Date(Date.parse(occurredAt) + 1).toISOString(),
+    }),
     occurredAt,
     moreEmergencyEvents: hasMore,
   }))
@@ -302,11 +310,18 @@ interface PlatformHealthValue {
   readonly conditions: readonly PlatformHealthCondition[]
   readonly settled: boolean
   readonly unavailable: boolean
+  readonly emergencyRead?: HealthReadState
+  readonly emergencyHasMore?: boolean
+}
+
+interface EmergencyAcknowledgements {
+  readonly busy: boolean
+  readonly error: boolean
+  readonly acknowledge?: (ids: readonly string[]) => void
 }
 
 const PlatformHealthContext = createContext<
-  | (PlatformHealthValue & { dismissEvents: (ids: readonly string[]) => void })
-  | null
+  (PlatformHealthValue & EmergencyAcknowledgements) | null
 >(null)
 
 /** Polls the platform health sources and shares the conditions with the shell. */
@@ -315,35 +330,56 @@ export function PlatformHealthProvider({
 }: {
   readonly children: ReactNode
 }) {
-  const { conditions, settled, unavailable } = usePlatformHealthConditions()
-  const [dismissedEvents, setDismissedEvents] = useState(
-    readDismissedEmergencyEvents,
+  const { ownerAuthority } = useCapabilities()
+  const health = usePlatformHealthConditions()
+  const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(
+    () => new Set(),
   )
-  const dismissEvents = useCallback(
-    (ids: readonly string[]) => {
-      const next = new Set([...dismissedEvents, ...ids])
-      try {
-        sessionDismissalStorage()?.setItem(
-          emergencyDismissalStorageKey,
-          JSON.stringify([...next]),
+  const pending = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
+  const acknowledge = (ids: readonly string[]) => {
+    if (!ownerAuthority || pending.current) return
+    const selected = health.conditions.filter(
+      ({ id, emergencyEventId }) =>
+        ids.includes(id) &&
+        emergencyEventId !== undefined &&
+        !acknowledged.has(id),
+    )
+    if (selected.length === 0) return
+    pending.current = true
+    setBusy(true)
+    setError(false)
+    void Promise.allSettled(
+      selected.map(({ emergencyEventId }) =>
+        acknowledgeEmergencyAccessEvent(emergencyEventId!),
+      ),
+    )
+      .then((results) => {
+        const confirmed = selected.flatMap(({ id }, index) =>
+          results[index]?.status === 'fulfilled' ? [id] : [],
         )
-      } catch {
-        // Still dismiss for this page view if session storage is unavailable.
-      }
-      setDismissedEvents(next)
-    },
-    [dismissedEvents],
+        setAcknowledged((current) => new Set([...current, ...confirmed]))
+        setError(confirmed.length !== selected.length)
+      })
+      .finally(() => {
+        pending.current = false
+        setBusy(false)
+      })
+  }
+  return (
+    <PlatformHealthContext
+      value={{
+        ...health,
+        conditions: health.conditions.filter(({ id }) => !acknowledged.has(id)),
+        ...(ownerAuthority ? { acknowledge } : {}),
+        busy,
+        error,
+      }}
+    >
+      {children}
+    </PlatformHealthContext>
   )
-  const value = useMemo(
-    () => ({
-      conditions: conditions.filter(({ id }) => !dismissedEvents.has(id)),
-      settled,
-      unavailable,
-      dismissEvents,
-    }),
-    [conditions, dismissedEvents, settled, unavailable, dismissEvents],
-  )
-  return <PlatformHealthContext value={value}>{children}</PlatformHealthContext>
 }
 
 type HealthStripCondition = Omit<PlatformHealthCondition, 'href'> & {
@@ -382,6 +418,21 @@ function useAlertLinks() {
       href: canReviewHealthCondition(condition, access) ? condition.href : null,
     })) ?? []
   )
+}
+
+export function useEmergencyWorkQueue() {
+  const health = useContext(PlatformHealthContext)
+  const conditions = useAlertLinks()
+  return {
+    events: conditions.filter(
+      ({ emergencyEventId }) => emergencyEventId !== undefined,
+    ),
+    read: health?.emergencyRead,
+    hasMore: health?.emergencyHasMore === true,
+    acknowledge: health?.acknowledge,
+    busy: health?.busy === true,
+    error: health?.error === true,
+  }
 }
 
 // The destination names the selected live condition, including on pages
@@ -435,7 +486,8 @@ export function HealthBanner() {
     <DismissibleHealthStrip
       conditions={conditions.filter(isUrgent)}
       settled={health.settled && !health.unavailable}
-      onDismissEvents={health.dismissEvents}
+      onDismissEvents={health.busy ? undefined : health.acknowledge}
+      emergencyError={health.error}
     />
   )
 }
@@ -750,6 +802,10 @@ function usePlatformHealthConditions(): PlatformHealthValue {
   })
   return {
     conditions: visibleConditions,
+    emergencyRead: canReadEmergency ? health.reads.emergency : undefined,
+    emergencyHasMore: visibleConditions.some(
+      ({ moreEmergencyEvents }) => moreEmergencyEvents === true,
+    ),
     settled: eligible.every((source) => health.reads[source] !== 'pending'),
     unavailable:
       (canReadCredentials && typeof pushExpiry?.evidence === 'string') ||
@@ -762,30 +818,6 @@ function usePlatformHealthConditions(): PlatformHealthValue {
 }
 
 const healthDismissalStorageKey = 'brewmdm.platform-health.dismissed'
-const emergencyDismissalStorageKey =
-  'brewmdm.platform-health.dismissed-emergency'
-
-function readDismissedEmergencyEvents(): ReadonlySet<string> {
-  try {
-    const stored = sessionDismissalStorage()?.getItem(
-      emergencyDismissalStorageKey,
-    )
-    const keys: unknown = JSON.parse(stored ?? '[]')
-    if (Array.isArray(keys)) {
-      return new Set(
-        keys.filter(
-          (value): value is string =>
-            typeof value === 'string' &&
-            /^emergency:[0-9a-f]{64}$/u.test(value),
-        ),
-      )
-    }
-  } catch {
-    // An unavailable or invalid store has no dismissals.
-  }
-  return new Set()
-}
-
 type HealthDismissalStorage = Pick<
   Storage,
   'getItem' | 'setItem' | 'removeItem'
@@ -861,12 +893,14 @@ export function DismissibleHealthStrip({
   settled = true,
   storage = sessionDismissalStorage(),
   onDismissEvents,
+  emergencyError = false,
 }: {
   readonly conditions: readonly HealthStripCondition[]
   /** Every source has answered, so the conditions are the whole set. */
   readonly settled?: boolean
   readonly storage?: HealthDismissalStorage | null
   readonly onDismissEvents?: (ids: readonly string[]) => void
+  readonly emergencyError?: boolean
 }) {
   // An emergency event never ends or shares the general health dismissal.
   const healthConditions = conditions.filter(
@@ -917,6 +951,7 @@ export function DismissibleHealthStrip({
       }
       onDismiss={hideHealth || key === '' ? undefined : dismissHealth}
       onDismissEvents={onDismissEvents}
+      emergencyError={emergencyError}
     />
   )
 }
@@ -1014,10 +1049,12 @@ export function HealthStrip({
   conditions,
   onDismiss,
   onDismissEvents,
+  emergencyError = false,
 }: {
   readonly conditions: readonly HealthStripCondition[]
   readonly onDismiss?: () => void
   readonly onDismissEvents?: (ids: readonly string[]) => void
+  readonly emergencyError?: boolean
 }) {
   if (conditions.length === 0) return null
   const health = conditions.filter(({ occurredAt }) => occurredAt === undefined)
@@ -1065,13 +1102,18 @@ export function HealthStrip({
                       onDismissEvents(emergency.map(({ id }) => id))
                     }
                   >
-                    {count === 1 ? 'Dismiss alert' : 'Dismiss alerts'}
+                    {count === 1 ? 'Acknowledge alert' : 'Acknowledge alerts'}
                   </button>
                 </>
               )}
             </li>
           )}
         </ul>
+        {emergencyError && (
+          <p role="alert">
+            The acknowledgement could not be recorded. Try again.
+          </p>
+        )}
       </div>
       {onDismiss === undefined ? null : (
         <button

@@ -34,6 +34,8 @@ export type TableColumn<Row, SortKey extends string = keyof Row & string> = {
   readonly key: keyof Row & string
   readonly header: ReactNode
   readonly render: (row: Row) => ReactNode
+  /** Supporting text and actions outside the primary link and its accessible name. */
+  readonly renderSecondary?: (row: Row) => ReactNode
   readonly sortKey?: SortKey
   readonly initialDirection?: TableSortDirection
   /** Plain-text name for card rows and the column menu when header is a node. */
@@ -278,11 +280,16 @@ export function Table<
           {content}
         </Link>
       )
-    return cards ? (
-      <span className="console-table__value">{linked}</span>
-    ) : (
-      linked
-    )
+    const value =
+      column.renderSecondary === undefined ? (
+        linked
+      ) : (
+        <>
+          {linked}
+          {column.renderSecondary(row)}
+        </>
+      )
+    return cards ? <span className="console-table__value">{value}</span> : value
   }
   return (
     // The published Table container is the horizontal scroller and joins the

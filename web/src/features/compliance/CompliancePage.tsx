@@ -27,6 +27,7 @@ import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { useAddressDraft } from '../../lib/use-applied-draft'
 import { changedParameters } from '../../lib/url-parameters'
 import { useConsoleQuery } from '../../lib/use-console-query'
+import './compliance-findings.css'
 import {
   loadComplianceSources,
   type ComplianceSourceName,
@@ -557,12 +558,14 @@ export function ComplianceOverview({
           returnTo={findHref(complianceSelectionParameter(selected))}
         />
       ) : rows.length > 0 ? (
-        <RuleSetTable
-          rows={rows}
-          findingHref={(key, outcome) =>
-            findHref(complianceSelectionParameter({ key, outcome }))
-          }
-        />
+        <div className="compliance-findings">
+          <RuleSetTable
+            rows={rows}
+            findingHref={(key, outcome) =>
+              findHref(complianceSelectionParameter({ key, outcome }))
+            }
+          />
+        </div>
       ) : (
         <EmptyState
           title={
@@ -661,6 +664,7 @@ function FindingDevices({
             caption={`${complianceOutcomeLabels[selected.outcome]} devices for ${row.rule.label}`}
             rowKey={(device) => device.key}
             rows={devices}
+            layout="cards"
             empty="No devices have this result in the loaded scope."
             columns={[
               {
