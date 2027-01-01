@@ -10558,15 +10558,22 @@ test('verified enrolment actions use the existing Lock review and refuse an ambi
             modelFamily: 'Mac',
             serialNumber: serial,
             state: retired ? 'retired' : 'active',
+            ...(retired ? { inactivity: undefined } : {}),
             correlation: 'verified',
           },
           ...(reverse ? { verifiedAgentDeviceId: reverse } : {}),
           actions: mdmDetailFixture.actions
             .filter(({ action }) => action !== 'clear-passcode')
             .map((item) =>
-              item.action === 'lock' || item.action === 'erase'
-                ? { ...item, available: true, reason: null }
-                : item,
+              retired
+                ? {
+                    ...item,
+                    available: false,
+                    reason: 'Enrolment is not active.',
+                  }
+                : item.action === 'lock' || item.action === 'erase'
+                  ? { ...item, available: true, reason: null }
+                  : item,
             ),
           lostMode: null,
         },
@@ -10635,10 +10642,13 @@ test('verified enrolment actions use the existing Lock review and refuse an ambi
   ).toBeVisible()
 
   channels = [channel]
+  const retirementKeys: string[] = []
   await page.route('**/api/v1/mdm/enrolment-retirements', (route) => {
     expect(route.request().postDataJSON()).toEqual({ enrolmentId })
     retired = true
     reverse = undefined
+    retirementKeys.push(route.request().headers()['idempotency-key'] ?? '')
+    if (retirementKeys.length === 1) return route.abort('failed')
     return route.fulfill({
       json: {
         schemaVersion: 1,
@@ -10663,7 +10673,14 @@ test('verified enrolment actions use the existing Lock review and refuse an ambi
   await retire
     .getByRole('button', { name: 'Retire enrolment', exact: true })
     .click()
+  await expect(retire.getByRole('alert')).toContainText(/outcome.*unknown/u)
+  await retire
+    .getByRole('button', { name: 'Retire enrolment', exact: true })
+    .click()
   await expect(retire).toHaveCount(0)
+  expect(retirementKeys).toHaveLength(2)
+  expect(retirementKeys[0]).toBeTruthy()
+  expect(retirementKeys[1]).toBe(retirementKeys[0])
   await expect(
     actions.getByRole('button', { name: 'Retire', exact: true }),
   ).toHaveCount(0)

@@ -161,7 +161,14 @@ function VerifiedEnrolment({
     }
   }, [api, attempt, deviceId, enrolmentId, sessionIdentity])
 
-  async function verifyLink(target: string) {
+  // Only the identical request from this visit can recover a receipt after
+  // retirement. Every new attempt still needs both active directions.
+  const uncertainRetirement = useRef<{
+    session: object
+    key: string
+    target: string
+  } | null>(null)
+  async function verifyLink(target: string, recoveringRetirement = false) {
     // An enrolment can change while a confirmation is open. Re-read the
     // binding and refuse the request before the command producer in that case.
     if (activeSession.current !== sessionIdentity || target !== enrolmentId)
@@ -172,6 +179,13 @@ function VerifiedEnrolment({
         .getMDMEnrolment(enrolmentId, { view: 'eligibility' })
         .catch(() => null),
     ])
+    if (
+      recoveringRetirement &&
+      activeSession.current === sessionIdentity &&
+      eligibility?.enrolment.enrolmentId === target &&
+      eligibility.enrolment.state === 'retired'
+    )
+      return
     if (
       activeSession.current !== sessionIdentity ||
       eligibility?.enrolment.enrolmentId !== target ||
@@ -187,9 +201,30 @@ function VerifiedEnrolment({
       await verifyLink(args[0])
       return api.queueDestructiveCommand(...args)
     },
-    async retireMDMEnrolment(...args) {
-      await verifyLink(args[0])
-      return api.retireMDMEnrolment(...args)
+    async retireMDMEnrolment(target, key) {
+      const previous = uncertainRetirement.current
+      const replay =
+        previous?.session === sessionIdentity &&
+        previous.target === target &&
+        previous.key === key
+      if (!replay) uncertainRetirement.current = null
+      await verifyLink(target, replay)
+      try {
+        const receipt = await api.retireMDMEnrolment(target, key)
+        uncertainRetirement.current = null
+        return receipt
+      } catch (error) {
+        if (
+          !(error instanceof OwnerApiError) ||
+          ![400, 401, 403, 409].includes(error.status ?? 0)
+        )
+          uncertainRetirement.current = {
+            session: sessionIdentity,
+            key,
+            target,
+          }
+        throw error
+      }
     },
     async queueLostModeCommand(...args) {
       await verifyLink(args[0])
@@ -281,7 +316,10 @@ function VerifiedEnrolment({
           setBusy={setBusy}
           notice={null}
           onCompleted={(_, message) => setLifecycleNotice(message)}
-          onRefused={() => setAttempt((value) => value + 1)}
+          onRefused={() => {
+            if (uncertainRetirement.current === null)
+              setAttempt((value) => value + 1)
+          }}
           retirementOnly
           portal
           onConfirmationOpenChange={setOpeningRetirement}
