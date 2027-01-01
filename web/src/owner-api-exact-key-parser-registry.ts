@@ -238,6 +238,7 @@ export const ownerApiExactKeyParserRegistry = [
   { parser: 'parseObservedTapPage', exactCalls: 2, responseCalls: 0 },
   { parser: 'parseFleetPackageDetail', exactCalls: 2, responseCalls: 0 },
   { parser: 'parseLicenseRollupPage', exactCalls: 2, responseCalls: 0 },
+  { parser: 'parseInvalidDeclarations', exactCalls: 2, responseCalls: 0 },
   { parser: 'parseFleetDashboard', exactCalls: 5, responseCalls: 5 },
   {
     parser: 'validateDashboardManagementCounts',
@@ -419,6 +420,11 @@ export const ownerApiOperationParserFixtureRegistry = [
     operation: 'getLicenseRollups',
     parser: 'parseLicenseRollupPage',
     fixture: 'getLicenseRollups',
+  },
+  {
+    operation: 'getInvalidDeclarations',
+    parser: 'parseInvalidDeclarations',
+    fixture: 'getInvalidDeclarations',
   },
   {
     operation: 'getFleetDashboard',
