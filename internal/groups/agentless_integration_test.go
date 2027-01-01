@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -492,5 +493,43 @@ func TestBoundSerialDuringUpdateAndCheckout(t *testing.T) {
 	}
 	if roster, err := ReadSerialRoster(ctx, h.ApplicationPool(), uuid.Nil, []string{"BOUND"}); err != nil || len(roster.Endpoints) != 0 {
 		t.Errorf("old binding should no longer count: %+v, %v", roster, err)
+	}
+}
+
+func TestConformancePreviewUsesSavedSerialMembership(t *testing.T) {
+	t.Parallel()
+	ctx, h := t.Context(), startGroupSchema(t)
+	owner := seedGroupSession(ctx, t, h, "owner")
+	service := newGroupService(h)
+	inventory := inventoryFixture{ctx, t, h, owner.UserID}
+	first := seedGroupEndpoint(ctx, t, h, owner.UserID, "First")
+	inventory.deviceFacts(first, "SHARED", 1, 2)
+	created, err := service.Create(ctx, CreateInput{UserID: owner.UserID, SessionID: owner.ID, Name: "Serial and compliance", EndpointIDs: []string{first}, IdempotencyDigest: testDigest("serial conformance"), RequestFingerprint: testDigest("serial conformance body")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := created.Group.ID
+	rule := Rule{All: []Rule{predicateRule("serial_number", "equals", "SHARED"), predicateRule("policy_conformance", "equals", "compliant")}}
+	if err := service.SetRule(ctx, SetRuleInput{UserID: owner.UserID, SessionID: owner.ID, GroupID: group, Rule: rule}); err != nil {
+		t.Fatal(err)
+	}
+	second := seedGroupEndpoint(ctx, t, h, owner.UserID, "Second")
+	inventory.deviceFacts(second, "shared", 1, 2)
+	tx, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	for _, id := range []string{first, second} {
+		changes, err := service.PreviewHomebrewConformance(ctx, tx, owner, uuid.MustParse(id), "compliant", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id == first && (len(changes) != 1 || changes[0].GroupID != group || changes[0].Change != "join") {
+			t.Fatalf("saved serial should change the rule result: %+v", changes)
+		}
+		if id == second && len(changes) != 0 {
+			t.Fatal("duplicate claimant was given the saved member's serial")
+		}
 	}
 }

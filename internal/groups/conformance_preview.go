@@ -62,7 +62,7 @@ func (service *Service) PreviewHomebrewConformance(ctx context.Context, tx pgx.T
 		if !affected {
 			return nil
 		}
-		before, after, err := service.conformanceVerdicts(ctx, tx, actor, endpoint, group.rule, next, changed, now)
+		before, after, err := service.conformanceVerdicts(ctx, tx, actor, endpoint, group, next, changed, now)
 		if err != nil {
 			return err
 		}
@@ -111,7 +111,8 @@ func readConformanceRules(ctx context.Context, tx pgx.Tx) (map[string]conformanc
 	return rules, order, nil
 }
 
-func (service *Service) conformanceVerdicts(ctx context.Context, tx pgx.Tx, actor auth.Session, endpoint uuid.UUID, rule Rule, next string, changed map[string]bool, now time.Time) (Verdict, Verdict, error) {
+func (service *Service) conformanceVerdicts(ctx context.Context, tx pgx.Tx, actor auth.Session, endpoint uuid.UUID, group conformanceRule, next string, changed map[string]bool, now time.Time) (Verdict, Verdict, error) {
+	rule := group.rule
 	if err := requireRuleReads(ctx, tx, actor, now, rule, authz.DeviceGroupsRead); err != nil {
 		return VerdictUnknown, VerdictUnknown, err
 	}
@@ -123,7 +124,13 @@ func (service *Service) conformanceVerdicts(ctx context.Context, tx pgx.Tx, acto
 	if err != nil {
 		return VerdictUnknown, VerdictUnknown, err
 	}
-	options := verdictReadOptions{subjects: []uuid.UUID{endpoint}, external: &externalGroupMatches{}, groupRosters: rosters, directory: directory}
+	// Match the saved evaluator's treatment of a previously unique serial
+	// which is now reported by more than one agent.
+	groupID, err := uuid.Parse(group.id)
+	if err != nil {
+		return VerdictUnknown, VerdictUnknown, ErrUnavailable
+	}
+	options := verdictReadOptions{serialGroup: groupID, subjects: []uuid.UUID{endpoint}, external: &externalGroupMatches{}, groupRosters: rosters, directory: directory}
 	before, complete, err := service.matchingEndpointVerdicts(ctx, tx, rule, now, options)
 	if err != nil || !complete {
 		return VerdictUnknown, VerdictUnknown, ErrUnavailable
