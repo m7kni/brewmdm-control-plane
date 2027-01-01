@@ -36,6 +36,7 @@ interface ConsoleFaro {
     durationMs: number,
     requestId: string | undefined,
     startedOn?: string,
+    background?: boolean,
   ): void
   stop(): void
 }
@@ -133,6 +134,8 @@ function eventFields(
       status,
       duration_ms,
       request_view: safeView(fields.request_view),
+      request_kind:
+        fields.request_kind === 'background' ? 'background' : 'foreground',
     }
     if (requestUUID.test(request_id)) result.request_id = request_id
     return result
@@ -520,6 +523,7 @@ export function startConsoleFaro(
     durationMs: number,
     requestId: string | undefined,
     startedOn = current,
+    background = false,
   ) {
     if (active !== session || durationMs < 0) return
     const fields = eventFields('console.request', {
@@ -528,9 +532,10 @@ export function startConsoleFaro(
       duration_ms: String(Math.round(durationMs)),
       request_id: requestId ?? '',
       request_view: startedOn,
+      request_kind: background ? 'background' : 'foreground',
     })
     if (!fields) return
-    touch()
+    if (!background) touch()
     attempt(() => instance?.api.pushEvent('console.request', fields))
     attempt(() =>
       span?.(
@@ -538,6 +543,7 @@ export function startConsoleFaro(
         status,
         durationMs,
         fields.request_view,
+        fields.request_kind,
         fields.request_id,
       ),
     )

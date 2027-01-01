@@ -73,6 +73,44 @@ function RecordFacts({
   )
 }
 
+export function DeviceRecordReturnLink({
+  inventoryFallback = false,
+  className,
+}: {
+  readonly inventoryFallback?: boolean
+  readonly className?: string
+} = {}) {
+  const location = useLocation()
+  const returnTo =
+    deviceRecordReturnTo(
+      new URLSearchParams(location.search).get('returnTo'),
+    ) ??
+    (typeof location.state?.fleetReturnTo === 'string'
+      ? deviceRecordReturnTo(location.state.fleetReturnTo)
+      : null) ??
+    (typeof location.state?.fleetSearch === 'string'
+      ? deviceRecordReturnTo(
+          `/devices?${location.state.fleetSearch.replace(/^\?/u, '')}`,
+        )
+      : null)
+  if (returnTo === null && !inventoryFallback) return null
+  const destination = returnTo ?? '/devices'
+  const label = !inventoryFallback
+    ? 'Back to results'
+    : destination.split(/[?#]/u, 1)[0] === '/devices'
+      ? 'Back to devices'
+      : 'Return to results'
+  return (
+    <Link
+      className={className}
+      to={destination}
+      state={activityOriginAfterDevice(destination, location.state)}
+    >
+      {label}
+    </Link>
+  )
+}
+
 function recordEditorIdentity(parameters: URLSearchParams, hash = ''): string {
   const search = parameters.toString()
   const tab = recordTabAt(search, hash)
@@ -89,18 +127,7 @@ export function DeviceRecordFrame({
   useDeviceRecordTitle(model)
   const location = useLocation()
   const navigate = useNavigate()
-  const parameters = new URLSearchParams(location.search)
   const activeTab = recordTabAt(location.search, location.hash)
-  // A local return keeps the exact filter and sort after a tab change.
-  // Return addresses from the URL and history use the same results-route allowlist.
-  const returnTo =
-    deviceRecordReturnTo(parameters.get('returnTo')) ??
-    (typeof location.state?.fleetReturnTo === 'string'
-      ? deviceRecordReturnTo(location.state.fleetReturnTo)
-      : null) ??
-    (typeof location.state?.fleetSearch === 'string'
-      ? { pathname: '/devices', search: location.state.fleetSearch }
-      : null)
   const canonicalSearch = canonicalDeviceRecordSearch(
     location.search,
     location.hash,
@@ -136,14 +163,7 @@ export function DeviceRecordFrame({
   return (
     <div className="device-record">
       <header className="device-record__summary">
-        {returnTo === null ? null : (
-          <Link
-            to={returnTo}
-            state={activityOriginAfterDevice(returnTo, location.state)}
-          >
-            Back to results
-          </Link>
-        )}
+        <DeviceRecordReturnLink />
         <div className="device-record__header">
           <div className="device-record__identity">
             <h1

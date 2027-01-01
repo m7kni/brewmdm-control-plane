@@ -94,7 +94,11 @@ export function createStepUpFetch(
     // Keep the replayable copy local to this fetch, not in the shared prompt.
     const replay = new Request(input, init)
     const send = async (request: Request) => {
-      const finish = observeRequest(path, request.method)
+      const finish = observeRequest(
+        path,
+        request.method,
+        request.headers.get('X-BrewMDM-Background') === '1',
+      )
       if (!finish) return base(request)
       try {
         const result = await base(request)
