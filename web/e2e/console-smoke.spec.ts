@@ -7800,9 +7800,9 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
     })
   })
   await content
-    .getByRole('group', { name: 'Method', exact: true })
-    .getByRole('link', { name: 'Sign-in page', exact: true })
+    .getByRole('link', { name: 'Already in use', exact: true })
     .click()
+  await mac.click()
   await content
     .getByRole('link', { name: 'Open the Mac enrolment page', exact: true })
     .click()
