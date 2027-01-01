@@ -1,6 +1,7 @@
 import { useUnsavedChanges } from '../../components/unsaved-changes'
 import { Link } from 'react-router'
 import {
+  DropdownMenuItem,
   NativeSelect,
   NativeSelectOptGroup,
   NativeSelectOption,
@@ -43,6 +44,7 @@ import {
   type TableSort,
   validateUUIDIdentifier,
   IdentifierCopy,
+  IdentifierMenu,
 } from '../../components'
 import { FilterBar } from '../../components/filter-bar'
 import { SavedGroupPicker } from '../../components/saved-group-picker'
@@ -430,16 +432,6 @@ export function DeviceGroupsPanel({
       ),
     },
     {
-      key: 'id',
-      header: 'Group ID',
-      render: (group) => (
-        <details>
-          <summary>Show ID</summary>
-          <IdentifierCopy variant="ghost" label="group ID" value={group.id} />
-        </details>
-      ),
-    },
-    {
       key: 'assigned',
       header: 'Assigned items',
       render: (group) => (
@@ -450,48 +442,55 @@ export function DeviceGroupsPanel({
         />
       ),
     },
-    ...(canReadDiagnostics || canOpenFleet || canManage
-      ? [
-          {
-            key: 'diagnostics' as const,
-            header: 'Actions',
-            render: (group: DeviceGroup) => (
-              <div className="fleet-actions group-row-actions">
-                {canManage && group.ownership?.state !== 'code-owned' ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={busy || createStep !== null}
-                    onClick={() => openEditor(group.id)}
-                  >
-                    Revise<span className="sr-only"> group {group.name}</span>
-                  </Button>
-                ) : null}
-                {canOpenFleet ? (
+    {
+      key: 'diagnostics',
+      header: 'Actions',
+      render: (group) => (
+        <div className="fleet-actions group-row-actions">
+          {canManage && group.ownership?.state !== 'code-owned' ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={busy || createStep !== null}
+              onClick={() => openEditor(group.id)}
+            >
+              Revise<span className="sr-only"> group {group.name}</span>
+            </Button>
+          ) : null}
+          <IdentifierMenu
+            subject={group.name}
+            ids={[{ label: 'group ID', value: group.id }]}
+          >
+            {canOpenFleet ? (
+              <DropdownMenuItem
+                render={
                   <Link
                     to={consoleHref('fleet', undefined, { groupId: group.id })}
-                  >
-                    View devices
-                    <span className="sr-only"> in {group.name}</span>
-                  </Link>
-                ) : null}
-                {canReadDiagnostics ? (
+                  />
+                }
+              >
+                View devices
+              </DropdownMenuItem>
+            ) : null}
+            {canReadDiagnostics ? (
+              <DropdownMenuItem
+                render={
                   <Link
                     to={consoleHref('diagnostics-level', undefined, {
                       scope: 'group',
                       target: group.id,
                     })}
-                  >
-                    Diagnostics
-                    <span className="sr-only"> for {group.name}</span>
-                  </Link>
-                ) : null}
-              </div>
-            ),
-          },
-        ]
-      : []),
+                  />
+                }
+              >
+                Diagnostics
+              </DropdownMenuItem>
+            ) : null}
+          </IdentifierMenu>
+        </div>
+      ),
+    },
     {
       key: 'description',
       header: 'Description',

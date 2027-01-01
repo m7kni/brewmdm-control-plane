@@ -445,10 +445,19 @@ test(
 
     await page.goto(`${origin}/devices/groups`)
     const groupList = page.getByRole('table', { name: 'Saved device groups' })
-    await groupList.getByText('Show ID', { exact: true }).click()
+    await groupList
+      .getByRole('button', { name: group.name + ' actions', exact: true })
+      .click()
     await expect(
-      groupList.getByRole('button', { name: 'Copy group ID' }),
+      page.getByRole('menuitem', { name: 'Copy group ID', exact: true }),
     ).toBeVisible()
+    await expect(
+      page.getByRole('menuitem', { name: 'View devices', exact: true }),
+    ).toHaveAttribute('href', '/devices?groupId=' + group.id)
+    await expect(
+      page.getByRole('menuitem', { name: 'Diagnostics', exact: true }),
+    ).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await groupList.getByRole('link', { name: group.name, exact: true }).click()
     // Ownership reads beside the group name, without joining the heading.
     await expect(
@@ -1080,76 +1089,74 @@ for (const theme of ['light', 'dark']) {
       const origin = 'http://127.0.0.1:' + server.httpServer.address().port
       const browser = await chromium.launch(browserLaunchOptions())
       t.after(() => browser.close())
-      const page = await browser.newPage({
-        serviceWorkers: 'block',
-        viewport: { width: 1280, height: 800 },
-        colorScheme: theme,
-      })
-      await page.clock.setFixedTime(new Date('2026-12-03T10:00:00Z'))
-      await page
-        .context()
-        .grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
-      const older = {
-        ...group,
-        id: zebraId,
-        name: 'Alpine lab',
-        updatedAt: '2026-11-27T10:00:00Z',
-      }
-      let owner = true
-      await page.route('**/*', (route) => {
-        const request = route.request()
-        const url = new URL(request.url())
-        if (url.origin !== origin || request.method() !== 'GET')
-          return route.abort()
-        if (!url.pathname.startsWith('/api/')) return route.continue()
-        if (url.pathname === '/api/v1/session')
-          return route.fulfill({
-            headers: {
-              'Set-Cookie':
-                '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
-            },
-            json: {
-              authenticated: true,
-              userId: owner ? actorId : unknownId,
-              displayName: 'Fixture operator',
-              role: owner ? 'owner' : 'auditor',
-              ownerAuthority: owner,
-              capabilities: owner
-                ? [
-                    'device-groups.read',
-                    'device-groups.manage',
-                    'fleet.read',
-                    'diagnostics.manage',
-                  ]
-                : ['device-groups.read'],
-              scope: 'general',
-              idleExpiresAt: '2099-12-10T12:00:00Z',
-              absoluteExpiresAt: '2099-12-10T12:00:00Z',
-            },
-          })
-        if (url.pathname === '/api/v1/device-groups')
-          return route.fulfill({
-            json: { items: [older, group], nextCursor: null },
-          })
-        if (url.pathname === '/api/v1/mdm/builder/library')
-          return route.fulfill({
-            json: { status: 'empty', readAt: saved, items: [] },
-          })
-        return route.fulfill({ status: 404, json: {} })
-      })
-      const table = page.getByRole('table', { name: 'Saved device groups' })
-      const rows = table.locator('tbody tr')
-      const row = rows.filter({ hasText: group.name })
-      const updated = table.getByRole('columnheader', {
-        name: 'Updated',
-        exact: true,
-      })
-      const trigger = row.getByRole('button', {
-        name: group.name + ' actions',
-        exact: true,
-      })
-      for (const manage of [true, false]) {
-        owner = manage
+      for (const owner of [true, false]) {
+        const page = await browser.newPage({
+          serviceWorkers: 'block',
+          viewport: { width: 1280, height: 800 },
+          colorScheme: theme,
+        })
+        await page.clock.setFixedTime(new Date('2026-12-03T10:00:00Z'))
+        await page
+          .context()
+          .grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+        const older = {
+          ...group,
+          id: zebraId,
+          name: 'Alpine lab',
+          updatedAt: '2026-11-27T10:00:00Z',
+        }
+        await page.route('**/*', (route) => {
+          const request = route.request()
+          const url = new URL(request.url())
+          if (url.origin !== origin || request.method() !== 'GET')
+            return route.abort()
+          if (!url.pathname.startsWith('/api/')) return route.continue()
+          if (url.pathname === '/api/v1/session')
+            return route.fulfill({
+              headers: {
+                'Set-Cookie':
+                  '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+              },
+              json: {
+                authenticated: true,
+                userId: owner ? actorId : unknownId,
+                displayName: 'Fixture operator',
+                role: owner ? 'owner' : 'auditor',
+                ownerAuthority: owner,
+                capabilities: owner
+                  ? [
+                      'device-groups.read',
+                      'device-groups.manage',
+                      'fleet.read',
+                      'diagnostics.manage',
+                    ]
+                  : ['device-groups.read'],
+                scope: 'general',
+                idleExpiresAt: '2099-12-10T12:00:00Z',
+                absoluteExpiresAt: '2099-12-10T12:00:00Z',
+              },
+            })
+          if (url.pathname === '/api/v1/device-groups')
+            return route.fulfill({
+              json: { items: [older, group], nextCursor: null },
+            })
+          if (url.pathname === '/api/v1/mdm/builder/library')
+            return route.fulfill({
+              json: { status: 'empty', readAt: saved, items: [] },
+            })
+          return route.fulfill({ status: 404, json: {} })
+        })
+        const table = page.getByRole('table', { name: 'Saved device groups' })
+        const rows = table.locator('tbody tr')
+        const row = rows.filter({ hasText: group.name })
+        const updated = table.getByRole('columnheader', {
+          name: 'Updated',
+          exact: true,
+        })
+        const trigger = row.getByRole('button', {
+          name: group.name + ' actions',
+          exact: true,
+        })
         await page.goto(origin + '/devices/groups')
         await expect(rows).toHaveCount(2)
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
