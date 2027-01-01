@@ -147,6 +147,7 @@ test('Faro only sends approved fields and retires stale session handles', async 
       status: '404',
       duration_ms: '36',
       request_view: 'fleet',
+      request_kind: 'foreground',
       request_id: id,
     },
     {
@@ -154,6 +155,7 @@ test('Faro only sends approved fields and retires stale session handles', async 
       status: '200',
       duration_ms: '1',
       request_view: 'dashboard',
+      request_kind: 'foreground',
     },
   ])
   assert.ok(
