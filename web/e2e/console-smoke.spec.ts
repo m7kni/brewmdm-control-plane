@@ -10122,6 +10122,137 @@ for (const latestRepliesFirst of [false, true]) {
   })
 }
 
+for (const scope of ['fleet', 'group'] as const) {
+  test(`verified device workspace uses one address and keeps both connection IDs (${scope})`, async ({
+    page,
+  }) => {
+    await installScopedLinkSession(page, scope === 'group')
+    const enrolmentId = '90909090-9090-4090-8090-909090909090'
+    const enrolment = {
+      ...mdmDetailFixture.enrolment,
+      enrolmentId,
+      platform: 'macos',
+      modelFamily: 'Mac',
+      correlation: 'verified',
+    }
+    const detail = {
+      ...mdmDetailFixture,
+      enrolment,
+      installedApplications: null,
+      lostMode: null,
+      settingsCommands: null,
+    }
+    const identities = `/api/v1/devices/${device.id}/mdm`
+    let forward: string | null = enrolmentId
+    let reverse: string | undefined = device.id
+    let identityStatus = 200
+    let detailStatus = 200
+    await page.route(
+      (url) =>
+        url.pathname === identities &&
+        url.searchParams.get('view') === 'identity',
+      (route) =>
+        route.fulfill({
+          status: identityStatus,
+          json: { deviceId: device.id, enrolmentId: forward },
+        }),
+    )
+    await page.route(
+      (url) => url.pathname === `/api/v1/mdm/enrolments/${enrolmentId}`,
+      (route) => {
+        const eligibility =
+          new URL(route.request().url()).searchParams.get('view') ===
+          'eligibility'
+        return route.fulfill({
+          status: eligibility ? 200 : detailStatus,
+          json: eligibility
+            ? {
+                enrolment,
+                actions: detail.actions,
+                lostMode: null,
+                ...(reverse ? { verifiedAgentDeviceId: reverse } : {}),
+              }
+            : detail,
+        })
+      },
+    )
+    const origin = '/devices?platform=macos&sort=name&direction=asc'
+    const query = new URLSearchParams({
+      tab: 'configuration',
+      section: 'declarations',
+      returnTo: origin,
+    })
+    const canonical = `/devices/${device.id}?${query}#declarative-management`
+    const native = `/devices/enrolments/${enrolmentId}?${query}#declarative-management`
+    await page.goto(native)
+    await expect(page).toHaveURL(`${localOrigin}${canonical}`)
+    const connections = page.getByRole('list', { name: 'Connections' })
+    await expect(connections.getByRole('listitem')).toHaveText([
+      'BrewMDM agent',
+      'MDM',
+    ])
+    await expect(
+      page.getByRole('region', { name: 'MDM record evidence' }),
+    ).toBeVisible()
+    await page.getByText('More device facts', { exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: /Copy device ID/iu }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: /Copy enrolment ID/iu }),
+    ).toBeVisible()
+    await expect(page.locator('.device-record__identifiers')).toContainText(
+      device.id,
+    )
+    await expect(page.locator('.device-record__identifiers')).toContainText(
+      enrolmentId,
+    )
+    await expect(
+      page.getByRole('link', { name: 'Back to results', exact: true }),
+    ).toHaveAttribute('href', origin)
+    await page.goto(canonical)
+    await expect(connections.getByRole('listitem')).toHaveCount(2)
+
+    forward = null
+    await page.goto(native)
+    await expect(page).toHaveURL(`${localOrigin}${native}`)
+    await expect(
+      page.getByText(/No unique verified agent connection/u),
+    ).toBeVisible()
+    await expect(connections).toHaveCount(0)
+    forward = enrolmentId
+    reverse = undefined
+    await page.goto(canonical)
+    await expect(
+      page.getByText(/No unique verified MDM connection/u),
+    ).toBeVisible()
+    await expect(connections).toHaveCount(0)
+    await expect(
+      page.getByRole('region', { name: 'MDM record evidence' }),
+    ).toHaveCount(0)
+
+    reverse = device.id
+    detailStatus = 503
+    await page.goto(canonical)
+    await expect(
+      page.getByText(/No unique verified MDM connection/u),
+    ).toBeVisible()
+    await expect(connections).toHaveCount(0)
+    await expect(
+      page.getByRole('region', { name: 'MDM record evidence' }),
+    ).toHaveCount(0)
+
+    detailStatus = 200
+    identityStatus = 404
+    await page.goto(native)
+    await expect(
+      page.getByText(/No unique verified agent connection/u),
+    ).toBeVisible()
+    await expect(page).toHaveURL(`${localOrigin}${native}`)
+    await expect(connections).toHaveCount(0)
+  })
+}
+
 test('verified enrolment actions use the existing Lock review and refuse an ambiguous target', async ({
   page,
 }) => {

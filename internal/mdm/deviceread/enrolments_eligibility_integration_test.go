@@ -2,6 +2,7 @@ package deviceread_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -220,4 +221,87 @@ func TestEnrolmentEligibilityMatchesFullDetailAndSkipsHeavyTables(t *testing.T) 
 			}
 		}
 	}
+}
+
+func TestVerifiedWorkspaceEligibilityUsesBothRecordsAndCurrentProof(t *testing.T) {
+	t.Parallel()
+	c := newContract(t)
+	mac := c.device(deviceSpec{serial: "SERIAL", version: "14.0"})
+	c.exec(`UPDATE mdm_devices SET model_identifier='Mac1' WHERE device_channel_id=$1`, mac.channel)
+
+	agentID, observationID := uuid.New(), uuid.New()
+	c.exec(`INSERT INTO managed_endpoints (id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix)
+		VALUES ($1,'workspace agent','production','active',clock_timestamp(),$2,'macos','/opt/homebrew')`, agentID, c.owner.UserID)
+	c.exec(`INSERT INTO device_fact_observations(id,device_id,collected_at,accepted_at,content_digest,facts)
+		VALUES ($1,$2,clock_timestamp(),clock_timestamp(),decode(repeat('00',32),'hex'),$3::jsonb)`,
+		observationID, agentID, `{"hardware":{"serialNumber":"SERIAL","modelIdentifier":"Mac1"},"operatingSystem":{"name":"macOS","version":"14.0"}}`)
+	c.exec(`INSERT INTO device_fact_heads(device_id,observation_id,collected_at,accepted_at)
+		VALUES ($1,$2,clock_timestamp(),clock_timestamp())`, agentID, observationID)
+	if _, err := c.service.ResolveCorrelation(t.Context(), c.owner, mac.channel, &agentID, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+
+	scoped := c.session("operator")
+	group := uuid.New()
+	if err := pgx.BeginFunc(t.Context(), c.h.ApplicationPool(), func(tx pgx.Tx) error {
+		for _, stmt := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO device_groups (id,name,current_revision,created_by_user_id,created_at,updated_at)
+				VALUES ($1,'Workspace scope',1,$2,now(),now())`, []any{group, c.owner.UserID}},
+			{`INSERT INTO device_group_revisions (group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+				VALUES ($1,1,'Workspace scope',$2,$3,now())`, []any{group, make([]byte, 32), c.owner.UserID}},
+			{`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id)
+				VALUES ($1,1,$2)`, []any{group, mac.id}},
+			{`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, []any{scoped.UserID, c.owner.UserID}},
+			{`INSERT INTO access_assignment_groups(assignment_id,group_id)
+				VALUES((SELECT id FROM access_assignments WHERE user_id=$1),$2)`, []any{scoped.UserID, group}},
+		} {
+			if _, err := tx.Exec(t.Context(), stmt.sql, stmt.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	assertLink := func(label string, session auth.Session, want string) {
+		t.Helper()
+		eligibility, err := c.service.EnrolmentEligibility(t.Context(), session, mac.id.String())
+		if err != nil {
+			t.Fatalf("%s: read enrolment: %v", label, err)
+		}
+		data, err := json.Marshal(eligibility)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			VerifiedAgentDeviceID string `json:"verifiedAgentDeviceId"`
+		}
+		if err := json.Unmarshal(data, &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.VerifiedAgentDeviceID != want {
+			t.Errorf("%s: verified agent = %q, want %q", label, body.VerifiedAgentDeviceID, want)
+		}
+	}
+	assertLink("fleet admission", c.owner, agentID.String())
+	assertLink("enrolment-only admission", scoped, "")
+	c.exec(`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id)
+		VALUES ($1,1,$2)`, group, agentID)
+	assertLink("both records admitted", scoped, agentID.String())
+
+	other := c.device(deviceSpec{serial: "FIXTURE-OTHER-WORKSPACE"})
+	c.exec(`INSERT INTO mdm_agent_device_correlations (id,device_channel_id,agent_device_id,status,confidence,evidence,evidence_digest,evaluated_at)
+		SELECT gen_random_uuid(),$2,agent_device_id,status,confidence,evidence,evidence_digest,clock_timestamp()
+		FROM mdm_agent_device_correlations WHERE device_channel_id=$1`, mac.channel, other.channel)
+	assertLink("ambiguous current association", c.owner, "")
+	c.exec(`DELETE FROM mdm_agent_device_correlations WHERE device_channel_id=$1`, other.channel)
+	c.exec(`UPDATE mdm_devices SET model_identifier='Mac2' WHERE device_channel_id=$1`, mac.channel)
+	assertLink("stale evidence after a model change", c.owner, "")
+	c.exec(`UPDATE mdm_devices SET model_identifier='Mac1' WHERE device_channel_id=$1`, mac.channel)
+	c.exec(`UPDATE mdm_agent_device_correlations SET evidence='{}' WHERE device_channel_id=$1`, mac.channel)
+	assertLink("invalid proof", c.owner, "")
 }
