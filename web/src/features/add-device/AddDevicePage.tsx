@@ -158,7 +158,9 @@ export function AddDevicePage({ client }: { readonly client: AuthClient }) {
       {platform === 'linux' ? (
         <LinuxEnrolment />
       ) : platform === undefined ||
-        method === undefined ? null : appleMDMDisabled && method !== 'agent' ? (
+        method === undefined ? null : appleMDMDisabled &&
+        method !== 'agent' &&
+        method !== 'portal' ? (
         <p role="status">Apple MDM is disabled on this deployment.</p>
       ) : (
         <MethodPanel client={client} platform={platform} method={method} />
@@ -576,6 +578,7 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
 }
 
 function PortalMethod() {
+  const { appleMDMDisabled } = useCapabilities()
   const mayReadSettings = consoleLinkVisible(
     'runtime-settings',
     useCapabilities(),
@@ -588,8 +591,10 @@ function PortalMethod() {
       >
         <h2 id="add-device-portal">Let people enrol their own Mac</h2>
         <p>
-          <strong>Agent, MDM or both.</strong> The enrolment page offers the
-          downloads this deployment allows.
+          <strong>
+            {appleMDMDisabled ? 'Agent only.' : 'Agent, MDM or both.'}
+          </strong>{' '}
+          The enrolment page offers the downloads this deployment allows.
         </p>
         <p>
           The Mac enrolment page must be enabled and the person needs an
@@ -602,7 +607,7 @@ function PortalMethod() {
             </EnrolmentWorkLink>
           </p>
         ) : null}
-        <AppleEnrolmentScope platform="mac" />
+        {!appleMDMDisabled && <AppleEnrolmentScope platform="mac" />}
         <p>
           Share the page address with the person enrolling the Mac. They open it
           on that Mac, sign in with their work account and follow the steps for
@@ -613,14 +618,16 @@ function PortalMethod() {
             Open the Mac enrolment page
           </a>
         </p>
-        <p>
-          <Link
-            className="ui-inline-link"
-            to={addDeviceHref({ platform: 'mac', method: 'account-driven' })}
-          >
-            Enrol directly with a Managed Apple Account
-          </Link>
-        </p>
+        {!appleMDMDisabled && (
+          <p>
+            <Link
+              className="ui-inline-link"
+              to={addDeviceHref({ platform: 'mac', method: 'account-driven' })}
+            >
+              Enrol directly with a Managed Apple Account
+            </Link>
+          </p>
+        )}
         {mayReadSettings ? (
           <p>
             Set the name and help desk details people see after signing in under{' '}

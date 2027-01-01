@@ -11,9 +11,11 @@ const id = '11111111-1111-4111-8111-111111111111'
 async function installEnrolmentFixture(
   page: Page,
   {
+    appleMDMDisabled = false,
     retirementAvailable = true,
     role = 'owner',
   }: {
+    appleMDMDisabled?: boolean
     retirementAvailable?: boolean
     role?: 'owner' | 'custom'
   } = {},
@@ -38,6 +40,7 @@ async function installEnrolmentFixture(
           authenticated: true,
           userId: id,
           displayName: 'Fixture operator',
+          ...(appleMDMDisabled ? { appleMDMDisabled: true } : {}),
           role,
           ownerAuthority: role === 'owner',
           capabilities:
@@ -395,4 +398,22 @@ test('copied enrolment setup keeps only the explicitly selected platform and met
     '/devices/enrolment?platform=ios&method=account-driven',
   )
   expect([...writes, ...freshWrites]).toEqual([])
+})
+
+test('Mac portal still offers agent enrolment without MDM', async ({
+  page,
+}) => {
+  const writes = await installEnrolmentFixture(page, { appleMDMDisabled: true })
+  await page.goto('/devices/enrolment?platform=mac&method=portal')
+  const content = page.locator('#console-content')
+  await expect(
+    content.getByRole('link', { name: 'Open the Mac enrolment page' }),
+  ).toHaveAttribute('href', '/enrol', { timeout: 2500 })
+  await expect(content.getByText('Agent only.', { exact: true })).toBeVisible()
+  await expect(
+    content.getByRole('link', {
+      name: 'Enrol directly with a Managed Apple Account',
+    }),
+  ).toHaveCount(0)
+  expect(writes).toEqual([])
 })
