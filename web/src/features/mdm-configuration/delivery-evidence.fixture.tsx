@@ -186,6 +186,10 @@ const result: MDMDeclarations = {
 
 document.cookie = '__Host-brewmdm-csrf=fixture-csrf; Path=/; Secure'
 let evidenceReads = 0
+let declarationRestored = false
+const restoredDeclarationRevision = id(81)
+let profileRestored = false
+const restoredProfileId = id(80)
 let standingOverlapReads = 0
 let tvAssignmentSaved = false
 let targetReads = 0
@@ -247,9 +251,17 @@ window.fetch = async (input, init) => {
           download ||
           sweep ||
           targetRetry
-            ? groupPin || mode === 'profile-restore'
-              ? { ...profile, libraryRevision: 2, worst: 'INFO' }
-              : profile
+            ? profileRestored
+              ? {
+                  ...profile,
+                  id: restoredProfileId,
+                  revisionId: restoredProfileId,
+                  libraryRevision: 3,
+                  revisionCount: 3,
+                }
+              : groupPin || mode === 'profile-restore'
+                ? { ...profile, libraryRevision: 2, worst: 'INFO' }
+                : profile
             : television
               ? {
                   ...item,
@@ -259,7 +271,13 @@ window.fetch = async (input, init) => {
                     ? { standingPlatforms: ['tvos'] }
                     : {}),
                 }
-              : item,
+              : declarationRestored
+                ? {
+                    ...item,
+                    revisionId: restoredDeclarationRevision,
+                    revisionCount: item.revisionCount + 1,
+                  }
+                : item,
           ...(copyName === undefined
             ? []
             : [
@@ -298,10 +316,21 @@ window.fetch = async (input, init) => {
     case `/api/v1/mdm/builder/declarations/${item.id}/revisions`: {
       const older = url.searchParams.get('beforeRevisionId') === item.revisionId
       const revisions = [
+        ...(declarationRestored
+          ? [
+              {
+                ...listedProfile,
+                id: restoredDeclarationRevision,
+                current: true,
+                ordinal: item.revisionCount + 1,
+                reportedTargets: 0,
+              },
+            ]
+          : []),
         {
           ...listedProfile,
           id: item.revisionId,
-          current: true,
+          current: !declarationRestored,
           ordinal: 2,
           reportedTargets: 0,
         },
@@ -320,7 +349,10 @@ window.fetch = async (input, init) => {
           class: item.class,
           type: item.type,
         },
-        revisions: unassignedRestore ? [revisions[older ? 1 : 0]] : revisions,
+        revisions:
+          unassignedRestore && !declarationRestored
+            ? [revisions[older ? 1 : 0]]
+            : revisions,
       })
     }
     case `/api/v1/mdm/builder/declarations/${item.id}/revisions/${previousProfile.id}/diff/${item.revisionId}`:
@@ -847,9 +879,10 @@ window.fetch = async (input, init) => {
       )
         return new Response(null, { status: 400 })
       document.documentElement.dataset.restore = init.body
+      profileRestored = true
       return Response.json(
         {
-          profileId: id(80),
+          profileId: restoredProfileId,
           revision: 3,
           previousProfileId: profile.revisionId,
           reinstall: false,
@@ -865,6 +898,7 @@ window.fetch = async (input, init) => {
         typeof init.body === 'string'
       ) {
         document.documentElement.dataset.restore = init.body
+        declarationRestored = true
         return Response.json({ state: 'saved', declarationId: item.id })
       }
       evidenceReads++

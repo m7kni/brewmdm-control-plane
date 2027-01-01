@@ -48,7 +48,7 @@ export function RevisionHistory({
   onSaved,
 }: {
   readonly declarationId: string
-  readonly onSaved?: () => void
+  readonly onSaved?: (declarationId: string) => void
 }) {
   const historyPages = useRevisionPages(declarationId, readRevisions)
   const { state } = historyPages

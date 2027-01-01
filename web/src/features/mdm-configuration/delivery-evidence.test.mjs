@@ -812,6 +812,13 @@ test(
           assert.deepEqual(body.expectedEnrolmentIds, [id(1), id(2), id(3)])
           assert.equal(body.restoreRevisionId, id(10))
           assert.equal('payload' in body, false)
+          await expect(
+            page.getByRole('tab', { name: 'Revisions 4' }),
+          ).toBeVisible()
+          await expect(page.getByText('Saved as a new revision.')).toBeVisible()
+          await expect(
+            page.getByRole('link', { name: 'Edit', exact: true }),
+          ).toHaveAttribute('href', declarationDetail + '/edit')
         }
       })
     }
@@ -921,6 +928,10 @@ test(
           )
           assert.deepEqual(body.expectedEnrolmentIds, [])
           assert.equal(body.restoreRevisionId, id(10))
+          await expect(
+            page.getByRole('tab', { name: 'Revisions 4' }),
+          ).toBeVisible()
+          await expect(page.getByText('Saved as a new revision.')).toBeVisible()
         }
       })
     }

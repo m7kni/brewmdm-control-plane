@@ -27,7 +27,7 @@ export function ProfileRevisionHistory({
   readonly profileId: string
   readonly standalone?: boolean
   readonly libraryRevision?: number
-  readonly onSaved?: () => void
+  readonly onSaved?: (profileId: string) => void
 }) {
   const { hasCapability } = useCapabilities()
   const historyPages = useRevisionPages(profileId, readProfileRevisions)

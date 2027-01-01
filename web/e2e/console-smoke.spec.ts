@@ -13384,8 +13384,8 @@ test('list return polish restores the Library row and scroll after the list refr
   await expect(row).toHaveAttribute('data-returned-row', '')
 })
 
-for (const leavesDuringRestore of [false, true]) {
-  test(`profile restore follows the saved record only in its active view (${leavesDuringRestore ? 'left page' : 'success'})`, async ({
+for (const outcome of ['success', 'left page', 'changed session']) {
+  test(`profile restore follows the saved record only in its active view (${outcome})`, async ({
     page,
   }) => {
     await installConsole(page, { signedInOwner: true })
@@ -13495,27 +13495,66 @@ for (const leavesDuringRestore of [false, true]) {
     try {
       await page.getByRole('button', { name: 'Restore as new version' }).click()
       await submitted
-      if (leavesDuringRestore) {
-        await page.getByRole('link', { name: 'Home', exact: true }).click()
-        await expect(page).toHaveURL(localOrigin + '/')
+      if (outcome !== 'success') {
+        if (outcome === 'left page') {
+          await page.getByRole('link', { name: 'Home', exact: true }).click()
+          await expect(
+            page.getByRole('heading', { name: 'Fleet health', level: 1 }),
+          ).toBeVisible()
+        } else {
+          await page.route('**/api/v1/session/refresh', (route) =>
+            route.fulfill({
+              json: {
+                session: {
+                  ...owner,
+                  role: 'auditor',
+                  ownerAuthority: false,
+                  capabilities: roleCapabilities.auditor,
+                },
+              },
+            }),
+          )
+          const panel = await openConsoleSessionPanel(page)
+          await openConsoleSessionMenu(panel.menu)
+          await panel.menu
+            .getByRole('button', { name: 'Refresh session' })
+            .click()
+          await expect(
+            page.getByRole('button', { name: 'Replace', exact: true }),
+          ).toHaveCount(0)
+        }
+        const destination = page.url()
         const completed = page.waitForResponse(
           (response) => new URL(response.url()).pathname === restorePath,
         )
         finishRestore()
-        await completed
-        await expect(
-          page.getByRole('heading', { name: 'Fleet health', level: 1 }),
-        ).toBeVisible()
-        await expect(page).toHaveURL(localOrigin + '/')
+        await (await completed).finished()
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve()),
+              )
+            }),
+        )
+        await expect(page).toHaveURL(destination)
         await expect(
           page.getByText('Saved as a new revision.', { exact: true }),
         ).toHaveCount(0)
         return
       }
+      const exactRead = page.waitForRequest((request) => {
+        const url = new URL(request.url())
+        return (
+          url.pathname === '/api/v1/mdm/builder/library' &&
+          url.searchParams.get('configurationId') === newId
+        )
+      })
       finishRestore()
       await expect(page).toHaveURL(localOrigin + savedPath)
+      await exactRead
       await expect(
-        page.getByText('Loading configuration', { exact: true }),
+        page.getByRole('status', { name: 'Loading configuration' }),
       ).toBeVisible()
       await expect(
         page.getByText('Saved as a new revision.', { exact: true }),
@@ -13536,11 +13575,13 @@ for (const leavesDuringRestore of [false, true]) {
       await expect(
         page.getByText('Saved as a new revision.', { exact: true }),
       ).toBeVisible()
-      await expect(
-        page
-          .getByRole('link', { name: /Configuration/u, exact: false })
-          .filter({ hasText: '‹ Configuration' }),
-      ).toHaveAttribute('href', libraryPath)
+      const back = page.getByRole('link', {
+        name: '‹ Configuration',
+        exact: true,
+      })
+      await expect(back).toHaveAttribute('href', libraryPath)
+      await back.click()
+      await expect(page).toHaveURL(localOrigin + libraryPath)
     } finally {
       finishRestore()
       finishLookup()

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Button } from '../../components'
 import { listMDMDeclarations } from '../mdm-declarations/mdm-declarations-api'
@@ -17,7 +17,7 @@ export function RestoreVersion({
   readonly source: string
   readonly current: string
   readonly libraryRevision?: number
-  readonly onSaved: () => void
+  readonly onSaved: (id: string) => void
 }) {
   const { sessionIdentity, administrativeAuthority, hasCapability } =
     useCapabilities()
@@ -30,7 +30,8 @@ export function RestoreVersion({
   >([])
   const controller = useRef<AbortController | null>(null)
   const [key] = useState(() => crypto.randomUUID())
-  useEffect(() => () => controller.current?.abort(), [sessionIdentity])
+  // A late receipt belongs to the view and session that submitted the restore.
+  useLayoutEffect(() => () => controller.current?.abort(), [sessionIdentity])
   if (
     origin !== sessionIdentity ||
     !administrativeAuthority ||
@@ -54,12 +55,13 @@ export function RestoreVersion({
           view.rows.length > 64
         )
           throw new Error('Cannot confirm assignments')
-        setTargets(
-          view.rows.map((row) => ({
-            id: row.enrolmentId,
-            name: row.deviceName ?? row.enrolmentId,
-          })),
-        )
+        if (!abort.signal.aborted)
+          setTargets(
+            view.rows.map((row) => ({
+              id: row.enrolmentId,
+              name: row.deviceName ?? row.enrolmentId,
+            })),
+          )
       }
       if (!abort.signal.aborted) setPhase('review')
     } catch {
@@ -67,25 +69,29 @@ export function RestoreVersion({
     }
   }
   const save = async () => {
+    const request = controller.current
+    if (request === null || request.signal.aborted) return
     setPhase('pending')
     try {
-      if (libraryRevision === undefined)
-        await restoreDeclaration(
-          id,
-          source,
-          current,
-          targets.map((row) => row.id),
-          key,
-        )
-      else await restoreLibraryProfile(id, source, libraryRevision, key)
-      if (controller.current?.signal.aborted) return
+      const savedId =
+        libraryRevision === undefined
+          ? await restoreDeclaration(
+              id,
+              source,
+              current,
+              targets.map((row) => row.id),
+              key,
+            )
+          : (await restoreLibraryProfile(id, source, libraryRevision, key))
+              .profileId
+      if (request.signal.aborted) return
       setPhase('saved')
-      onSaved()
+      onSaved(savedId)
     } catch {
-      setPhase('failed')
+      if (!request.signal.aborted) setPhase('failed')
     }
   }
-  if (phase === 'saved') return <p role="status">Saved as a new revision.</p>
+  if (phase === 'saved') return null
   if (phase === 'failed')
     return (
       <p role="alert">
