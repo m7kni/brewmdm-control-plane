@@ -565,7 +565,10 @@ export function startConsoleFaro(
                   ? 'laptop'
                   : 'wide',
           theme: theme === 'dark' ? 'dark' : 'light',
-          density: density === 'comfortable' ? 'comfortable' : 'compact',
+          density:
+            density === 'comfortable' || density === 'dense'
+              ? density
+              : 'compact',
         }
       })
       active = session

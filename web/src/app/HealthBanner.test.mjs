@@ -129,9 +129,11 @@ for (const [label, role, grants, openWarnings] of [
       if (label !== 'all destinations') return
       await warningLink('OSV advisory provider').click()
       await expect(page).toHaveURL(`${origin}/software/vulnerabilities`)
+      await page.getByRole('button', { name: 'About this page' }).click()
       await expect(
         page.getByText(/Findings from mapped Homebrew packages/u),
       ).toBeVisible()
+      await page.keyboard.press('Escape')
       await expect(page.locator('#console-content')).toContainText(
         'OSV advisory provider is failing.',
       )

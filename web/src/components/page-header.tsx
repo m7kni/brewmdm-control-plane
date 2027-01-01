@@ -11,6 +11,8 @@ export type PageHeaderProps = {
   readonly eyebrow?: ReactNode
   /** The page's only h1. */
   readonly title: ReactNode
+  readonly inlineActions?: boolean
+  readonly titleDescription?: string
   /** A short state word beside the title, outside the heading itself. */
   readonly titleAside?: ReactNode
   /** One subtitle line. Longer explanation belongs in `about`. */
@@ -27,6 +29,8 @@ export function PageHeader({
   description,
   about,
   actions,
+  inlineActions = false,
+  titleDescription,
 }: PageHeaderProps) {
   const slot = useContext(PageHeaderSlot)
   // On a section tab destination the shell names the section and the tab, so a
@@ -49,7 +53,12 @@ export function PageHeader({
           <p className="console-page-header__eyebrow">{eyebrow}</p>
         ) : null}
         <div className="console-page-header__title-row">
-          <h1 className="console-page-header__title">{title}</h1>
+          <h1
+            aria-description={titleDescription}
+            className="console-page-header__title"
+          >
+            {title}
+          </h1>
           {titleAside}
           {about === undefined ? null : (
             <Popover>
@@ -70,14 +79,14 @@ export function PageHeader({
           <p className="console-page-header__description">{description}</p>
         )}
       </div>
-      {tabbed ? null : buttons}
+      {tabbed && !inlineActions ? null : buttons}
     </header>
   )
   if (!tabbed) return header
   return (
     <>
       {slot.target ? createPortal(header, slot.target) : null}
-      {slot.actionsTarget && buttons
+      {!inlineActions && slot.actionsTarget && buttons
         ? createPortal(buttons, slot.actionsTarget)
         : null}
     </>
