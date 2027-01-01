@@ -316,7 +316,7 @@ export function EnrolmentLifecycleActions({
                   : ' If the device cannot connect, ask an Owner or Admin to use Release for re-enrolment.')}
             </p>
           )}
-        {!retirementOnly || notice ? (
+        {notice !== undefined && (!retirementOnly || notice) ? (
           <p role="status" ref={noticeRef} tabIndex={-1}>
             {notice}
           </p>

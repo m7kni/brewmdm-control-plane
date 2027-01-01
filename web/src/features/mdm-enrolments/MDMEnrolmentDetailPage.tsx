@@ -1402,6 +1402,7 @@ export function MDMEnrolmentDetailPage() {
 
 export function VerifiedMDMRecordTab({
   agentDeviceId,
+  onLifecycleCompleted,
   verified,
   detail,
   tab,
@@ -1410,12 +1411,13 @@ export function VerifiedMDMRecordTab({
   readonly verified: boolean
   readonly agentDeviceId: string
   readonly tab: DeviceRecordTabId
+  readonly onLifecycleCompleted: EnrolmentRecordProps['onLifecycleCompleted']
 }) {
   return (
     <EnrolmentDetail
       key={detail.enrolment.enrolmentId}
       enrolmentId={detail.enrolment.enrolmentId}
-      embedded={{ detail, tab, verified, agentDeviceId }}
+      embedded={{ detail, tab, verified, agentDeviceId, onLifecycleCompleted }}
     />
   )
 }
@@ -1426,6 +1428,7 @@ function EnrolmentDetail({
 }: {
   readonly enrolmentId: string | undefined
   readonly embedded?: {
+    readonly onLifecycleCompleted: EnrolmentRecordProps['onLifecycleCompleted']
     readonly agentDeviceId: string
     readonly verified: boolean
     readonly detail: MDMFleetEnrolmentDetail
@@ -1620,10 +1623,15 @@ function EnrolmentDetail({
       if (current.active) setBusy(false)
     }
   }
-  // Results for an enrolment the operator has already navigated away from are
-  // dropped, so a late response never reports against the wrong page.
   const lifecycleCompleted = (completedId: string, message: ReactNode) => {
-    if (!visit.current?.active || completedId !== enrolmentId) return
+    if (completedId !== enrolmentId) return
+    // A poll can hide the embedded record while a submitted request settles.
+    // The agent visit owns its receipt regardless of the current proof.
+    if (embedded) {
+      embedded.onLifecycleCompleted(completedId, message)
+      return
+    }
+    if (!visit.current?.active) return
     setLifecycleNotice(message)
     void load('lifecycle')
   }
@@ -1674,7 +1682,7 @@ function EnrolmentDetail({
           setNotice={showNotice}
           destructive={destructive}
           setDestructive={setDestructive}
-          lifecycleNotice={lifecycleNotice}
+          lifecycleNotice={embedded ? undefined : lifecycleNotice}
           onRun={(action) => void run(action)}
           onConfirmPower={confirmPower}
           onRefresh={() => void load()}

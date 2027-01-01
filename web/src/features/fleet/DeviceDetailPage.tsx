@@ -5,9 +5,11 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
+  type ReactNode,
 } from 'react'
 import { useLocation, useParams } from 'react-router'
 import { NotFoundPage } from '../../app/NotFoundPage'
@@ -134,6 +136,11 @@ export {
   scopedQueryToSearchParams,
 } from './device-detail-shared'
 
+type LifecycleReceipt = {
+  readonly enrolmentId: string
+  readonly message: ReactNode
+}
+
 export function DeviceDetailPage() {
   const { deviceId } = useParams()
   const { search, hash } = useLocation()
@@ -157,6 +164,30 @@ export function DeviceDetailPage() {
     readonly deviceName: string
     readonly receipt: DeviceErasureReceipt
   } | null>(null)
+  const [lifecycleVisit, setLifecycleVisit] = useState<{
+    owner: { deviceId: string | undefined; session: object }
+    receipt: LifecycleReceipt | null
+  }>(() => ({ owner: { deviceId, session: sessionIdentity }, receipt: null }))
+  const { owner: lifecycleOwner } = lifecycleVisit
+  const ownsLifecycleReceipt =
+    lifecycleOwner.deviceId === deviceId &&
+    lifecycleOwner.session === sessionIdentity
+  if (!ownsLifecycleReceipt)
+    setLifecycleVisit({
+      owner: { deviceId, session: sessionIdentity },
+      receipt: null,
+    })
+  const lifecycleReceipt = ownsLifecycleReceipt ? lifecycleVisit.receipt : null
+  const lifecycleReceiptRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (lifecycleReceipt) lifecycleReceiptRef.current?.focus()
+  }, [lifecycleReceipt])
+  const receiveLifecycleReceipt = (enrolmentId: string, message: ReactNode) =>
+    setLifecycleVisit((current) =>
+      current.owner === lifecycleOwner
+        ? { ...current, receipt: { enrolmentId, message } }
+        : current,
+    )
   const workspaceGeneration = useRef(0)
   const nameReadSequence = useRef(0)
   const confirmedNameRevision = useRef(0)
@@ -198,7 +229,17 @@ export function DeviceDetailPage() {
     hasCapability('fleet.read')
       ? workspace
       : null
-  const workspaceLink = useVerifiedDeviceWorkspace('agent', deviceId, macRecord)
+  // A lifecycle result may end the channel. Recheck the link without
+  // retaining the proof or the action controls that were read before it.
+  const proofRecord = useMemo(
+    () => macRecord && { record: macRecord, receipt: lifecycleReceipt },
+    [macRecord, lifecycleReceipt],
+  )
+  const workspaceLink = useVerifiedDeviceWorkspace(
+    'agent',
+    deviceId,
+    proofRecord,
+  )
   const linkedMDM =
     workspaceLink?.kind === 'verified' ? workspaceLink.mdm : null
   // Keep a single visit across an interrupted proof. No evidence or controls
@@ -516,6 +557,17 @@ export function DeviceDetailPage() {
         connections={linkedMDM !== null}
         actionPanel={
           <>
+            {lifecycleReceipt === null ? null : (
+              <p
+                role="status"
+                aria-label="MDM lifecycle receipt"
+                ref={lifecycleReceiptRef}
+                tabIndex={-1}
+              >
+                MDM enrolment <code>{lifecycleReceipt.enrolmentId}</code>.{' '}
+                {lifecycleReceipt.message}
+              </p>
+            )}
             {workspace.device.platform === 'macos' &&
             mayReviewLinks(
               hasFleetCapability('device-groups.manage'),
@@ -622,6 +674,7 @@ export function DeviceDetailPage() {
                     agentDeviceId={mdmVisit.id}
                     detail={mdmVisit.detail}
                     verified={linkedMDM !== null}
+                    onLifecycleCompleted={receiveLifecycleReceipt}
                     tab={tab}
                   />
                 </Suspense>
