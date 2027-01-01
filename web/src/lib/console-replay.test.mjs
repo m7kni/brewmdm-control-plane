@@ -4,6 +4,8 @@ import { replayOptions } from './console-replay.ts'
 
 const sentinel = 'private-device-canary'
 const url = 'https://example.invalid/devices/' + sentinel
+// rrweb serialises the measured width of a blocked element in CSS pixels.
+const measuredWidth = 12 + 'px'
 const attributes = {
   id: sentinel,
   class: 'flex ' + sentinel,
@@ -17,7 +19,7 @@ const attributes = {
   srcset: url,
   value: sentinel,
   rr_dataURL: sentinel,
-  rr_width: '12px',
+  rr_width: measuredWidth,
   rr_height: sentinel,
 }
 const text = { type: 3, id: 7, textContent: sentinel }
@@ -92,7 +94,7 @@ test('replay keeps structure, blocked dimensions and fixed section labels withou
   assert.deepEqual(result.initialOffset, { left: 0, top: 25 })
   const [main] = result.node.childNodes
   assert.equal(main.tagName, 'main')
-  assert.deepEqual(main.attributes, { class: 'flex', rr_width: '12px' })
+  assert.deepEqual(main.attributes, { class: 'flex', rr_width: measuredWidth })
   const [link, cell, ...placeholders] = main.childNodes
   assert.deepEqual(
     link.childNodes.map((n) => n.textContent),
@@ -125,7 +127,7 @@ test('incremental replay rebuilds every change including added subtrees and attr
   })
   assert.deepEqual(result.texts, [{ id: 3, value: '••••' }])
   assert.deepEqual(result.attributes, [
-    { id: 4, attributes: { class: 'flex', rr_width: '12px' } },
+    { id: 4, attributes: { class: 'flex', rr_width: measuredWidth } },
   ])
   assert.deepEqual(result.removes, [{ parentId: 1, id: 5 }])
   assert.equal(result.adds[0].node.tagName, 'button')
@@ -207,7 +209,8 @@ test('checkpoints use one fixed local stylesheet and only manifest tab names sur
   })
   const [html] = root.childNodes
   assert.equal(html.attributes.class, 'dark')
-  assert.equal(html.attributes.style, '--row:44px')
+  assert.equal(html.attributes['data-replay-density'], 'comfortable')
+  assert.equal(html.attributes.style, undefined)
   const [head, body] = html.childNodes
   assert.equal(head.childNodes.length, 1)
   const [sheet] = head.childNodes
@@ -259,7 +262,7 @@ test('live layout changes keep only fixed density, open state and approved tab c
     ],
   })
   assert.deepEqual(result.attributes, [
-    { id: 2, attributes: { style: '--row:28px' } },
+    { id: 2, attributes: { 'data-replay-density': 'compact' } },
     { id: 5, attributes: { open: '' } },
     { id: 8, attributes: { class: 'console-navigation__tab-link--active' } },
   ])
