@@ -232,7 +232,15 @@ test('a missing edit document for a listed configuration is not editable, not mi
     ),
     'not-found',
   )
-  assert.match(errors.notEditableMessage, /group/i)
+  assert.match(
+    errors.editBlockMessage('group-managed'),
+    /published through a group/i,
+  )
+  assert.match(errors.editBlockMessage('protected-values'), /protected value/i)
+  assert.match(
+    errors.editBlockMessage('unsupported-editor'),
+    /does not support editing/i,
+  )
 })
 
 test('edit diff masks both container sides on list retyping and length changes', () => {

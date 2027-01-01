@@ -458,6 +458,9 @@ const appPlatformLabels: Record<AppAssessment['platform'], string> = {
   ipados: 'iPadOS',
 }
 
+const unresolvedBundleVariable =
+  /\$\([A-Za-z_][A-Za-z0-9_]*(?::[A-Za-z0-9_]+)*\)|\$\{[A-Za-z_][A-Za-z0-9_]*\}/u
+
 function MDMAppAssessments({ page }: { readonly page: AppAssessmentPage }) {
   return (
     <section aria-label="MDM installed apps">
@@ -477,7 +480,10 @@ function MDMAppAssessments({ page }: { readonly page: AppAssessmentPage }) {
             key: 'identity',
             header: 'App bundle',
             primary: true,
-            render: (item) => item.identity,
+            render: (item) =>
+              unresolvedBundleVariable.test(item.identity)
+                ? 'Identifier not resolved'
+                : item.identity,
           },
           {
             key: 'enrolmentId',

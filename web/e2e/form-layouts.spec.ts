@@ -127,3 +127,60 @@ test('configuration type search presents schema help without Markdown punctuatio
   ).toBeVisible()
   expect(writes).toEqual([])
 })
+
+test('healthy package details load with no category record or failed reads', async ({
+  page,
+}) => {
+  const writes = await installFormFixtures(page)
+  const identity = 'homebrew/core/tree'
+  const failed: string[] = []
+  page.on('response', (response) => {
+    const url = new URL(response.url())
+    if (url.pathname.startsWith('/api/') && response.status() >= 400) {
+      failed.push(url.pathname)
+    }
+  })
+  await page.route('**/api/v1/package-taxonomy/packages/**', (route) =>
+    route.fulfill({ json: null }),
+  )
+  await page.goto(`/software/packages/formula~${encodeURIComponent(identity)}`)
+  await expect(
+    page.getByRole('table', { name: `${identity} installations` }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('No category record is available for this package.'),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Edit categories' }),
+  ).toHaveCount(0)
+  expect(failed).toEqual([])
+  expect(writes).toEqual([])
+})
+
+for (const [reason, message] of [
+  ['group-managed', 'This configuration is published through a group.'],
+  ['protected-values', 'This configuration contains a protected value.'],
+  [
+    'unsupported-editor',
+    'The builder does not support editing this configuration.',
+  ],
+] as const) {
+  test(`blocked edit names the configuration and the ${reason} reason`, async ({
+    page,
+  }) => {
+    const writes = await installFormFixtures(page)
+    const id = '11111111-1111-4111-8111-111111111111'
+    await page.route(`**/api/v1/mdm/declarations/${id}/document`, (route) =>
+      route.fulfill({ status: 404, json: { error: 'not_found', reason } }),
+    )
+    await page.goto(`/library/configuration/declaration/${id}/edit`)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Edit com.example.screenshare.host',
+    )
+    await expect(page.getByRole('alert')).toContainText(message)
+    await expect(
+      page.getByRole('button', { name: 'Save', exact: true }),
+    ).toHaveCount(0)
+    expect(writes).toEqual([])
+  })
+}

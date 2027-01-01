@@ -73,10 +73,10 @@ export function createPackageTaxonomyApi(
       identity: string,
     ): Promise<PackageTaxonomyRecord | null> {
       try {
-        return parseRecord(await get(packageTaxonomyPath(kind, identity)))
+        const value = await get(packageTaxonomyPath(kind, identity))
+        return value === null ? null : parseRecord(value)
       } catch (error) {
-        // The package taxonomy route sends this error when its catalogue
-        // has no row for an otherwise valid package identity.
+        // A historic package may no longer have an installation or categories.
         if (
           error instanceof ConsoleAPIError &&
           error.cause.kind === 'http-status' &&
