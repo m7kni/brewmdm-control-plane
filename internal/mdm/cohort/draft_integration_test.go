@@ -51,3 +51,35 @@ func TestDraftImpactBeforeSaving(t *testing.T) {
 		t.Fatalf("unsupported target %+v %v", result, err)
 	}
 }
+
+func TestDraftImpactExplainsUnenrolledMacs(t *testing.T) {
+	h := cohortDB(t)
+	owner := cohortSession(t, h, "owner")
+	ctx := t.Context()
+	s, err := NewService(h.ApplicationPool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := uuid.New()
+	if _, err := s.pool.Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,platform,homebrew_prefix,enrollment_approving_owner_user_id,created_at) VALUES($1,'Synthetic draft Mac','test','active','macos','/opt/homebrew',$2,clock_timestamp())`, endpoint, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	group := staticGroup(t, s.pool, owner, "Unenrolled", []uuid.UUID{endpoint})
+	draft := Draft{PayloadType: "com.apple.loginwindow"}
+	request := Request{Workloads: []Proposal{{Workload: Workload{ID: uuid.NewString(), Kind: ProfileWorkload}, SourceID: uuid.NewString()}}}
+	for _, selector := range []string{group, groups.AllMacOSDevices} {
+		request.Workloads[0].IncludeGroups = []string{selector}
+		if _, err := s.DraftImpact(ctx, cohortSession(t, h, "operator"), request, draft); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("operator read unenrolled Macs: %v", err)
+		}
+		result, err := s.DraftImpact(ctx, owner, request, draft)
+		if err != nil || len(result.Targets) != 1 || result.Targets[0].ID != endpoint.String() || result.Targets[0].Reason != "This group assignment requires a Mac device enrolment." || result.Targets[0].Delta != Unchanged {
+			t.Fatalf("missing unenrolled Mac for %s: %+v %v", selector, result, err)
+		}
+	}
+	request.Workloads[0].ExcludeGroups = []string{group}
+	result, err := s.DraftImpact(ctx, owner, request, draft)
+	if err != nil || len(result.Targets) != 0 {
+		t.Fatalf("excluded endpoint remains: %+v %v", result, err)
+	}
+}
