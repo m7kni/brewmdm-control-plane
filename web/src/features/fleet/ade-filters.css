@@ -59,3 +59,29 @@
     background: var(--color-bg-surface);
   }
 }
+
+@media (min-width: 64rem) and (pointer: fine) {
+  .console-list-page__toolbar:has(.ade-filters) {
+    gap: var(--space-1);
+  }
+
+  .console-list-page__toolbar:has(.ade-filters)
+    :is([data-slot='button'], input[type='search']) {
+    min-height: var(--row-quiet);
+    height: var(--row-quiet);
+  }
+
+  .console-list-page__filters:has(.ade-filters) {
+    flex-basis: 100%;
+  }
+
+  .ade-filters .ui-field:has(input[type='search']) > label {
+    white-space: nowrap;
+  }
+
+  .console-list-page__collection
+    .ui-table-wrap[aria-label='ADE device records']
+    :is([data-slot='table-head'], [data-slot='table-cell']) {
+    padding-inline: var(--space-1);
+  }
+}

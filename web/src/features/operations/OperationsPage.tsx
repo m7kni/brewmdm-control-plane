@@ -547,6 +547,17 @@ function OperationLists() {
         eyebrow="Activity"
         title="Operations"
         description="Package operations and server-selected target outcomes."
+        actions={
+          <>
+            {listSwitcher}
+            {operationsActive && showCreate ? (
+              <PublishedButton onClick={() => setCreateOpen(true)}>
+                <PlusIcon aria-hidden="true" />
+                New operation
+              </PublishedButton>
+            ) : null}
+          </>
+        }
         filters={
           operationsActive ? (
             <OperationFilters
@@ -555,21 +566,6 @@ function OperationLists() {
               onApply={applyFilters}
             />
           ) : undefined
-        }
-        actions={
-          <>
-            {listSwitcher}
-            {operationsActive ? (
-              <>
-                {showCreate ? (
-                  <PublishedButton onClick={() => setCreateOpen(true)}>
-                    <PlusIcon aria-hidden="true" />
-                    New operation
-                  </PublishedButton>
-                ) : null}
-              </>
-            ) : null}
-          </>
         }
         toolbarActions={
           operationsActive ? (

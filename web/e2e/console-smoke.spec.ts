@@ -4809,6 +4809,52 @@ for (const viewport of [
   }
 }
 
+test('the Automated toolbar keeps the runbook and filters for a reader without sending Apple Business requests', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: {
+        ...owner,
+        role: 'auditor',
+        ownerAuthority: false,
+        capabilities: ['fleet.read'],
+      },
+    }),
+  )
+  const activity: unknown[] = []
+  await page.route(
+    '**/api/v1/mdm/apple-business/device-activities',
+    (route) => {
+      activity.push(route.request().postDataJSON())
+      return route.fulfill({ json: { connected: true } })
+    },
+  )
+  await page.goto('/devices/enrolment/automated')
+  await expect(
+    page.getByRole('table', { name: 'ADE device records' }),
+  ).toBeVisible()
+  const toolbar = page.locator('.console-list-page__toolbar')
+  await expect(
+    toolbar.getByRole('link', { name: 'ADE token renewal runbook' }),
+  ).toBeVisible()
+  await toolbar.getByRole('button', { name: 'Additional filters' }).click()
+  await expect(
+    toolbar.getByLabel('Profile UUID', { exact: true }),
+  ).toBeVisible()
+  for (const name of [
+    'Sync ADE devices',
+    'Find Apple Business device',
+    'Assign profile',
+    'Add to migration wave',
+  ]) {
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
+  }
+  expect(activity).toEqual([])
+})
+
 for (const [width, height, limit] of [
   [1440, 900, 200],
   [1280, 800, 220],
@@ -4818,9 +4864,27 @@ for (const [width, height, limit] of [
   }) => {
     await page.setViewportSize({ width, height })
     await installConsole(page, { signedInOwner: true })
+    const activity: unknown[] = []
+    await page.route(
+      '**/api/v1/mdm/apple-business/device-activities',
+      (route) => {
+        activity.push(route.request().postDataJSON())
+        return route.fulfill({ json: { connected: true } })
+      },
+    )
     await page.goto('/devices/enrolment/automated')
     const row = page.locator('#console-content tbody tr').first()
     await expect(row.getByRole('link').first()).toBeVisible()
+    const toolbar = page.locator('.console-list-page__toolbar')
+    const lookup = toolbar.getByRole('button', {
+      name: 'Find Apple Business device',
+    })
+    await expect(lookup).toBeInViewport({ ratio: 0.99 })
+    const assign = toolbar.getByRole('button', {
+      name: 'Assign profile',
+      exact: true,
+    })
+    await expect(assign).toBeDisabled()
     await page.evaluate(() => document.fonts.ready)
     const top = (await row.boundingBox())!.y
     stdout.write(`Automated enrolment at ${width}, first row ${top}px\n`)
@@ -4830,6 +4894,24 @@ for (const [width, height, limit] of [
       .click()
     await expect(page.getByLabel('Profile UUID', { exact: true })).toBeVisible()
     expect((await row.boundingBox())!.y).toBe(top)
+    await toolbar.getByRole('button', { name: 'Additional filters' }).click()
+    const device = page
+      .getByRole('table', { name: 'ADE device records' })
+      .getByRole('checkbox')
+      .first()
+    await device.check()
+    await expect(assign).toBeEnabled()
+    await expect(
+      page.getByRole('button', { name: 'Add to migration wave' }),
+    ).toBeEnabled()
+    await lookup.click()
+    await expect(
+      page.getByRole('dialog', { name: 'Find Apple Business device' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(lookup).toBeFocused()
+    await expect(device).toBeChecked()
+    expect(activity).toEqual([{ action: 'status' }])
   })
 }
 

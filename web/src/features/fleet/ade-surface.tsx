@@ -527,10 +527,10 @@ function ADEDevicesTable({
     },
     {
       key: 'id',
-      header: 'Enrolment details',
+      header: 'Details',
       render: (d) => (
         <Button variant="secondary" onClick={() => setSelectedId(d.id)}>
-          View enrolment details<span className="sr-only"> for {d.serial}</span>
+          View<span className="sr-only"> enrolment details for {d.serial}</span>
         </Button>
       ),
     },
@@ -978,10 +978,32 @@ export function ADEDevicesBody({
       setSync(cooldown ? 'cooldown' : 'failed')
     }
   }
+  const hasAssignableDevices = selectablePage?.devices.some(
+    (device) => device.assignmentState === 'assigned',
+  )
   return (
     <ListPage
       eyebrow={eyebrow}
       title="Automated"
+      actions={
+        hasAssignableDevices ? (
+          <>
+            {canPlanMoves ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={selectedDevices.length === 0}
+                onClick={() => act('add-to-wave')}
+              >
+                Add to migration wave
+              </Button>
+            ) : null}
+            <span role="status">
+              {selectedDevices.length} selected on this page
+            </span>
+          </>
+        ) : null
+      }
       description="Devices from the last local ADE sync."
       about={
         <>
@@ -1008,7 +1030,7 @@ export function ADEDevicesBody({
           />
         )
       }
-      actions={
+      toolbarActions={
         <>
           <a
             href={adeTokenRenewalRunbookHref}
@@ -1027,6 +1049,15 @@ export function ADEDevicesBody({
               onClick={() => void syncDevices()}
             >
               {sync === 'running' ? 'Syncing ADE devices…' : 'Sync ADE devices'}
+            </Button>
+          ) : null}
+          {hasAssignableDevices && canAssign ? (
+            <Button
+              variant="secondary"
+              disabled={selectedDevices.length === 0}
+              onClick={() => act('assign')}
+            >
+              Assign profile
             </Button>
           ) : null}
           {canManageAppleBusiness ? <AppleBusinessDeviceLookup /> : null}
@@ -1076,33 +1107,6 @@ export function ADEDevicesBody({
           onChanged={refresh}
           sync={page?.sync}
         />
-      ) : null}
-      {selectablePage?.devices.some(
-        (device) => device.assignmentState === 'assigned',
-      ) ? (
-        <div className="ui-action-row">
-          {canAssign ? (
-            <Button
-              variant="secondary"
-              disabled={selectedDevices.length === 0}
-              onClick={() => act('assign')}
-            >
-              Assign profile
-            </Button>
-          ) : null}
-          {canPlanMoves ? (
-            <Button
-              variant="secondary"
-              disabled={selectedDevices.length === 0}
-              onClick={() => act('add-to-wave')}
-            >
-              Add to migration wave
-            </Button>
-          ) : null}
-          <span role="status">
-            {selectedDevices.length} selected on this page
-          </span>
-        </div>
       ) : null}
       {page && (cursor !== undefined || page.nextCursor !== null) ? (
         <div className="flex flex-wrap gap-3">
