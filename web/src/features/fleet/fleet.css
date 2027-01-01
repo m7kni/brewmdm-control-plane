@@ -907,7 +907,15 @@ html:is([data-density='compact'], [data-density='dense']) main:has(.fleet-invent
 
     & [data-slot='table-cell'] {
       padding-block: 0;
-      line-height: 1.35;
+      line-height: 1.3;
+    }
+
+    & [data-slot='table-head'] {
+      font-size: var(--font-size-xs);
+      padding-inline-end: var(--space-2);
+      padding-block: 0;
+      white-space: normal;
+      line-height: 1.25;
     }
 
     & .console-table__primary {
@@ -980,17 +988,56 @@ html:is([data-density='compact'], [data-density='dense']) main:has(.fleet-invent
       white-space: nowrap;
     }
 
-    /* Pending ADE adds a management badge and a longer status label.
-       Keep identities readable and let long values wrap between words. */
+    /* The identifier trigger shares a line with the name. A duplicate
+       record or logical name keeps its own line below both controls. */
+    & .console-table__primary > .console-table__value {
+      display: grid;
+      grid-template-columns: minmax(0, max-content) auto;
+      align-items: center;
+      justify-content: start;
+    }
+
+    & .fleet-table__device-link:not(:focus-visible) {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+    }
+
+    & .fleet-table__identity-context {
+      grid-column: 1 / -1;
+    }
+
     &:has([data-label='Management'] [data-slot='status-word']) {
       & .console-table__primary {
         min-width: max(17ch, 8.75rem);
       }
 
-      & [data-label='OS version'] .ui-machine-value,
-      & [data-label='Status'] .ui-badge--warn {
+      & [data-label='Management'] [data-slot='status-word'] > span {
+        white-space: nowrap;
+      }
+
+      & [data-label='OS version'] {
+        min-width: 11ch;
+      }
+
+      & [data-label='Agent release'] {
+        min-width: 8ch;
+      }
+
+      & [data-label='Agent release'] .ui-machine-value {
+        overflow-wrap: anywhere;
+      }
+
+      & [data-label='OS version'] .ui-machine-value {
         white-space: normal;
         overflow-wrap: normal;
+      }
+
+      &
+        :is([data-label='OS version'], [data-label='Agent release'])
+        .ui-machine-value {
+        font-size: var(--font-size-xs);
       }
     }
   }
