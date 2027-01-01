@@ -17248,7 +17248,7 @@ test('check policy editor retries a failed approved script list', async ({
     page.waitForResponse((response) => response.url().endsWith(scriptsPath))
   await page.goto('/compliance/device-posture')
   const initialRead = scriptListResponse()
-  await page.getByRole('link', { name: 'Check policies', exact: true }).click()
+  await openConsoleTab(page, 'Configuration', 'Check policies')
   expect((await initialRead).status()).toBe(500)
   await page.getByRole('button', { name: 'New check policy' }).click()
   const dialog = page.getByRole('dialog')
