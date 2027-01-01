@@ -1,5 +1,5 @@
-import { Button as DisclosureButton, NativeSelect } from '@m7kni/ui'
-import { useEffect, useId, useState } from 'react'
+import { NativeSelect } from '@m7kni/ui'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { FleetTrends } from '../dashboard/fleet-trends'
@@ -54,7 +54,6 @@ import {
   type RuleSetDefinition,
 } from './compliance-model'
 import {
-  groupExceptionsAnchor,
   postureResultAnchor,
   platformDelayIsUnset,
   platformLabel,
@@ -62,7 +61,6 @@ import {
   updateDelayPlatforms,
   type UpdateDelayPlatform,
 } from '../mdm-posture/presentation'
-import './compliance-destinations.css'
 
 function sourceOf(rule: ComplianceRule): ComplianceSourceName {
   if (rule.key === baselineDriftRule.key) return 'declaration-drift'
@@ -309,81 +307,6 @@ function FindingEvidence({ row }: { readonly row: OverviewRow }) {
   )
 }
 
-const investigationDestinations = [
-  ['mdm-posture', 'Inspect device posture'],
-  ['conformance', 'Review conformance'],
-  ['mdm-update-latest', 'Review OS updates'],
-  ['mdm-baseline', 'Review macOS baseline'],
-] as const
-const managementDestinations = [
-  ['check-policies', 'Manage check policies'],
-  ['benchmarks', 'Review benchmarks'],
-  ['remediation', 'Manage remediation'],
-  ['maintenance-windows', 'Manage quiet hours'],
-] as const
-
-export function ComplianceDestinations() {
-  const session = useCapabilities()
-  const [expanded, setExpanded] = useState(false)
-  const linksId = useId()
-  const links = (
-    destinations: ReadonlyArray<
-      (typeof investigationDestinations | typeof managementDestinations)[number]
-    >,
-  ) =>
-    destinations.flatMap(([id, label]) =>
-      consoleLinkVisible(id, session) ? (
-        <Link key={id} to={consoleHref(id)}>
-          {label}
-        </Link>
-      ) : (
-        []
-      ),
-    )
-  const investigation = links(investigationDestinations)
-  const management = links(managementDestinations)
-  const exceptions = consoleLinkVisible('mdm-posture', session)
-  if (investigation.length === 0 && management.length === 0 && !exceptions)
-    return null
-  return (
-    <>
-      <DisclosureButton
-        type="button"
-        variant="outline"
-        className="compliance-destinations__toggle"
-        aria-expanded={expanded}
-        aria-controls={linksId}
-        onClick={() => setExpanded((open) => !open)}
-      >
-        Related compliance pages
-      </DisclosureButton>
-      <div
-        id={linksId}
-        className="compliance-destinations__links"
-        data-expanded={expanded}
-      >
-        <nav
-          aria-label="Compliance investigation"
-          className="flex flex-wrap gap-3"
-        >
-          {investigation}
-        </nav>
-        <nav
-          aria-label="Compliance management"
-          className="flex flex-wrap gap-3"
-        >
-          {management}
-          {exceptions ? (
-            <Link to={`${consoleHref('mdm-posture')}#${groupExceptionsAnchor}`}>
-              Review exceptions
-            </Link>
-          ) : null}
-        </nav>
-      </div>
-    </>
-  )
-}
-
 const overviewHeader = {
   eyebrow: 'Compliance',
   title: 'Compliance overview',
@@ -529,7 +452,6 @@ function ReadableCompliancePage() {
           </>
         )}
       </QueryBoundary>
-      <ComplianceDestinations />
       {state.status === 'ready' && selected === undefined ? (
         <FleetTrends
           metrics={['posture']}

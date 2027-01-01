@@ -217,7 +217,7 @@ for (const colorScheme of ['light', 'dark']) {
   )
 
   test(
-    `phone investigation results show a Compliance finding before related links (${colorScheme})`,
+    `phone investigation results show a Compliance finding without duplicate page links (${colorScheme})`,
     { timeout: 60_000 },
     async (t) => {
       const { page } = await phone(t, colorScheme, '/compliance')
@@ -232,27 +232,16 @@ for (const colorScheme of ['light', 'dark']) {
         first.getByRole('link').first(),
       )
 
-      const related = page.getByRole('button', {
+      const repeated = page.getByRole('button', {
         name: 'Related compliance pages',
       })
-      const investigation = page.getByRole('navigation', {
-        name: 'Compliance investigation',
-      })
-      const management = page.getByRole('navigation', {
-        name: 'Compliance management',
-      })
-      await expect(investigation).toBeHidden()
-      await expect(management).toBeHidden()
-      await related.click()
-      await expect(related).toHaveAttribute('aria-expanded', 'true')
+      await expect(repeated).toHaveCount(0)
       await expect(
-        investigation.getByRole('link', { name: 'Inspect device posture' }),
-      ).toHaveAttribute('href', '/compliance/device-posture')
+        page.getByRole('navigation', { name: 'Compliance investigation' }),
+      ).toHaveCount(0)
       await expect(
-        management.getByRole('link', { name: 'Review exceptions' }),
-      ).toHaveAttribute('href', /^\/compliance\/device-posture#/)
-      await related.click()
-      await expect(investigation).toBeHidden()
+        page.getByRole('navigation', { name: 'Compliance management' }),
+      ).toHaveCount(0)
       const search = page.getByRole('searchbox', { name: 'Search rules' })
       await search.fill('policy deviation')
       await expect(page).toHaveURL(/\?q=policy\+deviation$/u)
@@ -261,9 +250,8 @@ for (const colorScheme of ['light', 'dark']) {
       ).toBeVisible()
 
       await page.setViewportSize({ width: 1280, height: 720 })
-      await expect(related).toBeHidden()
-      await expect(investigation).toBeVisible()
-      await expect(management).toBeVisible()
+      await expect(repeated).toHaveCount(0)
+      await expect(first).toBeVisible()
     },
   )
 }
