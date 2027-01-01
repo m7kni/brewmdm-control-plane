@@ -494,12 +494,31 @@ test(
     )
     await expect(unavailable).toBeVisible()
     await expect(clear).toBeDisabled()
+    const reload = Promise.withResolvers()
+    await page.route(
+      (url) => url.pathname === `${path}/breach`,
+      async (route) => {
+        assert.equal(route.request().method(), 'GET')
+        await reload.promise
+        await route.fulfill(responses(`${path}/breach`))
+      },
+      { times: 1 },
+    )
     await input.fill('Initial review')
     await clear.click()
+    try {
+      await expect(drawer.getByRole('status')).toHaveText([
+        /The active breach changed/u,
+        'Loading breach…',
+      ])
+      await expect(clear).toHaveCount(0)
+    } finally {
+      reload.resolve()
+    }
+    await expect(drawer.getByText('Install latest/fixture/app')).toBeVisible()
     await expect(drawer.getByRole('status')).toContainText(
       'The active breach changed',
     )
-    await expect(drawer.getByText('Install latest/fixture/app')).toBeVisible()
     await expect(drawer.getByText('Leave Breach response')).toHaveCount(0)
     await expect(unavailable).toBeVisible()
     await expect(drawer.getByText(/No membership changes/u)).toHaveCount(0)
