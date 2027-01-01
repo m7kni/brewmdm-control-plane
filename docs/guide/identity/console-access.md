@@ -98,7 +98,11 @@ For example, group-limited readers do not see links to fleet posture, OS updates
 App Auto-Patch settings or the package inventory from those views. A group-limited reader
 with `endpoint.update.read` or `diagnostics.manage` can still open Diagnostics
 from Devices. The former permits scoped lookups; the latter permits scoped
-overrides. For token limits, see
+overrides. In the active overrides table, device names link to device records
+only when you have `fleet.read`; otherwise they remain text. The **Add a device**
+link in migration and empty Compliance views requires fleet-wide `device.approve`.
+If you cannot open it, ask an administrator who can approve devices to arrange
+enrolment. For token limits, see
 [automation credentials](#give-automation-a-separate-credential).
 
 The search palette uses each page or setting's own access when showing results
