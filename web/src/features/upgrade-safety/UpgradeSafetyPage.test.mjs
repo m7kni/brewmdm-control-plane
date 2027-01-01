@@ -107,7 +107,7 @@ function reportTable(
 
 test('the report list orders deadlines without treating missing evidence as a date', () => {
   const { rows: ascending } = reportTable('ascending')
-  assert.match(ascending[0], /datetime="2026-10-02T12:00:00Z"/i)
+  assert.match(ascending[0], /datetime="2026-10-02T12:00:00\.000Z"/i)
   assert.match(ascending[0], /Earlier deadline device/)
   assert.match(ascending[1], /Later deadline device/)
   assert.match(ascending[2], /Unknown deadline device/)

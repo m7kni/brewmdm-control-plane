@@ -2951,7 +2951,11 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           <div className="fleet-observations">
             {includesAgents && lastRead ? (
               <p className="fleet-muted">
-                Agent devices last read {lastRead.toLocaleTimeString()}.{' '}
+                Agent devices last read{' '}
+                <Timestamp
+                  value={{ kind: 'rfc3339', value: lastRead.toISOString() }}
+                />
+                .{' '}
                 {pauseList &&
                   'Updates paused for this selection or multi-page view.'}
               </p>

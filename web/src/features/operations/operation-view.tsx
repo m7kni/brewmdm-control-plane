@@ -40,7 +40,7 @@ import {
   type TableSort,
 } from '../../components'
 import { FilterBar, type FilterBarChip } from '../../components/filter-bar'
-import { epochSecondsToDate } from '../../lib/timestamps'
+import { epochSecondsToDate, utcTimestamp } from '../../lib/timestamps'
 import { useAppliedDraft } from '../../lib/use-applied-draft'
 import { consoleHref } from '../../lib/console-links'
 import { allLeftOutText, leftOutText } from '../../lib/left-out-macs'
@@ -984,11 +984,7 @@ export async function completeOperationListMutation<T>(
 
 /** Absolute UTC wording for a recorded time, so a fact never depends on the viewer's zone. */
 export function absoluteUTC(epochSeconds: number): string {
-  const date = epochSecondsToDate(epochSeconds)
-  // toISOString writes a signed six-digit year outside 0000 to 9999.
-  if (Number.isNaN(date.getTime()) || date.getUTCFullYear() > 9999)
-    return 'Recorded time unavailable'
-  return `${date.toISOString().slice(0, 19).replace('T', ' ')} UTC`
+  return utcTimestamp(epochSecondsToDate(epochSeconds))
 }
 
 export function operationFactItems(
@@ -1016,14 +1012,9 @@ export function operationFactItems(
       key: 'created',
       label: 'Created by the operation service',
       value: (
-        <>
-          <Timestamp
-            value={{ kind: 'unix-seconds', value: operation.createdAt }}
-          />{' '}
-          <span className="operations-page__muted">
-            ({absoluteUTC(operation.createdAt)})
-          </span>
-        </>
+        <Timestamp
+          value={{ kind: 'unix-seconds', value: operation.createdAt }}
+        />
       ),
     },
     {
@@ -1726,8 +1717,7 @@ function TargetEvidenceTime({
   return (
     <p>
       {targetTimeSources[evidence.source]}:{' '}
-      <Timestamp value={{ kind: 'unix-seconds', value: evidence.at }} /> (
-      {absoluteUTC(evidence.at)})
+      <Timestamp value={{ kind: 'unix-seconds', value: evidence.at }} />
     </p>
   )
 }

@@ -292,20 +292,30 @@ test(
           ).toBeVisible()
           await selected.getByRole('button', { name: 'Report details' }).click()
           await expect(details).toContainText('Upcoming at read')
-          await expect(details.getByText(readAt, { exact: true })).toBeVisible()
+          await expect(
+            details.locator(
+              `time[datetime="${new Date(readAt).toISOString()}"]`,
+            ),
+          ).toBeVisible()
         } finally {
           refresh.resolve([200, { ...body, asOf: laterReadAt }])
         }
         await expect(selected).toContainText('Elapsed at read')
         await expect(details).toContainText('Elapsed at read')
         await expect(
-          details.getByText(laterReadAt, { exact: true }),
+          details.locator(
+            `time[datetime="${new Date(laterReadAt).toISOString()}"]`,
+          ),
         ).toBeVisible()
         await expect(
-          details.getByText('1 day ago', { exact: true }),
+          details.locator(
+            'time[datetime="2026-12-01T10:00:00.000Z"][title="1 Dec 2026, 10:00:00 UTC"]',
+          ),
         ).toBeVisible()
         await expect(
-          details.getByText(deadlineAt, { exact: true }),
+          details.locator(
+            `time[datetime="${new Date(deadlineAt).toISOString()}"]`,
+          ),
         ).toBeVisible()
         await expect(details).toContainText('Not reached when reported')
         await expect(details.getByText(/Stale report snapshot/u)).toBeHidden()
@@ -366,13 +376,17 @@ test(
         ).toBeVisible()
         await expect(details).toBeVisible()
         await expect(details.getByText(/Stale report snapshot/u)).toBeVisible()
-        await expect(details.getByText(readAt, { exact: true })).toBeVisible()
+        await expect(
+          details.locator(`time[datetime="${new Date(readAt).toISOString()}"]`),
+        ).toBeVisible()
         await expect(details).toContainText('Upcoming at read')
         await expect(
           details.getByText('Design Mac', { exact: true }),
         ).toBeVisible()
         await expect(
-          details.getByText(deadlineAt, { exact: true }),
+          details.locator(
+            `time[datetime="${new Date(deadlineAt).toISOString()}"]`,
+          ),
         ).toBeVisible()
         await expect(
           details.getByText('Not reached when reported', { exact: false }),
@@ -434,7 +448,9 @@ test(
           details.getByText('Blocking app reported', { exact: true }),
         ).toBeVisible()
         await expect(stale).toBeVisible()
-        await expect(details.getByText(readAt, { exact: true })).toBeVisible()
+        await expect(
+          details.locator(`time[datetime="${new Date(readAt).toISOString()}"]`),
+        ).toBeVisible()
 
         await details
           .getByRole('button', { name: 'Close Upgrade report' })
@@ -445,7 +461,9 @@ test(
         ).toBeVisible()
         await expect(stale).toBeHidden()
         await expect(
-          details.getByText(laterReadAt, { exact: true }),
+          details.locator(
+            `time[datetime="${new Date(laterReadAt).toISOString()}"]`,
+          ),
         ).toBeVisible()
       },
     )
@@ -470,7 +488,11 @@ test(
             .getByRole('button', { name: 'Refresh', exact: true })
             .click()
           await selected.getByRole('button', { name: 'Report details' }).click()
-          await expect(details.getByText(readAt, { exact: true })).toBeVisible()
+          await expect(
+            details.locator(
+              `time[datetime="${new Date(readAt).toISOString()}"]`,
+            ),
+          ).toBeVisible()
         } finally {
           refresh.resolve([
             200,
@@ -481,7 +503,9 @@ test(
           page.getByText(cases.upgrade.empty, { exact: true }),
         ).toBeVisible()
         await expect(details.getByText(/Stale report snapshot/u)).toBeVisible()
-        await expect(details.getByText(readAt, { exact: true })).toBeVisible()
+        await expect(
+          details.locator(`time[datetime="${new Date(readAt).toISOString()}"]`),
+        ).toBeVisible()
         await expect(details).toContainText('Blocking app reported')
       },
     )

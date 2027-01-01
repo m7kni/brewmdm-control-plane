@@ -394,8 +394,8 @@ test(
         await expect(
           dialog.getByText(secondEnrolmentId, { exact: true }),
         ).toBeVisible()
-        await expect(dialog.getByText(/2026-11-01T03:00:00/)).toBeVisible()
-        await expect(dialog.getByText(/2026-11-02T03:00:00/)).toBeVisible()
+        await expect(dialog.getByText(/1 Nov 2026, 03:00/)).toBeVisible()
+        await expect(dialog.getByText(/2 Nov 2026, 03:00/)).toBeVisible()
         await expect(firstField).toHaveValue('')
         await expect(secondField).toHaveValue('')
         await expect(publish).toBeDisabled()

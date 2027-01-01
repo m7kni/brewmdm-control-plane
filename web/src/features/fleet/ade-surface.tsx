@@ -563,7 +563,7 @@ function ADEDevicesTable({
   )
 }
 function MigrationDeadline({ value }: { readonly value: string }) {
-  return <time dateTime={value}>{value}</time>
+  return <Timestamp value={{ kind: 'rfc3339', value: value }} />
 }
 function profileText(d: ADEDevice) {
   const profile = observedProfile(d)

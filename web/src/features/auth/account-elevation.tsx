@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { searchSessionProofMatches, type SessionView } from '../../auth-client'
 import { Button } from '../../components'
@@ -182,9 +183,7 @@ export function useAccountElevation(
       ) : until !== null ? (
         <p aria-live="polite" data-testid="account-elevation-status">
           Elevated until{' '}
-          <time dateTime={until.toISOString()}>
-            {until.toLocaleTimeString()}
-          </time>
+          <Timestamp value={{ kind: 'rfc3339', value: until.toISOString() }} />
         </p>
       ) : status.value.method === 'identity-provider' ? (
         <Button variant="secondary" type="button" onClick={elevate}>

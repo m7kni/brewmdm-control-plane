@@ -1,3 +1,4 @@
+import { localTimestamp } from '../../lib/timestamps'
 import type {
   ConfigurationSource,
   MDMConfigurationData,
@@ -144,7 +145,7 @@ export function effectiveRows(
       route: 'none',
       desired: 'present',
       state: null,
-      note: `withheld ${item.kind} since ${item.withheldSince}`,
+      note: `withheld ${item.kind} since ${localTimestamp(item.withheldSince)}`,
       withheld: true,
       overlappingSettings: [],
       clashingPayloads: [],

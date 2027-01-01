@@ -174,7 +174,16 @@ export function SystemPage() {
         }
       />
       {snapshotQuery.lastRead && (
-        <p>Last read {snapshotQuery.lastRead.toLocaleTimeString()}.</p>
+        <p>
+          Last read{' '}
+          <Timestamp
+            value={{
+              kind: 'rfc3339',
+              value: snapshotQuery.lastRead.toISOString(),
+            }}
+          />
+          .
+        </p>
       )}
       <QueryBoundary
         state={snapshotQuery.state}

@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { useConsolePoll } from '../../lib/use-console-poll'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
@@ -235,8 +236,11 @@ export function CampaignDetailPage({
       >
         {lastRead && (
           <p>
-            Last read {lastRead.toLocaleTimeString()}.{' '}
-            {finished && 'Updates stopped because the campaign has ended.'}
+            Last read{' '}
+            <Timestamp
+              value={{ kind: 'rfc3339', value: lastRead.toISOString() }}
+            />
+            . {finished && 'Updates stopped because the campaign has ended.'}
           </p>
         )}
         {failure === null ? null : (

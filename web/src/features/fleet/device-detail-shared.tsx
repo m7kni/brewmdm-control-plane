@@ -1,3 +1,4 @@
+import { localTimestamp } from '../../lib/timestamps'
 import type { ReactNode } from 'react'
 import {
   createOwnerApiClient,
@@ -110,11 +111,6 @@ export function detailFilterChipLabel(key: string, value: string): string {
   return `${filterLabels[key] ?? presentation(key)}: ${filterValueLabels[`${key}:${value}`] ?? presentation(value)}`
 }
 
-const inventoryPointTime = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium',
-  timeStyle: 'medium',
-})
-
 /** A history point as an operator tells it apart: when, then what. */
 export function inventoryPointLabel(
   item: Pick<
@@ -124,7 +120,7 @@ export function inventoryPointLabel(
 ): string {
   const accepted = new Date(item.acceptedAt)
   if (!Number.isFinite(accepted.getTime())) return item.observationId
-  return `${inventoryPointTime.format(accepted)} · ${item.projectionOutcome === 'baseline' ? 'Initial inventory' : 'Inventory changed'}`
+  return `${localTimestamp(accepted)} · ${item.projectionOutcome === 'baseline' ? 'Initial inventory' : 'Inventory changed'}`
 }
 
 export function factBoolean(value: boolean | null): string {
