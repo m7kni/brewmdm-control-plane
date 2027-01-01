@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import {
   type ConsoleListQuery,
   type HomebrewCompliance,
@@ -30,6 +30,7 @@ import {
   type TableSort,
 } from '../../components'
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
+import { ReviewHomebrewBreach } from './homebrew-breach-review'
 import { deviceRecordTabSearch } from '../device-record/device-record-tabs'
 import {
   complianceHistoryQueryFromSearchParams,
@@ -62,6 +63,8 @@ export function ComplianceSection({
   readonly onRefresh: () => Promise<void>
 }) {
   const [parameters, setParameters] = useSearchParams()
+  const { hash } = useLocation()
+  const historyHeading = useRef<HTMLHeadingElement>(null)
   const queryKey = scopedQueryKey(parameters, 'complianceHistory', [
     'Search',
     'Operation',
@@ -166,6 +169,10 @@ export function ComplianceSection({
   )
   const displayedItems = showingCurrentQuery ? response.items : []
   const displayedState = showingCurrentQuery ? state : 'idle'
+  useEffect(() => {
+    if (hash === '#homebrew-compliance-history')
+      historyHeading.current?.scrollIntoView({ block: 'start' })
+  }, [hash, displayedState])
   const complianceColumns: readonly TableColumn<
     HomebrewComplianceHistoryItem,
     'acceptedAt' | 'targetIdentity' | 'status'
@@ -200,12 +207,26 @@ export function ComplianceSection({
           workspace.device?.platform,
           item.targetKind,
         )
-        return hint === null ? (
-          presentation(item.outcome)
-        ) : (
+        return (
           <>
             {presentation(item.outcome)}
-            <p>{hint}</p>
+            {hint === null ? null : <p>{hint}</p>}
+            {item.clearance === undefined ? null : (
+              <p>
+                Cleared{' '}
+                <Timestamp
+                  value={{ kind: 'rfc3339', value: item.clearance.clearedAt }}
+                />
+                {' by '}
+                <IdentifierCopy
+                  variant="ghost"
+                  label="administrator ID"
+                  value={item.clearance.actorUserId}
+                />
+                {' · '}
+                {item.clearance.reason}
+              </p>
+            )}
           </>
         )
       },
@@ -315,8 +336,26 @@ export function ComplianceSection({
       ) : null}
       {workspace.complianceState === 'ready' &&
       workspace.compliance !== null ? (
-        <ComplianceSummary compliance={workspace.compliance} />
+        <>
+          <ComplianceSummary compliance={workspace.compliance} />
+          {workspace.compliance.status === 'non-compliant' ? (
+            <>
+              <HomebrewBreachExplanation />
+              <ReviewHomebrewBreach
+                key={deviceId}
+                deviceId={deviceId}
+                onRefresh={async () => {
+                  await Promise.all([onRefresh(), load()])
+                  historyHeading.current?.focus()
+                }}
+              />
+            </>
+          ) : null}
+        </>
       ) : null}
+      <h3 id="homebrew-compliance-history" ref={historyHeading} tabIndex={-1}>
+        Homebrew run history
+      </h3>
       <FilterBar
         label="Compliance history list controls"
         activeFilters={[
@@ -502,6 +541,16 @@ export function ComplianceSection({
     </Panel>
   )
 }
+export function HomebrewBreachExplanation() {
+  return (
+    <p>
+      A breach means a Homebrew run changed something outside its approved plan
+      or could not prove it stayed within the plan. Later clean runs do not
+      clear it.
+    </p>
+  )
+}
+
 export function ComplianceSummary({
   compliance,
 }: {

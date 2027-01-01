@@ -239,6 +239,8 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"DELETE /api/v1/devices/{deviceId}/attachments/{attachmentId}":                                        needs(authz.FleetMetadataManage).withAgentCapability(authz.FleetMetadataManage),
 	"GET /api/v1/devices/{deviceId}/attachments/{attachmentId}/content":                                   needs(authz.FleetMetadataRead),
 	"GET /api/v1/devices/{deviceId}/compliance/homebrew":                                                  needs(authz.FleetRead),
+	"GET /api/v1/devices/{deviceId}/compliance/homebrew/breach":                                           administrative(authz.FleetRead).forPersonOnly(personBrowserSession),
+	"POST /api/v1/devices/{deviceId}/compliance/homebrew/breach/clear":                                    administrative(authz.FleetRead).forPersonOnly(personBrowserSession),
 	"GET /api/v1/devices/{deviceId}/compliance/homebrew/history":                                          needs(authz.FleetRead),
 	"GET /api/v1/devices/{deviceId}/packages/adoption":                                                    needs(authz.FleetRead),
 	"GET /api/v1/devices/{deviceId}/custodians":                                                           needs(authz.FleetMetadataRead),

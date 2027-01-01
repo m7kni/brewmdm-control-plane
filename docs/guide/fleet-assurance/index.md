@@ -5,7 +5,7 @@ reader: user
 
 # Review fleet compliance and alerts
 
-Use **Compliance** to find which devices need attention, **Software > Vulnerabilities** to see which installed packages match advisories, and **Activity > Reports** to record what BrewMDM knew at a point in time. To investigate a recorded action instead, [find and export audit events](#find-and-export-audit-events). **Settings > Notifications** sends selected events to destinations you approve. A report or an alert does not change the device.
+Use **Security > Compliance** to find which devices need attention, **Security > Vulnerabilities** to see which installed packages match advisories, and **Activity > Reports** to record what BrewMDM knew at a point in time. To investigate a recorded action instead, [find and export audit events](#find-and-export-audit-events). **Settings > All settings > Notifications** sends selected events to destinations you approve. A report or an alert does not change the device.
 
 ## Confirm a suggested Mac link
 
@@ -13,15 +13,15 @@ Owners and Admins can open **Devices > All devices > More actions > Review sugge
 
 ## Find the devices behind a compliance result
 
-1. Open **Compliance > Overview**. Search rules or filter the findings table, then choose **Inspect** beside a failing or unknown count to see the matching devices and their evidence. A count also opens **All devices** filtered to that rule and result. The rule matters: a posture verdict, a Homebrew policy deviation and declaration drift answer different questions about the same device.
-2. Open a device from the findings to inspect its **Compliance** tab; **Back to results** returns to the same finding. You can also open **Compliance > Device posture > Device evidence**. Read the individual rule, its reason and any exception before acting. **Unknown** includes stale evidence and evaluation errors; neither is a pass. An unavailable source on the Overview is not a count of zero.
-3. Use **Rules and exceptions** on **Device posture** to review posture rules and group exceptions. Use **Check policies** to see which checks apply to a group. Devices without a group policy use their platform's default checks. An exception sets aside a rule until it expires; it does not change the device or supply missing evidence. After a change, look for a new observation rather than treating a saved policy or a command acknowledgement as proof.
+1. Open **Security > Compliance**. Search rules or filter the findings table, then choose **Inspect** beside a failing or unknown count to see the matching devices and their evidence. A count also opens **All devices** filtered to that rule and result. The rule matters: a posture verdict, a Homebrew policy deviation and declaration drift answer different questions about the same device.
+2. Open a device from the findings to inspect its **Compliance** tab; **Back to results** returns to the same finding. You can also open **Security > Compliance > Device posture > Device evidence**. Read the individual rule, its reason and any exception before acting. **Unknown** includes stale evidence and evaluation errors; neither is a pass. An unavailable source on the Overview is not a count of zero.
+3. Use **Rules and exceptions** on **Device posture** to review posture rules and group exceptions. Open **Configuration > Scripts and checks > Check policies** to see which checks apply to a group. Devices without a group policy use their platform's default checks. An exception sets aside a rule until it expires; it does not change the device or supply missing evidence. After a change, look for a new observation rather than treating a saved policy or a command acknowledgement as proof.
 
 If your access is limited to device groups, use the device record's **Compliance** tab. It shows the rule and exception details, but does not link to fleet posture rules or group exceptions. Device exceptions remain linked on the device record.
 
 ## Review quiet hours
 
-Open **Compliance > Quiet hours** to create an interval that defers matching scheduled operations and automatic remediation. Choose the schedule, time basis and whole fleet or selected device groups. Review the timing and coverage before creating it.
+Open **Security > Auto-fix > Quiet hours** to create an interval that defers matching scheduled operations and automatic remediation. Choose the schedule, time basis and whole fleet or selected device groups. Review the timing and coverage before creating it.
 
 For selected groups, the review shows their current revisions and the number of distinct agent-managed devices. MDM-only group members are outside that scope. Future group members are covered as membership changes. If coverage is unavailable, select **Refresh group coverage** before creating the interval. If membership changes during creation, review the updated coverage and submit again.
 
@@ -34,7 +34,7 @@ An Owner or Admin can attach an optional remediation script to a macOS check pol
 The policy author needs `identity.manage`, plus `fleet.read` and `scripts.run` over the policy's
 assigned groups. The same applies to an agent credential within its issuer's authority.
 
-Open **Compliance > Device posture > Check policies** and create or edit a macOS policy. Under
+Open **Configuration > Scripts and checks > Check policies** and create or edit a macOS policy. Under
 **Remediation script (optional)**, select an **Approved remediation script**, its **Pinned approval
 assignment** and a **Retry cap** from 0 to 5. Save the policy. The action pins the latest script
 revision and that exact live approval; approval for a single manual request does not qualify. The
@@ -66,7 +66,7 @@ and device scope before delivery.
 
 ## Triage vulnerability findings
 
-Open **Software > Vulnerabilities** and check mapping coverage and provider health before reading the findings total. The page assesses current Homebrew inventory against configured advisory sources. An unmapped package was not assessed; an unavailable or disabled provider leaves a gap. A valid zero means an available provider returned no retained findings for the mapped packages it assessed, not that the fleet is free of vulnerabilities. See [Advisory provider matching](../../advisory-provider-matching.md) for the assessment boundary.
+Open **Security > Vulnerabilities** and check mapping coverage and provider health before reading the findings total. The page assesses current Homebrew inventory against configured advisory sources. An unmapped package was not assessed; an unavailable or disabled provider leaves a gap. A valid zero means an available provider returned no retained findings for the mapped packages it assessed, not that the fleet is free of vulnerabilities. See [Advisory provider matching](../../advisory-provider-matching.md) for the assessment boundary.
 
 For group-limited readers, findings and installation counts cover permitted devices; provider health and refresh details describe the shared advisory service. The reported findings trend requires fleet-wide access.
 
@@ -126,7 +126,7 @@ The console requires a signed-in session with `reports.read`. The API also accep
 
 ## Save an export
 
-In **Activity > Exports**, select a read model to save a snapshot for download in JSON or CSV. Export creation, history and download require `fleet.read`; operations and outcomes, vulnerability findings, and compliance posture devices also require `operations.read`, `vulnerabilities.read`, and `reports.read` respectively. Policy revisions additionally require `policy.read`. Each model's required capabilities must be in the same role assignment.
+In **Activity > Reports > Exports**, select a read model to save a snapshot for download in JSON or CSV. Export creation, history and download require `fleet.read`; operations and outcomes, vulnerability findings, and compliance posture devices also require `operations.read`, `vulnerabilities.read`, and `reports.read` respectively. Policy revisions additionally require `policy.read`. Each model's required capabilities must be in the same role assignment.
 
 **Export all matching rows** opens **Saved exports** with the list's filters. Select **Prepare matching CSV**, then **Download matching CSV**. It reads current matching rows across list pages up to the server limit and is not saved in export history. In **All devices**, this action is available for supported agent-only views and columns. Group-limited readers can use it for agent device inventory and groups, subject to the corresponding read permission.
 
@@ -149,7 +149,7 @@ For commands sent to several devices, the command list omits the erased device. 
 
 The console health banner and outbound subscriptions serve different purposes. A banner can point you to a provider or delivery problem even when nobody is subscribed to that event. Warning text can appear without a link when you cannot access its destination; ask someone with access to investigate. For infrastructure and service metrics alerts, use the [monitoring guide](../../monitoring.md).
 
-1. Open **Settings > Notifications** and select **Create subscription**.
+1. Open **Settings > All settings > Notifications** and select **Create subscription**.
 2. Choose a **Destination type** and enter the destination. For email, enter
    the addresses under **Recipient emails (comma-separated)**. Select **Continue**.
 3. Under **Events**, select one or more events and select **Continue**. Under

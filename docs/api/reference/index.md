@@ -21,7 +21,7 @@ these credentials.
 | [catalogue](catalogue.md) | 12 |
 | [device-enrollment](device-enrollment.md) | 6 |
 | [device-groups](device-groups.md) | 19 |
-| [devices](devices.md) | 45 |
+| [devices](devices.md) | 47 |
 | [endpoint-update](endpoint-update.md) | 7 |
 | [fleet-config](fleet-config.md) | 13 |
 | [inventory](inventory.md) | 6 |

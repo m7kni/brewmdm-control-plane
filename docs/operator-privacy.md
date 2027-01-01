@@ -40,7 +40,7 @@ in the log store.
 
 ## What happens when you revoke an agent credential
 
-In **Settings > All settings > API tokens and agent credentials**, revoke the [agent credential](agent-credentials.md).
+In **Settings > People and roles > API tokens**, revoke the [agent credential](agent-credentials.md).
 It stops working immediately. A mirror materialiser credential it issued also stops working
 immediately, even if its expiry time is still hours away. A materialiser credential normally
 lasts up to 24 hours and cannot outlive the issuing credential. It also stops working

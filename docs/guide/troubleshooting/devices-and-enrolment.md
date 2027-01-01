@@ -47,7 +47,7 @@ reports it again. A newer check-in alone does not refresh inventory.
 
 ## Automated Device Enrolment did not complete
 
-Open **Enrolment > Automated** and find the device by serial number. On **Overview**, compare **Last ADE refusal** with
+Open **Devices > Add devices > Automated** and find the device by serial number. On **Overview**, compare **Last ADE refusal** with
 the current enrolment state. A recorded refusal describes an earlier attempt, not necessarily
 the device's current state. Keep the stage, code and time for support. **None recorded** in
 the list does not prove that enrolment succeeded.

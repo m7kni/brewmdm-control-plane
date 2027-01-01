@@ -155,6 +155,7 @@ assignment and lifecycle operations from the retired routes and later steps.
 | `fleet.metadata.read` | `POST /devices/{deviceId}/notes/search`, `POST /directory-users/search` |
 | `fleet.metadata.redact` | `POST /devices/{deviceId}/notes/{noteId}/redact` |
 | `fleet.read` | `GET /dashboard`, `GET /devices`, `GET /devices/{deviceId}`, `GET /devices/{deviceId}/ade`, `GET /devices/{deviceId}/compliance/homebrew`, `GET /devices/{deviceId}/compliance/homebrew/history` |
+| `fleet.read` (browser only, clearing also requires an administrative session) | `GET /devices/{deviceId}/compliance/homebrew/breach`, `POST /devices/{deviceId}/compliance/homebrew/breach/clear` |
 | `fleet.read` | `GET /devices/{deviceId}/facts`, `GET /devices/{deviceId}/inventory/homebrew`, `GET /devices/{deviceId}/inventory/homebrew/history`, `GET /devices/{deviceId}/inventory/homebrew/history/diff`, `GET /devices/{deviceId}/mdm`, `GET /devices/{deviceId}/mdm/security-baseline` |
 | `fleet.read` | `GET /devices/{deviceId}/packages/adoption`, `GET /devices/{deviceId}/setup-progress`, `GET /devices/{deviceId}/timeline`, `GET /devices/{deviceId}/ubuntu-security-updates`, `GET /exports`, `GET /exports/{exportID}/{format}`, `GET /inventory/homebrew/licence-rollups` |
 | `fleet.read` | `GET /inventory/homebrew/lifecycle-deadlines`, `GET /inventory/homebrew/package-rollups`, `GET /inventory/homebrew/package-rollups/detail`, `GET /inventory/homebrew/packages`, `GET /inventory/homebrew/packages/history`, `GET /mdm/ade-devices` |

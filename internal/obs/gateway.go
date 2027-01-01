@@ -85,6 +85,8 @@ const (
 	RouteOwnerDeviceInventoryDiff            Route = "/api/v1/devices/{deviceId}/inventory/homebrew/history/diff"
 	RouteOwnerPackageInventory               Route = "/api/v1/inventory/homebrew/packages"
 	RouteOwnerPackageInventoryHistory        Route = "/api/v1/inventory/homebrew/packages/history"
+	RouteOwnerHomebrewBreach                 Route = "/api/v1/devices/{deviceId}/compliance/homebrew/breach"
+	RouteOwnerHomebrewBreachClearance        Route = "/api/v1/devices/{deviceId}/compliance/homebrew/breach/clear"
 	RouteOwnerDeviceComplianceHistory        Route = "/api/v1/devices/{deviceId}/compliance/homebrew/history"
 	RouteOwnerDeviceTimeline                 Route = "/api/v1/devices/{deviceId}/timeline"
 	RouteOwnerDevicePackageAdoption          Route = "/api/v1/devices/{deviceId}/packages/adoption"
@@ -384,7 +386,7 @@ func validRoute(route Route) bool {
 		RouteOwnerDeviceInventory, RouteOwnerDeviceCompliance,
 		RouteOwnerDeviceInventoryHistory, RouteOwnerDeviceInventoryDiff,
 		RouteOwnerPackageInventory, RouteOwnerPackageInventoryHistory,
-		RouteOwnerDeviceComplianceHistory,
+		RouteOwnerDeviceComplianceHistory, RouteOwnerHomebrewBreach, RouteOwnerHomebrewBreachClearance,
 		RouteOwnerDeviceTimeline, RouteOwnerDevicePackageAdoption,
 		RouteOwnerPolicy, RouteOwnerPolicyActivate, RouteOwnerOperations,
 		RouteOwnerOperation, RouteOwnerOperationCancel,

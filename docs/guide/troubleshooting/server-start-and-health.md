@@ -11,7 +11,7 @@ Start with the process's exit status and startup log. A process that rejects its
 
 ## The process starts, but a feature is missing
 
-Read the mounted-surface summary before assuming the feature is down. It separates MDM, Automated Device Enrolment (ADE), declarative device management and asset-origin configuration. The ADE enrolment surface is separate from token setup. With MDM configured, an Owner or Admin can open **Enrolment > Automated > Manage ADE token**. Confirm your identity when prompted. Download the public certificate for the Apple Business service, upload its `.p7m` token and check the service ID and Apple Account before activation. Renew on the same service.
+Read the mounted-surface summary before assuming the feature is down. It separates MDM, Automated Device Enrolment (ADE), declarative device management and asset-origin configuration. The ADE enrolment surface is separate from token setup. With MDM configured, an Owner or Admin can open **Devices > Add devices > Automated > Manage ADE token**. Confirm your identity when prompted. Download the public certificate for the Apple Business service, upload its `.p7m` token and check the service ID and Apple Account before activation. Renew on the same service.
 
 ## Startup stops during schema application
 

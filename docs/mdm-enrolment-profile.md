@@ -169,7 +169,7 @@ extend the identity beyond its present expiry.
 The server queues an in-place profile replacement before a device identity
 expires. It starts inside the renewal window, 90 days before expiry unless an
 Owner changes `mdm.enrolment.identityRenewalDays` (30 to 180 days) under
-Settings > Features, MDM enrolment. A device that misses an offer gets another
+Settings > All settings > Features, MDM enrolment. A device that misses an offer gets another
 the next day while the window lasts. A longer window also needs the issuing CA
 to outlive it by the CA renewal window: the server does not queue a
 replacement that could not extend the identity past the window.
@@ -200,7 +200,7 @@ MDM device origin. It uses your instance's MDM Device CA, so you need no
 additional CA service or signing key. The issuer can record the exact certificate,
 consume the profile challenge and update the enrolment in one database transaction.
 
-Keep **Settings > Features > MDM enrolment > Device identity protocol**
+Keep **Settings > All settings > Features > MDM enrolment > Device identity protocol**
 (`mdm.enrolment.identityProtocol`) at `scep` for ordinary use. Setting it to
 `acme` requires hardware attestation for new Automated Device Enrolment (ADE)
 and profiles issued through **Manual MDM profile** or
@@ -254,7 +254,7 @@ This follows [Apple's enrolment profile replacement rules](https://developer.app
 It does not apply to ADE, User Enrollment or profiles without an issuance
 receipt and matching renewal template.
 
-In the console, go to **Enrolment > MDM-only enrolments**, open the record and
+In the console, go to **Devices > All devices > MDM-only enrolments**, open the record and
 look under **Details** on the **Overview** tab. **Replace with ACME** is shown
 only when the server reports an eligible identity and your Owner session holds
 `identity.manage`. Nothing is sent until you choose **Queue ACME replacement**.
@@ -299,7 +299,7 @@ same record when BrewMDM can verify the previous holder. Otherwise an Owner or
 Admin must approve the return, including for a link without sign-in. A profile
 issued directly by an Owner needs no separate approval.
 
-Go to **Enrolment > MDM-only enrolments > Refused re-enrolments**. Choose **View
+Go to **Devices > All devices > MDM-only enrolments > Refused re-enrolments**. Choose **View
 refusal details** and verify the device and request with the person enrolling
 it. Choose **Approve re-enrolment**, confirm your sign-in if asked and choose
 **Approve once**. Approval applies only to that request and that checkout or
@@ -346,7 +346,7 @@ Authenticate once the hold ends. Installing the same profile file again still
 cannot work, because its SCEP challenge is single use.
 
 To recover, wait until the hold has passed, then issue and install a new
-profile. Under **Add a device**, the manual profile form can show the timed
+profile. Under **Devices > Add devices > No Apple Business account**, the manual profile form can show the timed
 hold for your last browser-issued profile if its recorded refusal still
 matches the held channel. Refresh before retrying. No time shown does not
 mean that the channel is open: a hold can require CheckOut or release.
@@ -358,7 +358,7 @@ after CheckOut through the enrolments list's **Disabled** state filter. The
 same state is the `channelHold` field of `GET /api/v1/mdm/enrolments/{id}`
 (`open`, `held`, or `awaiting-token-update` with `heldUntil`; null for a
 retired enrolment). An Owner release of the enrolment ends either hold at once.
-A first enrolment's hold has no enrolment to release. When Add a device shows
+A first enrolment's hold has no enrolment to release. When the manual profile form shows
 the retry time for your last profile, an Owner can choose **End hold now**
 there (`POST /api/v1/mdm/enrolment-hold-ends`, naming that profile's
 issuance). It revokes the identities whose install holds the channel without
@@ -394,7 +394,7 @@ retirement covered stays denied: those identities are revoked at that moment.
 The returned enrolment can be retired again, with its own receipt.
 
 The console offers the release without devtools. The MDM enrolment detail page
-(**Enrolment > MDM-only enrolments**, then the enrolment) shows **Release for
+(**Devices > All devices > MDM-only enrolments**, then the enrolment) shows **Release for
 re-enrolment** and **Retire** to a session holding `identity.manage`. Each opens a
 confirmation that names the enrolment, the channel it affects and what is not
 undone. The server requires a current Owner session from the configured identity
