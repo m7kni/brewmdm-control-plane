@@ -157,6 +157,10 @@ test(
     const main = page.getByRole('main')
     await page.goto(origin + '/devices?platform=linux')
     await page.getByRole('checkbox', { name: 'Select Ubuntu lab' }).check()
+    await main
+      .getByRole('region', { name: 'Bulk actions for checked devices' })
+      .getByRole('button', { name: 'More actions', exact: true })
+      .click()
     await expect(
       main.getByRole('button', { name: 'Retire', exact: true }),
     ).toBeVisible()

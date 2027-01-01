@@ -1,6 +1,7 @@
 import { Input } from '@m7kni/ui'
 import { useState } from 'react'
 import { Button, ConfirmWithBlastRadius, Field } from '../../components'
+import { BulkExclusions, type BulkExcludedDevice } from './bulk-selection'
 import type { AllDevicesRow } from './all-devices-model'
 import {
   createDeviceDetailsClient,
@@ -19,11 +20,13 @@ export function bulkTagTargets(rows: readonly AllDevicesRow[]) {
 /** Adds or removes one free-form tag on every checked device, in one request. */
 export function BulkTagActions({
   rows,
+  hiddenRows = [],
   client = defaultClient,
   onChanged,
   onNotice,
 }: {
   readonly rows: readonly AllDevicesRow[]
+  readonly hiddenRows?: readonly BulkExcludedDevice[]
   readonly client?: Pick<DeviceDetailsClient, 'changeTags'>
   readonly onChanged: () => Promise<void>
   readonly onNotice: (notice: string) => void
@@ -92,6 +95,21 @@ export function BulkTagActions({
         onCancel={() => setAction(null)}
         onConfirm={() => void submit()}
       >
+        <ul aria-label="Devices to tag" className="fleet-bulk-targets">
+          {rows
+            .filter(({ agent }) => agent !== null)
+            .map(({ key, name }) => (
+              <li key={key}>{name}</li>
+            ))}
+        </ul>
+        <BulkExclusions
+          devices={[
+            ...hiddenRows,
+            ...rows.flatMap(({ key, name, agent }) =>
+              agent === null ? [{ key, name, reason: 'No agent record.' }] : [],
+            ),
+          ]}
+        />
         <Field id="devices-bulk-tag" label="Tag">
           <Input
             id="devices-bulk-tag"

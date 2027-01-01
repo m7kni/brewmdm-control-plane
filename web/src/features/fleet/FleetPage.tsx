@@ -14,7 +14,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import {
   createOwnerApiClient,
   consoleListPath,
@@ -995,6 +995,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     })
   const [searchParameters, setSearchParameters] = useSearchParams()
   const location = useLocation()
+  const navigate = useNavigate()
   const focusedReturn = useRef<string | null>(null)
   useEffect(() => {
     if (
@@ -1117,8 +1118,8 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       hasCapability('device-groups.manage'))
   const showHidden = searchParameters.get('showHidden') === '1'
   const [secondaryRefresh, setSecondaryRefresh] = useState(0)
-  // A new view or refresh requires a fresh selection, not a new set of
-  // targets under the old checkmarks. Receipts are scoped separately.
+  // Filters may hide checked rows. An authority change, group change, or
+  // explicit refresh discards the selection and any open review.
   const selectionScope = JSON.stringify([
     sessionScope.epoch,
     canSelect,
@@ -1127,21 +1128,30 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     canReadRing,
     groupID,
     scopedGroup?.revision.revision,
-    showHidden,
-    searchParameters.get(sortedDisplayPageParam),
     secondaryRefresh,
-    fleetFiltersToSearchParams(fleetFilters).toString(),
   ])
   const [selection, setSelection] = useState<{
     readonly scope: string
-    readonly keys: readonly string[]
-  }>({ scope: selectionScope, keys: [] })
+    readonly items: readonly { readonly key: string; readonly name: string }[]
+  }>({ scope: selectionScope, items: [] })
   if (selection.scope !== selectionScope)
-    setSelection({ scope: selectionScope, keys: [] })
-  const selectedDeviceIDs =
-    canSelect && selection.scope === selectionScope ? selection.keys : []
-  const setSelectedDeviceIDs = (keys: readonly string[]) =>
-    setSelection({ scope: selectionScope, keys })
+    setSelection({ scope: selectionScope, items: [] })
+  const checkedDevices =
+    canSelect && selection.scope === selectionScope ? selection.items : []
+  const selectedDeviceIDs = checkedDevices.map(({ key }) => key)
+  const [moreForSelection, setMoreForSelection] = useState<string | null>(null)
+  const setSelectedDeviceIDs = (keys: readonly string[]) => {
+    const rows = new Map(
+      [...checkedDevices, ...displayedRows].map(({ key, name }) => [
+        key,
+        { key, name },
+      ]),
+    )
+    setSelection({
+      scope: selectionScope,
+      items: keys.flatMap((key) => rows.get(key) ?? []),
+    })
+  }
   const fleetRequest = useRef({
     generation: 0,
     queryKey: null as string | null,
@@ -1209,7 +1219,11 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         setNextCursor(null)
         livenessEvaluationRef.current = null
         setLivenessEvaluation(null)
-        setSelection((current) => ({ ...current, keys: [] }))
+        setSelection((current): typeof current => ({
+          scope: current.scope,
+          items: [],
+        }))
+        setMoreForSelection(null)
         setMDMTargetCache(new Map())
         setBulkNotice(null)
         setIncrementalLoading(false)
@@ -2066,14 +2080,18 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       row.platformValue !== null &&
       selectedDeviceIDs.includes(row.key),
   )
-  const selectedKeys = selectedRows.map((row) => row.key)
+  const displayedSelection = new Set(selectedRows.map(({ key }) => key))
+  const hiddenSelection = checkedDevices
+    .filter(({ key }) => !displayedSelection.has(key))
+    .map((row) => ({ ...row, reason: 'Outside the current results.' }))
   const selectedPlatform = selectedRows[0]?.platformValue
-  const mixedPlatforms = selectedRows.some(
-    (row) => row.platformValue !== selectedPlatform,
-  )
-  // Do not revive a checked device that disappeared from a refreshed result.
-  if (selectedKeys.length !== selectedDeviceIDs.length)
-    setSelectedDeviceIDs(selectedKeys)
+  const selectionReview = JSON.stringify([
+    selectionScope,
+    fleetQueryKey,
+    selectedDeviceIDs,
+    hiddenSelection.map(({ key }) => key),
+  ])
+  const showMore = moreForSelection === selectionReview
   const reloadAll = async () => {
     if (!currentFleetRead()) return
     if (sourceDepthParameters.some((key) => searchParameters.has(key)))
@@ -2234,7 +2252,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         canReadRing={canReadRing}
         canManageRing={canManageRing && !ringLocked}
         canSelect={canSelect}
-        selectedKeys={selectedKeys}
+        selectedKeys={selectedDeviceIDs}
         selectedPlatform={canReviewMixed ? undefined : selectedPlatform}
         onSelectionChange={setSelectedDeviceIDs}
         busy={loadState === 'loading' || incrementalLoading}
@@ -2601,16 +2619,31 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         displayedRows.length === 0 ? (
           <FleetLoading />
         ) : null}
-        {mixedPlatforms ? (
-          <section className="fleet-bulk-bar" aria-label="Checked devices">
-            <p role="status">
-              {selectedRows.length} devices checked across platforms. Review MDM
-              commands below. For other actions, select one platform.
-            </p>
-            <p>
-              Changing the view or refreshing clears these checks, not submitted
-              commands.
-            </p>
+        <section
+          className="fleet-bulk-bar"
+          aria-label={
+            checkedDevices.length > 0
+              ? 'Bulk actions for checked devices'
+              : linuxOnly ||
+                  triage ||
+                  bulkResultLabel === null ||
+                  !(canBulkRestart || canBulkShutdown || canBulkLostMode)
+                ? undefined
+                : 'Bulk MDM actions'
+          }
+          data-more={showMore ? 'open' : 'closed'}
+        >
+          {checkedDevices.length > 0 && hiddenSelection.length > 0 ? (
+            <details>
+              <summary>{`${hiddenSelection.length} checked ${hiddenSelection.length === 1 ? 'device' : 'devices'} outside these results`}</summary>
+              <ul>
+                {hiddenSelection.map(({ key, name }) => (
+                  <li key={key}>{name}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          {checkedDevices.length > 0 && selectedRows.length === 0 ? (
             <Button
               variant="ghost"
               size="sm"
@@ -2618,50 +2651,91 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             >
               Clear selection
             </Button>
-          </section>
-        ) : selectedRows.length > 0 ? (
-          <DevicesBulkBar
-            key={JSON.stringify([
-              selectionScope,
-              selectedRows.map((row) => [
-                row.key,
-                row.platformValue,
-                row.managementValue,
-                row.enrolmentId,
-              ]),
-            ])}
-            rows={selectedRows}
-            hasCapability={hasCapability}
-            deviceGroupScoped={deviceGroupScoped}
-            tagsLocked={deviceResult?.readOnlyFields.includes('tags') === true}
-            offerRename={administrativeAuthority}
-            api={scopedReadAPI}
-            groupsAPI={deviceGroupsAPI}
-            groups={shownSecondary.groupList}
-            groupDirectoryIncomplete={
-              groups === null || groups.directoryTruncated
+          ) : selectedRows.length > 0 ? (
+            <DevicesBulkBar
+              key={JSON.stringify([
+                selectionReview,
+                selectedRows.map((row) => [
+                  row.key,
+                  row.platformValue,
+                  row.managementValue,
+                  row.enrolmentId,
+                ]),
+              ])}
+              rows={selectedRows}
+              hiddenRows={hiddenSelection}
+              hasCapability={hasCapability}
+              deviceGroupScoped={deviceGroupScoped}
+              tagsLocked={
+                deviceResult?.readOnlyFields.includes('tags') === true
+              }
+              offerRename={administrativeAuthority}
+              api={scopedReadAPI}
+              groupsAPI={deviceGroupsAPI}
+              groups={shownSecondary.groupList}
+              groupDirectoryIncomplete={
+                groups === null || groups.directoryTruncated
+              }
+              sourceGroup={scopedGroup?.group}
+              mdmTargetCache={mdmTargetCache}
+              onChanged={reloadAll}
+              onClear={() => setSelectedDeviceIDs([])}
+              onOpenOperation={(href) => void navigate(href)}
+              onNotice={(notice, receiptLinks) => {
+                if (currentFleetRead())
+                  setBulkNotice(
+                    notice === ''
+                      ? null
+                      : {
+                          epoch: sessionScope.epoch,
+                          content: (
+                            <>
+                              {notice} {receiptLinks}
+                            </>
+                          ),
+                        },
+                  )
+              }}
+            />
+          ) : null}
+          <FleetMDMBulkActions
+            key={`${sessionScope.epoch}:${readAccess.generation}`}
+            checkedRows={selectedRows}
+            hiddenRows={hiddenSelection}
+            resultRows={displayedRows}
+            resultLabel={
+              triage || linuxOnly || checkedDevices.length > 0
+                ? null
+                : bulkResultLabel
             }
-            sourceGroup={scopedGroup?.group}
-            mdmTargetCache={mdmTargetCache}
-            onChanged={reloadAll}
-            onClear={() => setSelectedDeviceIDs([])}
-            onNotice={(notice, receiptLinks) => {
-              if (currentFleetRead())
-                setBulkNotice(
-                  notice === ''
-                    ? null
-                    : {
-                        epoch: sessionScope.epoch,
-                        content: (
-                          <>
-                            {notice} {receiptLinks}
-                          </>
-                        ),
-                      },
-                )
+            resultComplete={bulkResultComplete}
+            reviewContext={selectionReview}
+            permissions={{
+              restart: canBulkRestart,
+              shutdown: canBulkShutdown,
+              lostMode: canBulkLostMode,
             }}
+            api={scopedReadAPI}
+            isCurrentSession={currentFleetRead}
           />
-        ) : null}
+          {(selectedRows.length > 0 ||
+            (!triage && !linuxOnly && bulkResultLabel !== null)) &&
+          (hasCapability('device.revoke') ||
+            hasCapability('device.destructive') ||
+            canBulkShutdown ||
+            canBulkLostMode) ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-expanded={showMore}
+              onClick={() =>
+                setMoreForSelection(showMore ? null : selectionReview)
+              }
+            >
+              More actions
+            </Button>
+          ) : null}
+        </section>
         {bulkNotice?.epoch !== sessionScope.epoch ? null : (
           <div className="fleet-bulk-bar__notice" role="status">
             {bulkNotice.content}
@@ -2779,21 +2853,6 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         {activeFleetFailure === null || loadState === 'failed'
           ? deviceTable
           : null}
-        <FleetMDMBulkActions
-          key={`${sessionScope.epoch}:${readAccess.generation}`}
-          checkedRows={selectedRows}
-          resultRows={displayedRows}
-          resultLabel={triage || linuxOnly ? null : bulkResultLabel}
-          resultComplete={bulkResultComplete}
-          reviewContext={selectionScope}
-          permissions={{
-            restart: canBulkRestart,
-            shutdown: canBulkShutdown,
-            lostMode: canBulkLostMode,
-          }}
-          api={scopedReadAPI}
-          isCurrentSession={currentFleetRead}
-        />
         {sortAcrossPages && visibleRows.length > 0 ? (
           <>
             {requestedPage > pageCount ? (
