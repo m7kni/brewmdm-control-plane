@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
+import linuxAgentFixture from '../../../../internal/endpoint/testdata/linux-agent-reports.v1.json' with { type: 'json' }
 import mdmFixture from '../../../../internal/httpapi/testdata/mdm-enrolment-read/list.json' with { type: 'json' }
 import { browserLaunchOptions } from '../../../e2e/fixtures/browser-network-isolation.ts'
 import ownerFixture from '../../../e2e/fixtures/owner-device-fixture.json' with { type: 'json' }
@@ -446,6 +447,46 @@ function serveInventory(
     .then(() => requests)
 }
 
+async function serveMixedInventory(page, replies = new Map()) {
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url())
+    if (url.origin !== origin || route.request().method() !== 'GET')
+      return route.abort()
+    if (!url.pathname.startsWith('/api/v1/')) return route.continue()
+    if (url.pathname === '/api/v1/session')
+      return route.fulfill({
+        headers: {
+          'Set-Cookie':
+            '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
+        },
+        json: {
+          ...ownerFixture.authResponses.getSession,
+          capabilities: roleCapabilities.owner,
+        },
+      })
+    if (url.pathname === '/api/v1/advisory/health')
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              provider: 'osv',
+              status: 'failing',
+              lastAttemptAt: '2026-12-01T00:00:00Z',
+              lastSuccessAt: null,
+              advisoriesSeen: 0,
+              remedyPath: '/software/vulnerabilities',
+            },
+          ],
+        },
+      })
+    const response =
+      replies.get(url.pathname) ?? consoleAnswer(url.pathname, url)
+    return response === undefined
+      ? route.fulfill({ json: {}, status: 503 })
+      : route.fulfill({ json: response })
+  })
+}
+
 for (const colorScheme of ['light', 'dark']) {
   test(
     `compact Owner inventory fits every default column for mixed device sources (${colorScheme})`,
@@ -458,42 +499,7 @@ for (const colorScheme of ['light', 'dark']) {
       })
       t.after(() => page.close())
       const check = expect.configure({ timeout: 10_000 })
-      await page.route('**/*', (route) => {
-        const url = new URL(route.request().url())
-        if (url.origin !== origin || route.request().method() !== 'GET')
-          return route.abort()
-        if (!url.pathname.startsWith('/api/v1/')) return route.continue()
-        if (url.pathname === '/api/v1/session')
-          return route.fulfill({
-            headers: {
-              'Set-Cookie':
-                '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
-            },
-            json: {
-              ...ownerFixture.authResponses.getSession,
-              capabilities: roleCapabilities.owner,
-            },
-          })
-        if (url.pathname === '/api/v1/advisory/health')
-          return route.fulfill({
-            json: {
-              items: [
-                {
-                  provider: 'osv',
-                  status: 'failing',
-                  lastAttemptAt: '2026-12-01T00:00:00Z',
-                  lastSuccessAt: null,
-                  advisoriesSeen: 0,
-                  remedyPath: '/software/vulnerabilities',
-                },
-              ],
-            },
-          })
-        const response = consoleAnswer(url.pathname, url)
-        return response === undefined
-          ? route.fulfill({ json: {}, status: 503 })
-          : route.fulfill({ json: response })
-      })
+      await serveMixedInventory(page)
       await page.goto(`${origin}/devices`)
       await check(page.locator('html')).toHaveAttribute(
         'data-theme',
@@ -559,6 +565,216 @@ for (const colorScheme of ['light', 'dark']) {
     },
   )
 }
+
+test(
+  'compact laptop inventory fits six records with mixed facts, check-in history and groups',
+  { timeout: 60_000 },
+  async (t) => {
+    const page = await browser.newPage({
+      colorScheme: 'light',
+      locale: 'en-GB',
+      timezoneId: 'UTC',
+      viewport: { width: 1280, height: 720 },
+      serviceWorkers: 'block',
+    })
+    t.after(() => page.close())
+    const at = '2026-10-13T11:00:00Z'
+    await page.clock.setFixedTime(new Date(at))
+    const agents = ordinaryDevices.slice(0, 4).map((device, index) => ({
+      ...device,
+      lastSeenAt: [
+        '2026-10-13T10:59:37Z',
+        '2026-10-12T14:20:00Z',
+        '2026-10-11T09:10:00Z',
+        '2026-10-07T08:00:00Z',
+      ][index],
+      liveness: index < 2 ? 'current' : 'stale',
+      sourceVersions: {
+        ...linuxAgentFixture.inventory.sourceVersions,
+        agentVersion: '1.2.3-wave.45.a1b2c3d',
+      },
+      facts: { ...device.facts, status: index === 3 ? 'stale' : 'current' },
+      ...(index === 0 ? { checkInHours: '.'.repeat(7 * 24 - 1) + '+' } : {}),
+    }))
+    const phone = {
+      ...mdmFixture.enrolments[0],
+      deviceName: 'Workshop phone',
+      lastSeenAt: '2026-10-12T17:30:00Z',
+    }
+    const urlFor = (path) => new URL(path, origin)
+    const groupPath = '/api/v1/device-groups'
+    const [group] = consoleAnswer(groupPath, urlFor(groupPath)).items
+    const templatePath = `${groupPath}/${group.id}/revisions/1`
+    const { revision } = consoleAnswer(templatePath, urlFor(templatePath))
+    const groups = [
+      'Apple mobile workshop devices',
+      'Personal tablet pilot',
+    ].map((name, index) => ({
+      ...group,
+      id: `90000000-0000-4000-8000-00000000000${index + 1}`,
+      name,
+      memberCount: 1,
+    }))
+    const adePath = '/api/v1/mdm/ade-devices'
+    const ade = consoleAnswer(adePath, urlFor(adePath))
+    const pending = ade.devices.at(-1)
+    const replies = new Map([
+      [
+        '/api/v1/devices',
+        {
+          ...owner.listDevices,
+          items: agents,
+          livenessEvaluation: {
+            ...owner.listDevices.livenessEvaluation,
+            evaluatedAt: at,
+            staleCutoff: '2026-10-12T11:00:00Z',
+          },
+          checkInWindow: { startsAt: '2026-10-06T12:00:00Z' },
+        },
+      ],
+      ['/api/v1/mdm/enrolments', { ...mdmFixture, enrolments: [phone] }],
+      [adePath, { ...ade, devices: [pending] }],
+      [groupPath, { items: groups, nextCursor: null }],
+      [
+        '/api/v1/mdm/credential-alarms',
+        {
+          asOf: at,
+          alarms: [
+            {
+              kind: 'ade-token',
+              expiresAt: '2026-10-19T12:00:00Z',
+              window: '7d',
+              recordedAt: at,
+            },
+          ],
+        },
+      ],
+      [
+        '/api/v1/audit-events/timeline',
+        {
+          items: [
+            {
+              id: '11111111-1111-4111-8111-111111111113',
+              eventType: 'oidc.emergency.elevated',
+              occurredAt: at,
+              actorUserId: 'fixture-actor',
+              actorDeviceId: null,
+              subjectId: 'fixture-subject',
+            },
+          ],
+          hasMore: false,
+          windowTruncated: false,
+          windowToken: 'fixture-window',
+          nextCursor: '',
+        },
+      ],
+      ...groups.map(({ id, name }) => [
+        `${groupPath}/${id}/revisions/1`,
+        {
+          revision: {
+            ...revision,
+            groupId: id,
+            name,
+            mdmMembers: [{ enrolmentId: phone.enrolmentId, source: 'mdm' }],
+          },
+        },
+      ]),
+    ])
+    await serveMixedInventory(page, replies)
+    await page.goto(`${origin}/devices`)
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-density',
+      'compact',
+    )
+    await expect(
+      page.getByText(/OSV advisory provider is failing/u),
+    ).toBeVisible()
+    await expect(page.getByText(/ADE server token expires/u)).toBeVisible()
+    await expect(page.getByText(/emergency access event/u)).toBeVisible()
+    const table = page.getByRole('table', { name: 'All devices' })
+    const rows = table.locator('tbody tr')
+    await expect(rows).toHaveCount(6)
+    await expect(table.getByRole('columnheader')).toHaveText([
+      'Select',
+      'Name',
+      'Status',
+      'Platform',
+      'Management',
+      'Compliance',
+      'OS version',
+      'Agent release',
+      'Last seen',
+      'Groups',
+    ])
+    const record = (name) => table.getByRole('link', { name, exact: true })
+    const rowFor = (name) =>
+      rows.filter({ has: page.getByRole('link', { name, exact: true }) })
+    for (const device of agents) {
+      expect(await record(device.deviceName).getAttribute('href')).toMatch(
+        new RegExp(`^/devices/${device.id}(?:\\?|$)`, 'u'),
+      )
+    }
+    expect(await record(phone.deviceName).getAttribute('href')).toMatch(
+      new RegExp(`^/devices/enrolments/${phone.enrolmentId}(?:\\?|$)`, 'u'),
+    )
+    expect(await record(pending.serial).getAttribute('href')).toMatch(
+      new RegExp(`^/devices/automated/${pending.id}(?:\\?|$)`, 'u'),
+    )
+    const phoneRow = rowFor(phone.deviceName)
+    for (const { id, name } of groups)
+      await expect(
+        phoneRow.getByRole('link', { name, exact: true }),
+      ).toHaveAttribute('href', `/devices/groups/${id}`)
+    await expect(
+      rowFor(agents[0].deviceName).getByText('Current facts'),
+    ).toBeVisible()
+    await expect(
+      rowFor(agents[3].deviceName).getByText('Stale facts'),
+    ).toBeVisible()
+    await expect(
+      rowFor(agents[0].deviceName).getByRole('img', {
+        name: /observed agent activity/u,
+      }),
+    ).toBeVisible()
+    await expect(
+      rowFor(agents[1].deviceName).getByText(/history unavailable/u),
+    ).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const scroller = page
+      .locator('[data-slot="table-container"]')
+      .filter({ has: table })
+    const geometry = await scroller.evaluate((element) => {
+      const rows = [...element.querySelectorAll('tbody tr')]
+      const rects = rows.map((row) => row.getBoundingClientRect())
+      return {
+        tops: rects.map((rect) => Math.round(rect.top)),
+        heights: rects.map((rect) => Math.round(rect.height)),
+        fullyVisible: rects.filter(
+          ({ top, bottom }) => top >= 0 && bottom <= window.innerHeight,
+        ).length,
+        nameWidth: rows[0]
+          .querySelector('[data-label="Name"]')
+          .getBoundingClientRect().width,
+        overflow: element.scrollWidth - element.clientWidth,
+      }
+    })
+    t.diagnostic(JSON.stringify(geometry))
+    assert.equal(
+      geometry.fullyVisible,
+      6,
+      'all six mixed records fit on the first screen',
+    )
+    assert.ok(
+      geometry.tops[0] < 300,
+      'the first record starts above 300 pixels',
+    )
+    assert.equal(geometry.overflow, 0, 'all default columns fit horizontally')
+    assert.ok(
+      geometry.nameWidth >= 140,
+      `name column is ${geometry.nameWidth}px`,
+    )
+  },
+)
 
 for (const colorScheme of ['light', 'dark']) {
   for (const [size, viewport] of [

@@ -650,6 +650,26 @@ main:has(.fleet-inventory) .console-page-header__description {
   padding-block: var(--space-1);
 }
 
+/* Give Compact inventory space back from the shell and toolbar gutters.
+   Keep the warning, search, action targets and count at their usual sizes. */
+html[data-density='compact'] main:has(.fleet-inventory) {
+  & > [data-slot='app-shell-subheader'] {
+    margin-block-start: var(--space-2);
+  }
+
+  & > :has(> .console-v2-shell__content) {
+    padding-block-start: var(--space-1);
+  }
+
+  & .console-list-page:has(.fleet-inventory) {
+    gap: var(--space-1);
+  }
+
+  & .console-list-page:has(.fleet-inventory) .console-list-page__toolbar {
+    padding-block: 0;
+  }
+}
+
 .fleet-inventory__count {
   margin: 0;
   color: var(--color-fg-soft);
@@ -864,11 +884,51 @@ main:has(.fleet-inventory) .console-page-header__description {
       white-space: nowrap;
     }
 
+    &
+      :is(
+        [data-label='Compliance'],
+        [data-label='Management'],
+        [data-label='OS version']
+      )
+      [data-slot='status-word'] {
+      & > span {
+        padding: calc(var(--space-1) / 2) var(--space-1);
+        gap: var(--space-1);
+        font-size: var(--font-size-xs);
+        line-height: 1.25;
+      }
+
+      & svg {
+        width: var(--space-4);
+        height: var(--space-4);
+      }
+    }
+
+    & [data-label='OS version'] [data-status='ok'] > span {
+      padding-inline: 0;
+      white-space: nowrap;
+    }
+
+    & [data-label='Groups']:has(a) {
+      font-size: var(--font-size-xs);
+      line-height: 1.3;
+    }
+
+    & [data-label='Status'] .ui-badge {
+      padding-inline: var(--space-1);
+    }
+
+    & [data-label='Last seen'] .fleet-muted {
+      font-size: var(--font-size-xs);
+      line-height: 1.25;
+      text-wrap: balance;
+    }
+
     /* Pending ADE adds a management badge and a longer status label.
        Keep identities readable and let long values wrap between words. */
     &:has([data-label='Management'] [data-slot='status-word']) {
       & .console-table__primary {
-        min-width: 17ch;
+        min-width: max(17ch, 8.75rem);
       }
 
       & [data-label='OS version'] .ui-machine-value,
