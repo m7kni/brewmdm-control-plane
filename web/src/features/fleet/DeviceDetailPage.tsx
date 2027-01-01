@@ -9,7 +9,7 @@ import {
   useState,
   type ComponentProps,
 } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+import { useLocation, useParams } from 'react-router'
 import { NotFoundPage } from '../../app/NotFoundPage'
 import {
   loadDeviceWorkspace,
@@ -37,7 +37,10 @@ import {
   Timestamp,
 } from '../../components'
 import { useVerifiedDeviceWorkspace } from '../device-record/use-verified-device-workspace'
-import { DeviceRecordFrame } from '../device-record/DeviceRecordFrame'
+import {
+  DeviceRecordFrame,
+  DeviceRecordReturnLink,
+} from '../device-record/DeviceRecordFrame'
 import {
   RecordSections,
   RecordTabGroup,
@@ -602,9 +605,10 @@ export function DeviceDetailPage() {
         }}
       />
       <p className="fleet-provenance">{deviceProvenanceMessage}</p>
-      <Link className="fleet-table__device-link" to="/devices">
-        Back to devices
-      </Link>
+      <DeviceRecordReturnLink
+        inventoryFallback
+        className="fleet-table__device-link"
+      />
     </div>
   )
 }

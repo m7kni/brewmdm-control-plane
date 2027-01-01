@@ -3123,6 +3123,7 @@ var handwritten = map[digest]Metadata{
 	{0x9ccdcd0f500902ac, 0x259de13ab0b25f89}: {Name: "pkgcatalogue.readAttemptFailures", Operation: "SELECT"},
 	{0x9cf7e48a1e211166, 0x4a3c9612e30df750}: {Name: "declarative.PostgresEngine.ReadCohortDeclarationTx", Operation: "SELECT"},
 	{0x9d0e16c89b1632bd, 0xbef674bed482759d}: {Name: "endpoint.lockPendingClaimForProofSequential#2", Operation: "SELECT"},
+	{0x9d2706dad22138fc, 0xb1069ccc399081ae}: {Name: "auditexport.Service.readSSONames", Operation: "SELECT"},
 	{0x9d2ce9cfff75d681, 0x6428f6890c832f61}: {Name: "fingerprinttest.SeedCustodyAndBindings#2", Operation: "INSERT"},
 	{0x9d38b514aa7631ba, 0x8f4683e2026d5eb5}: {Name: "oidc.lockOIDCIdentityForSignIn#2", Operation: "INSERT"},
 	{0x9d712f61b84e1693, 0xb1d1a2fb8db7937b}: {Name: "softwareupdate.Poller.PollIfDue#2", Operation: "UPDATE"},

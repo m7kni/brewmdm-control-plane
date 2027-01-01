@@ -89,6 +89,10 @@
   box-shadow: var(--console-shadow-sm);
 }
 
+#console-content tr[data-returned-row] > td {
+  background-color: color-mix(in srgb, var(--color-bg-accent) 14%, var(--color-bg-surface));
+}
+
 .ui-table-wrap + .ui-table-wrap {
   margin-block-start: var(--space-5);
 }

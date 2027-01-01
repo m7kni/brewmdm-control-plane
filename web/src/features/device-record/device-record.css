@@ -9,6 +9,14 @@
   min-width: 0;
 }
 
+@media (width < 40rem) {
+  .device-record > .console-navigation__tabs > .console-navigation__tab-list {
+    width: auto;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+}
+
 .device-record__header {
   display: flex;
   flex-wrap: wrap;
