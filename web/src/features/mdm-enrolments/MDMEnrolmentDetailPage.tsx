@@ -141,6 +141,7 @@ export interface EnrolmentRecordProps {
   readonly embeddedTab?: DeviceRecordTabId
   readonly verifiedAgentId?: string
   readonly workspaceUncertain?: boolean
+  readonly onNativeReview?: (open: boolean) => void
   readonly busy: boolean
   readonly setBusy: (busy: boolean) => void
   readonly notice: ReactNode
@@ -224,9 +225,10 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
         aria-controls={actionsId}
         aria-expanded={actionsOpen}
         disabled={busy && actionsOpen}
-        onClick={() =>
+        onClick={() => {
+          if (!actionsOpen) props.onNativeReview?.(true)
           setActionsAt(actionsOpen ? null : { locationKey: location.key })
-        }
+        }}
       >
         Actions
       </PublishedButton>
@@ -510,6 +512,7 @@ function sectionBody(
           api={ownerApi}
           busy={props.busy}
           setBusy={props.setBusy}
+          onConfirmationOpenChange={props.onNativeReview}
           notice={props.lifecycleNotice}
           onCompleted={props.onLifecycleCompleted}
           onRefused={props.onLifecycleRefused}
@@ -1431,6 +1434,10 @@ function EnrolmentDetail({
 }) {
   const location = useLocation()
   const { appleMDMDisabled, hasCapability } = useCapabilities()
+  const [nativeReview, setNativeReview] = useState(false)
+  const keepNativeVisit = useCallback((open: boolean) => {
+    if (open) setNativeReview(true)
+  }, [])
   const [localRead, setLocalRead] = useState<{
     baseline: MDMFleetEnrolmentDetail | undefined
     detail: MDMFleetEnrolmentDetail
@@ -1629,6 +1636,7 @@ function EnrolmentDetail({
   // and retry key. A later pairing must not navigate away from its result.
   if (
     workspaceLink?.kind === 'verified' &&
+    !nativeReview &&
     !busy &&
     destructive === null &&
     notice === '' &&
@@ -1655,6 +1663,7 @@ function EnrolmentDetail({
         <EnrolmentRecord
           detail={detail}
           embeddedTab={embedded?.tab}
+          onNativeReview={embedded ? undefined : keepNativeVisit}
           verifiedAgentId={
             embedded?.verified ? embedded.agentDeviceId : undefined
           }

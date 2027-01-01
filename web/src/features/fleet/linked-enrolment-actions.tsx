@@ -98,6 +98,10 @@ export function LinkedEnrolmentActions({
   )
 }
 
+function focusReceipt(node: HTMLParagraphElement | null) {
+  node?.focus()
+}
+
 function VerifiedEnrolment({
   deviceId,
   deviceName,
@@ -192,6 +196,14 @@ function VerifiedEnrolment({
       return api.queueLostModeCommand(...args)
     },
   }
+  // A retirement receipt ends this enrolment visit. The retired channel
+  // can no longer attest the pairing, so do not read it as a failed proof.
+  if (lifecycleNotice !== null)
+    return (
+      <p role="status" tabIndex={-1} ref={focusReceipt}>
+        {lifecycleNotice}
+      </p>
+    )
   const actions =
     allowDestructive && detail !== null
       ? detail.actions.filter(
@@ -267,11 +279,8 @@ function VerifiedEnrolment({
           api={guarded}
           busy={busy}
           setBusy={setBusy}
-          notice={lifecycleNotice}
-          onCompleted={(_, message) => {
-            setLifecycleNotice(message)
-            setAttempt((value) => value + 1)
-          }}
+          notice={null}
+          onCompleted={(_, message) => setLifecycleNotice(message)}
           onRefused={() => setAttempt((value) => value + 1)}
           retirementOnly
           portal

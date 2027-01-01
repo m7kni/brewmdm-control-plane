@@ -10433,6 +10433,23 @@ for (const scope of ['fleet', 'group'] as const) {
         .getByRole('region', { name: 'Device actions' })
         .getByRole('button', { name: 'Restart', exact: true })
         .click()
+      // A delayed proof must not discard an unsubmitted native confirmation.
+      proof.reverse = device.id
+      const duringReview = page.waitForResponse((response) =>
+        response.url().includes('/mdm?view=identity'),
+      )
+      await poll()
+      await duringReview
+      await expect(
+        page.getByText(/No unique verified agent connection/u),
+      ).toBeHidden()
+      await expect(dialog).toBeVisible({ timeout: 2000 })
+      await expect(page).toHaveURL(localOrigin + native)
+      proof.reverse = undefined
+      await poll()
+      await expect(
+        page.getByText(/No unique verified agent connection/u),
+      ).toBeVisible()
       await restart.click()
       await expect(dialog.getByRole('status')).toContainText(
         'The queue result is unknown.',
@@ -10510,6 +10527,7 @@ test('verified enrolment actions use the existing Lock review and refuse an ambi
   const serial = 'SYNTHETIC-MDM-01'
   let channels = [channel]
   let reverse: string | undefined = device.id
+  let retired = false
   let writes = 0
   await page.route(`**/api/v1/devices/${device.id}/mdm`, (route) =>
     route.fulfill({
@@ -10539,6 +10557,7 @@ test('verified enrolment actions use the existing Lock review and refuse an ambi
             platform: 'macos',
             modelFamily: 'Mac',
             serialNumber: serial,
+            state: retired ? 'retired' : 'active',
             correlation: 'verified',
           },
           ...(reverse ? { verifiedAgentDeviceId: reverse } : {}),
@@ -10614,6 +10633,46 @@ test('verified enrolment actions use the existing Lock review and refuse an ambi
   await expect(
     actions.getByRole('link', { name: 'View MDM enrolments', exact: true }),
   ).toBeVisible()
+
+  channels = [channel]
+  await page.route('**/api/v1/mdm/enrolment-retirements', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ enrolmentId })
+    retired = true
+    reverse = undefined
+    return route.fulfill({
+      json: {
+        schemaVersion: 1,
+        receipt: {
+          retirementId: '55555555-5555-4555-8555-555555555555',
+          retiredByOwnerUserId: owner.userId,
+          retiredAt: '2026-10-25T09:00:00Z',
+          targetEnrolmentId: enrolmentId,
+          enrolmentIds: [enrolmentId],
+          publicState: 'retired',
+          identityDisposition: 'retired-enrolment-denied',
+          identityCount: 1,
+          lineageCount: 1,
+          parkedCommandCount: 0,
+        },
+      },
+    })
+  })
+  actions = await open()
+  await actions.getByRole('button', { name: 'Retire', exact: true }).click()
+  const retire = page.getByRole('dialog', { name: /^Retire /u })
+  await retire
+    .getByRole('button', { name: 'Retire enrolment', exact: true })
+    .click()
+  await expect(retire).toHaveCount(0)
+  await expect(
+    actions.getByRole('button', { name: 'Retire', exact: true }),
+  ).toHaveCount(0)
+  await expect(actions.getByText(/Enrolment retired\./u)).toBeVisible({
+    timeout: 2000,
+  })
+  await expect(
+    actions.getByText(/MDM eligibility could not be checked/u),
+  ).toHaveCount(0)
 })
 
 test('verified enrolment actions place Lost Mode first on an eligible mobile record', async ({
