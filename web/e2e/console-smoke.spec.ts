@@ -10489,7 +10489,14 @@ test('single-device and bulk inventory actions send the same refresh request', a
   await receipt.getByRole('button', { name: 'Refresh delivery' }).click()
   await expect(receipt).toContainText('Acknowledged')
   expect(deliveryReads).toEqual([secondEnrolmentId])
+  await expect(
+    bulkActions.getByText('2 devices checked', { exact: true }),
+  ).toBeVisible()
+  await bulkActions
+    .getByRole('button', { name: 'Clear selection', exact: true })
+    .click()
   await expect(bulkActions).toHaveCount(0)
+  await expect(receipt).toBeVisible()
 
   const refreshAll = page.getByRole('button', {
     name: 'Refresh all delivery statuses',
