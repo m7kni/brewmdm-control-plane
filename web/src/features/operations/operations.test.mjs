@@ -1943,7 +1943,17 @@ test('failed operation status and process exit stay distinct; attempts use the r
   assert.doesNotMatch(detail, /Termination: Completed successfully/)
 })
 
-test('Activity gathers the seven record tabs in order and keeps every old path redirecting', () => {
+test('Activity groups report pages, moves agent releases to Settings and keeps old paths redirecting', async () => {
+  const { visibleTasks } = await server.ssrLoadModule(
+    '/src/app/operator-navigation.ts',
+  )
+  const releases = visibleTasks(
+    'Settings',
+    (key) => key === 'endpoint.update.read',
+    false,
+  ).find((group) => group.first.id === 'releases')
+  assert.equal(releases?.title, 'Agent releases')
+  assert.equal(releases?.first.path, '/activity/releases')
   const markup = renderToStaticMarkup(
     createElement(
       MemoryRouter,
@@ -1975,11 +1985,11 @@ test('Activity gathers the seven record tabs in order and keeps every old path r
     [
       ['Operations', '/activity'],
       ['Homebrew commands', '/activity/commands'],
-      ['Command analytics', '/activity/command-analytics'],
-      ['Agent releases', '/activity/releases'],
       ['Audit log', '/activity/audit-export'],
       ['Reports', '/activity/reports'],
+      ['Command analytics', '/activity/command-analytics'],
       ['Exports', '/activity/exports'],
+      ['Failed operations', '/activity?state=completed-with-failures'],
     ],
   )
   for (const [from, to] of [

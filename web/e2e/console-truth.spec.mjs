@@ -1089,6 +1089,7 @@ test('fleet Auditor navigation keeps Operator and diagnostics writes group-limit
   await expect(
     settings.getByRole('link', { name: 'People and roles', exact: true }),
   ).toBeVisible()
+  await settings.getByRole('button', { name: 'System pages' }).click()
   await settings.getByRole('link', { name: 'Diagnostics', exact: true }).click()
   await page.getByRole('button', { name: 'Set diagnostics levels' }).click()
   const options = page
@@ -1262,6 +1263,7 @@ test('minimal diagnostics.manage custom role without endpoint.update.read reache
   // Fleet-wide minimal role reaches Settings > Diagnostics through main nav.
   await page.goto('/devices')
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'System pages' }).click()
   await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
   await expect(
@@ -1334,6 +1336,7 @@ test('API tokens navigation offers optional agent grants to Admin unchecked and 
   })
 
   await page.goto('/settings')
+  await page.getByRole('button', { name: 'People and roles pages' }).click()
   await page.getByRole('link', { name: 'API tokens', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\/api-tokens$/u)
   await expect(
@@ -1358,6 +1361,7 @@ test('API tokens navigation offers optional agent grants to Admin unchecked and 
   currentRole = 'auditor'
   const beforeAuditor = tokenListRequests
   await page.goto('/settings')
+  await page.getByRole('button', { name: 'People and roles pages' }).click()
   await page.getByRole('link', { name: 'API tokens', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\/api-tokens$/u)
   await expect(page.getByRole('status')).toContainText('access.mutate')

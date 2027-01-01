@@ -706,7 +706,8 @@ html:is([data-density='compact'], [data-density='dense']) main:has(.fleet-invent
 
 .fleet-tools__menu {
   position: absolute;
-  z-index: 2;
+  /* Stay above the sticky column headers when the inventory is scrolled. */
+  z-index: 4;
   inset-block-start: calc(100% + var(--space-2));
   inset-inline-end: 0;
   display: grid;
