@@ -33,7 +33,7 @@ test(
 
       await open()
       await expect(
-        page.getByRole('link', { name: 'Skip to content' }),
+        page.getByRole('link', { name: 'Skip to main content' }),
       ).toBeAttached()
       await expect(retry).toBeVisible()
       await page

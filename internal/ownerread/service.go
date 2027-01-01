@@ -660,7 +660,7 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 			       WHERE dashboard_compliance.device_id = endpoint.id
 			         AND dashboard_compliance.status = 'non-compliant'
 			  )))
-			  AND ($13::boolean IS NULL OR endpoint.retired_at IS NOT NULL)
+			  AND ($13::boolean IS NULL OR (endpoint.retired_at IS NOT NULL) = $13)
 			  AND ($14::text = '' OR EXISTS (
 			       SELECT 1 FROM device_homebrew_inventory_current_packages AS licence_package
 			       WHERE licence_package.device_id = endpoint.id
@@ -691,7 +691,7 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 			  ))
 			  `+keyset+`
 			ORDER BY `+order+`
-			LIMIT $19`, append(scope.args(append([]any{search, query.Filters["status"], query.Filters["placement"], query.Filters["ring"], canReadRing}, append(keyArgs, query.Filters["liveness"], evaluation.StaleCutoff, optionalTrueFilter(query.Filters["agentReleaseMismatch"]), optionalTrueFilter(query.Filters["policyDeviation"]), optionalTrueFilter(query.Filters["retired"]), query.Filters["license"], query.Filters["licenseUnknown"] == "true", query.Filters["vulnerabilityKind"], query.Filters["vulnerabilityIdentity"], query.Filters["vulnerabilityAdvisoryId"], pageItems+1, behindActiveRelease, mdminventory.AdditionalInformationPaths(), !capabilities.delegated, query.Filters["osVersion"], optionalBoolFilter(query.Filters["supervised"]), query.Filters["enrolmentType"], escapeILIKE(query.Filters["user"]), optionalUUIDFilter(query.Filters["group"]), emailIndex)...)...), detailFilterArgs...)...)
+			LIMIT $19`, append(scope.args(append([]any{search, query.Filters["status"], query.Filters["placement"], query.Filters["ring"], canReadRing}, append(keyArgs, query.Filters["liveness"], evaluation.StaleCutoff, optionalTrueFilter(query.Filters["agentReleaseMismatch"]), optionalTrueFilter(query.Filters["policyDeviation"]), optionalBoolFilter(query.Filters["retired"]), query.Filters["license"], query.Filters["licenseUnknown"] == "true", query.Filters["vulnerabilityKind"], query.Filters["vulnerabilityIdentity"], query.Filters["vulnerabilityAdvisoryId"], pageItems+1, behindActiveRelease, mdminventory.AdditionalInformationPaths(), !capabilities.delegated, query.Filters["osVersion"], optionalBoolFilter(query.Filters["supervised"]), query.Filters["enrolmentType"], escapeILIKE(query.Filters["user"]), optionalUUIDFilter(query.Filters["group"]), emailIndex)...)...), detailFilterArgs...)...)
 		if err != nil {
 			return fmt.Errorf("list queried devices: %w", err)
 		}
@@ -3695,7 +3695,7 @@ func normalizeDeviceListQuery(input ListQuery) (ListQuery, error) {
 			if value != "current" && value != "stale" && value != "never-seen" {
 				return ListQuery{}, ErrInvalidInput
 			}
-		case "agentReleaseMismatch", "policyDeviation", "retired", "licenseUnknown":
+		case "agentReleaseMismatch", "policyDeviation", "licenseUnknown":
 			if value != "true" {
 				return ListQuery{}, ErrInvalidInput
 			}
@@ -3707,7 +3707,7 @@ func normalizeDeviceListQuery(input ListQuery) (ListQuery, error) {
 			if optionalDaysFilter(value) == nil {
 				return ListQuery{}, ErrInvalidInput
 			}
-		case "supervised":
+		case "supervised", "retired":
 			if value != "true" && value != "false" {
 				return ListQuery{}, ErrInvalidInput
 			}

@@ -1794,7 +1794,12 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     (canReadGroups && evidencePending(groupQuery.state))
   // Each channel can list rows before the others finish and after they fail.
   const loadedRows = mergeAllDevices({
-    agents: showingFleetQuery ? devices : [],
+    agents: showingFleetQuery
+      ? devices.filter(
+          (device) =>
+            (device.retiredAt != null) === (fleetFilters.retired === true),
+        )
+      : [],
     mdm: shownSecondary.mdm,
     ade: triage ? [] : shownSecondary.ade,
     adeIdentity: 'enrolment-only',
@@ -1904,7 +1909,10 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     showingFleetQuery && (!includesMDMOnly || mdmPager.data !== null)
   const { rows: displayedRows, hiddenCount } = triage
     ? { rows: triageReady ? scopedRows : [], hiddenCount: 0 }
-    : applyInactivityVisibility(reconcileDeviceListRows(scopedRows), showHidden)
+    : applyInactivityVisibility(
+        reconcileDeviceListRows(scopedRows),
+        showHidden || fleetFilters.retired === true,
+      )
   // This is a display position in authorised rows already read, not a source
   // cursor. Do not fetch more to reach it or discard it on a short first read.
   const rawPage = searchParameters.get(sortedDisplayPageParam) ?? ''
@@ -1952,7 +1960,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         toolbarActions={
           <Button
             variant="ghost"
-            disabled={loadState === 'loading'}
+            loading={loadState === 'loading'}
             onClick={() => void loadDevices(false, null, true)}
           >
             {loadState === 'loading' ? 'Refreshing…' : 'Refresh'}
@@ -2254,7 +2262,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     ) : null
 
   const moreActions = (
-    <details className="fleet-tools">
+    <details data-console-menu className="fleet-tools">
       <summary className={fleetDisclosureClassName}>More actions</summary>
       <div className="fleet-tools__menu">
         {canReview ? (
@@ -2371,7 +2379,11 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         }
         onChange={changeColumns}
       />
-      <details className="fleet-tools" name="devices-toolbar-menu">
+      <details
+        data-console-menu
+        className="fleet-tools"
+        name="devices-toolbar-menu"
+      >
         <summary className={fleetDisclosureClassName}>
           <Icon name="download" size={16} />
           Export
@@ -2439,7 +2451,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       <Button
         variant="ghost"
         icon="refresh"
-        disabled={loadState === 'loading'}
+        loading={loadState === 'loading'}
         onClick={() => {
           viewPreferences.reload()
           void reloadAll()
@@ -3270,7 +3282,7 @@ function FleetFilters({
             </NativeSelect>
           </label>
         )}
-        <details className="fleet-filters__more">
+        <details data-console-menu className="fleet-filters__more">
           <summary className={fleetDisclosureClassName}>
             <Icon name="filter" />
             Filters
@@ -4275,7 +4287,11 @@ function ColumnPicker({
   readonly onChange: (columnKeys: readonly FleetColumnKey[]) => void
 }) {
   return (
-    <details className="fleet-column-picker" name="devices-toolbar-menu">
+    <details
+      data-console-menu
+      className="fleet-column-picker"
+      name="devices-toolbar-menu"
+    >
       <summary className={fleetDisclosureClassName}>Columns</summary>
       <div className="fleet-column-picker__menu">
         <p className="fleet-column-picker__title">Visible columns</p>
@@ -4845,7 +4861,7 @@ function fleetFiltersToAPIParameters(
       ? { agentReleaseMismatch: 'true' }
       : {}),
     ...(filters.policyDeviation === true ? { policyDeviation: 'true' } : {}),
-    ...(filters.retired === true ? { retired: 'true' } : {}),
+    retired: filters.retired === true ? 'true' : 'false',
     ...(filters.licenseUnknown === true
       ? { licenseUnknown: 'true' }
       : filters.license === undefined

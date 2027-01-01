@@ -1921,6 +1921,7 @@ test('dashboard and package drill-through reads use closed truthful filters', as
       running: 1,
       queued: 0,
       recentlyFailed: 2,
+      completedFailures: { count: 1, observedAt: timestamp },
       observedAt: timestamp,
       latestFailure: {
         operationId: '55555555-5555-4555-8555-555555555555',
@@ -1969,6 +1970,25 @@ test('dashboard and package drill-through reads use closed truthful filters', as
     },
   })
 
+  for (const completedFailures of [
+    { count: -1, observedAt: timestamp },
+    { count: 1, observedAt: null },
+    { count: 1, observedAt: timestamp, extra: true },
+  ]) {
+    await assert.rejects(
+      createOwnerApiClient({
+        cookies: () => csrfCookie,
+        fetch: async () =>
+          Response.json({
+            ...dashboard,
+            operations: { ...dashboard.operations, completedFailures },
+          }),
+      }).getFleetDashboard(),
+      (error: unknown) =>
+        error instanceof ConsoleAPIError &&
+        error.cause.kind === 'invalid-response',
+    )
+  }
   assert.deepEqual(await client.getFleetDashboard(), dashboard)
   await client.getFleetPackages('formula', 'homebrew/core/tree', true)
   await client.getFleetPackage('formula', 'homebrew/core/tree', true)

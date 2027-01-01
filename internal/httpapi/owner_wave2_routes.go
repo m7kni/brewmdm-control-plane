@@ -183,13 +183,15 @@ func (routes ownerWaveTwoRoutes) deviceListQuery(query url.Values, csv bool) (ow
 	if liveness := result.Filters["liveness"]; liveness != "" && liveness != "current" && liveness != "stale" && liveness != "never-seen" {
 		return ownerread.ListQuery{}, "liveness", false
 	}
-	for _, key := range []string{"agentReleaseMismatch", "policyDeviation", "retired", "licenseUnknown"} {
+	for _, key := range []string{"agentReleaseMismatch", "policyDeviation", "licenseUnknown"} {
 		if value := result.Filters[key]; value != "" && value != "true" {
 			return ownerread.ListQuery{}, key, false
 		}
 	}
-	if value := result.Filters["supervised"]; value != "" && value != "true" && value != "false" {
-		return ownerread.ListQuery{}, "supervised", false
+	for _, key := range []string{"supervised", "retired"} {
+		if value := result.Filters[key]; value != "" && value != "true" && value != "false" {
+			return ownerread.ListQuery{}, key, false
+		}
 	}
 	if value := result.Filters["enrolmentType"]; value != "" && value != "device" && value != "user-enrollment-device" {
 		return ownerread.ListQuery{}, "enrolmentType", false

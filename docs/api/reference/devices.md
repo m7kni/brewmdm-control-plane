@@ -31,7 +31,7 @@ List managed devices. Requires paired session/CSRF cookies and matching CSRF hea
     - `placement` (query)
     - `platform` (query)
     - `policyDeviation` (query)
-    - `retired` (query)
+    - `retired` (query). Browser sessions use true to list only retired devices or false to omit retired devices. An omitted filter includes both. Read-scoped API tokens accept true or omission.
     - `ring` (query)
     - `search` (query)
     - `sort` (query)
