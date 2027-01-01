@@ -136,6 +136,39 @@ export function operatorHome(
   return route && homes.get(operatorPage(route))
 }
 type Permits = Parameters<typeof consoleRouteVisible>[1]
+
+// These are filtered views, not additional destinations or grants.
+export const taskViews = [
+  {
+    section: 'Security',
+    target: 'mdm-posture',
+    suffix: '#posture-group-exceptions',
+    label: 'Exceptions',
+    id: 'posture-exceptions',
+  },
+  {
+    section: 'Activity',
+    target: 'operations',
+    suffix: '?state=completed-with-failures',
+    label: 'Failed operations',
+    id: 'failed-operations',
+  },
+] as const satisfies readonly {
+  section: OperatorSection
+  target: RouteId
+  suffix: string
+  label: string
+  id: string
+}[]
+
+export function visibleTaskViews(permits: Permits, scoped: boolean) {
+  return taskViews.flatMap((view) => {
+    const page = pages.get(view.target)
+    return page && consoleRouteVisible(page, permits, scoped)
+      ? [{ ...view, path: page.path + view.suffix }]
+      : []
+  })
+}
 export function visibleTasks(
   section: OperatorSection,
   permits: Permits,

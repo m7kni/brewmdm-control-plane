@@ -136,7 +136,7 @@ type GlobalSearchSources = {
   readonly settings?: Pick<RuntimeSettingsApi, 'read'>
 }
 
-import { operatorHome } from '../../app/operator-navigation'
+import { operatorHome, visibleTaskViews } from '../../app/operator-navigation'
 
 type PageRoute = Pick<
   ConsoleRouteDefinition,
@@ -675,7 +675,9 @@ export function pageSearchResults(
       !consoleRouteVisible(route, hasCapability, deviceGroupScoped)
     )
       continue
-    const context = `${route.label} ${route.section}`
+    const home = operatorHome(route)
+    const primary = home?.task.pages[0] === route.id
+    const context = `${route.label} ${route.section} ${home?.section ?? ''} ${primary ? home?.task.title : ''}`
     const contextMatch = matchesPageWords(query, context)
     if (
       !contextMatch &&
@@ -686,10 +688,26 @@ export function pageSearchResults(
       kind: 'page',
       id: route.id,
       label: route.label,
-      description: `${operatorHome(route)?.section ?? route.section} page`,
+      description: home
+        ? home.section +
+          (home.task.title !== route.label ? ' · ' + home.task.title : ' page')
+        : route.section + ' page',
       href: route.path,
       ...(contextMatch ? { contextMatch } : {}),
     })
+  }
+  for (const view of visibleTaskViews(hasCapability, deviceGroupScoped)) {
+    if (
+      routes.some((route) => route.id === view.target) &&
+      matchesPageWords(query, view.label)
+    )
+      results.push({
+        kind: 'page',
+        id: view.id,
+        label: view.label,
+        description: view.section + ' view',
+        href: view.path,
+      })
   }
   return results
 }
@@ -810,6 +828,12 @@ export function visibleRecentResults<T extends GlobalSearchResult>(
 ): readonly T[] {
   return recent.filter((item) => {
     if (item.kind === 'page') {
+      if (
+        visibleTaskViews(hasCapability, deviceGroupScoped).some(
+          (view) => view.id === item.id && view.path === item.href,
+        )
+      )
+        return true
       const route = consoleRoutes.find(
         (entry: PageRoute) => entry.id === item.id && entry.path === item.href,
       )

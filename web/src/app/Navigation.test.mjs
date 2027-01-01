@@ -215,8 +215,13 @@ test('Activity marks only the destination for the matched route as current', () 
             '/compliance/os-updates',
             '/activity/ubuntu-security-updates',
             '/compliance/benchmarks',
+            '/compliance/device-posture#posture-group-exceptions',
           ]
-        : ['/activity', '/activity/exports'],
+        : [
+            '/activity',
+            '/activity/exports',
+            '/activity?state=completed-with-failures',
+          ],
       pathname,
     )
     assert.deepEqual(
@@ -1279,12 +1284,12 @@ test('Import sits under the Configuration tab and its trail reads Library, Confi
 })
 
 test('every page has one home, with at most seven primary tasks per section', async () => {
-  const { tasks, operatorHome, operatorSections } = await server.ssrLoadModule(
-    '/src/app/operator-navigation.ts',
-  )
+  const { tasks, taskViews, operatorHome, operatorSections } =
+    await server.ssrLoadModule('/src/app/operator-navigation.ts')
   const seen = new Set()
   for (const section of operatorSections) {
-    assert.ok(tasks[section].length <= 7, section)
+    const views = taskViews.filter((view) => view.section === section)
+    assert.ok(tasks[section].length + views.length <= 7, section)
     const ids = tasks[section].flatMap((group) => group.pages)
     for (const id of ids) {
       assert.ok(!seen.has(id), id)
@@ -1311,7 +1316,13 @@ test('every page has one home, with at most seven primary tasks per section', as
     assert.doesNotMatch(markup, />More</u)
     assert.deepEqual(
       [...markup.matchAll(/<a [^>]*href="([^"]+)"/gu)].map((match) => match[1]),
-      ids.map((id) => consoleRoutes.find((r) => r.id === id).path),
+      [
+        ...ids.map((id) => consoleRoutes.find((r) => r.id === id).path),
+        ...views.map(
+          (view) =>
+            consoleRoutes.find((r) => r.id === view.target).path + view.suffix,
+        ),
+      ],
       section,
     )
   }
@@ -1863,4 +1874,47 @@ test('a fleet refusal count adds one condition beside node warnings', () => {
     /2 devices.*check-in/u,
   )
   assert.deepEqual(nodeHealthConditions({ warnings: [] }), [])
+})
+
+test('search finds original page names and new task labels with the same grants', async () => {
+  const { tasks } = await server.ssrLoadModule(
+    '/src/app/operator-navigation.ts',
+  )
+  const { pageSearchResults } = await server.ssrLoadModule(
+    '/src/features/global-search/global-search-api.ts',
+  )
+  for (const group of Object.values(tasks).flat()) {
+    for (const id of group.pages) {
+      const page = consoleRoutes.find((page) => page.id === id)
+      for (const word of [
+        page.label,
+        ...(group.pages[0] === id ? [group.title] : []),
+      ]) {
+        const found = pageSearchResults(word, consoleRoutes, () => true)
+        assert.ok(
+          found.some((item) => item.href === page.path),
+          word,
+        )
+        if (page.capability !== null)
+          assert.ok(
+            !pageSearchResults(word, consoleRoutes, () => false).some(
+              (item) => item.href === page.path,
+            ),
+            word,
+          )
+      }
+    }
+  }
+  for (const word of ['Exceptions', 'Failed operations']) {
+    assert.ok(
+      pageSearchResults(word, consoleRoutes, () => true).some(
+        (item) => item.label === word,
+      ),
+    )
+    assert.ok(
+      !pageSearchResults(word, consoleRoutes, () => false).some(
+        (item) => item.label === word,
+      ),
+    )
+  }
 })

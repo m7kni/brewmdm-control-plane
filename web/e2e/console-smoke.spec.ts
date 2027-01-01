@@ -17620,6 +17620,54 @@ test('profile deployment results survive a device evidence round trip', async ({
   ).toContainText(receipt.status)
 })
 
+test('task navigation opens the ten regular jobs in two clicks and reveals a direct bookmark', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await installConsole(page, { signedInOwner: true })
+  await page.goto('/software/homebrew-settings?source=bookmark#settings')
+  const rail = page.getByRole('navigation', { name: 'Sections', exact: true })
+  const current = rail.getByRole('link', {
+    name: 'Homebrew settings',
+    exact: true,
+  })
+  await expect(current).toHaveAttribute('aria-current', 'page')
+  await expect(current).toBeInViewport({ ratio: 1 })
+  await expect(
+    rail.getByRole('link', { name: 'Requests', exact: true }),
+  ).toBeInViewport({ ratio: 1 })
+  await expect(page).toHaveURL(
+    /\/software\/homebrew-settings\?source=bookmark#settings$/u,
+  )
+  expect(
+    await rail
+      .locator('.console-navigation__tabs')
+      .evaluate((node) => node.scrollHeight <= node.clientHeight + 1),
+  ).toBe(true)
+  for (const [section, task, path] of [
+    ['Devices', 'All devices', '/devices'],
+    ['Configuration', 'Scripts and checks', '/library/scripts'],
+    [
+      'Activity',
+      'Failed operations',
+      '/activity?state=completed-with-failures',
+    ],
+    ['Software', 'Requests', '/software/requests'],
+    ['Security', 'Vulnerabilities', '/software/vulnerabilities'],
+    ['Devices', 'Add devices', '/devices/enrolment'],
+    ['Configuration', 'Profiles and declarations', '/library'],
+    ['Security', 'OS updates', '/compliance/os-updates'],
+    ['Activity', 'Audit log', '/activity/audit-export'],
+    ['Settings', 'Push certificate', '/settings/mdm-onboarding'],
+  ] as const) {
+    await rail.getByRole('link', { name: section, exact: true }).click()
+    const link = rail.getByRole('link', { name: task, exact: true })
+    await expect(link).toBeInViewport({ ratio: 1 })
+    await link.click()
+    await expect(page).toHaveURL(localOrigin + path)
+  }
+})
+
 test('the longest software navigation keeps every section accessible on a laptop', async ({
   page,
 }) => {

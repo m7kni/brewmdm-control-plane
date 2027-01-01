@@ -47,7 +47,7 @@ test('commands are reachable from the primary navigation', async () => {
   )
   assert.match(
     navigation,
-    /visibleTasks\(section,hasCapability,deviceGroupScoped\)/,
+    /visibleTasks\(section, hasCapability, deviceGroupScoped\)/,
   )
   assert.match(appShell, /<SectionTabs key=\{pathname\} \/>/)
   assert.match(
