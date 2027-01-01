@@ -1,6 +1,15 @@
-import { useLivePage } from '../../lib/use-live-page'
+import { pendingManagedApps } from './pending-requests'
+import { accessLost, useLivePage } from '../../lib/use-live-page'
 import { NativeSelect } from '@m7kni/ui'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link } from 'react-router'
 import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -70,7 +79,15 @@ function reconcileNotice(
 export function ManagedAppRequests({
   api: given,
   refreshRevision,
+  pendingOnly = false,
+  renderQueue,
 }: {
+  readonly pendingOnly?: boolean
+  readonly renderQueue?: (
+    page: SelfServiceRequestPage | undefined,
+    action: (row: SelfServiceRequest) => ReactNode,
+    failed: boolean,
+  ) => ReactNode
   readonly api?: SelfServiceAPI
   readonly refreshRevision: number
 }) {
@@ -95,7 +112,7 @@ export function ManagedAppRequests({
   const [search, setSearch] = useState('')
   const [stateFilter, setStateFilter] = useState<
     SelfServiceRequestStateFilter | undefined
-  >(undefined)
+  >(pendingOnly ? 'awaiting-approval' : undefined)
   const active = useRef(true)
   // Every page the reader has opened is read again, so a decision on a later page
   // leaves them where they were. A read begun before the latest one is dropped.
@@ -130,10 +147,15 @@ export function ManagedAppRequests({
     invalidate,
   } = useLivePage(
     mayRead && !busy && typeof page !== 'string',
-    (options) => api.readRequests(undefined, undefined, options, requestFilter),
+    (options) =>
+      pendingOnly
+        ? pendingManagedApps(api, options)
+        : api.readRequests(undefined, undefined, options, requestFilter),
     (value) => {
       setPage(value)
-      setMessage((current) => reconcileNotice(current, value))
+      setMessage((current) =>
+        pendingOnly ? current : reconcileNotice(current, value),
+      )
       setRefreshFailed(false)
     },
     () => {
@@ -147,12 +169,9 @@ export function ManagedAppRequests({
     const mine = ++generation.current
     const current = () => active.current && generation.current === mine
     try {
-      let value = await api.readRequests(
-        undefined,
-        undefined,
-        undefined,
-        requestFilter,
-      )
+      let value = pendingOnly
+        ? await pendingManagedApps(api)
+        : await api.readRequests(undefined, undefined, undefined, requestFilter)
       for (
         let read = 1;
         read < opened.current && value.nextCursor !== null && current();
@@ -169,19 +188,21 @@ export function ManagedAppRequests({
         )
       if (!current()) return
       received(opened.current > 1)
-      setMessage((current) => reconcileNotice(current, value))
+      setMessage((current) =>
+        pendingOnly ? current : reconcileNotice(current, value),
+      )
       setPage(value)
       setRefreshFailed(false)
       setMoreFailed(false)
-    } catch {
+    } catch (error) {
       if (!current()) return
       setPage((previous) =>
-        typeof previous === 'string' ? 'failed' : previous,
+        accessLost(error) || typeof previous === 'string' ? 'failed' : previous,
       )
       setRefreshFailed(true)
       setMoreFailed(false)
     }
-  }, [api, received, invalidate, requestFilter])
+  }, [api, received, invalidate, requestFilter, pendingOnly])
   const loadRef = useRef(load)
   useEffect(() => {
     loadRef.current = load
@@ -302,50 +323,84 @@ export function ManagedAppRequests({
     setSearch('')
     setStateFilter(undefined)
   }
+  const decision = (row: SelfServiceRequest) =>
+    row.state === 'awaiting-approval' && hasCapability('operations.create') ? (
+      <>
+        <Button
+          size="sm"
+          disabled={busy || refreshFailed}
+          onClick={() =>
+            void decide(() => api.approve(row.id), selfServiceApproved)
+          }
+        >
+          Approve
+        </Button>{' '}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={busy || refreshFailed}
+          onClick={() => {
+            setReason('')
+            setMessage(null)
+            setRejecting(row)
+          }}
+        >
+          {renderQueue ? 'Decline' : 'Reject'}
+        </Button>
+      </>
+    ) : row.approval === 'not-required' ? (
+      'Not required'
+    ) : (
+      ''
+    )
   return (
     <Panel>
-      <header className="ui-panel__header">
-        <div className="ui-panel__heading">
-          <p className="ui-panel__eyebrow">Self-service</p>
-          <h2 className="ui-panel__title">Managed app requests</h2>
-        </div>
-      </header>
-      {liveStatus && <p>{liveStatus}</p>}
-      <p>
-        An offer makes software available to request. The Mac accepting the
-        install is not confirmation. Only a later inventory report from that Mac
-        listing the expected app and version confirms the install.
-      </p>
-      <FilterBar
-        label="Managed app request filters"
-        activeFilters={activeFilters}
-        onClear={clearFilters}
-      >
-        <Field id={searchId} label="Search requests">
-          <input
-            value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
-            placeholder="App or Mac name"
-          />
-        </Field>
-        <Field id={stateId} label="Request state">
-          <NativeSelect
-            value={stateFilter ?? ''}
-            onChange={(event) => {
-              opened.current = 1
-              setStateFilter(
-                event.target.value === ''
-                  ? undefined
-                  : (event.target.value as SelfServiceRequestStateFilter),
-              )
-            }}
+      {renderQueue ? null : (
+        <>
+          <header className="ui-panel__header">
+            <div className="ui-panel__heading">
+              <p className="ui-panel__eyebrow">Self-service</p>
+              <h2 className="ui-panel__title">Managed app requests</h2>
+            </div>
+          </header>
+          {liveStatus && <p>{liveStatus}</p>}
+          <p>
+            An offer makes software available to request. The Mac accepting the
+            install is not confirmation. Only a later inventory report from that
+            Mac listing the expected app and version confirms the install.
+          </p>
+          <FilterBar
+            label="Managed app request filters"
+            activeFilters={activeFilters}
+            onClear={clearFilters}
           >
-            <option value="">All requests</option>
-            <option value="awaiting-approval">Awaiting approval</option>
-            <option value="other">Not awaiting approval</option>
-          </NativeSelect>
-        </Field>
-      </FilterBar>
+            <Field id={searchId} label="Search requests">
+              <input
+                value={searchDraft}
+                onChange={(event) => setSearchDraft(event.target.value)}
+                placeholder="App or Mac name"
+              />
+            </Field>
+            <Field id={stateId} label="Request state">
+              <NativeSelect
+                value={stateFilter ?? ''}
+                onChange={(event) => {
+                  opened.current = 1
+                  setStateFilter(
+                    event.target.value === ''
+                      ? undefined
+                      : (event.target.value as SelfServiceRequestStateFilter),
+                  )
+                }}
+              >
+                <option value="">All requests</option>
+                <option value="awaiting-approval">Awaiting approval</option>
+                <option value="other">Not awaiting approval</option>
+              </NativeSelect>
+            </Field>
+          </FilterBar>
+        </>
+      )}
       {refreshFailed && typeof page !== 'string' ? (
         <DataErrorState
           subject="The latest managed app request states"
@@ -361,6 +416,11 @@ export function ManagedAppRequests({
           }
         />
       ) : null}
+      {renderQueue?.(
+        typeof page === 'string' ? undefined : page,
+        decision,
+        refreshFailed,
+      )}
       {page === 'loading' ? (
         <DataLoadingState label="Loading managed app requests" rows={2} />
       ) : page === 'failed' ? (
@@ -373,7 +433,7 @@ export function ManagedAppRequests({
             </Button>
           }
         />
-      ) : (
+      ) : renderQueue ? null : (
         <Table
           caption="Managed app requests"
           rows={page.items}
@@ -462,40 +522,7 @@ export function ManagedAppRequests({
             {
               key: 'id',
               header: 'Decision',
-              render: (row: SelfServiceRequest) =>
-                row.state === 'awaiting-approval' &&
-                hasCapability('operations.create') ? (
-                  <>
-                    <Button
-                      size="sm"
-                      disabled={busy || refreshFailed}
-                      onClick={() =>
-                        void decide(
-                          () => api.approve(row.id),
-                          selfServiceApproved,
-                        )
-                      }
-                    >
-                      Approve
-                    </Button>{' '}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={busy || refreshFailed}
-                      onClick={() => {
-                        setReason('')
-                        setMessage(null)
-                        setRejecting(row)
-                      }}
-                    >
-                      Reject
-                    </Button>
-                  </>
-                ) : row.approval === 'not-required' ? (
-                  'Not required'
-                ) : (
-                  ''
-                ),
+              render: decision,
             },
           ]}
         />
@@ -535,8 +562,8 @@ export function ManagedAppRequests({
       {rejecting === null ? null : (
         <CreateDialog
           open
-          title={`Reject ${rejecting.itemDisplayName}`}
-          submitLabel="Reject request"
+          title={`${renderQueue ? 'Decline' : 'Reject'} ${rejecting.itemDisplayName}`}
+          submitLabel={renderQueue ? 'Decline request' : 'Reject request'}
           busy={busy}
           submitDisabled={refreshFailed}
           error={message?.failed ? message.text : undefined}

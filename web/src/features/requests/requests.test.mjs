@@ -416,7 +416,10 @@ function renderRequests(
   )
 }
 
-function mountRequestsPage(t, { role, ownerAuthority, capabilities }) {
+function mountRequestsPage(
+  t,
+  { role, ownerAuthority, capabilities, search = '' },
+) {
   const slots = []
   const effects = []
   const internals =
@@ -433,7 +436,7 @@ function mountRequestsPage(t, { role, ownerAuthority, capabilities }) {
   const locationContext = {
     location: {
       pathname: '/software/requests',
-      search: '',
+      search,
       hash: '',
       key: 'requests-test',
       state: null,
@@ -1055,6 +1058,7 @@ test('RequestsPage empty states guard fleet and policy links independently', asy
       role: 'custom',
       ownerAuthority: false,
       capabilities,
+      search: '?view=tools',
     })
     render()
     await setImmediate()

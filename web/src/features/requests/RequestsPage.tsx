@@ -1,4 +1,5 @@
-import { useLivePage } from '../../lib/use-live-page'
+import { pendingHomebrew } from './pending-requests'
+import { accessLost, useLivePage } from '../../lib/use-live-page'
 import { localPageSize } from '../../components/local-table-page'
 import { NativeSelect } from '@m7kni/ui'
 import {
@@ -66,6 +67,7 @@ import { downloadCSV } from '../../lib/download'
 import { globalPopularityLabel } from '../packages/catalogue-enrichment'
 import { ManagedAppRequests } from './ManagedAppRequests'
 import { StoreAppRequests } from './StoreAppRequests'
+import { QueueViews, RequestQueue } from './RequestQueue'
 import './requests.css'
 
 type LoadState = 'loading' | 'ready' | 'partial' | 'failed'
@@ -131,13 +133,29 @@ export function RequestsPage() {
   const [requestMoreFailure, setRequestMoreFailure] =
     useState<ConsoleAPIError | null>(null)
   const [parameters, setParameters] = useSearchParams()
+  const all = parameters.get('view') === 'all'
+  const tools =
+    parameters.get('view') === 'tools' ||
+    Array.from(parameters.keys()).some(
+      (key) =>
+        key.startsWith('catalogue') ||
+        (key.startsWith('request') &&
+          (key !== 'requestState' || parameters.get(key) !== 'pending')),
+    )
+  const apps =
+    !deviceGroupScoped &&
+    !capabilities.appleMDMDisabled &&
+    hasCapability('fleet.read', 'fleet')
   const queryKey = parameters.toString()
   const queries = useMemo(
     () => requestQueriesFromSearchParams(new URLSearchParams(queryKey)),
     [queryKey],
   )
   const catalogueQuery = queries.catalogue
-  const requestQuery = queries.requests
+  const requestQuery = useMemo<CatalogueRequestListQuery>(
+    () => (tools ? queries.requests : all ? {} : { state: 'pending' }),
+    [queries, tools, all],
+  )
   const [catalogueFilterDraft, setCatalogueFilterDraft] =
     useFilterDraft(catalogueQuery)
   const [requestFilterDraft, setRequestFilterDraft] =
@@ -230,7 +248,10 @@ export function RequestsPage() {
     invalidate,
   } = useLivePage(
     mayRead && requestsAvailable && !busy && state !== 'loading',
-    (options) => api.listRequests(requestQuery, options),
+    (options) =>
+      !tools && !all
+        ? pendingHomebrew(api, options)
+        : api.listRequests(requestQuery, options),
     (page) => {
       setRequests(page.items)
       setRequestNextCursor(page.nextCursor)
@@ -272,8 +293,12 @@ export function RequestsPage() {
       }
       try {
         const [catalogueResult, requestsResult] = await Promise.allSettled([
-          api.listCatalogue(catalogueQuery),
-          api.listRequests(requestQuery),
+          tools
+            ? api.listCatalogue(catalogueQuery)
+            : Promise.resolve({ items: [], nextCursor: null }),
+          !tools && !all
+            ? pendingHomebrew(api)
+            : api.listRequests(requestQuery),
         ])
         if (
           !loadRequestGuard.current.isCurrent(loadRequest) ||
@@ -295,6 +320,11 @@ export function RequestsPage() {
           setRequestNextCursor(requestsResult.value.nextCursor)
           setLimits(requestsResult.value.limits)
           setRequestsAvailable(true)
+        } else if (accessLost(requestsResult.reason)) {
+          setRequests([])
+          setLimits(null)
+          setRequestNextCursor(null)
+          setRequestsAvailable(false)
         }
         if (
           catalogueResult.status === 'fulfilled' ||
@@ -329,7 +359,16 @@ export function RequestsPage() {
         return false
       }
     },
-    [api, catalogueQuery, mayRead, requestQuery, received, invalidate],
+    [
+      api,
+      catalogueQuery,
+      mayRead,
+      requestQuery,
+      received,
+      invalidate,
+      tools,
+      all,
+    ],
   )
 
   const loadRef = useRef(load)
@@ -345,12 +384,16 @@ export function RequestsPage() {
     }
   }, [load, invalidate])
 
-  if (!deviceGroupScoped && !mayRead && hasCapability('fleet.read', 'fleet'))
+  const queueNavigation = (
+    <QueueViews view={tools ? 'tools' : all ? 'all' : 'pending'} />
+  )
+  if (!mayRead && apps)
     return (
       <ListPage
         eyebrow="Software"
         title="Software requests"
         description="Managed app and App Store requests from Macs."
+        filters={queueNavigation}
         toolbarActions={
           <RefreshButton
             onClick={() =>
@@ -359,8 +402,18 @@ export function RequestsPage() {
           />
         }
       >
-        <ManagedAppRequests refreshRevision={managedRefreshRevision} />
-        <StoreAppRequests refreshRevision={managedRefreshRevision} />
+        {tools ? (
+          <>
+            <ManagedAppRequests refreshRevision={managedRefreshRevision} />
+            <StoreAppRequests refreshRevision={managedRefreshRevision} />
+          </>
+        ) : (
+          <RequestQueue
+            apps
+            all={all}
+            refreshRevision={managedRefreshRevision}
+          />
+        )}
       </ListPage>
     )
   if (!mayRead)
@@ -621,7 +674,7 @@ export function RequestsPage() {
     )
   }
 
-  const requestFilters = (
+  const requestControls = (
     <FilterBar
       label="Request filters"
       activeFilters={requestFilterChips(requestQuery, applyRequestFilters)}
@@ -708,6 +761,12 @@ export function RequestsPage() {
         </NativeSelect>
       </Field>
     </FilterBar>
+  )
+  const requestFilters = (
+    <>
+      {queueNavigation}
+      {tools && requestControls}
+    </>
   )
   const catalogueFilters = (
     <FilterBar
@@ -800,59 +859,8 @@ export function RequestsPage() {
       </Button>
     </FilterBar>
   )
-  return (
-    <ListPage
-      eyebrow="Software"
-      title="Software requests"
-      description="Homebrew policy requests and managed app installs requested by Macs."
-      about={
-        <p>
-          Approve a Homebrew request to save a policy proposal, or approve and
-          activate it to change future admission for the fleet. Neither queues
-          an install. Approving a managed app request queues an install on the
-          requesting Mac when fresh inventory permits it.
-        </p>
-      }
-      filters={requestFilters}
-      toolbarActions={
-        <>
-          {mayManage ? (
-            <Button
-              icon="plus"
-              disabled={!requestsAvailable || limits === null}
-              onClick={() => openCreateDialog()}
-            >
-              New software request
-            </Button>
-          ) : null}
-          <RefreshButton
-            onClick={() => {
-              setManagedRefreshRevision((revision) => revision + 1)
-              void load(true)
-            }}
-            disabled={busy || state === 'loading'}
-          />
-        </>
-      }
-    >
-      {state === 'partial' &&
-      loadFailure !== null &&
-      ((requestsFailure !== null && requestsAvailable) ||
-        (catalogueFailure !== null && catalogueAvailable)) ? (
-        <PartialFailureState
-          missing="Some request information"
-          failure={loadFailure}
-          capability="catalogue.requests.read"
-          retainedCount={requests.length + catalogue.length}
-          action={
-            <Button variant="outline" size="sm" onClick={() => void load(true)}>
-              Try again
-            </Button>
-          }
-        >
-          {null}
-        </PartialFailureState>
-      ) : null}
+  const catalogueAndFilters = tools ? (
+    <>
       <Panel>
         <header className="ui-panel__header">
           <div className="ui-panel__heading">
@@ -993,8 +1001,12 @@ export function RequestsPage() {
           />
         )}
       </Panel>
-      <ManagedAppRequests refreshRevision={managedRefreshRevision} />
-      <StoreAppRequests refreshRevision={managedRefreshRevision} />
+      {apps && (
+        <>
+          <ManagedAppRequests refreshRevision={managedRefreshRevision} />
+          <StoreAppRequests refreshRevision={managedRefreshRevision} />
+        </>
+      )}
       <Panel>
         <header className="ui-panel__header">
           <div className="ui-panel__heading">
@@ -1103,6 +1115,132 @@ export function RequestsPage() {
           />
         )}
       </Panel>
+    </>
+  ) : null
+  return (
+    <ListPage
+      eyebrow="Software"
+      title="Software requests"
+      description="Review software requests. App Store apps are already approved through their group assignment."
+      about={
+        <p>
+          Approve a Homebrew request to save a policy proposal, or approve and
+          activate it to change future admission for the fleet. Neither queues
+          an install. Approving a managed app request queues an install on the
+          requesting Mac when fresh inventory permits it.
+        </p>
+      }
+      filters={requestFilters}
+      toolbarActions={
+        <>
+          {mayManage ? (
+            <Button
+              icon="plus"
+              disabled={!requestsAvailable || limits === null}
+              onClick={() => openCreateDialog()}
+            >
+              New software request
+            </Button>
+          ) : null}
+          <RefreshButton
+            onClick={() => {
+              setManagedRefreshRevision((revision) => revision + 1)
+              void load(true)
+            }}
+            disabled={busy || state === 'loading'}
+          />
+        </>
+      }
+    >
+      {state === 'partial' &&
+      loadFailure !== null &&
+      ((requestsFailure !== null && requestsAvailable) ||
+        (catalogueFailure !== null && catalogueAvailable)) ? (
+        <PartialFailureState
+          missing="Some request information"
+          failure={loadFailure}
+          capability="catalogue.requests.read"
+          retainedCount={requests.length + catalogue.length}
+          action={
+            <Button variant="outline" size="sm" onClick={() => void load(true)}>
+              Try again
+            </Button>
+          }
+        >
+          {null}
+        </PartialFailureState>
+      ) : null}
+      {tools ? (
+        catalogueAndFilters
+      ) : (
+        <>
+          {state === 'loading' ? (
+            <DataLoadingState label="Loading requests" />
+          ) : null}
+          {liveStatus && <p>{liveStatus}</p>}
+          {!requestsAvailable && state !== 'loading' ? (
+            <RequestSurfaceUnavailable
+              subject="request lifecycle"
+              failure={requestsFailure}
+              onRetry={() => void load(true)}
+            />
+          ) : null}
+          {notice && !createOpen && !rejectionTarget ? (
+            <p role="status">{notice.text}</p>
+          ) : null}
+          <RequestQueue
+            key={all ? 'history' : 'pending'}
+            apps={apps}
+            all={all}
+            refreshRevision={managedRefreshRevision}
+            requests={requests}
+            incomplete={!requestsAvailable || requestsFailure !== null}
+            more={requestNextCursor !== null}
+            decision={(row) =>
+              mayManage && row.state === 'pending' ? (
+                <div className="requests-page__actions">
+                  <Button
+                    disabled={busy || requestsFailure !== null}
+                    onClick={() => void approve(row)}
+                  >
+                    Approve
+                  </Button>
+                  {mayActivatePolicy && (
+                    <Button
+                      variant="secondary"
+                      disabled={busy || requestsFailure !== null}
+                      onClick={() => openActivation(row)}
+                    >
+                      Approve and activate
+                    </Button>
+                  )}
+                  <Button
+                    variant="secondary"
+                    disabled={busy || requestsFailure !== null}
+                    onClick={() => {
+                      setNotice(null)
+                      setRejectionTarget(row)
+                      setRejectionReason('')
+                    }}
+                  >
+                    Decline
+                  </Button>
+                </div>
+              ) : undefined
+            }
+          />
+          {requestMoreFailure && (
+            <p role="alert">
+              More Homebrew requests could not be loaded. Try again.
+            </p>
+          )}
+          {requestNextCursor !== null && (
+            <Button disabled={busy} onClick={() => void loadRequestMore()}>
+              Load more Homebrew requests
+            </Button>
+          )}
+        </>
+      )}
       {mayManage && limits !== null ? (
         <CreateDialog
           open={createOpen}
@@ -1207,11 +1345,11 @@ export function RequestsPage() {
       {mayManage && limits !== null ? (
         <CreateDialog
           open={rejectionTarget !== null}
-          title="Reject software request"
+          title={tools ? 'Reject software request' : 'Decline software request'}
           description={
             rejectionTarget === null ? undefined : (
               <>
-                Reject{' '}
+                {tools ? 'Reject' : 'Decline'}{' '}
                 <IdentifierCopy
                   value={rejectionTarget.identity}
                   label="package identity"
@@ -1220,7 +1358,7 @@ export function RequestsPage() {
               </>
             )
           }
-          submitLabel="Reject request"
+          submitLabel={tools ? 'Reject request' : 'Decline request'}
           busy={busy}
           error={
             notice !== null && notice.failed && rejectionTarget !== null

@@ -122,9 +122,13 @@ async function openAttentionSession(t, capabilities, flags = {}) {
               state.pending || url.searchParams.get('state') !== 'pending'
                 ? [
                     {
-                      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                      requestId: url.searchParams.has('cursor')
+                        ? 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+                        : 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
                       kind: 'formula',
-                      identity: 'homebrew/core/example-tool',
+                      identity: url.searchParams.has('cursor')
+                        ? 'homebrew/core/other-tool'
+                        : 'homebrew/core/example-tool',
                       globalPopularity: null,
                       creator: { kind: 'console-user', userId: 'fixture-user' },
                       justification: 'Required for a fixture',
@@ -138,7 +142,10 @@ async function openAttentionSession(t, capabilities, flags = {}) {
                     },
                   ]
                 : [],
-            nextCursor: state.pending ? 'next-page' : null,
+            nextCursor:
+              state.pending && !url.searchParams.has('cursor')
+                ? 'next-page'
+                : null,
           },
         })
       case managedRequests:
@@ -220,7 +227,7 @@ test(
         .filter({
           has: page.getByRole('link', { name: softwareFinding, exact: true }),
         })
-        .getByRole('cell', { name: '2+', exact: true }),
+        .getByRole('cell', { name: '3', exact: true }),
     ).toBeVisible()
     await check(
       remediationLink,
@@ -241,11 +248,15 @@ test(
     await requestsLink.click()
     await check(page).toHaveURL(/\/software\/requests\?requestState=pending$/u)
     await check(
-      content.getByRole('table', { name: 'Catalogue request lifecycle' }),
+      content.getByRole('table', { name: 'Software requests' }),
     ).toContainText('homebrew/core/example-tool')
     await check(
-      content.getByRole('table', { name: 'Managed app requests' }),
+      content.getByRole('table', { name: 'Software requests' }),
     ).toContainText('Example Tool')
+    await check(
+      content.getByRole('table', { name: 'Software requests' }),
+    ).toContainText('homebrew/core/other-tool')
+    await check(content.getByText('3 awaiting approval')).toBeVisible()
     await page.goBack()
     await remediationLink.click()
     await check(page).toHaveURL(/\/compliance\/remediation$/u)
