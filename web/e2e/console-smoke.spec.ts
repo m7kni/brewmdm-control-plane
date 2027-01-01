@@ -10969,6 +10969,101 @@ async function installMDMSoftwareFixture(
   }
 }
 
+test('retired fleet records stay outside the default count and carry status in search', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await seedSearchProof(page)
+  const name = 'Fixture shared Mac'
+  const active = { ...device, name, deviceName: name, liveness: 'current' }
+  const previousContact = '2026-08-01T08:00:00Z'
+  const retiredAt = '2026-08-05T08:00:00Z'
+  const retired = {
+    ...active,
+    id: '44444444-4444-4444-8444-444444444444',
+    lastSeenAt: previousContact,
+    authorityStatus: 'revoked',
+    liveness: null,
+    revokedAt: retiredAt,
+    retiredAt,
+    retiredByOwnerUserId: owner.userId,
+  }
+  await page.route(
+    (url) => url.pathname === '/api/v1/devices',
+    (route) => {
+      const filter = new URL(route.request().url()).searchParams.get('retired')
+      const items =
+        filter === 'false'
+          ? [active]
+          : filter === 'true'
+            ? [retired]
+            : [retired, active]
+      return route.fulfill({
+        json: {
+          ...ownerReadResponseFixtures.listDevices,
+          items,
+          nextCursor: null,
+        },
+      })
+    },
+  )
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/ade-devices',
+    (route) => {
+      const result = {
+        ...ownerReadResponseFixtures['ade.list'],
+        devices: [],
+        nextCursor: null,
+      }
+      return route.fulfill({
+        json:
+          new URL(route.request().url()).searchParams.get('view') === 'filtered'
+            ? { ...result, fleetNoProfileCount: 0 }
+            : result,
+      })
+    },
+  )
+  await page.goto('/devices')
+  const table = page.getByRole('table', { name: 'All devices' })
+  await expect(table.getByRole('link', { name, exact: true })).toHaveCount(1)
+  await expect(table.getByRole('link', { name, exact: true })).toHaveAttribute(
+    'href',
+    new RegExp(`^/devices/${active.id}`),
+  )
+  await expect(
+    page.getByText('1 loaded · 1 matching', { exact: true }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Retired', exact: true }).first().click()
+  await expect(table.getByRole('link', { name, exact: true })).toHaveAttribute(
+    'href',
+    new RegExp(`^/devices/${retired.id}`),
+  )
+  await expect(
+    page.getByText('1 loaded · 1 matching', { exact: true }),
+  ).toBeVisible()
+
+  await page.getByRole('button', { name: /^Search/u }).click()
+  const search = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  const field = search.getByRole('combobox')
+  await field.fill(name)
+  const rows = search.getByRole('option').filter({ hasText: name })
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('Current')
+  await expect(rows.first().locator('time')).toHaveAttribute(
+    'datetime',
+    new Date(active.lastSeenAt).toISOString(),
+  )
+  await expect(rows.last()).toContainText('Retired')
+  await expect(rows.last().locator('time')).toHaveAttribute(
+    'datetime',
+    new Date(previousContact).toISOString(),
+  )
+  await field.press('Enter')
+  await expect(page).toHaveURL(
+    (url) => url.pathname === `/devices/${active.id}`,
+  )
+})
+
 test('Devices reloads server views in another browser and imports local views without replacing them', async ({
   page,
   isolatedPage,
