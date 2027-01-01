@@ -519,7 +519,11 @@ func TestConformancePreviewUsesSavedSerialMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		if err := tx.Rollback(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			t.Error(err)
+		}
+	}()
 	for _, id := range []string{first, second} {
 		changes, err := service.PreviewHomebrewConformance(ctx, tx, owner, uuid.MustParse(id), "compliant", time.Now())
 		if err != nil {
