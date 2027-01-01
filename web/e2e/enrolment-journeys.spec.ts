@@ -10,7 +10,13 @@ const id = '11111111-1111-4111-8111-111111111111'
 
 async function installEnrolmentFixture(
   page: Page,
-  { retirementAvailable = true } = {},
+  {
+    retirementAvailable = true,
+    role = 'owner',
+  }: {
+    retirementAvailable?: boolean
+    role?: 'owner' | 'custom'
+  } = {},
 ) {
   const writes: string[] = []
   await page.route('**/*', (route) => {
@@ -32,9 +38,10 @@ async function installEnrolmentFixture(
           authenticated: true,
           userId: id,
           displayName: 'Fixture operator',
-          role: 'owner',
-          ownerAuthority: true,
-          capabilities: roles.owner,
+          role,
+          ownerAuthority: role === 'owner',
+          capabilities:
+            role === 'owner' ? roles.owner : ['fleet.read', 'device.approve'],
           scope: 'general',
           idleExpiresAt: '2099-12-10T12:00:00Z',
           absoluteExpiresAt: '2099-12-10T13:00:00Z',
@@ -44,6 +51,8 @@ async function installEnrolmentFixture(
       return route.fulfill({
         json: { readAt: at, pending: false, certificate: null },
       })
+    if (url.pathname === '/api/v1/mdm/ade/token-status')
+      return route.fulfill({ json: { asOf: at, token: null } })
     if (url.pathname === '/api/v1/mdm/enrolment-profiles')
       return route.fulfill({
         json: {
@@ -86,6 +95,77 @@ async function installEnrolmentFixture(
   return writes
 }
 
+test('Add a device recommends one path and names missing setup first', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const writes = await installEnrolmentFixture(page)
+  await page.goto('/devices/enrolment')
+  const content = page.locator('#console-content')
+  const situations = content.getByRole('group', {
+    name: 'What are you adding?',
+  })
+  await expect(situations).toBeInViewport()
+  await situations
+    .getByRole('link', { name: 'Bought through Apple or a reseller' })
+    .click()
+  await content
+    .getByRole('group', { name: 'Platform' })
+    .getByRole('link', { name: 'Mac', exact: true })
+    .click()
+  const automated = content.getByRole('region', {
+    name: 'Automated enrolment for Macs',
+  })
+  await expect(automated.getByRole('status')).toHaveText([
+    'The Apple push certificate is missing. Check the Apple push certificate.',
+    /The Apple Business server token is missing/,
+  ])
+  await expect(
+    automated.getByText('Assign the device to this server in Apple Business.'),
+  ).toBeVisible()
+  await expect(
+    content.getByRole('heading', { name: /manual MDM profile/ }),
+  ).toHaveCount(0)
+
+  await situations.getByRole('link', { name: 'Already in use' }).click()
+  await content
+    .getByRole('group', { name: 'Platform' })
+    .getByRole('link', { name: 'Mac', exact: true })
+    .click()
+  await expect(
+    content.getByText('Agent, MDM or both.', { exact: true }),
+  ).toBeVisible()
+  await expect(automated).toHaveCount(0)
+  await expect(
+    content.getByRole('link', { name: 'Open the Mac enrolment page' }),
+  ).toHaveAttribute('href', '/enrol')
+  expect(writes).toEqual([])
+})
+
+test('Add a device names the reduced-role prerequisite before manual steps', async ({
+  page,
+}) => {
+  const writes = await installEnrolmentFixture(page, { role: 'custom' })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/devices/enrolment')
+  const content = page.locator('#console-content')
+  await content.getByRole('link', { name: 'No Apple Business account' }).click()
+  await content
+    .getByRole('link', { name: 'iPhone or iPad', exact: true })
+    .click()
+  const manual = content.getByRole('region', {
+    name: 'Enrol an iPhone or iPad with a manual MDM profile',
+  })
+  await expect(manual.getByText('MDM only.', { exact: true })).toBeInViewport()
+  await expect(manual.getByRole('status')).toHaveText([
+    'An active Apple push certificate is required.',
+    'Your current role does not include permission to issue enrolment profiles.',
+  ])
+  await expect(manual.getByRole('button', { name: /Download/ })).toHaveCount(0)
+  expect(writes).toEqual([])
+})
+
 test('mobile enrolment preserves the selected method across Apple setup and issued profiles', async ({
   page,
 }) => {
@@ -109,9 +189,9 @@ test('mobile enrolment preserves the selected method across Apple setup and issu
   await expect(back).toHaveAttribute('href', add)
   await back.click()
   await expect(page).toHaveURL(add)
-  const method = content.getByRole('group', { name: 'Method' })
+  const situation = content.getByRole('group', { name: 'What are you adding?' })
   await expect(
-    method.getByRole('link', { name: 'Manual MDM profile' }),
+    situation.getByRole('link', { name: 'No Apple Business account' }),
   ).toHaveAttribute('aria-current', 'true')
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
 
@@ -168,7 +248,7 @@ test('Mac requests and Linux check-in are reachable from Add a device', async ({
     content.getByRole('link', { name: 'All devices', exact: true }),
   ).toHaveAttribute('href', '/devices?platform=macos')
   await content
-    .getByRole('group', { name: 'Platform' })
+    .getByRole('group', { name: 'What are you adding?' })
     .getByRole('link', { name: 'Linux' })
     .click()
   await expect(

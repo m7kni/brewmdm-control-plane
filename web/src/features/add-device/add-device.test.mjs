@@ -234,28 +234,20 @@ test('Add a device starts with the situation and puts the result and requirement
   assert.doesNotMatch(noAccount, /<p[^>]*>Method<\/p>/)
 })
 
-test('the first screen asks for a platform and has no second tab strip or Mac-only prose', () => {
+test('the first screen links to each situation and waits for a device choice', () => {
   const markup = render('')
   assert.match(markup, /<h1[^>]*>Add a device<\/h1>/)
   assert.match(markup, /role="group"[^>]*aria-labelledby/)
-  assert.match(markup, />Platform<\/p>/)
-  for (const label of ['Mac', 'iPhone or iPad', 'Apple TV', 'Apple Vision'])
-    assert.match(
-      markup,
-      new RegExp(`add-device__choice-label">${label}</span>`),
-    )
   const links = choices(markup)
-  assert.equal(links.length, 5)
-  // Nothing is chosen yet, and each choice is a real address.
+  assert.equal(links.length, 4)
   for (const link of links) assert.doesNotMatch(link, /aria-current/)
-  assert.match(
-    links[0],
-    /href="\/devices\/enrolment\?platform=mac&amp;method=profile"/,
-  )
-  assert.match(
-    links[1],
-    /href="\/devices\/enrolment\?platform=ios&amp;method=profile"/,
-  )
+  for (const situation of ['bought', 'in-use', 'manual'])
+    assert.ok(
+      links.some((link) =>
+        link.includes(`href="/devices/enrolment?situation=${situation}"`),
+      ),
+    )
+  assert.match(links[3], /platform=linux&amp;method=agent/)
   assert.doesNotMatch(markup, /aria-label="Enrolment sections"/)
   assert.doesNotMatch(markup, /type="radio"/)
   assert.doesNotMatch(markup, /Macs that completed enrolment proof/)
@@ -281,20 +273,29 @@ test('enrolment work is reachable before choosing a platform, without widening a
   assert.deepEqual(links(['fleet.read']), expected.slice(0, 3))
 })
 
-test('choosing iPhone or iPad offers the manual profile, Account-driven enrolment and Automated, and the iPad download is on the screen', () => {
+test('a situation determines the iPhone or iPad path and an existing profile link still works', () => {
+  for (const [situation, method] of [
+    ['bought', 'automated'],
+    ['in-use', 'account-driven'],
+    ['manual', 'profile'],
+  ]) {
+    const markup = render(`?situation=${situation}`)
+    assert.match(markup, />Platform<\/p>/)
+    assert.doesNotMatch(markup, />Method<\/p>/)
+    assert.ok(
+      choices(markup).some((link) =>
+        link.includes(`platform=ios&amp;method=${method}`),
+      ),
+    )
+    assert.doesNotMatch(markup, /Download iPhone\/iPad enrolment profile/)
+  }
   const markup = render('?platform=ios')
-  assert.match(markup, />Method<\/p>/)
-  const links = choices(markup)
-  assert.equal(links.length, 8)
-  assert.doesNotMatch(markup, />Agent</)
-  assert.match(markup, />Manual MDM profile</)
-  assert.match(markup, />Account-driven enrolment</)
-  assert.match(markup, />Automated</)
-  // The platform and the unspecified method (the manual profile) are current.
-  const current = links.filter((link) => /aria-current="true"/.test(link))
+  const current = choices(markup).filter((link) =>
+    /aria-current="true"/.test(link),
+  )
   assert.equal(current.length, 2)
-  assert.match(current[0], /platform=ios/)
-  assert.match(current[1], /method=profile/)
+  assert.match(current[0], /situation=manual/)
+  assert.match(current[1], /platform=ios&amp;method=profile/)
   assert.match(markup, /Download iPhone\/iPad enrolment profile/)
   assert.doesNotMatch(markup, /Download macOS enrolment profile/)
   assert.ok(markup.includes(expiry))
@@ -306,10 +307,11 @@ test('a Mac can enrol by the manual profile: the macOS download and its challeng
   assert.match(markup, /Download macOS enrolment profile/)
   assert.doesNotMatch(markup, /Download iPhone\/iPad enrolment profile/)
   assert.ok(markup.includes(expiry))
-  assert.match(markup, />Agent</)
-  assert.match(markup, />Manual MDM profile</)
-  assert.match(markup, />Account-driven enrolment</)
-  assert.match(markup, />Automated</)
+  assert.match(markup, /MDM only/)
+  assert.doesNotMatch(
+    markup,
+    /Enrol a Mac with the agent|Account-driven enrolment for|Automated enrolment for/,
+  )
   // After installing, the Mac is found in the enrolled device list.
   assert.match(markup, /href="\/devices\/enrolment\/mdm"/)
 })
@@ -562,6 +564,20 @@ test(
       return route.fulfill({ status: 404, json: { error: 'not-found' } })
     })
     await page.goto(`${origin}/devices/enrolment`)
+    const situations = page.getByRole('group', {
+      name: 'What are you adding?',
+      exact: true,
+    })
+    const manual = situations.getByRole('link', {
+      name: 'No Apple Business account',
+    })
+    await expect(manual).toHaveAccessibleDescription(
+      'Install a manual MDM profile on an Apple device.',
+    )
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(manual).toBeInViewport()
+    await manual.click()
     const platforms = page.getByRole('group', { name: 'Platform', exact: true })
     const mac = platforms.getByRole('link', { name: 'Mac', exact: true })
     await expect(mac).toHaveAccessibleDescription('macOS computers.')
@@ -576,13 +592,9 @@ test(
       `${origin}/devices/enrolment?platform=mac&method=profile`,
     )
     await expect(mac).toHaveAttribute('aria-current', 'true')
-    const profile = page
-      .getByRole('group', { name: 'Method', exact: true })
-      .getByRole('link', { name: 'Manual MDM profile', exact: true })
-    await expect(profile).toHaveText('Manual MDM profile')
-    await expect(profile).toHaveAccessibleDescription(
-      'Download an enrolment profile and install it on the device.',
-    )
+    await expect(manual).toHaveAttribute('aria-current', 'true')
+    await expect(page.getByRole('group', { name: 'Method' })).toHaveCount(0)
+    await expect(page.getByText('MDM only.', { exact: true })).toBeInViewport()
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText([
       'Add a device',
