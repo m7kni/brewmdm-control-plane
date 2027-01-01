@@ -289,6 +289,7 @@ export function UpgradeSafetyForm({
           </NativeSelect>
         </Field>
         <Button
+          variant="secondary"
           type="button"
           disabled={selection === undefined}
           onClick={() => {

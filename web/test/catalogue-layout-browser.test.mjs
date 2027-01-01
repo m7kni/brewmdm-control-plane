@@ -58,9 +58,14 @@ async function install(page, origin) {
 
 async function show(page, origin, path) {
   await page.goto(origin + path)
+  const alerts = page.getByRole('button', { name: /^Platform health WARN/u })
+  await expect(alerts).toBeInViewport()
+  await alerts.click()
   await expect(
-    page.getByRole('region', { name: 'Platform health needs attention' }),
+    page.getByRole('dialog').getByText(/OSV advisory provider is failing/u),
   ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
   await page.evaluate(async () => {
     await document.fonts.ready
   })

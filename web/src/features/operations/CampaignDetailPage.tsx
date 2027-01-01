@@ -27,11 +27,12 @@ import {
   type CampaignV1,
   type OperationsApiClient,
 } from './operations-api'
-import { OperationsPermissionDenied, operationLabel } from './operation-view'
 import {
-  caskUpgradePolicyLabel,
-  operationStatePresentation,
-} from './operation-presentation'
+  OperationStateBadge,
+  OperationsPermissionDenied,
+  operationLabel,
+} from './operation-view'
+import { caskUpgradePolicyLabel } from './operation-presentation'
 import { listFailure } from './list-query-state'
 import './operations.css'
 
@@ -438,7 +439,7 @@ export function CampaignProgress({
             {
               key: 'state',
               header: 'State',
-              render: (child) => operationStatePresentation(child),
+              render: (child) => <OperationStateBadge operation={child} />,
             },
             {
               key: 'targetCounts',

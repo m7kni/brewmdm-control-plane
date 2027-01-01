@@ -52,6 +52,7 @@ export function bulkDestructivePhrase(
 export function BulkDestructiveDialog({
   action,
   targets,
+  reviewNotes,
   api,
   busy,
   setBusy,
@@ -60,6 +61,7 @@ export function BulkDestructiveDialog({
 }: {
   readonly action: DestructiveAction
   readonly targets: readonly BulkDestructiveTarget[]
+  readonly reviewNotes?: ReactNode
   readonly api: Pick<
     OwnerApiClient,
     'queueDestructiveCommand' | 'getMDMCommandHistory'
@@ -240,6 +242,7 @@ export function BulkDestructiveDialog({
       }}
       onConfirm={() => void confirm()}
     >
+      {reviewNotes}
       {busy ? (
         <p role="status">{`Sending MDM commands: ${processed} of ${count} devices processed.`}</p>
       ) : null}

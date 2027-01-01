@@ -1871,16 +1871,18 @@ test('operation target dispositions stay visible without access to the narrowed 
   )
   const withoutFleet = render(false)
   assert.doesNotMatch(withoutFleet, /href="\/devices\//)
-  assert.match(withoutFleet, /Disposition: Failed<\/span>/)
+  assert.match(withoutFleet, /<\/span>Failed<\/span>/)
+  assert.doesNotMatch(withoutFleet, /Disposition: Failed/)
   assert.match(withoutFleet, /ui-machine-value[^>]*>endpoint-a<\/code>/)
   assert.match(
     markup,
     /<a[^>]*><code[^>]*ui-machine-value[^>]*>endpoint-a<\/code><\/a>/,
   )
-  assert.match(markup, /Disposition: Failed<\/span>/)
+  assert.match(markup, /<\/span>Failed<\/span>/)
+  assert.doesNotMatch(markup, /Disposition: Failed/)
   assert.match(
     markup,
-    /class="ui-badge ui-badge--danger"[^>]*>[\s\S]*Disposition: Failed<\/span>/,
+    /class="ui-badge ui-badge--danger"><span[^>]+><\/span>Failed<\/span>/,
   )
 })
 
@@ -1917,7 +1919,11 @@ test('failed operation status and process exit stay distinct; attempts use the r
       }),
     ),
   )
-  assert.match(list, /Operation: Completed with failures/)
+  assert.match(
+    list,
+    /ui-badge--danger"><span[^>]+><\/span>Completed with failures<\/span>/,
+  )
+  assert.doesNotMatch(list, /Operation: Completed with failures/)
   const detail = renderToStaticMarkup(
     createElement(
       MemoryRouter,
@@ -1931,7 +1937,11 @@ test('failed operation status and process exit stay distinct; attempts use the r
       }),
     ),
   )
-  assert.match(detail, /Operation: Completed with failures/)
+  assert.match(
+    detail,
+    /ui-badge--danger"><span[^>]+><\/span>Completed with failures<\/span>/,
+  )
+  assert.doesNotMatch(detail, /Operation: Completed with failures/)
   assert.match(detail, /Process exit: status 0; target outcome: Failed/)
   assert.doesNotMatch(detail, /Termination: Completed successfully/)
 })
@@ -2032,7 +2042,11 @@ test('the operation list shows a segmented progress meter beside the failure-nam
     /aria-valuetext="Succeeded: 3, Failed: 1, Running: 1, Queued: 1"/,
   )
   assert.match(markup, /4\/6 · 66%/)
-  assert.match(markup, /Operation: Completed with failures/)
+  assert.match(
+    markup,
+    /ui-badge--danger"><span[^>]+><\/span>Completed with failures<\/span>/,
+  )
+  assert.doesNotMatch(markup, /Operation: Completed with failures/)
   // Targets outside the meter stay visible rather than being folded into it.
   assert.match(markup, /2<\/strong> cancelled/)
 })
@@ -2203,7 +2217,7 @@ test('an operation opened from the audit timeline falls back to Operations witho
   assert.doesNotMatch(markup, /Back to Audit log/)
 })
 
-test('operation detail shows target-count segmented progress, absolute UTC time and only the actions the server would accept', () => {
+test('operation detail shows target-count progress, local time with UTC on hover and permitted actions', () => {
   const operation = {
     ...sampleOperation(),
     createdAt: 1786064400,
@@ -2232,7 +2246,20 @@ test('operation detail shows target-count segmented progress, absolute UTC time 
       }),
     ),
   )
-  assert.match(markup, /title="7 Aug 2026, 01:00:00 UTC"/)
+  const createdAt = '2026-08-07T01:00:00.000Z'
+  const localTime = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(createdAt))
+  assert.ok(
+    markup.includes(
+      `dateTime="${createdAt}" title="7 Aug 2026, 01:00:00 UTC">${localTime}</time>`,
+    ),
+  )
   assert.match(markup, /aria-valuemax="6"/)
   assert.match(markup, /aria-valuenow="4"/)
   assert.match(markup, /aria-valuetext="Succeeded: 3, Failed: 1, Queued: 2"/)
@@ -3066,4 +3093,40 @@ test('completed failures group the device cause across pages and explain unchang
   assert.doesNotMatch(markup, /No diagnostic summary/)
   cause.outcome = 'untrusted'
   await assert.rejects(api.getOperation(operation.operationId))
+})
+
+test('operation outcomes distinguish success, partial completion, failure and activity', () => {
+  const seed = sampleOperation()
+  for (const [state, count, tone, label] of [
+    ['terminal', 'succeeded', 'success', 'Complete'],
+    ['terminal', 'failed', 'danger', 'Completed with failures'],
+    ['terminal', 'expired', 'warn', 'Settled with targets not completed'],
+    ['active', 'running', 'info', 'Active'],
+    ['cancelled', 'cancelled', 'neutral', 'Cancelled'],
+  ]) {
+    const operation = {
+      ...seed,
+      state,
+      targetCounts: { ...seed.targetCounts, [count]: 1 },
+    }
+    const markup = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(OperationsTable, {
+          items: [operation],
+          mayCancel: false,
+          busy: false,
+          onCancel: () => undefined,
+          sort: { key: 'createdAt', direction: 'descending' },
+          onSortChange: () => undefined,
+        }),
+      ),
+    )
+    assert.match(
+      markup,
+      new RegExp(`ui-badge--${tone}"><span[^>]+></span>${label}</span>`),
+    )
+    assert.doesNotMatch(markup, /Operation: /)
+  }
 })

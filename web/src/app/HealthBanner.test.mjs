@@ -99,9 +99,13 @@ for (const [label, role, grants, openWarnings] of [
         }
       })
       await page.goto(`${origin}/devices`)
-      const banner = page.getByRole('region', {
-        name: 'Platform health needs attention',
+      const pill = page.getByRole('button', {
+        name: 'Platform health WARN 5 need attention, open alerts',
       })
+      await expect(pill).toBeVisible()
+      const banner = page.getByRole('dialog', { name: 'Platform alerts' })
+      await pill.click()
+      await expect(banner.getByRole('listitem')).toHaveCount(5)
       const warningLink = (name) =>
         banner.getByRole('listitem').filter({ hasText: name }).getByRole('link')
       for (const [name] of warnings)
@@ -123,12 +127,6 @@ for (const [label, role, grants, openWarnings] of [
       )
 
       if (label !== 'all destinations') return
-      const pill = page.getByRole('link', {
-        name: 'Platform health WARN 5 need attention, open System settings',
-        exact: true,
-      })
-      await expect(pill).toHaveText('WARN 5 need attention')
-      await expect(pill).toHaveAttribute('href', '/settings/system')
       await warningLink('OSV advisory provider').click()
       await expect(page).toHaveURL(`${origin}/software/vulnerabilities`)
       await page.getByRole('button', { name: 'About this page' }).click()
@@ -136,6 +134,10 @@ for (const [label, role, grants, openWarnings] of [
         page.getByText(/Findings from mapped Homebrew packages/u),
       ).toBeVisible()
       await page.keyboard.press('Escape')
+      await expect(page.locator('#console-content')).toContainText(
+        'OSV advisory provider is failing.',
+      )
+      await pill.click()
       await warningLink('Apple Business API key').click()
       await expect(page).toHaveURL(
         `${origin}/settings#apple-business-connection`,
@@ -143,6 +145,7 @@ for (const [label, role, grants, openWarnings] of [
       await expect(
         page.getByRole('region', { name: 'Apple Business connection' }),
       ).toBeVisible()
+      await pill.click()
       await warningLink('Apps and Books token').click()
       await expect(page).toHaveURL(`${origin}/settings/apps-and-books`)
       await expect(

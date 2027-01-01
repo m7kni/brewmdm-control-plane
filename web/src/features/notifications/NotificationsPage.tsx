@@ -173,7 +173,7 @@ export function SinkActions({
     <div className="ui-panel__actions">
       {sink.pausedAt !== null && onResume ? (
         <Button
-          variant="primary"
+          variant="secondary"
           size="sm"
           disabled={locked}
           onClick={onResume}

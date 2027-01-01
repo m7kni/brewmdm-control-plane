@@ -417,20 +417,7 @@ export function PackageFleetHistory({
     {
       key: 'changeKind',
       header: 'Change',
-      render: (event) => (
-        <Badge
-          tone={
-            event.changeKind === 'added'
-              ? 'success'
-              : event.changeKind === 'removed'
-                ? 'warn'
-                : 'info'
-          }
-          dot
-        >
-          Package: {event.changeKind}
-        </Badge>
-      ),
+      render: (event) => <Badge tone="outline">{event.changeKind}</Badge>,
       sortKey: 'changeKind',
     },
     {

@@ -107,7 +107,7 @@ function CategoryEditor({
   return (
     <div className="package-categories">
       <p>
-        <Badge tone={record.overridden ? 'warn' : 'neutral'} dot>
+        <Badge tone="outline">
           {record.overridden
             ? 'Categories: corrected'
             : 'Categories: automatic'}

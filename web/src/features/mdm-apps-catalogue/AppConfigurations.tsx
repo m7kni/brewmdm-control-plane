@@ -398,7 +398,10 @@ export function AppConfigurations({
                   ]}
                 />
                 {page.next && (
-                  <Button onClick={() => setAfter(page.next ?? '')}>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setAfter(page.next ?? '')}
+                  >
                     Next page
                   </Button>
                 )}
@@ -698,6 +701,7 @@ function ConfigurationTargets({
             />
             {page.next && (
               <Button
+                variant="secondary"
                 disabled={!ready || busy}
                 onClick={() => {
                   paginated.current = true
