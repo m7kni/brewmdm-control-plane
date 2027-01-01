@@ -22,6 +22,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -338,6 +339,12 @@ func containmentViolation(outcome protocol.HomebrewContainmentOutcomeV1) bool {
 		outcome == protocol.HomebrewContainmentOutcomeV1ContainmentUnknown
 }
 
+// Violation identifies the report that last set the sticky posture.
+type Violation struct {
+	ExecutionID string `json:"executionId"`
+	Outcome     string `json:"outcome"`
+}
+
 type DeviceCompliance struct {
 	DeviceID          string     `json:"deviceId"`
 	Status            string     `json:"status"`
@@ -345,6 +352,7 @@ type DeviceCompliance struct {
 	LastViolationAt   *time.Time `json:"lastViolationAt"`
 	LatestExecutionID *string    `json:"latestExecutionId"`
 	LatestOutcome     *string    `json:"latestOutcome"`
+	LatestViolation   *Violation `json:"latestViolation,omitempty"`
 }
 
 func (service *Service) Read(ctx context.Context, session auth.Session, deviceID string) (DeviceCompliance, error) {
@@ -362,12 +370,23 @@ func (service *Service) Read(ctx context.Context, session auth.Session, deviceID
 			return ErrUnavailable
 		}
 		queries := compliancedb.New(tx)
-		err = auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.FleetRead)
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}
 		if err != nil {
 			return ErrUnavailable
+		}
+		decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("compliance.read", authz.FleetRead),
+			devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device})
+		if err != nil {
+			return ErrUnavailable
+		}
+		if decision.Result == auth.Invisible {
+			return ErrNotFound
+		}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
 		}
 		row, err := queries.GetDeviceCompliance(ctx, pgconv.UUID(device))
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -391,6 +410,9 @@ func (service *Service) Read(ctx context.Context, session auth.Session, deviceID
 		result.LatestOutcome = &latestOutcome
 		result.FirstViolationAt = optionalTime(row.FirstViolationAt)
 		result.LastViolationAt = optionalTime(row.LastViolationAt)
+		if row.ViolationExecutionID != "" {
+			result.LatestViolation = &Violation{ExecutionID: row.ViolationExecutionID, Outcome: row.ViolationOutcome}
+		}
 		if result.Status == "compliant" && (result.FirstViolationAt != nil || result.LastViolationAt != nil) ||
 			result.Status == "non-compliant" && (result.FirstViolationAt == nil || result.LastViolationAt == nil) {
 			return ErrUnavailable

@@ -20,9 +20,20 @@ type Querier interface {
 	//GetDeviceCompliance
 	//
 	//  SELECT endpoint.id AS device_id, state.status, state.first_violation_at,
-	//         state.last_violation_at, state.latest_execution_id, state.latest_outcome
+	//         state.last_violation_at, state.latest_execution_id, state.latest_outcome,
+	//         COALESCE(violation.execution_id::text, '')::text AS violation_execution_id,
+	//         COALESCE(violation.outcome, '')::text AS violation_outcome
 	//  FROM managed_endpoints AS endpoint
 	//  LEFT JOIN device_homebrew_compliance_state AS state ON state.device_id = endpoint.id
+	//  LEFT JOIN LATERAL (
+	//      SELECT report.execution_id, report.outcome
+	//      FROM homebrew_containment_reports AS report
+	//      WHERE state.status = 'non-compliant' AND report.device_id = state.device_id
+	//        AND report.accepted_at = state.last_violation_at
+	//        AND report.outcome IN ('containment-breach', 'containment-unknown')
+	//      ORDER BY report.execution_id
+	//      LIMIT 1
+	//  ) AS violation ON true
 	//  WHERE endpoint.id = $1
 	GetDeviceCompliance(ctx context.Context, deviceID pgtype.UUID) (GetDeviceComplianceRow, error)
 	//InsertContainmentReport

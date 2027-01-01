@@ -1465,6 +1465,10 @@ export interface HomebrewCompliance {
   readonly lastViolationAt: string | null
   readonly latestExecutionId: string | null
   readonly latestOutcome: HomebrewContainmentOutcome | null
+  readonly latestViolation?: {
+    readonly executionId: string
+    readonly outcome: 'containment-breach' | 'containment-unknown'
+  }
 }
 
 export type DiagnosticsLevel = 'error' | 'info' | 'debug'
@@ -5161,9 +5165,14 @@ function bindHomebrewInventory(value: unknown, deviceId: string): HomebrewInvent
 }
 
 function parseHomebrewCompliance(value: unknown): HomebrewCompliance {
-  const record = exactResponseRecord(value, ['deviceId', 'status', 'firstViolationAt', 'lastViolationAt', 'latestExecutionId', 'latestOutcome'])
+  const record = responseRecord(value, ['deviceId', 'status', 'firstViolationAt', 'lastViolationAt', 'latestExecutionId', 'latestOutcome'], ['latestViolation'])
   if (!isUUID(record.deviceId) || !isComplianceStatus(record.status) || !isNullableTimestamp(record.firstViolationAt) || !isNullableTimestamp(record.lastViolationAt) ||
       !(record.latestExecutionId === null || isUUID(record.latestExecutionId)) || !(record.latestOutcome === null || isContainmentOutcome(record.latestOutcome))) throw ConsoleAPIError.invalidResponse()
+  if (Object.hasOwn(record, 'latestViolation')) {
+    const violation = exactResponseRecord(record.latestViolation, ['executionId', 'outcome'])
+    if (record.status !== 'non-compliant' || record.lastViolationAt === null ||
+        !isUUID(violation.executionId) || (violation.outcome !== 'containment-breach' && violation.outcome !== 'containment-unknown')) throw ConsoleAPIError.invalidResponse()
+  }
   return record as unknown as HomebrewCompliance
 }
 

@@ -3170,6 +3170,10 @@ func addOwnerWaveTwoOpenAPI(document, paths map[string]any) {
 			"firstViolationAt":  nullableString("date-time"),
 			"lastViolationAt":   nullableString("date-time"),
 			"latestExecutionId": nullableString("uuid"),
+			"latestViolation": closedOpenAPIObject([]string{"executionId", "outcome"}, map[string]any{
+				"executionId": map[string]any{"type": "string", "format": "uuid"},
+				"outcome":     map[string]any{"type": "string", "enum": []string{"containment-breach", "containment-unknown"}},
+			}),
 			"latestOutcome": map[string]any{"type": []string{"string", "null"}, "enum": []any{
 				nil, "policy-unavailable-or-corrupt", "target-denied", "prediction-unavailable-or-ambiguous",
 				"predicted-member-denied", "pre-state-changed", "executed-contained",
