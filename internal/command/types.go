@@ -123,7 +123,19 @@ type AuthorityTerminalization struct {
 	At         time.Time
 }
 
+type FailureCause struct {
+	Outcome         string `json:"outcome"`
+	Platform        string `json:"platform"`
+	PolicyUnchanged bool   `json:"policyUnchanged"`
+}
+
+type FailureGroup struct {
+	FailureCause
+	Count int64 `json:"count"`
+}
+
 type TargetView struct {
+	FailureCause        *FailureCause
 	EndpointID          string
 	State               TargetState
 	AttemptCount        int64
@@ -143,6 +155,7 @@ type TargetCounts struct {
 }
 
 type OperationView struct {
+	FailureGroups    []FailureGroup
 	Request          protocol.OperationRequestV1
 	ExpiresAt        time.Time
 	Counts           TargetCounts
@@ -172,12 +185,12 @@ type ListInput struct {
 // cursor coordinate remains separate in ListInput so it cannot be confused
 // with a caller supplied temporal boundary.
 type ListFilter struct {
-	State      string
-	EndpointID string
-	From, To   *time.Time
-	Search     string
-	Sort       OperationListSort
-	Direction  OperationSortDirection
+	State                 string
+	EndpointID            string
+	From, To, CompletedBy *time.Time
+	Search                string
+	Sort                  OperationListSort
+	Direction             OperationSortDirection
 }
 
 type OperationListSort string

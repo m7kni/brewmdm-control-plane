@@ -11,6 +11,7 @@ export function operationsReturnHref(state: unknown): string {
 
 const operationListReturnKeys = [
   'state',
+  'completedBy',
   'endpointId',
   'endpointSearch',
   'from',

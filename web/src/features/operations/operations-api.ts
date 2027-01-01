@@ -1,3 +1,4 @@
+import { complianceOutcomes } from '../../lib/homebrew-outcomes'
 import {
   parseSkippedTargets,
   type SkippedTarget,
@@ -154,7 +155,17 @@ export interface OperationTransitionEvidenceV1<
   readonly source: Source
 }
 
+export interface FailureCause {
+  readonly platform: 'linux' | 'macos'
+  readonly outcome: string
+  readonly policyUnchanged: boolean
+}
+export interface FailureGroup extends FailureCause {
+  readonly count: number
+}
+
 export interface OperationTargetV1 {
+  readonly failureCause?: FailureCause
   readonly endpointId: string
   readonly state: OperationTargetState
   readonly attemptCount: number
@@ -203,6 +214,7 @@ export interface OperationSummaryV1 {
 }
 
 export interface OperationDetailV1 extends OperationSummaryV1 {
+  readonly failureGroups?: readonly FailureGroup[]
   readonly targets: readonly OperationTargetV1[]
   readonly nextCursor: string | null
   /** Only on creation: requested Macs the server left out. */
@@ -224,7 +236,8 @@ export interface OperationListV1 {
 }
 
 export interface OperationListFilters {
-  readonly state?: OperationState
+  readonly state?: OperationState | 'completed-with-failures'
+  readonly completedBy?: string
   readonly endpointId?: string
   readonly from?: string
   readonly to?: string
@@ -708,8 +721,14 @@ export function operationListFiltersFromSearchParams(
   const sort = parameters.get('sort')
   const direction = parameters.get('direction')
   return {
-    ...(state === 'active' || state === 'cancelled' || state === 'terminal'
+    ...(state === 'active' ||
+    state === 'cancelled' ||
+    state === 'terminal' ||
+    state === 'completed-with-failures'
       ? { state }
+      : {}),
+    ...(state === 'completed-with-failures' && parameters.get('completedBy')
+      ? { completedBy: parameters.get('completedBy') ?? undefined }
       : {}),
     ...(parameters.get('endpointId')
       ? { endpointId: parameters.get('endpointId') ?? undefined }
@@ -737,6 +756,12 @@ export function operationListFiltersToSearchParams(
   const entries: readonly (readonly [string, string | undefined])[] = [
     ['state', filters.state],
     ['endpointId', filters.endpointId],
+    [
+      'completedBy',
+      filters.state === 'completed-with-failures'
+        ? filters.completedBy
+        : undefined,
+    ],
     ['from', filters.from],
     ['to', filters.to],
     ['search', filters.search],
@@ -759,6 +784,7 @@ export function withOperationFilters(
   const list = 'endpointId' in value || 'from' in value || 'to' in value
   const encoded = [
     ['state', value.state],
+    ['completedBy', 'completedBy' in value ? value.completedBy : undefined],
     [
       'endpointId',
       list && 'endpointId' in value ? value.endpointId : undefined,
@@ -873,6 +899,7 @@ function parseOperationDetailView(
     'targets',
     'nextCursor',
     ...(rootOperation.leftOut === undefined ? [] : ['leftOut']),
+    ...(rootOperation.failureGroups === undefined ? [] : ['failureGroups']),
   ])
   if (
     !Array.isArray(operation.targets) ||
@@ -884,16 +911,23 @@ function parseOperationDetailView(
       'targets',
       'nextCursor',
       ...(rootOperation.leftOut === undefined ? [] : ['leftOut']),
+      ...(rootOperation.failureGroups === undefined ? [] : ['failureGroups']),
     ]),
     targets: operation.targets.map(parseOperationTarget),
+    ...(operation.failureGroups === undefined
+      ? {}
+      : { failureGroups: parseFailureGroups(operation.failureGroups) }),
     nextCursor: operation.nextCursor,
     ...(rootOperation.leftOut === undefined
       ? {}
       : { leftOut: parseLeftOut(rootOperation.leftOut) }),
   }
   if (
-    expectedOperationId !== undefined &&
-    parsed.operationId !== expectedOperationId
+    (expectedOperationId !== undefined &&
+      parsed.operationId !== expectedOperationId) ||
+    (parsed.failureGroups !== undefined &&
+      parsed.failureGroups.reduce((sum, group) => sum + group.count, 0) !==
+        parsed.targetCounts.failed)
   )
     throw ConsoleAPIError.invalidResponse()
   return parsed
@@ -1098,6 +1132,45 @@ function parseTargetCounts(value: unknown): OperationTargetCountsV1 {
   ) as unknown as OperationTargetCountsV1
 }
 
+function parseFailureCause(value: unknown, group = false): FailureCause {
+  const item = closedObject(value, [
+    'outcome',
+    'platform',
+    'policyUnchanged',
+    ...(group ? ['count'] : []),
+  ])
+  if (
+    (item.platform !== 'linux' && item.platform !== 'macos') ||
+    typeof item.outcome !== 'string' ||
+    (!complianceOutcomes.some((outcome) => outcome === item.outcome) &&
+      !isTerminalDisposition(item.outcome) &&
+      ![
+        'target-authority-changed',
+        'policy-refresh-unavailable',
+        'authoritative-state-unavailable',
+        'mirror-admission-refused',
+        'mirror-admission-unavailable',
+        'report-construction-or-reservation-unavailable',
+      ].includes(item.outcome)) ||
+    typeof item.policyUnchanged !== 'boolean'
+  )
+    throw ConsoleAPIError.invalidResponse()
+  return {
+    platform: item.platform,
+    outcome: item.outcome,
+    policyUnchanged: item.policyUnchanged,
+  }
+}
+
+function parseFailureGroups(value: unknown): FailureGroup[] {
+  if (!Array.isArray(value)) throw ConsoleAPIError.invalidResponse()
+  return value.map((group) => {
+    const { count } = record(group)
+    if (!positiveSafeCount(count)) throw ConsoleAPIError.invalidResponse()
+    return { ...parseFailureCause(group, true), count }
+  })
+}
+
 function parseOperationTarget(value: unknown): OperationTargetV1 {
   const item = closedObject(
     value,
@@ -1114,6 +1187,7 @@ function parseOperationTarget(value: unknown): OperationTargetV1 {
       'acceptanceEvidence',
       'terminalEvidence',
       'offerBlockReason',
+      'failureCause',
     ],
   )
   if (
@@ -1121,6 +1195,7 @@ function parseOperationTarget(value: unknown): OperationTargetV1 {
     typeof item.state !== 'string' ||
     !isTargetState(item.state) ||
     !safeCount(item.attemptCount) ||
+    (item.failureCause !== undefined && item.state !== 'failed') ||
     (item.offerBlockReason !== undefined &&
       ((item.offerBlockReason !== 'missing-bottle' &&
         item.offerBlockReason !== 'policy-unavailable') ||
@@ -1135,6 +1210,9 @@ function parseOperationTarget(value: unknown): OperationTargetV1 {
     endpointId: item.endpointId,
     state: item.state,
     attemptCount: item.attemptCount,
+    ...(item.failureCause === undefined
+      ? {}
+      : { failureCause: parseFailureCause(item.failureCause) }),
     ...('initialQueueEvidence' in item && {
       initialQueueEvidence: parseTransitionEvidence(
         item.initialQueueEvidence,

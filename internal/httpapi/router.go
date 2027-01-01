@@ -2660,7 +2660,21 @@ func addOwnerOperationOpenAPI(document, paths map[string]any, schemas map[string
 		schema["description"] = description
 		return schema
 	}
+	failureSchema := func(group bool) map[string]any {
+		required := []string{"platform", "outcome", "policyUnchanged"}
+		fields := map[string]any{
+			"platform":        map[string]any{"type": "string", "enum": []string{"macos", "linux"}},
+			"outcome":         map[string]any{"type": "string", "description": "Accepted containment outcome, agent failure reason or terminal disposition."},
+			"policyUnchanged": map[string]any{"type": "boolean", "description": "The latest recorded policy bundle matches the attempted bundle for every device represented."},
+		}
+		if group {
+			required = append(required, "count")
+			fields["count"] = map[string]any{"type": "integer", "minimum": 1}
+		}
+		return closedOpenAPIObject(required, fields)
+	}
 	target := closedOpenAPIObject([]string{"endpointId", "state", "attemptCount", "terminalDisposition", "outputManifest", "outputSummary"}, map[string]any{
+		"failureCause":         failureSchema(false),
 		"initialQueueEvidence": transitionEvidence(operationQueueEvidenceSource, "Initial queue entry; not the time of a retry."),
 		"acceptanceEvidence":   transitionEvidence(operationAcceptanceEvidenceSource, "Server receipt of an acknowledgement for the target's current attempt; not completion."),
 		"terminalEvidence":     transitionEvidence(operationTerminalEvidenceSource, "Server-recorded end of the target, including refusal, expiry or cancellation; not device inventory."),
@@ -2674,6 +2688,7 @@ func addOwnerOperationOpenAPI(document, paths map[string]any, schemas map[string
 	for key, value := range summary["properties"].(map[string]any) {
 		detailProperties[key] = value
 	}
+	detailProperties["failureGroups"] = map[string]any{"type": "array", "items": failureSchema(true)}
 	detailProperties["targets"] = map[string]any{"type": "array", "maxItems": protocol.OperationCommandOperationTargets, "items": target}
 	detailProperties["nextCursor"] = nullableString
 	detailProperties["leftOut"] = leftOutOpenAPI()
@@ -2691,7 +2706,8 @@ func addOwnerOperationOpenAPI(document, paths map[string]any, schemas map[string
 	secure := []map[string]any{{"OwnerSessionCookie": []string{}, "OwnerCSRFCookie": []string{}}}
 	operation := func(path, method string) map[string]any { return paths[path].(map[string]any)[method].(map[string]any) }
 	operation("/api/v1/operations", "get")["parameters"] = []map[string]any{
-		{"name": "state", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"active", "cancelled", "terminal"}}},
+		{"name": "state", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"active", "cancelled", "terminal", "completed-with-failures"}}},
+		{"name": "completedBy", "in": "query", "required": false, "description": "With completed-with-failures, restrict completion to the 24 hours ending at this instant.", "schema": map[string]any{"type": "string", "format": "date-time"}},
 		{"name": "endpointId", "in": "query", "required": false, "schema": uuid},
 		{"name": "from", "in": "query", "required": false, "schema": map[string]any{"type": "string", "format": "date-time"}},
 		{"name": "to", "in": "query", "required": false, "schema": map[string]any{"type": "string", "format": "date-time"}},
