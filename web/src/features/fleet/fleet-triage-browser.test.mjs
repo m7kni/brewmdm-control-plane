@@ -764,7 +764,10 @@ test(
       6,
       'all six mixed records fit on the first screen',
     )
-    assert.ok(geometry.tops[0] < 300, 'the first record starts above 300px')
+    assert.ok(
+      geometry.tops[0] < 300,
+      'the first record starts above 300 pixels',
+    )
     assert.equal(geometry.overflow, 0, 'all default columns fit horizontally')
     assert.ok(
       geometry.nameWidth >= 140,
