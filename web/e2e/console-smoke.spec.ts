@@ -10272,7 +10272,10 @@ for (const latestRepliesFirst of [false, true]) {
 
 async function installVerifiedMac(
   page: Page,
-  options: { readonly ade?: boolean } = {},
+  options: {
+    readonly ade?: boolean
+    readonly inventoryAvailable?: boolean
+  } = {},
 ) {
   const enrolmentId = '90909090-9090-4090-8090-909090909090'
   const enrolment = {
@@ -10281,7 +10284,7 @@ async function installVerifiedMac(
     platform: 'macos',
     modelFamily: 'Mac',
     correlation: 'verified',
-    ...options,
+    ade: options.ade ?? mdmDetailFixture.enrolment.ade,
   }
   const detail = {
     ...mdmDetailFixture,
@@ -10290,7 +10293,8 @@ async function installVerifiedMac(
     lostMode: null,
     settingsCommands: null,
     actions: mdmDetailFixture.actions.map((item) =>
-      item.action === 'restart'
+      item.action === 'restart' ||
+      (options.inventoryAvailable && item.action === 'inventory')
         ? { ...item, available: true, reason: null }
         : item,
     ),
@@ -10717,6 +10721,174 @@ for (const action of ['retire', 'release'] as const) {
   })
 }
 
+for (const action of [
+  'Restart',
+  'Request inventory',
+  'Retire',
+  'Release for re-enrolment',
+] as const) {
+  test(`embedded MDM rechecks the pairing before ${action}`, async ({
+    page,
+  }) => {
+    await installConsole(page, { signedInOwner: true })
+    const { proof } = await installVerifiedMac(page, {
+      ade: false,
+      inventoryAvailable: true,
+    })
+    const writes: string[] = []
+    await page.route(
+      (url) => url.pathname.startsWith('/api/v1/mdm/'),
+      (route) => {
+        if (route.request().method() === 'GET') return route.fallback()
+        writes.push(new URL(route.request().url()).pathname)
+        return route.fulfill({ status: 409 })
+      },
+    )
+    await page.goto(`/devices/${device.id}`)
+    const embedded = page.getByRole('region', { name: 'MDM record evidence' })
+    if (action === 'Restart' || action === 'Request inventory')
+      await embedded
+        .getByRole('button', { name: 'MDM actions', exact: true })
+        .click()
+    const open = embedded.getByRole('button', { name: action, exact: true })
+    await expect(open).toBeEnabled()
+    if (action === 'Request inventory') {
+      proof.reverse = undefined
+      await open.click()
+      await expect(
+        embedded
+          .getByRole('status')
+          .filter({
+            hasText: /could not be verified|Request was not accepted/u,
+          }),
+      ).toBeVisible()
+    } else {
+      await open.click()
+      const dialog = page.getByRole('dialog', {
+        name:
+          action === 'Restart'
+            ? /^Restart device/u
+            : action === 'Retire'
+              ? /^Retire /u
+              : /^Release /u,
+      })
+      await expect(dialog).toBeVisible()
+      proof.reverse = undefined
+      const submit =
+        action === 'Restart'
+          ? 'Restart'
+          : action === 'Retire'
+            ? 'Retire enrolment'
+            : 'Release channel'
+      await dialog.getByRole('button', { name: submit, exact: true }).click()
+      const feedback = dialog.getByRole(
+        action === 'Restart' ? 'status' : 'alert',
+      )
+      await expect(feedback).not.toBeEmpty()
+    }
+    expect(writes).toEqual([])
+  })
+}
+
+for (const action of ['retire', 'release'] as const) {
+  test(`embedded MDM recovers the original ${action} receipt after a lost reply`, async ({
+    page,
+  }) => {
+    await installConsole(page, { signedInOwner: true })
+    const { proof, enrolmentId } = await installVerifiedMac(page, {
+      ade: false,
+    })
+    const retired = action === 'retire'
+    const path = retired
+      ? 'enrolment-retirements'
+      : 'enrolment-channel-releases'
+    const requests: { key: string; body: unknown }[] = []
+    await page.route(`**/api/v1/mdm/${path}`, (route) => {
+      requests.push({
+        key: route.request().headers()['idempotency-key'] ?? '',
+        body: route.request().postDataJSON(),
+      })
+      if (requests.length === 1) {
+        proof.enrolmentState = retired ? 'retired' : 'checked-out'
+        proof.reverse = undefined
+        return route.abort('failed')
+      }
+      return route.fulfill({
+        json: {
+          schemaVersion: 1,
+          receipt: retired
+            ? {
+                retirementId: '55555555-5555-4555-8555-555555555555',
+                retiredByOwnerUserId: owner.userId,
+                retiredAt: activationAt,
+                targetEnrolmentId: enrolmentId,
+                enrolmentIds: [enrolmentId],
+                publicState: 'retired',
+                identityDisposition: 'retired-enrolment-denied',
+                identityCount: 1,
+                lineageCount: 1,
+                parkedCommandCount: 0,
+              }
+            : {
+                releaseId: '55555555-5555-4555-8555-555555555555',
+                releasedByOwnerUserId: owner.userId,
+                releasedAt: activationAt,
+                targetEnrolmentId: enrolmentId,
+                enrolmentCount: 1,
+                publicState: 'released',
+              },
+        },
+      })
+    })
+    await page.goto(`/devices/${device.id}`)
+    const embedded = page.getByRole('region', { name: 'MDM record evidence' })
+    await embedded
+      .getByRole('button', {
+        name: retired ? 'Retire' : 'Release for re-enrolment',
+        exact: true,
+      })
+      .click()
+    const dialog = page.getByRole('dialog', {
+      name: retired ? /^Retire /u : /^Release /u,
+    })
+    await dialog
+      .getByRole('button', {
+        name: retired ? 'Retire enrolment' : 'Release channel',
+        exact: true,
+      })
+      .click()
+    await expect(dialog.getByRole('alert')).toContainText(/outcome.*unknown/u)
+    expect(requests).toEqual([
+      { key: expect.stringMatching(/^[0-9a-f-]{36}$/u), body: { enrolmentId } },
+    ])
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange')),
+    )
+    await expect(embedded).toBeHidden()
+    await expect(dialog).toBeHidden()
+    const recovery = page.getByRole('region', {
+      name: retired
+        ? 'Check MDM retirement receipt'
+        : 'Check MDM release receipt',
+    })
+    await expect(recovery).toContainText(enrolmentId)
+    await recovery
+      .getByRole('button', { name: 'Check receipt', exact: true })
+      .click()
+    const receipt = page.getByRole('status', { name: 'MDM lifecycle receipt' })
+    await expect(receipt).toContainText(
+      retired ? 'Enrolment retired.' : 'Channel released.',
+    )
+    await expect(receipt).toContainText(enrolmentId)
+    expect(requests).toEqual([
+      { key: requests[0]!.key, body: { enrolmentId } },
+      { key: requests[0]!.key, body: { enrolmentId, receiptOnly: true } },
+    ])
+    await expect(recovery).toHaveCount(0)
+    await expect(embedded).toBeHidden()
+  })
+}
+
 test('verified enrolment actions use the existing Lock review and refuse an ambiguous target', async ({
   page,
 }) => {
@@ -10847,7 +11019,10 @@ test('verified enrolment actions use the existing Lock review and refuse an ambi
   channels = [channel]
   const retirementKeys: string[] = []
   await page.route('**/api/v1/mdm/enrolment-retirements', (route) => {
-    expect(route.request().postDataJSON()).toEqual({ enrolmentId })
+    expect(route.request().postDataJSON()).toEqual({
+      enrolmentId,
+      ...(retirementKeys.length > 0 ? { receiptOnly: true } : {}),
+    })
     retired = true
     reverse = undefined
     retirementKeys.push(route.request().headers()['idempotency-key'] ?? '')
