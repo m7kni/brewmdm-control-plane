@@ -573,7 +573,9 @@ test(
         },
       })
     })
+    let unavailable = false
     await page.route('**/api/v1/mdm/self-service/requests**', (route) => {
+      if (unavailable) return route.fulfill({ status: 503 })
       const url = new URL(route.request().url())
       if (route.request().method() === 'POST') {
         mutations.push([url.pathname, route.request().postDataJSON()])
@@ -599,6 +601,20 @@ test(
     const queue = content.getByRole('table', { name: 'Software requests' })
     await expect(queue).toContainText('homebrew/core/example-tool')
     await expect(queue).toContainText('Example Tool')
+    const count = content.getByText('2 awaiting approval', { exact: true })
+    await expect(count).toBeVisible()
+    unavailable = true
+    const poll = () =>
+      page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    const stopped = content.getByText(/Managed apps.*Updates stopped/u)
+    await poll()
+    await expect(stopped).toBeVisible()
+    await expect(queue).toContainText('Example Tool')
+    await expect(count).toHaveCount(0)
+    unavailable = false
+    await poll()
+    await expect(stopped).toHaveCount(0)
+    await expect(count).toBeVisible()
     await expect(content.getByRole('table')).toHaveCount(1)
     await expect(content.getByText('Example Store App')).toHaveCount(0)
     await content

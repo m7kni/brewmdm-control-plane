@@ -143,6 +143,7 @@ export function ManagedAppRequests({
   )
   const {
     status: liveStatus,
+    failed: pollFailed,
     received,
     invalidate,
   } = useLivePage(
@@ -416,10 +417,13 @@ export function ManagedAppRequests({
           }
         />
       ) : null}
+      {renderQueue && pollFailed && (
+        <p role="status">Managed apps · {liveStatus}</p>
+      )}
       {renderQueue?.(
         typeof page === 'string' ? undefined : page,
         decision,
-        refreshFailed,
+        refreshFailed || pollFailed,
       )}
       {page === 'loading' ? (
         <DataLoadingState label="Loading managed app requests" rows={2} />

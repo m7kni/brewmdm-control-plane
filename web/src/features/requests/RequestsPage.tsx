@@ -244,6 +244,7 @@ export function RequestsPage() {
 
   const {
     status: liveStatus,
+    failed: pollFailed,
     received,
     invalidate,
   } = useLivePage(
@@ -1177,7 +1178,11 @@ export function RequestsPage() {
           {state === 'loading' ? (
             <DataLoadingState label="Loading requests" />
           ) : null}
-          {liveStatus && <p>{liveStatus}</p>}
+          {liveStatus && (
+            <p role={pollFailed ? 'status' : undefined}>
+              Homebrew · {liveStatus}
+            </p>
+          )}
           {!requestsAvailable && state !== 'loading' ? (
             <RequestSurfaceUnavailable
               subject="request lifecycle"
@@ -1194,7 +1199,9 @@ export function RequestsPage() {
             all={all}
             refreshRevision={managedRefreshRevision}
             requests={requests}
-            incomplete={!requestsAvailable || requestsFailure !== null}
+            incomplete={
+              !requestsAvailable || requestsFailure !== null || pollFailed
+            }
             more={requestNextCursor !== null}
             decision={(row) =>
               mayManage && row.state === 'pending' ? (

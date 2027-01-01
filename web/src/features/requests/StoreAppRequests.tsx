@@ -90,6 +90,7 @@ export function StoreAppRequests({
   )
   const {
     status: liveStatus,
+    failed: pollFailed,
     received,
     invalidate,
   } = useLivePage(
@@ -198,9 +199,12 @@ export function StoreAppRequests({
           ) : null}
         </>
       )}
+      {renderQueue && pollFailed && (
+        <p role="status">App Store · {liveStatus}</p>
+      )}
       {renderQueue?.(
         typeof page === 'string' ? [] : page.items,
-        typeof page === 'string',
+        typeof page === 'string' || pollFailed,
       )}
       {page === 'loading' ? (
         <DataLoadingState label="Loading App Store requests" rows={2} />
