@@ -114,9 +114,14 @@ async function phone(t, colorScheme, path) {
   })
   await page.goto(origin + path)
   await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme)
+  const alerts = page.getByRole('button', { name: /^Platform health WARN/u })
+  await expect(alerts).toBeInViewport()
+  await alerts.click()
   await expect(
-    page.getByText(warning, { exact: true }).first(),
+    page.getByRole('dialog').getByText(warning, { exact: false }).first(),
   ).toBeInViewport()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
   return { page, adeQueries }
 }
 

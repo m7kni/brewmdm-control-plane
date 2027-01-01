@@ -1,3 +1,5 @@
+import { IdentifierMenu } from '../../components/identifier-menu'
+import { mdmEnrolmentName } from '../fleet/all-devices-model'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Input } from '@m7kni/ui'
 import { Link, useLocation, useNavigate } from 'react-router'
@@ -337,13 +339,19 @@ function ProfileTargetSweep({
                         { returnTo },
                       )}
                     >
-                      {enrolment.modelFamily ??
-                        enrolment.platform ??
-                        'MDM enrolment'}
+                      {mdmEnrolmentName(
+                        enrolment,
+                        enrolment.modelFamily ??
+                          enrolment.platform ??
+                          'MDM enrolment',
+                      )}
                     </Link>
-                    <div>
-                      <code>{enrolment.enrolmentId}</code>
-                    </div>
+                    <IdentifierMenu
+                      subject="Enrolment"
+                      ids={[
+                        { label: 'enrolment ID', value: enrolment.enrolmentId },
+                      ]}
+                    />
                   </>
                 ),
               },

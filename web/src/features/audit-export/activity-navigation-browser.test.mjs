@@ -2053,7 +2053,8 @@ for (const theme of ['light', 'dark']) {
           ).toHaveCount(2)
           await expect(
             outcomes.getByText(
-              'Disposition: Policy changed, or a version ceiling holds the package back',
+              'Policy changed, or a version ceiling holds the package back',
+              { exact: true },
             ),
           ).toBeVisible()
 

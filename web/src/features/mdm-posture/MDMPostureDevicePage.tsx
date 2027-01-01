@@ -1,3 +1,4 @@
+import { localTimestamp } from '../../lib/timestamps'
 import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router'
@@ -24,7 +25,6 @@ import {
   declarationFocusPrefix,
   isDeclarationFocusKey,
 } from '../../lib/ddm-declaration-evidence'
-import { relativeTimestamp } from '../../lib/timestamps'
 import { sourceLabel } from '../compliance-check-policies/check-policy-model'
 import {
   complianceSelectionLabel,
@@ -148,9 +148,10 @@ export function RuleEvidenceDetails({
         <>
           {' '}
           Grace ends{' '}
-          <time dateTime={rule.graceEndsAt}>
-            {new Date(rule.graceEndsAt).toLocaleString()}
-          </time>
+          <Timestamp
+            preserveWireTime
+            value={{ kind: 'rfc3339', value: rule.graceEndsAt }}
+          />
           .
         </>
       )}
@@ -221,13 +222,12 @@ export function RuleEvidenceDetails({
         <ul>
           {rule.evidence.map((item) => (
             <li key={`${item.source}-${item.observedAt}`}>
-              <time
-                dateTime={item.observedAt}
-                title={`Observed ${item.observedAt}`}
-              >
-                {evidenceText(item, rule.state)} ·{' '}
-                {evidenceChannels[item.source]}
-              </time>
+              {evidenceText(item, rule.state)} · {evidenceChannels[item.source]}{' '}
+              ·{' '}
+              <Timestamp
+                preserveWireTime
+                value={{ kind: 'rfc3339', value: item.observedAt }}
+              />
             </li>
           ))}
         </ul>
@@ -457,7 +457,7 @@ function DevicePostureRead({
       )
       setNotice({
         tone: 'info',
-        text: `Exception granted for ${policyRuleLabel(view?.policy, record.ruleId)} until ${record.expiresAt}.`,
+        text: `Exception granted for ${policyRuleLabel(view?.policy, record.ruleId)} until ${localTimestamp(record.expiresAt)}.`,
       })
       setRuleId('')
       setExpiryDate('')
@@ -576,12 +576,10 @@ function DevicePostureRead({
             </p>
             <p>
               MDM declaration status report ·{' '}
-              <time
-                dateTime={focusedEvidence.observedAt}
-                title={focusedEvidence.observedAt}
-              >
-                {relativeTimestamp(new Date(focusedEvidence.observedAt))}
-              </time>
+              <Timestamp
+                preserveWireTime
+                value={{ kind: 'rfc3339', value: focusedEvidence.observedAt }}
+              />
             </p>
           </section>
         )
@@ -694,12 +692,13 @@ function DevicePostureRead({
                 </p>
                 <p>
                   Reported by the Mac agent ·{' '}
-                  <time
-                    dateTime={commandLineTools.collectedAt}
-                    title={commandLineTools.collectedAt}
-                  >
-                    {relativeTimestamp(new Date(commandLineTools.collectedAt))}
-                  </time>
+                  <Timestamp
+                    preserveWireTime
+                    value={{
+                      kind: 'rfc3339',
+                      value: commandLineTools.collectedAt,
+                    }}
+                  />
                 </p>
               </section>
             </Panel>
@@ -772,7 +771,12 @@ function DevicePostureRead({
                       {exception.state === 'active'
                         ? 'active, expires'
                         : exception.state}{' '}
-                      {exception.revokedAt ?? exception.expiresAt}
+                      <Timestamp
+                        value={{
+                          kind: 'rfc3339',
+                          value: exception.revokedAt ?? exception.expiresAt,
+                        }}
+                      />
                       {exception.state === 'expired'
                         ? '. This exception no longer sets aside the rule. Review the latest result under Rules.'
                         : ''}

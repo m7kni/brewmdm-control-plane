@@ -338,7 +338,7 @@ export function OperationSchedulesPanel({
       header: 'State',
       render: (schedule) => (
         <Badge dot tone={scheduleTone(schedule.state)}>
-          Schedule: {schedule.state}
+          {schedule.state[0]!.toUpperCase() + schedule.state.slice(1)}
         </Badge>
       ),
       sortKey: 'state',
@@ -1417,10 +1417,11 @@ function mergeGroups(
 }
 function scheduleTone(
   state: OperationScheduleState,
-): 'neutral' | 'success' | 'warn' | 'danger' {
+): 'neutral' | 'success' | 'info' | 'warn' | 'danger' {
   if (state === 'materialized') return 'success'
-  if (state === 'pending') return 'warn'
-  if (state === 'failed' || state === 'expired') return 'danger'
+  if (state === 'pending') return 'info'
+  if (state === 'expired') return 'warn'
+  if (state === 'failed') return 'danger'
   return 'neutral'
 }
 function scheduleReason(

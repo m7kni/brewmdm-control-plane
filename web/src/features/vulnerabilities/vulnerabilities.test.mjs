@@ -678,8 +678,9 @@ test(
     })
 
     await page.goto(`${origin}/software`)
+    await page.getByRole('link', { name: 'Security', exact: true }).click()
     await page
-      .getByRole('navigation', { name: 'Software navigation' })
+      .getByRole('navigation', { name: 'Security navigation' })
       .getByRole('link', { name: 'Vulnerabilities', exact: true })
       .click()
     await expect(page).toHaveURL(`${origin}/software/vulnerabilities`)
@@ -808,6 +809,14 @@ test(
             fixedVersion: null,
             severity: null,
           },
+          {
+            ...mappedApp,
+            identity: '$(PRODUCT_BUNDLE_IDENTIFIER)',
+            state: 'unmapped',
+            advisoryId: null,
+            fixedVersion: null,
+            severity: null,
+          },
         ],
         truncated: true,
       }
@@ -873,6 +882,15 @@ test(
       const loadedPackageReads = packageReads
 
       const appTable = page.getByRole('table', { name: 'MDM app assessments' })
+      await expect(
+        appTable.getByRole('cell', {
+          name: 'Identifier not resolved',
+          exact: true,
+        }),
+      ).toBeVisible()
+      await expect(
+        appTable.getByText('$(PRODUCT_BUNDLE_IDENTIFIER)', { exact: true }),
+      ).toHaveCount(0)
       const mappedRow = appTable.getByRole('row', {
         name: /org.mozilla.firefox/,
       })

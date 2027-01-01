@@ -1,3 +1,4 @@
+import { localTimestamp } from '../../lib/timestamps'
 import { Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import {
   useCallback,
@@ -234,7 +235,7 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
       )
       setNotice({
         tone: 'info',
-        text: `${policyRuleLabel(policy, ruleId)} set aside for every ${platformLabel(policy.platform)} device in ${group.name} until ${expiresAt}.`,
+        text: `${policyRuleLabel(policy, ruleId)} set aside for every ${platformLabel(policy.platform)} device in ${group.name} until ${localTimestamp(expiresAt)}.`,
       })
       await load()
       return null
@@ -334,7 +335,7 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
           managed only by the agent.
         </>
       }
-      toolbarActions={
+      actions={
         <>
           <Link
             className="ui-inline-link"
@@ -374,14 +375,16 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
               Evidence and offline periods
             </Link>
           ) : null}
-          <Button
-            variant="secondary"
-            disabled={loading || busy}
-            onClick={() => void load()}
-          >
-            Refresh
-          </Button>
         </>
+      }
+      toolbarActions={
+        <Button
+          variant="secondary"
+          disabled={loading || busy}
+          onClick={() => void load()}
+        >
+          Refresh
+        </Button>
       }
       create={
         fleet !== null && mayManage && showManagement
@@ -1142,7 +1145,7 @@ function DeviceGroupExceptionsPanel({
               <>
                 {exception.state}
                 {exception.revokedAt !== null
-                  ? `, revoked ${exception.revokedAt}`
+                  ? `, revoked ${localTimestamp(exception.revokedAt)}`
                   : ''}
                 {exception.state === 'active' && exception.groupChanged
                   ? '. Group changed since grant, re-grant to continue: this exception no longer covers any device'
@@ -1158,7 +1161,11 @@ function DeviceGroupExceptionsPanel({
           {
             key: 'expiresAt',
             header: 'Expires',
-            render: (exception) => exception.expiresAt,
+            render: (exception) => (
+              <Timestamp
+                value={{ kind: 'rfc3339', value: exception.expiresAt }}
+              />
+            ),
           },
           ...(mayManage
             ? [

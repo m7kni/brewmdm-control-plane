@@ -281,7 +281,7 @@ function CertificateResults({
             Certificate profile
             <Input name="profile" defaultValue={params.get('profile') ?? ''} />
           </label>
-          <Button size="sm" type="submit">
+          <Button variant="secondary" size="sm" type="submit">
             Apply filters
           </Button>
           {thresholdDays !== undefined || mayReadWarningSetting ? (
@@ -330,10 +330,17 @@ function CertificateResults({
             mayOpenInventory={mayOpenInventory}
           />
           {params.has('cursor') ? (
-            <Button onClick={() => showPage(null)}>First page</Button>
+            <Button variant="secondary" onClick={() => showPage(null)}>
+              First page
+            </Button>
           ) : null}
           {page.nextCursor === null ? null : (
-            <Button onClick={() => showPage(page.nextCursor)}>Next page</Button>
+            <Button
+              variant="secondary"
+              onClick={() => showPage(page.nextCursor)}
+            >
+              Next page
+            </Button>
           )}
         </>
       )}

@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
@@ -647,8 +648,20 @@ export function MDMCohortsPage() {
         render: (s) => s.kind,
       },
       { key: 'freshness', header: 'Freshness', render: (s) => s.freshness },
-      { key: 'collectedAt', header: 'Collected', render: (s) => s.collectedAt },
-      { key: 'acceptedAt', header: 'Accepted', render: (s) => s.acceptedAt },
+      {
+        key: 'collectedAt',
+        header: 'Collected',
+        render: (s) => (
+          <Timestamp value={{ kind: 'rfc3339', value: s.collectedAt }} />
+        ),
+      },
+      {
+        key: 'acceptedAt',
+        header: 'Accepted',
+        render: (s) => (
+          <Timestamp value={{ kind: 'rfc3339', value: s.acceptedAt }} />
+        ),
+      },
     ]
   return (
     <section aria-labelledby="group-assignments-heading">
@@ -782,9 +795,14 @@ export function MDMCohortsPage() {
                   </p>
                 )}
                 <p>
-                  As of {preview.asOf}. Expires {preview.expiresAt}. Refresh the
-                  preview if membership changes. Each workload is counted
-                  separately.
+                  As of{' '}
+                  <Timestamp value={{ kind: 'rfc3339', value: preview.asOf }} />
+                  . Expires{' '}
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: preview.expiresAt }}
+                  />
+                  . Refresh the preview if membership changes. Each workload is
+                  counted separately.
                 </p>
                 <Table
                   caption="Target counts"
@@ -879,6 +897,7 @@ export function MDMCohortsPage() {
                 />
                 {!page.complete && targetPage && (
                   <Button
+                    variant="secondary"
                     disabled={busy}
                     onClick={() =>
                       void run(async (current) => {
@@ -913,6 +932,7 @@ export function MDMCohortsPage() {
                   rowKey={(row) => row.key}
                 />
                 <Button
+                  variant="secondary"
                   disabled={busy}
                   onClick={() =>
                     void run(async (current) => {

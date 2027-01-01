@@ -42,6 +42,7 @@ const { Spinner } = await server.ssrLoadModule('/src/components/spinner.tsx')
 const { Toast } = await server.ssrLoadModule('/src/components/toast.tsx')
 const { Table } = await server.ssrLoadModule('/src/components/table.tsx')
 const {
+  Timestamp,
   DataEmptyState,
   DataErrorState,
   DataLoadingState,
@@ -985,14 +986,15 @@ const osColumn = {
   render: (row) => row.os,
 }
 
-test('Table options stay off by default', () => {
+test('Tables keep headings visible by default and leave card and dense modes optional', () => {
   const markup = renderToStaticMarkup(
     createElement(Table, {
       ...tableBase,
       columns: [{ key: 'name', header: 'Device', render: (row) => row.name }],
     }),
   )
-  assert.doesNotMatch(markup, /console-table/)
+  assert.match(markup, /console-table--sticky/)
+  assert.doesNotMatch(markup, /console-table--(dense|cards)/)
   assert.doesNotMatch(markup, /data-label/)
 })
 
@@ -1068,4 +1070,27 @@ test('column visibility ignores stale keys and never hides the last or primary c
     resolveColumnVisibility(locked, ['name']).map((column) => column.key),
     ['name', 'os'],
   )
+})
+
+test('wire time retains offsets and subsecond precision without changing local or UTC text', () => {
+  const render = (value, preserveWireTime) =>
+    renderToStaticMarkup(
+      createElement(Timestamp, {
+        value: { kind: 'rfc3339', value },
+        preserveWireTime,
+      }),
+    )
+  for (const raw of [
+    '2027-01-02T03:04:05Z',
+    '2027-01-02T08:34:05.123456789+05:30',
+  ]) {
+    const canonical = new Date(raw).toISOString()
+    const normal = render(raw, false)
+    assert.ok(normal.includes(`dateTime="${canonical}"`))
+    assert.ok(normal.includes('title="2 Jan 2027, 03:04:05 UTC"'))
+    assert.equal(render(raw, true), normal.replace(canonical, raw))
+  }
+  const invalid = render('2027-02-30T03:04:05Z', true)
+  assert.match(invalid, /Recorded time unavailable/)
+  assert.doesNotMatch(invalid, /<time/)
 })

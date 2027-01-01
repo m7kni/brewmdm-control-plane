@@ -1,3 +1,4 @@
+import { schemaHelpText } from './schema-help'
 import { NativeSelect, Textarea, Input } from '@m7kni/ui'
 import { useEffect, useState } from 'react'
 
@@ -127,7 +128,9 @@ export function CredentialAssetForm({
               <span className="text-sm font-mono">{fileName}</span>
             ) : null}
             {field.help !== undefined ? (
-              <span className="text-sm text-ink-muted">{field.help}</span>
+              <span className="whitespace-pre-line text-sm text-ink-muted">
+                {schemaHelpText(field.help)}
+              </span>
             ) : null}
             {error !== undefined ? (
               <span role="alert" className="text-sm text-danger">

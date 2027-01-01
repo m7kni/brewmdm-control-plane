@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { useConsolePoll } from '../../lib/use-console-poll'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
@@ -26,11 +27,12 @@ import {
   type CampaignV1,
   type OperationsApiClient,
 } from './operations-api'
-import { OperationsPermissionDenied, operationLabel } from './operation-view'
 import {
-  caskUpgradePolicyLabel,
-  operationStatePresentation,
-} from './operation-presentation'
+  OperationStateBadge,
+  OperationsPermissionDenied,
+  operationLabel,
+} from './operation-view'
+import { caskUpgradePolicyLabel } from './operation-presentation'
 import { listFailure } from './list-query-state'
 import './operations.css'
 
@@ -235,8 +237,11 @@ export function CampaignDetailPage({
       >
         {lastRead && (
           <p>
-            Last read {lastRead.toLocaleTimeString()}.{' '}
-            {finished && 'Updates stopped because the campaign has ended.'}
+            Last read{' '}
+            <Timestamp
+              value={{ kind: 'rfc3339', value: lastRead.toISOString() }}
+            />
+            . {finished && 'Updates stopped because the campaign has ended.'}
           </p>
         )}
         {failure === null ? null : (
@@ -434,7 +439,7 @@ export function CampaignProgress({
             {
               key: 'state',
               header: 'State',
-              render: (child) => operationStatePresentation(child),
+              render: (child) => <OperationStateBadge operation={child} />,
             },
             {
               key: 'targetCounts',

@@ -89,7 +89,13 @@ export function testRouteWalk(chromium, group) {
       const visibleLinks = () =>
         page.evaluate(() =>
           [...document.querySelectorAll('a[href]')]
-            .filter((a) => a.getClientRects().length)
+            .filter(
+              (a) =>
+                a.checkVisibility() ||
+                a
+                  .closest('details.fleet-tools, details.dashboard-breakdowns')
+                  ?.checkVisibility(),
+            )
             .map((a) => ({
               href: a.getAttribute('href'),
               text: a.textContent.trim().replace(/\s+/g, ' ').slice(0, 60),
@@ -205,6 +211,31 @@ export function testRouteWalk(chromium, group) {
           checkedRoutes.add(id)
         }
         const links = await visibleLinks()
+        // A collapsed task is an offered path only if the operator has its
+        // disclosure. Follow each path by opening the task before clicking.
+        const controls = await page
+          .locator(
+            '.console-navigation__task button[aria-expanded="false"]:visible',
+          )
+          .evaluateAll((nodes) =>
+            nodes.map((node) => node.getAttribute('aria-controls')),
+          )
+        for (const target of controls) {
+          const button = page.locator('button[aria-controls="' + target + '"]')
+          await button.click()
+          await expect(button).toHaveAttribute('aria-expanded', 'true')
+          const children = await page
+            .locator('[id="' + target + '"] a[href]:visible')
+            .evaluateAll((nodes) =>
+              nodes.map((link) => ({
+                href: link.getAttribute('href'),
+                text: link.textContent.trim(),
+              })),
+            )
+          assert.ok(children.length, 'a task disclosure must open its pages')
+          links.push(...children)
+          await button.click()
+        }
         for (const [menu, { button, content }] of Object.entries(menus)) {
           const scope = `${menu} ${route?.id}`
           if (opened.has(scope) || (await button().count()) === 0) continue
@@ -255,6 +286,15 @@ export function testRouteWalk(chromium, group) {
         })
         if ((await tools.count()) > 0)
           await tools.locator('summary').first().click()
+        const task = page
+          .locator('.console-navigation__children[hidden]')
+          .filter({
+            has: page.locator('a[href="' + href + '"]'),
+          })
+        if ((await task.count()) > 0) {
+          const target = await task.getAttribute('id')
+          await page.locator('button[aria-controls="' + target + '"]').click()
+        }
         if (menu) {
           await openMenu(menu)
           await menus[menu].link(href).click({ timeout: 5000 })

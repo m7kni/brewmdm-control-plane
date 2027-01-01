@@ -81,6 +81,15 @@ func TestDocumentRefusesOpenPayloadsWithAMaskedMember(t *testing.T) {
 			if !errors.Is(err, row.want) {
 				t.Fatalf("read = %v, want %v", err, row.want)
 			}
+			if row.want != nil {
+				reason := DocumentProtectedValues
+				if row.origin != "operator" {
+					reason = DocumentUnsupported
+				}
+				if !errors.Is(err, reason) {
+					t.Fatalf("read did not explain the edit restriction: got %v, want %s", err, reason)
+				}
+			}
 			if row.want != nil && document.Payload != nil {
 				t.Fatal("a refused read returned the payload")
 			}

@@ -136,6 +136,7 @@ type FailureGroup struct {
 
 type TargetView struct {
 	FailureCause        *FailureCause
+	EndpointName        string
 	EndpointID          string
 	State               TargetState
 	AttemptCount        int64

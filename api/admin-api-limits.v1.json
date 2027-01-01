@@ -6,6 +6,7 @@
   "responseBytes": 4194304,
   "custodianLabelUtf8Bytes": 256,
   "noteBodyUtf8Bytes": 8192,
+  "homebrewClearanceReasonUtf8Bytes": 1024,
   "deviceDetailImportRows": 1000,
   "deviceGroupNameUtf8Bytes": 128,
   "deviceGroupDescriptionUtf8Bytes": 1024,

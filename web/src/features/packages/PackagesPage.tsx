@@ -15,6 +15,7 @@ import {
   EmptyState,
   Field,
   FilterBar,
+  ListControls,
   ListPage,
   QueryBoundary,
   RefreshButton,
@@ -440,16 +441,12 @@ export function PackagesPage() {
       key: 'installation',
       header: 'Installation',
       sortKey: 'installation',
-      render: (item) =>
-        item.installation === 'explicit' ? (
-          <Badge tone="success" dot>
-            Installation: explicit
-          </Badge>
-        ) : (
-          <Badge tone="neutral" dot>
-            Installation: dependency
-          </Badge>
-        ),
+      render: (item) => (
+        <Badge tone="outline">
+          <span className="sr-only">Installation: </span>
+          {item.installation === 'explicit' ? 'explicit' : 'dependency'}
+        </Badge>
+      ),
     },
     {
       key: 'outdatedDevices',
@@ -580,6 +577,13 @@ export function PackagesPage() {
     <ListPage
       eyebrow="Software"
       title="Packages"
+      titleAside={
+        page?.truncated ? (
+          <span className="ui-text-secondary" role="status">
+            First {page.items.length} matches · refine the search for more
+          </span>
+        ) : null
+      }
       description="Installed Homebrew formulae on Macs and Linux devices, and casks on Macs. Managed offers and delivery results are not part of this inventory."
       about={
         <p>
@@ -666,6 +670,7 @@ export function PackagesPage() {
           </PublishedButton>
           <Field id="package-search" label="Search packages">
             <input
+              placeholder="Search packages"
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
             />
@@ -706,8 +711,18 @@ export function PackagesPage() {
         </FilterBar>
       }
       toolbarActions={
-        <>
+        <ListControls>
           <PackageControls label="View and export">
+            <BrowserSavedViewsMenu
+              id="packages-saved-view-name"
+              storageKey="brewmdm.packages.saved-views.v1"
+              query={parameters.toString()}
+              onOpen={(query) => {
+                const saved = new URLSearchParams(query)
+                setSearchDraft(saved.get('search') ?? '')
+                setParameters(saved)
+              }}
+            />
             <ColumnVisibilityMenu
               options={columnOptions}
               onChange={(key) =>
@@ -718,16 +733,6 @@ export function PackagesPage() {
                   ),
                 )
               }
-            />
-            <BrowserSavedViewsMenu
-              id="packages-saved-view-name"
-              storageKey="brewmdm.packages.saved-views.v1"
-              query={parameters.toString()}
-              onOpen={(query) => {
-                const saved = new URLSearchParams(query)
-                setSearchDraft(saved.get('search') ?? '')
-                setParameters(saved)
-              }}
             />
             <Button
               variant="secondary"
@@ -743,7 +748,7 @@ export function PackagesPage() {
                 )
               }
             >
-              Download visible CSV
+              Download<span className="sr-only"> visible CSV</span>
             </Button>
             {canReadFleet && taxonomyTag === '' ? (
               <MatchingExportButton
@@ -765,7 +770,7 @@ export function PackagesPage() {
             ) : null}
           </PackageControls>
           <RefreshButton onClick={listQuery.reload} />
-        </>
+        </ListControls>
       }
     >
       <div className="packages-page">
@@ -783,16 +788,8 @@ export function PackagesPage() {
                 packageKind={kind}
               />
             </PackageControls>
-            <PackageFleetHistory linked={historyLinked} />
+            {historyLinked && <PackageFleetHistory linked />}
           </>
-        ) : null}
-        {tagsQuery.state.status === 'error' ? (
-          <p role="status">
-            Package categories could not be loaded.{' '}
-            <Button variant="outline" size="sm" onClick={tagsQuery.reload}>
-              Try again
-            </Button>
-          </p>
         ) : null}
         <QueryBoundary
           state={listQuery.state}
@@ -804,14 +801,8 @@ export function PackagesPage() {
             view: emptyView,
           }}
         >
-          {(result) => (
+          {() => (
             <>
-              {result.truncated ? (
-                <p role="status">
-                  Only the first {result.items.length} matching packages are
-                  shown. Refine the search to narrow the result.
-                </p>
-              ) : null}
               {taxonomyTag === '' ? (
                 table
               ) : (
@@ -828,6 +819,17 @@ export function PackagesPage() {
             </>
           )}
         </QueryBoundary>
+        {tagsQuery.state.status === 'error' ? (
+          <p role="status">
+            Package categories could not be loaded.{' '}
+            <Button variant="outline" size="sm" onClick={tagsQuery.reload}>
+              Try again
+            </Button>
+          </p>
+        ) : null}
+        {canReadFleet && !historyLinked && (
+          <PackageFleetHistory linked={false} />
+        )}
       </div>
     </ListPage>
   )
@@ -845,7 +847,16 @@ function PackageControls({
   const [open, setOpen] = useState(false)
   const id = useId()
   return (
-    <div className="package-controls">
+    <div
+      className="package-controls"
+      data-toolbar={
+        label === 'More filters'
+          ? 'filters'
+          : label === 'Related software'
+            ? 'related'
+            : 'actions'
+      }
+    >
       <PublishedButton
         type="button"
         variant="outline"
@@ -963,7 +974,9 @@ function PackageVersionDistribution({
   if (state.status === 'unavailable')
     return (
       <span className="packages-page__version-status">
-        Version data unavailable
+        <span title="Version data unavailable">
+          <span className="sr-only">Version data </span>unavailable
+        </span>
       </span>
     )
   const values = current ? state.summary.current : state.summary.installed

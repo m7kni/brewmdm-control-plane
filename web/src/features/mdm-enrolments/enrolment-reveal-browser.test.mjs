@@ -166,6 +166,7 @@ test(
         await expect(page.getByTestId('elevated-mode')).toBeVisible()
         const shellReads = elevationReads
         await page
+          .getByRole('navigation', { name: 'Device record tabs' })
           .getByRole('link', { name: 'Configuration', exact: true })
           .click()
         await page
@@ -450,6 +451,7 @@ test(
           `${origin}/devices/enrolments/${enrolmentId}?tab=overview`,
         )
         await page
+          .getByRole('navigation', { name: 'Device record tabs' })
           .getByRole('link', { name: 'Configuration', exact: true })
           .click()
         await page
@@ -808,6 +810,7 @@ test(
           `${origin}/devices/enrolments/${enrolmentId}?tab=overview`,
         )
         await page
+          .getByRole('navigation', { name: 'Device record tabs' })
           .getByRole('link', { name: 'Configuration', exact: true })
           .click()
         await page

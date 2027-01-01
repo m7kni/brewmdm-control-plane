@@ -201,6 +201,7 @@ test(
           `${origin}/devices/enrolments/${enrolmentId}?tab=overview`,
         )
         await page
+          .getByRole('navigation', { name: 'Device record tabs' })
           .getByRole('link', { name: 'Configuration', exact: true })
           .click()
         const history = page.getByRole('table', {

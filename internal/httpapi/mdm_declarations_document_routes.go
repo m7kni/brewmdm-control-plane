@@ -27,11 +27,14 @@ func (routes mdmDeclarationsReadRoutes) document(w http.ResponseWriter, r *http.
 	reader := declarative.NewProductivityDocumentReader(routes.config.Pool)
 	document, err := reader.ReadProductivityDocument(r.Context(), session, chi.URLParam(r, "declarationId"))
 	if err != nil {
+		var blocked declarative.DocumentBlockReason
 		switch {
 		case errors.Is(err, declarative.ErrOperatorForbidden):
 			writeFailure(w, FailureSet{Authorization: err})
 		case errors.Is(err, declarative.ErrOperatorInvalidRequest):
 			writeFailure(w, FailureSet{Schema: errInvalidRequest})
+		case errors.As(err, &blocked):
+			writeNoStoreJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "reason": string(blocked)})
 		case errors.Is(err, declarative.ErrOperatorConflict):
 			writeNoStoreJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 		default:

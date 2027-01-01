@@ -177,7 +177,10 @@ export function DeviceActionsMenu({
         setOpen(next)
       }}
     >
-      <PopoverTrigger ref={trigger} className={actionClassName()}>
+      <PopoverTrigger
+        ref={trigger}
+        className={actionClassName({ variant: 'outline' })}
+      >
         Actions
       </PopoverTrigger>
       <PopoverContent

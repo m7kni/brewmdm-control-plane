@@ -210,17 +210,21 @@ export function parseMDMConfiguration(value: unknown) {
             }
           })(),
     entries: array(v.entries, (item) => {
-      const e = object(item, [
-        'sourceKind',
-        'key',
-        'name',
-        'desired',
-        'targeting',
-        'source',
-        'suppressedSources',
-        'delivery',
-        'observation',
-      ])
+      const e = object(
+        item,
+        [
+          'sourceKind',
+          'key',
+          'name',
+          'desired',
+          'targeting',
+          'source',
+          'suppressedSources',
+          'delivery',
+          'observation',
+        ],
+        ['selectorName'],
+      )
       const observation = object(e.observation, ['status', 'reason'])
       return {
         sourceKind: code(e.sourceKind, [
@@ -234,6 +238,9 @@ export function parseMDMConfiguration(value: unknown) {
         desired: code(e.desired, ['present', 'absent'] as const),
         targeting: code(e.targeting, ['live', 'carried-forward'] as const),
         source: source(e.source),
+        ...(e.selectorName === undefined
+          ? {}
+          : { selectorName: text(e.selectorName) }),
         suppressedSources: array(e.suppressedSources, source),
         delivery: e.delivery === null ? null : profileWorkflow(e.delivery),
         observation: {

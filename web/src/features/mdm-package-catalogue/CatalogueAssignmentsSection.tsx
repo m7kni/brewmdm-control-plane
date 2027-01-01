@@ -841,6 +841,7 @@ export function CatalogueAssignmentsSection({
             />
           </Field>
           <Button
+            variant="secondary"
             type="submit"
             disabled={
               busy ||
@@ -879,7 +880,11 @@ export function CatalogueAssignmentsSection({
             </AccessMessage>
           ) : canQueue ? (
             <>
-              <Button disabled={busy} onClick={() => reconcile(null)}>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => reconcile(null)}
+              >
                 Reconcile now
               </Button>
               {progress === null ? null : (

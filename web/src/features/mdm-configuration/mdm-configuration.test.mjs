@@ -456,8 +456,8 @@ test(
       )
       await expect(dialog).toContainText(targetID(1))
       await expect(dialog).toContainText(targetID(2))
-      await expect(dialog).toContainText('2026-12-01T18:00:00')
-      await expect(dialog).toContainText('2026-12-20T18:00:00')
+      await expect(dialog).toContainText('1 Dec 2026, 18:00')
+      await expect(dialog).toContainText('20 Dec 2026, 18:00')
       await expect(confirm).toBeDisabled()
       await first.fill('Cancelled reason')
       await expect(confirm).toBeDisabled()
@@ -874,16 +874,36 @@ test(
       await preview.getByRole('button', { name: 'Retry group preview' }).click()
       const targets = preview.getByRole('table', { name: 'Preview targets' })
       await expect(targets.getByRole('row')).toHaveCount(3)
-      const included = targets
-        .getByRole('row')
-        .filter({ hasText: targetID(20) })
-      await expect(
-        included.getByRole('cell', { name: 'Device', exact: true }),
-      ).toBeVisible()
-      const excluded = targets.getByRole('row').filter({ hasText: targetID(1) })
-      await expect(
-        excluded.getByRole('cell', { name: 'Not included', exact: true }),
-      ).toBeVisible()
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          value: {
+            writeText: async (value) => {
+              document.documentElement.dataset.copiedTarget = value
+            },
+          },
+        })
+      })
+      for (const [name, id, channel] of [
+        [
+          'Fixture group workbench · FIXTURE-GROUP-SERIAL',
+          targetID(20),
+          'Device',
+        ],
+        ['Fixture workbench · FIXTURE-MAC-SERIAL', targetID(1), 'Not included'],
+      ]) {
+        const row = targets.getByRole('row').filter({ hasText: name })
+        await expect(
+          row.getByRole('cell', { name: channel, exact: true }),
+        ).toBeVisible()
+        await expect(row).not.toContainText(id)
+        await row
+          .getByRole('button', { name: 'Device actions', exact: true })
+          .click()
+        await page
+          .getByRole('menuitem', { name: 'Copy device ID', exact: true })
+          .click()
+        await expect(evidence).toHaveAttribute('data-copied-target', id)
+      }
       await expect(preview).toContainText('macOS')
       await expect(preview).not.toContainText('iPadOS')
       await expect(direct).toBeChecked()
@@ -2726,6 +2746,7 @@ test(
     await withTargetBuilder('?profile', async (page) => {
       const evidence = page.locator('html')
       const path = '/library/configuration/profile/' + targetID(5)
+      await page.getByRole('button', { name: 'Detail columns' }).click()
       await page
         .getByRole('link', { name: /Revisions for Fixture profile/u })
         .click()

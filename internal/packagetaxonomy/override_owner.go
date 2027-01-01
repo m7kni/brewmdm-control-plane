@@ -31,6 +31,9 @@ type OverrideChange struct {
 	Cleared bool
 }
 
+// ErrUnclassified marks an installed package with no catalogue category record.
+var ErrUnclassified = errors.New("installed package has no classification")
+
 // ReadForOwner returns one package's automatic, corrected and effective tags
 // under a fresh fleet.read check.
 func (service *Service) ReadForOwner(ctx context.Context, session auth.Session, reference PackageRef) (Record, error) {
@@ -41,7 +44,24 @@ func (service *Service) ReadForOwner(ctx context.Context, session auth.Session, 
 	err := service.authorized(ctx, session, func(tx pgx.Tx) error {
 		var err error
 		record, err = readRecord(ctx, tx, reference)
-		return err
+		if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		var installed bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+			    SELECT 1
+			    FROM device_homebrew_inventory_current_packages AS package
+			    JOIN managed_endpoints AS endpoint ON endpoint.id=package.device_id AND endpoint.status='active'
+			    WHERE package.kind=$1 AND package.token=$3
+			      AND COALESCE(NULLIF(package.tap_key,''), CASE WHEN package.kind='formula' THEN 'homebrew/core' ELSE 'homebrew/cask' END)=$2
+			)`, reference.Kind, reference.TapKey, reference.Token).Scan(&installed); err != nil {
+			return ErrUnavailable
+		}
+		if installed {
+			return ErrUnclassified
+		}
+		return ErrNotFound
 	})
 	return record, err
 }

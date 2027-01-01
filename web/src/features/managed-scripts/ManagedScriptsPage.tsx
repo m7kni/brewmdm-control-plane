@@ -28,7 +28,7 @@ import {
   defaultScriptDraft,
   executionContextLabel,
   managedScriptLimits,
-  validateCreateScript,
+  createScriptIssue,
   type ManagedScriptDraftInput,
   type ManagedScriptSummary,
   type ManagedScriptsApiClient,
@@ -97,6 +97,7 @@ export function ManagedScriptsPage({
     useState<ManagedScriptDraftInput>(defaultScriptDraft)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [validationAttempt, setValidationAttempt] = useState(false)
 
   const { state, reload } = useConsoleQuery<readonly ManagedScriptSummary[]>({
     key: `managed-scripts:${canRead}`,
@@ -214,21 +215,23 @@ export function ManagedScriptsPage({
     return filtered
   }
 
+  const fieldIssue = validationAttempt
+    ? createScriptIssue({ name: name.trim(), description, ...draft })
+    : null
+
   async function submitCreate(close: () => void) {
     const input = {
       name: name.trim(),
       description,
       ...draft,
     }
-    const validationError = validateCreateScript(input)
-    if (validationError !== null) {
-      setSaveError(validationError)
-      return
-    }
-    setSaving(true)
+    setValidationAttempt(true)
     setSaveError('')
+    if (createScriptIssue(input) !== null) return
+    setSaving(true)
     try {
       const created = await client.create(input)
+      setValidationAttempt(false)
       setName('')
       setDescription('')
       setDraft(defaultScriptDraft())
@@ -302,6 +305,7 @@ export function ManagedScriptsPage({
                   error={saveError || undefined}
                   onClose={() => {
                     setSaveError('')
+                    setValidationAttempt(false)
                     setName('')
                     setDescription('')
                     setDraft(defaultScriptDraft())
@@ -309,8 +313,16 @@ export function ManagedScriptsPage({
                   }}
                   onSubmit={() => void submitCreate(close)}
                 >
-                  <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
-                    <Field id="new-script-name" label="Name">
+                  <div className="ui-form-grid">
+                    <Field
+                      id="new-script-name"
+                      label="Name"
+                      error={
+                        fieldIssue?.field === 'name'
+                          ? fieldIssue.message
+                          : undefined
+                      }
+                    >
                       <Input
                         type="text"
                         value={name}
@@ -323,6 +335,11 @@ export function ManagedScriptsPage({
                     <Field
                       id="new-script-description"
                       label="Description (optional)"
+                      error={
+                        fieldIssue?.field === 'description'
+                          ? fieldIssue.message
+                          : undefined
+                      }
                     >
                       <Input
                         type="text"
@@ -335,6 +352,7 @@ export function ManagedScriptsPage({
                     </Field>
                     <ScriptDraftFields
                       draft={draft}
+                      issue={fieldIssue}
                       busy={saving}
                       onChange={setDraft}
                     />

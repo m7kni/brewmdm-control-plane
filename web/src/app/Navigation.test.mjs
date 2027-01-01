@@ -47,7 +47,7 @@ test.after(async () => {
   await server.close()
 })
 
-test('the rail exposes eight consistently named, capability-aware sections', async () => {
+test('the rail exposes seven operator sections over the stable route families', async () => {
   assert.deepEqual(
     [...consoleSections],
     [
@@ -68,17 +68,16 @@ test('the rail exposes eight consistently named, capability-aware sections', asy
   assert.deepEqual(
     nav.map(({ label, href }) => [label, href]),
     [
-      ['Overview', '/'],
+      ['Home', '/'],
       ['Devices', '/devices'],
-      ['Enrolment', '/devices/enrolment'],
-      ['Library', '/library'],
+      ['Configuration', '/library'],
       ['Software', '/software'],
-      ['Compliance', '/compliance'],
+      ['Security', '/compliance'],
       ['Activity', '/activity'],
       ['Settings', '/settings'],
     ],
   )
-  assert.equal(nav.find(({ label }) => label === 'Library').active, true)
+  assert.equal(nav.find(({ label }) => label === 'Configuration').active, true)
   const restricted = shellNavigation('/settings/system', () => false)
   assert.deepEqual(
     restricted.map(({ label, href }) => [label, href]),
@@ -150,7 +149,7 @@ test('Software links to upgrade safety only with the policy activation capabilit
   }
 })
 
-test('Software names Activity as the destination of the granted patch report shortcut', () => {
+test('Updates retains the granted patch report address', () => {
   for (const mayReadReports of [true, false]) {
     const markup = renderInRouter(
       createElement(
@@ -171,7 +170,7 @@ test('Software names Activity as the destination of the granted patch report sho
     if (mayReadReports) {
       assert.match(
         markup,
-        /<a\b[^>]*href="\/software\/patch-report"[^>]*>Patch report in Activity<\/a>/u,
+        /<a\b[^>]*href="\/software\/patch-report"[^>]*>Updates<\/a>/u,
       )
     } else {
       assert.doesNotMatch(markup, /href="\/software\/patch-report"/u)
@@ -184,10 +183,10 @@ test('Activity marks only the destination for the matched route as current', () 
     ['/activity/exports', '/activity/exports'],
     ['/activity', '/activity'],
     ['/activity/operations/22222222-2222-4222-8222-222222222222', '/activity'],
-    ['/activity/ubuntu-security-updates', '/activity'],
+    ['/activity/ubuntu-security-updates', '/activity/ubuntu-security-updates'],
     [
       '/activity/ubuntu-security-updates/66666666-6666-4666-8666-666666666666',
-      '/activity',
+      '/activity/ubuntu-security-updates',
     ],
   ]) {
     const markup = renderToStaticMarkup(
@@ -209,7 +208,20 @@ test('Activity marks only the destination for the matched route as current', () 
     const links = [...markup.matchAll(/<a\b([^>]*)>/gu)]
     assert.deepEqual(
       links.map(([, attrs]) => attrs.match(/\bhref="([^"]+)"/u)?.[1]),
-      ['/activity', '/activity/exports'],
+      pathname.startsWith('/activity/ubuntu')
+        ? [
+            '/compliance',
+            '/compliance/device-posture',
+            '/compliance/os-updates',
+            '/activity/ubuntu-security-updates',
+            '/compliance/benchmarks',
+            '/compliance/device-posture#posture-group-exceptions',
+          ]
+        : [
+            '/activity',
+            '/activity/exports',
+            '/activity?state=completed-with-failures',
+          ],
       pathname,
     )
     assert.deepEqual(
@@ -229,11 +241,11 @@ test('section tabs follow the matched destination, not URL prefixes', () => {
     [
       '/settings/service-certificates',
       ['endpoint-secrets.manage'],
-      ['/settings'],
+      ['/settings/service-certificates'],
     ],
     // A deep link and its children must name the same visible parent.
     ['/settings/system', capabilityKeys, ['/settings/system']],
-    ['/settings/remediation', capabilityKeys, ['/settings/governance']],
+    ['/settings/remediation', capabilityKeys, ['/settings/remediation']],
     ['/devices/users', capabilityKeys, ['/devices/users']],
     [`/devices/users/${deviceId}`, capabilityKeys, ['/devices/users']],
     ['/devices/users', ['fleet.read'], []],
@@ -252,10 +264,18 @@ test('section tabs follow the matched destination, not URL prefixes', () => {
     ['/devices/attributes', capabilityKeys, ['/devices/attributes']],
     // Record routes have their own tab strip. A static sibling, such as
     // Attributes, still resolves its section destination.
-    [`/devices/${deviceId}`, ['fleet.read'], []],
-    [`/devices/enrolments/${deviceId}`, ['fleet.read'], []],
-    ['/devices/automated/QUNUSVZF', ['fleet.read', 'device.approve'], []],
-    ['/devices/automated/QUNUSVZF', ['fleet.read'], []],
+    [`/devices/${deviceId}`, ['fleet.read'], ['/devices']],
+    [`/devices/enrolments/${deviceId}`, ['fleet.read'], ['/devices']],
+    [
+      '/devices/automated/QUNUSVZF',
+      ['fleet.read', 'device.approve'],
+      ['/devices/enrolment/automated'],
+    ],
+    [
+      '/devices/automated/QUNUSVZF',
+      ['fleet.read'],
+      ['/devices/enrolment/automated'],
+    ],
     [
       '/devices/enrolment/automated/profiles',
       ['fleet.read'],
@@ -322,23 +342,27 @@ test('Settings keeps every destination in order even on a deep link', () => {
       ),
       [
         ['Setup', '/settings'],
+        ['Organisation', '/settings/organisation'],
+        ['Service certificates', '/settings/service-certificates'],
+        ['Enrolment identity issuer', '/settings/enrolment-identity-issuer'],
+        ['Apps and Books', '/settings/apps-and-books'],
+        ['Push certificate', '/settings/mdm-onboarding'],
         ['All settings', '/settings/all'],
         ['Features', '/settings/features'],
+        ['Notifications', '/settings/notifications'],
         ['People and roles', '/settings/people'],
         ['Authentication', '/settings/authentication'],
         ['API tokens', '/settings/api-tokens'],
-        ['Notifications', '/settings/notifications'],
         ['Governance', '/settings/governance'],
         ['Secrets', '/settings/secrets'],
-        ['Diagnostics', '/settings/diagnostics'],
         ['System', '/settings/system'],
+        ['Diagnostics', '/settings/diagnostics'],
       ],
       pathname,
     )
     assert.doesNotMatch(markup, />More</u)
-    // Push certificate and service certificates are reached from Setup rows.
-    assert.doesNotMatch(markup, />Push certificate</u)
-    assert.doesNotMatch(markup, />Service certificates</u)
+    assert.match(markup, />Push certificate</u)
+    assert.match(markup, />Service certificates</u)
   }
   const settingsTabs = consoleRoutes
     .filter(
@@ -490,7 +514,7 @@ test('declaration diagnostics keeps Configuration active for all four read roles
     const current = [...markup.matchAll(/<a\b([^>]*)>([^<]+)<\/a>/gu)]
       .filter(([, attrs]) => /\baria-current="page"/u.test(attrs))
       .map(([, attrs, label]) => [attrs.match(/\bhref="([^"]+)"/u)?.[1], label])
-    assert.deepEqual(current, [['/library', 'Configuration']], role)
+    assert.deepEqual(current, [['/library', 'Profiles and declarations']], role)
     assert.doesNotMatch(
       markup,
       /href="\/library\/declarations"|>Declarations<\/a>/u,
@@ -512,8 +536,8 @@ test('declaration diagnostics keeps Configuration active for all four read roles
   assert.deepEqual(
     shellBreadcrumbs('/library/declarations', () => true),
     [
-      { label: 'Library', href: '/library' },
       { label: 'Configuration', href: '/library' },
+      { label: 'Profiles and declarations', href: '/library' },
       { label: 'Declarations', href: null },
     ],
   )
@@ -550,7 +574,7 @@ test('Apps is reachable from Software navigation with the existing fleet read gr
     granted,
     /href="\/library\/apps"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/library\/apps"/u,
   )
-  assert.match(granted, />Apps<\/a>/u)
+  assert.match(granted, />Catalogue<\/a>/u)
   assert.ok(!markup(['operations.read']).includes('/library/apps'))
 })
 
@@ -789,8 +813,8 @@ test('a record page breadcrumb names its section and record, never Fleet', () =>
     ],
   )
   assert.deepEqual(trail('/devices/automated/QUNUSVZF'), [
-    ['Enrolment', '/devices/enrolment'],
-    ['Automated', '/devices/enrolment/automated'],
+    ['Devices', '/devices'],
+    ['Add devices', '/devices/enrolment'],
     ['ADE device', null],
   ])
   // A destination page and the dashboard have no trail: the tab strip says
@@ -819,7 +843,7 @@ test('a record page breadcrumb names its section and record, never Fleet', () =>
   assert.doesNotMatch(markup, /Fleet/u)
 })
 
-test('the loaded device name replaces only the final crumb and only record routes omit section tabs', () => {
+test('the loaded device name replaces only the final crumb and keeps task navigation available', () => {
   const chrome = (entry) =>
     renderInRouter(
       createElement(
@@ -850,7 +874,7 @@ test('the loaded device name replaces only the final crumb and only record route
       markup,
       /<span aria-current="page">Fixture short name<\/span>/u,
     )
-    assert.doesNotMatch(markup, /aria-label="Devices navigation"/u)
+    assert.match(markup, /aria-label="Devices navigation"/u)
   }
   for (const path of ['/devices', '/devices/groups', `/devices/groups/${id}`]) {
     const markup = chrome(path)
@@ -867,7 +891,7 @@ test('the 404 page offers Back to devices', () => {
   }
 })
 
-test('the top-bar health pill reflects the strip conditions and links to System', () => {
+test('the top-bar health pill opens the alert list and links to System when healthy', () => {
   const healthy = renderInRouter(createElement(HealthPill, { conditions: [] }))
   assert.match(healthy, /href="\/settings\/system"/u)
   assert.match(healthy, />OK</u)
@@ -882,7 +906,7 @@ test('the top-bar health pill reflects the strip conditions and links to System'
       ],
     }),
   )
-  assert.match(failing, /href="\/settings\/system"/u)
+  assert.match(failing, /open alerts/u)
   assert.match(failing, /WARN/u)
   assert.match(failing, /2 need attention/u)
   assert.doesNotMatch(failing, /data-status="ok"|>OK</u)
@@ -947,7 +971,7 @@ test('the health strip has a dismiss control only when dismissal is handled', ()
   assert.match(dismissible, /<button[^>]*>Hide strip<\/button>/u)
 })
 
-test('repeated notices fold while blocking warnings and the emergency action stay separate', () => {
+test('routine notices stay in the header while blocking warnings and emergency actions stay separate', () => {
   const markup = renderInRouter(
     createElement(HealthStrip, {
       conditions: [
@@ -963,13 +987,10 @@ test('repeated notices fold while blocking warnings and the emergency action sta
       onDismissEvents: () => {},
     }),
   )
-  const [inline, expanded] = markup.split('<details>')
-  assert.match(inline, /nodes:check-in-refused needs attention/u)
-  assert.match(inline, /advisory:one needs attention/u)
-  assert.match(inline, />Dismiss alert</u)
-  assert.match(expanded, />1 more warning</u)
-  assert.match(expanded, /notification:two needs attention/u)
-  assert.match(expanded, />Hide strip</u)
+  assert.match(markup, /nodes:check-in-refused needs attention/u)
+  assert.doesNotMatch(markup, /advisory:one|notification:two|more warning/u)
+  assert.match(markup, />Dismiss alert</u)
+  assert.match(markup, />Hide strip</u)
 })
 
 test('many emergency alerts share one row and dismiss only the events shown', () => {
@@ -1033,7 +1054,7 @@ test('many emergency alerts share one row and dismiss only the events shown', ()
   const after = renderInRouter(strip(events))
   assert.doesNotMatch(after, /Open Audit log/u)
   assert.match(after, /maintenance:a needs attention/u)
-  assert.match(after, /Open System settings/u)
+  assert.doesNotMatch(after, /Open System settings/u)
 
   // Same time, different event: the refresh does not inherit the dismissal.
   const next = event(64, latestTime)
@@ -1063,7 +1084,7 @@ test('a dismissed health strip stays hidden until the set of failing conditions 
 })
 
 test('a dismissal survives the partial sets published while the first reads settle', () => {
-  const full = [condition('advisory:osv'), condition('credential:tls-chain')]
+  const full = [condition('maintenance:a'), condition('credential:tls-chain')]
   const dismissed = healthStorage([
     ['brewmdm.platform-health.dismissed', healthStripKey(full)],
   ])
@@ -1081,7 +1102,7 @@ test('a dismissal survives the partial sets published while the first reads sett
   assert.equal(render(full, true), '')
   // A condition the dismissal never covered shows it again at once.
   assert.match(
-    render([full[0], condition('notification:b')], false),
+    render([full[0], condition('maintenance:b')], false),
     /Platform health needs attention/u,
   )
   // Once settled, a smaller set is a real change.
@@ -1205,7 +1226,7 @@ test('Configuration is reachable from Library navigation with the builder read g
   )
   assert.match(
     markup,
-    /href="\/library"[^>]*aria-current="page"[^>]*>Configuration<\/a>|aria-current="page"[^>]*href="\/library"[^>]*>Configuration<\/a>/u,
+    /href="\/library"[^>]*aria-current="page"[^>]*>Profiles and declarations<\/a>|aria-current="page"[^>]*href="\/library"[^>]*>Profiles and declarations<\/a>/u,
   )
   for (const id of [
     'mdm-configuration',
@@ -1241,15 +1262,15 @@ test('Import sits under the Configuration tab and its trail reads Library, Confi
   )
   assert.match(
     markup,
-    /href="\/library"[^>]*aria-current="page"[^>]*>Configuration<\/a>|aria-current="page"[^>]*href="\/library"[^>]*>Configuration<\/a>/u,
+    /href="\/library"[^>]*aria-current="page"[^>]*>Profiles and declarations<\/a>|aria-current="page"[^>]*href="\/library"[^>]*>Profiles and declarations<\/a>/u,
   )
   assert.deepEqual(
     shellBreadcrumbs('/library/configuration/import', () => true).map(
       ({ label, href }) => [label, href],
     ),
     [
-      ['Library', '/library'],
       ['Configuration', '/library'],
+      ['Profiles and declarations', '/library'],
       ['Import', null],
     ],
   )
@@ -1259,48 +1280,85 @@ test('Import sits under the Configuration tab and its trail reads Library, Confi
   )
 })
 
-test('every section lists every destination exactly once and every non-navigable route roots its breadcrumb at its section', () => {
-  for (const section of consoleSections) {
-    const entry = consoleRoutes.find(
-      (route) => route.section === section && route.rail,
-    )
-    assert.ok(entry, section)
-    const markup = renderToStaticMarkup(
+test('every page has one home, with at most seven primary tasks per section', async () => {
+  const { tasks, taskViews, operatorHome, operatorSections } =
+    await server.ssrLoadModule('/src/app/operator-navigation.ts')
+  const seen = new Set()
+  for (const section of operatorSections) {
+    const views = taskViews.filter((view) => view.section === section)
+    assert.ok(tasks[section].length + views.length <= 7, section)
+    const ids = tasks[section].flatMap((group) => group.pages)
+    for (const id of ids) {
+      assert.ok(!seen.has(id), id)
+      seen.add(id)
+    }
+    const entry = consoleRoutes.find((route) => route.id === ids[0])
+    const markup = renderInRouter(
       createElement(
-        MemoryRouter,
-        { initialEntries: [entry.testPath] },
-        createElement(
-          CapabilityProvider,
-          {
-            role: 'owner',
-            ownerAuthority: true,
-            sessionIdentity: {},
-            capabilities: capabilityKeys,
-          },
-          createElement(SectionTabs),
-        ),
+        CapabilityProvider,
+        {
+          role: 'owner',
+          ownerAuthority: true,
+          sessionIdentity: {},
+          capabilities: capabilityKeys,
+        },
+        createElement(SectionTabs),
       ),
+      entry.testPath,
     )
-    if (section === 'Overview') {
+    if (section === 'Home') {
       assert.equal(markup, '')
       continue
     }
     assert.doesNotMatch(markup, />More</u)
     assert.deepEqual(
       [...markup.matchAll(/<a [^>]*href="([^"]+)"/gu)].map((match) => match[1]),
-      consoleRoutes
-        .filter((r) => r.section === section && r.navigation && r.tab !== null)
-        .map((r) => r.path),
+      [
+        ...ids.map((id) => consoleRoutes.find((r) => r.id === id).path),
+        ...views.map(
+          (view) =>
+            consoleRoutes.find((r) => r.id === view.target).path + view.suffix,
+        ),
+      ],
       section,
     )
   }
-
   for (const route of consoleRoutes) {
     assert.ok(consoleSections.includes(route.section), route.id)
-    if (route.navigation || route.section === 'Overview') continue
-    const trail = shellBreadcrumbs(route.testPath, () => true)
-    assert.equal(trail[0]?.label, route.section, route.id)
+    const home = operatorHome(route)
+    assert.ok(home, route.id)
+    if (route.navigation) assert.ok(seen.has(route.id), route.id)
+    else
+      assert.equal(
+        shellBreadcrumbs(route.testPath, () => true)[0]?.label,
+        home.section,
+        route.id,
+      )
   }
+})
+test('each role sees exactly its permitted destinations, including nested tasks', async () => {
+  const { tasks, operatorSections, visibleTasks } = await server.ssrLoadModule(
+    '/src/app/operator-navigation.ts',
+  )
+  const ids = new Set(
+    Object.values(tasks)
+      .flat()
+      .flatMap((group) => group.pages),
+  )
+  for (const grant of [...capabilityKeys, null, '*'])
+    for (const scoped of [true, false]) {
+      const permits = (key) => grant === '*' || key === grant
+      const expected = consoleRoutes
+        .filter((r) => ids.has(r.id) && consoleRouteVisible(r, permits, scoped))
+        .map((r) => r.path)
+        .sort()
+      const actual = operatorSections
+        .flatMap((s) => visibleTasks(s, permits, scoped))
+        .flatMap((g) => [g.first, ...g.rest])
+        .map((r) => r.path)
+        .sort()
+      assert.deepEqual(actual, expected, String(grant))
+    }
 })
 
 test('device detail redirects and shared record frame cover the retired detail destinations', async () => {
@@ -1426,9 +1484,9 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     scopedNav.map(({ label, href }) => [label, href]),
     [
       ['Devices', '/devices'],
-      ['Library', '/library/scripts'],
+      ['Configuration', '/library/scripts'],
       ['Software', '/library/signed-packages'],
-      ['Compliance', '/compliance/conformance'],
+      ['Security', '/software/vulnerabilities'],
       ['Activity', '/activity'],
     ],
   )
@@ -1438,8 +1496,8 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     )?.href,
     '/activity/reports',
   )
-  // An unscoped session with the same capabilities keeps all eight sections.
-  assert.equal(shellNavigation('/devices', allGranted, false).length, 8)
+  // An unscoped session with the same capabilities keeps all seven sections.
+  assert.equal(shellNavigation('/devices', allGranted, false).length, 7)
 
   const richCapabilities = [
     'fleet.read',
@@ -1564,7 +1622,8 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   )
   assert.doesNotMatch(libraryTabs, /href="\/library\/scripts"/u)
   assert.match(scopedShell, /href="\/library\/scripts"/u)
-  assert.match(libraryTabs, /href="\/software\/vulnerabilities"/u)
+  assert.doesNotMatch(libraryTabs, /href="\/software\/vulnerabilities"/u)
+  assert.match(scopedShell, /href="\/software\/vulnerabilities"/u)
   assert.match(libraryTabs, /href="\/library\/signed-packages"/u)
   assert.doesNotMatch(libraryTabs, /href="\/library"/u)
   assert.match(scopedShell, /href="\/activity"/u)
@@ -1812,4 +1871,65 @@ test('a fleet refusal count adds one condition beside node warnings', () => {
     /2 devices.*check-in/u,
   )
   assert.deepEqual(nodeHealthConditions({ warnings: [] }), [])
+})
+
+test('search finds original page names and new task labels with the same grants', async () => {
+  const { tasks } = await server.ssrLoadModule(
+    '/src/app/operator-navigation.ts',
+  )
+  const { pageSearchResults } = await server.ssrLoadModule(
+    '/src/features/global-search/global-search-api.ts',
+  )
+  for (const group of Object.values(tasks).flat()) {
+    for (const id of group.pages) {
+      const page = consoleRoutes.find((page) => page.id === id)
+      for (const word of [
+        page.label,
+        ...(group.pages[0] === id ? [group.title] : []),
+      ]) {
+        const found = pageSearchResults(word, consoleRoutes, () => true)
+        assert.ok(
+          found.some((item) => item.href === page.path),
+          word,
+        )
+        if (page.capability !== null)
+          assert.ok(
+            !pageSearchResults(word, consoleRoutes, () => false).some(
+              (item) => item.href === page.path,
+            ),
+            word,
+          )
+      }
+    }
+  }
+  for (const word of ['Exceptions', 'Failed operations']) {
+    assert.ok(
+      pageSearchResults(word, consoleRoutes, () => true).some(
+        (item) => item.label === word,
+      ),
+    )
+    assert.ok(
+      !pageSearchResults(word, consoleRoutes, () => false).some(
+        (item) => item.label === word,
+      ),
+    )
+  }
+})
+
+test('header alerts offer a list and routine notices never occupy the urgent strip', () => {
+  const conditions = [
+    condition('notification:failure'),
+    condition('advisory:provider'),
+  ]
+  const pill = renderInRouter(createElement(HealthPill, { conditions }))
+  assert.match(pill, /2 need attention, open alerts/)
+  assert.doesNotMatch(pill, /href="\/settings\/system"/)
+  assert.equal(renderInRouter(createElement(HealthStrip, { conditions })), '')
+  const mixed = renderInRouter(
+    createElement(HealthStrip, {
+      conditions: [...conditions, condition('credential:tls-chain')],
+    }),
+  )
+  assert.match(mixed, /credential:tls-chain/)
+  assert.doesNotMatch(mixed, /notification:failure|advisory:provider/)
 })

@@ -108,6 +108,7 @@ type Intent struct {
 	PayloadTypes []string `json:"payloadTypes"`
 }
 type Entry struct {
+	SelectorName      string            `json:"selectorName,omitempty"`
 	SourceKind        string            `json:"sourceKind"`
 	Key               string            `json:"key"`
 	Name              string            `json:"name"`
@@ -179,6 +180,11 @@ func (s *Service) Configuration(ctx context.Context, session auth.Session, enrol
 		includeRefusals := session.AgentGrant == nil
 		if err := s.layer(ctx, tx, id, &result, includeRefusals); err != nil {
 			return err
+		}
+		if session.AgentGrant == nil && session.ReadGrant == nil && len(result.Entries) > 0 && auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.FleetRead, authz.DeviceGroupsRead, false) == nil {
+			if err := nameSelectors(ctx, tx, session, now, result.Entries); err != nil {
+				return err
+			}
 		}
 		if err := s.queuedWork(ctx, tx, id, &result); err != nil {
 			return err
@@ -703,4 +709,62 @@ func devicePlatforms(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.
 		return nil, ErrUnavailable
 	}
 	return out, nil
+}
+
+// Keep display names out of layering.Source: it is immutable evidence and
+// also participates in the selection digest.
+func nameSelectors(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time, entries []Entry) error {
+	groupIDs := []uuid.UUID{}
+	for _, entry := range entries {
+		if entry.Source.SelectorKind != "group" {
+			continue
+		}
+		id, err := canonicalID(entry.Source.SelectorID)
+		if err != nil {
+			return ErrUnavailable
+		}
+		groupIDs = append(groupIDs, id)
+	}
+	if len(groupIDs) == 0 {
+		return nil
+	}
+	// The secondary capability check covers the enrolment. A device can also
+	// belong to groups outside that grant. Apply the groups list predicate
+	// with assignments that independently qualify for both reads.
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+	if err != nil {
+		return ErrUnavailable
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("layerread.selector-names", authz.FleetRead, authz.DeviceGroupsRead))
+	if err != nil || len(qualified) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+		SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+	)
+	SELECT g.id::text,g.name FROM device_groups g
+	WHERE g.id=ANY($1::uuid[])
+	  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (SELECT 1 FROM access_scope sc WHERE sc.group_id = g.id))`,
+		groupIDs, actor.Principal.UserID, qualified)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer rows.Close()
+	names := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return ErrUnavailable
+		}
+		names[id] = name
+	}
+	if rows.Err() != nil {
+		return ErrUnavailable
+	}
+	for i := range entries {
+		if entries[i].Source.SelectorKind == "group" {
+			entries[i].SelectorName = names[entries[i].Source.SelectorID]
+		}
+	}
+	return nil
 }

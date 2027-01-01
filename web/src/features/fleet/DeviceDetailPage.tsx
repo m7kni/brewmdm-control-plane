@@ -64,8 +64,10 @@ import {
 } from './device-erasure-control'
 import { LogicalNameEditor } from './LogicalNameEditor'
 import { agentDeviceRecordModel } from './device-detail-record-model'
-import { EndpointUpdateVariantBadge } from '../endpoint-update-variant'
-import { ringName } from '../releases/release-presentation'
+import {
+  EndpointUpdateVariantBadge,
+  UpdateRingBadge,
+} from '../endpoint-update-variant'
 import { DeviceDetailsPanel } from './device-details-panel'
 import { DeviceAttributeObservations } from './DeviceAttributeObservations'
 import { DeviceAttachmentsPanel } from './device-attachments-panel'
@@ -1396,7 +1398,7 @@ function DeviceSummary({
                 {
                   key: 'update-ring',
                   label: 'Update ring',
-                  value: <UpdateRing workspace={workspace} />,
+                  value: <UpdateRingBadge ring={workspace.device.updateRing} />,
                 },
               ]
             : []),
@@ -1496,17 +1498,5 @@ function DeviceSummary({
         />
       )}
     </>
-  )
-}
-
-function UpdateRing({ workspace }: { readonly workspace: DeviceWorkspace }) {
-  const ring = workspace.device.updateRing
-  if (ring === undefined) return 'Not reported'
-  return (
-    <Badge
-      tone={ring === 'canary' ? 'warn' : ring === 'early' ? 'info' : 'neutral'}
-    >
-      {ringName(ring)}
-    </Badge>
   )
 }

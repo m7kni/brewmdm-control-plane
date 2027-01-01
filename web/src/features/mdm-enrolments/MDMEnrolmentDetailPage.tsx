@@ -240,6 +240,7 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
       </PublishedButton>
       <PublishedButton
         type="button"
+        variant="outline"
         aria-controls={actionsId}
         aria-expanded={actionsOpen}
         disabled={busy && actionsOpen}

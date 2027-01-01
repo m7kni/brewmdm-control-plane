@@ -17,6 +17,9 @@ export function testPageOrder(chromium, width) {
       const { consoleRoutes } = await server.ssrLoadModule(
         '/src/app/route-manifest.ts',
       )
+      const { operatorHome } = await server.ssrLoadModule(
+        '/src/app/operator-navigation.ts',
+      )
       const paths = consoleRoutes
         .filter((route) => route.navigation && route.tab !== null)
         .map((route) => route.path)
@@ -75,16 +78,18 @@ export function testPageOrder(chromium, width) {
               (path === '/software/patch-report' ? '/activity/reports' : path),
           )
           const picker = tabs.getByRole('button')
-          await expect(picker).toHaveText(route.section + route.label, {
+          const { section, task } = operatorHome(route)
+          const label = task.pages[0] === route.id ? task.title : route.label
+          await expect(picker).toHaveText(section + label, {
             timeout: 20_000,
           })
           await picker.click()
           await expect(
-            page.getByRole('menuitem', { name: route.label, exact: true }),
+            page.getByRole('menuitem', { name: label, exact: true }),
           ).toHaveAttribute('href', route.path)
           if (route.id === 'packages')
             await expect(
-              page.getByRole('menuitem', { name: 'Patch report in Activity' }),
+              page.getByRole('menuitem', { name: 'Updates', exact: true }),
             ).toHaveAttribute('href', '/software/patch-report')
           await page.keyboard.press('Escape')
         } else {
@@ -106,7 +111,11 @@ export function testPageOrder(chromium, width) {
           )
           const actions = [
             ...document.querySelectorAll('.console-page-header__actions'),
-          ].map((node) => box(node).top)
+          ].map((node) => ({
+            top: box(node).top,
+            left: box(node).left,
+            inline: node.closest('.console-page-header') !== null,
+          }))
           return {
             headings: document.querySelectorAll('h1').length,
             sideways:
@@ -114,6 +123,7 @@ export function testPageOrder(chromium, width) {
               document.querySelector('main').clientWidth,
             titleTop: box(title)?.top,
             titleBottom: box(title)?.bottom,
+            titleRight: box(title)?.right,
             tabsTop: box(nav).top,
             navRight: box(nav).right,
             mainLeft: box(document.querySelector('main')).left,
@@ -134,7 +144,15 @@ export function testPageOrder(chromium, width) {
         if (narrow && layout.titleTop < layout.tabsBottom - 1) {
           faults.push(`${path}: picker overlaps title`)
         }
-        if (layout.actions.some((top) => top < layout.titleBottom - 1)) {
+        if (
+          layout.actions.some(
+            ({ top, left, inline }) =>
+              top < layout.titleBottom - 1 &&
+              (!inline ||
+                left < layout.titleRight ||
+                top < layout.titleTop - 8),
+          )
+        ) {
           faults.push(`${path}: actions above the title`)
         }
         if (layout.sideways > 0) {

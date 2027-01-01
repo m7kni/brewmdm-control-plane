@@ -165,6 +165,14 @@
   gap: var(--space-2);
   min-width: 0;
 }
+.console-list-page__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
 .console-list-page__toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -217,10 +225,6 @@
   overflow-wrap: anywhere;
 }
 
-.console-create-dialog__form {
-  display: grid;
-  gap: var(--space-4);
-}
 .console-create-dialog__error {
   margin: 0;
   color: var(--color-status-fail);
@@ -283,27 +287,31 @@
   padding-block: var(--space-1);
 }
 
-/* Desktop density changes data rows while keeping headers, controls and
-   narrow touch layouts at their normal size. */
+/* Density changes read-only rows. Let expanded content and form controls
+   grow rather than clipping them, and keep the touch layout independent. */
 @media (min-width: 40rem) and (pointer: fine) {
-  html[data-density='compact'] .ui-table-wrap [data-slot='table-body'] > tr {
-    height: var(--row-quiet);
+  html[data-density] {
+    --console-data-row: var(--row-table);
   }
-  html[data-density='comfortable']
-    .ui-table-wrap
-    [data-slot='table-body']
-    > tr {
-    height: var(--row-narrow);
+  html[data-density='dense'] {
+    --console-data-row: var(--row-quiet);
   }
-  html[data-density='compact']
-    .ui-table-wrap:not(.console-table--dense)
-    [data-slot='table-cell'] {
-    padding-block: calc(var(--space-1) / 2);
+  html[data-density='comfortable'] {
+    --console-data-row: var(--row-narrow);
   }
-  html[data-density='comfortable']
-    .ui-table-wrap:not(.console-table--dense)
-    [data-slot='table-cell'] {
-    padding-block: var(--space-2);
+  html[data-density] .ui-table-wrap [data-slot='table-body'] > tr {
+    height: var(--console-data-row);
+  }
+  html[data-density] .ui-table-wrap [data-slot='table-cell'] {
+    padding-block: 0;
+    vertical-align: middle;
+  }
+  html[data-density] .ui-table-wrap tr:has(details[open]) [data-slot='table-cell'] {
+    vertical-align: top;
+    padding-block: var(--space-1);
+  }
+  html[data-density='dense'] .ui-table-wrap [data-slot='badge'] {
+    padding-block: 0;
   }
 }
 
@@ -465,4 +473,221 @@
   .console-list-page__filters select {
     width: 100%;
   }
+}
+
+/* List pages share the heading line and fit a single toolbar above the list.
+   Long evidence and actions stay reachable from the selected row. */
+@media (min-width: 64rem) and (pointer: fine) {
+  .console-v2-shell:has(.console-list-page, #device-group-search) {
+    --console-section-gap: var(--space-2);
+  }
+  .console-v2-shell:has(.console-list-page, #device-group-search) .console-page-header {
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .console-v2-shell:has(.console-list-page, #device-group-search) .console-page-header__text {
+    flex-basis: auto;
+    flex-grow: 0;
+  }
+  .console-list-page
+    > .console-page-header
+    .console-page-header__text:has(.console-page-header__eyebrow > a) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .console-list-page
+    > .console-page-header
+    .console-page-header__eyebrow:has(> a) {
+    order: 1;
+  }
+  .console-list-page__filters
+    .ui-field:not(:has(.ui-field__hint, .ui-field__error)):has(
+      > :is(input[type='search'], select, [data-slot='native-select-wrapper'])
+    ) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .console-list-page__filters
+    .ui-field:has(> [data-slot='native-select-wrapper'])
+    > label {
+    flex-shrink: 0;
+  }
+  .console-list-page__filters:has(.operations-page__filters),
+  .console-list-page__filters:has(#configuration-search) {
+    flex-basis: 0;
+  }
+  .console-list-page__toolbar {
+    gap: var(--space-2);
+    align-items: center;
+  }
+  .console-list-page__toolbar .ui-field:has(#package-search, #device-group-search) > label {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .console-list-page__toolbar :is(#package-search, #device-group-search){
+    width: calc(var(--space-16) * 3);
+  }
+  .console-list-page__toolbar [data-slot='button'] {
+    padding-inline: var(--space-2);
+  }
+  .console-list-page__collection .ui-table-wrap [data-slot='table-head'],
+  .console-list-page__collection .ui-table-wrap [data-slot='table-cell'],
+  .console-page:has(#device-group-search) .ui-table-wrap :is(th,td) {
+    padding-inline: var(--space-2);
+    font-size: var(--font-size-sm);
+    vertical-align: middle;
+  }
+  :is(.console-list-page__collection, .console-page:has(#device-group-search))
+    [data-slot='table-container'][data-overflowing]
+    .console-table__primary:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    background: var(--color-bg-surface);
+    z-index: 1;
+  }
+  :is(.console-list-page__collection, .console-page:has(#device-group-search))
+    [data-slot='table-container'][data-overflowing]
+    th.console-table__primary:first-child {
+    z-index: 3;
+  }
+  .console-table--sticky [data-slot='table-container'] {
+    max-height: var(--console-table-max-height, calc(100dvh - var(--space-16) * 3));
+    scroll-padding-block-start: var(--row-table);
+  }
+  .console-row-name {
+    display: inline-block;
+    vertical-align: middle;
+    max-width: clamp(16ch, 19vw, 40ch);
+    text-overflow: ellipsis;
+    overflow: hidden;
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+  }
+  :is(.console-list-page, .console-page:has(#device-group-search)) .ui-table-wrap time {
+    white-space: nowrap;
+  }
+  .ui-panel:has(> .console-list-page__toolbar #device-group-search) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    gap: var(--space-2);
+  }
+  .console-page:has(#device-group-search) .console-list-page__actions {
+    gap: var(--space-2);
+    font-size: var(--font-size-sm);
+  }
+  .console-page:has(#device-group-search) .console-list-page__filters {
+    flex-basis: 12rem;
+  }
+  .ui-table-wrap .group-row-actions {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: nowrap;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .group-assignment-note:not([open]) {
+    display: inline-block;
+    margin-inline-start: var(--space-1);
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
+  }
+  .group-assignment-note summary {cursor: pointer;}
+  .ui-table-wrap[aria-label='Saved device groups'] :is(th, td):not(:has(details[open])) {
+    white-space: nowrap;
+  }
+  .ui-table-wrap[aria-label='Saved device groups'] .console-row-name {
+    max-width: 19ch;
+  }
+  .operation-list-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .operation-list-name summary, .operation-list-progress summary { cursor:pointer; }
+  .operation-list-progress:not([open]) summary { white-space: nowrap; }
+  .ui-table-wrap[aria-label='Recorded operations'] [data-slot='button'] {
+    min-height: var(--row-quiet);
+    height: var(--row-quiet);
+  }
+  .ui-table-wrap[aria-label='Fleet packages'] .packages-page__version-status {
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 64rem) and (pointer: fine) {
+  .console-v2-shell:has(.console-list-page, #device-group-search) .console-v2-shell__section-heading {
+    margin-block: 0;
+  }
+  .console-v2-shell:has(.console-list-page, #device-group-search) .console-page-header__title-row {
+    margin-block: 0;
+  }
+  .console-v2-shell:has(.console-list-page, #device-group-search) main > div:has(> #console-content) {
+    padding-block-start: var(--space-1);
+  }
+  .console-list-page:has(> .console-page-header) {
+    gap: var(--space-1);
+  }
+  .console-list-page__toolbar .operations-page__filter-grid .ui-field {
+    gap: 0;
+  }
+  .operations-page__filter-grid .ui-field__label {
+    line-height: var(--space-4);
+  }
+  .operations-page__filter-grid .operations-page__endpoint-filter {
+    position: relative;
+    align-self: end;
+    grid-column: auto;
+    margin-block-end: var(--space-2);
+  }
+  .operations-page__endpoint-filter[open] > :not(summary) {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    inset-inline-start: 0;
+    z-index: 8;
+    width: 24rem;
+    max-height: 55dvh;
+    overflow: auto;
+    padding: var(--space-3);
+    border: var(--console-hairline) solid var(--color-border-default);
+    border-radius: var(--radius-control);
+    background: var(--color-bg-surface);
+  }
+}
+
+@media (min-width: 64rem) and (max-width: 89.99rem) {
+  .console-list-page__toolbar #package-search {
+    width: 9rem;
+  }
+  .console-list-page__toolbar:has(#package-search) .console-list-page__filters {
+    flex-basis: 0;
+  }
+  .console-list-page__toolbar:has(#package-search) .console-list-page__actions,
+  .console-list-page__toolbar:has(#package-search) .console-list-page__filters section > div {
+    column-gap: var(--space-1);
+  }
+  .packages-page .console-table__primary {
+    min-width: 9rem;
+  }
+  .console-v2-shell .operations-page__list-switcher {
+    gap: var(--space-1);
+  }
+  .console-v2-shell .operations-page__list-switcher > * {
+    padding-inline: var(--space-2);
+  }
+}
+
+@media (max-width: 63.99rem) {
+  .console-page-header:has(> .console-page-header__actions) > .console-page-header__text {
+    flex-basis: 100%;
+  }
+}
+
+html[data-density='dense'] .ui-table-wrap .console-identifier-trigger {
+  block-size: var(--space-6);
+  min-block-size: var(--space-6);
+  vertical-align: middle;
 }

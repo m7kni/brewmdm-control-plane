@@ -413,7 +413,9 @@ export function BenchmarksPage() {
     {
       key: 'importedAt',
       header: 'Imported',
-      render: (item) => item.importedAt,
+      render: (item) => (
+        <Timestamp value={{ kind: 'rfc3339', value: item.importedAt }} />
+      ),
     },
     {
       key: 'id',
@@ -634,7 +636,11 @@ export function BenchmarksPage() {
             <ErrorState
               title="Benchmarks could not be loaded"
               message={loadError}
-              action={<Button onClick={retry}>Retry</Button>}
+              action={
+                <Button variant="secondary" onClick={retry}>
+                  Retry
+                </Button>
+              }
             />
           ) : catalogue !== null && revision === null ? (
             <EmptyState
@@ -715,7 +721,11 @@ export function BenchmarksPage() {
               <ErrorState
                 title="Import history could not be loaded"
                 message={loadError}
-                action={<Button onClick={retry}>Retry</Button>}
+                action={
+                  <Button variant="secondary" onClick={retry}>
+                    Retry
+                  </Button>
+                }
               />
             )
           ) : catalogue.imports.length === 0 ? (

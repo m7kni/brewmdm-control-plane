@@ -63,7 +63,7 @@ func addPackageTaxonomyOpenAPI(document map[string]any) {
 	paths["/api/v1/package-taxonomy/packages/{kind}/{identity}"] = map[string]any{"get": map[string]any{
 		"summary": "Read one package's automatic and effective categories", "security": browserSecurity, "parameters": pathParameters,
 		"responses": map[string]any{
-			"200": map[string]any{"description": "Package categories", "content": map[string]any{"application/json": map[string]any{"schema": record}}},
+			"200": map[string]any{"description": "Package categories, or null for an installed package with no classified record", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"oneOf": []map[string]any{record, {"type": "null"}}}}}},
 			"401": map[string]any{"description": "Unauthorized"},
 			"403": map[string]any{"description": "Forbidden"},
 			"404": map[string]any{"description": "Package unknown"},
