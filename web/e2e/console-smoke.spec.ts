@@ -20560,3 +20560,96 @@ for (const theme of ['light', 'dark'] as const) {
     expect(violations).toEqual([])
   })
 }
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`populated requests keep a single create action and outlined facts (${theme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    await installRetirementCandidateHandlers(page)
+    const entries = ['cask', 'formula'].map((kind) => ({
+      kind,
+      identity: 'fixture/tools/' + kind,
+      displayName: 'Fixture ' + kind,
+      description: null,
+      homepage: null,
+      availableVersion: null,
+      globalPopularity: null,
+      required: false,
+      selfInstallable: true,
+      selfInstallUnavailableReason: null,
+    }))
+    await page.route(
+      (url) => url.pathname === '/api/v1/catalogue',
+      (route) => route.fulfill({ json: { items: entries, nextCursor: null } }),
+    )
+    await page.route(
+      (url) => url.pathname === '/api/v1/catalogue/requests',
+      (route) =>
+        route.fulfill({
+          json: {
+            items: entries.map(({ identity, kind }) => ({
+              requestId: 'request-' + kind,
+              identity,
+              kind,
+              globalPopularity: null,
+              creator: { kind: 'console-user', userId: owner.userId },
+              justification: 'Fixture request',
+              state: 'pending',
+              createdAt: 1786064400,
+              stateChangedAt: 1786064400,
+              stateChangedByUserId: null,
+              rejectionReason: null,
+              proposedPolicyRevisionId: null,
+              activatedPolicyRevision: null,
+            })),
+            nextCursor: null,
+            limits: {
+              justificationUtf8BytesMaximum: 500,
+              rejectionReasonUtf8BytesMaximum: 500,
+            },
+          },
+        }),
+    )
+    await page.route(
+      (url) => url.pathname === '/api/v1/devices/' + device.id,
+      (route) =>
+        route.fulfill({
+          json: {
+            ...device,
+            updateRing: 'canary',
+            livenessEvaluation:
+              ownerReadResponseFixtures.listDevices.livenessEvaluation,
+          },
+        }),
+    )
+    await page.goto('/software/requests')
+    const main = page.locator('#console-content')
+    for (const table of ['Software requests', 'Catalogue request lifecycle']) {
+      if (table === 'Catalogue request lifecycle')
+        await page.getByRole('link', { name: 'Catalogue and filters' }).click()
+      await expect(
+        page
+          .getByRole('table', { name: table, exact: true })
+          .getByRole('button', { name: 'Approve', exact: true }),
+      ).toHaveCount(2)
+      await expect
+        .soft(main.locator('button.bg-action:visible'))
+        .toHaveText(['New software request'], { timeout: 1500 })
+    }
+    const software = page.getByRole('table', {
+      name: 'Eligible software',
+      exact: true,
+    })
+    await expect(software).toContainText('Fixture cask')
+    await expect
+      .soft(software.locator('.ui-badge--outline'))
+      .toHaveText(['Cask', 'Formula'], { timeout: 1500 })
+    await page.goto('/devices/' + device.id)
+    await expect(main.getByText('Test device', { exact: true })).toBeVisible()
+    for (const fact of ['Test device', 'Canary'])
+      await expect
+        .soft(main.locator('.ui-badge--outline').filter({ hasText: fact }))
+        .toHaveCount(1, { timeout: 1500 })
+  })
+}
