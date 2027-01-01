@@ -3,6 +3,7 @@ import { consoleAnswer } from '../test/fixtures/console-walk-api.mjs'
 import roles from './fixtures/role-capabilities.json' with { type: 'json' }
 
 const at = '2026-10-18T07:14:00Z'
+const userId = '33333333-3333-4333-8333-333333333333'
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/**', async (route) => {
@@ -16,7 +17,7 @@ test.beforeEach(async ({ page }) => {
         },
         json: {
           authenticated: true,
-          userId: '33333333-3333-4333-8333-333333333333',
+          userId,
           displayName: 'Fixture admin',
           role: 'owner',
           ownerAuthority: true,
