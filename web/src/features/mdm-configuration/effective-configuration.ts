@@ -55,6 +55,12 @@ export function effectiveRows(
   titles?: ReadonlyMap<string, string>,
 ): readonly EffectiveRow[] {
   const intents = configuration.intents.map((intent): EffectiveRow => {
+    const source =
+      intent.sourceKind === 'all-devices'
+        ? 'All devices'
+        : intent.sourceKind === 'direct'
+          ? 'Direct'
+          : 'Cohort'
     const overlappingSettings = configuration.settingOverlaps
       .filter((overlap) =>
         overlap.sources.some(
@@ -82,13 +88,8 @@ export function effectiveRows(
         (intent.payloadTypes.length > 0
           ? intent.payloadTypes.join(', ')
           : null),
-      source:
-        intent.sourceKind === 'all-devices'
-          ? 'All devices'
-          : intent.sourceKind === 'direct'
-            ? 'Direct'
-            : 'Cohort',
-      assignment: `${intent.sourceKind === 'direct' ? 'Direct' : 'Cohort'} assignment`,
+      source,
+      assignment: `${source} assignment`,
       assignmentId: intent.id,
       revision: intent.revisionId ?? notReported,
       route: intent.delivery?.desiredRoute ?? 'none',

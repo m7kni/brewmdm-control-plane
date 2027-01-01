@@ -18,7 +18,10 @@ test(
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port
     const browser = await chromium.launch(browserLaunchOptions())
     t.after(() => browser.close())
-    const page = await browser.newPage({ serviceWorkers: 'block' })
+    const page = await browser.newPage({
+      serviceWorkers: 'block',
+      timezoneId: 'America/New_York',
+    })
     await page.clock.install({ time: new Date('2026-11-30T12:01:00Z') })
     const session = {
       authenticated: true,
@@ -199,7 +202,11 @@ test(
       'datetime',
       '2026-11-30T11:58:30Z',
     )
-    await expect(updates.locator('time')).toHaveText('2026-11-30 11:58:30 UTC')
+    await expect(updates.locator('time')).toHaveText('30 Nov 2026, 06:58')
+    await expect(updates.locator('time')).toHaveAttribute(
+      'title',
+      '30 Nov 2026, 11:58:30 UTC',
+    )
     await expect(main.getByText('ubuntu', { exact: true })).toBeVisible()
     await expect(main.getByText('24.04', { exact: true })).toBeVisible()
     await expect(main.getByText('x86_64', { exact: true })).toBeVisible()

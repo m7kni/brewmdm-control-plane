@@ -3994,12 +3994,15 @@ function DeviceTable({
                 ) : (
                   name
                 )}
-                <IdentifierMenu
-                  subject="Group"
-                  ids={[{ label: 'group ID', value: id }]}
-                />
               </Fragment>
             ))}
+            <IdentifierMenu
+              subject="Group"
+              ids={row.groups.map(({ id, name }) => ({
+                label: name + ' group ID',
+                value: id,
+              }))}
+            />
             {row.groupMembershipPartial ? partialGroupMembership : null}
           </>
         ),

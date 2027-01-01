@@ -30,7 +30,7 @@ export function IdentifierMenu({
         <DropdownMenuTrigger
           aria-label={subject + ' actions'}
           title={ids.map((id) => 'Copy ' + id.label).join(', ')}
-          className={actionClassName({ variant: 'ghost', size: 'sm' })}
+          className={actionClassName({ variant: 'ghost', size: 'icon-sm' })}
         >
           ⋯
         </DropdownMenuTrigger>
