@@ -72,7 +72,7 @@ export function SavedViewsMenu<View extends SavedViewEntry>({
     whyNotSave = 'A saved view already has that name.'
   const sharedViews = sharing?.sharedViews ?? []
   return (
-    <details className="console-saved-views" name={menuGroup}>
+    <details data-console-menu className="console-saved-views" name={menuGroup}>
       <summary
         className={actionClassName({
           variant: 'outline',
