@@ -2,6 +2,7 @@ import { pendingManagedApps } from './pending-requests'
 import { accessLost, useLivePage } from '../../lib/use-live-page'
 import { NativeSelect } from '@m7kni/ui'
 import {
+  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -354,8 +355,9 @@ export function ManagedAppRequests({
     ) : (
       ''
     )
+  const Section = renderQueue ? Fragment : Panel
   return (
-    <Panel>
+    <Section>
       {renderQueue ? null : (
         <>
           <header className="ui-panel__header">
@@ -589,6 +591,6 @@ export function ManagedAppRequests({
           </Field>
         </CreateDialog>
       )}
-    </Panel>
+    </Section>
   )
 }

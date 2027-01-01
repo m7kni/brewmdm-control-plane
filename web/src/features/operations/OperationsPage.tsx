@@ -17,6 +17,7 @@ import {
   ConfirmWithBlastRadius,
   DataEmptyState,
   EmptyState,
+  ListControls,
   ListPage,
   QueryBoundary,
   Timestamp,
@@ -546,11 +547,48 @@ function OperationLists() {
         eyebrow="Activity"
         title="Operations"
         description="Package operations and server-selected target outcomes."
+        filters={
+          operationsActive ? (
+            <OperationFilters
+              filters={filters}
+              busy={state === 'loading' || incrementalLoading}
+              onApply={applyFilters}
+            />
+          ) : undefined
+        }
         actions={
           <>
             {listSwitcher}
             {operationsActive ? (
               <>
+                {showCreate ? (
+                  <PublishedButton onClick={() => setCreateOpen(true)}>
+                    <PlusIcon aria-hidden="true" />
+                    New operation
+                  </PublishedButton>
+                ) : null}
+              </>
+            ) : null}
+          </>
+        }
+        toolbarActions={
+          operationsActive ? (
+            <>
+              <BrowserSavedViewsMenu
+                id="operations-saved-view-name"
+                storageKey="brewmdm.operations.saved-views.v1"
+                query={operationListParameters(parameters).toString()}
+                onOpen={(query) =>
+                  setParameters(
+                    operationListParameters(new URLSearchParams(query)),
+                  )
+                }
+              />
+              <ListControls>
+                <OperationColumnsMenu
+                  visibleColumnKeys={visibleColumnKeys}
+                  onChange={setVisibleColumns}
+                />
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={<PublishedButton variant="outline" type="button" />}
@@ -618,42 +656,7 @@ function OperationLists() {
                   <ArrowsClockwiseIcon aria-hidden="true" />
                   Refresh
                 </PublishedButton>
-              </>
-            ) : null}
-          </>
-        }
-        filters={
-          operationsActive ? (
-            <OperationFilters
-              filters={filters}
-              busy={state === 'loading' || incrementalLoading}
-              onApply={applyFilters}
-            />
-          ) : undefined
-        }
-        toolbarActions={
-          operationsActive ? (
-            <>
-              <BrowserSavedViewsMenu
-                id="operations-saved-view-name"
-                storageKey="brewmdm.operations.saved-views.v1"
-                query={operationListParameters(parameters).toString()}
-                onOpen={(query) =>
-                  setParameters(
-                    operationListParameters(new URLSearchParams(query)),
-                  )
-                }
-              />
-              <OperationColumnsMenu
-                visibleColumnKeys={visibleColumnKeys}
-                onChange={setVisibleColumns}
-              />
-              {showCreate ? (
-                <PublishedButton onClick={() => setCreateOpen(true)}>
-                  <PlusIcon aria-hidden="true" />
-                  New operation
-                </PublishedButton>
-              ) : null}
+              </ListControls>
             </>
           ) : undefined
         }

@@ -1,13 +1,25 @@
 import { pendingHomebrew } from './pending-requests'
 import { accessLost, useLivePage } from '../../lib/use-live-page'
 import { localPageSize } from '../../components/local-table-page'
-import { NativeSelect } from '@m7kni/ui'
+import {
+  NativeSelect,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@m7kni/ui'
 import {
   CataloguePresentationPreview,
   CataloguePresentationSection,
 } from '../mdm-package-catalogue/CataloguePresentationSection'
 import type { CataloguePresentation } from '../mdm-package-catalogue/package-catalogue-api'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   createIntentKeyHolder,
   submitWithIntentKey,
@@ -24,6 +36,7 @@ import {
   ErrorState,
   Field,
   IdentifierCopy,
+  Icon,
   ListPage,
   PartialFailureState,
   Panel,
@@ -32,6 +45,7 @@ import {
   Timestamp,
   type TableColumn,
 } from '../../components'
+import { actionClassName } from '../../components/action-class-name'
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { FilterBar } from '../../components/filter-bar'
@@ -1118,6 +1132,26 @@ export function RequestsPage() {
       </Panel>
     </>
   ) : null
+  const partialNotice =
+    state === 'partial' &&
+    loadFailure !== null &&
+    ((requestsFailure !== null && requestsAvailable) ||
+      (catalogueFailure !== null && catalogueAvailable)) ? (
+      <PartialFailureState
+        missing="Some request information"
+        failure={loadFailure}
+        capability="catalogue.requests.read"
+        retainedCount={requests.length + catalogue.length}
+        action={
+          <Button variant="outline" size="sm" onClick={() => void load(true)}>
+            Try again
+          </Button>
+        }
+      >
+        {null}
+      </PartialFailureState>
+    ) : null
+  const lifecycleUnavailable = !requestsAvailable && state !== 'loading'
   return (
     <ListPage
       eyebrow="Software"
@@ -1130,6 +1164,26 @@ export function RequestsPage() {
           an install. Approving a managed app request queues an install on the
           requesting Mac when fresh inventory permits it.
         </p>
+      }
+      actions={
+        tools ? undefined : (
+          <>
+            {lifecycleUnavailable ? (
+              <RequestListWarning label="Homebrew requests unavailable">
+                <RequestSurfaceUnavailable
+                  subject="request lifecycle"
+                  failure={requestsFailure}
+                  onRetry={() => void load(true)}
+                />
+              </RequestListWarning>
+            ) : null}
+            {partialNotice === null ? null : (
+              <RequestListWarning label="Refresh is partial">
+                {partialNotice}
+              </RequestListWarning>
+            )}
+          </>
+        )
       }
       filters={requestFilters}
       toolbarActions={
@@ -1153,24 +1207,7 @@ export function RequestsPage() {
         </>
       }
     >
-      {state === 'partial' &&
-      loadFailure !== null &&
-      ((requestsFailure !== null && requestsAvailable) ||
-        (catalogueFailure !== null && catalogueAvailable)) ? (
-        <PartialFailureState
-          missing="Some request information"
-          failure={loadFailure}
-          capability="catalogue.requests.read"
-          retainedCount={requests.length + catalogue.length}
-          action={
-            <Button variant="outline" size="sm" onClick={() => void load(true)}>
-              Try again
-            </Button>
-          }
-        >
-          {null}
-        </PartialFailureState>
-      ) : null}
+      {tools ? partialNotice : null}
       {tools ? (
         catalogueAndFilters
       ) : (
@@ -1183,13 +1220,6 @@ export function RequestsPage() {
               Homebrew · {liveStatus}
             </p>
           )}
-          {!requestsAvailable && state !== 'loading' ? (
-            <RequestSurfaceUnavailable
-              subject="request lifecycle"
-              failure={requestsFailure}
-              onRetry={() => void load(true)}
-            />
-          ) : null}
           {notice && !createOpen && !rejectionTarget ? (
             <p role="status">{notice.text}</p>
           ) : null}
@@ -1387,6 +1417,28 @@ export function RequestsPage() {
         </CreateDialog>
       ) : null}
     </ListPage>
+  )
+}
+
+function RequestListWarning({
+  label,
+  children,
+}: {
+  readonly label: string
+  readonly children: ReactNode
+}) {
+  return (
+    <div role="status">
+      <Popover>
+        <PopoverTrigger
+          className={actionClassName({ variant: 'outline', size: 'sm' })}
+        >
+          <Icon name="triangle-alert" size={16} />
+          {label}
+        </PopoverTrigger>
+        <PopoverContent align="end">{children}</PopoverContent>
+      </Popover>
+    </div>
   )
 }
 

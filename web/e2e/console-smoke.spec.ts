@@ -3689,6 +3689,180 @@ test('Change review withholds Library tools and search results without planning 
   ).toHaveCount(0)
 })
 
+test('a 2,000-device fleet scrolls and checks a row within 200 ms', async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+  await installConsole(page, { signedInOwner: true })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const devices = Array.from({ length: 2_000 }, (_, index) => {
+    const suffix = String(index + 1).padStart(4, '0')
+    return {
+      ...device,
+      id: `12345678-1234-4123-8123-00000000${suffix}`,
+      name: `Synthetic Mac ${suffix}`,
+      deviceName: null,
+    }
+  })
+  const offsets: number[] = []
+  await page.route(
+    (url) => url.pathname === '/api/v1/devices',
+    (route) => {
+      const offset = Number(
+        new URL(route.request().url()).searchParams.get('cursor') ?? 0,
+      )
+      offsets.push(offset)
+      const next = offset + 50
+      return route.fulfill({
+        json: {
+          ...ownerReadResponseFixtures.listDevices,
+          items: devices.slice(offset, next),
+          nextCursor: next < devices.length ? String(next) : null,
+        },
+      })
+    },
+  )
+  await page.goto('/devices?status=active&agentPages=40')
+  await expect(page.locator('.fleet-inventory__count')).toContainText(
+    /2000 matching(?:$| ·)/u,
+    { timeout: 75_000 },
+  )
+  expect(new Set(offsets).size).toBe(40)
+  const table = page.getByRole('table', { name: 'All devices' })
+  const frame = table.locator('..')
+  const header = table.getByRole('columnheader', { name: 'Name' })
+  await expect(header).toBeVisible()
+  const scrollStarted = await frame.evaluate((element) => {
+    const top = element.scrollTop
+    element.addEventListener(
+      'wheel',
+      () => {
+        const start = performance.now()
+        const measure = () => {
+          if (element.scrollTop <= top) {
+            requestAnimationFrame(measure)
+            return
+          }
+          element.setAttribute(
+            'data-scroll-latency',
+            String(performance.now() - start),
+          )
+        }
+        requestAnimationFrame(measure)
+      },
+      { once: true, passive: true },
+    )
+    return top
+  })
+  const frameBox = (await frame.boundingBox())!
+  const headerTop = (await header.boundingBox())!.y
+  await page.mouse.move(frameBox.x + frameBox.width / 2, frameBox.y + 90)
+  await page.mouse.wheel(0, 368)
+  await expect(frame).toHaveAttribute('data-scroll-latency', /^\d/u)
+  const scrolled = await frame.evaluate((element) => element.scrollTop)
+  expect(scrolled).toBeGreaterThan(scrollStarted)
+  expect((await header.boundingBox())!.y).toBeCloseTo(headerTop, 0)
+  const scrollMs = Number(await frame.getAttribute('data-scroll-latency'))
+
+  const checkboxName = await table
+    .locator('tbody input[type=checkbox]')
+    .evaluateAll((boxes) => {
+      const frame = boxes[0]!
+        .closest('table')!
+        .parentElement!.getBoundingClientRect()
+      return boxes
+        .find((box) => {
+          const rect = box.getBoundingClientRect()
+          return rect.top > frame.top + 60 && rect.bottom < frame.bottom
+        })
+        ?.getAttribute('aria-label')
+    })
+  expect(checkboxName).toMatch(/^Select Synthetic Mac /u)
+  const checkbox = table.getByRole('checkbox', {
+    name: checkboxName!,
+    exact: true,
+  })
+  await checkbox.evaluate((element) => {
+    element.addEventListener(
+      'click',
+      () => {
+        const start = performance.now()
+        const observer = new MutationObserver(() => {
+          const status = document.querySelector('.fleet-bulk-bar__count')
+          if (!status?.textContent?.includes('1 device checked')) return
+          observer.disconnect()
+          requestAnimationFrame(() => {
+            element.setAttribute(
+              'data-selection-latency',
+              String(performance.now() - start),
+            )
+          })
+        })
+        observer.observe(document.querySelector('#console-content')!, {
+          childList: true,
+          subtree: true,
+        })
+      },
+      { once: true },
+    )
+  })
+  await checkbox.check()
+  await expect(checkbox).toBeChecked()
+  await expect(checkbox).toHaveAttribute('data-selection-latency', /^\d/u)
+  const selectionMs = Number(
+    await checkbox.getAttribute('data-selection-latency'),
+  )
+  stdout.write(
+    `fleet 2000 devices, ${offsets.length} reads, scroll ${scrollMs.toFixed(1)} ms, check ${selectionMs.toFixed(1)} ms\n`,
+  )
+  expect(scrollMs).toBeLessThan(200)
+  expect(selectionMs).toBeLessThan(200)
+  await expect(table.locator('tbody tr')).toHaveCount(100)
+  await page.getByRole('button', { name: 'Next page', exact: true }).click()
+  await expect(
+    page.getByText('Showing 101 to 200 of 2000 loaded devices'),
+  ).toBeVisible()
+})
+
+test('fleet keeps the device name and its checkbox pinned in wide tables', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await installConsole(page, { signedInOwner: true })
+  await page.goto('/devices')
+  const table = page.getByRole('table', { name: 'All devices' })
+  const name = table.getByRole('link', { name: 'Lab Mac', exact: true })
+  await expect(name).toBeInViewport()
+  await expect(
+    table.getByRole('columnheader', { name: 'Compliance' }),
+  ).toBeInViewport()
+
+  await page.goto(
+    '/devices?columns=name,platform,management,compliance,facts,sourceVersions,lastSeenAt,groups,model,mdmEnrolment,enrolmentMethod,supervision,serialNumber,policyAssignmentState,createdAt,placement,assignedUser,department,location',
+  )
+  const scroller = table.locator('..')
+  const check = table.getByRole('checkbox', {
+    name: 'Select Lab Mac',
+    exact: true,
+  })
+  await expect(scroller).toHaveAttribute('data-overflowing', '')
+  await expect(name).toBeVisible()
+  await expect(check).toBeVisible()
+  const scrollFrame = (await scroller.boundingBox())!
+  const startX = (await name.boundingBox())!.x
+  const checkX = (await check.boundingBox())!.x
+  await scroller.evaluate((node) => {
+    node.scrollLeft = node.scrollWidth
+  })
+  await expect
+    .poll(() => scroller.evaluate((node) => node.scrollLeft))
+    .toBeGreaterThan(0)
+  expect((await name.boundingBox())!.x).toBeCloseTo(startX, 0)
+  expect((await check.boundingBox())!.x).toBeCloseTo(checkX, 0)
+  expect(startX).toBeGreaterThan(scrollFrame.x)
+  expect(checkX).toBeGreaterThanOrEqual(scrollFrame.x)
+})
+
 test('row density selects three laptop heights from the list and account', async ({
   page,
 }) => {
@@ -4579,6 +4753,85 @@ test('Automated profiles filters the current page without hiding enrolment evide
     ).toBeVisible()
   })
 })
+
+for (const viewport of [
+  { width: 1440, height: 900, firstRowLimit: 200 },
+  { width: 1280, height: 800, firstRowLimit: 220 },
+]) {
+  for (const fixture of [
+    {
+      path: '/devices/enrolment/automated/profiles',
+      table: 'Automated enrolment profiles',
+      filter: 'Search profiles',
+    },
+    {
+      path: '/devices/certificates',
+      table: 'Observed certificates',
+      filter: 'Issuer',
+    },
+    {
+      path: '/compliance',
+      table: 'Compliance findings by rule',
+      filter: 'Search rules',
+    },
+    {
+      path: '/compliance/macos-baseline',
+      table: 'Baseline controls',
+      filter: 'Search supported controls',
+    },
+    {
+      path: '/compliance/device-posture',
+      table: 'Device posture',
+      filter: 'Search devices',
+    },
+    {
+      path: '/settings',
+      table: 'Connector status',
+      filter: 'Find a setting',
+    },
+  ]) {
+    test(`secondary lists start in the first viewport: ${fixture.table} at ${viewport.width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport)
+      await installConsole(page, { signedInOwner: true })
+      await page.goto(fixture.path)
+      const row = page.locator('#console-content tbody tr').first()
+      await expect(row).toBeVisible()
+      await expect(
+        page.getByLabel(fixture.filter, { exact: true }),
+      ).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      const box = await row.boundingBox()
+      stdout.write(`${fixture.table} ${viewport.width} first row ${box?.y}px\n`)
+      expect(box!.y).toBeLessThan(viewport.firstRowLimit)
+    })
+  }
+}
+
+for (const [width, height, limit] of [
+  [1440, 900, 200],
+  [1280, 800, 220],
+] as const) {
+  test(`automated enrolment filters keep the device table in place at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await installConsole(page, { signedInOwner: true })
+    await page.goto('/devices/enrolment/automated')
+    const row = page.locator('#console-content tbody tr').first()
+    await expect(row.getByRole('link').first()).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const top = (await row.boundingBox())!.y
+    stdout.write(`Automated enrolment at ${width}, first row ${top}px\n`)
+    expect(top).toBeLessThan(limit)
+    await page
+      .getByRole('button', { name: 'Additional filters', exact: true })
+      .click()
+    await expect(page.getByLabel('Profile UUID', { exact: true })).toBeVisible()
+    expect((await row.boundingBox())!.y).toBe(top)
+  })
+}
 
 test('Automated profile density in the initial 1440 × 900 viewport', async ({
   page,
@@ -12699,6 +12952,39 @@ for (const [width, height, scheme] of [
         expect.soft(metrics.height, caption).toBe(36)
         if (width === 1440)
           expect.soft(metrics.visible, caption).toBeGreaterThanOrEqual(15)
+        const controls = page.getByRole('group', {
+          name: 'List controls',
+          exact: true,
+        })
+        await expect(
+          controls.getByRole('button', { name: 'Refresh', exact: true }),
+        ).toBeVisible()
+        await expect(controls.locator('..')).toHaveClass(
+          /console-list-page__actions/u,
+        )
+        if (route !== '/devices/groups')
+          await expect(
+            controls.getByRole('button', { name: /columns/iu }),
+          ).toBeVisible()
+        if (route !== '/library')
+          await expect(
+            controls
+              .getByRole('button', { name: /^(?:Export|Download visible)/u })
+              .first(),
+          ).toBeVisible()
+        if (route === '/software') {
+          const before = (await rows.first().boundingBox())!.y
+          await page
+            .getByRole('button', { name: 'More filters', exact: true })
+            .click()
+          await expect(
+            page.getByLabel('Outdated installations only'),
+          ).toBeVisible()
+          expect((await rows.first().boundingBox())!.y).toBe(before)
+          await page
+            .getByRole('button', { name: 'More filters', exact: true })
+            .click()
+        }
         const header = table.getByRole('columnheader').first()
         const start = (await header.boundingBox())!.y
         await scroller.evaluate((node) => (node.scrollTop = node.scrollHeight))
@@ -12711,6 +12997,78 @@ for (const [width, height, scheme] of [
       }
     },
   )
+}
+
+for (const [width, height, limit] of [
+  [1440, 900, 200],
+  [1280, 800, 220],
+] as const) {
+  test(`software requests keep partial-source recovery and the first row visible at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await installConsole(page, { signedInOwner: true })
+    let lifecycleAvailable = false
+    await page.route('**/api/v1/catalogue/requests*', (route) =>
+      lifecycleAvailable
+        ? route.fulfill({
+            json: {
+              items: [],
+              nextCursor: null,
+              limits: {
+                justificationUtf8BytesMaximum: 500,
+                rejectionReasonUtf8BytesMaximum: 500,
+              },
+            },
+          })
+        : route.fulfill({ status: 503 }),
+    )
+    const offered = managedRequestsFixture.items[0]!
+    await page.route('**/api/v1/mdm/self-service/requests*', (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              ...offered,
+              state: 'awaiting-approval',
+              decidedByUserId: null,
+              deliveryId: null,
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+    )
+    await page.goto('/software/requests')
+    const row = page
+      .getByRole('table', { name: 'Software requests' })
+      .getByRole('row')
+      .filter({ hasText: offered.itemDisplayName })
+    await expect(row).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const y = (await row.boundingBox())!.y
+    stdout.write(`Software requests at ${width}, first row ${y}px\n`)
+    expect(y).toBeLessThan(limit)
+    await expect(
+      page.getByText('Homebrew requests unavailable', { exact: true }),
+    ).toBeVisible()
+    await page
+      .getByRole('button', {
+        name: 'Homebrew requests unavailable',
+        exact: true,
+      })
+      .click()
+    await expect(
+      page.getByRole('button', { name: 'Try again', exact: true }),
+    ).toBeVisible()
+    expect((await row.boundingBox())!.y).toBe(y)
+    lifecycleAvailable = true
+    await page.getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Homebrew requests unavailable' }),
+    ).toHaveCount(0)
+    await expect(row).toBeVisible()
+  })
 }
 
 test('list return polish restores the Library row and scroll after the list refreshes', async ({

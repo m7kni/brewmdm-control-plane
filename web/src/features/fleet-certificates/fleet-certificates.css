@@ -47,3 +47,11 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+@media (min-width: 64rem) and (pointer: fine) {
+  .fleet-certificate-filters label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+}

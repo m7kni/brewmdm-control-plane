@@ -753,6 +753,40 @@ html:is([data-density='compact'], [data-density='dense']) main:has(.fleet-invent
   white-space: normal;
 }
 
+@media (min-width: 64rem) and (pointer: fine) {
+  .fleet-inventory .fleet-table [data-slot='table-container'][data-overflowing] {
+    --fleet-selection-column-width: var(--row-table);
+  }
+
+  .fleet-inventory .fleet-table [data-overflowing]
+    tr:has(> .console-table__primary:nth-child(2)) > :first-child,
+  .fleet-inventory .fleet-table [data-overflowing]
+    .console-table__primary:nth-child(2) {
+    position: sticky;
+    inset-inline-start: 0;
+    background: var(--color-bg-surface);
+    z-index: 1;
+  }
+
+  .fleet-inventory .fleet-table [data-overflowing]
+    tr:has(> .console-table__primary:nth-child(2)) > :first-child {
+    width: var(--fleet-selection-column-width);
+    padding-inline: var(--space-1);
+  }
+
+  .fleet-inventory .fleet-table [data-overflowing]
+    .console-table__primary:nth-child(2) {
+    inset-inline-start: var(--fleet-selection-column-width);
+  }
+
+  .fleet-inventory .fleet-table [data-overflowing]
+    thead tr:has(> .console-table__primary:nth-child(2)) > :first-child,
+  .fleet-inventory .fleet-table [data-overflowing]
+    th.console-table__primary:nth-child(2) {
+    z-index: 3;
+  }
+}
+
 @media (max-width: 39.99rem) {
   .console-list-page:has(.fleet-inventory) > .console-page-header {
     gap: var(--space-2);

@@ -60,7 +60,12 @@ export {
 } from './entity-picker'
 export { Icon, type IconName, type IconProps } from './icon'
 export { IdentifierCopy, type IdentifierCopyProps } from './identifier-copy'
-export { ListPage, type ListPageCreate, type ListPageProps } from './list-page'
+export {
+  ListControls,
+  ListPage,
+  type ListPageCreate,
+  type ListPageProps,
+} from './list-page'
 export { PageHeader, type PageHeaderProps } from './page-header'
 export { Panel, type PanelProps } from './panel'
 export { RefreshButton, type RefreshButtonProps } from './refresh-button'

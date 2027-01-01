@@ -334,7 +334,7 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
           managed only by the agent.
         </>
       }
-      toolbarActions={
+      actions={
         <>
           <Link
             className="ui-inline-link"
@@ -374,14 +374,16 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
               Evidence and offline periods
             </Link>
           ) : null}
-          <Button
-            variant="secondary"
-            disabled={loading || busy}
-            onClick={() => void load()}
-          >
-            Refresh
-          </Button>
         </>
+      }
+      toolbarActions={
+        <Button
+          variant="secondary"
+          disabled={loading || busy}
+          onClick={() => void load()}
+        >
+          Refresh
+        </Button>
       }
       create={
         fleet !== null && mayManage && showManagement

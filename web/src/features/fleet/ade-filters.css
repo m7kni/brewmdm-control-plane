@@ -28,3 +28,34 @@
     overflow-wrap: anywhere;
   }
 }
+
+@media (min-width: 64rem) and (pointer: fine) {
+  .ade-filters {
+    position: relative;
+  }
+
+  .ade-filters__toggle {
+    display: inline-flex;
+  }
+
+  .ade-filters__additional[data-expanded='false'] {
+    display: none;
+  }
+
+  .ade-filters__additional[data-expanded='true'] {
+    position: absolute;
+    inset-block-start: 100%;
+    margin-block-start: var(--space-2);
+    inset-inline-start: 0;
+    z-index: 8;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-3);
+    max-inline-size: 36rem;
+    padding: var(--space-3);
+    border: var(--console-hairline) solid var(--color-border-default);
+    border-radius: var(--radius-control);
+    background: var(--color-bg-surface);
+  }
+}

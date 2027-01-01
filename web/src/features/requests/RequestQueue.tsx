@@ -142,14 +142,6 @@ export function RequestQueue({
       const unknown = incomplete || partial || storePartial
       return (
         <>
-          {!all && !unknown && (
-            <p>
-              <strong>
-                {pending}
-                {more || hasMore ? '+' : ''} awaiting approval
-              </strong>
-            </p>
-          )}
           <Table
             caption="Software requests"
             layout="cards"
@@ -200,6 +192,14 @@ export function RequestQueue({
               },
             ]}
           />
+          {!all && !unknown && (
+            <p>
+              <strong>
+                {pending}
+                {more || hasMore ? '+' : ''} awaiting approval
+              </strong>
+            </p>
+          )}
           <TablePageControls
             page={page}
             label="Request pages"

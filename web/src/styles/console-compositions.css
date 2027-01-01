@@ -165,6 +165,14 @@
   gap: var(--space-2);
   min-width: 0;
 }
+.console-list-page__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
 .console-list-page__toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -485,6 +493,32 @@
     flex-basis: auto;
     flex-grow: 0;
   }
+  .console-list-page
+    > .console-page-header
+    .console-page-header__text:has(.console-page-header__eyebrow > a) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .console-list-page
+    > .console-page-header
+    .console-page-header__eyebrow:has(> a) {
+    order: 1;
+  }
+  .console-list-page__filters
+    .ui-field:not(:has(.ui-field__hint, .ui-field__error)):has(
+      > :is(input[type='search'], select, [data-slot='native-select-wrapper'])
+    ) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .console-list-page__filters
+    .ui-field:has(> [data-slot='native-select-wrapper'])
+    > label {
+    flex-shrink: 0;
+  }
   .console-list-page__filters:has(.operations-page__filters),
   .console-list-page__filters:has(#configuration-search) {
     flex-basis: 0;
@@ -509,6 +543,19 @@
     padding-inline: var(--space-2);
     font-size: var(--font-size-sm);
     vertical-align: middle;
+  }
+  :is(.console-list-page__collection, .console-page:has(#device-group-search))
+    [data-slot='table-container'][data-overflowing]
+    .console-table__primary:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    background: var(--color-bg-surface);
+    z-index: 1;
+  }
+  :is(.console-list-page__collection, .console-page:has(#device-group-search))
+    [data-slot='table-container'][data-overflowing]
+    th.console-table__primary:first-child {
+    z-index: 3;
   }
   .console-table--sticky [data-slot='table-container'] {
     max-height: var(--console-table-max-height, calc(100dvh - var(--space-16) * 3));
@@ -584,6 +631,9 @@
   }
   .console-v2-shell:has(.console-list-page, #device-group-search) main > div:has(> #console-content) {
     padding-block-start: var(--space-1);
+  }
+  .console-list-page:has(> .console-page-header) {
+    gap: var(--space-1);
   }
   .console-list-page__toolbar .operations-page__filter-grid .ui-field {
     gap: 0;

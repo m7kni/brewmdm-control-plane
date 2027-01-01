@@ -28,6 +28,7 @@ import {
 } from 'react'
 import { createOwnerApiClient } from '../../admin-api'
 import {
+  ListControls,
   DevicePicker,
   Dialog,
   EmptyState,
@@ -175,6 +176,7 @@ export function DeviceGroupsPanel({
   assignments,
   assignmentNotes,
   toolbarActions,
+  refreshAction,
 }: {
   readonly view?: GroupListView
   readonly onViewChange?: (view: GroupListView) => void
@@ -190,6 +192,7 @@ export function DeviceGroupsPanel({
   /** Why the partial assignment view may omit items. */
   readonly assignmentNotes?: readonly string[]
   readonly toolbarActions?: ReactNode
+  readonly refreshAction?: ReactNode
 }) {
   const pickerClient = useMemo(
     () => deviceClient ?? createOwnerApiClient(),
@@ -1184,47 +1187,56 @@ export function DeviceGroupsPanel({
               </Popover>
             )}
             {toolbarActions}
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={visibleItems.length === 0}
-              onClick={() =>
-                downloadVisiblePageCSV(
-                  'fleet-groups-visible.csv',
-                  visiblePageCSV(
-                    ['Group', 'Group ID', 'Description', 'Revision', 'Updated'],
-                    visibleItems.map((group) => [
-                      group.name,
-                      group.id,
-                      group.description,
-                      group.currentRevision,
-                      group.updatedAt,
-                    ]),
-                  ),
-                )
-              }
-            >
-              Download<span className="sr-only"> visible groups CSV</span>
-            </Button>
-            <MatchingExportButton
-              input={{
-                model: 'groups',
-                query:
-                  search === ''
-                    ? ''
-                    : new URLSearchParams({ search }).toString(),
-                columns: [
-                  'name',
-                  'id',
-                  'description',
-                  'currentRevision',
-                  'updatedAt',
-                ],
-              }}
-            />
             {canManage ? (
               <Button onClick={() => openEditor('')}>New group</Button>
             ) : null}
+            <ListControls>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={visibleItems.length === 0}
+                onClick={() =>
+                  downloadVisiblePageCSV(
+                    'fleet-groups-visible.csv',
+                    visiblePageCSV(
+                      [
+                        'Group',
+                        'Group ID',
+                        'Description',
+                        'Revision',
+                        'Updated',
+                      ],
+                      visibleItems.map((group) => [
+                        group.name,
+                        group.id,
+                        group.description,
+                        group.currentRevision,
+                        group.updatedAt,
+                      ]),
+                    ),
+                  )
+                }
+              >
+                Download<span className="sr-only"> visible groups CSV</span>
+              </Button>
+              <MatchingExportButton
+                input={{
+                  model: 'groups',
+                  query:
+                    search === ''
+                      ? ''
+                      : new URLSearchParams({ search }).toString(),
+                  columns: [
+                    'name',
+                    'id',
+                    'description',
+                    'currentRevision',
+                    'updatedAt',
+                  ],
+                }}
+              />
+              {refreshAction}
+            </ListControls>
           </>
         </div>
       </div>
