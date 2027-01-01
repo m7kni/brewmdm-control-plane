@@ -135,3 +135,14 @@ test('the state summary counts sent sources and never counts a withheld change o
     unreported: 2,
   })
 })
+
+test('effective assignments prefer the named group and preserve its selector ID', () => {
+  const value = structuredClone(fixture)
+  value.entries[0].selectorName = 'Engineering Macs'
+  const [entry] = effectiveRows(parseMDMConfiguration(value)).filter(
+    (row) => row.origin === 'entry',
+  )
+  assert.equal(entry.assignment, 'Engineering Macs')
+  assert.equal(entry.selectorId, value.entries[0].source.selectorId)
+  assert.equal(entry.assignmentId, value.entries[0].source.assignmentId)
+})
