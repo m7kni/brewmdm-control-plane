@@ -44,25 +44,29 @@ export function MDMEnrolmentsBody({
     <MDMFleetSection
       stateFilter
       eyebrow={eyebrow}
-      toolbarActions={
-        <ListActions label="MDM-only enrolment actions">
-          <Button variant="secondary" onClick={() => setDrawer('correlation')}>
-            Correlation review
-          </Button>
-          {mayManageIdentity ? (
+      actions={
+        mayManageIdentity ? (
+          <ListActions label="MDM-only enrolment actions">
             <Button variant="secondary" onClick={() => setDrawer('issued')}>
               Issued profiles
             </Button>
-          ) : null}
-          {mayManageIdentity && !retirementAbsent ? (
-            <Button variant="secondary" onClick={() => setDrawer('retire')}>
-              Retire inactive enrolments
-            </Button>
-          ) : null}
+            {!retirementAbsent ? (
+              <Button variant="secondary" onClick={() => setDrawer('retire')}>
+                Retire inactive enrolments
+              </Button>
+            ) : null}
+          </ListActions>
+        ) : undefined
+      }
+      toolbarActions={
+        <>
+          <Button variant="secondary" onClick={() => setDrawer('correlation')}>
+            Correlation review
+          </Button>
           <Button variant="secondary" onClick={() => setDrawer('refusals')}>
             Refused re-enrolments
           </Button>
-        </ListActions>
+        </>
       }
       overlays={
         <>

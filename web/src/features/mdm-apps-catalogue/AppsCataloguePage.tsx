@@ -6,16 +6,18 @@ import { useCapabilities, useCapability } from '../../auth/CapabilityContext'
 import {
   Badge,
   Button,
+  ColumnVisibilityMenu,
   DataEmptyState,
   FactList,
   Field,
   FilterBar,
+  ListControls,
   ListPage,
-  Panel,
   QueryBoundary,
   RefreshButton,
   Table,
   Timestamp,
+  useColumnVisibility,
   type TableColumn,
   type TableSort,
 } from '../../components'
@@ -134,6 +136,7 @@ type AssetSortKey = (typeof assetSortKeys)[number]
 
 /** How the operator narrowed and ordered the recorded assets. */
 export interface AssetListView {
+  readonly columns?: readonly TableColumn<AssetRow, AssetSortKey>[]
   readonly search: string
   readonly sort: TableSort<AssetSortKey> | null
   readonly onSortChange?: (sort: TableSort<AssetSortKey>) => void
@@ -313,7 +316,11 @@ function assetColumns(
       header: 'Details',
       hideable: false,
       render: (row) => (
-        <Button variant="secondary" onClick={() => assignments.onOpen(row)}>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => assignments.onOpen(row)}
+        >
           View details
           <span className="sr-only">
             {' '}
@@ -362,11 +369,10 @@ function AssetObservation({
         style={{
           flexWrap: 'wrap',
           gap: 'var(--space-2)',
-          marginBlockEnd: 'var(--space-2)',
           overflowWrap: 'anywhere',
         }}
       >
-        <h2 className="ui-panel__title" title={library.unitId}>
+        <h2 className="apps-catalogue__config-heading" title={library.unitId}>
           {libraryName}
         </h2>
         {snapshot !== null || latestAttempt?.outcome === 'unavailable' ? (
@@ -411,7 +417,7 @@ function AssetObservation({
       ) : (
         <Table
           caption={`Recorded assets for ${observationLabel}`}
-          columns={assetColumns(assignments)}
+          columns={view.columns ?? assetColumns(assignments)}
           rows={visibleAssets(snapshot.rows, view).map((row): AssetRow => ({
             ...row,
             unitId: library.unitId,
@@ -498,12 +504,8 @@ function IOSApps({
     )
     .map((app) => ({ ...app, platform: 'iPhone or iPad', assignment: null }))
   return (
-    <Panel>
-      <h2 className="ui-panel__title">iPhone and iPad apps</h2>
-      <p>
-        App declarations assigned to an active iPhone or iPad. Open report
-        history for device evidence and configuration details.
-      </p>
+    <section>
+      <h2 className="apps-catalogue__config-heading">iPhone and iPad apps</h2>
       <Table
         caption="Configured iPhone and iPad apps"
         layout="cards"
@@ -645,7 +647,7 @@ function IOSApps({
             : 'No iPhone or iPad app matches the search.'
         }
       />
-    </Panel>
+    </section>
   )
 }
 
@@ -670,11 +672,12 @@ export function AppsCatalogueObservation({
     (left, right) => Number(hasRows(right)) - Number(hasRows(left)),
   )
 
+  const configured = <IOSApps read={read} view={view} canBlock={canBlock} />
   return (
     <>
-      <IOSApps read={read} view={view} canBlock={canBlock} />
+      {read.iosApps.length > 0 ? configured : null}
       {libraries.map((library) => (
-        <Panel key={library.unitId}>
+        <section key={library.unitId}>
           <AssetObservation
             library={library}
             distinguishLibrary={libraries.length > 1}
@@ -687,8 +690,9 @@ export function AppsCatalogueObservation({
             <h3>Metadata</h3>
             <p>No metadata observation is recorded.</p>
           </section>
-        </Panel>
+        </section>
       ))}
+      {read.iosApps.length === 0 ? configured : null}
       {read.status === 'no-library' ? (
         <DataEmptyState
           kind="no-data"
@@ -1555,6 +1559,16 @@ export function AppsCataloguePage({ api }: { readonly api: AppsCatalogueAPI }) {
         pricing: asset.pricingParam,
       }),
   }
+  const assetVisibility = useColumnVisibility(assetColumns(assignments), {
+    storageKey: 'apps-catalogue',
+    defaultHiddenKeys: [
+      'productType',
+      'supportedPlatforms',
+      'iosQualified',
+      'deviceAssignable',
+      'assignedCount',
+    ],
+  })
   const reload = () => {
     query.reload()
     assignmentQuery.reload()
@@ -1568,6 +1582,11 @@ export function AppsCataloguePage({ api }: { readonly api: AppsCatalogueAPI }) {
           <p>
             These are recorded observations only. No freshness, availability,
             reservation or installation claim is made from these rows.
+          </p>
+          <p>
+            The iPhone and iPad list shows declarations assigned to active
+            devices. Open report history for device evidence and configuration
+            details.
           </p>
           <p>
             Search by app name, identifier, source, Adam ID, pricing, product
@@ -1605,14 +1624,39 @@ export function AppsCataloguePage({ api }: { readonly api: AppsCatalogueAPI }) {
           </Field>
         </FilterBar>
       }
-      toolbarActions={
+      actions={
         <>
-          <RefreshButton onClick={reload} />
           {canEdit ? (
-            <Button variant="secondary" onClick={() => setConfiguring(true)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setConfiguring(true)}
+            >
               App configurations
             </Button>
           ) : null}
+          {canRemove ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                update({
+                  removal: 'new',
+                  app: '',
+                  appTarget: '',
+                  unit: '',
+                  asset: '',
+                  pricing: '',
+                })
+              }
+            >
+              Uninstall managed app
+            </Button>
+          ) : null}
+        </>
+      }
+      toolbarActions={
+        <>
           {canAuthor ? (
             <>
               <Button
@@ -1632,23 +1676,19 @@ export function AppsCataloguePage({ api }: { readonly api: AppsCatalogueAPI }) {
               </Button>
             </>
           ) : null}
-          {canRemove ? (
-            <Button
-              variant="secondary"
-              onClick={() =>
-                update({
-                  removal: 'new',
-                  app: '',
-                  appTarget: '',
-                  unit: '',
-                  asset: '',
-                  pricing: '',
-                })
-              }
-            >
-              Uninstall managed app
-            </Button>
-          ) : null}
+          <ListControls>
+            {(catalogueState.status === 'ready' ||
+              catalogueState.status === 'partial') &&
+            catalogueState.data.libraries.some(
+              ({ asset }) => asset.snapshot !== null,
+            ) ? (
+              <ColumnVisibilityMenu
+                options={assetVisibility.options}
+                onChange={assetVisibility.setVisible}
+              />
+            ) : null}
+            <RefreshButton onClick={reload} />
+          </ListControls>
         </>
       }
     >
@@ -1676,7 +1716,6 @@ export function AppsCataloguePage({ api }: { readonly api: AppsCatalogueAPI }) {
           onClose={closeRemoval}
         />
       ) : null}
-      <SoftwareSourceLinks source="mdm-apps-catalogue" search={search} />
       {deviceTarget !== undefined ? (
         <p role="status">
           Choose an asset to assign to the{' '}
@@ -1757,7 +1796,7 @@ export function AppsCataloguePage({ api }: { readonly api: AppsCatalogueAPI }) {
                 read={read}
                 assignments={assignments}
                 canBlock={canDraftGroupAppBlock(hasCapability)}
-                view={view}
+                view={{ ...view, columns: assetVisibility.columns }}
                 registerAction={
                   canRegister ? (
                     <Button
@@ -1799,6 +1838,7 @@ export function AppsCataloguePage({ api }: { readonly api: AppsCatalogueAPI }) {
           )
         }}
       </QueryBoundary>
+      <SoftwareSourceLinks source="mdm-apps-catalogue" search={search} />
     </ListPage>
   )
 }

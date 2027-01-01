@@ -104,17 +104,20 @@ export function resolveColumnVisibility<Row, SortKey extends string>(
 
 const columnStoragePrefix = 'brewmdm.table-columns.'
 
-function readHiddenColumns(storageKey: string | undefined): readonly string[] {
-  if (storageKey === undefined || typeof window === 'undefined') return []
+function readHiddenColumns(
+  storageKey: string | undefined,
+): readonly string[] | undefined {
+  if (storageKey === undefined || typeof window === 'undefined')
+    return undefined
   try {
     const stored: unknown = JSON.parse(
-      window.localStorage.getItem(columnStoragePrefix + storageKey) ?? '[]',
+      window.localStorage.getItem(columnStoragePrefix + storageKey) ?? 'null',
     )
     return Array.isArray(stored)
       ? stored.filter((key): key is string => typeof key === 'string')
-      : []
+      : undefined
   } catch {
-    return []
+    return undefined
   }
 }
 
@@ -139,10 +142,17 @@ export type ColumnVisibility<Row, SortKey extends string> = {
  */
 export function useColumnVisibility<Row, SortKey extends string>(
   columns: readonly TableColumn<Row, SortKey>[],
-  { storageKey }: { readonly storageKey?: string } = {},
+  {
+    storageKey,
+    defaultHiddenKeys = [],
+  }: {
+    readonly storageKey?: string
+    /** An explicit choice, including showing all columns, takes precedence. */
+    readonly defaultHiddenKeys?: readonly (keyof Row & string)[]
+  } = {},
 ): ColumnVisibility<Row, SortKey> {
-  const [hiddenKeys, setHiddenKeys] = useState(() =>
-    readHiddenColumns(storageKey),
+  const [hiddenKeys, setHiddenKeys] = useState(
+    () => readHiddenColumns(storageKey) ?? defaultHiddenKeys,
   )
   useEffect(() => {
     if (storageKey === undefined) return
@@ -165,7 +175,10 @@ export function useColumnVisibility<Row, SortKey extends string>(
       return visible ? others : [...others, key]
     })
   }, [])
-  const reset = useCallback(() => setHiddenKeys([]), [])
+  const reset = useCallback(
+    () => setHiddenKeys(defaultHiddenKeys),
+    [defaultHiddenKeys],
+  )
   const options = useMemo(() => {
     const shown = new Set(visibleColumns.map((column) => column.key))
     return columns.map((column) => ({
