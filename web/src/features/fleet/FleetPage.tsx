@@ -1219,7 +1219,11 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         setNextCursor(null)
         livenessEvaluationRef.current = null
         setLivenessEvaluation(null)
-        setSelection((current) => ({ ...current, keys: [] }))
+        setSelection((current): typeof current => ({
+          scope: current.scope,
+          items: [],
+        }))
+        setMoreForSelection(null)
         setMDMTargetCache(new Map())
         setBulkNotice(null)
         setIncrementalLoading(false)

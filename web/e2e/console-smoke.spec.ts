@@ -10620,6 +10620,30 @@ async function selectBulkPhoneFixture(
   }
 }
 
+test('a refused fleet read drops the bulk selection and all retained names', async ({
+  page,
+}) => {
+  await selectBulkPhoneFixture(page, 2, async () => {})
+  const bar = page.getByRole('region', {
+    name: 'Bulk actions for checked devices',
+  })
+  await expect(bar).toBeVisible()
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/enrolments',
+    (route) => route.fulfill({ status: 403, json: {} }),
+  )
+  await page
+    .getByRole('searchbox', { name: 'Search', exact: true })
+    .fill('BULK-FIXTURE-00')
+  await expect(
+    page.getByText('The fleet could not be loaded', { exact: true }),
+  ).toBeVisible()
+  await expect(bar).toHaveCount(0, { timeout: 2500 })
+  await expect(page.getByText('BULK-FIXTURE-01', { exact: true })).toHaveCount(
+    0,
+  )
+})
+
 test('reviewed bulk bar keeps filtered selections visible and sends only reviewed devices', async ({
   page,
 }) => {
