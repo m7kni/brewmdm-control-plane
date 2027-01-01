@@ -32,6 +32,20 @@ func ConfiguredSettings(profile bool, kind string, raw []byte) ([]ConfiguredSett
 			item := ConfiguredSetting{Key: key, Canonical: value.canonical, Masked: value.masked}
 			if !item.Masked {
 				item.Value = value.value
+				// These profile keys express the opposite of the declaration
+				// requirement. Keep the original values in revision history.
+				switch item.Canonical {
+				case "com.apple.configuration.passcode.settings/RequireComplexPasscode",
+					"com.apple.configuration.safari.settings/AllowDisablingFraudWarning":
+					switch string(value.value) {
+					case "true":
+						item.Value = json.RawMessage("false")
+					case "false":
+						item.Value = json.RawMessage("true")
+					default:
+						item.Value, item.Masked, partial = nil, true, true
+					}
+				}
 			}
 			result = append(result, item)
 		}

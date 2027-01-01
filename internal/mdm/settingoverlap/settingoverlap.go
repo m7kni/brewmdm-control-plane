@@ -487,6 +487,14 @@ func KnownProfileSetting(kind, key string) bool {
 // readable even when they do not participate in overlap detection.
 func ProfileSettingName(kind, key string) string {
 	name := canonical(kind, key)
+	// Deferral switches overlap the duration settings, but a Boolean is
+	// not a number of days. Preserve each switch as its own requirement.
+	if kind == restrictionsProfile {
+		switch key {
+		case "forceDelayedSoftwareUpdates", "forceDelayedMajorSoftwareUpdates", "forceDelayedAppSoftwareUpdates":
+			return name
+		}
+	}
 	if alias, ok := profileCanonical[name]; ok {
 		return alias
 	}

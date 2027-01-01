@@ -23,3 +23,39 @@ func TestProfileComparisonRedactsBothSides(t *testing.T) {
 		}
 	}
 }
+
+func TestConfiguredProfileValuesUseMatchingUnitsAndPolarity(t *testing.T) {
+	const passcode = "com.apple.mobiledevice.passwordpolicy"
+	const restrictions = "com.apple.applicationaccess"
+	for _, tt := range []struct {
+		kind, key          string
+		value              any
+		wantKey, wantValue string
+	}{
+		{passcode, "allowSimple", false, "RequireComplexPasscode", "true"},
+		{passcode, "allowSimple", true, "RequireComplexPasscode", "false"},
+		{passcode, "forcePIN", true, "RequirePasscode", "true"},
+		{passcode, "minLength", 12, "MinimumLength", "12"},
+		{restrictions, "safariForceFraudWarning", true, "AllowDisablingFraudWarning", "false"},
+		{restrictions, "safariForceFraudWarning", false, "AllowDisablingFraudWarning", "true"},
+		{restrictions, "forceDelayedSoftwareUpdates", true, "forceDelayedSoftwareUpdates", "true"},
+		{restrictions, "forceDelayedMajorSoftwareUpdates", false, "forceDelayedMajorSoftwareUpdates", "false"},
+		{restrictions, "forceDelayedAppSoftwareUpdates", true, "forceDelayedAppSoftwareUpdates", "true"},
+		{restrictions, "enforcedSoftwareUpdateMajorOSDeferredInstallDelay", 7, "Deferrals.MajorPeriodInDays", "7"},
+	} {
+		raw, err := plist.Marshal(map[string]any{"PayloadContent": []any{map[string]any{"PayloadType": tt.kind, tt.key: tt.value}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, partial := ConfiguredSettings(true, "", raw)
+		if partial || len(got) != 1 || got[0].Key != tt.wantKey || string(got[0].Value) != tt.wantValue || got[0].Masked {
+			t.Errorf("profile %s=%v: want %s=%s, got %+v partial=%v", tt.key, tt.value, tt.wantKey, tt.wantValue, got, partial)
+		}
+		// History describes the original key and value, not its declaration alias.
+		original, err := profileSettings(raw)
+		want, _ := json.Marshal(tt.value)
+		if err != nil || !bytes.Equal(original[tt.kind+"."+tt.key].value, want) {
+			t.Errorf("raw profile %s changed", tt.key)
+		}
+	}
+}
