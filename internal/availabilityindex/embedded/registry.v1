@@ -1,4 +1,4 @@
-{"format":"brewmdm-availability-index","version":1,"builtAt":"2026-12-23T17:27:12Z","sourceAsOf":"2026-12-23T17:20:43Z","generatorVersion":"availabilityindexgen-1","inputDigests":["a218ed00a7dbb9869d1036448ca7ddf013d04ba6f4044f5d96cf8497aa8bb720","c0a32dc41135bf76f7dc3c241929ef984d28e578a32ea7d8138c5278193eb381"],"cells":["macos/arm64","macos/x86_64","linux/arm64","linux/x86_64"],"entryCount":16776,"entryBytes":398946,"entrySha256":"67c4c921835b9bb6277268cebf25a50f216a1595e62f7f6e6ca59db21c877639"}
+{"format":"brewmdm-availability-index","version":1,"builtAt":"2027-01-01T13:32:58Z","sourceAsOf":"2027-01-01T13:32:58Z","generatorVersion":"availabilityindexgen-1","inputDigests":["bd8a9a8f25b981fd3d596e662a545a63dd84ba171756c48c9d3ec44ef233d7a6","d5049b7e621775a672c1d3177142fbc4c4f2c91819d94df472d025184de1b6a4"],"cells":["macos/arm64","macos/x86_64","linux/arm64","linux/x86_64"],"entryCount":16805,"entryBytes":399521,"entrySha256":"3eb080790667d6f4f4d57d70773ae4bbddda2f6a6ec347d13daf9537916d7ce6"}
 cask	0-ad	f	0	c
 cask	010-editor	f	0	c
 cask	115browser	f	0	c
@@ -249,7 +249,6 @@ cask	apple-juice	f	0	c
 cask	applepi-baker	f	0	c
 cask	applite	f	0	c
 cask	approf	f	0	c
-cask	apptivate	f	0	c
 cask	appvolume	f	0	c
 cask	appzapper	f	0	c
 cask	aptakube	f	0	c
@@ -664,6 +663,7 @@ cask	captains-deck	f	0	c
 cask	captin	f	0	c
 cask	capto	f	0	c
 cask	capy	f	0	c
+cask	capybar	f	0	c
 cask	carbide-create	f	0	c
 cask	carbon-copy-cloner	f	0	c
 cask	carbon-copy-cloner@6	f	0	c
@@ -1024,7 +1024,7 @@ cask	db-browser-for-sqlcipher@nightly	f	0	0
 cask	db-browser-for-sqlite	f	0	4
 cask	db-browser-for-sqlite@nightly	f	0	0
 cask	db-pro	f	0	0
-cask	dbcode	f	0	c
+cask	dbcode	f	0	0
 cask	dbeaver-community	f	0	c
 cask	dbeaver-enterprise	f	0	c
 cask	dbeaverlite	f	0	c
@@ -1113,6 +1113,7 @@ cask	dfu-blaster-pro	f	0	c
 cask	dhs	f	0	c
 cask	diagnostics	f	0	c
 cask	dialpad	f	0	c
+cask	dictator	f	0	c
 cask	dictionaries	f	0	c
 cask	diffcode	f	0	c
 cask	diffmerge	f	0	c
@@ -1230,6 +1231,7 @@ cask	dropshare	f	0	c
 cask	dropshelf	f	0	c
 cask	dropzone	f	0	c
 cask	drovio	f	0	c
+cask	druva-insync	f	0	c
 cask	ds4-control	f	0	c
 cask	dteoh-devdocs	f	0	c
 cask	duckduckgo	f	0	c
@@ -1294,6 +1296,7 @@ cask	effectcraft	f	0	0
 cask	egnyte	f	0	c
 cask	ego-lite	f	0	c
 cask	egovframedev	f	0	c
+cask	egron	f	0	c
 cask	eigent	f	0	c
 cask	eiskaltdcpp	f	0	c
 cask	elan	f	0	c
@@ -1321,6 +1324,7 @@ cask	elemental@6	f	0	c
 cask	elephas	f	0	c
 cask	elephas@beta	f	0	c
 cask	elephicon	f	0	c
+cask	elevenai	f	0	c
 cask	elgato-camera-hub	f	0	c
 cask	elgato-capture-device-utility	f	0	c
 cask	elgato-control-center	f	0	c
@@ -1333,6 +1337,7 @@ cask	ellipsus	f	0	c
 cask	elmedia-player	f	0	c
 cask	eloquent	f	0	c
 cask	elpass	f	0	c
+cask	elyx	f	0	c
 cask	emacs-app	f	0	c
 cask	emacs-app@nightly	f	0	c
 cask	emacs-app@pretest	f	0	c
@@ -1347,6 +1352,7 @@ cask	emeetlink	f	0	c
 cask	emmetapp	f	0	c
 cask	emojipedia	f	0	c
 cask	empoche	f	0	c
+cask	empryo	f	0	c
 cask	enclave	f	0	c
 cask	encryptme	f	0	c
 cask	endless-sky	f	0	c
@@ -1434,6 +1440,7 @@ cask	fabric-app	f	0	c
 cask	facescreen	f	0	c
 cask	factor	f	0	c
 cask	factory	f	0	c
+cask	fanbar	f	0	c
 cask	fanny	f	0	c
 cask	fantastical	f	0	c
 cask	fantasy-grounds	f	0	c
@@ -1517,6 +1524,7 @@ cask	flame	f	0	c
 cask	flameshot	f	0	4
 cask	flashspace	f	0	c
 cask	fldigi	f	0	c
+cask	flectar-mail	f	0	0
 cask	fleet-desktop	f	0	c
 cask	flexoptix	f	0	c
 cask	flic	f	0	c
@@ -1668,7 +1676,6 @@ cask	font-anaheim	f	0	0
 cask	font-ancizar-sans	f	0	0
 cask	font-ancizar-serif	f	0	0
 cask	font-andada-pro	f	0	0
-cask	font-andagii	f	0	0
 cask	font-andale-mono	f	0	0
 cask	font-andika	f	0	0
 cask	font-andron-scriptor-web	f	0	0
@@ -2472,7 +2479,6 @@ cask	font-honk	f	0	0
 cask	font-host-grotesk	f	0	0
 cask	font-hubballi	f	0	0
 cask	font-hubot-sans	f	0	0
-cask	font-humor-sans	f	0	0
 cask	font-hundar	f	0	0
 cask	font-huninn	f	0	0
 cask	font-hurmit-nerd-font	f	0	0
@@ -4326,6 +4332,7 @@ cask	geogebra	f	0	c
 cask	geogebra@5	f	0	c
 cask	geolibre	f	0	c
 cask	geomap	f	0	c
+cask	geospoof-gps	f	0	c
 cask	geotag	f	0	c
 cask	geotag-photos-pro	f	0	c
 cask	geph	f	0	c
@@ -4345,6 +4352,7 @@ cask	ghostty	f	0	c
 cask	ghostty@tip	f	0	c
 cask	ghostvm	f	0	c
 cask	gifox	f	0	c
+cask	gigperformer	f	0	c
 cask	gimp	f	0	0
 cask	gimp@dev	f	0	0
 cask	gingko	f	0	c
@@ -4361,6 +4369,7 @@ cask	gitfiend	f	0	c
 cask	gitfinder	f	0	c
 cask	gitfit	f	0	c
 cask	gitfox	f	0	c
+cask	githalo	f	0	c
 cask	github	f	0	c
 cask	github-copilot-app	f	0	0
 cask	github-copilot-for-xcode	f	0	c
@@ -4455,7 +4464,7 @@ cask	greenery	f	0	c
 cask	greenfoot	f	0	c
 cask	greensignal	f	0	c
 cask	gretl	f	0	c
-cask	greycard	f	0	4
+cask	greycard	f	0	0
 cask	grid	f	0	c
 cask	grid-clock	f	0	c
 cask	gridcraft	f	0	0
@@ -4547,6 +4556,7 @@ cask	hive-app	f	0	c
 cask	hma-vpn	f	0	c
 cask	hol-guard	f	0	c
 cask	holavpn	f	0	c
+cask	holeberry	f	0	c
 cask	holst	f	0	c
 cask	home-assistant	f	0	c
 cask	homebrew-app	f	0	c
@@ -4605,7 +4615,6 @@ cask	ibm-notifier	f	0	c
 cask	ibored	f	0	c
 cask	icab	f	0	c
 cask	icanhazshortcut	f	0	c
-cask	iceberg	f	0	c
 cask	icestudio	f	0	c
 cask	icollections	f	0	c
 cask	icon-composer	f	0	c
@@ -4616,7 +4625,6 @@ cask	iconizer	f	0	c
 cask	iconjar	f	0	c
 cask	iconscout	f	0	c
 cask	iconset	f	0	c
-cask	id3-editor	f	0	c
 cask	idagio	f	0	c
 cask	ideamaker	f	0	c
 cask	ideashell	f	0	c
@@ -4953,6 +4961,7 @@ cask	kubeterm	f	0	c
 cask	kugelblitz	f	0	c
 cask	kui	f	0	c
 cask	kunkun	f	0	c
+cask	kurlo	f	0	c
 cask	kvirc	f	0	c
 cask	kyokan-bob	f	0	c
 cask	label-live	f	0	c
@@ -5099,7 +5108,7 @@ cask	logos	f	0	c
 cask	logseq	f	0	0
 cask	logseq-og	f	0	4
 cask	lolgato	f	0	c
-cask	longbridge-pro	f	0	c
+cask	longbridge	f	0	c
 cask	longplay	f	0	c
 cask	look	f	0	c
 cask	lookaway	f	0	c
@@ -5215,6 +5224,7 @@ cask	maczip	f	0	c
 cask	maestral	f	0	c
 cask	maestri	f	0	c
 cask	maestro	f	0	0
+cask	magic-switch	f	0	c
 cask	magicavoxel	f	0	c
 cask	magicplot	f	0	c
 cask	magicquit	f	0	c
@@ -5333,7 +5343,6 @@ cask	merlin-project	f	0	c
 cask	meru	f	0	c
 cask	mesh	f	0	c
 cask	meshlab	f	0	0
-cask	messenger	f	0	c
 cask	meta	f	0	c
 cask	meta-quest-virtual-display	f	0	c
 cask	meta-vr-developer-hub	f	0	c
@@ -5578,6 +5587,7 @@ cask	mysql-shell	f	0	c
 cask	mysqlworkbench	f	0	c
 cask	mysteriumdark	f	0	c
 cask	mythic	f	0	c
+cask	myxterm	f	0	c
 cask	n1ghtshade	f	0	c
 cask	nagbar	f	0	c
 cask	nagstamon	f	0	c
@@ -5668,7 +5678,7 @@ cask	nod	f	0	c
 cask	nodebox	f	0	c
 cask	nodeterm	f	0	4
 cask	nomachine	f	0	c
-cask	nomachine-enterprise-client	f	0	c
+cask	nomachine-player	f	0	c
 cask	nook	f	0	c
 cask	nordic-nrf-command-line-tools	f	0	c
 cask	nordlayer	f	0	c
@@ -5754,7 +5764,6 @@ cask	ok-json	f	0	c
 cask	oka-unarchiver	f	0	c
 cask	okta-advanced-server-access	f	0	c
 cask	okta-verify	f	0	c
-cask	old-school-runescape	f	0	c
 cask	oleafly	f	0	0
 cask	olive	f	0	c
 cask	ollama-app	f	0	c
@@ -5763,6 +5772,8 @@ cask	ollamac	f	0	c
 cask	olympus	f	0	c
 cask	omegat	f	0	c
 cask	omegat@latest	f	0	c
+cask	omlx	f	0	c
+cask	omni	f	0	c
 cask	omnidisksweeper	f	0	c
 cask	omnifocus	f	0	c
 cask	omnigent	f	0	c
@@ -5803,6 +5814,7 @@ cask	openaudible	f	0	c
 cask	openbci	f	0	c
 cask	openboard	f	0	c
 cask	openboardview	f	0	c
+cask	openbot	f	0	c
 cask	opencat	f	0	c
 cask	openchamber	f	0	0
 cask	openchrom	f	0	c
@@ -6102,6 +6114,7 @@ cask	pixel-shift-combiner	f	0	c
 cask	pixelorama	f	0	c
 cask	pixelsnap	f	0	c
 cask	pixieditor	f	0	c
+cask	pixivbiu-app	f	0	4
 cask	pixpin	f	0	c
 cask	pktriot	f	0	c
 cask	plamo-translate	f	0	c
@@ -6360,7 +6373,6 @@ cask	quickgeojson	f	0	c
 cask	quickhash	f	0	c
 cask	quickjson	f	0	c
 cask	quicklook-csv	f	0	c
-cask	quicklook-json	f	0	c
 cask	quicklook-pfm	f	0	c
 cask	quicklook-video	f	0	c
 cask	quicklookase	f	0	c
@@ -6372,6 +6384,7 @@ cask	quiet-md	f	0	c
 cask	quip	f	0	c
 cask	quitall	f	0	c
 cask	quitter	f	0	c
+cask	quiver	f	0	0
 cask	quo	f	0	c
 cask	quodlibet	f	0	c
 cask	qutebrowser	f	0	c
@@ -6433,6 +6446,7 @@ cask	receiptquicklook	f	0	c
 cask	receipts	f	0	c
 cask	receipts-space	f	0	c
 cask	recents	f	0	c
+cask	recognizeme	f	0	c
 cask	recordly	f	0	4
 cask	rectangle	f	0	c
 cask	rectangle-pro	f	0	c
@@ -6551,6 +6565,7 @@ cask	rode-virtual-channels	f	0	c
 cask	rodecaster	f	0	c
 cask	roku-remote-tool	f	0	c
 cask	rolisteam	f	0	c
+cask	rooftop	f	0	c
 cask	roon	f	0	c
 cask	roonbridge	f	0	c
 cask	roslynpad	f	0	c
@@ -6611,7 +6626,6 @@ cask	satellite-eyes	f	0	c
 cask	satyrn	f	0	c
 cask	sauce-connect	f	0	c
 cask	sauerbraten	f	0	c
-cask	save-hollywood	f	0	c
 cask	sc-menu	f	0	c
 cask	scansnap-home	f	0	c
 cask	scape	f	0	c
@@ -6728,6 +6742,7 @@ cask	shift	f	0	c
 cask	shifty	f	0	c
 cask	shimo	f	0	c
 cask	shimonote	f	0	c
+cask	shiyin	f	0	c
 cask	shop-different	f	0	c
 cask	shortcat	f	0	c
 cask	shortcutor	f	0	c
@@ -6795,6 +6810,7 @@ cask	skim	f	0	c
 cask	skint	f	0	c
 cask	sky	f	0	c
 cask	skychart	f	0	c
+cask	skyfall	f	0	c
 cask	skyfonts	f	0	c
 cask	skype	f	0	c
 cask	skype-for-business	f	0	c
@@ -6901,6 +6917,7 @@ cask	space-capsule	f	0	c
 cask	space-rabbit	f	0	c
 cask	space-saver	f	0	c
 cask	spacedrive	f	0	c
+cask	spaceeye	f	0	c
 cask	spaceid	f	0	c
 cask	spacejump	f	0	c
 cask	spacelauncher	f	0	c
@@ -7010,6 +7027,7 @@ cask	strawberry-wallpaper	f	0	c
 cask	streamlabs	f	0	c
 cask	streamlink-twitch-gui	f	0	c
 cask	stremio	f	0	c
+cask	stremio-native	f	0	c
 cask	stremio@beta	f	0	c
 cask	stremioservice	f	0	c
 cask	stretchly	f	0	c
@@ -7155,6 +7173,7 @@ cask	tap-forms	f	0	c
 cask	taperlabs-shadow	f	0	c
 cask	taphouse	f	0	c
 cask	tapmap	f	0	c
+cask	tart	f	0	c
 cask	tartelet	f	0	c
 cask	task-manager-tmog	f	0	c
 cask	taskade	f	0	c
@@ -7216,7 +7235,6 @@ cask	tendedero	f	0	c
 cask	tentacle-sync-studio	f	0	c
 cask	terax	f	0	4
 cask	terminal-browser	f	0	0
-cask	terminology	f	0	c
 cask	termius	f	0	c
 cask	termius@beta	f	0	c
 cask	termora	f	0	c
@@ -7480,7 +7498,6 @@ cask	unclack	f	0	c
 cask	unclutter	f	0	c
 cask	understand	f	0	c
 cask	unetbootin	f	0	c
-cask	unexpectedly	f	0	c
 cask	ungoogled-chromium	f	0	c
 cask	uniclipboard	f	0	c
 cask	unicodechecker	f	0	c
@@ -7492,7 +7509,6 @@ cask	uninstallpkg	f	0	c
 cask	unipro-ugene	f	0	c
 cask	unison-app	f	0	c
 cask	unite	f	0	c
-cask	unite-phone	f	0	c
 cask	unity	f	0	c
 cask	unity-android-support-for-editor	f	0	c
 cask	unity-cli	f	0	0
@@ -7833,7 +7849,6 @@ cask	x-moto	f	0	c
 cask	x-swiftformat	f	0	c
 cask	x2goclient	f	0	c
 cask	x32-edit	f	0	c
-cask	xact	f	0	c
 cask	xampp	f	0	c
 cask	xampp@7	f	0	c
 cask	xaos	f	0	c
@@ -7991,7 +8006,7 @@ formula	abi3audit	f	d	0
 formula	abnfgen	f	f	0
 formula	abook	f	f	0
 formula	abpoa	f	d	0
-formula	abricate	f	f	0
+formula	abricate	f	d	0
 formula	abseil	f	d	0
 formula	abtop	f	d	0
 formula	abyss	f	f	0
@@ -8004,7 +8019,7 @@ formula	acme	f	d	0
 formula	acme.sh	f	f	0
 formula	acpica	f	f	0
 formula	acronym	f	d	0
-formula	acryl	f	d	0
+formula	acryl	f	f	0
 formula	act	f	d	0
 formula	action-docs	f	f	0
 formula	action-validator	f	f	0
@@ -8015,6 +8030,7 @@ formula	actions-up	f	f	0
 formula	activemq	f	d	0
 formula	activemq-cpp	f	d	0
 formula	ad	f	f	0
+formula	ada	f	d	0
 formula	ada-url	f	d	0
 formula	adamstark-audiofile	f	f	0
 formula	adapterremoval	f	f	0
@@ -8101,7 +8117,7 @@ formula	aliyun-cli	f	d	0
 formula	aliyunpan	f	f	0
 formula	all-repos	f	f	0
 formula	all-smi	f	d	0
-formula	allegro	f	f	0
+formula	allegro	f	d	0
 formula	alloy-analyzer	f	f	0
 formula	alloydb-auth-proxy	f	d	0
 formula	allure	f	f	0
@@ -8131,6 +8147,7 @@ formula	android-file-transfer-linux	f	d	0
 formula	angband	f	f	0
 formula	angle-grinder	f	f	0
 formula	angular-cli	f	d	0
+formula	anicraft-cli	f	d	0
 formula	animdl	f	d	0
 formula	annotsv	f	f	0
 formula	ansible	f	d	0
@@ -8199,10 +8216,10 @@ formula	apparix	f	f	0
 formula	appium	f	f	0
 formula	apprise	f	d	0
 formula	appstream	f	d	0
-formula	appstream-glib	f	f	0
+formula	appstream-glib	f	d	0
 formula	apptainer	f	c	0
 formula	appwrite	f	d	0
-formula	apr	f	f	0
+formula	apr	f	d	0
 formula	apr-util	f	d	0
 formula	apt	f	c	0
 formula	apt-dater	f	d	0
@@ -8250,7 +8267,7 @@ formula	armadillo	f	d	0
 formula	arp-scan	f	f	0
 formula	arp-scan-rs	f	f	0
 formula	arpack	f	f	0
-formula	arping	f	f	0
+formula	arping	f	d	0
 formula	arpoison	f	f	0
 formula	arrayfire	f	d	0
 formula	arss	f	f	0
@@ -8332,7 +8349,7 @@ formula	atuin-server	f	d	0
 formula	aube	f	d	0
 formula	aubio	f	d	0
 formula	audacious	f	d	0
-formula	audiowaveform	f	f	0
+formula	audiowaveform	f	d	0
 formula	auditbeat	f	d	0
 formula	auditwheel	f	f	0
 formula	augeas	f	d	0
@@ -8490,8 +8507,8 @@ formula	bashish	f	f	0
 formula	bashka	f	d	0
 formula	bashly	f	d	0
 formula	bashunit	f	f	0
-formula	basis_universal	f	f	0
-formula	bastet	f	f	0
+formula	basis_universal	f	d	0
+formula	bastet	f	d	0
 formula	basti	f	d	0
 formula	bat	f	d	0
 formula	bat-extras	f	f	0
@@ -8658,9 +8675,9 @@ formula	bookloupe	f	f	0
 formula	bookokrat	f	d	0
 formula	boom-completion	f	f	0
 formula	boost	f	d	0
-formula	boost-bcp	f	f	0
-formula	boost-build	f	f	0
-formula	boost-mpi	f	f	0
+formula	boost-bcp	f	d	0
+formula	boost-build	f	d	0
+formula	boost-mpi	f	d	0
 formula	boost-python3	f	d	0
 formula	boost@1.85	f	f	0
 formula	boot-clj	f	f	0
@@ -8691,7 +8708,7 @@ formula	bpytop	f	d	0
 formula	bqlog	f	d	0
 formula	bracken	f	f	0
 formula	brag	f	f	0
-formula	braid	f	f	0
+formula	braid	f	d	0
 formula	brainfuck	f	f	0
 formula	breezy	f	d	0
 formula	brename	f	d	0
@@ -8772,7 +8789,7 @@ formula	c-ares	f	d	0
 formula	c-blosc	f	d	0
 formula	c-blosc2	f	d	0
 formula	c-kermit	f	f	0
-formula	c10t	f	f	0
+formula	c10t	f	d	0
 formula	c2048	f	d	0
 formula	c2patool	f	d	0
 formula	c2rust	f	d	0
@@ -8812,7 +8829,7 @@ formula	camellia	f	f	0
 formula	camlp-streams	f	d	0
 formula	camlp5	f	d	0
 formula	camlpdf	f	d	0
-formula	canfigger	f	f	0
+formula	canfigger	f	d	0
 formula	capnp	f	d	0
 formula	capstone	f	f	0
 formula	caracal	f	f	0
@@ -8849,7 +8866,7 @@ formula	cargo-insta	f	d	0
 formula	cargo-instruments	f	1	0
 formula	cargo-llvm-cov	f	d	0
 formula	cargo-llvm-lines	f	f	0
-formula	cargo-make	f	f	0
+formula	cargo-make	f	d	0
 formula	cargo-msrv	f	d	0
 formula	cargo-mutants	f	d	0
 formula	cargo-nextest	f	d	0
@@ -8889,11 +8906,11 @@ formula	catimg	f	f	0
 formula	cattle	f	f	0
 formula	cava	f	f	0
 formula	cayley	f	f	0
-formula	cbc	f	f	0
+formula	cbc	f	d	0
 formula	cbfmt	f	f	0
 formula	cbindgen	f	f	0
 formula	cbmbasic	f	f	0
-formula	cbmc	f	f	0
+formula	cbmc	f	d	0
 formula	cbonsai	f	f	0
 formula	cc-connect	f	d	0
 formula	cc-switch-cli	f	d	0
@@ -8903,7 +8920,7 @@ formula	ccal	f	f	0
 formula	ccat	f	f	0
 formula	ccd2iso	f	f	0
 formula	ccextractor	f	f	0
-formula	ccfits	f	f	0
+formula	ccfits	f	d	0
 formula	ccheck	f	f	0
 formula	ccls	f	d	0
 formula	ccm	f	d	0
@@ -8951,7 +8968,7 @@ formula	cf-terraforming	f	d	0
 formula	cf2tf	f	d	0
 formula	cfengine	f	d	0
 formula	cffi	f	d	0
-formula	cfitsio	f	f	0
+formula	cfitsio	f	d	0
 formula	cflow	f	f	0
 formula	cfn-flip	f	d	0
 formula	cfn-format	f	f	0
@@ -8966,7 +8983,7 @@ formula	cgal	f	f	0
 formula	cgdb	f	f	0
 formula	cgif	f	d	0
 formula	cgit	f	f	0
-formula	cgl	f	f	0
+formula	cgl	f	d	0
 formula	cglm	f	d	0
 formula	cgns	f	f	0
 formula	cgoban	f	f	0
@@ -9069,13 +9086,13 @@ formula	clamz	f	f	0
 formula	clang-build-analyzer	f	f	0
 formula	clang-format	f	d	0
 formula	clang-format@11	f	f	0
-formula	clang-include-graph	f	f	0
+formula	clang-include-graph	f	d	0
 formula	clang-uml	f	d	0
 formula	clangql	f	f	0
 formula	clarinet	f	d	0
 formula	classads	f	f	0
 formula	classifier	f	d	0
-formula	claude-carbon	f	d	0
+formula	claude-carbon	f	f	0
 formula	claude-cmd	f	f	0
 formula	claude-code-router	f	d	0
 formula	claude-code-templates	f	f	0
@@ -9145,7 +9162,7 @@ formula	cloudprober	f	d	0
 formula	cloudquery	f	d	0
 formula	cloudsplaining	f	d	0
 formula	clozure-cl	f	d	0
-formula	clp	f	f	0
+formula	clp	f	d	0
 formula	clpbar	f	f	0
 formula	clusterawsadm	f	d	0
 formula	clusterctl	f	d	0
@@ -9179,7 +9196,7 @@ formula	cobo-cli	f	d	0
 formula	cobra-cli	f	f	0
 formula	coccinelle	f	d	0
 formula	cocoapods	f	d	0
-formula	cocogitto	f	f	0
+formula	cocogitto	f	d	0
 formula	coconut	f	d	0
 formula	cocot	f	f	0
 formula	codanna	f	d	0
@@ -9189,7 +9206,7 @@ formula	code-server	f	f	0
 formula	code2prompt	f	d	0
 formula	codeberg-cli	f	f	0
 formula	codebook-lsp	f	d	0
-formula	codeburn	f	d	0
+formula	codeburn	f	f	0
 formula	codec2	f	d	0
 formula	codecov-cli	f	d	0
 formula	codelimit	f	d	0
@@ -9203,9 +9220,9 @@ formula	coffeescript	f	f	0
 formula	cog	f	d	0
 formula	cogapp	f	f	0
 formula	coin3d	f	f	0
-formula	coinutils	f	f	0
+formula	coinutils	f	d	0
 formula	colfer	f	f	0
-formula	colima	f	f	0
+formula	colima	f	d	0
 formula	collada-dom	f	f	0
 formula	collectd	f	d	0
 formula	colmap	f	d	0
@@ -9246,7 +9263,7 @@ formula	consul-template	f	d	0
 formula	container	f	1	0
 formula	container-canary	f	f	0
 formula	container-compose	f	1	0
-formula	container-structure-test	f	f	0
+formula	container-structure-test	f	d	0
 formula	container-use	f	f	0
 formula	container2wasm	f	d	0
 formula	containerd	f	d	0
@@ -9327,6 +9344,7 @@ formula	cql-proxy	f	d	0
 formula	cqlkit	f	f	0
 formula	crabz	f	f	0
 formula	cracklib	f	d	0
+formula	craft-anything-cli	f	d	0
 formula	cram	f	f	0
 formula	crane	f	d	0
 formula	crash	f	f	0
@@ -9509,7 +9527,7 @@ formula	dcled	f	d	0
 formula	dcm2niix	f	d	0
 formula	dcmtk	f	d	0
 formula	dcp	f	f	0
-formula	dcraw	f	f	0
+formula	dcraw	f	d	0
 formula	ddate	f	f	0
 formula	ddcctl	f	3	0
 formula	ddclient	f	f	0
@@ -9521,7 +9539,7 @@ formula	ddns-go	f	d	0
 formula	ddns-updater	f	d	0
 formula	ddrescue	f	f	0
 formula	deadfinder	f	d	0
-formula	deark	f	f	0
+formula	deark	f	d	0
 formula	debianutils	f	d	0
 formula	debugbreak	f	f	0
 formula	decasify	f	f	0
@@ -9545,7 +9563,7 @@ formula	demumble	f	f	0
 formula	deno	f	d	0
 formula	denominator	f	f	0
 formula	dep-scan	f	d	0
-formula	dep-tree	f	f	0
+formula	dep-tree	f	d	0
 formula	dependabot	f	d	0
 formula	dependency-check	f	f	0
 formula	deployer	f	f	0
@@ -9566,12 +9584,12 @@ formula	detox	f	f	0
 formula	devcockpit	f	d	0
 formula	devcontainer	f	f	0
 formula	device-mapper	f	c	0
-formula	devil	f	f	0
+formula	devil	f	d	0
 formula	devspace	f	f	0
 formula	dex	f	f	0
 formula	dex2jar	f	f	0
 formula	dexidp	f	d	0
-formula	dexter	f	f	0
+formula	dexter	f	d	0
 formula	dexter-lsp	f	d	0
 formula	dezoomify-cli	f	d	0
 formula	dezoomify-rs	f	d	0
@@ -9589,7 +9607,7 @@ formula	dhcpdump	f	d	0
 formula	dhcping	f	f	0
 formula	dhex	f	f	0
 formula	di	f	f	0
-formula	diagram	f	f	0
+formula	diagram	f	d	0
 formula	dialog	f	f	0
 formula	diamond	f	d	0
 formula	diary	f	f	0
@@ -9633,7 +9651,7 @@ formula	dissent	f	d	0
 formula	distcc	f	d	0
 formula	distill-cli	f	f	0
 formula	distribution	f	f	0
-formula	distrobox	f	f	0
+formula	distrobox	f	c	0
 formula	dita-ot	f	f	0
 formula	ditaa	f	f	0
 formula	dive	f	f	0
@@ -9725,7 +9743,7 @@ formula	domain-check	f	d	0
 formula	dooit	f	d	0
 formula	dopewars	f	d	0
 formula	doppler	f	d	0
-formula	dory	f	f	0
+formula	dory	f	d	0
 formula	dos2unix	f	d	0
 formula	dosbox-staging	f	d	0
 formula	dosbox-x	f	d	0
@@ -9746,7 +9764,7 @@ formula	dovecot	f	d	0
 formula	dovi_convert	f	f	0
 formula	dovi_tool	f	d	0
 formula	doxx	f	f	0
-formula	doxygen	f	f	0
+formula	doxygen	f	d	0
 formula	doxymacs	f	f	0
 formula	dpcmd	f	f	0
 formula	dpic	f	f	0
@@ -9839,7 +9857,7 @@ formula	dwdiff	f	d	0
 formula	dwm	f	f	0
 formula	dxflib	f	d	0
 formula	dxpy	f	d	0
-formula	dyff	f	f	0
+formula	dyff	f	d	0
 formula	dyld-headers	f	f	0
 formula	dylibbundler	f	f	0
 formula	dynaconf	f	f	0
@@ -9853,7 +9871,7 @@ formula	dz6	f	d	0
 formula	dzr	f	f	0
 formula	e1s	f	d	0
 formula	e2b	f	f	0
-formula	e2fsprogs	f	f	0
+formula	e2fsprogs	f	d	0
 formula	e2tools	f	f	0
 formula	earthly	f	f	0
 formula	eas-cli	f	d	0
@@ -9896,6 +9914,7 @@ formula	eigen@3	f	f	0
 formula	eigenpy	f	d	0
 formula	ejabberd	f	d	0
 formula	ejdb	f	d	0
+formula	ejson	f	d	0
 formula	ekg2	f	f	0
 formula	ekhtml	f	f	0
 formula	ekphos	f	d	0
@@ -9956,7 +9975,7 @@ formula	envd	f	d	0
 formula	envelope	f	d	0
 formula	envio	f	f	0
 formula	envoy	f	d	0
-formula	envv	f	f	0
+formula	envv	f	d	0
 formula	enzyme	f	d	0
 formula	eot-utils	f	f	0
 formula	epeg	f	f	0
@@ -9981,14 +10000,14 @@ formula	erlang@27	f	d	0
 formula	erlang@28	f	d	0
 formula	erlang_ls	f	f	0
 formula	erlfmt	f	d	0
-formula	erofs-utils	f	f	0
+formula	erofs-utils	f	d	0
 formula	erpc	f	d	0
 formula	errcheck	f	d	0
 formula	esbmc	f	d	0
 formula	esbonio	f	d	0
 formula	esbuild	f	f	0
 formula	eslint	f	f	0
-formula	eslint_d	f	f	0
+formula	eslint_d	f	d	0
 formula	esniper	f	f	0
 formula	espeak	f	f	0
 formula	espeak-ng	f	f	0
@@ -10039,7 +10058,7 @@ formula	extra-cmake-modules	f	f	0
 formula	extract_url	f	f	0
 formula	exult	f	f	0
 formula	eye-d3	f	f	0
-formula	eza	f	f	0
+formula	eza	f	d	0
 formula	ezstream	f	d	0
 formula	f2	f	d	0
 formula	f3	f	f	0
@@ -10167,7 +10186,7 @@ formula	fheroes2	f	d	0
 formula	fibjs	f	f	0
 formula	ficy	f	f	0
 formula	fierce	f	f	0
-formula	fifechan	f	f	0
+formula	fifechan	f	d	0
 formula	fig2dev	f	f	0
 formula	figcraft-cli	f	d	0
 formula	figlet	f	f	0
@@ -10296,12 +10315,12 @@ formula	fortune	f	f	0
 formula	fossil	f	f	0
 formula	foundry	f	d	0
 formula	fourmolu	f	d	0
-formula	fourstore	f	f	0
+formula	fourstore	f	d	0
 formula	fox	f	f	0
 formula	foxglove-cli	f	d	0
 formula	fpart	f	f	0
 formula	fpc	f	d	0
-formula	fping	f	f	0
+formula	fping	f	d	0
 formula	fplll	f	f	0
 formula	fpm	f	d	0
 formula	fpp	f	f	0
@@ -10317,7 +10336,7 @@ formula	freebayes	f	f	0
 formula	freeciv	f	d	0
 formula	freediameter	f	d	0
 formula	freedink	f	f	0
-formula	freeglut	f	f	0
+formula	freeglut	f	d	0
 formula	freeimage	f	f	0
 formula	freeipmi	f	d	0
 formula	freeling	f	0	0
@@ -10350,10 +10369,11 @@ formula	fst	f	f	0
 formula	fstrm	f	f	0
 formula	fsw	f	f	0
 formula	fswatch	f	f	0
-formula	ftgl	f	f	0
+formula	ftgl	f	d	0
 formula	ftnchek	f	f	0
 formula	ftxui	f	f	0
 formula	fuc	f	d	0
+formula	fud-ai	f	d	0
 formula	fuego	f	d	0
 formula	fuego-firestore	f	f	0
 formula	func-e	f	f	0
@@ -10406,7 +10426,7 @@ formula	gastown	f	d	0
 formula	gat	f	d	0
 formula	gateway-go	f	f	0
 formula	gator	f	d	0
-formula	gatsby-cli	f	f	0
+formula	gatsby-cli	f	d	0
 formula	gau	f	f	0
 formula	gauche	f	f	0
 formula	gauge	f	d	0
@@ -10455,7 +10475,6 @@ formula	gedit	f	d	0
 formula	geeqie	f	d	0
 formula	geesefs	f	d	0
 formula	gegl	f	d	0
-formula	gel	f	f	0
 formula	gem-completion	f	f	0
 formula	gemgen	f	f	0
 formula	gemini-api-cli	f	d	0
@@ -10464,7 +10483,7 @@ formula	gemmi	f	f	0
 formula	genact	f	d	0
 formula	genders	f	d	0
 formula	generate-json-schema	f	f	0
-formula	genext2fs	f	f	0
+formula	genext2fs	f	d	0
 formula	gengetopt	f	d	0
 formula	geni	f	d	0
 formula	genometools	f	d	0
@@ -10545,13 +10564,13 @@ formula	gismo	f	d	0
 formula	gist	f	f	0
 formula	gistit	f	f	0
 formula	git	f	d	0
-formula	git-absorb	f	f	0
+formula	git-absorb	f	d	0
 formula	git-annex	f	d	0
 formula	git-annex-remote-rclone	f	f	0
 formula	git-appraise	f	f	0
 formula	git-archive-all	f	f	0
 formula	git-big-picture	f	f	0
-formula	git-branchless	f	f	0
+formula	git-branchless	f	d	0
 formula	git-bug	f	d	0
 formula	git-cal	f	f	0
 formula	git-cinnabar	f	d	0
@@ -10583,14 +10602,14 @@ formula	git-if	f	f	0
 formula	git-ignore	f	f	0
 formula	git-imerge	f	f	0
 formula	git-integration	f	f	0
-formula	git-interactive-rebase-tool	f	f	0
+formula	git-interactive-rebase-tool	f	d	0
 formula	git-lfs	f	d	0
 formula	git-machete	f	f	0
 formula	git-mediate	f	f	0
 formula	git-mob	f	f	0
 formula	git-multipush	f	f	0
 formula	git-now	f	f	0
-formula	git-number	f	f	0
+formula	git-number	f	d	0
 formula	git-octopus	f	f	0
 formula	git-open	f	f	0
 formula	git-pages	f	d	0
@@ -10607,7 +10626,7 @@ formula	git-remote-gcrypt	f	f	0
 formula	git-remote-hg	f	f	0
 formula	git-review	f	f	0
 formula	git-revise	f	f	0
-formula	git-secret	f	d	0
+formula	git-secret	f	f	0
 formula	git-secrets	f	f	0
 formula	git-series	f	f	0
 formula	git-sizer	f	d	0
@@ -10626,7 +10645,7 @@ formula	git-url-sub	f	f	0
 formula	git-vendor	f	f	0
 formula	git-when-merged	f	f	0
 formula	git-who	f	f	0
-formula	git-workspace	f	f	0
+formula	git-workspace	f	d	0
 formula	git-xargs	f	d	0
 formula	git-xet	f	d	0
 formula	gita	f	f	0
@@ -10638,7 +10657,7 @@ formula	gitea-cli	f	d	0
 formula	gitea-importer	f	d	0
 formula	gitea-mcp-server	f	d	0
 formula	gitea-runner	f	d	0
-formula	gitg	f	f	0
+formula	gitg	f	d	0
 formula	github-keygen	f	f	0
 formula	github-markdown-toc	f	f	0
 formula	github-mcp-server	f	d	0
@@ -10646,7 +10665,7 @@ formula	github-release	f	f	0
 formula	gitingest	f	d	0
 formula	gitlab-ci-linter	f	f	0
 formula	gitlab-ci-local	f	f	0
-formula	gitlab-gem	f	f	0
+formula	gitlab-gem	f	d	0
 formula	gitlab-release-cli	f	f	0
 formula	gitlab-runner	f	d	0
 formula	gitleaks	f	f	0
@@ -10709,7 +10728,7 @@ formula	glow	f	d	0
 formula	glpk	f	f	0
 formula	glslang	f	d	0
 formula	glslviewer	f	f	0
-formula	glui	f	f	0
+formula	glui	f	d	0
 formula	glulxe	f	f	0
 formula	gluon	f	f	0
 formula	glyph	f	f	0
@@ -10726,7 +10745,7 @@ formula	gnhf	f	f	0
 formula	gnirehtet	f	f	0
 formula	gnmic	f	d	0
 formula	gnome-autoar	f	d	0
-formula	gnome-builder	f	f	0
+formula	gnome-builder	f	d	0
 formula	gnome-online-accounts	f	f	0
 formula	gnome-papers	f	d	0
 formula	gnome-recipes	f	f	0
@@ -10746,7 +10765,7 @@ formula	gnu-time	f	f	0
 formula	gnu-typist	f	f	0
 formula	gnu-units	f	f	0
 formula	gnu-which	f	d	0
-formula	gnuastro	f	f	0
+formula	gnuastro	f	d	0
 formula	gnucobol	f	f	0
 formula	gnumeric	f	d	0
 formula	gnunet	f	f	0
@@ -10786,7 +10805,7 @@ formula	go@1.26	f	d	0
 formula	goaccess	f	d	0
 formula	goat	f	d	0
 formula	goawk	f	d	0
-formula	gobackup	f	f	0
+formula	gobackup	f	d	0
 formula	gobject-introspection	f	d	0
 formula	gobo	f	f	0
 formula	gobuster	f	f	0
@@ -10864,7 +10883,7 @@ formula	gotop	f	f	0
 formula	gotpm	f	d	0
 formula	gotun	f	f	0
 formula	gotz	f	f	0
-formula	gource	f	f	0
+formula	gource	f	d	0
 formula	govc	f	d	0
 formula	govulncheck	f	d	0
 formula	gowall	f	d	0
@@ -10892,7 +10911,7 @@ formula	gprof2dot	f	f	0
 formula	gpsbabel	f	f	0
 formula	gpsd	f	d	0
 formula	gpsim	f	f	0
-formula	gptfdisk	f	f	0
+formula	gptfdisk	f	d	0
 formula	gptline	f	d	0
 formula	gptme	f	d	0
 formula	gptscript	f	f	0
@@ -10997,11 +11016,11 @@ formula	gtmess	f	d	0
 formula	gtop	f	f	0
 formula	gtranslator	f	d	0
 formula	gtrash	f	f	0
-formula	gtree	f	f	0
+formula	gtree	f	d	0
 formula	gts	f	d	0
 formula	gucharmap	f	d	0
 formula	guetzli	f	f	0
-formula	guichan	f	f	0
+formula	guichan	f	d	0
 formula	guile	f	d	0
 formula	guile-fibers	f	d	0
 formula	guile-gnutls	f	d	0
@@ -11035,7 +11054,7 @@ formula	hack-browser-data	f	d	0
 formula	hackrf	f	f	0
 formula	hadolint	f	d	0
 formula	hadoop	f	f	0
-formula	haiti	f	f	0
+formula	haiti	f	d	0
 formula	halibut	f	f	0
 formula	halide	f	d	0
 formula	halp	f	f	0
@@ -11081,7 +11100,7 @@ formula	hdrhistogram_c	f	d	0
 formula	hdt	f	f	0
 formula	headscale-cli	f	d	0
 formula	headson	f	d	0
-formula	healpix	f	f	0
+formula	healpix	f	d	0
 formula	heartbeat	f	d	0
 formula	heatshrink	f	f	0
 formula	hebcal	f	d	0
@@ -11219,7 +11238,7 @@ formula	hunk	f	d	0
 formula	hunspell	f	d	0
 formula	hurl	f	d	0
 formula	hut	f	d	0
-formula	hwatch	f	f	0
+formula	hwatch	f	d	0
 formula	hwloc	f	d	0
 formula	hy	f	f	0
 formula	hydra	f	d	0
@@ -11276,7 +11295,7 @@ formula	id3v2	f	f	0
 formula	identme	f	f	0
 formula	ideviceinstaller	f	d	0
 formula	idnits	f	f	0
-formula	idris2	f	f	0
+formula	idris2	f	d	0
 formula	idsgrep	f	f	0
 formula	idutils	f	f	0
 formula	ifacemaker	f	d	0
@@ -11303,7 +11322,7 @@ formula	imagesnap	f	1	0
 formula	imageworsener	f	f	0
 formula	imagineer	f	d	0
 formula	imake	f	f	0
-formula	imap-backup	f	f	0
+formula	imap-backup	f	d	0
 formula	imapfilter	f	d	0
 formula	imapsync	f	d	0
 formula	imath	f	f	0
@@ -11342,10 +11361,9 @@ formula	iniparser	f	d	0
 formula	inja	f	f	0
 formula	inko	f	d	0
 formula	inlyne	f	f	0
-formula	innoextract	f	f	0
+formula	innoextract	f	d	0
 formula	innotop	f	f	0
 formula	inotify-tools	f	c	0
-formula	insect	f	f	0
 formula	inshellisense	f	d	0
 formula	inspectrum	f	f	0
 formula	inspircd	f	d	0
@@ -11408,7 +11426,7 @@ formula	irrtoolset	f	f	0
 formula	irssi	f	d	0
 formula	is-fast	f	f	0
 formula	isa-l	f	f	0
-formula	isl	f	f	0
+formula	isl	f	d	0
 formula	iso-codes	f	f	0
 formula	isort	f	f	0
 formula	ispc	f	d	0
@@ -11436,13 +11454,13 @@ formula	jansson	f	f	0
 formula	jaq	f	d	0
 formula	jarl	f	d	0
 formula	jasmin	f	f	0
-formula	jasper	f	f	0
+formula	jasper	f	d	0
 formula	java-service-wrapper	f	d	0
 formula	javacc	f	f	0
 formula	jbake	f	f	0
 formula	jbang	f	f	0
 formula	jbig2dec	f	f	0
-formula	jbig2enc	f	f	0
+formula	jbig2enc	f	d	0
 formula	jbigkit	f	d	0
 formula	jboss-forge	f	f	0
 formula	jc	f	f	0
@@ -11478,7 +11496,7 @@ formula	jimtcl	f	d	0
 formula	jing-trang	f	f	0
 formula	jinja2-cli	f	d	0
 formula	jinx	f	f	0
-formula	jira-cli	f	f	0
+formula	jira-cli	f	d	0
 formula	jiratui	f	d	0
 formula	jj	f	d	0
 formula	jjui	f	d	0
@@ -11867,8 +11885,8 @@ formula	leaps	f	f	0
 formula	leaves	f	f	0
 formula	ledger	f	d	0
 formula	ledit	f	d	0
-formula	leela-zero	f	f	0
-formula	leetcode-cli	f	f	0
+formula	leela-zero	f	d	0
+formula	leetcode-cli	f	d	0
 formula	leetgo	f	d	0
 formula	leetsolv	f	f	0
 formula	leetup	f	d	0
@@ -11919,7 +11937,7 @@ formula	libart	f	f	0
 formula	libass	f	d	0
 formula	libassuan	f	f	0
 formula	libassuan@2	f	f	0
-formula	libatomic_ops	f	f	0
+formula	libatomic_ops	f	d	0
 formula	libavif	f	f	0
 formula	libayatana-appindicator	f	d	0
 formula	libayatana-indicator	f	f	0
@@ -11932,6 +11950,7 @@ formula	libbinio	f	f	0
 formula	libbitcoin-consensus	f	f	0
 formula	libbladerf	f	f	0
 formula	libblastrampoline	f	d	0
+formula	libblkid	f	d	0
 formula	libbluray	f	f	0
 formula	libbpf	f	c	0
 formula	libbs2b	f	f	0
@@ -11967,14 +11986,14 @@ formula	libcotp	f	d	0
 formula	libcouchbase	f	d	0
 formula	libcpucycles	f	d	0
 formula	libcpuid	f	c	0
-formula	libcss	f	f	0
+formula	libcss	f	d	0
 formula	libcsv	f	f	0
 formula	libcue	f	d	0
 formula	libcuefile	f	f	0
 formula	libcutl	f	f	0
 formula	libcyaml	f	f	0
 formula	libdaemon	f	f	0
-formula	libdap	f	f	0
+formula	libdap	f	d	0
 formula	libdatrie	f	f	0
 formula	libdazzle	f	f	0
 formula	libdbi	f	f	0
@@ -11994,7 +12013,7 @@ formula	libdivsufsort	f	f	0
 formula	libdmtx	f	f	0
 formula	libdmx	f	f	0
 formula	libdnet	f	d	0
-formula	libdom	f	f	0
+formula	libdom	f	d	0
 formula	libdpp	f	d	0
 formula	libdrawtext	f	f	0
 formula	libdrm	f	c	0
@@ -12057,15 +12076,17 @@ formula	libgedit-gfls	f	d	0
 formula	libgedit-gtksourceview	f	d	0
 formula	libgedit-tepl	f	d	0
 formula	libgee	f	f	0
-formula	libgeotiff	f	f	0
+formula	libgeotiff	f	d	0
 formula	libgetdata	f	f	0
 formula	libgfshare	f	f	0
 formula	libghthash	f	f	0
 formula	libgig	f	d	0
 formula	libgit2	f	d	0
-formula	libgit2-glib	f	f	0
+formula	libgit2-glib	f	d	0
 formula	libgit2@1.7	f	f	0
 formula	libgit2@1.8	f	d	0
+formula	libgit2@1.9	f	d	0
+formula	libglvnd	f	c	0
 formula	libgnt	f	d	0
 formula	libgoa	f	f	0
 formula	libgosu	f	d	0
@@ -12089,10 +12110,10 @@ formula	libheif	f	d	0
 formula	libheif-plugins	f	d	0
 formula	libheinz	f	f	0
 formula	libhttpserver	f	d	0
-formula	libhubbub	f	f	0
+formula	libhubbub	f	d	0
 formula	libical	f	d	0
 formula	libice	f	f	0
-formula	libicns	f	f	0
+formula	libicns	f	d	0
 formula	libiconv	f	1	0
 formula	libid3tag	f	f	0
 formula	libident	f	d	0
@@ -12123,7 +12144,9 @@ formula	libkiwix	f	d	0
 formula	libklvanc	f	d	0
 formula	libkml	f	f	0
 formula	libkrun	f	d	0
+formula	libkrun@1	f	d	0
 formula	libkrunfw	f	d	0
+formula	libkrunfw@5	f	d	0
 formula	libks	f	d	0
 formula	libksba	f	d	0
 formula	liblbfgs	f	f	0
@@ -12194,8 +12217,8 @@ formula	libnl	f	c	0
 formula	libnotify	f	d	0
 formula	libnova	f	f	0
 formula	libnpupnp	f	d	0
-formula	libnsbmp	f	f	0
-formula	libnsgif	f	f	0
+formula	libnsbmp	f	d	0
+formula	libnsgif	f	d	0
 formula	libnsl	f	c	0
 formula	libntlm	f	f	0
 formula	libnxml	f	d	0
@@ -12203,7 +12226,7 @@ formula	liboauth	f	f	0
 formula	libobjc2	f	c	0
 formula	libodfgen	f	d	0
 formula	libofx	f	f	0
-formula	libogg	f	f	0
+formula	libogg	f	d	0
 formula	liboil	f	f	0
 formula	libomemo-c	f	f	0
 formula	libomp	f	d	0
@@ -12223,8 +12246,8 @@ formula	libpagemaker	f	d	0
 formula	libpaho-mqtt	f	d	0
 formula	libpanel	f	f	0
 formula	libpano	f	f	0
-formula	libpaper	f	f	0
-formula	libparserutils	f	f	0
+formula	libpaper	f	d	0
+formula	libparserutils	f	d	0
 formula	libpathrs	f	c	0
 formula	libpcap	f	d	0
 formula	libpciaccess	f	c	0
@@ -12309,7 +12332,7 @@ formula	libslirp	f	d	0
 formula	libsm	f	f	0
 formula	libsmi	f	d	0
 formula	libsndfile	f	f	0
-formula	libsodium	f	f	0
+formula	libsodium	f	d	0
 formula	libsolv	f	d	0
 formula	libsoundio	f	f	0
 formula	libsoup	f	d	0
@@ -12331,7 +12354,7 @@ formula	libstrophe	f	d	0
 formula	libstxxl	f	d	0
 formula	libsvg	f	f	0
 formula	libsvg-cairo	f	f	0
-formula	libsvgtiny	f	f	0
+formula	libsvgtiny	f	d	0
 formula	libsvm	f	f	0
 formula	libswiftnav	f	f	0
 formula	libtar	f	d	0
@@ -12372,6 +12395,7 @@ formula	libusb	f	f	0
 formula	libusb-compat	f	f	0
 formula	libusbmuxd	f	d	0
 formula	libusrsctp	f	f	0
+formula	libuuid	f	d	0
 formula	libuv	f	d	0
 formula	libuvc	f	d	0
 formula	libva	f	c	0
@@ -12393,7 +12417,7 @@ formula	libvoikko	f	f	0
 formula	libvorbis	f	f	0
 formula	libvpx	f	d	0
 formula	libvterm	f	f	0
-formula	libwapcaplet	f	f	0
+formula	libwapcaplet	f	d	0
 formula	libwbxml	f	f	0
 formula	libwebm	f	f	0
 formula	libwebsockets	f	d	0
@@ -12466,7 +12490,7 @@ formula	libzim	f	d	0
 formula	libzip	f	d	0
 formula	libzzip	f	d	0
 formula	license-eye	f	d	0
-formula	licensed	f	f	0
+formula	licensed	f	d	0
 formula	licensee	f	d	0
 formula	licensefinder	f	d	0
 formula	licenseplist	f	1	0
@@ -12509,7 +12533,7 @@ formula	litecli	f	d	0
 formula	litehtml	f	d	0
 formula	literate-git	f	d	0
 formula	litmusctl	f	d	0
-formula	litra	f	f	0
+formula	litra	f	d	0
 formula	little-cms2	f	d	0
 formula	livebook-cli	f	d	0
 formula	livekit	f	d	0
@@ -12549,8 +12573,8 @@ formula	lmfit	f	d	0
 formula	lmod	f	d	0
 formula	lnav	f	d	0
 formula	lndir	f	f	0
-formula	lnk	f	f	0
-formula	loc	f	f	0
+formula	lnk	f	d	0
+formula	loc	f	d	0
 formula	localai	f	d	0
 formula	localsend-cli	f	d	0
 formula	localstack	f	d	0
@@ -12567,7 +12591,7 @@ formula	logcheck	f	f	0
 formula	logcli	f	d	0
 formula	logdy	f	d	0
 formula	logrotate	f	d	0
-formula	logstalgia	f	f	0
+formula	logstalgia	f	d	0
 formula	logstash	f	d	0
 formula	logswan	f	d	0
 formula	logtalk	f	d	0
@@ -12617,11 +12641,11 @@ formula	luarocks	f	f	0
 formula	luau	f	d	0
 formula	luaver	f	f	0
 formula	lucky-commit	f	f	0
-formula	ludusavi	f	f	0
+formula	ludusavi	f	d	0
 formula	lue-reader	f	d	0
 formula	luit	f	d	0
 formula	lume	f	1	0
-formula	lunar-date	f	f	0
+formula	lunar-date	f	d	0
 formula	lunarml	f	f	0
 formula	lunarr	f	d	0
 formula	lunasvg	f	f	0
@@ -12642,7 +12666,7 @@ formula	lxc	f	d	0
 formula	lxi-tools	f	f	0
 formula	lxsplit	f	f	0
 formula	ly	f	f	0
-formula	lychee	f	f	0
+formula	lychee	f	d	0
 formula	lynis	f	f	0
 formula	lynx	f	f	0
 formula	lz4	f	d	0
@@ -12681,7 +12705,7 @@ formula	macvim	f	1	0
 formula	mad	f	d	0
 formula	mado	f	d	0
 formula	madplay	f	f	0
-formula	maeparser	f	f	0
+formula	maeparser	f	d	0
 formula	mafft	f	f	0
 formula	mage	f	f	0
 formula	magic-wormhole	f	d	0
@@ -12769,14 +12793,14 @@ formula	maven	f	f	0
 formula	maven-completion	f	f	0
 formula	maven-shell	f	f	0
 formula	mavsdk	f	d	0
-formula	mawk	f	f	0
+formula	mawk	f	d	0
 formula	maxima	f	d	0
 formula	maxwell	f	f	0
 formula	mbedtls	f	d	0
 formula	mbedtls@2	f	f	0
 formula	mbedtls@3	f	d	0
 formula	mbelib	f	f	0
-formula	mbpoll	f	f	0
+formula	mbpoll	f	d	0
 formula	mbt	f	d	0
 formula	mbw	f	f	0
 formula	mcabber	f	f	0
@@ -12838,7 +12862,7 @@ formula	media-info	f	d	0
 formula	mediaconch	f	f	0
 formula	mediamtx	f	d	0
 formula	mednafen	f	f	0
-formula	medusa	f	f	0
+formula	medusa	f	d	0
 formula	meek	f	f	0
 formula	megacmd	f	f	0
 formula	megatools	f	d	0
@@ -12868,7 +12892,7 @@ formula	mermaid-cli	f	d	0
 formula	merman-cli	f	d	0
 formula	merve	f	d	0
 formula	mesa	f	d	0
-formula	mesa-glu	f	f	0
+formula	mesa-glu	f	d	0
 formula	mesheryctl	f	d	0
 formula	meson	f	f	0
 formula	meta-package-manager	f	d	0
@@ -12886,7 +12910,7 @@ formula	mfoc	f	f	0
 formula	mfterm	f	d	0
 formula	mftrace	f	d	0
 formula	mg	f	f	0
-formula	mgba	f	f	0
+formula	mgba	f	d	0
 formula	mgis	f	d	0
 formula	mhash	f	f	0
 formula	mhonarc	f	f	0
@@ -12897,14 +12921,14 @@ formula	micro_inetd	f	f	0
 formula	micromamba	f	d	0
 formula	micronaut	f	d	0
 formula	microplane	f	f	0
-formula	micropython	f	f	0
+formula	micropython	f	d	0
 formula	microsocks	f	f	0
 formula	midicsv	f	f	0
 formula	midnight-commander	f	f	0
 formula	mighttpd2	f	d	0
 formula	mihomo	f	d	0
 formula	mikmod	f	d	0
-formula	mikutter	f	f	0
+formula	mikutter	f	d	0
 formula	mill	f	f	0
 formula	miller	f	d	0
 formula	millet	f	d	0
@@ -13039,7 +13063,7 @@ formula	mono	f	d	0
 formula	mono-libgdiplus	f	f	0
 formula	monocle	f	d	0
 formula	monolith	f	d	0
-formula	montage	f	f	0
+formula	montage	f	d	0
 formula	moodle-dl	f	d	0
 formula	moon	f	d	0
 formula	moon-buggy	f	f	0
@@ -13056,7 +13080,7 @@ formula	mosquitto	f	d	0
 formula	most	f	f	0
 formula	moto	f	d	0
 formula	movgrab	f	f	0
-formula	mox	f	f	0
+formula	mox	f	d	0
 formula	mozjpeg	f	f	0
 formula	mp3blaster	f	f	0
 formula	mp3cat	f	f	0
@@ -13104,13 +13128,13 @@ formula	mscgen	f	f	0
 formula	msdf-atlas-gen	f	f	0
 formula	msdfgen	f	d	0
 formula	msdl	f	f	0
-formula	msedit	f	f	0
+formula	msedit	f	d	0
 formula	msgpack	f	f	0
 formula	msgpack-cxx	f	f	0
 formula	msgpack-tools	f	f	0
 formula	msgvault	f	d	0
 formula	msieve	f	f	0
-formula	msitools	f	f	0
+formula	msitools	f	d	0
 formula	msktutil	f	d	0
 formula	msmtp	f	f	0
 formula	msolve	f	d	0
@@ -13266,7 +13290,7 @@ formula	netcdf-fortran	f	f	0
 formula	netcode	f	d	0
 formula	netdata	f	d	0
 formula	netfetch	f	f	0
-formula	nethack	f	f	0
+formula	nethack	f	d	0
 formula	nethogs	f	f	0
 formula	netlify-cli	f	d	0
 formula	netlistsvg	f	f	0
@@ -13328,6 +13352,7 @@ formula	nixfmt	f	d	0
 formula	nixpacks	f	f	0
 formula	nkf	f	f	0
 formula	nkt	f	f	0
+formula	nless	f	d	0
 formula	nload	f	f	0
 formula	nlohmann-json	f	f	0
 formula	nlopt	f	f	0
@@ -13469,7 +13494,7 @@ formula	ocp	f	f	0
 formula	ocproxy	f	f	0
 formula	ocrad	f	f	0
 formula	ocrmypdf	f	d	0
-formula	octave	f	f	0
+formula	octave	f	d	0
 formula	octl	f	d	0
 formula	octobuild	f	d	0
 formula	octodns	f	d	0
@@ -13485,7 +13510,7 @@ formula	odo-dev	f	f	0
 formula	odpi	f	d	0
 formula	odt2txt	f	f	0
 formula	officecli	f	d	0
-formula	offlineimap	f	d	0
+formula	offlineimap	f	f	0
 formula	oggz	f	f	0
 formula	ogmtools	f	f	0
 formula	oh-my-agent	f	d	0
@@ -13527,7 +13552,7 @@ formula	onnx	f	d	0
 formula	onnxruntime	f	d	0
 formula	ooniprobe	f	d	0
 formula	opa	f	d	0
-formula	opal	f	f	0
+formula	opal	f	d	0
 formula	opam	f	d	0
 formula	open-adventure	f	f	0
 formula	open-babel	f	d	0
@@ -13538,7 +13563,7 @@ formula	open-jtalk	f	f	0
 formula	open-mesh	f	d	0
 formula	open-mpi	f	d	0
 formula	open-ocd	f	d	0
-formula	open-scene-graph	f	f	0
+formula	open-scene-graph	f	d	0
 formula	open-simh	f	f	0
 formula	open-sp	f	f	0
 formula	open-tyrian	f	d	0
@@ -13575,7 +13600,7 @@ formula	opendht	f	d	0
 formula	opendoor	f	f	0
 formula	openexr	f	d	0
 formula	openfa	f	f	0
-formula	openfast	f	f	0
+formula	openfast	f	d	0
 formula	openfasttrace	f	f	0
 formula	openfga	f	d	0
 formula	openfortivpn	f	d	0
@@ -13607,7 +13632,7 @@ formula	openliberty-webprofile9	f	f	0
 formula	openlibm	f	d	0
 formula	openlist	f	d	0
 formula	openlore	f	d	0
-formula	openmama	f	f	0
+formula	openmama	f	d	0
 formula	openmotif	f	f	0
 formula	openmsx	f	d	0
 formula	openrtsp	f	d	0
@@ -13672,7 +13697,7 @@ formula	oscats	f	f	0
 formula	osctrl-cli	f	d	0
 formula	osctrl-mcp	f	d	0
 formula	osdctl	f	d	0
-formula	osi	f	f	0
+formula	osi	f	d	0
 formula	osinfo-db	f	f	0
 formula	osinfo-db-tools	f	d	0
 formula	oslo	f	f	0
@@ -13682,7 +13707,7 @@ formula	osm2pgrouting	f	d	0
 formula	osm2pgsql	f	f	0
 formula	osmcoastline	f	d	0
 formula	osmfilter	f	f	0
-formula	osmium-tool	f	f	0
+formula	osmium-tool	f	d	0
 formula	osmosis	f	f	0
 formula	ospray	f	f	0
 formula	osqp	f	f	0
@@ -13897,9 +13922,9 @@ formula	pgroll	f	d	0
 formula	pgroonga	f	d	0
 formula	pgrouting	f	d	0
 formula	pgrx	f	d	0
-formula	pgslice	f	f	0
+formula	pgslice	f	d	0
 formula	pgstream	f	d	0
-formula	pgsync	f	f	0
+formula	pgsync	f	d	0
 formula	pgtoolkit	f	f	0
 formula	pgvector	f	d	0
 formula	pgweb	f	f	0
@@ -13930,7 +13955,7 @@ formula	physfs	f	f	0
 formula	physunits	f	f	0
 formula	pi-coding-agent	f	d	0
 formula	pianobar	f	f	0
-formula	pianod	f	f	0
+formula	pianod	f	d	0
 formula	picard-tools	f	f	0
 formula	picat	f	d	0
 formula	pick	f	f	0
@@ -14068,7 +14093,7 @@ formula	podofo	f	d	0
 formula	podsync	f	f	0
 formula	poetry	f	d	0
 formula	poke	f	f	0
-formula	pokerstove	f	f	0
+formula	pokerstove	f	d	0
 formula	polaris	f	d	0
 formula	policy-engine	f	d	0
 formula	policy_sentry	f	d	0
@@ -14166,7 +14191,7 @@ formula	progressline	f	f	0
 formula	proguard	f	f	0
 formula	proj	f	d	0
 formula	projectable	f	d	0
-formula	projectm	f	f	0
+formula	projectm	f	d	0
 formula	prometheus	f	d	0
 formula	prometheus-cpp	f	f	0
 formula	promptfoo	f	d	0
@@ -14242,6 +14267,7 @@ formula	pure	f	f	0
 formula	pure-ftpd	f	d	0
 formula	purescript	f	d	0
 formula	purescript-language-server	f	f	0
+formula	purple	f	d	0
 formula	purr	f	d	0
 formula	pushpin	f	d	0
 formula	putty	f	f	0
@@ -14387,7 +14413,7 @@ formula	qt-postgresql	f	d	0
 formula	qt-unixodbc	f	d	0
 formula	qt3d	f	d	0
 formula	qt5compat	f	d	0
-formula	qt@5	f	f	0
+formula	qt@5	f	d	0
 formula	qtads	f	f	0
 formula	qtbase	f	d	0
 formula	qtcanvaspainter	f	d	0
@@ -14441,11 +14467,11 @@ formula	quickjs	f	f	0
 formula	quickjs-ng	f	d	0
 formula	quicktype	f	f	0
 formula	quictls	f	f	0
-formula	quien	f	f	0
+formula	quien	f	d	0
 formula	quill	f	f	0
 formula	quilt	f	f	0
 formula	quilt-installer	f	f	0
-formula	quint	f	d	0
+formula	quint	f	f	0
 formula	quotatool	f	c	0
 formula	quran	f	f	0
 formula	qwen-code	f	d	0
@@ -14491,7 +14517,7 @@ formula	rapidyaml	f	f	0
 formula	raptor	f	f	0
 formula	rargs	f	f	0
 formula	rarian	f	f	0
-formula	rasqal	f	f	0
+formula	rasqal	f	d	0
 formula	rasterio	f	d	0
 formula	rasusa	f	d	0
 formula	ratarmount	f	c	0
@@ -14629,7 +14655,7 @@ formula	rex	f	f	0
 formula	rfcstrip	f	f	0
 formula	rgbds	f	d	0
 formula	rgf	f	f	0
-formula	rggen	f	f	0
+formula	rggen	f	d	0
 formula	rgxg	f	f	0
 formula	rhai	f	d	0
 formula	rhash	f	d	0
@@ -14695,12 +14721,12 @@ formula	rogcat	f	d	0
 formula	rogue	f	d	0
 formula	rojo	f	d	0
 formula	rolesanywhere-credential-helper	f	d	0
-formula	roll	f	f	0
+formula	roll	f	d	0
 formula	rolldice	f	f	0
 formula	rollup	f	d	0
 formula	rom-tools	f	f	0
 formula	ronn	f	d	0
-formula	ronn-ng	f	f	0
+formula	ronn-ng	f	d	0
 formula	root	f	d	0
 formula	rootlesskit	f	c	0
 formula	ropebwt3	f	f	0
@@ -14753,15 +14779,16 @@ formula	ruby	f	d	0
 formula	ruby-build	f	f	0
 formula	ruby-completion	f	f	0
 formula	ruby-install	f	f	0
-formula	ruby-lsp	f	f	0
+formula	ruby-lsp	f	d	0
 formula	ruby@3.1	f	f	0
-formula	ruby@3.2	f	f	0
+formula	ruby@3.2	f	d	0
 formula	ruby@3.3	f	d	0
 formula	ruby@3.4	f	d	0
+formula	ruby@4.0	f	d	0
 formula	rubyfmt	f	d	0
 formula	ruff	f	d	0
 formula	ruff-lsp	f	f	0
-formula	rulesync	f	d	0
+formula	rulesync	f	f	0
 formula	rumbledb	f	f	0
 formula	rumdl	f	d	0
 formula	run	f	f	0
@@ -14791,7 +14818,7 @@ formula	rustls-ffi	f	d	0
 formula	rustnet	f	d	0
 formula	rustpython	f	d	0
 formula	rustqc	f	d	0
-formula	rustscan	f	f	0
+formula	rustscan	f	d	0
 formula	rustup	f	d	0
 formula	rustypaste	f	d	0
 formula	rustypaste-cli	f	f	0
@@ -14807,7 +14834,7 @@ formula	ryl	f	d	0
 formula	rzip	f	f	0
 formula	s-lang	f	f	0
 formula	s-nail	f	f	0
-formula	s-search	f	f	0
+formula	s-search	f	d	0
 formula	s2geometry	f	f	0
 formula	s2n	f	d	0
 formula	s3-backer	f	c	0
@@ -14915,6 +14942,7 @@ formula	scrutineer	f	d	0
 formula	scryer-prolog	f	d	0
 formula	scrypt	f	f	0
 formula	scs	f	d	0
+formula	sculta	f	f	0
 formula	scummvm	f	d	0
 formula	scummvm-tools	f	d	0
 formula	scw	f	d	0
@@ -14980,9 +15008,8 @@ formula	serialosc	f	d	0
 formula	serie	f	d	0
 formula	serpl	f	d	0
 formula	sersniff	f	f	0
-formula	serve	f	f	0
+formula	serve	f	d	0
 formula	serveit	f	f	0
-formula	serverless	f	f	0
 formula	service-weaver	f	f	0
 formula	servus	f	f	0
 formula	sesh	f	d	0
@@ -14995,7 +15022,7 @@ formula	sexpect	f	f	0
 formula	sextractor	f	d	0
 formula	sf	f	d	0
 formula	sf-pwgen	f	3	0
-formula	sfcgal	f	f	0
+formula	sfcgal	f	d	0
 formula	sfk	f	f	0
 formula	sfml	f	f	0
 formula	sfml@2	f	d	0
@@ -15008,7 +15035,7 @@ formula	sh4d0wup	f	d	0
 formula	sha1dc	f	f	0
 formula	sha2	f	f	0
 formula	sha3sum	f	f	0
-formula	shadcn	f	d	0
+formula	shadcn	f	f	0
 formula	shaderc	f	d	0
 formula	shadowenv	f	d	0
 formula	shadowsocks-libev	f	f	0
@@ -15079,7 +15106,7 @@ formula	simdjson	f	d	0
 formula	simdutf	f	d	0
 formula	simg2img	f	f	0
 formula	simgrid	f	d	0
-formula	simple-amqp-client	f	f	0
+formula	simple-amqp-client	f	d	0
 formula	simple-mtpfs	f	c	0
 formula	simple-obfs	f	f	0
 formula	simple-scan	f	f	0
@@ -15315,7 +15342,7 @@ formula	sql-translator	f	f	0
 formula	sqlancer	f	f	0
 formula	sqlbench	f	f	0
 formula	sqlboiler	f	f	0
-formula	sqlc	f	f	0
+formula	sqlc	f	d	0
 formula	sqlcipher	f	d	0
 formula	sqlcmd	f	d	0
 formula	sqldiff	f	d	0
@@ -15435,13 +15462,14 @@ formula	strip-nondeterminism	f	d	0
 formula	stripe-cli	f	d	0
 formula	stripe-mock	f	d	0
 formula	strobealign	f	d	0
+formula	stronghold	f	1	0
 formula	strongswan	f	d	0
 formula	structurizr	f	d	0
 formula	structurizr-cli	f	f	0
 formula	sttr	f	f	0
 formula	stu	f	d	0
 formula	stubby	f	d	0
-formula	stuffbin	f	f	0
+formula	stuffbin	f	d	0
 formula	stunnel	f	d	0
 formula	stuntman	f	f	0
 formula	style-check	f	f	0
@@ -15454,7 +15482,7 @@ formula	subfinder	f	d	0
 formula	subliminal	f	d	0
 formula	subnetcalc	f	d	0
 formula	subversion	f	d	0
-formula	sugarjar	f	f	0
+formula	sugarjar	f	d	0
 formula	sui	f	d	0
 formula	suil	f	d	0
 formula	suite-sparse	f	d	0
@@ -15482,6 +15510,7 @@ formula	svlang	f	d	0
 formula	svlint	f	d	0
 formula	svls	f	f	0
 formula	svt-av1	f	d	0
+formula	svt-av2	f	d	0
 formula	svt-jpegxs	f	d	0
 formula	svt-vp9	f	8	0
 formula	svtplay-dl	f	d	0
@@ -15577,7 +15606,7 @@ formula	task-spooler	f	f	0
 formula	taskflow	f	f	0
 formula	taskline	f	f	0
 formula	taskopen	f	f	0
-formula	tasksh	f	f	0
+formula	tasksh	f	d	0
 formula	taskwarrior-tui	f	f	0
 formula	tass64	f	f	0
 formula	taxonkit	f	d	0
@@ -15631,7 +15660,7 @@ formula	template-glib	f	f	0
 formula	temporal	f	d	0
 formula	temporal_tables	f	f	0
 formula	tendermint	f	f	0
-formula	tenere	f	f	0
+formula	tenere	f	d	0
 formula	tengo	f	f	0
 formula	tennis	f	d	0
 formula	tenv	f	d	0
@@ -15648,7 +15677,7 @@ formula	terminator	f	d	0
 formula	termrec	f	f	0
 formula	termscp	f	d	0
 formula	termshark	f	f	0
-formula	termshot	f	f	0
+formula	termshot	f	d	0
 formula	termsvg	f	d	0
 formula	termusic	f	f	0
 formula	tern	f	d	0
@@ -15730,11 +15759,11 @@ formula	tgv	f	d	0
 formula	thanos	f	d	0
 formula	the-way	f	f	0
 formula	the_platinum_searcher	f	f	0
-formula	the_silver_searcher	f	f	0
+formula	the_silver_searcher	f	d	0
 formula	thefuck	f	d	0
 formula	theharvester	f	d	0
 formula	theora	f	f	0
-formula	thors-anvil	f	f	0
+formula	thors-anvil	f	d	0
 formula	thorvg	f	d	0
 formula	thrax	f	3	0
 formula	threadweaver	f	d	0
@@ -15761,7 +15790,7 @@ formula	timewarrior	f	f	0
 formula	timg	f	f	0
 formula	timidity	f	f	0
 formula	timoni	f	d	0
-formula	tin	f	f	0
+formula	tin	f	d	0
 formula	tinc	f	f	0
 formula	tini	f	c	0
 formula	tintin	f	f	0
@@ -15805,13 +15834,13 @@ formula	tmux-mem-cpu-load	f	f	0
 formula	tmux-sessionizer	f	f	0
 formula	tmux-xpanes	f	f	0
 formula	tmuxai	f	d	0
-formula	tmuxinator	f	d	0
+formula	tmuxinator	f	f	0
 formula	tmuxinator-completion	f	f	0
 formula	tmuxp	f	d	0
 formula	tmx	f	f	0
 formula	tnef	f	d	0
 formula	tnftp	f	f	0
-formula	tnftpd	f	f	0
+formula	tnftpd	f	d	0
 formula	toast	f	d	0
 formula	tock	f	d	0
 formula	todo-txt	f	f	0
@@ -15847,7 +15876,7 @@ formula	topfew	f	f	0
 formula	topgit	f	f	0
 formula	topgrade	f	d	0
 formula	topiary	f	d	0
-formula	topicctl	f	f	0
+formula	topicctl	f	d	0
 formula	topydo	f	d	0
 formula	tor	f	d	0
 formula	torchvision	f	d	0
@@ -15899,7 +15928,7 @@ formula	tree-sitter-ruby	f	f	0
 formula	tree-sitter@0.25	f	f	0
 formula	treecc	f	f	0
 formula	treefmt	f	d	0
-formula	treefrog	f	f	0
+formula	treefrog	f	d	0
 formula	treehouse	f	d	0
 formula	treemd	f	d	0
 formula	trezor-agent	f	d	0
@@ -16062,7 +16091,7 @@ formula	unoserver	f	f	0
 formula	unp	f	f	0
 formula	unpaper	f	f	0
 formula	unrtf	f	d	0
-formula	unshield	f	f	0
+formula	unshield	f	d	0
 formula	unum	f	f	0
 formula	unuran	f	f	0
 formula	unxip	f	f	0
@@ -16175,7 +16204,7 @@ formula	veryfasttree	f	f	0
 formula	vespa-cli	f	d	0
 formula	vet	f	d	0
 formula	vexctl	f	f	0
-formula	vfkit	f	3	0
+formula	vfkit	f	1	0
 formula	vfox	f	d	0
 formula	vgmstream	f	d	0
 formula	vgo	f	f	0
@@ -16184,7 +16213,7 @@ formula	vgt	f	f	0
 formula	vhs	f	d	0
 formula	vi-sql	f	d	0
 formula	vibecheck	f	f	0
-formula	vice	f	f	0
+formula	vice	f	d	0
 formula	victorialogs	f	d	0
 formula	victoriametrics	f	d	0
 formula	viddy	f	f	0
@@ -16227,7 +16256,6 @@ formula	vitetris	f	f	0
 formula	viu	f	d	0
 formula	vivid	f	f	0
 formula	vlang	f	d	0
-formula	vlmcsd	f	f	0
 formula	vmdktool	f	f	0
 formula	vmtouch	f	f	0
 formula	vncsnapshot	f	f	0
@@ -16265,8 +16293,9 @@ formula	vtclock	f	f	0
 formula	vtcode	f	d	0
 formula	vte3	f	d	0
 formula	vtk	f	d	0
+formula	vtracer-cli	f	d	0
 formula	vtsls	f	f	0
-formula	vttest	f	f	0
+formula	vttest	f	d	0
 formula	vtzero	f	f	0
 formula	vue-language-server	f	f	0
 formula	vulcain	f	d	0
@@ -16466,7 +16495,7 @@ formula	wxwidgets@3.2	f	d	0
 formula	wy60	f	f	0
 formula	wzprof	f	f	0
 formula	x-cli	f	d	0
-formula	x-cmd	f	d	0
+formula	x-cmd	f	f	0
 formula	x11vnc	f	f	0
 formula	x264	f	f	0
 formula	x265	f	d	0
@@ -16506,7 +16535,7 @@ formula	xcodes	f	1	0
 formula	xcp	f	1	0
 formula	xcresultparser	f	1	0
 formula	xcsift	f	d	0
-formula	xctesthtmlreport	f	3	0
+formula	xctesthtmlreport	f	1	0
 formula	xcursorgen	f	f	0
 formula	xcv	f	f	0
 formula	xdelta	f	d	0
@@ -16593,7 +16622,7 @@ formula	xwpe	f	d	0
 formula	xxh	f	d	0
 formula	xxhash	f	d	0
 formula	xz	f	d	0
-formula	yacas	f	f	0
+formula	yacas	f	d	0
 formula	yadm	f	f	0
 formula	yaegi	f	d	0
 formula	yaf	f	f	0
@@ -16647,7 +16676,7 @@ formula	yor	f	f	0
 formula	yorkie	f	d	0
 formula	yosys	f	d	0
 formula	you-get	f	d	0
-formula	youplot	f	f	0
+formula	youplot	f	d	0
 formula	youtubedr	f	d	0
 formula	youtubeuploader	f	d	0
 formula	yozefu	f	d	0
