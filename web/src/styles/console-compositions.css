@@ -302,6 +302,10 @@
     padding-block: 0;
     vertical-align: middle;
   }
+  html[data-density] .ui-table-wrap tr:has(details[open]) [data-slot='table-cell'] {
+    vertical-align: top;
+    padding-block: var(--space-1);
+  }
   html[data-density='dense'] .ui-table-wrap [data-slot='badge'] {
     padding-block: 0;
   }
