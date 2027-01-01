@@ -260,8 +260,26 @@ export function draftSettingKeys(
       )
         continue
       const value = values[field.wireKey]
+      // Profiles overlap as whole top-level keys. Their descendants still
+      // have independent OS and enrolment support checks.
+      if (type.family === 'profile') paths.add(field.path)
       if (
-        type.family === 'declaration' &&
+        type.family === 'profile' &&
+        field.valueType === 'array' &&
+        Array.isArray(value)
+      ) {
+        for (const item of children.get(field.path) ?? []) {
+          if (!item.arrayItem || item.valueType !== 'dictionary') continue
+          for (const entry of value) {
+            if (
+              entry !== null &&
+              typeof entry === 'object' &&
+              !Array.isArray(entry)
+            )
+              walk(item.path, entry as Record<string, unknown>)
+          }
+        }
+      } else if (
         field.valueType === 'dictionary' &&
         value !== null &&
         typeof value === 'object' &&

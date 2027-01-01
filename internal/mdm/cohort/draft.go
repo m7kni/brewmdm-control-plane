@@ -87,12 +87,24 @@ func (s *Service) DraftImpact(ctx context.Context, session auth.Session, request
 		if err != nil {
 			return err
 		}
-		candidate := settingoverlap.DraftPayload(proposal.Kind == ProfileWorkload, draft.Identifier, draft.PayloadType, draft.Keys)
+		keys := draft.Keys
+		if proposal.Kind == ProfileWorkload {
+			// Eligibility checks all paths. Profile overlaps compare the same top-level
+			// keys as ReadProfile, including wire keys that themselves contain dots.
+			nested := map[string]bool{}
+			for _, item := range schema.Items {
+				if item.Family == schema.FamilyProfile && item.Name == draft.PayloadType && len(item.Segments) > 1 {
+					nested[item.Path] = true
+				}
+			}
+			keys = slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return nested[key] })
+		}
+		candidate := settingoverlap.DraftPayload(proposal.Kind == ProfileWorkload, draft.Identifier, draft.PayloadType, keys)
 		overlaps, err := reader.DraftOverlaps(ctx, tx, candidate, members)
 		if err != nil {
 			return err
 		}
-		result.Partial = overlaps.Truncated || overlaps.Uncomparable > 0 || len(candidate.Settings) < len(draft.Keys)
+		result.Partial = overlaps.Truncated || overlaps.Uncomparable > 0 || len(candidate.Settings) < len(keys)
 		for _, member := range overlaps.Affected {
 			row := &result.Targets[index[member.EnrolmentID]]
 			for _, clash := range member.Overlaps {
