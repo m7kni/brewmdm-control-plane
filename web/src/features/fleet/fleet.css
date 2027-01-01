@@ -493,6 +493,11 @@
   border-radius: var(--radius-control);
 }
 
+.fleet-bulk-bar:empty,
+.fleet-bulk-bar[data-more='closed'] .fleet-bulk-risk {
+  display: none;
+}
+
 .fleet-bulk-bar__count,
 .fleet-bulk-bar__notice {
   margin: 0;

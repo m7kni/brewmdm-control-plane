@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   OwnerApiError,
   type DeviceRetirementResult,
@@ -19,6 +19,7 @@ type RetirementState =
 
 export interface DeviceRetirementControlProps {
   readonly devices: readonly DeviceSummary[]
+  readonly reviewNotes?: ReactNode
   readonly resolveDevice: OwnerApiClient['getDevice']
   readonly retireDevices: OwnerApiClient['retireDevices']
   readonly onRetired: (result: DeviceRetirementResult) => Promise<void>
@@ -26,6 +27,7 @@ export interface DeviceRetirementControlProps {
 
 export function DeviceRetirementControl({
   devices,
+  reviewNotes,
   resolveDevice,
   retireDevices,
   onRetired,
@@ -218,6 +220,7 @@ export function DeviceRetirementControl({
             </li>
           ))}
         </ul>
+        {reviewNotes}
         {state === 'failed' && exactDevices.length > 0 ? (
           <p className="ui-text-danger" role="alert">
             {message}

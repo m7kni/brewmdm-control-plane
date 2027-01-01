@@ -18,6 +18,10 @@ import (
 
 type ownerDashboardReadStub struct{ value ownerread.Dashboard }
 
+func (ownerDashboardReadStub) InvalidDeclarations(context.Context, auth.Session, int64) (ownerread.InvalidDeclarationPage, error) {
+	return ownerread.InvalidDeclarationPage{}, ownerread.ErrUnavailable
+}
+
 func (stub ownerDashboardReadStub) Dashboard(context.Context, auth.Session) (ownerread.Dashboard, error) {
 	return stub.value, nil
 }

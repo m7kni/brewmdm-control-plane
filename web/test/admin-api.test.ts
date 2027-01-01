@@ -1289,6 +1289,8 @@ test('every strict-parsed Owner operation accepts its server-owned fixture', asy
     if (path === '/api/v1/taps') return fixtures.listObservedTaps
     if (path === '/api/v1/inventory/homebrew/licence-rollups')
       return fixtures.getLicenseRollups
+    if (path === '/api/v1/dashboard' && url.search === '?invalidDeclarations=0')
+      return fixtures.getInvalidDeclarations
     if (path === '/api/v1/dashboard') return fixtures.getFleetDashboard
     if (path === `/api/v1/devices/${deviceID}/compliance/homebrew/history`)
       return fixtures.getHomebrewComplianceHistory
@@ -1387,6 +1389,8 @@ test('every strict-parsed Owner operation accepts its server-owned fixture', asy
       client.getFleetPackage('formula', 'homebrew/core/tree'),
     listObservedTaps: () => client.listObservedTaps(),
     getLicenseRollups: () => client.getLicenseRollups(),
+    getInvalidDeclarations: () =>
+      client.getInvalidDeclarations(0, new AbortController().signal),
     getFleetDashboard: () => client.getFleetDashboard(),
     getHomebrewComplianceHistory: () =>
       client.getHomebrewComplianceHistory(deviceID),
@@ -1787,6 +1791,26 @@ test('current policy round-trips its closed nullable administrator contact', asy
     { kind: 'formula', identity: 'homebrew/core/example' },
   ])
   assert.equal(cleared.policy.administratorContact, null)
+})
+
+test('invalid declaration pages reject unknown fields and inconsistent counts', async () => {
+  const page = ownerReadResponseFixtures.getInvalidDeclarations
+  for (const malformed of [
+    { ...page, total: 0 },
+    { ...page, items: [] },
+    { ...page, items: [{ ...page.items[0], extra: true }] },
+    { ...page, items: [{ ...page.items[0], class: 'unknown' }] },
+  ]) {
+    await assert.rejects(
+      createOwnerApiClient({
+        cookies: () => csrfCookie,
+        fetch: async () => Response.json(malformed),
+      }).getInvalidDeclarations(0, new AbortController().signal),
+      (error: unknown) =>
+        error instanceof ConsoleAPIError &&
+        error.cause.kind === 'invalid-response',
+    )
+  }
 })
 
 test('dashboard rejects malformed present declaration pointers without requiring one', async () => {

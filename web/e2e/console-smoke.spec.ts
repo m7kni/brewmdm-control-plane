@@ -8709,12 +8709,33 @@ test('Dashboard opens only the matching declaration observation on the device re
         mdmDeclarations: {
           invalid: 2,
           observedAt: aggregateAt,
+          firstName: 'Office Wi-Fi',
           firstIdentifier: 'test.invalid',
           firstInvalid: { enrolmentId, observedAt: factAt, focusKey },
         },
       },
     }),
   )
+  await page.route('**/api/v1/dashboard?invalidDeclarations=*', (route) => {
+    const offset = Number(
+      new URL(route.request().url()).searchParams.get('invalidDeclarations'),
+    )
+    return route.fulfill({
+      json: {
+        total: 2,
+        items: [
+          {
+            enrolmentId,
+            device: 'Fixture tablet',
+            class: offset === 0 ? 'configuration' : 'asset',
+            name: offset === 0 ? 'Office Wi-Fi' : 'Office certificate',
+            identifier: offset === 0 ? 'test.invalid' : 'test.asset',
+            observedAt: factAt,
+          },
+        ],
+      },
+    })
+  })
   await page.route(`**/api/v1/posture/devices/${enrolmentId}*`, (route) => {
     const url = new URL(route.request().url())
     detailReads.push(`${url.pathname}${url.search}${url.hash}`)
@@ -8744,6 +8765,29 @@ test('Dashboard opens only the matching declaration observation on the device re
     )
       fleetReads.push(pathname)
   })
+  const listLink = page.getByRole('link', {
+    name: 'View invalid items',
+    exact: true,
+  })
+  const finding = page.getByRole('row').filter({ has: listLink })
+  await expect(finding).toContainText('Office Wi-Fi and 1 more')
+  await expect(
+    finding.getByRole('cell', { name: '2', exact: true }),
+  ).toBeVisible()
+  await listLink.click()
+  await expect(page).toHaveURL(/\/library\/declarations\?status=invalid$/)
+  const table = page.getByRole('table', { name: 'Invalid declaration reports' })
+  await expect(
+    page.getByText('2 invalid items on active device enrolments'),
+  ).toBeVisible()
+  await expect(table).toContainText('Office Wi-Fi')
+  await expect(
+    table.getByRole('link', { name: 'Fixture tablet' }),
+  ).toHaveAttribute('href', new RegExp(enrolmentId))
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await expect(table).toContainText('Office certificate')
+  await expect(table).not.toContainText('Office Wi-Fi')
+  await page.getByRole('link', { name: 'Back to Overview' }).click()
   const action = page.getByRole('link', {
     name: 'Open declaration evidence',
     exact: true,
@@ -10770,7 +10814,14 @@ test('single-device and bulk inventory actions send the same refresh request', a
   await receipt.getByRole('button', { name: 'Refresh delivery' }).click()
   await expect(receipt).toContainText('Acknowledged')
   expect(deliveryReads).toEqual([secondEnrolmentId])
+  await expect(
+    bulkActions.getByText('2 devices checked', { exact: true }),
+  ).toBeVisible()
+  await bulkActions
+    .getByRole('button', { name: 'Clear selection', exact: true })
+    .click()
   await expect(bulkActions).toHaveCount(0)
+  await expect(receipt).toBeVisible()
 
   const refreshAll = page.getByRole('button', {
     name: 'Refresh all delivery statuses',
@@ -10842,7 +10893,20 @@ async function selectBulkPhoneFixture(
   }))
   await page.route(
     (url) => url.pathname === '/api/v1/mdm/enrolments',
-    (route) => route.fulfill({ json: { enrolments, nextCursor: null } }),
+    (route) => {
+      const search =
+        new URL(route.request().url()).searchParams
+          .get('search')
+          ?.toLowerCase() ?? ''
+      return route.fulfill({
+        json: {
+          enrolments: enrolments.filter(({ serialNumber }) =>
+            serialNumber.toLowerCase().includes(search),
+          ),
+          nextCursor: null,
+        },
+      })
+    },
   )
   await page.route(
     (url) =>
@@ -10881,6 +10945,92 @@ async function selectBulkPhoneFixture(
   }
 }
 
+test('a refused fleet read drops the bulk selection and all retained names', async ({
+  page,
+}) => {
+  await selectBulkPhoneFixture(page, 2, async () => {})
+  const bar = page.getByRole('region', {
+    name: 'Bulk actions for checked devices',
+  })
+  await expect(bar).toBeVisible()
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/enrolments',
+    (route) => route.fulfill({ status: 403, json: {} }),
+  )
+  await page
+    .getByRole('searchbox', { name: 'Search', exact: true })
+    .fill('BULK-FIXTURE-00')
+  await expect(
+    page.getByText('The fleet could not be loaded', { exact: true }),
+  ).toBeVisible()
+  await expect(bar).toHaveCount(0, { timeout: 2500 })
+  await expect(page.getByText('BULK-FIXTURE-01', { exact: true })).toHaveCount(
+    0,
+  )
+})
+
+test('reviewed bulk bar keeps filtered selections visible and sends only reviewed devices', async ({
+  page,
+}) => {
+  const writes: string[] = []
+  await selectBulkPhoneFixture(page, 2, async () => {})
+  await page.route('**/api/v1/mdm/enrolments/*/remote-operations', (route) => {
+    const enrolmentId = new URL(route.request().url()).pathname
+      .split('/')
+      .at(-2)!
+    writes.push(enrolmentId)
+    return route.fulfill({
+      status: 202,
+      json: {
+        enrolmentId,
+        commandUuid: enrolmentId,
+        command: 'RestartDevice',
+        state: 'queued',
+        requestedAt: activationAt,
+      },
+    })
+  })
+  const bar = page.getByRole('region', {
+    name: 'Bulk actions for checked devices',
+  })
+  await expect(bar).toHaveCount(1)
+  await expect(
+    page.getByRole('region', { name: 'Bulk MDM actions' }),
+  ).toHaveCount(0)
+  await expect(
+    bar.getByRole('button', { name: 'Restart', exact: true }),
+  ).toBeVisible()
+  await expect(
+    bar.getByRole('button', { name: 'Lock', exact: true }),
+  ).toBeHidden()
+  await bar.getByRole('button', { name: 'More actions', exact: true }).click()
+  await expect(
+    bar.getByRole('button', { name: 'Lock', exact: true }),
+  ).toBeVisible()
+
+  await page
+    .getByRole('searchbox', { name: 'Search', exact: true })
+    .fill('BULK-FIXTURE-00')
+  await expect(
+    bar.getByText('1 checked device outside these results'),
+  ).toBeVisible()
+  await bar.getByRole('button', { name: 'Restart', exact: true }).click()
+  const review = page.getByRole('dialog', {
+    name: 'Restart on multiple devices?',
+  })
+  await expect(review.getByText(/Eligible: 1. Skipped: 1/u)).toBeVisible()
+  await expect(
+    review.getByText(/Skipped: Outside the current results/u),
+  ).toBeVisible()
+  expect(writes).toEqual([])
+  await review
+    .getByRole('button', { name: 'Queue Restart', exact: true })
+    .click()
+  await expect
+    .poll(() => writes)
+    .toEqual(['30303030-3030-4030-8030-000000000000'])
+})
+
 test('bulk restart shows review and sending progress from Devices', async ({
   page,
 }) => {
@@ -10911,16 +11061,19 @@ test('bulk restart shows review and sending progress from Devices', async ({
       })
     },
   )
-  const bulk = page.getByRole('region', { name: 'Bulk MDM actions' })
+  const bulk = page.getByRole('region', {
+    name: 'Bulk actions for checked devices',
+  })
   try {
-    await bulk.getByRole('button', { name: 'Review 2 checked devices' }).click()
     await bulk.getByRole('button', { name: 'Restart', exact: true }).click()
     await expect(
-      bulk.getByRole('status'),
+      bulk.getByRole('status').filter({ hasText: 'Checking MDM enrolments' }),
       'review shows how many devices were checked',
     ).toContainText('0 of 2')
     firstReview.resolve()
-    await expect(bulk.getByRole('status')).toContainText('1 of 2')
+    await expect(
+      bulk.getByRole('status').filter({ hasText: 'Checking MDM enrolments' }),
+    ).toContainText('1 of 2')
     secondReview.resolve()
     const review = page.getByRole('dialog', {
       name: 'Restart on multiple devices?',
@@ -10928,10 +11081,14 @@ test('bulk restart shows review and sending progress from Devices', async ({
     await expect(review).toBeVisible()
     expect(requests).toEqual([])
     await review.getByRole('button', { name: 'Queue Restart' }).click()
-    await expect(bulk.getByRole('status')).toContainText('0 of 2')
+    await expect(
+      bulk.getByRole('status').filter({ hasText: 'Sending MDM commands' }),
+    ).toContainText('0 of 2')
     await expect.poll(() => requests.length).toBe(1)
     firstSend.resolve()
-    await expect(bulk.getByRole('status')).toContainText('1 of 2')
+    await expect(
+      bulk.getByRole('status').filter({ hasText: 'Sending MDM commands' }),
+    ).toContainText('1 of 2')
     await expect.poll(() => requests.length).toBe(2)
     secondSend.resolve()
     await expect(
@@ -10965,7 +11122,7 @@ test('bulk lock shows verification and keeps a long target list scrollable', asy
   const dialog = page.getByRole('dialog', { name: `Lock ${count} devices?` })
   try {
     await bulk
-      .getByRole('button', { name: 'Send MDM command', exact: true })
+      .getByRole('button', { name: 'More actions', exact: true })
       .click()
     await bulk.getByRole('button', { name: 'Lock', exact: true }).click()
     await expect(
@@ -19135,6 +19292,10 @@ test.describe('fleet edge states after a new read', () => {
     )
     await page.goto('/devices?liveness=never-seen')
     await page.getByLabel('Select Unseen Mac', { exact: true }).check()
+    await page
+      .getByRole('region', { name: 'Bulk actions for checked devices' })
+      .getByRole('button', { name: 'More actions', exact: true })
+      .click()
     await page.getByRole('button', { name: 'Retire', exact: true }).click()
     const dialog = page.getByRole('dialog', {
       name: 'Retire selected devices?',

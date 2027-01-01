@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Input, NativeSelect } from '@m7kni/ui'
 import { useEffect, useId, useState } from 'react'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -93,6 +94,7 @@ interface RunScriptNowDialogProps {
   readonly open: boolean
   readonly devices: readonly RunScriptTargetDevice[]
   readonly skippedCount?: number
+  readonly reviewNotes?: ReactNode
   readonly fixedScript?: FixedRunScript
   readonly sourceRevision?: number
   readonly portal?: boolean
@@ -119,6 +121,7 @@ export function RunScriptNowDialog(props: RunScriptNowDialogProps) {
 function OpenRunScriptNowDialog({
   devices,
   skippedCount = 0,
+  reviewNotes,
   fixedScript,
   sourceRevision,
   portal = false,
@@ -271,6 +274,7 @@ function OpenRunScriptNowDialog({
       onCancel={onClose}
       onConfirm={() => void submit()}
     >
+      {reviewNotes}
       {fixedScript === undefined ? (
         <Field
           id={selectId}

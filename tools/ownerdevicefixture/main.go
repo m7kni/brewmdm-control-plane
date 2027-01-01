@@ -241,6 +241,7 @@ func ownerResponseFixtures() map[string]any {
 		"getFleetPackage":          packagerollup.Detail{Kind: "formula", Identity: identity, Devices: []packagerollup.Device{{DeviceID: deviceID, DeviceName: "Lab Mac", InstalledVersions: []string{version}, Outdated: false, CurrentVersion: &version, Installation: packagerollup.InstallationExplicit, AsOf: now}}, Truncated: false},
 		"listObservedTaps":         ownerread.ObservedTapPage{Items: []ownerread.ObservedTap{{Name: "homebrew/core", Devices: 1, Packages: 1}}, Truncated: false},
 		"getLicenseRollups":        packagerollup.LicensePage{Items: []packagerollup.License{{License: stringPtr("MIT"), Devices: 1, Formulae: 1}}},
+		"getInvalidDeclarations":   ownerread.InvalidDeclarationPage{Total: 1, Items: []ownerread.InvalidDeclarationRow{{EnrolmentID: deviceID, Device: "Fixture Mac", Name: "Office Wi-Fi", Class: "configuration", Identifier: "test.invalid", ObservedAt: now}}},
 		"getFleetDashboard": ownerread.Dashboard{
 			OutdatedPackages:     &ownerread.DashboardOutdatedPackages{Count: 1, ObservedAt: &now, Packages: []ownerread.DashboardPackage{{Kind: "formula", Identity: identity, DeviceCount: 1}}},
 			AgentReleaseMismatch: &ownerread.DashboardCount{Count: 1, ObservedAt: &now},
