@@ -10163,65 +10163,74 @@ for (const latestRepliesFirst of [false, true]) {
   })
 }
 
+async function installVerifiedMac(page: Page) {
+  const enrolmentId = '90909090-9090-4090-8090-909090909090'
+  const enrolment = {
+    ...mdmDetailFixture.enrolment,
+    enrolmentId,
+    platform: 'macos',
+    modelFamily: 'Mac',
+    correlation: 'verified',
+  }
+  const detail = {
+    ...mdmDetailFixture,
+    enrolment,
+    installedApplications: null,
+    lostMode: null,
+    settingsCommands: null,
+    actions: mdmDetailFixture.actions.map((item) =>
+      item.action === 'restart'
+        ? { ...item, available: true, reason: null }
+        : item,
+    ),
+  }
+  const identities = `/api/v1/devices/${device.id}/mdm`
+  const proof = {
+    forward: enrolmentId as string | null,
+    reverse: device.id as string | undefined,
+    identityStatus: 200,
+    detailStatus: 200,
+  }
+  await page.route(
+    (url) =>
+      url.pathname === identities &&
+      url.searchParams.get('view') === 'identity',
+    (route) =>
+      route.fulfill({
+        status: proof.identityStatus,
+        json: { deviceId: device.id, enrolmentId: proof.forward },
+      }),
+  )
+  await page.route(
+    (url) => url.pathname === `/api/v1/mdm/enrolments/${enrolmentId}`,
+    (route) => {
+      const eligibility =
+        new URL(route.request().url()).searchParams.get('view') ===
+        'eligibility'
+      return route.fulfill({
+        status: eligibility ? 200 : proof.detailStatus,
+        json: eligibility
+          ? {
+              enrolment,
+              actions: detail.actions,
+              lostMode: null,
+              ...(proof.reverse
+                ? { verifiedAgentDeviceId: proof.reverse }
+                : {}),
+            }
+          : detail,
+      })
+    },
+  )
+  return { proof, enrolmentId }
+}
+
 for (const scope of ['fleet', 'group'] as const) {
   test(`verified device workspace uses one address and keeps both connection IDs (${scope})`, async ({
     page,
   }) => {
     await installScopedLinkSession(page, scope === 'group')
-    const enrolmentId = '90909090-9090-4090-8090-909090909090'
-    const enrolment = {
-      ...mdmDetailFixture.enrolment,
-      enrolmentId,
-      platform: 'macos',
-      modelFamily: 'Mac',
-      correlation: 'verified',
-    }
-    const detail = {
-      ...mdmDetailFixture,
-      enrolment,
-      installedApplications: null,
-      lostMode: null,
-      settingsCommands: null,
-      actions: mdmDetailFixture.actions.map((item) =>
-        item.action === 'restart'
-          ? { ...item, available: true, reason: null }
-          : item,
-      ),
-    }
-    const identities = `/api/v1/devices/${device.id}/mdm`
-    let forward: string | null = enrolmentId
-    let reverse: string | undefined = device.id
-    let identityStatus = 200
-    let detailStatus = 200
-    await page.route(
-      (url) =>
-        url.pathname === identities &&
-        url.searchParams.get('view') === 'identity',
-      (route) =>
-        route.fulfill({
-          status: identityStatus,
-          json: { deviceId: device.id, enrolmentId: forward },
-        }),
-    )
-    await page.route(
-      (url) => url.pathname === `/api/v1/mdm/enrolments/${enrolmentId}`,
-      (route) => {
-        const eligibility =
-          new URL(route.request().url()).searchParams.get('view') ===
-          'eligibility'
-        return route.fulfill({
-          status: eligibility ? 200 : detailStatus,
-          json: eligibility
-            ? {
-                enrolment,
-                actions: detail.actions,
-                lostMode: null,
-                ...(reverse ? { verifiedAgentDeviceId: reverse } : {}),
-              }
-            : detail,
-        })
-      },
-    )
+    const { proof, enrolmentId } = await installVerifiedMac(page)
     const origin = '/devices?platform=macos&sort=name&direction=asc'
     const query = new URLSearchParams({
       tab: 'configuration',
@@ -10288,14 +10297,14 @@ for (const scope of ['fleet', 'group'] as const) {
       await expect(dialog.getByRole('status')).toContainText(
         'The queue result is unknown.',
       )
-      reverse = undefined
+      proof.reverse = undefined
       await poll()
       await expect(connections).toHaveCount(0)
       await expect(dialog).toBeHidden()
       await expect(
         page.getByRole('region', { name: 'MDM record evidence' }),
       ).toHaveCount(0)
-      reverse = device.id
+      proof.reverse = device.id
       await poll()
       await expect(connections).toBeVisible()
       await expect(dialog.getByRole('status')).toContainText(
@@ -10307,7 +10316,7 @@ for (const scope of ['fleet', 'group'] as const) {
       expect(keys[0]).toBeTruthy()
       expect(keys[1]).toBe(keys[0])
       // The native address is also usable while proof is unavailable.
-      reverse = undefined
+      proof.reverse = undefined
       await page.goto(native)
       await expect(
         page.getByText(/No unique verified agent connection/u),
@@ -10321,7 +10330,7 @@ for (const scope of ['fleet', 'group'] as const) {
       await expect(dialog.getByRole('status')).toContainText(
         'The queue result is unknown.',
       )
-      reverse = device.id
+      proof.reverse = device.id
       const paired = page.waitForResponse((response) =>
         response.url().includes('/mdm?view=identity'),
       )
@@ -10340,7 +10349,7 @@ for (const scope of ['fleet', 'group'] as const) {
       expect(keys[3]).toBeTruthy()
       expect(keys[3]).toBe(keys[2])
     }
-    forward = null
+    proof.forward = null
     if (scope === 'fleet') await page.reload()
     else await page.goto(native)
     await expect(page).toHaveURL(`${localOrigin}${native}`)
@@ -10348,8 +10357,8 @@ for (const scope of ['fleet', 'group'] as const) {
       page.getByText(/No unique verified agent connection/u),
     ).toBeVisible()
     await expect(connections).toHaveCount(0)
-    forward = enrolmentId
-    reverse = undefined
+    proof.forward = enrolmentId
+    proof.reverse = undefined
     await page.goto(canonical)
     await expect(
       page.getByText(/No unique verified MDM connection/u),
@@ -10359,8 +10368,8 @@ for (const scope of ['fleet', 'group'] as const) {
       page.getByRole('region', { name: 'MDM record evidence' }),
     ).toHaveCount(0)
 
-    reverse = device.id
-    detailStatus = 503
+    proof.reverse = device.id
+    proof.detailStatus = 503
     await page.goto(canonical)
     await expect(
       page.getByText(/No unique verified MDM connection/u),
@@ -10370,8 +10379,8 @@ for (const scope of ['fleet', 'group'] as const) {
       page.getByRole('region', { name: 'MDM record evidence' }),
     ).toHaveCount(0)
 
-    detailStatus = 200
-    identityStatus = 404
+    proof.detailStatus = 200
+    proof.identityStatus = 404
     await page.goto(native)
     await expect(
       page.getByText(/No unique verified agent connection/u),
@@ -12095,6 +12104,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
     await installConsole(page, { inventoryOperator: true })
+    await installVerifiedMac(page)
     await signIn(page)
     await openConsoleSection(page, 'Devices')
     await page
