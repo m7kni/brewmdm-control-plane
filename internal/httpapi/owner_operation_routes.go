@@ -78,7 +78,7 @@ type OwnerOperationCancel struct {
 // applied by the store.
 type OwnerOperationListFilter struct {
 	State, EndpointID, Search, Sort, Direction, Cursor string
-	From, To                                           *time.Time
+	From, To, CompletedBy                              *time.Time
 }
 
 type OwnerOperationTargetListFilter struct {
@@ -166,6 +166,7 @@ const (
 
 // OwnerOperationTarget reports server-recorded evidence, not inventory observations.
 type OwnerOperationTarget struct {
+	FailureCause         *command.FailureCause             `json:"failureCause,omitempty"`
 	EndpointID           string                            `json:"endpointId"`
 	State                string                            `json:"state"`
 	AttemptCount         int64                             `json:"attemptCount"`
@@ -179,6 +180,7 @@ type OwnerOperationTarget struct {
 }
 
 type OwnerOperationDetail struct {
+	FailureGroups []command.FailureGroup `json:"failureGroups,omitempty"`
 	OwnerOperationSummary
 	Targets    []OwnerOperationTarget     `json:"targets"`
 	NextCursor *string                    `json:"nextCursor"`
@@ -421,7 +423,7 @@ func (routes ownerOperationRoutes) listFilter(request *http.Request, permit bool
 		value := entries[0]
 		switch key {
 		case "state":
-			if value != "active" && value != "cancelled" && value != "terminal" {
+			if value != "active" && value != "cancelled" && value != "terminal" && value != "completed-with-failures" {
 				return OwnerOperationListFilter{}, false
 			}
 			filter.State = value
@@ -430,15 +432,18 @@ func (routes ownerOperationRoutes) listFilter(request *http.Request, permit bool
 				return OwnerOperationListFilter{}, false
 			}
 			filter.EndpointID = value
-		case "from", "to":
+		case "from", "to", "completedBy":
 			parsed, err := time.Parse(time.RFC3339, value)
 			if err != nil {
 				return OwnerOperationListFilter{}, false
 			}
 			parsed = parsed.UTC()
-			if key == "from" {
+			switch key {
+			case "completedBy":
+				filter.CompletedBy = &parsed
+			case "from":
 				filter.From = &parsed
-			} else {
+			case "to":
 				filter.To = &parsed
 			}
 		case "search":
@@ -458,6 +463,9 @@ func (routes ownerOperationRoutes) listFilter(request *http.Request, permit bool
 		default:
 			return OwnerOperationListFilter{}, false
 		}
+	}
+	if filter.CompletedBy != nil && (filter.CompletedBy.IsZero() || filter.State != "completed-with-failures") {
+		return OwnerOperationListFilter{}, false
 	}
 	if filter.From != nil && filter.To != nil && !filter.From.Before(*filter.To) {
 		return OwnerOperationListFilter{}, false
@@ -678,6 +686,16 @@ func validOwnerOperationDetail(value OwnerOperationDetail) bool {
 	if !validOwnerOperationSummary(value.OwnerOperationSummary) || value.NextCursor != nil && (*value.NextCursor == "" || !utf8.ValidString(*value.NextCursor)) {
 		return false
 	}
+	remaining := value.TargetCounts.Failed
+	for _, group := range value.FailureGroups {
+		if group.Count <= 0 || group.Count > remaining || !validOperationFailureCause(group.FailureCause) {
+			return false
+		}
+		remaining -= group.Count
+	}
+	if len(value.FailureGroups) > 0 && remaining != 0 {
+		return false
+	}
 	seen := make(map[string]struct{}, len(value.Targets))
 	for _, target := range value.Targets {
 		if !validOwnerOperationTarget(target) {
@@ -708,7 +726,22 @@ func validOwnerOperationCounts(value OwnerOperationTargetCounts) bool {
 	return value.Queued >= 0 && value.Offered >= 0 && value.Acknowledged >= 0 && value.Running >= 0 && value.Succeeded >= 0 && value.Failed >= 0 && value.Cancelled >= 0 && value.Expired >= 0 && value.TargetAuthorityRevoked >= 0
 }
 
+func validOperationFailureCause(cause command.FailureCause) bool {
+	if cause.Platform != "linux" && cause.Platform != "macos" {
+		return false
+	}
+	switch cause.Outcome {
+	case "target-authority-changed", "policy-refresh-unavailable", "authoritative-state-unavailable", "mirror-admission-refused", "mirror-admission-unavailable", "report-construction-or-reservation-unavailable":
+		return true
+	default:
+		return validContainmentReceiptOutcome(protocol.HomebrewContainmentOutcomeV1(cause.Outcome)) || validOwnerOperationTerminalDisposition(cause.Outcome)
+	}
+}
+
 func validOwnerOperationTarget(value OwnerOperationTarget) bool {
+	if value.FailureCause != nil && (value.State != "failed" || !validOperationFailureCause(*value.FailureCause)) {
+		return false
+	}
 	if !canonicalid.Valid(value.EndpointID) || value.AttemptCount < 0 {
 		return false
 	}

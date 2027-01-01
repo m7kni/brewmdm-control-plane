@@ -1,5 +1,13 @@
 import { useLivePage } from '../../lib/use-live-page'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link } from 'react-router'
 import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -36,10 +44,15 @@ export function StoreAppRequests({
   api: given,
   mac,
   refreshRevision = 0,
+  renderQueue,
 }: {
   readonly api?: SelfServiceAPI
   readonly mac?: SelfServiceRequestScope
   readonly refreshRevision?: number
+  readonly renderQueue?: (
+    rows: readonly StoreRequest[],
+    incomplete: boolean,
+  ) => ReactNode
 }) {
   const { hasCapability } = useCapabilities()
   const mayRead = hasCapability('fleet.read')
@@ -77,6 +90,7 @@ export function StoreAppRequests({
   )
   const {
     status: liveStatus,
+    failed: pollFailed,
     received,
     invalidate,
   } = useLivePage(
@@ -159,28 +173,39 @@ export function StoreAppRequests({
   }
   return (
     <Panel>
-      <header className="ui-panel__header">
-        <div className="ui-panel__heading">
-          <p className="ui-panel__eyebrow">Self-service</p>
-          <h2 className="ui-panel__title">App Store requests</h2>
-        </div>
-      </header>
-      {liveStatus && <p>{liveStatus}</p>}
-      {mac === undefined ? (
-        <FilterBar
-          label="App Store request filters"
-          activeFilters={activeFilters}
-          onClear={clearFilters}
-        >
-          <Field id={searchId} label="Search requests">
-            <input
-              value={searchDraft}
-              onChange={(event) => setSearchDraft(event.target.value)}
-              placeholder="App or Mac name"
-            />
-          </Field>
-        </FilterBar>
-      ) : null}
+      {renderQueue ? null : (
+        <>
+          <header className="ui-panel__header">
+            <div className="ui-panel__heading">
+              <p className="ui-panel__eyebrow">Self-service</p>
+              <h2 className="ui-panel__title">App Store requests</h2>
+            </div>
+          </header>
+          {liveStatus && <p>{liveStatus}</p>}
+          {mac === undefined ? (
+            <FilterBar
+              label="App Store request filters"
+              activeFilters={activeFilters}
+              onClear={clearFilters}
+            >
+              <Field id={searchId} label="Search requests">
+                <input
+                  value={searchDraft}
+                  onChange={(event) => setSearchDraft(event.target.value)}
+                  placeholder="App or Mac name"
+                />
+              </Field>
+            </FilterBar>
+          ) : null}
+        </>
+      )}
+      {renderQueue && pollFailed && (
+        <p role="status">App Store · {liveStatus}</p>
+      )}
+      {renderQueue?.(
+        typeof page === 'string' ? [] : page.items,
+        typeof page === 'string' || pollFailed,
+      )}
       {page === 'loading' ? (
         <DataLoadingState label="Loading App Store requests" rows={2} />
       ) : page === 'failed' ? (
@@ -195,84 +220,88 @@ export function StoreAppRequests({
         />
       ) : (
         <>
-          <Table
-            caption="App Store requests"
-            rows={page.items}
-            rowKey={(row) => row.id}
-            empty={
-              requestFilter !== undefined
-                ? 'No App Store request matches this search.'
-                : mac === undefined
-                  ? 'No Mac has asked for an App Store app.'
-                  : 'This Mac has not asked for any App Store app.'
-            }
-            columns={[
-              {
-                key: 'itemDisplayName',
-                header: 'App',
-                render: (row: StoreRequest) => (
-                  <>
-                    {row.itemDisplayName}
-                    <p>
-                      App Store ID{' '}
-                      <span className="ui-machine-value">{row.appStoreId}</span>
-                    </p>
-                  </>
-                ),
-              },
-              {
-                key: 'deviceId',
-                header: mac === undefined ? 'Device and user' : 'Local user',
-                render: (row: StoreRequest) =>
-                  mac === undefined ? (
+          {!renderQueue && (
+            <Table
+              caption="App Store requests"
+              rows={page.items}
+              rowKey={(row) => row.id}
+              empty={
+                requestFilter !== undefined
+                  ? 'No App Store request matches this search.'
+                  : mac === undefined
+                    ? 'No Mac has asked for an App Store app.'
+                    : 'This Mac has not asked for any App Store app.'
+              }
+              columns={[
+                {
+                  key: 'itemDisplayName',
+                  header: 'App',
+                  render: (row: StoreRequest) => (
                     <>
-                      <Link
-                        to={consoleHref('fleet-device', {
-                          deviceId: row.deviceId,
-                        })}
-                      >
-                        {row.deviceDisplayName ?? row.deviceId}
-                      </Link>{' '}
-                      (user {row.localUid})
-                      {row.deviceDisplayName === null ? null : (
-                        <p>
-                          <IdentifierCopy
-                            value={row.deviceId}
-                            label="device ID"
-                          />
-                        </p>
+                      {row.itemDisplayName}
+                      <p>
+                        App Store ID{' '}
+                        <span className="ui-machine-value">
+                          {row.appStoreId}
+                        </span>
+                      </p>
+                    </>
+                  ),
+                },
+                {
+                  key: 'deviceId',
+                  header: mac === undefined ? 'Device and user' : 'Local user',
+                  render: (row: StoreRequest) =>
+                    mac === undefined ? (
+                      <>
+                        <Link
+                          to={consoleHref('fleet-device', {
+                            deviceId: row.deviceId,
+                          })}
+                        >
+                          {row.deviceDisplayName ?? row.deviceId}
+                        </Link>{' '}
+                        (user {row.localUid})
+                        {row.deviceDisplayName === null ? null : (
+                          <p>
+                            <IdentifierCopy
+                              value={row.deviceId}
+                              label="device ID"
+                            />
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      `User ${row.localUid}`
+                    ),
+                },
+                {
+                  key: 'requestedAt',
+                  header: 'Requested',
+                  render: (row: StoreRequest) => (
+                    <Timestamp
+                      value={{ kind: 'rfc3339', value: row.requestedAt }}
+                    />
+                  ),
+                },
+                {
+                  key: 'state',
+                  header: 'State',
+                  render: (row: StoreRequest) => (
+                    <>
+                      {storeRequestStateText[row.state]}{' '}
+                      <Timestamp
+                        value={{ kind: 'rfc3339', value: row.stateAt }}
+                      />
+                      {storeRequestReason(row) === null ? null : (
+                        <p>{storeRequestReason(row)}</p>
                       )}
                     </>
-                  ) : (
-                    `User ${row.localUid}`
                   ),
-              },
-              {
-                key: 'requestedAt',
-                header: 'Requested',
-                render: (row: StoreRequest) => (
-                  <Timestamp
-                    value={{ kind: 'rfc3339', value: row.requestedAt }}
-                  />
-                ),
-              },
-              {
-                key: 'state',
-                header: 'State',
-                render: (row: StoreRequest) => (
-                  <>
-                    {storeRequestStateText[row.state]}{' '}
-                    <Timestamp
-                      value={{ kind: 'rfc3339', value: row.stateAt }}
-                    />
-                    {storeRequestReason(row) === null ? null : (
-                      <p>{storeRequestReason(row)}</p>
-                    )}
-                  </>
-                ),
-              },
-            ]}
-          />
+                },
+              ]}
+            />
+          )}
           {page.nextCursor === null ? null : (
             <Button
               variant="secondary"

@@ -818,6 +818,18 @@ func TestOwnerDeviceLivenessProjectionIsActiveOnlyAndStableAcrossPages(t *testin
 	if err != nil || len(retiredPage.Items) != 1 || retiredPage.Items[0].ID != retiredID {
 		t.Fatalf("retired drill-through = %#v, %v", retiredPage, err)
 	}
+
+	query = ListQuery{Sort: "name", Direction: "desc", Filters: map[string]string{"retired": "false"}}
+	wantIDs := []string{staleID, currentSecondID, currentFirstID}
+	for index, wantID := range wantIDs {
+		page, err := service.ListDevicesQuery(ctx, owner, query)
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != wantID || (page.NextCursor != nil) != (index < len(wantIDs)-1) {
+			t.Fatalf("non-retired page %d = %#v, %v, want %s", index+1, page, err, wantID)
+		}
+		if page.NextCursor != nil {
+			query.Cursor = *page.NextCursor
+		}
+	}
 }
 
 func TestOwnerDashboardUsesPersistedEmptyProjections(t *testing.T) {

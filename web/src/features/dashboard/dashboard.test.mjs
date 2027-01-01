@@ -1686,3 +1686,24 @@ test('a Linux-only fleet needs no Apple setup but still sees its other setup ste
   assert.match(markup, /Next required step/u)
   assert.match(markup, /href="\/settings\/authentication"/u)
 })
+
+test('completed failures link to operations counted in the same 24 hours', () => {
+  const observedAt = '2026-11-01T12:00:00Z'
+  const operations = {
+    running: 0,
+    queued: 0,
+    recentlyFailed: 3,
+    observedAt,
+    completedFailures: { count: 1, observedAt },
+  }
+  const links = (rights) =>
+    dashboardFindings({ operations }, rights).filter((item) =>
+      item.href?.includes('completed-with-failures'),
+    )
+  const [item] = links(access)
+  assert.equal(item?.count, 1)
+  const url = new URL(item.href, 'https://example.test')
+  assert.equal(url.pathname, '/activity')
+  assert.equal(url.searchParams.get('completedBy'), observedAt)
+  assert.deepEqual(links({ ...access, operations: false }), [])
+})

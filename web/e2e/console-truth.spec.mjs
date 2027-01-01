@@ -119,6 +119,7 @@ test('failed signed package and App Store requests retain both reasons', async (
   page,
 }) => {
   await page.goto('/software/requests')
+  await page.getByRole('link', { name: 'All requests', exact: true }).click()
   await expect(page.getByText(/The Mac refused the install/u)).toBeVisible()
   await expect(page.getByText(/Apple refused the licence/u)).toBeVisible()
 })

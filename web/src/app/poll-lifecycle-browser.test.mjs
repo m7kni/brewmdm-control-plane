@@ -236,7 +236,12 @@ async function managedRequest(t, state) {
       },
     ],
   ])
-  const page = await mount(t, '/software/requests', requestsPath, responses)
+  const page = await mount(
+    t,
+    '/software/requests?view=all',
+    requestsPath,
+    responses,
+  )
   return { page, item }
 }
 

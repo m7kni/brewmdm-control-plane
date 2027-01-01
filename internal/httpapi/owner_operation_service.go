@@ -215,7 +215,7 @@ func (service *CommandOwnerOperationService) List(ctx context.Context, session a
 	result, err := service.store.List(ctx, command.ListInput{
 		OwnerUserID: ownerID, SessionID: sessionID, BeforeOperationID: filter.Cursor,
 		PageItems: service.pageItems,
-		Filter:    command.ListFilter{State: filter.State, EndpointID: filter.EndpointID, From: filter.From, To: filter.To, Search: filter.Search, Sort: command.OperationListSort(filter.Sort), Direction: command.OperationSortDirection(filter.Direction)},
+		Filter:    command.ListFilter{State: filter.State, EndpointID: filter.EndpointID, From: filter.From, To: filter.To, CompletedBy: filter.CompletedBy, Search: filter.Search, Sort: command.OperationListSort(filter.Sort), Direction: command.OperationSortDirection(filter.Direction)},
 	})
 	if err != nil {
 		return OwnerOperationList{}, classifyOwnerOperationCommandError(err)
@@ -402,7 +402,7 @@ func ownerOperationDetailFromView(view command.OperationView) (OwnerOperationDet
 		value := *view.NextTargetCursor
 		next = &value
 	}
-	return OwnerOperationDetail{OwnerOperationSummary: summary, Targets: targets, NextCursor: next}, nil
+	return OwnerOperationDetail{OwnerOperationSummary: summary, FailureGroups: view.FailureGroups, Targets: targets, NextCursor: next}, nil
 }
 
 func ownerOperationSummaryFromView(view command.OperationView) (OwnerOperationSummary, error) {
@@ -456,7 +456,7 @@ func ownerOperationGroupFromView(value *command.GroupProvenance) *OwnerOperation
 func ownerOperationTargetFromView(target command.TargetView) (OwnerOperationTarget, error) {
 	result := OwnerOperationTarget{
 		EndpointID: target.EndpointID, State: string(target.State), AttemptCount: target.AttemptCount,
-		OfferBlockReason:     target.OfferBlockReason,
+		OfferBlockReason: target.OfferBlockReason, FailureCause: target.FailureCause,
 		InitialQueueEvidence: ownerOperationEvidence(target.InitialQueuedAt, operationQueueEvidenceSource),
 		AcceptanceEvidence:   ownerOperationEvidence(target.AcknowledgedAt, operationAcceptanceEvidenceSource),
 		TerminalEvidence:     ownerOperationEvidence(target.TerminalAt, operationTerminalEvidenceSource),

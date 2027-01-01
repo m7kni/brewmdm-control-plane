@@ -235,6 +235,35 @@ func TestOwnerOperationListSearchTreatsLikeMetacharactersLiterally(t *testing.T)
 		fixtureExec(`UPDATE operation_targets SET state='cancelled',terminal_at=to_timestamp(400),terminal_disposition='cancelled' WHERE operation_id=$1`, evidenceOperationID)
 		assertEvidence(nil, &evidence{At: 400, Source: "terminal-record"})
 	})
+
+	t.Run("failure window uses completion and excludes active operations", func(t *testing.T) {
+		if _, err := harness.AdminPool().Exec(ctx, `UPDATE operation_targets SET created_at=to_timestamp(100),state='failed',terminal_at=to_timestamp(500),terminal_disposition='attempts-exhausted' WHERE operation_id=$1`, evidenceOperationID); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			end  string
+			want int
+		}{
+			{"1970-01-01T00:08:19Z", 0}, {"1970-01-02T00:08:20Z", 1}, {"1970-01-02T00:08:21Z", 0},
+		} {
+			request := ownerOperationRequest(http.MethodGet, "/api/v1/operations?state=completed-with-failures&completedBy="+tc.end, "", sessionToken, csrfToken)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			var list OwnerOperationList
+			if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil || response.Code != http.StatusOK || len(list.Items) != tc.want || (tc.want == 1 && list.Items[0].OperationID != evidenceOperationID) {
+				t.Fatalf("window %s: %d %s", tc.end, response.Code, response.Body.String())
+			}
+		}
+		request := ownerOperationRequest(http.MethodGet, "/api/v1/operations/"+evidenceOperationID, "", sessionToken, csrfToken)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		var detail struct {
+			Operation OwnerOperationDetail `json:"operation"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil || response.Code != http.StatusOK || len(detail.Operation.FailureGroups) != 1 || detail.Operation.FailureGroups[0].Outcome != "attempts-exhausted" || len(detail.Operation.Targets) != 1 || detail.Operation.Targets[0].FailureCause == nil || !detail.Operation.Targets[0].FailureCause.PolicyUnchanged {
+			t.Fatalf("failure detail: %d %s", response.Code, response.Body.String())
+		}
+	})
 }
 
 func operationSearchDigest(value string) []byte {

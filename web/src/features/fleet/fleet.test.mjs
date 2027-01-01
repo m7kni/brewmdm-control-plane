@@ -3206,6 +3206,22 @@ function emptyADEPage() {
   })
 }
 
+const iPhone = {
+  enrolmentId: '44444444-4444-4444-8444-444444444444',
+  platform: 'ios',
+  modelFamily: 'iPhone',
+  osVersion: '26.1',
+  state: 'active',
+  correlation: 'pending',
+  lastSeenAt: '2026-10-01T10:00:00Z',
+  createdAt: '2026-10-01T09:00:00Z',
+  enrolmentType: 'device',
+  supervised: null,
+  ade: false,
+  bootstrapEscrow: 'absent',
+  serialNumber: null,
+}
+
 function fleetPhone() {
   return {
     ...iPhone,
@@ -3227,7 +3243,7 @@ for (const populated of [true, false]) {
       {},
       async (request) => {
         switch (request) {
-          case '/api/v1/devices?sort=createdAt&direction=desc':
+          case '/api/v1/devices?sort=createdAt&direction=desc&retired=false':
             return defaultFleetPage([])
           case '/api/v1/mdm/enrolments':
             return Response.json({
@@ -6521,21 +6537,6 @@ const dualAgent = unifiedAgent({
     deviceFacts: { schemaVersion: 6, items: [] },
   },
 })
-const iPhone = {
-  enrolmentId: '44444444-4444-4444-8444-444444444444',
-  platform: 'ios',
-  modelFamily: 'iPhone',
-  osVersion: '26.1',
-  state: 'active',
-  correlation: 'pending',
-  lastSeenAt: '2026-10-01T10:00:00Z',
-  createdAt: '2026-10-01T09:00:00Z',
-  enrolmentType: 'device',
-  supervised: null,
-  ade: false,
-  bootstrapEscrow: 'absent',
-  serialNumber: null,
-}
 const iPad = {
   ...iPhone,
   enrolmentId: '55555555-5555-4555-8555-555555555555',
@@ -6765,7 +6766,10 @@ test('Devices offers matching export only when the whole view can be reproduced'
   const parameters = Object.fromEntries(
     new URLSearchParams(exportInput().query),
   )
-  assert.deepEqual(parameters, Object.fromEntries(new URLSearchParams(base)))
+  assert.deepEqual(parameters, {
+    ...Object.fromEntries(new URLSearchParams(base)),
+    retired: 'false',
+  })
   assert.deepEqual(
     parameters,
     Object.fromEntries(new URLSearchParams(requests[0].split('?')[1])),
