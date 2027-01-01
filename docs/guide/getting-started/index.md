@@ -23,6 +23,7 @@ Findings on **Home** link to the relevant evidence when it is available. **Lifec
 
 Choose a section, then a task. For **Software > Catalogue > Signed packages**,
 choose **Software**, select the arrow beside **Catalogue** and choose **Signed packages**.
+Use the arrow beside **Add devices** for **Automated**, or beside **All devices** for **MDM-only enrolments**.
 On a small screen, select the current page name to open the list of destinations. You see only the pages your role can open.
 If you cannot open the first page of a task, the menu names the first page you can open.
 
@@ -38,6 +39,8 @@ If you cannot open the first page of a task, the menu names the first page you c
 
 To see who has a device, open **Devices > People**. To manage access to the console,
 open **Settings > People and roles**.
+
+Use **Search** or Ctrl-K to find devices, pages and settings. To start an MDM action, enter an action such as `lock` or `restart` followed by a device name, then select an eligible device and review the confirmation. Search also accepts `erase`, `wipe`, `retire` and `sync`. The action is not sent by selecting the search result. If results are incomplete, load more or retry the search before assuming a device is absent. Available actions depend on your permissions and the enrolment.
 
 ## The stages at a glance
 

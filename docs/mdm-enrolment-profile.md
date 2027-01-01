@@ -393,8 +393,8 @@ retirement receipt stays as history, and every identity and profile lineage that
 retirement covered stays denied: those identities are revoked at that moment.
 The returned enrolment can be retired again, with its own receipt.
 
-The console offers the release without devtools. The MDM enrolment detail page
-(**Devices > All devices > MDM-only enrolments**, then the enrolment) shows **Release for
+The console offers the release without devtools. Open the device record from
+**Devices > All devices**, or choose **MDM-only enrolments** from the **All devices** menu and open the enrolment. The MDM record shows **Release for
 re-enrolment** and **Retire** to a session holding `identity.manage`. Each opens a
 confirmation that names the enrolment, the channel it affects and what is not
 undone. The server requires a current Owner session from the configured identity
@@ -406,6 +406,10 @@ response or a server error) is reported as an unknown outcome: use **Refresh
 enrolment** to check, then retry from the same confirmation, which sends the
 same request and is applied only once. After a success, keyboard focus moves to
 the result notice.
+
+On a linked Mac, retirement or release can end the verified connection before the reply arrives. If the outcome is unknown and the MDM record is no longer shown, choose **Check receipt** on the device record. This checks the original request without starting a new retirement or release. If the receipt cannot be recovered, check the current enrolment before taking another action.
+
+API callers can recover a committed retirement or release receipt by repeating the request with the same enrolment, actor and `Idempotency-Key` and setting `receiptOnly` to `true`. If no matching request committed, the server returns 409 without changing the enrolment. See the [MDM API reference](api/reference/mdm.md) for the routes and authorisation.
 
 The enrolments list opens on the active enrolments. Its **Enrolment state**
 filter reaches the others: Disabled, Checked out, Retired, or All states. Each
