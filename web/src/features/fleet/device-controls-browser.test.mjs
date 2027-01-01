@@ -4,6 +4,7 @@ import { chromium, expect as playwrightExpect } from '@playwright/test'
 import { preview } from 'vite'
 import { browserLaunchOptions } from '../../../e2e/fixtures/browser-network-isolation.ts'
 import fixture from '../../../e2e/fixtures/owner-device-fixture.json' with { type: 'json' }
+import posture from '../mdm-posture/device.fixture.json' with { type: 'json' }
 
 const expect = playwrightExpect.configure({ timeout: 10_000 })
 const owner = fixture.ownerResponses
@@ -193,7 +194,7 @@ async function withDeviceRecord(t, theme, role, customRead) {
       return route.fulfill({ status: 204 })
     }
     if (!pathname.startsWith('/api/')) return route.continue()
-    const override = customRead?.(pathname)
+    const override = customRead?.(pathname, searchParams)
     if (override !== undefined) return route.fulfill(override)
     switch (pathname) {
       case '/api/v1/session':
@@ -277,6 +278,82 @@ async function expectFleetOverride(main) {
 }
 
 const timeout = { timeout: 60_000 }
+
+test(
+  'device Overview explains a Homebrew breach and displays the failing rule evidence',
+  timeout,
+  async (t) => {
+    const auditRun = {
+      ...owner.getHomebrewComplianceHistory.items[0],
+      acceptedAt: '2026-10-28T10:00:00Z',
+      outcome: 'containment-breach',
+      status: 'non-compliant',
+    }
+    const searches = []
+    const { page, main, writes } = await withDeviceRecord(
+      t,
+      'dark',
+      'auditor',
+      (pathname, query) => {
+        if (pathname === `${devicePath}/compliance/homebrew`)
+          return {
+            json: {
+              ...owner.getHomebrewCompliance,
+              status: 'non-compliant',
+              latestExecutionId: auditRun.executionId,
+              latestOutcome: auditRun.outcome,
+              firstViolationAt: auditRun.acceptedAt,
+              lastViolationAt: auditRun.acceptedAt,
+            },
+          }
+        if (pathname === `/api/v1/posture/devices/${device.id}`)
+          return {
+            json: {
+              ...posture,
+              device: { ...posture.device, deviceId: device.id },
+            },
+          }
+        if (pathname === `${devicePath}/compliance/homebrew/history`) {
+          searches.push(query.get('search'))
+          return { json: { ...emptyPage, items: [auditRun] } }
+        }
+      },
+    )
+    const breach = main.getByRole('link', { name: /Non-compliant/u })
+    await expect(breach).toBeVisible()
+    await expect(breach.locator('time')).toHaveAttribute(
+      'datetime',
+      new Date(auditRun.acceptedAt).toISOString(),
+    )
+    await expect(
+      main.getByText(/later clean runs do not clear/iu),
+    ).toBeVisible()
+    const rules = main.getByRole('table', { name: 'Failing rules' })
+    const row = rules.getByRole('row').filter({ hasText: 'FileVault on' })
+    await expect(
+      rules.getByRole('columnheader', { name: 'Compliance', exact: true }),
+    ).toBeVisible()
+    await expect(
+      rules.getByRole('columnheader', { name: 'Report time', exact: true }),
+    ).toBeVisible()
+    await expect(row).toContainText('Non-compliant')
+    await expect(row).toContainText('Yes')
+    await expect(row).toContainText('No')
+    await expect(row.locator('time')).toHaveAttribute(
+      'datetime',
+      '2026-10-30T10:00:00.000Z',
+    )
+    await expect(rules.getByRole('row')).toHaveCount(2)
+    await expect(rules).toBeInViewport()
+    await breach.click()
+    await expect(page).toHaveURL(/tab=compliance.*complianceHistorySearch=/u)
+    await expect(
+      main.getByRole('table', { name: 'Compliance history' }),
+    ).toContainText('Containment breach')
+    assert.equal(searches.at(-1), auditRun.executionId)
+    assert.deepEqual(writes, [])
+  },
+)
 
 test(
   'Linux inventory distinguishes an unreported version from an outdated package',
