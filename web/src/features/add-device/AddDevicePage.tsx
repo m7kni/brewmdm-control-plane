@@ -538,7 +538,10 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
         <h2 id="add-device-profile">Enrol {name} with a manual MDM profile</h2>
         <p>
           <strong>MDM only.</strong> Use this path to manage Apple settings from
-          BrewMDM.
+          BrewMDM.{' '}
+          {platform === 'mac'
+            ? 'The agent alone does not enrol the Mac in MDM.'
+            : null}
         </p>
         <ApplePushPrerequisite showForProfileIssuer />
         {!mayIssue ? (
