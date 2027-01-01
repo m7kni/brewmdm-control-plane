@@ -165,7 +165,7 @@ func (draft Draft) refusal(kind Kind, target *schema.Target, rights int64) strin
 // The cohort scan is Mac-only. Include other current roster members in
 // the explanation, without treating them as delivery candidates.
 func (s *Service) unreachedMembers(ctx context.Context, tx pgx.Tx, p Proposal, result *Impact) error {
-	if len(p.IncludeGroups) == 0 || slices.Contains(p.IncludeGroups, groups.AllMacOSDevices) {
+	if len(p.IncludeGroups) == 0 {
 		return nil
 	}
 	rows, err := tx.Query(ctx, `WITH roster AS (
@@ -174,14 +174,18 @@ func (s *Service) unreachedMembers(ctx context.Context, tx pgx.Tx, p Proposal, r
  EXCEPT
  SELECT m.enrolment_id FROM device_groups g JOIN device_group_enrolment_memberships m ON m.group_id=g.id AND m.revision=g.current_revision
  WHERE g.id::text=ANY($2::text[])
+ ), endpoints AS (
+ SELECT m.endpoint_id FROM device_groups g JOIN device_group_memberships m ON m.group_id=g.id AND m.revision=g.current_revision
+ WHERE g.id::text=ANY($1::text[])
+ UNION
+ SELECT id FROM managed_endpoints WHERE $4 AND status='active' AND platform='macos'
  ) SELECT r.id::text FROM roster r JOIN mdm_enrolments e ON e.id=r.id JOIN mdm_devices d USING(device_channel_id)
  WHERE d.platform<>'macos' OR e.enrolment_type NOT IN ('device','user-enrollment-device')
  UNION
- SELECT m.endpoint_id::text FROM device_groups g JOIN device_group_memberships m ON m.group_id=g.id AND m.revision=g.current_revision
- WHERE g.id::text=ANY($1::text[]) AND NOT EXISTS(SELECT 1 FROM mdm_agent_device_correlations c JOIN mdm_enrolments e USING(device_channel_id)
+ SELECT m.endpoint_id::text FROM endpoints m WHERE NOT EXISTS(SELECT 1 FROM mdm_agent_device_correlations c JOIN mdm_enrolments e USING(device_channel_id)
  WHERE c.agent_device_id=m.endpoint_id AND c.status='verified' AND e.enrolment_type IN ('device','user-enrollment-device'))
  AND NOT EXISTS(SELECT 1 FROM device_groups x JOIN device_group_memberships a ON a.group_id=x.id AND a.revision=x.current_revision WHERE x.id::text=ANY($2::text[]) AND a.endpoint_id=m.endpoint_id)
- ORDER BY 1 LIMIT $3`, p.IncludeGroups, p.ExcludeGroups, signedBound(s.limits.Targets)+1)
+ ORDER BY 1 LIMIT $3`, p.IncludeGroups, p.ExcludeGroups, signedBound(s.limits.Targets)+1, slices.Contains(p.IncludeGroups, groups.AllMacOSDevices))
 	if err != nil {
 		return err
 	}
@@ -190,6 +194,9 @@ func (s *Service) unreachedMembers(ctx context.Context, tx pgx.Tx, p Proposal, r
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			return err
+		}
+		if included, ok := p.Exceptions[id]; ok && !included {
+			continue
 		}
 		if uint64(len(result.Targets)) >= s.limits.Targets {
 			return ErrInvalid
