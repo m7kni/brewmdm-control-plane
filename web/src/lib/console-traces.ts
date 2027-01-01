@@ -48,6 +48,7 @@ export function requestTracer(
     status: number,
     duration: number,
     view: string,
+    kind: string,
     requestId?: string,
   ) => {
     const end = performance.timeOrigin + performance.now()
@@ -60,6 +61,7 @@ export function requestTracer(
           'http.request.method': method,
           'http.response.status_code': status || undefined,
           'request.id': requestId,
+          'request.kind': kind,
           'session.id': faro.api.getSession()?.id,
           'view.name': view,
         },
