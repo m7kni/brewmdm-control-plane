@@ -32,8 +32,8 @@ export const ownerApiExactKeyParserRegistry = [
   { parser: 'parseMDMFleetEnrolmentActions', exactCalls: 0, responseCalls: 1 },
   {
     parser: 'parseMDMFleetEnrolmentEligibility',
-    exactCalls: 1,
-    responseCalls: 0,
+    exactCalls: 0,
+    responseCalls: 1,
   },
   {
     parser: 'parseMDMFileVaultRecoveryKeyReveal',

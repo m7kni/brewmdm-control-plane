@@ -1,7 +1,9 @@
 import {
+  Activity,
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -27,6 +29,9 @@ import { useCapabilities } from '../../auth/CapabilityContext'
 import { DeviceNoticePanel } from '../fleet/CompanionNotices'
 import { mayReviewLinks, SuggestedLinkReview } from '../fleet/SuggestedLinks'
 import { consoleRoutes, consoleRouteVisible } from '../../app/route-manifest'
+import { useVerifiedDeviceWorkspace } from '../device-record/use-verified-device-workspace'
+import { deviceRecordHref } from '../device-record/device-record-addressing'
+import type { DeviceRecordTabId } from '../device-record/device-record-tabs'
 import { DeviceRecordFrame } from '../device-record/DeviceRecordFrame'
 import {
   RecordSections,
@@ -40,7 +45,10 @@ import {
   remoteOperationFailure,
 } from '../fleet/device-actions-menu'
 import { TypedDeviceFacts } from '../fleet/typed-device-facts'
-import { DeclarativeFactsTable } from '../fleet/device-declarations-tab'
+import {
+  DeclarativeFactsTable,
+  DeviceDeclarationsTab,
+} from '../fleet/device-declarations-tab'
 import {
   isMigrationProgressPath,
   MigrationProgressPanel,
@@ -95,7 +103,7 @@ import { DeviceCertificates } from './certificates'
 import { SharedIpadRosterSection } from './SharedIpadRosterSection'
 import { DeviceSystemHealth } from './device-system-health'
 import { MDMCommandHistory, MDMCommandReceiptLink } from './MDMCommandHistory'
-import { useLocation, useParams } from 'react-router'
+import { Navigate, useLocation, useParams } from 'react-router'
 
 const ownerApi = createOwnerApiClient()
 const enrolmentsListRoute = consoleRoutes.find(
@@ -130,6 +138,9 @@ const inventoryAnswerLabels: Record<MDMInventoryQueryType, string> = {
 
 export interface EnrolmentRecordProps {
   readonly detail: MDMFleetEnrolmentDetail
+  readonly embeddedTab?: DeviceRecordTabId
+  readonly verifiedAgentId?: string
+  readonly workspaceUncertain?: boolean
   readonly busy: boolean
   readonly setBusy: (busy: boolean) => void
   readonly notice: ReactNode
@@ -223,6 +234,94 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
     hardwareModel,
     enrolmentsListHref,
   )
+  const renderTab = (tab: DeviceRecordTabId) => {
+    const here = sections.filter((section) => section.tab === tab)
+    if (here.length === 0)
+      return (
+        <EmptyState
+          title="No configuration to show"
+          description={personallyOwnedExplanation}
+        />
+      )
+    const block = (section: (typeof here)[number]) => (
+      <div key={section.id} data-enrolment-section={section.id}>
+        {sectionBody(section.id, props, model.title)}
+      </div>
+    )
+    const groups = enrolmentRecordGroups[tab]
+    if (groups !== undefined) {
+      const sections = groups.map(({ id, title, sections: members }) => {
+        const shown = here.filter(({ id }) => members.includes(id))
+        return shown.length === 0 ? null : (
+          <RecordTabGroup key={id} id={id} title={title}>
+            {shown.map(block)}
+          </RecordTabGroup>
+        )
+      })
+      return tab === 'configuration' ? (
+        <RecordSections
+          title={
+            props.embeddedTab === undefined
+              ? 'Configuration sections'
+              : 'MDM configuration sections'
+          }
+        >
+          {sections}
+        </RecordSections>
+      ) : (
+        <RecordTabGroups>{sections}</RecordTabGroups>
+      )
+    }
+    const body = here.map(block)
+    if (tab !== 'overview') return body
+    return (
+      <div className="device-record__overview">
+        <div className="device-record__overview-main">{body}</div>
+        <aside
+          className="device-record__overview-side"
+          aria-label="Device summary"
+        >
+          <EnrolmentOverviewSide detail={detail} api={ownerApi} />
+        </aside>
+      </div>
+    )
+  }
+  const actionControls = (
+    <div id={actionsId} hidden={!actionsOpen} data-enrolment-actions>
+      <DeviceActions
+        {...props}
+        actionVisit={actionVisit}
+        deviceName={model.title}
+      />
+    </div>
+  )
+  if (props.embeddedTab !== undefined)
+    return (
+      <>
+        <CheckInWarning detail={detail} />
+        <PublishedButton
+          type="button"
+          variant="secondary"
+          onClick={onRefresh}
+          disabled={busy}
+        >
+          Refresh MDM enrolment
+        </PublishedButton>
+        <PublishedButton
+          type="button"
+          aria-controls={actionsId}
+          aria-expanded={actionsOpen}
+          disabled={busy && actionsOpen}
+          onClick={() =>
+            setActionsAt(actionsOpen ? null : { locationKey: location.key })
+          }
+        >
+          MDM actions
+        </PublishedButton>
+        {actionControls}
+        {renderTab(props.embeddedTab)}
+      </>
+    )
   return (
     <DeviceRecordFrame
       key={detail.enrolment.enrolmentId}
@@ -248,61 +347,16 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
               onResolved={() => void props.onRefreshIdentity()}
             />
           ) : null}
-          <div id={actionsId} hidden={!actionsOpen} data-enrolment-actions>
-            <DeviceActions
-              {...props}
-              actionVisit={actionVisit}
-              deviceName={model.title}
-            />
-          </div>
+          {props.workspaceUncertain && (
+            <p role="status">
+              No unique verified agent connection could be confirmed. This
+              workspace shows the MDM record.
+            </p>
+          )}
+          {actionControls}
         </>
       }
-      renderTab={(tab) => {
-        const here = sections.filter((section) => section.tab === tab)
-        if (here.length === 0)
-          return (
-            <EmptyState
-              title="No configuration to show"
-              description={personallyOwnedExplanation}
-            />
-          )
-        const block = (section: (typeof here)[number]) => (
-          <div key={section.id} data-enrolment-section={section.id}>
-            {sectionBody(section.id, props, model.title)}
-          </div>
-        )
-        const groups = enrolmentRecordGroups[tab]
-        if (groups !== undefined) {
-          const sections = groups.map(({ id, title, sections: members }) => {
-            const shown = here.filter(({ id }) => members.includes(id))
-            return shown.length === 0 ? null : (
-              <RecordTabGroup key={id} id={id} title={title}>
-                {shown.map(block)}
-              </RecordTabGroup>
-            )
-          })
-          return tab === 'configuration' ? (
-            <RecordSections title="Configuration sections">
-              {sections}
-            </RecordSections>
-          ) : (
-            <RecordTabGroups>{sections}</RecordTabGroups>
-          )
-        }
-        const body = here.map(block)
-        if (tab !== 'overview') return body
-        return (
-          <div className="device-record__overview">
-            <div className="device-record__overview-main">{body}</div>
-            <aside
-              className="device-record__overview-side"
-              aria-label="Device summary"
-            >
-              <EnrolmentOverviewSide detail={detail} api={ownerApi} />
-            </aside>
-          </div>
-        )
-      }}
+      renderTab={renderTab}
     />
   )
 }
@@ -516,6 +570,21 @@ function sectionBody(
     case 'certificates':
       return <DeviceCertificates certificates={detail.certificates} />
     case 'device-facts':
+      // The linked agent read includes device and user channels. Keep that
+      // larger inventory lazy, separate from the baseline and delivery views.
+      if (props.verifiedAgentId !== undefined)
+        return (
+          <>
+            <DeviceDeclarationsTab
+              deviceId={props.verifiedAgentId}
+              expectedEnrolmentId={enrolmentId}
+              view="facts"
+            />
+            {detail.declarativeChannel?.statusFacts.some((fact) =>
+              isMigrationProgressPath(fact.path),
+            ) && <MigrationProgressPanel channel={detail.declarativeChannel} />}
+          </>
+        )
       return (
         <>
           {detail.declarativeStatus === 'unavailable' ? (
@@ -976,6 +1045,16 @@ function DeviceActions({
             Availability is checked by the server. Queued requests do not prove
             device execution.
           </p>
+          {detail.lostMode !== null && (
+            <LostModeActions
+              enrolmentId={enrolmentId}
+              deviceName={deviceName}
+              lostMode={detail.lostMode}
+              api={ownerApi}
+              busy={busy}
+              setBusy={setBusy}
+            />
+          )}
           {actionCategories.map(({ title, matches }) => {
             const offered = actions.filter(({ action }) => matches(action))
             return offered.length === 0 ? null : (
@@ -1121,16 +1200,6 @@ function DeviceActions({
             }}
             onNotice={setNotice}
           />
-          {detail.lostMode !== null && (
-            <LostModeActions
-              enrolmentId={enrolmentId}
-              deviceName={deviceName}
-              lostMode={detail.lostMode}
-              api={ownerApi}
-              busy={busy}
-              setBusy={setBusy}
-            />
-          )}
           {detail.settingsCommands !== null && (
             <SettingsCommandActions
               key={enrolmentId}
@@ -1328,13 +1397,72 @@ export function MDMEnrolmentDetailPage() {
   return <EnrolmentDetail key={enrolmentId} enrolmentId={enrolmentId} />
 }
 
+export function VerifiedMDMRecordTab({
+  agentDeviceId,
+  verified,
+  detail,
+  tab,
+}: {
+  readonly detail: MDMFleetEnrolmentDetail
+  readonly verified: boolean
+  readonly agentDeviceId: string
+  readonly tab: DeviceRecordTabId
+}) {
+  return (
+    <EnrolmentDetail
+      key={detail.enrolment.enrolmentId}
+      enrolmentId={detail.enrolment.enrolmentId}
+      embedded={{ detail, tab, verified, agentDeviceId }}
+    />
+  )
+}
+
 function EnrolmentDetail({
   enrolmentId,
+  embedded,
 }: {
   readonly enrolmentId: string | undefined
+  readonly embedded?: {
+    readonly agentDeviceId: string
+    readonly verified: boolean
+    readonly detail: MDMFleetEnrolmentDetail
+    readonly tab: DeviceRecordTabId
+  }
 }) {
-  const [detail, setDetail] = useState<MDMFleetEnrolmentDetail | null>(null)
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const location = useLocation()
+  const { appleMDMDisabled, hasCapability } = useCapabilities()
+  const [localRead, setLocalRead] = useState<{
+    baseline: MDMFleetEnrolmentDetail | undefined
+    detail: MDMFleetEnrolmentDetail
+  } | null>(null)
+  const initial = embedded?.detail
+  const initialRef = useRef(initial)
+  useLayoutEffect(() => {
+    initialRef.current = initial
+  }, [initial])
+  const detail =
+    localRead && localRead.baseline === initial
+      ? localRead.detail
+      : (initial ?? null)
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>(
+    embedded === undefined ? 'loading' : 'ready',
+  )
+  const currentRecord =
+    embedded === undefined &&
+    state === 'ready' &&
+    !appleMDMDisabled &&
+    hasCapability('fleet.read') &&
+    detail?.enrolment.enrolmentId === enrolmentId &&
+    detail?.enrolment.platform === 'macos' &&
+    detail.enrolment.state === 'active' &&
+    detail.enrolment.enrolmentType === 'device'
+      ? detail
+      : null
+  const workspaceLink = useVerifiedDeviceWorkspace(
+    'enrolment',
+    enrolmentId,
+    currentRecord,
+  )
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<ReactNode>('')
   const showNotice = (message: string, commandUuid?: string) => {
@@ -1370,13 +1498,14 @@ function EnrolmentDetail({
     ) => {
       const current = visit.current
       if (!current?.active) return false
+      const baseline = initialRef.current
       const request = ++current.generation
       if (mode === 'replace') setState('loading')
       try {
         if (enrolmentId === undefined) throw new Error('Missing enrolment')
         const next = await ownerApi.getMDMEnrolment(enrolmentId)
         if (!current.active || request !== current.generation) return false
-        setDetail(next)
+        setLocalRead({ baseline, detail: next })
         setState('ready')
         return true
       } catch {
@@ -1391,16 +1520,17 @@ function EnrolmentDetail({
     },
     [enrolmentId],
   )
+  const standalone = embedded === undefined
   useEffect(() => {
     const current = { active: true, generation: 0 }
     visit.current = current
     void Promise.resolve().then(() => {
-      if (current.active && current.generation === 0) void load()
+      if (standalone && current.active && current.generation === 0) void load()
     })
     return () => {
       current.active = false
     }
-  }, [load])
+  }, [load, standalone])
   const run = async (action: string) => {
     const current = visit.current
     if (
@@ -1495,29 +1625,70 @@ function EnrolmentDetail({
     setLifecycleNotice('')
     void load('lifecycle')
   }
+  // A native action owns this history visit, including any lost response
+  // and retry key. A later pairing must not navigate away from its result.
+  if (
+    workspaceLink?.kind === 'verified' &&
+    !busy &&
+    destructive === null &&
+    notice === '' &&
+    lifecycleNotice === ''
+  )
+    return (
+      <Navigate
+        replace
+        to={{
+          pathname: deviceRecordHref('agent', workspaceLink.deviceId),
+          search: location.search,
+          hash: location.hash,
+        }}
+        state={location.state}
+      />
+    )
   if (
     state === 'ready' &&
     detail !== null &&
     detail.enrolment.enrolmentId === enrolmentId
   )
     return (
-      <EnrolmentRecord
-        detail={detail}
-        busy={busy}
-        setBusy={setBusy}
-        notice={notice}
-        setNotice={showNotice}
-        destructive={destructive}
-        setDestructive={setDestructive}
-        lifecycleNotice={lifecycleNotice}
-        onRun={(action) => void run(action)}
-        onConfirmPower={confirmPower}
-        onRefresh={() => void load()}
-        onNameSaved={() => void load('lifecycle')}
-        onRefreshDeclarations={() => load('declarations')}
-        onRefreshIdentity={() => load('identity')}
-        onLifecycleCompleted={lifecycleCompleted}
-        onLifecycleRefused={lifecycleRefused}
+      <Activity mode={embedded?.verified === false ? 'hidden' : 'visible'}>
+        <EnrolmentRecord
+          detail={detail}
+          embeddedTab={embedded?.tab}
+          verifiedAgentId={
+            embedded?.verified ? embedded.agentDeviceId : undefined
+          }
+          workspaceUncertain={workspaceLink?.kind === 'uncertain'}
+          busy={busy || embedded?.verified === false}
+          setBusy={setBusy}
+          notice={notice}
+          setNotice={showNotice}
+          destructive={destructive}
+          setDestructive={setDestructive}
+          lifecycleNotice={lifecycleNotice}
+          onRun={(action) => void run(action)}
+          onConfirmPower={confirmPower}
+          onRefresh={() => void load()}
+          onNameSaved={() => void load('lifecycle')}
+          onRefreshDeclarations={() => load('declarations')}
+          onRefreshIdentity={() => load('identity')}
+          onLifecycleCompleted={lifecycleCompleted}
+          onLifecycleRefused={lifecycleRefused}
+        />
+      </Activity>
+    )
+  if (embedded !== undefined)
+    return state === 'loading' ? (
+      <DataLoadingState label="Loading MDM enrolment detail" rows={3} />
+    ) : (
+      <DataErrorState
+        subject="MDM enrolment"
+        unchanged="No current enrolment detail is available."
+        action={
+          <PublishedButton onClick={() => void load()}>
+            Retry enrolment
+          </PublishedButton>
+        }
       />
     )
   return (

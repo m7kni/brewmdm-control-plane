@@ -454,6 +454,7 @@ export interface MDMFleetEnrolmentEligibility {
   readonly enrolment: MDMFleetEnrolment
   readonly actions: MDMFleetEnrolmentDetail['actions']
   readonly lostMode: MDMFleetEnrolmentDetail['lostMode']
+  readonly verifiedAgentDeviceId?: string
 }
 export interface MDMFileVaultRevealLocator {
   readonly deviceChannelId: string
@@ -3369,9 +3370,10 @@ function parseMDMFleetEnrolmentActions(rawActions: unknown, state: string, platf
 }
 
 function parseMDMFleetEnrolmentEligibility(value: unknown, expected: string): MDMFleetEnrolmentEligibility {
-  const detail = exactResponseRecord(value, ['enrolment', 'actions', 'lostMode'])
+  const detail = responseRecord(value, ['enrolment', 'actions', 'lostMode'], ['verifiedAgentDeviceId'])
   const enrolment = parseMDMFleetEnrolment(detail.enrolment)
-  if (enrolment.enrolmentId !== expected) throw ConsoleAPIError.invalidResponse()
+  if (enrolment.enrolmentId !== expected || ('verifiedAgentDeviceId' in detail && (!isCanonicalUUID(detail.verifiedAgentDeviceId) || enrolment.platform !== 'macos' || enrolment.enrolmentType !== 'device' || enrolment.state !== 'active' || enrolment.correlation !== 'verified')))
+    throw ConsoleAPIError.invalidResponse()
   parseMDMFleetEnrolmentActions(detail.actions, enrolment.state, enrolment.platform, false)
   if (detail.lostMode !== null) parseMDMFleetLostMode(detail.lostMode, enrolment.state)
   return detail as unknown as MDMFleetEnrolmentEligibility

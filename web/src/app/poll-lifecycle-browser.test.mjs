@@ -337,13 +337,17 @@ test('a scoped device disappearing retires the record without a fleet lookup', a
   const paths = []
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
-    if (path.startsWith('/api/v1/devices')) paths.push(path)
+    if (path.startsWith('/api/v1/devices'))
+      paths.push(path + new URL(request.url()).search)
   })
   responses.delete(source)
   await page.clock.fastForward(30000)
   await expect(heading).toHaveCount(0)
+  // The current record and its identity-only projection share one poll.
+  assert.deepEqual([...paths].sort(), [source, source + '/mdm?view=identity'])
+  paths.length = 0
   await page.clock.fastForward(30000)
-  assert.deepEqual(paths, [source])
+  assert.deepEqual(paths, [])
 })
 
 async function delivery(t) {
