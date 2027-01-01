@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { Input, NativeSelect } from '@m7kni/ui'
+import limits from '../../../../api/cohort-limits.v1.json' with { type: 'json' }
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Button, PageHeader, Table, Timestamp } from '../../components'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
@@ -277,7 +278,9 @@ function PlanRollout({
   const [source, setSource] = useState(sourceId ?? '')
   const [group, setGroup] = useState('')
   const [minutes, setMinutes] = useState('60')
-  const [threshold, setThreshold] = useState('0')
+  const [threshold, setThreshold] = useState(
+    String(limits.rolloutFailurePercentMinimum),
+  )
   const [progression, setProgression] =
     useState<cohort.RolloutProgression>('approval')
   const [review, setReview] = useState<{
@@ -419,8 +422,8 @@ function PlanRollout({
           Minimum wait in minutes
           <Input
             type="number"
-            min={1}
-            max={10080}
+            min={limits.rolloutWaitMinutesMinimum}
+            max={limits.rolloutWaitMinutesMaximum}
             required
             value={minutes}
             onChange={(event) => setMinutes(event.currentTarget.value)}
@@ -430,8 +433,8 @@ function PlanRollout({
           Maximum canary failure percentage
           <Input
             type="number"
-            min={0}
-            max={99}
+            min={limits.rolloutFailurePercentMinimum}
+            max={limits.rolloutFailurePercentMaximum}
             required
             value={threshold}
             onChange={(event) => setThreshold(event.currentTarget.value)}

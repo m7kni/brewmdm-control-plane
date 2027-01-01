@@ -47,6 +47,18 @@ func TestCohortLimitsRejectAmbiguousOrUnsafeAuthority(t *testing.T) {
 			fields["groupLayerPriorityMinimum"] = json.RawMessage(`1`)
 			fields["groupLayerPriorityMaximum"] = json.RawMessage(`-1`)
 		}),
+		"reversed waits": changed(func(fields map[string]json.RawMessage) {
+			fields["rolloutWaitMinutesMaximum"] = json.RawMessage(`0`)
+		}),
+		"wait duration overflow": changed(func(fields map[string]json.RawMessage) {
+			fields["rolloutWaitMinutesMaximum"] = json.RawMessage(`2147483647`)
+		}),
+		"negative failure tolerance": changed(func(fields map[string]json.RawMessage) {
+			fields["rolloutFailurePercentMinimum"] = json.RawMessage(`-1`)
+		}),
+		"all devices may fail": changed(func(fields map[string]json.RawMessage) {
+			fields["rolloutFailurePercentMaximum"] = json.RawMessage(`100`)
+		}),
 		"cleanup zero": changed(func(fields map[string]json.RawMessage) { fields["cleanupItems"] = json.RawMessage(`0`) }),
 		"trailing":     append(append([]byte(nil), cohortLimitsJSON...), []byte(`{}`)...),
 	} {

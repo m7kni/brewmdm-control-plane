@@ -14,6 +14,10 @@
   "operationTimeoutSeconds": 30,
   "lockTimeoutMilliseconds": 2000,
   "cleanupItems": 1000,
+  "rolloutWaitMinutesMinimum": 1,
+  "rolloutWaitMinutesMaximum": 10080,
+  "rolloutFailurePercentMinimum": 0,
+  "rolloutFailurePercentMaximum": 99,
   "groupLayerPriorityMinimum": -2147483648,
   "groupLayerPriorityMaximum": 2147483647
 }

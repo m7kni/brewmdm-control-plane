@@ -68,6 +68,18 @@ func TestConfigurationRolloutReconcilesOnlyApprovedStages(t *testing.T) {
 				t.Fatalf("expansion preview %+v: %v", final.Counts, err)
 			}
 			start := RolloutStart{PilotPreviewID: pilot.ID, FinalPreviewID: final.ID, WaitMinutes: 10, Progression: tc.progression}
+			for _, bounds := range [][2]int{
+				{int(s.limits.RolloutWaitMinutesMinimum) - 1, 0},
+				{int(s.limits.RolloutWaitMinutesMaximum) + 1, 0},
+				{start.WaitMinutes, int(s.limits.RolloutFailurePercentMinimum) - 1},
+				{start.WaitMinutes, int(s.limits.RolloutFailurePercentMaximum) + 1},
+			} {
+				invalid := start
+				invalid.WaitMinutes, invalid.MaximumFailurePercent = bounds[0], bounds[1]
+				if _, err := s.StartRollout(ctx, owner, invalid); !errors.Is(err, ErrInvalid) {
+					t.Fatalf("invalid rollout bounds %v: %v", bounds, err)
+				}
+			}
 			operator := cohortSession(t, h, "operator")
 			if _, err := s.StartRollout(ctx, operator, start); !errors.Is(err, ErrForbidden) {
 				t.Fatalf("operator called start: %v", err)

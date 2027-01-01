@@ -21,6 +21,7 @@ import type {
   OutboundMailView,
   RuntimeSetting,
 } from '../src/features/runtime-settings/runtime-settings-api'
+import cohortLimits from '../../api/cohort-limits.v1.json' with { type: 'json' }
 import securityBaselineFixture from '../../internal/httpapi/testdata/security-baseline/observed.json' with { type: 'json' }
 import adeProfileFixture from '../../internal/mdm/adeprofile/testdata/console/page.json' with { type: 'json' }
 import adeChangeFixture from '../../internal/mdm/adeprofile/testdata/console/change.json' with { type: 'json' }
@@ -18109,6 +18110,26 @@ test('configuration rollout previews both stages before starting a canary', asyn
   await page
     .getByRole('combobox', { name: 'Expansion approval' })
     .selectOption('scheduled')
+  const wait = page.getByRole('spinbutton', { name: 'Minimum wait in minutes' })
+  const tolerance = page.getByRole('spinbutton', {
+    name: 'Maximum canary failure percentage',
+  })
+  await expect(wait).toHaveAttribute(
+    'min',
+    String(cohortLimits.rolloutWaitMinutesMinimum),
+  )
+  await expect(wait).toHaveAttribute(
+    'max',
+    String(cohortLimits.rolloutWaitMinutesMaximum),
+  )
+  await expect(tolerance).toHaveAttribute(
+    'min',
+    String(cohortLimits.rolloutFailurePercentMinimum),
+  )
+  await expect(tolerance).toHaveAttribute(
+    'max',
+    String(cohortLimits.rolloutFailurePercentMaximum),
+  )
   await page.getByRole('button', { name: 'Preview stages' }).click()
   await expect(
     page.getByText('1 canary device in Office canary.'),

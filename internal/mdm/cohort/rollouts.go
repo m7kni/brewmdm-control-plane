@@ -105,8 +105,9 @@ func scanRollout(row pgx.Row) (rolloutState, error) {
 
 func (s *Service) StartRollout(ctx context.Context, session auth.Session, input RolloutStart) (Rollout, error) {
 	if !canonicalid.Valid(input.PilotPreviewID) || !canonicalid.Valid(input.FinalPreviewID) ||
-		input.PilotPreviewID == input.FinalPreviewID || input.WaitMinutes < 1 || input.WaitMinutes > 10080 ||
-		input.MaximumFailurePercent < 0 || input.MaximumFailurePercent > 99 ||
+		input.PilotPreviewID == input.FinalPreviewID ||
+		input.WaitMinutes < int(s.limits.RolloutWaitMinutesMinimum) || input.WaitMinutes > int(s.limits.RolloutWaitMinutesMaximum) ||
+		input.MaximumFailurePercent < int(s.limits.RolloutFailurePercentMinimum) || input.MaximumFailurePercent > int(s.limits.RolloutFailurePercentMaximum) ||
 		(input.Progression != "approval" && input.Progression != "scheduled") {
 		return Rollout{}, ErrInvalid
 	}
