@@ -54,7 +54,7 @@ Business about the devices assigned to its MDM server.
 
 ## Choose an enrolment method
 
-Open **Devices > Add a device**. Choose a platform for the methods it supports,
+Open **Enrolment > Add a device**. Choose a platform for the methods it supports,
 or open [Enrolment links](#send-an-enrolment-link) to invite someone directly.
 
 - **Manual MDM profile** is available for Mac, iPhone or iPad, Apple TV and Apple Vision.
@@ -190,7 +190,7 @@ The enrolment exchange does not create a console account or session.
 Use this for a Mac, iPhone or iPad. You need `mdm.enrolment-links.manage`,
 included in the Owner and Admin roles.
 
-1. Open **Devices > Add a device > Enrolment links**. Choose **Platform**
+1. Open **Enrolment > Add a device > Enrolment links**. Choose **Platform**
    and set **Expiry** to a preset or a custom date and time within the next
    30 days. The default is 24 hours. The 30-day preset expires 60 seconds
    short of 30 days to allow for clock differences.
@@ -222,7 +222,7 @@ User Enrolment, see [account-driven enrolment](#account-driven-enrolment).
    **Limit the enrolment page to directory groups**. An active user must belong
    to at least one listed group. An empty list allows every active user.
 2. Check the [portal routes](../self-hosting/network-and-tls.md#employee-enrolment-portal-routes)
-   on the public origin. In **Devices > Add a device**, select **Mac**, then
+   on the public origin. In **Enrolment > Add a device**, select **Mac**, then
    **Sign-in page**. Use **Open the Mac enrolment page** to get the address
    to share. People sign in at `/enrol` with their work account.
 
@@ -246,7 +246,7 @@ assignment and sync happen before the device checks in. In **All devices**,
 **ADE pending** is still only an assignment. Look for an MDM enrolment there to
 confirm the device joined.
 
-An Owner can choose **Manage ADE token** on **Automated**. Select **Create certificate**
+An Owner can choose **Manage ADE token** in **Enrolment > Automated**. Select **Create certificate**
 and download the public certificate. The private key stays on the instance.
 Upload the certificate to your service in Apple Business and download the server token.
 Choose the `.p7m` file in BrewMDM and select **Check token**. Verify the service name,

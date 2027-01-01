@@ -144,7 +144,7 @@ const (
 	rawCompiledProfileCause            = "server-compiled-profile"
 	payloadEnabledCause                = "payload-enabled-not-true"
 	reservedPatcherDomainCause         = "reserved-patcher-domain"
-	reservedPatcherDomainGuidance      = "Use the App Auto-Patch settings in Settings, Third-Party-Patcher instead."
+	reservedPatcherDomainGuidance      = "Open Software > Third-Party-Patcher to change App Auto-Patch settings."
 )
 
 type mdmProfileRoutes struct {

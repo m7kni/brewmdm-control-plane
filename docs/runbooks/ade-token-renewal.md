@@ -14,7 +14,7 @@ a renewal lands. A device that is already enrolled keeps its management channel.
 
 ## Renew in the console
 
-1. Open **Devices > Automated > Manage ADE token** and confirm your identity if asked.
+1. Open **Enrolment > Automated > Manage ADE token** and confirm your identity if asked.
 2. Choose **Renew token**. For a token previously imported with an external key, choose **Create instance certificate** instead.
 3. Download the public certificate and upload it to the **existing** service in Apple Business. Downloading a replacement token can invalidate the current token.
 4. Choose the encrypted `.p7m` file and select **Check token**. Verify the service ID and Apple Account before choosing **Activate token**.
@@ -73,7 +73,7 @@ console health strip clears when the next alarm read sees the new expiry.
 
 A successful import is not a successful fleet fetch. The import clears the active
 ADE cursors, so the next scheduled sync starts from a full fetch. Confirm the
-sync completes in the ADE devices list under **Devices > Automated**.
+sync completes in the ADE devices list under **Enrolment > Automated**.
 
 ## If the import refuses
 

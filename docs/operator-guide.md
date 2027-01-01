@@ -652,9 +652,9 @@ origin. For Linux, [enrol with a single-use token](guide/getting-started/index.m
 at the origin bound to the agent API for this instance.
 
 If the Mac agent is bound to the separate device origin, the **Agent** method
-under **Devices > Add a device > Mac** explains the restriction. Configure
+under **Enrolment > Add a device > Mac** explains the restriction. Configure
 [pre-authorised enrolment custody](#pre-authorised-enrolment-custody) first.
-As an Owner, go to **Devices > Add a device > Pre-authorisations**, select **New authorisations**
+As an Owner, go to **Enrolment > Pre-authorisations**, select **New authorisations**
 and issue a token. Supply it through the Mac's protected provisioning file before
 running the agent. A token for one Mac and a token for many are supplied the same
 way, without the instance or authorisation ID. Use a release built for the split and provision its agent API

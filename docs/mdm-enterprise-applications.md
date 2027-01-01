@@ -18,7 +18,7 @@ versioned vendor URL for device delivery. Otherwise, the catalogue serves the ve
 See `docs/design/managed-macos-package-catalogue.md` for the admission and delivery
 boundaries.
 
-Open **Library**, then **Signed packages**. A session with `fleet.read` can view items, revision
+Open **Software > Signed packages**. A session with `fleet.read` can view items, revision
 history and promotions, and download the exact stored revision bytes. Creating items, uploading or
 importing revisions, approving and promoting need fleet-wide `software.manage`. Managing
 assignments and self-service offers uses routine `operations.create` authority. Both work on an
@@ -38,7 +38,7 @@ Developer ID trust roots and approved publisher teams. Startup refuses unusable 
 verifier does not contact the network or check revocation. The package signature carries no signing
 time, so the chain must be valid when the package is verified.
 
-Open an item in **Library > Signed packages** to compare the **Package macOS minimum** across
+Open an item in **Software > Signed packages** to compare the **Package macOS minimum** across
 revisions and see the **Active revision macOS minimum** for the promoted revision. A known
 minimum comes from the signed Distribution in that exact installer. **Unknown** means no
 unambiguous minimum was verified, not that every macOS version is supported. The server does not run
@@ -57,7 +57,7 @@ minimum does not guarantee compatibility.
 
 ### Advance a reviewed title
 
-By default, imports stage revisions for manual approval and promotion. In **Library > Signed
+By default, imports stage revisions for manual approval and promotion. In **Software > Signed
 packages**, open an item and read its **Curated import policy**. If the item has a matching
 reviewed feed and an active verified revision, an Owner can choose **Change curated import
 policy**, select **Follow latest verified release**, and save. Complete any identity-provider

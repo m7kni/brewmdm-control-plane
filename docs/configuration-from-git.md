@@ -666,7 +666,7 @@ An assignment that the console made is not changed until you
 
 ### Propose an assignment change in the console
 
-Open the package in **Library > Signed packages** or the app in **Library > Apps**. Each assignment that Git
+Open the package in **Software > Signed packages** or the app in **Software > Apps**. Each assignment that Git
 owns shows **Code-owned** and the commit that last set it. An Owner or Admin
 can choose **Propose a change** beside the assignment. Without a
 [proposal token](#propose-a-dynamic-group-change), it stays read-only. Choose **Save a proposal token** to open the setting.

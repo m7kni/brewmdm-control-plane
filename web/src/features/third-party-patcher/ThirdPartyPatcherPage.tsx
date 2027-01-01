@@ -61,7 +61,7 @@ import { useUnsavedChanges } from '../../components/unsaved-changes'
 const defaultApi = createThirdPartyPatcherApi()
 
 /**
- * Settings > Third-Party-Patcher: the live App Auto-Patch controls, then the
+ * Software > Third-Party-Patcher: the live App Auto-Patch controls, then the
  * revisions for the previous provider. Saving and publishing those record
  * profile bytes for that provider; they do not enable App Auto-Patch.
  */

@@ -74,7 +74,7 @@ For a Linux-only fleet, go straight to [enrolling a Linux machine](#enrol-a-linu
 Apple push, device identity and Automated Device Enrolment (ADE) use separate credentials. Setting up one does not set up the others.
 
 1. As an Owner, open **Settings > Setup** and choose **Set up push certificate**. See [set up Apple push](../apple-mdm-onboarding/index.md#set-up-apple-push). Check the expiry shown in the console after you save it. For a first Mac you have in hand, choose **Enrol a Mac manually**. You can [enrol the Mac](#5-enrol-a-test-device) without an ADE token or an Apple Business device sync.
-2. If you enrol organisation-owned devices through Apple Business, import the ADE token with **Manage ADE token** on **Devices > Automated**. See [Automated Device Enrolment](../apple-mdm-onboarding/index.md#automated-device-enrolment-what-the-console-can-do). Saving a token is not evidence that a device has synced or enrolled, so check that the next full sync succeeds.
+2. If you enrol organisation-owned devices through Apple Business, import the ADE token with **Manage ADE token** on **Enrolment > Automated**. See [Automated Device Enrolment](../apple-mdm-onboarding/index.md#automated-device-enrolment-what-the-console-can-do). Saving a token is not evidence that a device has synced or enrolled, so check that the next full sync succeeds.
 3. To read your organisation’s devices from Apple Business, give the server your [Apple Business API account and key](../self-hosting/apple.md#apple-business-api-account).
 4. If you deliver apps and books, set them up in **Settings > Setup > Set up Apps and Books**. This is optional. See [Apps and Books](../software-delivery/index.md#apps-and-books).
 
@@ -84,7 +84,7 @@ Put the renewals in your calendar now. The [renewal calendar](../self-hosting/re
 
 Enrol one device before you enrol the fleet. For Apple MDM, only a real device proves the device origin, the signing chain and the push path together.
 
-For [a Linux machine](#enrol-a-linux-machine), use the Linux agent. For Apple devices, open **Devices > Add a device** and choose the method that fits the device. [Choose an enrolment method](../apple-mdm-onboarding/index.md#choose-an-enrolment-method) explains each one:
+For [a Linux machine](#enrol-a-linux-machine), use the Linux agent. For Apple devices, open **Enrolment > Add a device** and choose the method that fits the device. [Choose an enrolment method](../apple-mdm-onboarding/index.md#choose-an-enrolment-method) explains each one:
 
 | Method | Use it for |
 | --- | --- |
@@ -109,7 +109,7 @@ For Linux, skip the Apple setup in stage 4. Before you open the enrolment page:
 
 Then install and enrol the agent:
 
-1. Open **Devices > Add a device > Linux** and follow the release link. Check for all four packages, `SHA256SUMS` and the package attestations. The filenames use the release number without the leading `v` in place of `VERSION`. Ubuntu 24.04 and 26.04 use `brewmdm_VERSION_amd64.deb` or `brewmdm_VERSION_arm64.deb`. Fedora 44 uses `brewmdm-VERSION-1.x86_64.rpm` or `brewmdm-VERSION-1.aarch64.rpm`.
+1. Open **Enrolment > Add a device > Linux** and follow the release link. Check for all four packages, `SHA256SUMS` and the package attestations. The filenames use the release number without the leading `v` in place of `VERSION`. Ubuntu 24.04 and 26.04 use `brewmdm_VERSION_amd64.deb` or `brewmdm_VERSION_arm64.deb`. Fedora 44 uses `brewmdm-VERSION-1.x86_64.rpm` or `brewmdm-VERSION-1.aarch64.rpm`.
 2. Back in the console, choose your **Distribution**. For **Agent address**, enter the [address bound to agents](../../operator-guide.md#separate-agent-and-console-origins). In the Compose lab, use the console HTTPS origin. Use a lower-case host name, include any non-default port and omit the trailing slash. Check that the machine trusts the certificate. Run `timedatectl status` on the machine and check that its UTC clock is synchronised with the server before you request a token. A slow clock can make a valid certificate or enrolment challenge appear too new.
 3. Choose **Copy commands**. Run the block in Bash as an ordinary user with sudo, curl, systemd and a signed-in GitHub CLI. It selects the local architecture, checks the checksum and verifies that the release workflow built the package before installing it. Stop on any error. Keep RPM signature checks enabled. Use Fedora only where the local policy accepts the unsigned RPM.
 4. Leave the hidden prompt open on the machine. In the console, select the target group. Someone with permission to approve device enrolments chooses **Issue Linux token**. This authorises one machine for one hour. Choose **Copy token** and paste only into the prompt. Clear the clipboard afterwards. Keep the page open until the machine joins.
@@ -117,7 +117,7 @@ Then install and enrol the agent:
 
 | What you see | What to do |
 | --- | --- |
-| The token expired, was revoked or was lost | Match the authorisation ID in **Devices > Add a device > Pre-authorisations**. Check the expiry time even if the row still says active. Revoke an unused token before replacing it. Check All devices before retrying a used token. |
+| The token expired, was revoked or was lost | Match the authorisation ID in **Enrolment > Pre-authorisations**. Check the expiry time even if the row still says active. Revoke an unused token before replacing it. Check All devices before retrying a used token. |
 | The token was used but the machine is missing | Run `sudo brewmdm status` and check **All devices** again. If the server ended enrolment, check the clocks before trying again. If neither side has an enrolment, issue a fresh token. |
 | The machine already has an enrolment | Run `sudo brewmdm status`. Reinstalling the package preserves the identity. A second enrolment cannot replace it. |
 | The machine is leaving the fleet | In **All devices**, select only that machine, choose **Retire**, check the name and device ID, then choose **Retire exact selection**. Open **Filters** and select **Retired only** to find the record. **Actions > Revoke device** on the record ends access without marking the machine retired. Both leave local status showing the stored enrolment. |

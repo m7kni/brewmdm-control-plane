@@ -141,7 +141,7 @@ func TestMDMProfileUploadSendsPatcherSettingsToTheirPage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			wantRefusal(t, rawUploadRefusal(t, hostileRefusalProfile(t, []string{tc.payloadType}, tc.keys)), map[string]string{
 				"error": "invalid-request", "cause": "reserved-patcher-domain", "parameter": tc.field, "domain": tc.domain,
-				"guidance": "Use the App Auto-Patch settings in Settings, Third-Party-Patcher instead.",
+				"guidance": "Open Software > Third-Party-Patcher to change App Auto-Patch settings.",
 			})
 		})
 	}
@@ -158,7 +158,10 @@ func TestCustomPreferenceRouteSendsPatcherSettingsToTheirPage(t *testing.T) {
 	response := httptest.NewRecorder()
 	customPreferenceRouter(t, service).ServeHTTP(response, customPreferenceRequest(customPreferenceBody))
 	body := decodeRefusalBody(t, response)
-	wantRefusal(t, body, map[string]string{"cause": "reserved-patcher-domain", "parameter": "domain", "domain": "xyz.techitout.appAutoPatch"})
+	wantRefusal(t, body, map[string]string{
+		"cause": "reserved-patcher-domain", "parameter": "domain", "domain": "xyz.techitout.appAutoPatch",
+		"guidance": "Open Software > Third-Party-Patcher to change App Auto-Patch settings.",
+	})
 	document := map[string]any{"paths": map[string]any{}, "components": map[string]any{"securitySchemes": map[string]any{}, "schemas": map[string]any{}}}
 	addMDMProfileUploadOpenAPI(document)
 	addMDMCustomPreferenceOpenAPI(document)

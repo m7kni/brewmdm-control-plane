@@ -20,7 +20,7 @@ const enrolmentWork = (parameters: URLSearchParams) =>
 type EnrolmentWork = 'retire' | 'refusals' | 'correlation' | 'issued'
 
 // This tab lists device enrolments without a linked BrewMDM agent.
-// Devices > Add a device owns the profile downloads. The review actions open
+// Enrolment > Add a device owns the profile downloads. The review actions open
 // in drawers alongside the list.
 export function MDMEnrolmentsBody({
   eyebrow,

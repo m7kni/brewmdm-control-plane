@@ -1107,6 +1107,80 @@ async function openDeviceDiagnostics(page) {
     .click()
 }
 
+test('scoped Auditor opens Diagnostics from inventory and reads one permitted group', async ({
+  page,
+}) => {
+  const groupId = '11111111-1111-4111-8111-111111111111'
+  const requests = []
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '44444444-4444-4444-8444-444444444444',
+        displayName: 'Fixture scoped Auditor',
+        role: 'auditor',
+        ownerAuthority: false,
+        scope: 'general',
+        deviceGroupScoped: true,
+        capabilities: roles.auditor,
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.route(
+    (url) => /\/diagnostics-levels(?:\/|$)/u.test(url.pathname),
+    (route) => {
+      const path = new URL(route.request().url()).pathname
+      requests.push([route.request().method(), path])
+      if (path === '/api/v1/device-groups/' + groupId + '/diagnostics-levels') {
+        return route.fulfill({
+          json: {
+            levels: {
+              daemon: 'debug',
+              containment: 'info',
+              rootHelper: 'info',
+            },
+            issuedAt: Date.parse(at) / 1000,
+            expiresAt: Date.parse(at) / 1000 + 1800,
+            source: 'group',
+          },
+        })
+      }
+      return route.fulfill({ status: 403, json: { error: 'forbidden' } })
+    },
+  )
+  await page.goto('/devices')
+  await openDeviceDiagnostics(page)
+  await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
+  await expect(
+    page.getByRole('heading', { name: 'Check group or device diagnostics' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Set diagnostics levels' }),
+  ).toHaveCount(0)
+  const lookup = page.getByRole('group', { name: 'Diagnostics target' })
+  await lookup
+    .getByRole('checkbox', { name: 'Select Canary endpoints' })
+    .check()
+  await page.getByRole('button', { name: 'Check diagnostics levels' }).click()
+  await expect(page.getByText('Checked group: Canary endpoints')).toBeVisible()
+  await expect(page.getByText('debug', { exact: true })).toBeVisible()
+  expect(requests).toEqual([
+    ['GET', '/api/v1/device-groups/' + groupId + '/diagnostics-levels'],
+  ])
+  await expect(
+    page.getByText(
+      'You can inspect overrides for your assigned groups and devices below.',
+      { exact: false },
+    ),
+  ).toBeVisible()
+})
+
 test('group-limited diagnostics manager can set group and device overrides without fleet defaults', async ({
   page,
 }) => {

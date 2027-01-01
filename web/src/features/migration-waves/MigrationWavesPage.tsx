@@ -15,7 +15,7 @@ import {
   type TableColumn,
 } from '../../components'
 import { DocumentationLink } from '../../components/documentation-link'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { movingFromAnotherMDMHref } from '../../lib/runbook-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
@@ -54,6 +54,7 @@ const columns: readonly TableColumn<MigrationWaveSummary>[] = [
 
 /** The two ways a device moves, for someone who has no wave yet. */
 export function MovingPaths({ canManage }: { readonly canManage: boolean }) {
+  const canAddDevice = consoleLinkVisible('fleet-enrollment', useCapabilities())
   return (
     <Panel>
       <h2>Move devices from another MDM</h2>
@@ -63,9 +64,15 @@ export function MovingPaths({ canManage }: { readonly canManage: boolean }) {
         using it accepts the move.
       </p>
       <p>
-        <strong>Enrol by hand.</strong> For any other device, remove the old
-        management, then choose a method in{' '}
-        <Link to={consoleHref('fleet-enrollment')}>Add a device</Link>.
+        <strong>Enrol by hand.</strong> For any other device,{' '}
+        {canAddDevice ? (
+          <>
+            remove the old management, then choose a method in{' '}
+            <Link to={consoleHref('fleet-enrollment')}>Add a device</Link>.
+          </>
+        ) : (
+          'ask an administrator who can approve devices to arrange enrolment.'
+        )}
       </p>
       <p>
         {canManage
@@ -81,7 +88,7 @@ export function MovingPaths({ canManage }: { readonly canManage: boolean }) {
   )
 }
 
-/** Devices > Move from another MDM: the waves and how far each has got. */
+/** Enrolment > Move from another MDM: the waves and how far each has got. */
 export function MigrationWavesBody({
   api = defaultApi,
   eyebrow,

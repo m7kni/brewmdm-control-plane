@@ -287,7 +287,7 @@ Use this flow for a Mac already running the BrewMDM agent for your instance.
 It does not enrol the Mac in Apple MDM or provide a public installer. Sign in
 with permission to approve device enrolments.
 
-1. Open **Devices > Add a device > Mac > Agent**. The claim appears under
+1. Open **Enrolment > Add a device > Mac > Agent**. The claim appears under
    **Waiting for approval** after the agent proves its identity.
 2. Enter the full enrolment code shown on the Mac in **Search claims** to find
    its claim. If it does not appear, clear any other filters, refresh and check
