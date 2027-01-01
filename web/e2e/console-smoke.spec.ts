@@ -10182,6 +10182,11 @@ for (const scope of ['fleet', 'group'] as const) {
       installedApplications: null,
       lostMode: null,
       settingsCommands: null,
+      actions: mdmDetailFixture.actions.map((item) =>
+        item.action === 'restart'
+          ? { ...item, available: true, reason: null }
+          : item,
+      ),
     }
     const identities = `/api/v1/devices/${device.id}/mdm`
     let forward: string | null = enrolmentId
@@ -10254,6 +10259,54 @@ for (const scope of ['fleet', 'group'] as const) {
     await page.goto(canonical)
     await expect(connections.getByRole('listitem')).toHaveCount(2)
 
+    if (scope === 'fleet') {
+      const keys: string[] = []
+      await page.route(
+        '**/api/v1/mdm/enrolments/*/remote-operations',
+        (route) => {
+          keys.push(route.request().headers()['idempotency-key'] ?? '')
+          return route.abort('failed')
+        },
+      )
+      const poll = () =>
+        page.evaluate(() =>
+          document.dispatchEvent(new Event('visibilitychange')),
+        )
+      await page
+        .getByRole('button', { name: 'MDM actions', exact: true })
+        .click()
+      await page
+        .getByRole('region', { name: 'MDM record evidence' })
+        .getByRole('button', { name: 'Restart', exact: true })
+        .click()
+      const dialog = page.getByRole('dialog', { name: 'Restart device?' })
+      const restart = dialog.getByRole('button', {
+        name: 'Restart',
+        exact: true,
+      })
+      await restart.click()
+      await expect(dialog.getByRole('status')).toContainText(
+        'The queue result is unknown.',
+      )
+      reverse = undefined
+      await poll()
+      await expect(connections).toHaveCount(0)
+      await expect(dialog).toBeHidden()
+      await expect(
+        page.getByRole('region', { name: 'MDM record evidence' }),
+      ).toHaveCount(0)
+      reverse = device.id
+      await poll()
+      await expect(connections).toBeVisible()
+      await expect(dialog.getByRole('status')).toContainText(
+        'The queue result is unknown.',
+        { timeout: 3000 },
+      )
+      await restart.click()
+      await expect.poll(() => keys.length).toBe(2)
+      expect(keys[0]).toBeTruthy()
+      expect(keys[1]).toBe(keys[0])
+    }
     forward = null
     await page.goto(native)
     await expect(page).toHaveURL(`${localOrigin}${native}`)

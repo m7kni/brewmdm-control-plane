@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createOwnerApiClient,
   type MDMFleetEnrolmentDetail,
@@ -66,27 +66,31 @@ export function useVerifiedDeviceWorkspace(
     record: object
     link: Link
   } | null>(null)
-  const read = async (options: ConsoleReadOptions) => {
-    if (id === undefined || currentRecord === null) return
-    const request = ++visit.current
-    const link = await readLink(source, id, options).catch((): Link => ({
-      kind: 'uncertain',
-    }))
-    if (request === visit.current)
-      setResult({
-        source,
-        id,
-        session: sessionIdentity,
-        record: currentRecord,
-        link,
-      })
-  }
+  const read = useCallback(
+    async (options: ConsoleReadOptions) => {
+      if (id === undefined || currentRecord === null) return
+      const request = ++visit.current
+      const link = await readLink(source, id, options).catch((): Link => ({
+        kind: 'uncertain',
+      }))
+      if (request === visit.current)
+        setResult({
+          source,
+          id,
+          session: sessionIdentity,
+          record: currentRecord,
+          link,
+        })
+    },
+    [source, id, sessionIdentity, currentRecord],
+  )
   useEffect(() => {
-    void read({})
-    return () => {
+    const invalidate = () => {
       visit.current++
     }
-  }, [source, id, sessionIdentity, currentRecord])
+    void read({})
+    return invalidate
+  }, [read])
   useConsolePoll(read, id !== undefined && currentRecord !== null)
   return result?.source === source &&
     result.id === id &&

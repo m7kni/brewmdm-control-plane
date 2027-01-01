@@ -138,6 +138,7 @@ export function DeviceDetailPage() {
   const { deviceId } = useParams()
   const { search, hash } = useLocation()
   const {
+    sessionIdentity,
     role,
     administrativeAuthority,
     deviceDataErasureAuthority,
@@ -200,6 +201,26 @@ export function DeviceDetailPage() {
   const workspaceLink = useVerifiedDeviceWorkspace('agent', deviceId, macRecord)
   const linkedMDM =
     workspaceLink?.kind === 'verified' ? workspaceLink.mdm : null
+  // Keep a single visit across an interrupted proof. No evidence or controls
+  // are shown until the same pairing is independently confirmed again.
+  const [visit, setVisit] = useState<{
+    session: object
+    id: string
+    detail: MDMFleetEnrolmentDetail
+  } | null>(null)
+  const mdmVisit =
+    macRecord && deviceId && linkedMDM
+      ? visit?.detail === linkedMDM &&
+        visit.id === deviceId &&
+        visit.session === sessionIdentity
+        ? visit
+        : { session: sessionIdentity, id: deviceId, detail: linkedMDM }
+      : macRecord &&
+          visit?.id === deviceId &&
+          visit?.session === sessionIdentity
+        ? visit
+        : null
+  if (mdmVisit !== visit) setVisit(mdmVisit)
   const { status: liveStatus, received } = useLivePage(
     hasCapability('fleet.read') &&
       workspace !== null &&
@@ -585,19 +606,23 @@ export function DeviceDetailPage() {
                 </aside>
               </div>
             )
-          if (linkedMDM === null) return agent
+          if (mdmVisit === null) return agent
           return (
             <>
               <section aria-label="BrewMDM agent record evidence">
                 <h2>BrewMDM agent</h2>
                 {agent}
               </section>
-              <section aria-label="MDM record evidence">
+              <section aria-label="MDM record evidence" hidden={!linkedMDM}>
                 <h2>MDM</h2>
                 <Suspense
                   fallback={<DataLoadingState label="Loading MDM record" />}
                 >
-                  <VerifiedMDMRecordTab detail={linkedMDM} tab={tab} />
+                  <VerifiedMDMRecordTab
+                    detail={mdmVisit.detail}
+                    verified={linkedMDM !== null}
+                    tab={tab}
+                  />
                 </Suspense>
               </section>
             </>

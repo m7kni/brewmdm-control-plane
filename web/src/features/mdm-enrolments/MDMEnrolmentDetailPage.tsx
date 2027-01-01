@@ -1,4 +1,5 @@
 import {
+  Activity,
   useCallback,
   useEffect,
   useId,
@@ -1378,17 +1379,19 @@ export function MDMEnrolmentDetailPage() {
 }
 
 export function VerifiedMDMRecordTab({
+  verified,
   detail,
   tab,
 }: {
   readonly detail: MDMFleetEnrolmentDetail
+  readonly verified: boolean
   readonly tab: DeviceRecordTabId
 }) {
   return (
     <EnrolmentDetail
       key={detail.enrolment.enrolmentId}
       enrolmentId={detail.enrolment.enrolmentId}
-      embedded={{ detail, tab }}
+      embedded={{ detail, tab, verified }}
     />
   )
 }
@@ -1399,6 +1402,7 @@ function EnrolmentDetail({
 }: {
   readonly enrolmentId: string | undefined
   readonly embedded?: {
+    readonly verified: boolean
     readonly detail: MDMFleetEnrolmentDetail
     readonly tab: DeviceRecordTabId
   }
@@ -1494,17 +1498,18 @@ function EnrolmentDetail({
     },
     [enrolmentId],
   )
+  const standalone = embedded === undefined
   useEffect(() => {
     const current = { active: true, generation: 0 }
     visit.current = current
     void Promise.resolve().then(() => {
-      if (embedded === undefined && current.active && current.generation === 0)
+      if (standalone && current.active && current.generation === 0)
         void load()
     })
     return () => {
       current.active = false
     }
-  }, [load, embedded === undefined])
+  }, [load, standalone])
   const run = async (action: string) => {
     const current = visit.current
     if (
@@ -1617,26 +1622,28 @@ function EnrolmentDetail({
     detail.enrolment.enrolmentId === enrolmentId
   )
     return (
-      <EnrolmentRecord
-        detail={detail}
-        embeddedTab={embedded?.tab}
-        workspaceUncertain={workspaceLink?.kind === 'uncertain'}
-        busy={busy}
-        setBusy={setBusy}
-        notice={notice}
-        setNotice={showNotice}
-        destructive={destructive}
-        setDestructive={setDestructive}
-        lifecycleNotice={lifecycleNotice}
-        onRun={(action) => void run(action)}
-        onConfirmPower={confirmPower}
-        onRefresh={() => void load()}
-        onNameSaved={() => void load('lifecycle')}
-        onRefreshDeclarations={() => load('declarations')}
-        onRefreshIdentity={() => load('identity')}
-        onLifecycleCompleted={lifecycleCompleted}
-        onLifecycleRefused={lifecycleRefused}
-      />
+      <Activity mode={embedded?.verified === false ? 'hidden' : 'visible'}>
+        <EnrolmentRecord
+          detail={detail}
+          embeddedTab={embedded?.tab}
+          workspaceUncertain={workspaceLink?.kind === 'uncertain'}
+          busy={busy || embedded?.verified === false}
+          setBusy={setBusy}
+          notice={notice}
+          setNotice={showNotice}
+          destructive={destructive}
+          setDestructive={setDestructive}
+          lifecycleNotice={lifecycleNotice}
+          onRun={(action) => void run(action)}
+          onConfirmPower={confirmPower}
+          onRefresh={() => void load()}
+          onNameSaved={() => void load('lifecycle')}
+          onRefreshDeclarations={() => load('declarations')}
+          onRefreshIdentity={() => load('identity')}
+          onLifecycleCompleted={lifecycleCompleted}
+          onLifecycleRefused={lifecycleRefused}
+        />
+      </Activity>
     )
   if (embedded !== undefined)
     return state === 'loading' ? (
