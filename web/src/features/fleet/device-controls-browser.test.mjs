@@ -404,10 +404,19 @@ test(
             ],
             statusAfterClearance: 'not-evaluated',
             smartGroupChanges: [
+              ...(executionId === first
+                ? [
+                    {
+                      groupId: '11991199-1199-4199-8199-119911991199',
+                      groupName: 'Breach response',
+                      change: 'leave',
+                    },
+                  ]
+                : []),
               {
-                groupId: '11991199-1199-4199-8199-119911991199',
-                groupName: 'Breach response',
-                change: 'leave',
+                groupId: '22992299-2299-4299-8299-229922992299',
+                groupName: 'Directory team',
+                change: 'unavailable',
               },
             ],
           },
@@ -480,6 +489,10 @@ test(
       drawer.getByText(/test\/tap\/unexpected.*Installed/u),
     ).toBeVisible()
     await expect(drawer.getByText('Leave Breach response')).toBeVisible()
+    const unavailable = drawer.getByText(
+      'Directory team · Membership prediction unavailable',
+    )
+    await expect(unavailable).toBeVisible()
     await expect(clear).toBeDisabled()
     await input.fill('Initial review')
     await clear.click()
@@ -487,6 +500,12 @@ test(
       'The active breach changed',
     )
     await expect(drawer.getByText('Install latest/fixture/app')).toBeVisible()
+    await expect(drawer.getByText('Leave Breach response')).toHaveCount(0)
+    await expect(unavailable).toBeVisible()
+    await expect(drawer.getByText(/No membership changes/u)).toHaveCount(0)
+    await expect(
+      drawer.getByText(/Directory data is unavailable/u),
+    ).toBeVisible()
     await expect(input).toHaveValue('')
     await expect(clear).toBeDisabled()
     await input.fill('Latest inventory checked')

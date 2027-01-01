@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -195,5 +196,122 @@ func TestBreachReviewAndReportsUseSamePostClearanceState(t *testing.T) {
 		if report.status == "non-compliant" && (projected.LatestViolation == nil || projected.LatestViolation.ExecutionID != executionID) {
 			t.Fatalf("accept %s did not activate the new breach", report.outcome)
 		}
+	}
+}
+
+func TestBreachReviewSurvivesUnavailableDirectory(t *testing.T) {
+	t.Parallel()
+	h := startComplianceSchema(t)
+	ctx, pool := t.Context(), h.ApplicationPool()
+	owner := seedComplianceOwner(ctx, t, h, "owner", "general", "active", "live")
+	auditor := seedComplianceOwner(ctx, t, h, "auditor", "general", "active", "live")
+	authority := seedComplianceAuthority(ctx, t, h)
+	service := NewService(pool, audit.NewPostgresAppender())
+	token := endpoint.SessionTokenDigest(authority.tokenDigest)
+	device, breach := authority.deviceID, uuid.NewString()
+	if _, err := service.Accept(ctx, token, containmentReport(t, breach, "containment-breach", nil)); err != nil {
+		t.Fatal(err)
+	}
+	smart := groups.NewService(pool, groups.Limits{
+		PageItems: 10, CursorUTF8Bytes: 100, ResponseBytes: 65536, NameUTF8Bytes: 128,
+		DescriptionUTF8Bytes: 1024, MaximumTargets: 10,
+	})
+	save := func(name string, rule groups.Rule) string {
+		t.Helper()
+		digest := sha256.Sum256([]byte(name))
+		g, err := smart.Create(ctx, groups.CreateInput{UserID: owner.UserID, SessionID: owner.ID, Name: name, EndpointIDs: []string{device},
+			IdempotencyDigest: digest[:], RequestFingerprint: digest[:]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := smart.SetRule(ctx, groups.SetRuleInput{UserID: owner.UserID, SessionID: owner.ID, GroupID: g.Group.ID, Rule: rule}); err != nil {
+			t.Fatal(err)
+		}
+		return g.Group.ID
+	}
+	policy := groups.Rule{Predicate: &groups.Predicate{Fact: "policy_conformance", Op: "equals", Value: "non-compliant"}}
+	directory := groups.Rule{Predicate: &groups.Predicate{Fact: "external_group", Op: "present", Value: uuid.NewString()}}
+	mixed := save("Mixed", groups.Rule{Any: []groups.Rule{policy, directory}})
+	save("Dependent", groups.Rule{Predicate: &groups.Predicate{Fact: "device_group", Op: "present", Value: mixed}})
+	save("Independent", policy)
+	save("Unrelated", directory)
+	provider := uuid.New()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO external_device_metadata_provider_configurations
+	    (id,provider_kind,tenant_id,client_id,secret_reference,secret_version,enabled,revision,created_at,updated_at)
+	    VALUES ($1,'microsoft_intune_graph',$2,$3,$4,1,true,1,now()-interval '4 days',now())`, provider, uuid.New(), uuid.New(), "secret://external-device-metadata/"+provider.String())
+	syncDirectory := func(age time.Duration) {
+		t.Helper()
+		run, snapshot := uuid.New(), uuid.New()
+		at := time.Now().UTC().Add(-age)
+		digest := sha256.Sum256(run[:])
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err = tx.Exec(ctx, `SET CONSTRAINTS ALL DEFERRED`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO external_device_metadata_sync_runs
+		    (id,provider_configuration_id,started_at,finished_at,outcome,snapshot_id,source_digest)
+		    VALUES ($1,$2,$3,$3,'succeeded',$4,$5)`, run, provider, at, snapshot, digest[:]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO external_device_metadata_snapshots
+		    (id,provider_configuration_id,sync_run_id,retrieved_at,published_at,source_digest,record_count)
+		    VALUES ($1,$2,$3,$4,$4,$5,0)`, snapshot, provider, run, at, digest[:]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.Exec(ctx, `UPDATE external_device_metadata_provider_configurations SET current_snapshot_id=$2 WHERE id=$1`, provider, snapshot); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(stage, want string) {
+		t.Helper()
+		review, err := service.ReviewBreach(ctx, owner, device, smart)
+		if err != nil || review.ExecutionID != breach || review.StatusAfterClearance != "not-evaluated" || len(review.Changes) != 1 {
+			t.Fatalf("%s directory blocked breach review: %v", stage, err)
+		}
+		seen := map[string]string{}
+		for _, change := range review.SmartGroupChanges {
+			seen[change.GroupName] = change.Change
+		}
+		if len(review.SmartGroupChanges) != 3 || seen["Independent"] != "leave" || seen["Mixed"] != want || seen["Dependent"] != want {
+			t.Fatalf("%s directory changes: %v", stage, seen)
+		}
+	}
+	syncDirectory(73 * time.Hour)
+	check("stale", "unavailable")
+	syncDirectory(time.Hour)
+	check("recovered", "leave")
+	exec(`UPDATE external_device_metadata_provider_configurations SET enabled=false WHERE id=$1`, provider)
+	check("disabled", "unavailable")
+	exec(`UPDATE external_device_metadata_provider_configurations SET enabled=true WHERE id=$1`, provider)
+	exec(`INSERT INTO external_device_metadata_sync_runs (id,provider_configuration_id,started_at,finished_at,outcome,failure_class)
+	    VALUES ($1,$2,now(),now(),'failed','provider-unavailable')`, uuid.New(), provider)
+	check("failed", "unavailable")
+	if _, err := service.ReviewBreach(ctx, auditor, device, smart); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("auditor review: %v", err)
+	}
+	old := breach
+	breach = uuid.NewString()
+	if _, err := service.Accept(ctx, token, containmentReport(t, breach, "containment-breach", nil)); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.ClearBreach(ctx, owner, device, old, "Reviewed changes"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("old review: %v", err)
+	}
+	check("still failed", "unavailable")
+	if err := service.ClearBreach(ctx, owner, device, breach, "Reviewed changes"); err != nil {
+		t.Fatal(err)
 	}
 }

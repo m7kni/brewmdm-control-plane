@@ -7063,3 +7063,43 @@ test('getMDMEnrolment eligibility view requests ?view=eligibility and parses str
     )
   }
 })
+
+test('Homebrew breach review accepts previous predictions and refuses ambiguous membership results', async () => {
+  const read = (smartGroupChanges: unknown) =>
+    createOwnerApiClient({
+      cookies: () => csrfCookie,
+      fetch: async () =>
+        Response.json({
+          executionId: deviceID,
+          outcome: 'containment-breach',
+          acceptedAt: '2026-10-28T10:00:00Z',
+          operation: 'install',
+          targetKind: 'formula',
+          targetIdentity: 'fixture',
+          inventoryCollectedAt: null,
+          changes: [],
+          statusAfterClearance: 'not-evaluated',
+          smartGroupChanges,
+        }),
+    }).reviewHomebrewBreach(deviceID)
+  const group = { groupId: deviceID, groupName: 'Directory team' }
+  for (const change of ['join', 'leave', 'unavailable']) {
+    const changes = [{ ...group, change }]
+    assert.deepEqual((await read(changes)).smartGroupChanges, changes)
+  }
+  assert.deepEqual((await read([])).smartGroupChanges, [])
+  for (const invalid of [
+    null,
+    undefined,
+    [group],
+    [{ ...group, change: 'ignored' }],
+    [{ ...group, change: 'unavailable', raw: true }],
+  ]) {
+    await assert.rejects(
+      read(invalid),
+      (error: unknown) =>
+        error instanceof ConsoleAPIError &&
+        error.cause.kind === 'invalid-response',
+    )
+  }
+})

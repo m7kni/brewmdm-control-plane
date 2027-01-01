@@ -15,11 +15,18 @@ import (
 
 type breachRouteStub struct {
 	ownerWaveTwoServiceStub
-	clear func(auth.Session, string, string, string) error
+	reviewErr *error
+	clear     func(auth.Session, string, string, string) error
 }
 
 func (stub breachRouteStub) ReviewBreach(context.Context, auth.Session, string, *groups.Service) (compliance.BreachReview, error) {
-	return compliance.BreachReview{Violation: compliance.Violation{ExecutionID: "98112142-5e78-4816-a703-bf49d945a3f6"}}, nil
+	if *stub.reviewErr != nil {
+		return compliance.BreachReview{}, *stub.reviewErr
+	}
+	return compliance.BreachReview{
+		Violation:         compliance.Violation{ExecutionID: "98112142-5e78-4816-a703-bf49d945a3f6"},
+		SmartGroupChanges: []groups.ConformanceChange{{GroupID: "11991199-1199-4199-8199-119911991199", GroupName: "Directory team", Change: "unavailable"}},
+	}, nil
 }
 
 func (stub breachRouteStub) ClearBreach(_ context.Context, actor auth.Session, device, execution, reason string) error {
@@ -36,8 +43,10 @@ func TestOwnerWaveTwoHomebrewBreachRequiresBrowserTransport(t *testing.T) {
 	setup := ownerWaveTwoRouteConfigForTest(session)
 	config := setup.Config()
 	var mutations int
+	var reviewErr error
 	config.Compliance = breachRouteStub{
 		ownerWaveTwoServiceStub: setup.Service,
+		reviewErr:               &reviewErr,
 		clear: func(actor auth.Session, deviceID, executionID, reason string) error {
 			mutations++
 			if actor != session || deviceID != device || executionID != execution || reason != "Reviewed changes" {
@@ -54,8 +63,19 @@ func TestOwnerWaveTwoHomebrewBreachRequiresBrowserTransport(t *testing.T) {
 	addOwnerWaveTwoCredentials(read)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, read)
-	if response.Code != 200 || !strings.Contains(response.Body.String(), execution) {
+	if response.Code != 200 || !strings.Contains(response.Body.String(), execution) || !strings.Contains(response.Body.String(), `"change":"unavailable"`) {
 		t.Fatalf("review returned %d", response.Code)
+	}
+	for _, failure := range []struct {
+		err  error
+		code int
+	}{{compliance.ErrUnavailable, 503}, {compliance.ErrForbidden, 403}} {
+		reviewErr = failure.err
+		response = httptest.NewRecorder()
+		router.ServeHTTP(response, read.Clone(t.Context()))
+		if response.Code != failure.code || strings.Contains(response.Body.String(), execution) {
+			t.Fatalf("failed review returned %d, want %d without evidence", response.Code, failure.code)
+		}
 	}
 	for _, tc := range []struct {
 		name   string
