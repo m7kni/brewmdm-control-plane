@@ -600,6 +600,7 @@ function OperationLists() {
                   variant="ghost"
                   size="sm"
                   onClick={() => void load()}
+                  focusableWhenDisabled
                   disabled={state === 'loading' || incrementalLoading}
                 >
                   <ArrowsClockwiseIcon aria-hidden="true" />

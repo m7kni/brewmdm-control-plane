@@ -52,7 +52,7 @@ function RefreshGlyph() {
 
 export function RefreshButton({ disabled, onClick }: RefreshButtonProps) {
   return (
-    <Button variant="ghost" size="sm" disabled={disabled} onClick={onClick}>
+    <Button variant="ghost" size="sm" loading={disabled} onClick={onClick}>
       <RefreshGlyph />
       Refresh
     </Button>

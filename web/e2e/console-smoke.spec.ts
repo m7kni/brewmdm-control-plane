@@ -3463,6 +3463,113 @@ test('Git plan apply confirms named deletions and app removals before submitting
   expect(requests[1]).toEqual(requests[0])
 })
 
+test('shell keyboard keeps fragment tools, draft and history intact', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/devices')
+    for (const [fragment, label] of [
+      ['compare-exports', 'Compare Git exports'],
+      ['compare-groups', 'Compare groups from GitHub'],
+    ] as const) {
+      const url = '/library/change-review#' + fragment
+      await page.goto(url)
+      await expect(
+        page.getByRole('heading', { name: label, exact: true }),
+      ).toBeVisible()
+      const skip = page.getByRole('link', { name: /^Skip to/ })
+      await expect(skip).toHaveCount(1)
+      const field = page.getByRole('textbox', { name: 'GitHub repository' })
+      if (fragment === 'compare-groups') await field.fill('sample/fixture')
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement)
+          document.activeElement.blur()
+        window.getSelection()?.removeAllRanges()
+      })
+      if (fragment === 'compare-exports') {
+        await page.keyboard.press('Tab')
+        await expect(skip).toBeFocused()
+      } else await skip.focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('main')).toBeFocused()
+      await expect(page).toHaveURL(url)
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('main').locator(':focus')).toHaveCount(1)
+      if (fragment === 'compare-groups')
+        await expect(field).toHaveValue('sample/fixture')
+      await page.goBack()
+      await expect(page).toHaveURL('/devices')
+    }
+  }
+})
+
+test('shell keyboard dismisses toolbar and account menus consistently', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await page.goto('/devices')
+  const account = page.locator('summary.session-menu__summary:visible')
+  const menus = [
+    'Filters',
+    'Saved views',
+    'Columns',
+    'Export',
+    'More actions',
+  ].map((name) =>
+    page
+      .locator('#console-content summary:visible')
+      .filter({ hasText: new RegExp('^' + name + '$', 'u') }),
+  )
+  menus.push(account)
+  const closed = async (control: Locator) =>
+    expect(control.locator('..')).toHaveJSProperty('open', false)
+  for (const menu of menus) {
+    await menu.click()
+    await expect(menu.locator('..')).toHaveJSProperty('open', true)
+    await page.keyboard.press('Escape')
+    await closed(menu)
+    await expect(menu).toBeFocused()
+    await menu.click()
+    await page
+      .getByRole('heading', { name: 'All devices', exact: true })
+      .click()
+    await closed(menu)
+    await menu.click()
+    await page.keyboard.press('Shift+Tab')
+    await closed(menu)
+  }
+  await menus[0].click()
+  await account.click()
+  await closed(menus[0])
+  await expect(account.locator('..')).toHaveJSProperty('open', true)
+})
+
+test('shell keyboard keeps focus after refresh and moves to the searched page title', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  for (const path of ['/devices', '/activity', '/compliance']) {
+    await page.goto(path)
+    const refresh = page
+      .getByRole('button', { name: 'Refresh', exact: true })
+      .first()
+    await expect(refresh).toBeEnabled()
+    await refresh.focus()
+    await page.keyboard.press('Enter')
+    await expect(refresh).toBeEnabled()
+    await expect(refresh).toBeFocused()
+  }
+  await page.keyboard.press('Control+k')
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  await palette.getByRole('combobox').fill('compare git exports')
+  await palette.getByRole('option', { name: /Change review/u }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Change review', exact: true }),
+  ).toBeFocused()
+})
+
 test('Change review lives in Library, is searchable and keeps old Git links', async ({
   page,
 }) => {

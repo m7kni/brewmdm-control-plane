@@ -13,7 +13,13 @@ import {
   ClockIcon,
   WarningIcon,
 } from '@phosphor-icons/react'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router'
+import {
+  Link,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+} from 'react-router'
 import { useCapabilities } from '../auth/CapabilityContext'
 import { PageHeader } from '../components/page-header'
 import { PageHeaderSlot } from '../components/page-header-slot'
@@ -105,11 +111,67 @@ export function AppShell() {
   )
 }
 
+// These native disclosures contain forms and checkboxes. Keep them mounted
+// when closed so an unfinished filter or saved view survives dismissal.
+function watchToolbarMenus() {
+  const openMenus = () =>
+    document.querySelectorAll<HTMLDetailsElement>(
+      'details[data-console-menu][open]',
+    )
+  const outside = (event: Event) => {
+    for (const menu of openMenus()) {
+      if (!event.composedPath().includes(menu)) menu.open = false
+    }
+  }
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    for (const menu of openMenus()) {
+      menu.open = false
+      menu.querySelector('summary')?.focus()
+      event.preventDefault()
+    }
+  }
+  document.addEventListener('pointerdown', outside, true)
+  document.addEventListener('focusin', outside, true)
+  document.addEventListener('keydown', escape)
+  return () => {
+    document.removeEventListener('pointerdown', outside, true)
+    document.removeEventListener('focusin', outside, true)
+    document.removeEventListener('keydown', escape)
+  }
+}
+
 function ShellFrame() {
   const { hasCapability, deviceGroupScoped, sessionIdentity } =
     useCapabilities()
-  const { pathname, search } = useLocation()
+  const { pathname, search, state, key } = useLocation()
+  const navigationType = useNavigationType()
+  useEffect(watchToolbarMenus, [])
+  useEffect(() => {
+    if (navigationType !== 'PUSH' || !state?.fromConsoleSearch) return
+    // A lazy route may publish its heading after the palette has closed.
+    const shell = document.querySelector('.console-v2-shell')
+    if (!shell) return
+    const focusTitle = () => {
+      const title = shell.querySelector<HTMLElement>('h1')
+      if (!title) return
+      observer.disconnect()
+      title.tabIndex = -1
+      title.focus({ preventScroll: true })
+    }
+    const observer = new MutationObserver(focusTitle)
+    observer.observe(shell, { subtree: true, childList: true })
+    const frame = requestAnimationFrame(focusTitle)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [key, navigationType, state])
   const navigate = useNavigate()
+  const openSearchResult = (href: string) => {
+    setDrawerOpen(false)
+    void navigate(href, { state: { fromConsoleSearch: true } })
+  }
   const [drawerState, setDrawerState] = useState({ pathname, open: false })
   const drawerOpen = drawerState.pathname === pathname && drawerState.open
   const setDrawerOpen = (open: boolean) => setDrawerState({ pathname, open })
@@ -217,9 +279,6 @@ function ShellFrame() {
   return (
     <>
       <UnsavedChangesGuard />
-      <a className="app-shell__skip-link" href="#console-content">
-        Skip to content
-      </a>
       <DesignAppShell
         className={
           route?.id === 'dashboard'
@@ -280,7 +339,7 @@ function ShellFrame() {
         title={title}
         search={
           <>
-            <GlobalSearchPalette />
+            <GlobalSearchPalette navigate={openSearchResult} />
             {!deviceGroupScoped && <ShellHealthPill />}
             <ShellHelp />
             <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
@@ -294,10 +353,7 @@ function ShellFrame() {
                 <SheetTitle>BrewMDM navigation</SheetTitle>
                 <GlobalSearchPalette
                   keyboardShortcut={false}
-                  navigate={(href) => {
-                    setDrawerOpen(false)
-                    navigate(href)
-                  }}
+                  navigate={openSearchResult}
                 />
                 <nav aria-label="Narrow navigation">
                   <p className="console-v2-shell__micro-label">Sections</p>
