@@ -54,6 +54,12 @@ func byteText(raw []byte) *string {
 }
 
 func (s *Service) capture(ctx context.Context, tx pgx.Tx, request Request, now time.Time) (captured, error) {
+	return s.captureScope(ctx, tx, request, now, nil)
+}
+
+// A draft has no stored source or publication authority. Share the membership,
+// evidence and previous-target reads, then stop before composition.
+func (s *Service) captureScope(ctx context.Context, tx pgx.Tx, request Request, now time.Time, draft *Draft) (captured, error) {
 	out := captured{ProfileLayeringAvailable: s.materializer == nil || s.materializer.Profiles != nil}
 	deadlineCapture := &deadlineCapture{}
 	ctx = context.WithValue(withEnforcementParser(ctx), deadlineCaptureKey{}, deadlineCapture)
@@ -61,6 +67,12 @@ func (s *Service) capture(ctx context.Context, tx pgx.Tx, request Request, now t
 	usedBytes := uint64(0)
 	workloads := []Workload{}
 	for _, p := range request.Workloads {
+		if draft != nil {
+			p.Revision = "draft"
+			workloads = append(workloads, p.Workload)
+			out.Bodies = append(out.Bodies, Body{Proposal: p})
+			continue
+		}
 		body, err := s.resolveBody(ctx, tx, p)
 		if err != nil {
 			return out, err
@@ -75,6 +87,9 @@ func (s *Service) capture(ctx context.Context, tx pgx.Tx, request Request, now t
 	}
 	latestRefused := make([]bool, len(out.Bodies))
 	for i, body := range out.Bodies {
+		if draft != nil {
+			break
+		}
 		refused, err := latestLinkRefused(ctx, tx, body)
 		if err != nil {
 			return out, err
@@ -90,6 +105,16 @@ func (s *Service) capture(ctx context.Context, tx pgx.Tx, request Request, now t
 	iosOffers := map[offerKey]bool{}
 	var reads *captureReads
 	collect := func(d Device) error {
+		if draft != nil {
+			decision, err := s.draftDecision(ctx, tx, reads, now, d, workloads[0], draft)
+			if err != nil {
+				return err
+			}
+			if decision != nil {
+				out.Decisions = append(out.Decisions, *decision)
+			}
+			return nil
+		}
 		decisions := make([]Decision, len(workloads))
 		for i, w := range workloads {
 			decisions[i] = evaluate(now, EvaluationLimits{FactsMaxAge: secondsBound(s.limits.FactsMaxAgeSeconds)}, d, w, false)
@@ -355,7 +380,7 @@ func (s *Service) capture(ctx context.Context, tx pgx.Tx, request Request, now t
 		for _, body := range out.Bodies {
 			if previous, ok := previousHeads[body.Proposal.ID]; ok {
 				d.Previous[body.Proposal.ID] = previous.revision
-				if body.Proposal.Kind == ProfileWorkload && previous.source != nil && *previous.source != body.Proposal.SourceID {
+				if draft == nil && body.Proposal.Kind == ProfileWorkload && previous.source != nil && *previous.source != body.Proposal.SourceID {
 					retained, err := reads.retainsRevision(ctx, tx, *previous.source, body.Proposal.SourceID)
 					if err != nil {
 						return out, err
@@ -368,6 +393,9 @@ func (s *Service) capture(ctx context.Context, tx pgx.Tx, request Request, now t
 					}
 				}
 			}
+			if draft != nil {
+				continue
+			}
 			entries, err := bodyEntries(body, d.EnrolmentID)
 			if err != nil {
 				return out, err
@@ -375,13 +403,19 @@ func (s *Service) capture(ctx context.Context, tx pgx.Tx, request Request, now t
 			d.Layers[body.Proposal.ID] = entries
 		}
 		memberBodies := groupBodies
-		if target.agent == nil {
+		if target.agent == nil || draft != nil {
 			// Workload include and exclude groups only: layer groups are never proven
 			// for an agentless target.
 			memberBodies = out.Bodies
 		}
 		if err = s.groupMemberships(ctx, tx, &d, target.id, target.agent, memberBodies, now, membershipCache, &out.ValidUntil); err != nil {
 			return out, err
+		}
+		if draft != nil {
+			if err = collect(d); err != nil {
+				return out, err
+			}
+			continue
 		}
 		if !target.ios {
 			if err = s.applyLatestScope(ctx, tx, &latestSelector, &d, target.id, target.agent, out.Bodies, now, &out.ValidUntil); err != nil {
@@ -413,6 +447,9 @@ func (s *Service) capture(ctx context.Context, tx pgx.Tx, request Request, now t
 		if err = collect(d); err != nil {
 			return out, err
 		}
+	}
+	if draft != nil {
+		return out, nil
 	}
 	// Agent endpoints missing an MDM enrollment remain visible unknown targets.
 	rows, err = tx.Query(ctx, `SELECT id FROM managed_endpoints WHERE $2 AND status='active' AND platform='macos' ORDER BY id LIMIT $1`, signedBound(s.limits.Targets)+1, len(macWorkloads) != 0)

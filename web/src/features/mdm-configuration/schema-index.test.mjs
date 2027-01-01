@@ -198,3 +198,56 @@ test('real schemas still show server errors and hints and mask secret keys', () 
   }
   assert.ok(masked > 0, 'no secret field was rendered')
 })
+
+test('draft impact sends populated nested Apple paths without content or free-form keys', async () => {
+  const { draftSettingKeys } = await server.ssrLoadModule(
+    '/src/features/mdm-configuration/schema-facts.ts',
+  )
+  const type = types.find(
+    (t) => t.payloadType === 'com.apple.configuration.softwareupdate.settings',
+  )
+  const input = {
+    RapidSecurityResponse: { Enable: false, Unknown: 'synthetic' },
+    Unrecognised: 'private',
+  }
+  assert.deepEqual(draftSettingKeys(type, input), [
+    'RapidSecurityResponse.Enable',
+  ])
+  assert.deepEqual(
+    draftSettingKeys(type, { RapidSecurityResponse: { EnableRollback: true } }),
+    ['RapidSecurityResponse.EnableRollback'],
+  )
+  assert.deepEqual(
+    draftSettingKeys(type, { RapidSecurityResponse: { NotApple: 'test' } }),
+    [],
+  )
+})
+
+test('profile draft checks nested DNS features without disclosing their values', async () => {
+  const { draftSettingKeys } = await server.ssrLoadModule(
+    '/src/features/mdm-configuration/schema-facts.ts',
+  )
+  const dns = types.find(
+    (t) => t.payloadType === 'com.apple.dnsSettings.managed',
+  )
+  const fields = draftSettingKeys(dns, {
+    DNSSettings: {
+      AllowFailover: false,
+      ServerName: 'private.example.test',
+      NotApple: true,
+    },
+    OnDemandRules: [{ Action: 'Connect' }, { Action: 'Disconnect' }],
+  })
+  assert.deepEqual(fields, [
+    'DNSSettings',
+    'DNSSettings.AllowFailover',
+    'DNSSettings.ServerName',
+    'OnDemandRules',
+    'OnDemandRules.OnDemandRulesElement.Action',
+  ])
+  assert.deepEqual(draftSettingKeys(dns, { DNSSettings: {} }), ['DNSSettings'])
+  assert.deepEqual(
+    draftSettingKeys(dns, { DNSSettings: { DNSProtocol: 'HTTPS' } }),
+    ['DNSSettings', 'DNSSettings.DNSProtocol'],
+  )
+})

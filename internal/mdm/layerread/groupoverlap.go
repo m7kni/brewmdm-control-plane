@@ -396,6 +396,27 @@ OR ($1 AND EXISTS(SELECT 1 FROM mdm_layer_assignments a
 		result.Held = len(members) - len(kept)
 		members = kept
 	}
+	if err := s.comparePayloads(ctx, tx, candidate, members, singleCopy, result); err != nil {
+		return err
+	}
+	pending, err := memberWorkQueued(ctx, tx, members[:result.Checked], include)
+	result.Pending = result.Pending || pending
+	return err
+}
+
+// DraftOverlaps compares the editor's schema keys with assigned bodies in
+// the caller's authorised snapshot. No draft body is required or retained.
+func (s *Service) DraftOverlaps(ctx context.Context, tx pgx.Tx, payload settingoverlap.Payload, members []uuid.UUID) (GroupOverlaps, error) {
+	result := GroupOverlaps{}
+	if len(members) > s.overlap.Members {
+		members = members[:s.overlap.Members]
+		result.Truncated = true
+	}
+	err := s.comparePayloads(ctx, tx, overlapCandidate{payload: payload}, members, false, &result)
+	return result, err
+}
+
+func (s *Service) comparePayloads(ctx context.Context, tx pgx.Tx, candidate overlapCandidate, members []uuid.UUID, singleCopy bool, result *GroupOverlaps) error {
 	assigned, err := s.assignedPayloadRows(ctx, tx, members)
 	if err != nil {
 		return err
@@ -458,9 +479,7 @@ OR ($1 AND EXISTS(SELECT 1 FROM mdm_layer_assignments a
 		}
 	}
 	result.Checked = len(within)
-	pending, err := memberWorkQueued(ctx, tx, within, include)
-	result.Pending = result.Pending || pending
-	return err
+	return nil
 }
 
 // withoutDirectProfiles drops the members whose direct profiles keep the layer
