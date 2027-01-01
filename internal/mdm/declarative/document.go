@@ -184,11 +184,13 @@ func (service *OperatorService) ReadProductivityDocument(ctx context.Context, se
 			if err := decoder.Decode(&payload); err != nil || payload == nil {
 				return ErrOperatorUnavailable
 			}
+			// Private programme material is outside the ordinary editor. Even
+			// the reason for refusing it must use the absent-document envelope.
+			if nonPublicBetaProgramme(document.Type, payload) {
+				return ErrOperatorConflict
+			}
 			if holdsMaskedMember(payload) {
 				return DocumentProtectedValues
-			}
-			if nonPublicBetaProgramme(document.Type, payload) {
-				return DocumentUnsupported
 			}
 		}
 		return service.requireFreshNative(ctx, tx, actor, sessionID)
