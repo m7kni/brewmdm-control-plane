@@ -470,6 +470,76 @@ test(
 )
 
 test(
+  'an audit event opens in view and Escape returns focus to its row',
+  { timeout: 60_000 },
+  async () => {
+    const eventType = 'operation.created'
+    const events = Array.from({ length: 40 }, (_, index) =>
+      auditEvent(eventType, `fixture-event-${index}`),
+    )
+    await withConsole(
+      ['audit.read'],
+      (url) => {
+        if (url.pathname === timelinePath)
+          return {
+            json: {
+              items: events,
+              hasMore: false,
+              windowTruncated: false,
+              windowToken: 'fixture-window',
+              nextCursor: '',
+            },
+          }
+        if (url.pathname === '/api/v1/audit-events/people')
+          return { json: { items: [] } }
+        if (url.pathname === '/api/v1/audit-events/export-event-types')
+          return { json: { items: [eventType] } }
+      },
+      async (page, origin) => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(origin + auditPath)
+        const table = page.getByRole('table', { name: 'Audit event timeline' })
+        const rowAction = table
+          .getByRole('button', { name: 'View', exact: true })
+          .first()
+        await expect(rowAction).toBeInViewport()
+        const currentScroll = () =>
+          page
+            .locator('tbody tr')
+            .first()
+            .evaluate((row) => {
+              const positions = [window.scrollY]
+              for (
+                let parent = row.parentElement;
+                parent;
+                parent = parent.parentElement
+              )
+                positions.push(parent.scrollTop)
+              return positions
+            })
+        const before = await currentScroll()
+        await rowAction.click()
+        await expect(
+          page.getByRole('link', { name: events[0].id }),
+        ).toBeInViewport()
+        assert.deepEqual(await currentScroll(), before)
+        const details = page.getByRole('dialog', {
+          name: 'Audit event details',
+        })
+        await expect(
+          details.getByRole('heading', { name: 'Audit event details' }),
+        ).toBeInViewport()
+        await page.keyboard.press('Escape')
+        await expect(details).toHaveCount(0)
+        await expect(rowAction).toBeFocused()
+        assert.deepEqual(await currentScroll(), before)
+      },
+      { role: 'auditor', ownerAuthority: false },
+    )
+  },
+)
+
+test(
   'Audit log fits the compact controls and first event in the initial desktop viewport',
   { timeout: 60_000 },
   async () => {
