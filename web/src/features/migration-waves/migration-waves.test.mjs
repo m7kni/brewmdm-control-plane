@@ -426,6 +426,8 @@ test('with no waves the page explains both paths and links the guide', () => {
     markup,
     /href="[^"]*\/guide\/apple-mdm-onboarding\/moving-from-another-mdm\/"/,
   )
+  assert.match(markup, /ask an administrator who can approve devices/u)
+  assert.doesNotMatch(markup, /remove the old management/u)
 })
 
 test('a wave shows what stands in its way and how many devices are where', () => {

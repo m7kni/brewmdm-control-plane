@@ -96,6 +96,9 @@ test('the active diagnostics table searches and sorts loaded overrides across sc
   const { DiagnosticsOverridesTable } = await server.ssrLoadModule(
     '/src/features/diagnostics-level/DiagnosticsLevelPage.tsx',
   )
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
+  )
   const levels = { daemon: 'debug', containment: 'info', rootHelper: 'error' }
   const group = {
     name: 'Workshop group',
@@ -121,18 +124,27 @@ test('the active diagnostics table searches and sorts loaded overrides across sc
       createElement(
         MemoryRouter,
         null,
-        createElement(DiagnosticsOverridesTable, {
-          overrides,
-          ready: true,
-          loading: false,
-          editable: true,
-          search: '',
-          scopeFilter: '',
-          sort: { key: 'expiresAt', direction: 'ascending' },
-          onSortChange: () => {},
-          onEdit: () => {},
-          ...props,
-        }),
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'custom',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            capabilities: ['endpoint.update.read', 'fleet.read'],
+          },
+          createElement(DiagnosticsOverridesTable, {
+            overrides,
+            ready: true,
+            loading: false,
+            editable: true,
+            search: '',
+            scopeFilter: '',
+            sort: { key: 'expiresAt', direction: 'ascending' },
+            onSortChange: () => {},
+            onEdit: () => {},
+            ...props,
+          }),
+        ),
       ),
     )
   const all = render()
@@ -174,6 +186,33 @@ test('every diagnostics save is a fleet-change confirmation naming its scope', a
   const device = diagnosticsSaveBlastRadius('device', 'd-1')
   assert.deepEqual(device.object, { kind: 'Device', name: 'd-1' })
   assert.match(device.blastRadius, /one device/)
+})
+
+test('a scoped diagnostics reader gets lookup guidance without a promise to edit', async () => {
+  const { DiagnosticsLevelPage } = await server.ssrLoadModule(
+    '/src/features/diagnostics-level/DiagnosticsLevelPage.tsx',
+  )
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
+  )
+  const markup = renderToStaticMarkup(
+    createElement(
+      CapabilityProvider,
+      {
+        role: 'auditor',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        sessionIdentity: {},
+        capabilities: ['fleet.read', 'endpoint.update.read'],
+      },
+      createElement(MemoryRouter, null, createElement(DiagnosticsLevelPage)),
+    ),
+  )
+  assert.match(
+    markup,
+    /You can inspect overrides for your assigned groups and devices below/,
+  )
+  assert.doesNotMatch(markup, /inspect and set|Set diagnostics levels/)
 })
 
 test('group-limited diagnostics manager keeps enabled group/device editing without fleet default controls', async () => {

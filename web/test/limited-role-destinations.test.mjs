@@ -471,3 +471,121 @@ test('a preset administrator reaches Apps from a registered Apps and Books locat
     },
   )
 })
+
+for (const [label, path, heading, answers] of [
+  [
+    'migration',
+    '/devices/enrolment/migration',
+    'Move devices from another MDM',
+    { '/api/v1/mdm/migration-waves': { waves: [], nextCursor: null } },
+  ],
+  [
+    'compliance',
+    '/compliance',
+    'No devices to measure',
+    {
+      '/api/v1/devices': (url) => ({
+        ...consoleAnswer(url.pathname, url),
+        items: [],
+        nextCursor: null,
+      }),
+      [paths.enrolments]: (url) => ({
+        ...consoleAnswer(url.pathname, url),
+        enrolments: [],
+        nextCursor: null,
+      }),
+      '/api/v1/mdm/ade-devices': (url) => ({
+        ...consoleAnswer(url.pathname, url),
+        devices: [],
+        nextCursor: null,
+      }),
+    },
+  ],
+]) {
+  test(`limited destination: ${label} offers enrolment only to operators who can approve`, async () => {
+    for (const allowed of [false, true]) {
+      await withRole(
+        {
+          role: allowed ? 'admin' : 'operator',
+          capabilities: allowed
+            ? roleCapabilities.admin
+            : roleCapabilities.operator,
+          answers,
+        },
+        async (page) => {
+          await page.goto(origin + path)
+          const content = page.getByRole('main')
+          await expect(
+            content.getByRole('heading', { name: heading, exact: true }),
+          ).toBeVisible()
+          const target = content.getByRole('link', {
+            name: 'Add a device',
+            exact: true,
+          })
+          if (!allowed) {
+            await expect(target).toHaveCount(0)
+            return
+          }
+          await target.click()
+          await expect(page).toHaveURL(origin + '/devices/enrolment')
+          await expect(
+            content.getByRole('heading', { name: 'Add a device', exact: true }),
+          ).toBeVisible()
+        },
+      )
+    }
+  })
+}
+
+test('limited destination: diagnostics links to an override device only with fleet read access', async () => {
+  const device = consoleAnswer('/api/v1/devices', new URL(origin)).items[0]
+  const path = `/devices/${device.id}`
+  const answers = {
+    '/api/v1/diagnostics-levels/overrides': {
+      groups: [],
+      devices: [
+        {
+          id: device.id,
+          name: device.name,
+          levels: { daemon: 'debug', containment: 'info', rootHelper: 'info' },
+          issuedAt: 1_800_000_000,
+          expiresAt: 1_800_000_200,
+        },
+      ],
+      nextGroupCursor: null,
+      nextDeviceCursor: null,
+    },
+  }
+  for (const allowed of [false, true]) {
+    await withRole(
+      {
+        capabilities: allowed
+          ? ['endpoint.update.read', 'fleet.read']
+          : ['endpoint.update.read'],
+        answers,
+      },
+      async (page) => {
+        await page.goto(origin + '/settings/diagnostics')
+        const table = page.getByRole('table', {
+          name: 'Active diagnostics overrides',
+        })
+        await expect(
+          table.getByText(device.name, { exact: true }),
+        ).toBeVisible()
+        const target = table.getByRole('link', {
+          name: device.name,
+          exact: true,
+        })
+        if (!allowed) {
+          await expect(target).toHaveCount(0)
+          return
+        }
+        await target.click()
+        await expect(
+          page.getByRole('heading', { name: device.name, exact: true }),
+        ).toBeVisible()
+        await expect(page).toHaveURL(origin + path + '?tab=overview')
+      },
+    )
+  }
+})
