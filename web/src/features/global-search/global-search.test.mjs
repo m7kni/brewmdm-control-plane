@@ -36,7 +36,7 @@ const { createPackageCatalogueAPI } = await server.ssrLoadModule(
 const { createAppsCatalogueAPI } = await server.ssrLoadModule(
   '/src/features/mdm-apps-catalogue/apps-catalogue-api.ts',
 )
-const { CapabilityProvider } = await server.ssrLoadModule(
+const { CapabilityProvider, useCapabilities } = await server.ssrLoadModule(
   '/src/auth/CapabilityContext.tsx',
 )
 const { adePageLimit, mdmPageLimit } = await server.ssrLoadModule(
@@ -380,6 +380,10 @@ test('palette finds bounded library objects and people only from readable source
       ['brewfile', '/library/brewfiles?search=fixture-2'],
       ['brewfile', '/library/brewfiles?search=fixture-3'],
       ['brewfile', '/library/brewfiles?search=fixture-4'],
+      ['brewfile', '/library/brewfiles?search=fixture-5'],
+      ['brewfile', '/library/brewfiles?search=fixture-6'],
+      ['brewfile', '/library/brewfiles?search=fixture-7'],
+      ['brewfile', '/library/brewfiles?search=fixture-8'],
       ['signed-package', `/library/signed-packages?item=${groupId}`],
       ['person', `/devices/users/${deviceId}`],
     ],
@@ -399,7 +403,7 @@ test('palette finds bounded library objects and people only from readable source
   assert.deepEqual(bySubject.results, [])
 })
 
-test('signed-package palette search sends the term to the catalogue and caps its results', async () => {
+test('signed-package search passes all eligible rows to palette ranking', async () => {
   const catalogue = JSON.parse(
     await readFile(
       new URL(
@@ -435,7 +439,7 @@ test('signed-package palette search sends the term to the catalogue and caps its
   const response = await search('  %_READY & Test  ', ['fleet.read'])
   assert.deepEqual(
     response.results.map(({ href }) => href),
-    rows.slice(0, 5).map(({ id }) => `/library/signed-packages?item=${id}`),
+    rows.map(({ id }) => `/library/signed-packages?item=${id}`),
   )
   assert.deepEqual(calls, [
     '/api/v1/mdm/package-catalogue?search=%25_READY+%26+Test',
@@ -581,6 +585,64 @@ test('page search is capability-aware and excludes entity-only route templates',
     ),
     ['/'],
   )
+})
+
+test('destination aliases retain fleet and limited route grants', () => {
+  const lookup = [
+    ['inventory', '/devices'],
+    ['device groups', '/devices/groups'],
+    ['maintenance windows', '/compliance/maintenance-windows'],
+  ]
+  for (const [fleet, limited, expected] of [
+    [
+      ['fleet.read', 'device-groups.read', 'remediation.manage'],
+      [],
+      [true, true, true],
+    ],
+    [
+      [],
+      ['fleet.read', 'device-groups.read', 'remediation.manage'],
+      [true, false, false],
+    ],
+    [
+      ['fleet.read', 'device-groups.read'],
+      ['remediation.manage'],
+      [true, true, false],
+    ],
+  ]) {
+    const seen = []
+    function SearchRoutes() {
+      const { deviceGroupScoped, hasCapability } = useCapabilities()
+      for (const [query, href] of lookup) {
+        seen.push(
+          pageSearchResults(
+            query,
+            consoleRoutes,
+            hasCapability,
+            deviceGroupScoped,
+          ).some((result) => result.href === href),
+        )
+      }
+      return null
+    }
+    renderToStaticMarkup(
+      createElement(
+        CapabilityProvider,
+        {
+          role: 'custom',
+          ownerAuthority: false,
+          sessionIdentity: {},
+          capabilities: [...fleet, ...limited],
+          assignments: [
+            { limited: false, capabilities: fleet },
+            { limited: true, capabilities: limited },
+          ].filter(({ capabilities }) => capabilities.length > 0),
+        },
+        createElement(SearchRoutes),
+      ),
+    )
+    assert.deepEqual(seen, expected)
+  }
 })
 
 test('recent matching results rank first without changing the closed result set', () => {

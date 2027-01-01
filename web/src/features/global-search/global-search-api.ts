@@ -79,6 +79,8 @@ export type GlobalSearchResult = {
   readonly href: string
   readonly recent?: boolean
   readonly logicalName?: string
+  readonly exactIdentifier?: true
+  readonly contextMatch?: boolean
 }
 
 export type RecentGlobalSearchResult = GlobalSearchResult & {
@@ -148,6 +150,7 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
     unavailable: readonly GlobalSearchResultKind[]
     /** Kinds whose results may be missing rows: a bounded read stopped early or a channel failed. */
     incomplete?: readonly GlobalSearchResultKind[]
+    deviceFailed?: boolean
     loadMoreDevices?: DeviceSearchPage['loadMore']
   }> {
     const query = rawQuery.trim()
@@ -175,34 +178,39 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
     if (!deviceGroupScoped && granted.has('device-groups.read')) {
       kinds.push('group')
       requests.push(
-        sources.groups
-          .list({ search: query })
-          .then((page) =>
-            page.items.slice(0, resultLimitPerKind).map(groupResult),
-          ),
+        sources.groups.list({ search: query }).then((page) => {
+          if (page.nextCursor != null) incomplete.add('group')
+          return page.items.map(groupResult)
+        }),
       )
     }
     if (!deviceGroupScoped && granted.has('fleet.read')) {
       kinds.push('package')
       requests.push(
-        Promise.all([
+        Promise.allSettled([
           sources.packages.getFleetPackages('formula', query),
           sources.packages.getFleetPackages('cask', query),
-        ]).then(([formulae, casks]) =>
-          [...formulae.items, ...casks.items]
-            .slice(0, resultLimitPerKind)
-            .map(packageResult),
-        ),
+        ]).then((reads) => {
+          const pages = reads.flatMap((read) =>
+            read.status === 'fulfilled' ? [read.value] : [],
+          )
+          if (pages.length === 0) throw new Error('Package search unavailable')
+          if (
+            pages.length < reads.length ||
+            pages.some((page) => page.truncated)
+          )
+            incomplete.add('package')
+          return pages.flatMap((page) => page.items.map(packageResult))
+        }),
       )
     }
     if (!deviceGroupScoped && granted.has('operations.read')) {
       kinds.push('operation')
       requests.push(
-        sources.operations
-          .listOperations({ search: query })
-          .then((page) =>
-            page.items.slice(0, resultLimitPerKind).map(operationResult),
-          ),
+        sources.operations.listOperations({ search: query }).then((page) => {
+          if (page.nextCursor != null) incomplete.add('operation')
+          return page.items.map(operationResult)
+        }),
       )
     }
 
@@ -219,18 +227,15 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
       requests.push(
         configurations(query).then((page) => {
           if (page.truncated) incomplete.add('configuration')
-          return page.items
-            .slice(0, resultLimitPerKind)
-            .map<GlobalSearchResult>((item) => ({
-              kind: 'configuration',
-              id: `${item.kind}:${item.id}`,
-              label: item.name,
-              description:
-                item.kind === 'profile'
-                  ? 'Configuration profile'
-                  : 'Declaration',
-              href: detailPath(item),
-            }))
+          return page.items.map<GlobalSearchResult>((item) => ({
+            kind: 'configuration',
+            id: `${item.kind}:${item.id}`,
+            label: item.name,
+            description:
+              item.kind === 'profile' ? 'Configuration profile' : 'Declaration',
+            href: detailPath(item),
+            ...identifierMatch(query, item.id),
+          }))
         }),
       )
     }
@@ -239,15 +244,13 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
       requests.push(
         brewfiles.search(query).then((page) => {
           if (page.truncated) incomplete.add('brewfile')
-          return page.items
-            .slice(0, resultLimitPerKind)
-            .map<GlobalSearchResult>((item) => ({
-              kind: 'brewfile',
-              id: item.id,
-              label: item.name,
-              description: 'Brewfile',
-              href: `/library/brewfiles?search=${encodeURIComponent(item.id)}`,
-            }))
+          return page.items.map<GlobalSearchResult>((item) => ({
+            kind: 'brewfile',
+            id: item.id,
+            label: item.name,
+            description: 'Brewfile',
+            href: `/library/brewfiles?search=${encodeURIComponent(item.id)}`,
+          }))
         }),
       )
     }
@@ -256,15 +259,13 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
       requests.push(
         signedPackages.read(query).then((catalogue) => {
           if (catalogue.truncated) incomplete.add('signed-package')
-          return catalogue.items
-            .slice(0, resultLimitPerKind)
-            .map<GlobalSearchResult>((item) => ({
-              kind: 'signed-package',
-              id: item.id,
-              label: item.displayName,
-              description: 'Signed package',
-              href: `/library/signed-packages?item=${encodeURIComponent(item.id)}`,
-            }))
+          return catalogue.items.map<GlobalSearchResult>((item) => ({
+            kind: 'signed-package',
+            id: item.id,
+            label: item.displayName,
+            description: 'Signed package',
+            href: `/library/signed-packages?item=${encodeURIComponent(item.id)}`,
+          }))
         }),
       )
     }
@@ -281,13 +282,18 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
                 app.appStoreId ?? '',
               ]),
             )
-            .slice(0, resultLimitPerKind)
             .map<GlobalSearchResult>((app) => ({
               kind: 'managed-app',
               id: app.id,
               label: app.displayName ?? app.identifier,
               description: 'Managed app',
               href: `/library/apps?app=${encodeURIComponent(app.id)}`,
+              ...identifierMatch(
+                query,
+                app.identifier,
+                app.bundleId,
+                app.appStoreId,
+              ),
             })),
         ),
       )
@@ -300,22 +306,25 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
     ) {
       kinds.push('person')
       requests.push(
-        people.search(query, undefined, signal).then((page) =>
-          page.items
-            // The directory can look up an exact subject; the palette only
-            // matches the person's displayed directory fields.
-            .filter((item) =>
-              matches(query, [item.displayName ?? '', item.userName ?? '']),
-            )
-            .slice(0, resultLimitPerKind)
-            .map<GlobalSearchResult>((item) => ({
-              kind: 'person',
-              id: item.id,
-              label: item.displayName ?? item.userName ?? 'Assigned user',
-              description: 'Assigned user',
-              href: `/devices/users/${encodeURIComponent(item.id)}`,
-            })),
-        ),
+        people.search(query, undefined, signal).then((page) => {
+          if (page.nextCursor != null) incomplete.add('person')
+          return (
+            page.items
+              // The directory can look up an exact subject; the palette only
+              // matches the person's displayed directory fields.
+              .filter((item) =>
+                matches(query, [item.displayName ?? '', item.userName ?? '']),
+              )
+              .map<GlobalSearchResult>((item) => ({
+                kind: 'person',
+                id: item.id,
+                label: item.displayName ?? item.userName ?? 'Assigned user',
+                description: 'Assigned user',
+                href: `/devices/users/${encodeURIComponent(item.id)}`,
+                ...identifierMatch(query, item.userName),
+              }))
+          )
+        }),
       )
     }
 
@@ -329,9 +338,9 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
         settings
           .read()
           .then((view) =>
-            matchingEntries(query, runtimeEntries(view.settings))
-              .slice(0, resultLimitPerKind)
-              .map(settingResult),
+            matchingEntries(query, runtimeEntries(view.settings)).map(
+              settingResult,
+            ),
           ),
       )
     }
@@ -357,6 +366,7 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
       ...(incomplete.size > 0
         ? { incomplete: kinds.filter((kind) => incomplete.has(kind)) }
         : {}),
+      ...(devices?.failed ? { deviceFailed: true } : {}),
       ...(devices?.loadMore ? { loadMoreDevices: devices.loadMore } : {}),
     }
   }
@@ -440,7 +450,7 @@ async function searchDevices(
   )
   let continuation: Promise<DeviceSearchPage> | undefined
   return {
-    results: rows.map(deviceRowResult),
+    results: rows.map((row) => deviceRowResult(row, query)),
     answered,
     incomplete,
     failed,
@@ -518,8 +528,11 @@ function matches(query: string, values: readonly string[]): boolean {
   return values.some((value) => value.toLocaleLowerCase().includes(needle))
 }
 
-function deviceRowResult(row: AllDevicesRow): GlobalSearchResult {
-  if (row.agent !== null) return deviceResult(row.agent)
+function deviceRowResult(
+  row: AllDevicesRow,
+  query: string,
+): GlobalSearchResult {
+  if (row.agent !== null) return deviceResult(row.agent, query)
   const logicalName = rowLogicalName(row)
   const platform =
     row.platformValue === null
@@ -537,6 +550,13 @@ function deviceRowResult(row: AllDevicesRow): GlobalSearchResult {
       .filter(Boolean)
       .join(' · '),
     href: row.href,
+    ...identifierMatch(
+      query,
+      row.mdm?.enrolmentId,
+      row.mdm?.serialNumber,
+      row.ade?.id,
+      row.ade?.serial,
+    ),
     ...(logicalName === undefined ? {} : { logicalName }),
   }
 }
@@ -611,25 +631,32 @@ export function pageSearchResults(
   hasCapability: CapabilityContextValue['hasCapability'],
   deviceGroupScoped = false,
 ): readonly GlobalSearchResult[] {
-  const query = rawQuery.trim().toLocaleLowerCase()
+  const query = rawQuery.trim()
   if (query === '') return []
-  return routes
-    .filter(
-      (route) =>
-        !route.path.includes(':') &&
-        consoleRouteVisible(route, hasCapability, deviceGroupScoped) &&
-        `${route.label} ${route.section} ${route.searchTerms ?? ''}`
-          .toLocaleLowerCase()
-          .includes(query),
+  const results: GlobalSearchResult[] = []
+  for (const route of routes) {
+    if (
+      route.path.includes(':') ||
+      !consoleRouteVisible(route, hasCapability, deviceGroupScoped)
     )
-    .slice(0, resultLimitPerKind)
-    .map((route) => ({
+      continue
+    const context = `${route.label} ${route.section}`
+    const contextMatch = matchesPageWords(query, context)
+    if (
+      !contextMatch &&
+      !matchesPageWords(query, `${context} ${route.searchTerms ?? ''}`)
+    )
+      continue
+    results.push({
       kind: 'page',
       id: route.id,
       label: route.label,
       description: `${route.section} page`,
       href: route.path,
-    }))
+      ...(contextMatch ? { contextMatch } : {}),
+    })
+  }
+  return results
 }
 
 /**
@@ -648,33 +675,95 @@ export function settingSearchResults(
     readableEntries(editorEntries, hasCapability),
   )
     .filter(({ href }) => !pages.some((page) => page.href === href))
-    .slice(0, resultLimitPerKind)
     .map(settingResult)
+}
+
+function searchWords(text: string): readonly string[] {
+  return (
+    text
+      .toLocaleLowerCase()
+      .replace(/\benrollment(s)?\b/gu, 'enrolment$1')
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  )
+}
+
+function matchesPageWords(query: string, text: string): boolean {
+  const wanted = searchWords(query)
+  const available = searchWords(text)
+  return (
+    matches(query, [text]) ||
+    (wanted.length > 0 &&
+      wanted.every((word) =>
+        available.some((candidate) => candidate.startsWith(word)),
+      ))
+  )
+}
+
+function identifierMatch(
+  query: string,
+  ...values: readonly (string | null | undefined)[]
+): Pick<GlobalSearchResult, 'exactIdentifier'> {
+  const needle = query.toLocaleLowerCase()
+  return values.some((value) => value?.toLocaleLowerCase() === needle)
+    ? { exactIdentifier: true }
+    : {}
+}
+
+function relevance(query: string, result: GlobalSearchResult): number {
+  if (query === '') return 0
+  const exact = (value: string) => value.toLocaleLowerCase() === query
+  if (result.exactIdentifier || (result.kind !== 'page' && exact(result.id)))
+    return 4
+  if (exact(result.label)) return 3
+  if (matchesPageWords(query, result.label) || result.contextMatch) return 2
+  if (matches(query, [result.logicalName ?? '', result.description])) return 1
+  return 0
+}
+
+/** Apply the palette's per-kind display limit after eligibility and ranking. */
+export function limitGlobalSearchResults(
+  results: readonly GlobalSearchResult[],
+): readonly GlobalSearchResult[] {
+  const counts = new Map<GlobalSearchResultKind, number>()
+  return results.filter(({ kind }) => {
+    // Device pages replace and reconcile the accumulated inventory rows.
+    if (kind === 'device' || kind === 'enrolment') return true
+    const count = counts.get(kind) ?? 0
+    counts.set(kind, count + 1)
+    return count < resultLimitPerKind
+  })
 }
 
 export function rankGlobalSearchResults(
   results: readonly GlobalSearchResult[],
   recent: readonly RecentGlobalSearchResult[],
+  rawQuery = '',
 ): readonly GlobalSearchResult[] {
+  const query = rawQuery.trim().toLocaleLowerCase()
   const selectedAt = new Map(recent.map((item) => [item.href, item.selectedAt]))
   return results
     .map((result) => ({
-      ...result,
-      ...(selectedAt.has(result.href) ? { recent: true } : {}),
+      result,
+      relevance: relevance(query, result),
+      recent: selectedAt.get(result.href) ?? -1,
     }))
-    .sort((left, right) => {
-      const recentDifference =
-        (selectedAt.get(right.href) ?? -1) - (selectedAt.get(left.href) ?? -1)
-      if (recentDifference !== 0) return recentDifference
-      return (
-        left.label.localeCompare(right.label) ||
-        (left.logicalName ?? '').localeCompare(
-          right.logicalName ?? '',
+    .sort(
+      (left, right) =>
+        right.relevance - left.relevance ||
+        right.recent - left.recent ||
+        left.result.label.localeCompare(right.result.label) ||
+        (left.result.logicalName ?? '').localeCompare(
+          right.result.logicalName ?? '',
           undefined,
           { sensitivity: 'base' },
-        )
-      )
-    })
+        ) ||
+        left.result.kind.localeCompare(right.result.kind) ||
+        left.result.id.localeCompare(right.result.id) ||
+        left.result.href.localeCompare(right.result.href),
+    )
+    .map(({ result, recent }) =>
+      recent < 0 ? result : { ...result, recent: true },
+    )
 }
 
 export function visibleRecentResults<T extends GlobalSearchResult>(
@@ -787,7 +876,10 @@ export function storeRecentGlobalSearchResult(
   }
 }
 
-function deviceResult(device: DeviceSummary): GlobalSearchResult {
+function deviceResult(
+  device: DeviceSummary,
+  query: string,
+): GlobalSearchResult {
   const serial = device.facts?.serialNumber
   const label = agentDeviceName(device)
   const logicalName = secondaryName(label, device)
@@ -797,6 +889,7 @@ function deviceResult(device: DeviceSummary): GlobalSearchResult {
     label,
     description: [logicalName, serial, device.id].filter(Boolean).join(' · '),
     href: `/devices/${encodeURIComponent(device.id)}`,
+    ...identifierMatch(query, serial),
     ...(logicalName === undefined ? {} : { logicalName }),
   }
 }

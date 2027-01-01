@@ -38,13 +38,13 @@ const unfilteredMDM = {
 const firstMDM = {
   ...unfilteredMDM,
   enrolmentId: '33333333-3333-4333-8333-333333333333',
-  deviceName: 'Fixture first-page iPhone',
+  deviceName: 'Fixture waiting iPhone',
   serialNumber: `${mdmQuery}-FIRST`,
 }
 const mdm = {
   ...firstMDM,
   enrolmentId: '44444444-4444-4444-8444-444444444444',
-  deviceName: 'Fixture late-page iPhone',
+  deviceName: 'Fixture second-page iPhone',
   serialNumber: `${mdmQuery}-LATE`,
 }
 const pendingSerial = `${adeQuery}-AWAIT`
@@ -385,16 +385,21 @@ test(
         const result = option(name)
         if (query === mdmQuery) {
           const status = palette.getByRole('status')
-          const incomplete =
-            /device results may be missing because a source is incomplete/u
-          await expect(status).toContainText(incomplete)
+          await expect(status).toContainText('Some results may be missing')
           await expect(option(firstMDM.deviceName)).toBeVisible()
+          await palette.getByRole('combobox').press('ArrowUp')
+          const selected = palette.getByRole('option', { selected: true })
+          await expect(selected).toContainText(firstMDM.deviceName)
           await expect(result).toHaveCount(0)
           mdmContinuationAvailable = true
           await palette
-            .getByRole('button', { name: 'Load more devices' })
+            .getByRole('button', { name: 'Retry device search' })
             .click()
-          await expect(status).not.toContainText(incomplete)
+          // The fixture still withholds the other search sources. Recover the
+          // device page without replacing the selection or retrying them.
+          await expect(status).toContainText('Some results may be missing')
+          await expect(result).toBeVisible()
+          await expect(selected).toContainText(firstMDM.deviceName)
         } else if (query === adeQuery) {
           await expect(option(pendingADE.serial)).toBeVisible()
           await expect(option(dual.name)).toHaveCount(1)

@@ -18,6 +18,7 @@ import { consoleRoutes } from '../../app/route-manifest'
 import { operatorPreferenceKey } from '../fleet/all-devices-model'
 import {
   createDefaultBrowserGlobalSearch,
+  limitGlobalSearchResults,
   pageSearchResults,
   rankGlobalSearchResults,
   readRecentGlobalSearchResults,
@@ -35,11 +36,16 @@ type SearchRun = {
   readonly limitedRecords: boolean
   readonly search: GlobalSearch
   readonly query: string
+  readonly attempt: number
   readonly reply: SearchReply | null
   readonly continuing?: boolean
   readonly continuationFailed?: boolean
 }
 const noResults: readonly GlobalSearchResult[] = []
+
+function resultKey({ kind, id }: GlobalSearchResult) {
+  return `${kind}:${id}`
+}
 
 export type GlobalSearchPaletteProps = {
   readonly initiallyOpen?: boolean
@@ -95,7 +101,8 @@ function SessionPalette({
   const [query, setQuery] = useState('')
   const trimmedQuery = query.trim()
   const [run, setRun] = useState<SearchRun | null>(null)
-  const [activeIndex, setActiveIndex] = useState(0)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [showRemoteRecents, setShowRemoteRecents] = useState(true)
   const requestGeneration = useRef(0)
   const continuing = useRef<number | null>(null)
@@ -112,7 +119,7 @@ function SessionPalette({
     setOpen(false)
     setQuery('')
     setRun(null)
-    setActiveIndex(0)
+    setSelectedKey(null)
   }
 
   useEffect(() => {
@@ -127,6 +134,8 @@ function SessionPalette({
       setRecent(readRecentGlobalSearchResults(storage, operator))
       requestGeneration.current += 1
       setRun(null)
+      setQuery('')
+      setSelectedKey(null)
       setOpen((current) => !current)
     }
     window.addEventListener('keydown', onKeyDown)
@@ -146,12 +155,14 @@ function SessionPalette({
             limitedRecords,
             search,
             query: trimmedQuery,
+            attempt,
             reply,
           })
       }
       const refuse = () => {
         if (requestGeneration.current !== generation) return
         publish(null)
+        setSelectedKey(null)
         setShowRemoteRecents(false)
         requestGeneration.current += 1
         controller.abort()
@@ -171,6 +182,7 @@ function SessionPalette({
       window.clearTimeout(timer)
     }
   }, [
+    attempt,
     recordCapabilities,
     limitedRecords,
     open,
@@ -192,7 +204,25 @@ function SessionPalette({
   const unavailable = reply?.unavailable ?? []
   const incomplete = reply?.incomplete ?? []
   const loading = open && trimmedQuery !== '' && activeRun === null
+  const retrying = activeRun !== null && activeRun.attempt !== attempt
   const failed = reply === null
+  const partial =
+    unavailable.length > 0 ||
+    incomplete.length > 0 ||
+    activeRun?.continuationFailed === true
+  const deviceRetry =
+    reply?.deviceFailed === true || activeRun?.continuationFailed === true
+  const canContinue = reply?.loadMoreDevices !== undefined
+  const retrySearch =
+    failed ||
+    (partial &&
+      (!canContinue ||
+        unavailable.some((kind) => kind !== 'device') ||
+        incomplete.some((kind) => kind !== 'device')))
+  const retry = () => {
+    requestGeneration.current += 1
+    setAttempt((current) => current + 1)
+  }
   const loadMore = async () => {
     const generation = requestGeneration.current
     if (
@@ -225,10 +255,10 @@ function SessionPalette({
             ...incomplete.filter((kind) => kind !== 'device'),
             ...(page.incomplete ? ['device' as const] : []),
           ],
+          deviceFailed: page.failed,
           loadMoreDevices: page.loadMore,
         },
       })
-      setActiveIndex(0)
     } catch {
       if (requestGeneration.current === generation)
         setRun({ ...activeRun, continuationFailed: true })
@@ -261,13 +291,16 @@ function SessionPalette({
       pages,
       deviceGroupScoped,
     )
-    return rankGlobalSearchResults(
-      [
-        ...visibleRecentResults(remoteResults, hasCapability, limitedRecords),
-        ...pages,
-        ...settings,
-      ],
-      visibleRecent,
+    return limitGlobalSearchResults(
+      rankGlobalSearchResults(
+        [
+          ...visibleRecentResults(remoteResults, hasCapability, limitedRecords),
+          ...pages,
+          ...settings,
+        ],
+        visibleRecent,
+        query,
+      ),
     )
   }, [
     hasCapability,
@@ -282,14 +315,24 @@ function SessionPalette({
   useEffect(() => {
     if (open) consoleAction('search.open')
   }, [open])
-  const empty = open && !!reply && trimmedQuery !== '' && results.length === 0
+  const empty =
+    open &&
+    !!reply &&
+    !partial &&
+    !retrying &&
+    trimmedQuery !== '' &&
+    results.length === 0
   useEffect(() => {
     if (empty) consoleAction('search.empty')
-  }, [empty])
-  const boundedActiveIndex = Math.min(
-    activeIndex,
-    Math.max(results.length - 1, 0),
-  )
+  }, [empty, trimmedQuery])
+  const selectedIndex =
+    selectedKey === null
+      ? -1
+      : results.findIndex((result) => resultKey(result) === selectedKey)
+  if (selectedKey !== null && selectedIndex === -1) setSelectedKey(null)
+  const activeIndex = Math.max(selectedIndex, 0)
+  const selectedResult = results[activeIndex]
+  const resultCount = `${results.length} result${results.length === 1 ? '' : 's'}`
 
   const choose = (result: GlobalSearchResult) => {
     consoleAction('search.select')
@@ -299,20 +342,15 @@ function SessionPalette({
     ;(navigateOverride ?? routerNavigate)(result.href)
   }
   const onInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      setActiveIndex((current) =>
-        Math.min(current + 1, Math.max(results.length - 1, 0)),
-      )
-    } else if (event.key === 'ArrowUp') {
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      const next =
+        results[Math.min(Math.max(activeIndex + step, 0), results.length - 1)]
+      if (next !== undefined) setSelectedKey(resultKey(next))
+    } else if (event.key === 'Enter' && selectedResult !== undefined) {
       event.preventDefault()
-      setActiveIndex((current) => Math.max(current - 1, 0))
-    } else if (
-      event.key === 'Enter' &&
-      results[boundedActiveIndex] !== undefined
-    ) {
-      event.preventDefault()
-      choose(results[boundedActiveIndex])
+      choose(selectedResult)
     }
   }
 
@@ -360,9 +398,9 @@ function SessionPalette({
             aria-describedby={statusId}
             aria-expanded="true"
             aria-activedescendant={
-              results[boundedActiveIndex] === undefined
+              selectedResult === undefined
                 ? undefined
-                : `${listboxId}-option-${boundedActiveIndex}`
+                : `${listboxId}-option-${activeIndex}`
             }
             value={query}
             onChange={(event) => {
@@ -372,9 +410,9 @@ function SessionPalette({
                 // Drop both the previous results and any in-flight response.
                 requestGeneration.current += 1
                 setRun(null)
+                setSelectedKey(null)
               }
               setQuery(next)
-              setActiveIndex(0)
             }}
             onKeyDown={onInputKeyDown}
           />
@@ -388,11 +426,13 @@ function SessionPalette({
             role="status"
             aria-live="polite"
           >
-            {loading
+            {loading || retrying
               ? 'Searching…'
               : failed
                 ? 'Search is temporarily unavailable.'
-                : `${results.length} result${results.length === 1 ? '' : 's'}${unavailable.length ? `. Some results are unavailable: ${unavailable.join(', ')}.` : ''}${incomplete.length ? `. Some ${incomplete.join(', ')} results may be missing because a source is incomplete.` : ''}${activeRun?.continuationFailed ? ' A device source could not be loaded.' : ''}`}
+                : partial
+                  ? `${resultCount}. Some results may be missing.`
+                  : resultCount}
           </p>
           <div
             className="global-search__results"
@@ -402,17 +442,17 @@ function SessionPalette({
           >
             {results.map((result, index) => (
               <button
-                key={`${result.kind}:${result.id}`}
+                key={resultKey(result)}
                 id={`${listboxId}-option-${index}`}
                 className={
-                  index === boundedActiveIndex
+                  index === activeIndex
                     ? 'global-search__result global-search__result--active'
                     : 'global-search__result'
                 }
                 type="button"
                 role="option"
-                aria-selected={index === boundedActiveIndex}
-                onMouseEnter={() => setActiveIndex(index)}
+                aria-selected={index === activeIndex}
+                onMouseMove={() => setSelectedKey(resultKey(result))}
                 onClick={() => choose(result)}
               >
                 <span className="global-search__result-heading">
@@ -423,27 +463,35 @@ function SessionPalette({
               </button>
             ))}
           </div>
-          {reply?.loadMoreDevices === undefined ? null : (
+          {retrySearch ? (
             <Button
               variant="secondary"
-              disabled={activeRun?.continuing}
+              disabled={retrying || activeRun?.continuing}
+              onClick={retry}
+            >
+              Try again
+            </Button>
+          ) : null}
+          {canContinue ? (
+            <Button
+              variant="secondary"
+              disabled={retrying || activeRun?.continuing}
               onClick={() => void loadMore()}
             >
               {activeRun?.continuing
                 ? 'Loading devices…'
-                : activeRun?.continuationFailed ||
-                    unavailable.includes('device')
-                  ? 'Retry device search'
+                : deviceRetry
+                  ? retrySearch
+                    ? 'Retry device search'
+                    : 'Try again'
                   : 'Load more devices'}
             </Button>
-          )}
-          {!loading && !failed && results.length === 0 ? (
+          ) : null}
+          {empty || (trimmedQuery === '' && results.length === 0) ? (
             <p className="global-search__empty">
-              {query.trim() === ''
-                ? 'Start typing to search, or open a recent result.'
-                : incomplete.length > 0
-                  ? 'No matches in the results loaded so far.'
-                  : 'No results match this search.'}
+              {empty
+                ? 'No results match this search.'
+                : 'Start typing to search, or open a recent result.'}
             </p>
           ) : null}
         </div>
