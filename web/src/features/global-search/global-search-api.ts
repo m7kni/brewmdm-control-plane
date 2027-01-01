@@ -21,7 +21,6 @@ import {
   secondaryName,
   deviceManagementLabels,
   deviceListPlatformLabels,
-  filterDeviceCandidates,
   mergeAllDevices,
   reconcileDeviceListRows,
   type AllDevicesRow,
@@ -71,6 +70,27 @@ export type GlobalSearchResultKind =
   | 'person'
   | 'enrolment'
 
+type DeviceSearchStatus =
+  | 'current'
+  | 'stale'
+  | 'never-seen'
+  | 'active'
+  | 'revoked'
+  | 'enrolled'
+  | 'retired'
+  | 'awaiting-enrolment'
+
+export const deviceSearchStatusLabels: Record<DeviceSearchStatus, string> = {
+  current: 'Current',
+  stale: 'Stale',
+  'never-seen': 'Never seen',
+  active: 'Active',
+  revoked: 'Revoked',
+  enrolled: 'Enrolled',
+  retired: 'Retired',
+  'awaiting-enrolment': 'Awaiting enrolment',
+}
+
 export type GlobalSearchResult = {
   readonly kind: GlobalSearchResultKind
   readonly id: string
@@ -81,6 +101,8 @@ export type GlobalSearchResult = {
   readonly logicalName?: string
   readonly exactIdentifier?: true
   readonly contextMatch?: boolean
+  readonly deviceStatus?: DeviceSearchStatus
+  readonly lastSeenAt?: string | null
 }
 
 export type RecentGlobalSearchResult = GlobalSearchResult & {
@@ -400,7 +422,7 @@ async function searchDevices(
         async (cursor) => {
           const page = await mdm.getMDMEnrolments({
             cursor,
-            state: 'active',
+            state: 'all',
             search: query,
           })
           return { items: page.enrolments, nextCursor: page.nextCursor }
@@ -434,20 +456,24 @@ async function searchDevices(
     (channel) => channel !== undefined && channel.cursor !== null,
   )
   const incomplete = hasMore || channels.some((channel) => channel?.unavailable)
-  const rows = reconcileDeviceListRows(
-    filterDeviceCandidates(
-      mergeAllDevices({
-        agents: agents.items,
-        mdm: enrolments?.items ?? [],
-        ade: records?.items ?? [],
-        adeIdentity: 'enrolment-only',
-        compliance: null,
-        groups: null,
-      }),
-      { agentOnly: false },
-      null,
-    ),
-  )
+  const candidates = mergeAllDevices({
+    agents: agents.items,
+    mdm:
+      enrolments?.items.filter(
+        ({ state }) => state === 'active' || state === 'retired',
+      ) ?? [],
+    ade: records?.items ?? [],
+    adeIdentity: 'enrolment-only',
+    compliance: null,
+    groups: null,
+  })
+  const retired = (row: AllDevicesRow) =>
+    row.agent?.retiredAt != null || row.mdm?.state === 'retired'
+  // A historical link must not replace a present-day enrolment or ADE row.
+  const rows = [
+    ...reconcileDeviceListRows(candidates.filter((row) => !retired(row))),
+    ...reconcileDeviceListRows(candidates.filter(retired)),
+  ]
   let continuation: Promise<DeviceSearchPage> | undefined
   return {
     results: rows.map((row) => deviceRowResult(row, query)),
@@ -550,6 +576,13 @@ function deviceRowResult(
       .filter(Boolean)
       .join(' · '),
     href: row.href,
+    deviceStatus:
+      row.mdm === null
+        ? 'awaiting-enrolment'
+        : row.mdm.state === 'retired'
+          ? 'retired'
+          : 'enrolled',
+    lastSeenAt: row.lastSeenValue,
     ...identifierMatch(
       query,
       row.mdm?.enrolmentId,
@@ -749,6 +782,8 @@ export function rankGlobalSearchResults(
     }))
     .sort(
       (left, right) =>
+        Number(left.result.deviceStatus === 'retired') -
+          Number(right.result.deviceStatus === 'retired') ||
         right.relevance - left.relevance ||
         right.recent - left.recent ||
         left.result.label.localeCompare(right.result.label) ||
@@ -889,6 +924,11 @@ function deviceResult(
     label,
     description: [logicalName, serial, device.id].filter(Boolean).join(' · '),
     href: `/devices/${encodeURIComponent(device.id)}`,
+    deviceStatus:
+      device.retiredAt != null
+        ? 'retired'
+        : (device.liveness ?? device.authorityStatus),
+    lastSeenAt: device.liveness === 'never-seen' ? null : device.lastSeenAt,
     ...identifierMatch(query, serial),
     ...(logicalName === undefined ? {} : { logicalName }),
   }

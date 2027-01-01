@@ -13,11 +13,12 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import type { ConsoleCapability } from '../../auth-client'
-import { Button, Dialog, Icon } from '../../components'
+import { Button, Dialog, Icon, Timestamp } from '../../components'
 import { consoleRoutes } from '../../app/route-manifest'
 import { operatorPreferenceKey } from '../fleet/all-devices-model'
 import {
   createDefaultBrowserGlobalSearch,
+  deviceSearchStatusLabels,
   limitGlobalSearchResults,
   pageSearchResults,
   rankGlobalSearchResults,
@@ -460,6 +461,18 @@ function SessionPalette({
                   <span>{result.recent ? 'Recent' : result.kind}</span>
                 </span>
                 <span>{result.description}</span>
+                {result.deviceStatus === undefined ? null : (
+                  <span>
+                    {deviceSearchStatusLabels[result.deviceStatus]} · Last seen{' '}
+                    {result.lastSeenAt == null ? (
+                      'unavailable'
+                    ) : (
+                      <Timestamp
+                        value={{ kind: 'rfc3339', value: result.lastSeenAt }}
+                      />
+                    )}
+                  </span>
+                )}
               </button>
             ))}
           </div>

@@ -1066,6 +1066,60 @@ test('device search finds an MDM-only device past the first page and an awaiting
   )
 })
 
+test('device search recognises retired MDM records and ranks them after active matches', async () => {
+  const lastSeenAt = '2026-07-20T12:34:56Z'
+  const enrolments = ['retired', 'disabled', 'active', 'checked-out'].map(
+    (state) => ({
+      enrolmentId: `${state}-fixture`,
+      deviceName: 'Fixture shared iPad',
+      state,
+      platform: 'ios',
+      modelFamily: 'iPad',
+      lastSeenAt,
+    }),
+  )
+  const search = createBrowserGlobalSearch({
+    devices: {
+      listDevices: async () => ({
+        items: [
+          {
+            id: deviceId,
+            name: 'Fixture shared iPad',
+            retiredAt: '2026-08-05T08:00:00Z',
+            ddmFacts: { enrolmentId: 'active-fixture' },
+            lastSeenAt,
+          },
+        ],
+        nextCursor: null,
+      }),
+    },
+    mdm: {
+      getMDMEnrolments: async ({ state }) => ({
+        enrolments:
+          state === 'all'
+            ? enrolments
+            : enrolments.filter((item) => item.state === state),
+        nextCursor: null,
+      }),
+    },
+    groups: { list: async () => ({ items: [] }) },
+    packages: { getFleetPackages: async () => ({ items: [] }) },
+    operations: { listOperations: async () => ({ items: [] }) },
+  })
+  const query = 'Fixture shared iPad'
+  const { results } = await search(query, ['fleet.read'])
+  assert.deepEqual(
+    rankGlobalSearchResults(results, [], query).map(
+      ({ href, deviceStatus, lastSeenAt }) => [href, deviceStatus, lastSeenAt],
+    ),
+    [
+      ['/devices/enrolments/active-fixture', 'enrolled', lastSeenAt],
+      [`/devices/${deviceId}`, 'retired', lastSeenAt],
+      ['/devices/enrolments/retired-fixture', 'retired', lastSeenAt],
+    ],
+  )
+})
+
 test('device search advances one page per source and replaces the cached enrolment when its agent arrives', async () => {
   const agentCalls = []
   const mdmCalls = []
@@ -1112,7 +1166,7 @@ test('device search advances one page per source and replaces the cached enrolme
     },
     mdm: {
       async getMDMEnrolments({ cursor, state }) {
-        assert.equal(state, 'active')
+        assert.equal(state, 'all')
         mdmCalls.push(cursor)
         if (mdmCalls.length <= mdmPageLimit)
           return {
@@ -1451,7 +1505,7 @@ test('device search retries a missing first page without restarting answered sou
   assert.equal(typeof initial.loadMoreDevices, 'function')
   assert.deepEqual(calls, {
     agent: [['Synthetic', undefined]],
-    mdm: [['active', undefined]],
+    mdm: [['all', undefined]],
     ade: [undefined],
   })
 
@@ -1469,8 +1523,8 @@ test('device search retries a missing first page without restarting answered sou
       ['Synthetic', undefined],
     ],
     mdm: [
-      ['active', undefined],
-      ['active', undefined],
+      ['all', undefined],
+      ['all', undefined],
     ],
     ade: [undefined, undefined],
   })
@@ -1486,9 +1540,9 @@ test('device search retries a missing first page without restarting answered sou
       ['Synthetic', undefined],
     ],
     mdm: [
-      ['active', undefined],
-      ['active', undefined],
-      ['active', 'mdm-next'],
+      ['all', undefined],
+      ['all', undefined],
+      ['all', 'mdm-next'],
     ],
     ade: [undefined, undefined],
   })
