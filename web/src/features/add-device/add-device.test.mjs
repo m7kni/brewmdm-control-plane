@@ -255,22 +255,49 @@ test('the first screen links to each situation and waits for a device choice', (
   assert.doesNotMatch(markup, />Method<\/p>/)
 })
 
-test('enrolment work is reachable before choosing a platform, without widening access', () => {
+test('enrolment work is reachable before choosing a platform, without widening access', async () => {
+  const { SectionTabs } = await server.ssrLoadModule('/src/app/Navigation.tsx')
   const expected = [
     '/devices/enrolment/automated',
+    '/devices/enrolment/local-admin',
     '/devices/enrolment/mdm',
     '/devices/enrolment/migration',
     '/devices/enrolment/pre-authorisations',
   ]
-  const links = (capabilities) =>
-    [
-      ...render('', capabilities).matchAll(
-        /href="(\/devices\/enrolment\/[^"?]+)"/gu,
+  const links = (capabilities) => {
+    const menu = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/devices/enrolment'] },
+        createElement(
+          CapabilityProvider,
+          {
+            capabilities,
+            role: 'member',
+            ownerAuthority: false,
+            sessionIdentity: {},
+          },
+          createElement(SectionTabs),
+        ),
       ),
-    ].map(([, href]) => href)
+    )
+    const linksIn = (markup) =>
+      [...markup.matchAll(/href="(\/devices\/enrolment\/[^"?]+)"/gu)].map(
+        ([, href]) => href,
+      )
+    const body = linksIn(render('', capabilities))
+    const tasks = linksIn(menu)
+    assert.deepEqual(
+      body.filter((href) => tasks.includes(href)),
+      [],
+    )
+    return [...body, ...tasks].sort()
+  }
   assert.deepEqual(links(ownerCapabilities), expected)
-  assert.deepEqual(links(['device.approve']), expected.slice(3))
-  assert.deepEqual(links(['fleet.read']), expected.slice(0, 3))
+  assert.deepEqual(links(['device.approve']), [
+    '/devices/enrolment/pre-authorisations',
+  ])
+  assert.deepEqual(links(['fleet.read']), expected.slice(0, 4))
 })
 
 test('a situation determines the iPhone or iPad path and an existing profile link still works', () => {

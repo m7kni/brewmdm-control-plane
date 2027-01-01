@@ -24,6 +24,7 @@ import {
   DataErrorState,
   DataLoadingState,
   Field,
+  ListControls,
   ListPage,
   Table,
   Timestamp,
@@ -193,12 +194,14 @@ const columns: readonly TableColumn<EnrolmentRow, EnrolmentSortKey>[] = [
 export function MDMFleetSection({
   stateFilter = false,
   eyebrow,
+  actions,
   toolbarActions,
   overlays,
 }: {
   readonly stateFilter?: boolean
   /** The page header's section line, such as the way back to Add a device. */
   readonly eyebrow?: ReactNode
+  readonly actions?: ReactNode
   /** List actions that open their own surface, placed in the toolbar. */
   readonly toolbarActions?: ReactNode
   /** Drawers the toolbar actions open. */
@@ -215,9 +218,20 @@ export function MDMFleetSection({
   const [sort, setSort] = useState<TableSort<EnrolmentSortKey> | null>(null)
   const visibility = useColumnVisibility(columns, {
     storageKey: 'mdm-enrolments',
+    defaultHiddenKeys: [
+      'enrolmentType',
+      'ade',
+      'bootstrapEscrow',
+      'apns',
+      'apnsContact',
+    ],
   })
   const cursorRef = useRef<string | undefined>(undefined)
-  const { status: liveStatus, received } = useLivePage(
+  const {
+    status: liveStatus,
+    received,
+    failed,
+  } = useLivePage(
     state === 'ready',
     (options) =>
       ownerApi.getMDMEnrolments(
@@ -284,6 +298,7 @@ export function MDMFleetSection({
     <ListPage
       eyebrow={eyebrow}
       title="MDM-only enrolments"
+      actions={actions}
       description="Device enrolments without a confirmed agent link."
       about={
         <>
@@ -292,15 +307,17 @@ export function MDMFleetSection({
           with selection, bulk actions and CSV. Pages reflect current enrolment
           state; concurrent changes can change membership. Sorting orders the
           rows on this page.
+          {stateFilter ? (
+            <p>
+              Disabled, checked-out and retired enrolments are not in the active
+              list. Choose one to find it and open its detail.
+            </p>
+          ) : null}
         </>
       }
       filters={
         stateFilter ? (
-          <Field
-            id="mdm-enrolment-state"
-            label="Enrolment state"
-            hint="Disabled, checked-out and retired enrolments are not in the active list. Choose one to find it and open its detail."
-          >
+          <Field id="mdm-enrolment-state" label="Enrolment state">
             <NativeSelect
               value={listState}
               onChange={(event) => {
@@ -327,21 +344,23 @@ export function MDMFleetSection({
               MDM-only enrolments and correlation review
             </Link>
           )}
-          <Button
-            variant="secondary"
-            onClick={() => void load()}
-            disabled={state === 'loading'}
-          >
-            Refresh MDM devices
-          </Button>
-          <ColumnVisibilityMenu
-            options={visibility.options}
-            onChange={visibility.setVisible}
-          />
+          <ListControls>
+            <ColumnVisibilityMenu
+              options={visibility.options}
+              onChange={visibility.setVisible}
+            />
+            <Button
+              variant="secondary"
+              onClick={() => void load()}
+              disabled={state === 'loading'}
+            >
+              Refresh MDM devices
+            </Button>
+          </ListControls>
         </>
       }
     >
-      {liveStatus && <p>{liveStatus}</p>}
+      {failed && liveStatus && <p>{liveStatus}</p>}
       {overlays}
       <section aria-label="MDM-only devices">
         {state === 'absent' ? null : state === 'loading' ? (
@@ -392,6 +411,7 @@ export function MDMFleetSection({
             </Button>
           )}
       </section>
+      {!failed && liveStatus && <p>{liveStatus}</p>}
     </ListPage>
   )
 }

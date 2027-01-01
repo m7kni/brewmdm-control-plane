@@ -59,8 +59,8 @@ export function EnrolmentHubPage({
   )
     return <EnrolmentLinks />
 
-  // Add a device needs device.approve; a fleet reader would be redirected
-  // straight back to this list.
+  // Only the picker return needs a page link. The unfiltered starting point
+  // is available alongside these work lists in the Devices menu.
   const search =
     state !== null &&
     typeof state === 'object' &&
@@ -69,11 +69,12 @@ export function EnrolmentHubPage({
     state.addDeviceSearch.startsWith('?')
       ? state.addDeviceSearch
       : ''
-  const eyebrow = hasFleetCapability('device.approve') ? (
-    <Link to={{ pathname: consoleHref('fleet-enrollment'), search }}>
-      Back to Add a device
-    </Link>
-  ) : undefined
+  const eyebrow =
+    search !== '' && hasFleetCapability('device.approve') ? (
+      <Link to={{ pathname: consoleHref('fleet-enrollment'), search }}>
+        Back to Add a device
+      </Link>
+    ) : undefined
   // The lists below are list pages that carry their own header and toolbar.
   if (tab === 'profiles') return <MDMEnrolmentsBody eyebrow={eyebrow} />
   if (tab === 'migration') return <MigrationWavesBody eyebrow={eyebrow} />

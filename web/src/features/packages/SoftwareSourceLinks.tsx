@@ -20,7 +20,10 @@ export function SoftwareSourceLinks({
   const prefix = query === undefined ? 'Browse' : 'Search'
   const links: ReactElement[] = []
   if (consoleLinkVisible('packages', session)) {
-    if (source !== 'packages' || packageKind === 'cask')
+    if (
+      query !== undefined &&
+      (source !== 'packages' || packageKind === 'cask')
+    )
       links.push(
         <Link
           key="formula"
@@ -43,6 +46,7 @@ export function SoftwareSourceLinks({
       )
   }
   if (
+    query !== undefined &&
     source !== 'mdm-apps-catalogue' &&
     consoleLinkVisible('mdm-apps-catalogue', session)
   )
@@ -55,6 +59,7 @@ export function SoftwareSourceLinks({
       </Link>,
     )
   if (
+    query !== undefined &&
     source !== 'mdm-package-catalogue' &&
     consoleLinkVisible('mdm-package-catalogue', session)
   )

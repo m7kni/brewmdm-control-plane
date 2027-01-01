@@ -380,7 +380,9 @@ test(
         await expect(linkedRule).toBeVisible()
         await expect(grant).toHaveCount(0)
         await expect(switches).toHaveCount(0)
-        await page.getByRole('link', { name: 'Device evidence' }).click()
+        await page
+          .getByRole('link', { name: 'Open fixture device posture' })
+          .click()
         await expect(loadedDevice).toBeVisible()
         await expect(loadedDevice).toHaveAttribute(
           'href',

@@ -36,6 +36,7 @@ import {
   FactList,
   FilterBar,
   IdentifierCopy,
+  ListControls,
   ListPage,
   RefreshButton,
   Table,
@@ -677,28 +678,34 @@ export function PackageCataloguePage({
                 ]
           }
         >
-          <Field id={`${formId}-search`} label="Search catalogue items">
-            <input
-              value={searchDraft}
-              onChange={(event) => {
-                const next = event.currentTarget.value
-                setParameter('search', next, {
-                  replace: true,
-                  ...writeSearch(next),
-                })
-              }}
-            />
-          </Field>
+          <div className="min-w-0 md:whitespace-nowrap">
+            <Field id={`${formId}-search`} label="Search catalogue items">
+              <input
+                type="search"
+                value={searchDraft}
+                onChange={(event) => {
+                  const next = event.currentTarget.value
+                  setParameter('search', next, {
+                    replace: true,
+                    ...writeSearch(next),
+                  })
+                }}
+              />
+            </Field>
+          </div>
         </FilterBar>
       }
-      toolbarActions={<RefreshButton onClick={refresh} />}
+      toolbarActions={
+        <ListControls>
+          <RefreshButton onClick={refresh} />
+        </ListControls>
+      }
       create={
         canChange && catalogue.kind === 'ready'
           ? { label: 'Add a catalogue item', dialog: addDialog }
           : undefined
       }
     >
-      <SoftwareSourceLinks source="mdm-package-catalogue" search={search} />
       {catalogue.kind === 'loading' ? (
         <DataLoadingState label="Loading the package catalogue" rows={3} />
       ) : catalogue.kind === 'failed' ? (
@@ -799,6 +806,7 @@ export function PackageCataloguePage({
           ) : null}
         </>
       )}
+      <SoftwareSourceLinks source="mdm-package-catalogue" search={search} />
     </ListPage>
   )
 }

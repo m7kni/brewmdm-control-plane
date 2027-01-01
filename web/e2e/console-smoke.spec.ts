@@ -4525,7 +4525,13 @@ test('Automated profiles filters the current page without hiding enrolment evide
   )
   await signIn(page)
   await page.goto('/devices/enrolment')
-  await page.getByRole('link', { name: 'Automated enrolment status' }).click()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Add a device' }),
+  ).toBeVisible()
+  await expect(
+    page.locator('#console-content a[href="/devices/enrolment/automated"]'),
+  ).toHaveCount(0)
+  await openConsoleTab(page, 'Devices', 'Automated')
   await expect(page).toHaveURL(/\/devices\/enrolment\/automated$/u)
   const devices = page.getByRole('table', { name: 'ADE device records' })
   await expect(devices.getByRole('columnheader').first()).toHaveText('Select')
@@ -8154,6 +8160,23 @@ test('Mac agent setup and Pre-authorisations stay out of a non-Owner session', a
       page.getByRole('heading', { name: 'MDM-only enrolments', exact: true }),
     ).toBeVisible()
   }
+  // Fleet readers still need Automated when they cannot open the picker for a new device.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const picker = nav.getByRole('button')
+  await expect(picker).toHaveText('DevicesMDM-only enrolments')
+  await picker.click()
+  for (const name of ['Add devices', 'Pre-authorisations'])
+    await expect(page.getByRole('menuitem', { name, exact: true })).toHaveCount(
+      0,
+    )
+  await page.getByRole('menuitem', { name: 'Automated', exact: true }).click()
+  await expect(page).toHaveURL(`${localOrigin}/devices/enrolment/automated`)
+  await expect(
+    page.getByRole('table', { name: 'ADE device records' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Back to Add a device' }),
+  ).toHaveCount(0)
   expect(ownerReads).toEqual([])
 })
 
@@ -8234,13 +8257,18 @@ test('Enrolment opens each enrolment work list without starting enrolment', asyn
   const enrolmentWork = content.getByRole('navigation', {
     name: 'Manage existing enrolment work',
   })
-  await enrolmentWork
-    .getByRole('link', { name: 'MDM-only enrolments', exact: true })
-    .click()
+  await expect(
+    enrolmentWork.getByRole('link', {
+      name: 'MDM-only enrolments',
+      exact: true,
+    }),
+  ).toHaveCount(0)
+  await openConsoleTab(page, 'Devices', 'MDM-only enrolments')
   await expect(page).toHaveURL(`${localOrigin}/devices/enrolment/mdm`)
-  await page
-    .getByRole('link', { name: 'Back to Add a device', exact: true })
-    .click()
+  await expect(
+    content.getByRole('link', { name: 'Back to Add a device', exact: true }),
+  ).toHaveCount(0)
+  await openConsoleTab(page, 'Devices', 'Add devices')
   const situation = content.getByRole('link', {
     name: 'Bought through Apple or a reseller',
   })
@@ -12458,6 +12486,80 @@ for (const [journey, fleet, scoped, query, destination] of [
     await expect(option, `Missing search destination: ${query}`).toBeVisible()
     await option.click()
     await expect(page).toHaveURL(`${localOrigin}${destination}`)
+  })
+}
+
+for (const width of [1440, 390]) {
+  test(`repeat navigation links leave menus and search in reach at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await installConsole(page, { signedInOwner: true })
+    await seedSearchProof(page)
+    const content = page.locator('#console-content')
+
+    await page.goto('/compliance')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(
+      content.locator('a[href="/compliance/device-posture"]'),
+    ).toHaveCount(0)
+    await expect(
+      content.locator('a[href="/compliance/benchmarks"]'),
+    ).toHaveCount(0)
+    await expect(
+      content.locator(
+        'a[href="/compliance/device-posture#posture-group-exceptions"]',
+      ),
+    ).toHaveCount(0)
+    await openConsoleTab(page, 'Security', 'Exceptions')
+    await expect(page).toHaveURL(
+      `${localOrigin}/compliance/device-posture#posture-group-exceptions`,
+    )
+    await expect(
+      content.locator('a[href="/compliance/benchmarks"]'),
+    ).toHaveCount(0)
+    await openConsoleTab(page, 'Security', 'Benchmarks')
+    await expect(page).toHaveURL(`${localOrigin}/compliance/benchmarks`)
+    await expect(
+      content.locator('a[href="/compliance/device-posture"]'),
+    ).toHaveCount(0)
+    await openConsoleTab(page, 'Configuration', 'Check policies')
+    await expect(page).toHaveURL(`${localOrigin}/compliance/check-policies`)
+
+    const search = page.getByRole('button', { name: /^Search/u })
+    await search.click()
+    const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+    const query = palette.getByRole('combobox')
+    for (const name of ['Benchmarks', 'Check policies', 'Exceptions']) {
+      await query.fill(name)
+      await expect(
+        palette.getByRole('option').getByText(name, { exact: true }),
+      ).toBeVisible()
+    }
+    await query.press('Escape')
+
+    await page.goto('/software')
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Packages' }),
+    ).toBeVisible()
+    for (const href of [
+      '/software/requests',
+      '/software/admission',
+      '/library/signed-packages',
+    ])
+      await expect(content.locator(`a[href="${href}"]`)).toHaveCount(0)
+    await openConsoleTab(page, 'Software', 'Signed packages')
+    await expect(page).toHaveURL(`${localOrigin}/library/signed-packages`)
+
+    await page.goto('/devices/enrolment')
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Add a device' }),
+    ).toBeVisible()
+    await expect(
+      content.locator('a[href="/devices/enrolment/automated"]'),
+    ).toHaveCount(0)
+    await openConsoleTab(page, 'Devices', 'Automated')
+    await expect(page).toHaveURL(`${localOrigin}/devices/enrolment/automated`)
   })
 }
 
@@ -17154,7 +17256,7 @@ test('check policy editor retries a failed approved script list', async ({
     page.waitForResponse((response) => response.url().endsWith(scriptsPath))
   await page.goto('/compliance/device-posture')
   const initialRead = scriptListResponse()
-  await page.getByRole('link', { name: 'Check policies', exact: true }).click()
+  await openConsoleTab(page, 'Configuration', 'Check policies')
   expect((await initialRead).status()).toBe(500)
   await page.getByRole('button', { name: 'New check policy' }).click()
   const dialog = page.getByRole('dialog')
@@ -20999,21 +21101,19 @@ test('software workflows show configured apps before observations and open indep
   await expect(relatedSoftware).toHaveAttribute('aria-expanded', 'true')
   const workflows = page.getByRole('navigation', { name: 'Software workflows' })
   await expect(
-    workflows.getByRole('link', { name: 'Installed', exact: true }),
-  ).toHaveAttribute('aria-current', 'page')
-  await expect(
     workflows.getByRole('link', { name: 'Software requests' }),
-  ).toHaveAttribute('href', '/software/requests')
+  ).toHaveCount(0)
   await expect(
     workflows.getByRole('link', { name: 'Homebrew policy', exact: true }),
-  ).toHaveAttribute('href', '/software/admission')
+  ).toHaveCount(0)
   await workflows.getByRole('link', { name: 'Updates', exact: true }).click()
   await expect(page).toHaveURL(
     new URL('/software?outdated=true', localOrigin).href,
   )
-  await workflows
-    .getByRole('link', { name: 'Managed software', exact: true })
-    .click()
+  await expect(
+    workflows.getByRole('link', { name: 'All installed packages' }),
+  ).toHaveAttribute('href', '/software')
+  await openConsoleTab(page, 'Software', 'Catalogue')
   await expect(
     page.getByText(
       'No managed app declarations are assigned to iPhone or iPad.',
@@ -21041,9 +21141,12 @@ test('software workflows show configured apps before observations and open indep
   await expect(configured).toContainText('Available 0')
   await expect(configured).not.toContainText('Installed')
 
-  await page
-    .getByRole('link', { name: 'Browse signed Mac packages', exact: true })
-    .click()
+  await expect(
+    page
+      .locator('#console-content')
+      .getByRole('link', { name: 'Browse signed Mac packages', exact: true }),
+  ).toHaveCount(0)
+  await openConsoleTab(page, 'Software', 'Signed packages')
   const search = page.getByLabel('Search catalogue items')
   await search.fill('Example')
   const catalogue = page.getByRole('table', { name: 'Catalogue items' })
@@ -21052,6 +21155,12 @@ test('software workflows show configured apps before observations and open indep
     'href',
     new RegExp(`search=Example&item=${item.id}`, 'u'),
   )
+  await expect(
+    page.locator('#console-content').getByRole('link', {
+      name: 'Search managed apps and licences',
+      exact: true,
+    }),
+  ).toHaveAttribute('href', '/library/apps?search=Example')
   const filtered = page.url()
   await entry.click()
   await expect(
@@ -21269,10 +21378,7 @@ test('compliance investigates evidence, returns to a finding and opens managemen
   await expect(page).toHaveURL(filtered)
   await expect(search).toHaveValue('FileVault')
 
-  await page
-    .getByRole('navigation', { name: 'Compliance investigation' })
-    .getByRole('link', { name: 'macOS baseline' })
-    .click()
+  await openConsoleTab(page, 'Security', 'macOS baseline')
   await page.getByRole('link', { name: 'Published revisions' }).click()
   await page.getByRole('button', { name: 'Show diff' }).click()
   await expect(page.getByTestId('baseline-diff')).toHaveText(diff)
@@ -21280,10 +21386,7 @@ test('compliance investigates evidence, returns to a finding and opens managemen
   await expect(page.getByTestId('baseline-diff')).toHaveCount(0)
 
   await page.goto('/compliance?rules=failing')
-  await page
-    .getByRole('navigation', { name: 'Compliance management' })
-    .getByRole('link', { name: 'Exceptions' })
-    .click()
+  await openConsoleTab(page, 'Security', 'Exceptions')
   await expect(
     page.getByRole('table', { name: 'Devices', exact: true }),
   ).toHaveCount(0)
@@ -21309,7 +21412,7 @@ test('compliance investigates evidence, returns to a finding and opens managemen
     .getByRole('dialog', { name: 'Discard unsaved changes?' })
     .getByRole('button', { name: 'Discard', exact: true })
     .click()
-  await page.getByRole('link', { name: 'Device evidence' }).click()
+  await openConsoleTab(page, 'Security', 'Device posture')
   await expect(
     page.getByRole('table', { name: 'Devices', exact: true }),
   ).toBeVisible()
@@ -21409,14 +21512,7 @@ test('quiet hours reviews named current members and requires review after a memb
     return route.fulfill({ status: 201, json: { window } })
   })
   await page.goto('/')
-  await openConsoleSection(page, 'Security')
-  const related = page.getByRole('button', { name: 'Related compliance pages' })
-  await related.click()
-  await expect(related).toHaveAttribute('aria-expanded', 'true')
-  await page
-    .getByRole('navigation', { name: 'Compliance management' })
-    .getByRole('link', { name: 'Manage quiet hours', exact: true })
-    .click()
+  await openConsoleTab(page, 'Security', 'Quiet hours')
   await page.getByRole('button', { name: 'Create quiet hours' }).click()
   const dialog = page.getByRole('dialog', { name: 'Create quiet hours' })
   const submit = dialog.getByRole('button', {

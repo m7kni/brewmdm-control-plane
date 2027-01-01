@@ -586,10 +586,29 @@ try {
   await page.goto(consoleOrigin + '/devices/enrolment')
   const [listUnavailable] = await Promise.all([
     waitForList(),
-    page
-      .getByRole('navigation', { name: 'Manage existing enrolment work' })
-      .getByRole('link', { name: 'Pre-authorisations', exact: true })
-      .click(),
+    (async () => {
+      const section = page.getByRole('navigation', {
+        name: 'Devices navigation',
+      })
+      const link = section.getByRole('link', {
+        name: 'Pre-authorisations',
+        exact: true,
+      })
+      if (!(await link.isVisible())) {
+        await section
+          .locator(':scope > ul > li')
+          .filter({
+            has: page.getByRole('link', {
+              name: 'Pre-authorisations',
+              exact: true,
+              includeHidden: true,
+            }),
+          })
+          .getByRole('button')
+          .click()
+      }
+      await link.click()
+    })(),
   ])
   await expect(page).toHaveURL(
     consoleOrigin + '/devices/enrolment/pre-authorisations',

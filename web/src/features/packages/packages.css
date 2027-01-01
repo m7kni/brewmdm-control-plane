@@ -46,18 +46,6 @@
   padding-block: var(--space-2);
 }
 
-.software-workflows__primary,
-.software-workflows__groups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.software-workflows [aria-current='page'] {
-  font-weight: 600;
-  text-decoration: underline;
-}
-
 .package-controls,
 .package-controls__content {
   display: contents;

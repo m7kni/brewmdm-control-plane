@@ -454,12 +454,6 @@ export function BenchmarksPage() {
       }
       actions={
         <>
-          <Link className="ui-inline-link" to="/compliance/device-posture">
-            Device posture
-          </Link>
-          <Link className="ui-inline-link" to="/compliance/check-policies">
-            Check policies
-          </Link>
           <Link
             className="ui-inline-link"
             to={catalogueHref}

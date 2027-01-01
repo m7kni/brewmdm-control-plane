@@ -18,8 +18,9 @@ const model = await server.ssrLoadModule(
 const api = await server.ssrLoadModule(
   '/src/features/compliance/compliance-api.ts',
 )
-const { BaselineControlRows, ComplianceDestinations, ComplianceOverview } =
-  await server.ssrLoadModule('/src/features/compliance/CompliancePage.tsx')
+const { BaselineControlRows, ComplianceOverview } = await server.ssrLoadModule(
+  '/src/features/compliance/CompliancePage.tsx',
+)
 const { MDMBaselinePage } = await server.ssrLoadModule(
   '/src/features/mdm-baseline/MDMBaselinePage.tsx',
 )
@@ -514,7 +515,6 @@ function overview(
           sessionIdentity: {},
           capabilities,
         },
-        createElement(ComplianceDestinations),
         createElement(ComplianceOverview, {
           show,
           selected,
@@ -582,7 +582,7 @@ test('agent-only findings use each device’s own posture and evidence time', ()
   assert.doesNotMatch(stale, /2026-10-29T07:00:00/u)
 })
 
-test('the Overview keeps rule counts but only offers tabs the session can open', () => {
+test('the Overview keeps filtered findings and leaves page destinations to the menu', () => {
   for (const capabilities of [
     ['fleet.read'],
     ['fleet.read', 'operations.read', 'conformance.read'],
@@ -590,25 +590,14 @@ test('the Overview keeps rule counts but only offers tabs the session can open',
     const markup = overview({}, undefined, capabilities)
     assert.match(markup, /Baseline drift/u)
     assert.match(markup, /href="\/devices\?compliance=baseline-drift:failing/u)
-    assert.match(markup, /href="\/compliance\/device-posture"/u)
-    assert.doesNotMatch(markup, /href="\/compliance\/macos-baseline"/u)
-    const links = [...markup.matchAll(/<nav\b[^>]*>[\s\S]*?<\/nav>/gu)].flatMap(
-      ([nav]) => [...nav.matchAll(/<a [^>]*href="([^"]+)"/gu)],
+    assert.doesNotMatch(
+      markup,
+      /aria-label="Compliance (?:investigation|management)"/u,
     )
-    assert.ok(
-      links.length > 0,
-      'the session can open at least the posture destination',
+    assert.doesNotMatch(
+      markup,
+      /href="\/compliance\/(?:device-posture|macos-baseline)"/u,
     )
-    for (const [, href] of links) {
-      const route = manifest.consoleRouteForPath(href.split(/[?#]/u)[0])
-      assert.ok(
-        route &&
-          manifest.consoleRouteVisible(route, (cap) =>
-            capabilities.includes(cap),
-          ),
-        href,
-      )
-    }
   }
 })
 
@@ -659,14 +648,40 @@ test('the Overview renders all rule sets in one findings table with each count l
     markup,
     /href="\/devices\?compliance=baseline-drift:failing(?:&amp;showHidden=1)?"[^>]*>1<\/a>/u,
   )
-  // Each set links to its own tab.
+  // Page destinations belong to the Security menu. The findings table
+  // keeps the filtered device links checked above.
+  const menu = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      { initialEntries: ['/compliance'] },
+      createElement(
+        CapabilityProvider,
+        {
+          role: 'owner',
+          ownerAuthority: true,
+          sessionIdentity: {},
+          capabilities: [
+            'fleet.read',
+            'conformance.read',
+            'operations.read',
+            'endpoint-secrets.manage',
+            'remediation.manage',
+          ],
+        },
+        createElement(SectionTabs),
+      ),
+    ),
+  )
   for (const href of [
     '/compliance/device-posture',
     '/compliance/conformance',
     '/compliance/os-updates',
     '/compliance/macos-baseline',
-  ])
-    assert.match(markup, new RegExp(`href="${href}"`, 'u'), href)
+  ]) {
+    const destination = new RegExp(`href="${href}"`, 'u')
+    assert.match(menu, destination, href)
+    assert.doesNotMatch(markup, destination, href)
+  }
 })
 
 test('an Overview count opens the affected device even when MDM inactivity hides it by default', () => {
