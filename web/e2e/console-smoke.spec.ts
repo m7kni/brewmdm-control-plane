@@ -8428,12 +8428,33 @@ test('Dashboard opens only the matching declaration observation on the device re
         mdmDeclarations: {
           invalid: 2,
           observedAt: aggregateAt,
+          firstName: 'Office Wi-Fi',
           firstIdentifier: 'test.invalid',
           firstInvalid: { enrolmentId, observedAt: factAt, focusKey },
         },
       },
     }),
   )
+  await page.route('**/api/v1/dashboard?invalidDeclarations=*', (route) => {
+    const offset = Number(
+      new URL(route.request().url()).searchParams.get('invalidDeclarations'),
+    )
+    return route.fulfill({
+      json: {
+        total: 2,
+        items: [
+          {
+            enrolmentId,
+            device: 'Fixture tablet',
+            class: offset === 0 ? 'configuration' : 'asset',
+            name: offset === 0 ? 'Office Wi-Fi' : 'Office certificate',
+            identifier: offset === 0 ? 'test.invalid' : 'test.asset',
+            observedAt: factAt,
+          },
+        ],
+      },
+    })
+  })
   await page.route(`**/api/v1/posture/devices/${enrolmentId}*`, (route) => {
     const url = new URL(route.request().url())
     detailReads.push(`${url.pathname}${url.search}${url.hash}`)
@@ -8463,6 +8484,29 @@ test('Dashboard opens only the matching declaration observation on the device re
     )
       fleetReads.push(pathname)
   })
+  const listLink = page.getByRole('link', {
+    name: 'View invalid items',
+    exact: true,
+  })
+  const finding = page.getByRole('row').filter({ has: listLink })
+  await expect(finding).toContainText('Office Wi-Fi and 1 more')
+  await expect(
+    finding.getByRole('cell', { name: '2', exact: true }),
+  ).toBeVisible()
+  await listLink.click()
+  await expect(page).toHaveURL(/\/library\/declarations\?status=invalid$/)
+  const table = page.getByRole('table', { name: 'Invalid declaration reports' })
+  await expect(
+    page.getByText('2 invalid items on active device enrolments'),
+  ).toBeVisible()
+  await expect(table).toContainText('Office Wi-Fi')
+  await expect(
+    table.getByRole('link', { name: 'Fixture tablet' }),
+  ).toHaveAttribute('href', new RegExp(enrolmentId))
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await expect(table).toContainText('Office certificate')
+  await expect(table).not.toContainText('Office Wi-Fi')
+  await page.getByRole('link', { name: 'Back to Overview' }).click()
   const action = page.getByRole('link', {
     name: 'Open declaration evidence',
     exact: true,

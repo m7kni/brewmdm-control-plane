@@ -247,6 +247,7 @@ Read capability-gated fleet dashboard aggregates
     - `Sec-Fetch-Mode` (header). Fixed value: `cors`
     - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
     - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `invalidDeclarations` (query). Return a page of invalid status items on active device enrolments, starting at this zero-based offset.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/device-details/export`
