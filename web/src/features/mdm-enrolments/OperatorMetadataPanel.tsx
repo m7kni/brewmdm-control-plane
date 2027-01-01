@@ -1,5 +1,5 @@
 import { Input } from '@m7kni/ui'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Button, FactList, Field, Panel, Timestamp } from '../../components'
 import { ConsoleAPIError } from '../../lib/console-api-error'
@@ -14,7 +14,7 @@ import {
   type NativeDeviceMetadata,
 } from '../fleet/device-metadata-api'
 
-const metadataClient = createDeviceMetadataClient()
+const defaultMetadataClient = createDeviceMetadataClient()
 const labels = {
   assetTag: 'Asset tag',
   department: 'Department',
@@ -24,6 +24,7 @@ const labels = {
 interface OperatorMetadataProps {
   readonly id: string
   readonly active: boolean
+  readonly pairedFetch?: typeof fetch
 }
 
 export function OperatorMetadataPanel(props: OperatorMetadataProps) {
@@ -33,7 +34,18 @@ export function OperatorMetadataPanel(props: OperatorMetadataProps) {
   ) : null
 }
 
-function OperatorMetadataView({ id, active }: OperatorMetadataProps) {
+function OperatorMetadataView({
+  id,
+  active,
+  pairedFetch,
+}: OperatorMetadataProps) {
+  const metadataClient = useMemo(
+    () =>
+      pairedFetch
+        ? createDeviceMetadataClient({ fetch: pairedFetch })
+        : defaultMetadataClient,
+    [pairedFetch],
+  )
   const { hasCapability, deviceGroupScoped } = useCapabilities()
   const canWrite = active && hasCapability('fleet.metadata.manage')
   const [snapshot, setSnapshot] = useState<NativeDeviceMetadata | null>(null)
@@ -55,7 +67,7 @@ function OperatorMetadataView({ id, active }: OperatorMetadataProps) {
     return () => {
       current = false
     }
-  }, [id, active])
+  }, [id, active, metadataClient])
   if (snapshot === null)
     return loadFailed ? (
       <Panel>

@@ -28,6 +28,9 @@ type IssueRequest struct {
 	// iPad. Issue binds it into the stored request fingerprint, so a replay
 	// naming another platform is a conflict. Retirement ignores it.
 	Platform enrol.Platform
+	// ReceiptOnly lets retirement and release recover an existing receipt
+	// without applying a new operation when the request never committed.
+	ReceiptOnly bool
 }
 type RetirementRequest struct {
 	IssueRequest

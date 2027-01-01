@@ -67,9 +67,11 @@ export async function changeEnrolmentMembership(
 export function EnrolmentGroups({
   detail,
   deviceName,
+  readOnly = false,
 }: {
   readonly detail: MDMFleetEnrolment
   readonly deviceName: string
+  readonly readOnly?: boolean
 }) {
   const { hasCapability, deviceGroupScoped, sessionIdentity } =
     useCapabilities()
@@ -83,6 +85,7 @@ export function EnrolmentGroups({
   }
   if (!hasCapability('device-groups.read')) return null
   const canManage =
+    !readOnly &&
     !deviceGroupScoped &&
     hasCapability('device-groups.manage', 'fleet') &&
     detail.state === 'active' &&

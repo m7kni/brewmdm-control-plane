@@ -1,3 +1,4 @@
+import { verifiedMacResponse } from '../../../test/fixtures/verified-mac.mjs'
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chromium, expect } from '@playwright/test'
@@ -101,7 +102,7 @@ async function openRecord(
     const request = route.request()
     if (request.method() !== 'GET')
       writes.push([url.pathname, request.postDataJSON()])
-    else reads.push(url.pathname)
+    else reads.push(url.pathname + url.search)
     if (url.pathname === '/api/v1/session')
       return route.fulfill({
         headers: {
@@ -113,6 +114,10 @@ async function openRecord(
           capabilities: ['fleet.read', 'fleet.metadata.manage', 'policy.read'],
         },
       })
+    if (correlated) {
+      const pair = verifiedMacResponse(url, agent.id, channel.enrolmentId)
+      if (pair) return route.fulfill({ json: pair })
+    }
     if (url.pathname === endpointPath && correlated)
       return route.fulfill({
         json: {
@@ -222,6 +227,10 @@ test(
       reads.filter((path) => path === `${endpointPath}/mdm`).length,
       0,
     )
+    assert.ok(reads.includes(endpointPath + '/mdm?view=identity'))
+    await check(record.getByRole('list', { name: 'Connections' })).toHaveText(
+      'BrewMDM agentMDM',
+    )
     const summary = record.locator('.device-record__summary')
     await check(
       summary.getByText('Agent check-in', { exact: true }),
@@ -248,13 +257,19 @@ test(
     ).toBeVisible()
 
     const nav = record.getByRole('navigation', {
-      name: 'Configuration sections',
+      name: 'MDM configuration sections',
+      exact: true,
     })
     await nav.getByRole('link', { name: 'Reported facts', exact: true }).click()
     await check(page).toHaveURL(/tab=configuration&section=reported-facts$/u)
     await check(baseline).toHaveCount(0)
-    const table = record.getByRole('table', { name: 'Declarative facts' })
+    const mdm = record.getByRole('region', { name: 'MDM record evidence' })
+    const table = mdm.getByRole('table', { name: 'Declarative facts' })
     await check(table.locator('tbody tr')).toHaveCount(25)
+    assert.equal(
+      reads.filter((read) => read === endpointPath + '/mdm').length,
+      1,
+    )
     await check(record.getByText(/25 of 2375 matching/u)).toBeVisible()
     await record.getByRole('button', { name: 'Next page', exact: true }).click()
     await check(
@@ -270,6 +285,20 @@ test(
     await check(
       record.getByText(/1 of 1 matching · 2375 reported facts/u),
     ).toBeVisible()
+    // A stale identity read must never attach another device channel's
+    // observations to this verified workspace after Refresh.
+    const moved = structuredClone(correlatedRead)
+    moved.mdm.declarative.channels[0].enrolmentId =
+      '88888888-8888-4888-8888-888888888888'
+    await page.route(
+      (url) => url.pathname === endpointPath + '/mdm' && !url.search,
+      (route) => route.fulfill({ json: moved }),
+    )
+    await mdm.getByRole('button', { name: 'Refresh declarations' }).click()
+    await check(
+      mdm.getByText(/The complete declaration read is unavailable/),
+    ).toBeVisible()
+    await check(table).toHaveCount(0)
     await page.goBack()
     await check(baseline).toBeVisible()
     await check(table).toHaveCount(0)

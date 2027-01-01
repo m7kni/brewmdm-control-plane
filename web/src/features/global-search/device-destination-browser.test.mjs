@@ -1,3 +1,4 @@
+import { verifiedMacResponse } from '../../../test/fixtures/verified-mac.mjs'
 import test from 'node:test'
 import { chromium, expect } from '@playwright/test'
 import { preview } from 'vite'
@@ -177,6 +178,12 @@ test(
         }
         if (!url.pathname.startsWith('/api/')) return route.continue()
         if (request.method() !== 'GET') return route.abort()
+        const pair = verifiedMacResponse(
+          url,
+          dual.id,
+          dual.mdmEnrolment.enrolmentId,
+        )
+        if (pair) return route.fulfill({ json: pair })
         const search = url.searchParams.get('search')?.toLowerCase() ?? ''
         const cursor = url.searchParams.get('cursor')
         const matches = (...values) =>
@@ -291,6 +298,12 @@ test(
 
           await expect(header).toBeVisible()
           await checkTabURL('overview')
+          if (name === dual.name)
+            await expect(
+              header
+                .getByRole('list', { name: 'Connections' })
+                .getByRole('listitem'),
+            ).toHaveText(channels)
           for (const channel of channels) {
             await expect(
               header.getByText(channel, { exact: true }),

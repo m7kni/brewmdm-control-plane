@@ -454,6 +454,7 @@ export interface MDMFleetEnrolmentEligibility {
   readonly enrolment: MDMFleetEnrolment
   readonly actions: MDMFleetEnrolmentDetail['actions']
   readonly lostMode: MDMFleetEnrolmentDetail['lostMode']
+  readonly verifiedAgentDeviceId?: string
 }
 export interface MDMFileVaultRevealLocator {
   readonly deviceChannelId: string
@@ -2026,9 +2027,9 @@ export interface OwnerApiClient {
   requestMDMRemoveManagement(enrolmentId: string, idempotencyKey: string): Promise<string>
   requestMDMACMEReplacement(enrolmentId: string, expectedIdentity: string, idempotencyKey: string): Promise<string>
   approveMDMEnrolmentReturn(enrolmentId: string, requestId: string): Promise<void>
-  releaseMDMEnrolmentChannel(enrolmentId: string, idempotencyKey: string): Promise<MDMEnrolmentChannelRelease>
+  releaseMDMEnrolmentChannel(enrolmentId: string, idempotencyKey: string, options?: { readonly receiptOnly: true }): Promise<MDMEnrolmentChannelRelease>
   endMDMEnrolmentHold(issuanceId: string, idempotencyKey: string): Promise<MDMEnrolmentHoldEnd>
-  retireMDMEnrolment(enrolmentId: string, idempotencyKey: string): Promise<MDMEnrolmentRetirement>
+  retireMDMEnrolment(enrolmentId: string, idempotencyKey: string, options?: { readonly receiptOnly: true }): Promise<MDMEnrolmentRetirement>
   getMDMInactiveRetirementSettings(): Promise<MDMInactiveRetirementSettingsRead>
   updateMDMInactiveRetirementSettings(update: MDMInactiveRetirementSettingsUpdate): Promise<MDMInactiveRetirementSettingsRead>
   getMDMInactiveRetirementCandidates(): Promise<MDMInactiveRetirementCandidates>
@@ -2506,11 +2507,11 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         { method: 'POST', body: { enrolmentId }, idempotencyKey: requestId },
         (value) => parseMDMEnrolmentReturnApproval(value, requestId))
     },
-    releaseMDMEnrolmentChannel(enrolmentId, lifecycleIdempotencyKey) {
+    releaseMDMEnrolmentChannel(enrolmentId, lifecycleIdempotencyKey, options) {
       if (!isCanonicalUUID(enrolmentId) || !isLifecycleIdempotencyKey(lifecycleIdempotencyKey)) return Promise.reject(ConsoleAPIError.invalidResponse())
       return request<MDMEnrolmentChannelRelease>(
         '/api/v1/mdm/enrolment-channel-releases',
-        { method: 'POST', body: { enrolmentId }, idempotencyKey: lifecycleIdempotencyKey },
+        { method: 'POST', body: { enrolmentId, ...(options?.receiptOnly ? { receiptOnly: true } : {}) }, idempotencyKey: lifecycleIdempotencyKey },
         (value) => parseMDMEnrolmentChannelRelease(value, enrolmentId),
       )
     },
@@ -2522,11 +2523,11 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         (value) => parseMDMEnrolmentHoldEnd(value, issuanceId),
       )
     },
-    retireMDMEnrolment(enrolmentId, lifecycleIdempotencyKey) {
+    retireMDMEnrolment(enrolmentId, lifecycleIdempotencyKey, options) {
       if (!isCanonicalUUID(enrolmentId) || !isLifecycleIdempotencyKey(lifecycleIdempotencyKey)) return Promise.reject(ConsoleAPIError.invalidResponse())
       return request<MDMEnrolmentRetirement>(
         '/api/v1/mdm/enrolment-retirements',
-        { method: 'POST', body: { enrolmentId }, idempotencyKey: lifecycleIdempotencyKey },
+        { method: 'POST', body: { enrolmentId, ...(options?.receiptOnly ? { receiptOnly: true } : {}) }, idempotencyKey: lifecycleIdempotencyKey },
         (value) => parseMDMEnrolmentRetirement(value, enrolmentId),
       )
     },
@@ -3433,9 +3434,10 @@ function parseMDMFleetEnrolmentActions(rawActions: unknown, state: string, platf
 }
 
 function parseMDMFleetEnrolmentEligibility(value: unknown, expected: string): MDMFleetEnrolmentEligibility {
-  const detail = exactResponseRecord(value, ['enrolment', 'actions', 'lostMode'])
+  const detail = responseRecord(value, ['enrolment', 'actions', 'lostMode'], ['verifiedAgentDeviceId'])
   const enrolment = parseMDMFleetEnrolment(detail.enrolment)
-  if (enrolment.enrolmentId !== expected) throw ConsoleAPIError.invalidResponse()
+  if (enrolment.enrolmentId !== expected || ('verifiedAgentDeviceId' in detail && (!isCanonicalUUID(detail.verifiedAgentDeviceId) || enrolment.platform !== 'macos' || enrolment.enrolmentType !== 'device' || enrolment.state !== 'active' || enrolment.correlation !== 'verified')))
+    throw ConsoleAPIError.invalidResponse()
   parseMDMFleetEnrolmentActions(detail.actions, enrolment.state, enrolment.platform, false)
   if (detail.lostMode !== null) parseMDMFleetLostMode(detail.lostMode, enrolment.state)
   return detail as unknown as MDMFleetEnrolmentEligibility

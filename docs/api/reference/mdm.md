@@ -482,7 +482,7 @@ Checks out and disables every enrolment on the selected device-channel enrolment
     - `Sec-Fetch-Mode` (header). Fixed value: `cors`
     - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
     - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
-- Request body: `application/json` with `enrolmentId` (required).
+- Request body: `application/json` with `enrolmentId` (required), `receiptOnly`.
 - Responses: 200 Committed channel release receipt or exact replay; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/mdm/enrolment-hold-ends`
@@ -632,7 +632,7 @@ Irreversible retirement covers the selected device-channel enrolment and every s
     - `Sec-Fetch-Mode` (header). Fixed value: `cors`
     - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
     - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
-- Request body: `application/json` with `enrolmentId` (required).
+- Request body: `application/json` with `enrolmentId` (required), `receiptOnly`.
 - Responses: 200 Committed server-side retirement receipt or exact replay; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/mdm/filevault/devices/{deviceChannelId}/anomalies/{anomalyAuditId}/resolve`

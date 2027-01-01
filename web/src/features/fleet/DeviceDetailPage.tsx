@@ -5,9 +5,11 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
+  type ReactNode,
 } from 'react'
 import { useLocation, useParams } from 'react-router'
 import { NotFoundPage } from '../../app/NotFoundPage'
@@ -36,6 +38,7 @@ import {
   IdentifierCopy,
   Timestamp,
 } from '../../components'
+import { useVerifiedDeviceWorkspace } from '../device-record/use-verified-device-workspace'
 import {
   DeviceRecordFrame,
   DeviceRecordReturnLink,
@@ -101,6 +104,9 @@ import {
   correlatedMDMEnrolmentId,
   loadDeviceMDMIdentity,
 } from '../mdm-configuration/load-device-mdm-identity'
+import type { PendingLifecycleReceipt } from '../mdm-enrolments/enrolment-lifecycle'
+import type { EnrolmentPowerRequests } from '../device-record/paired-enrolment-write'
+import { LifecycleReceiptRecovery } from './LifecycleReceiptRecovery'
 import { MDMCommandHistory } from '../mdm-enrolments/MDMCommandHistory'
 import { SecurityBaselinePanel } from '../security-baseline/security-baseline-panel'
 import { ComplianceSection } from './device-detail-compliance-panel'
@@ -135,10 +141,16 @@ export {
   scopedQueryToSearchParams,
 } from './device-detail-shared'
 
+type LifecycleReceipt = {
+  readonly enrolmentId: string
+  readonly message: ReactNode
+}
+
 export function DeviceDetailPage() {
   const { deviceId } = useParams()
   const { search, hash } = useLocation()
   const {
+    sessionIdentity,
     role,
     administrativeAuthority,
     deviceDataErasureAuthority,
@@ -157,6 +169,70 @@ export function DeviceDetailPage() {
     readonly deviceName: string
     readonly receipt: DeviceErasureReceipt
   } | null>(null)
+  const [lifecycleVisit, setLifecycleVisit] = useState<{
+    owner: {
+      deviceId: string | undefined
+      session: object
+      powerRequests: EnrolmentPowerRequests
+    }
+    receipt: LifecycleReceipt | null
+    pending: readonly PendingLifecycleReceipt[]
+    settledKeys: ReadonlySet<string>
+  }>(() => ({
+    owner: { deviceId, session: sessionIdentity, powerRequests: new Map() },
+    receipt: null,
+    pending: [],
+    settledKeys: new Set(),
+  }))
+  const { owner: lifecycleOwner } = lifecycleVisit
+  const ownsLifecycleReceipt =
+    lifecycleOwner.deviceId === deviceId &&
+    lifecycleOwner.session === sessionIdentity
+  if (!ownsLifecycleReceipt)
+    setLifecycleVisit({
+      owner: { deviceId, session: sessionIdentity, powerRequests: new Map() },
+      receipt: null,
+      pending: [],
+      settledKeys: new Set(),
+    })
+  const lifecycleReceipt = ownsLifecycleReceipt ? lifecycleVisit.receipt : null
+  const lifecycleReceiptRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (lifecycleReceipt) lifecycleReceiptRef.current?.focus()
+  }, [lifecycleReceipt])
+  const receiveLifecycleReceipt = useCallback(
+    (enrolmentId: string, message: ReactNode, requestKey: string) =>
+      setLifecycleVisit((current) =>
+        current.owner === lifecycleOwner
+          ? {
+              ...current,
+              receipt: { enrolmentId, message },
+              pending: current.pending.filter(({ key }) => key !== requestKey),
+              settledKeys: new Set(current.settledKeys).add(requestKey),
+            }
+          : current,
+      ),
+    [lifecycleOwner],
+  )
+  const recordPendingLifecycle = useCallback(
+    (request: PendingLifecycleReceipt) =>
+      setLifecycleVisit((current) =>
+        current.owner === lifecycleOwner &&
+        !current.pending.some(({ key }) => key === request.key)
+          ? { ...current, pending: [...current.pending, request] }
+          : current,
+      ),
+    [lifecycleOwner],
+  )
+  const dismissPendingLifecycle = (requestKey: string) =>
+    setLifecycleVisit((current) =>
+      current.owner === lifecycleOwner
+        ? {
+            ...current,
+            pending: current.pending.filter(({ key }) => key !== requestKey),
+          }
+        : current,
+    )
   const workspaceGeneration = useRef(0)
   const nameReadSequence = useRef(0)
   const confirmedNameRevision = useRef(0)
@@ -185,6 +261,51 @@ export function DeviceDetailPage() {
     base: DeviceWorkspace
     device: DeviceSummary
   } | null>(null)
+  const currentDevice =
+    summary?.base === workspace ? summary.device : workspace?.device
+  const retainsMDMVisit =
+    workspace?.device.id === deviceId &&
+    currentDevice?.platform === 'macos' &&
+    currentDevice.authorityStatus === 'active' &&
+    !currentDevice.retiredAt &&
+    erasedRecord === null &&
+    !appleMDMDisabled &&
+    hasCapability('fleet.read')
+  const macRecord =
+    retainsMDMVisit && workspaceState === 'ready' ? workspace : null
+  // A lifecycle result may end the channel. Recheck the link without
+  // retaining the proof or the action controls that were read before it.
+  const proofRecord = useMemo(
+    () => macRecord && { record: macRecord, receipt: lifecycleReceipt },
+    [macRecord, lifecycleReceipt],
+  )
+  const workspaceLink = useVerifiedDeviceWorkspace(
+    'agent',
+    deviceId,
+    proofRecord,
+  )
+  const linkedMDM =
+    workspaceLink?.kind === 'verified' ? workspaceLink.mdm : null
+  // Keep a single visit across an interrupted proof. No evidence or controls
+  // are shown until the same pairing is independently confirmed again.
+  const [visit, setVisit] = useState<{
+    session: object
+    id: string
+    detail: MDMFleetEnrolmentDetail
+  } | null>(null)
+  const mdmVisit =
+    macRecord && deviceId && linkedMDM
+      ? visit?.detail === linkedMDM &&
+        visit.id === deviceId &&
+        visit.session === sessionIdentity
+        ? visit
+        : { session: sessionIdentity, id: deviceId, detail: linkedMDM }
+      : retainsMDMVisit &&
+          visit?.id === deviceId &&
+          visit?.session === sessionIdentity
+        ? visit
+        : null
+  if (mdmVisit !== visit) setVisit(mdmVisit)
   const { status: liveStatus, received } = useLivePage(
     hasCapability('fleet.read') &&
       workspace !== null &&
@@ -438,9 +559,7 @@ export function DeviceDetailPage() {
   }
 
   const model = agentDeviceRecordModel(
-    summary?.base === workspace
-      ? { ...workspace, device: summary.device }
-      : workspace,
+    { ...workspace, device: currentDevice ?? workspace.device },
     <DeviceRecordActions
       device={workspace.device}
       api={ownerApi}
@@ -469,6 +588,9 @@ export function DeviceDetailPage() {
         })
       }}
     />,
+    workspace.device.platform === 'macos' && !appleMDMDisabled
+      ? linkedMDM
+      : undefined,
   )
 
   return (
@@ -476,8 +598,33 @@ export function DeviceDetailPage() {
       <DeviceRecordFrame
         model={model}
         headingRef={headingRef}
+        connections={linkedMDM !== null}
         actionPanel={
           <>
+            {lifecycleReceipt === null ? null : (
+              <p
+                role="status"
+                aria-label="MDM lifecycle receipt"
+                ref={lifecycleReceiptRef}
+                tabIndex={-1}
+              >
+                MDM enrolment <code>{lifecycleReceipt.enrolmentId}</code>.{' '}
+                {lifecycleReceipt.message}
+              </p>
+            )}
+            {ownsLifecycleReceipt &&
+            !appleMDMDisabled &&
+            hasCapability('identity.manage')
+              ? lifecycleVisit.pending.map((request) => (
+                  <LifecycleReceiptRecovery
+                    key={request.key}
+                    request={request}
+                    api={ownerApi}
+                    onRecovered={receiveLifecycleReceipt}
+                    onDismiss={dismissPendingLifecycle}
+                  />
+                ))
+              : null}
             {workspace.device.platform === 'macos' &&
             mayReviewLinks(
               hasFleetCapability('device-groups.manage'),
@@ -490,6 +637,12 @@ export function DeviceDetailPage() {
                 onResolved={() => void loadWorkspace()}
               />
             ) : null}
+            {workspaceLink !== null && workspaceLink.kind !== 'verified' && (
+              <p role="status">
+                No unique verified MDM connection could be confirmed. This
+                workspace shows the agent record.
+              </p>
+            )}
             {liveStatus && <p>{liveStatus}</p>}
             {selectedTab === 'configuration' && profiles.status && (
               <p>{profiles.status}</p>
@@ -535,6 +688,7 @@ export function DeviceDetailPage() {
                 configurationRead.error
               }
               selectedTab={tab}
+              unified={linkedMDM !== null}
               workspace={workspace}
               hasCapability={(key) =>
                 key === 'device-secrets.reveal'
@@ -547,8 +701,42 @@ export function DeviceDetailPage() {
               onNameSaved={() => void refreshName(workspace)}
             />
           )
-          if (tab !== 'overview') return contents
-          return <AgentOverview workspace={workspace}>{contents}</AgentOverview>
+          const agent =
+            tab !== 'overview' ? (
+              contents
+            ) : (
+              <AgentOverview workspace={workspace}>{contents}</AgentOverview>
+            )
+          if (mdmVisit === null) return agent
+          return (
+            <>
+              <section aria-label="BrewMDM agent record evidence">
+                <h2>BrewMDM agent</h2>
+                {agent}
+              </section>
+              <section aria-label="MDM record evidence" hidden={!linkedMDM}>
+                <h2>MDM</h2>
+                <Suspense
+                  fallback={<DataLoadingState label="Loading MDM record" />}
+                >
+                  <VerifiedMDMRecordTab
+                    agentDeviceId={mdmVisit.id}
+                    detail={mdmVisit.detail}
+                    verified={linkedMDM !== null}
+                    onLifecycleCompleted={receiveLifecycleReceipt}
+                    onLifecycleUncertain={recordPendingLifecycle}
+                    powerRequests={lifecycleOwner.powerRequests}
+                    settledLifecycleKeys={
+                      ownsLifecycleReceipt
+                        ? lifecycleVisit.settledKeys
+                        : undefined
+                    }
+                    tab={tab}
+                  />
+                </Suspense>
+              </section>
+            </>
+          )
         }}
       />
       <p className="fleet-provenance">{deviceProvenanceMessage}</p>
@@ -632,6 +820,11 @@ export function DeviceRecordActions({
 const MDMInventory = lazy(async () => ({
   default: (await import('../mdm-enrolments/MDMEnrolmentDetailPage'))
     .MDMInventory,
+}))
+
+const VerifiedMDMRecordTab = lazy(async () => ({
+  default: (await import('../mdm-enrolments/MDMEnrolmentDetailPage'))
+    .VerifiedMDMRecordTab,
 }))
 
 const EffectiveSections = lazy(async () => ({
@@ -768,6 +961,7 @@ export function DeviceDetailTabContents({
   configurationLoading = false,
   configurationError = false,
   selectedTab,
+  unified = false,
   workspace,
   hasCapability,
   deviceGroupScoped = false,
@@ -780,6 +974,7 @@ export function DeviceDetailTabContents({
   readonly configurationLoading?: boolean
   readonly configurationError?: boolean
   readonly selectedTab: DeviceRecordTabId
+  readonly unified?: boolean
   readonly workspace: DeviceWorkspace
   readonly hasCapability: (capability: ConsoleCapability) => boolean
   readonly deviceGroupScoped?: boolean
@@ -797,7 +992,7 @@ export function DeviceDetailTabContents({
         platform={workspace.device.platform}
       />
     )
-    if (enrolmentId === undefined) return agentFacts
+    if (unified || enrolmentId === undefined) return agentFacts
     return (
       <>
         {agentFacts}
@@ -862,9 +1057,19 @@ export function DeviceDetailTabContents({
     )
   if (selectedTab === 'configuration')
     return (
-      <RecordSections title="Configuration sections">
+      <RecordSections
+        title={
+          unified
+            ? 'BrewMDM agent configuration sections'
+            : 'Configuration sections'
+        }
+      >
         {hasCapability('fleet.read') ? (
-          <RecordTabGroup id="assignments" title="Assignments">
+          <RecordTabGroup
+            id="assignments"
+            anchorPrefix={unified ? 'agent' : undefined}
+            title="Assignments"
+          >
             <MDMConfiguration
               configuration={configuration}
               loading={configurationLoading}
@@ -881,19 +1086,23 @@ export function DeviceDetailTabContents({
           </RecordTabGroup>
         ) : null}
         {hasCapability('fleet.read') ? (
-          <RecordTabGroup id="effective-settings" title="Effective settings">
+          <RecordTabGroup
+            id="effective-settings"
+            anchorPrefix={unified ? 'agent' : undefined}
+            title="Effective settings"
+          >
             <DeviceEffectiveSections
               deviceId={workspace.device.id}
               view="settings"
             />
           </RecordTabGroup>
         ) : null}
-        {hasCapability('fleet.read') ? (
+        {!unified && hasCapability('fleet.read') ? (
           <RecordTabGroup id="declarations" title="Declarations">
             <DeviceDeclarationsTab deviceId={workspace.device.id} />
           </RecordTabGroup>
         ) : null}
-        {hasCapability('fleet.read') ? (
+        {!unified && hasCapability('fleet.read') ? (
           <RecordTabGroup id="reported-facts" title="Reported facts">
             <DeviceDeclarationsTab
               deviceId={workspace.device.id}
@@ -984,8 +1193,12 @@ export function DeviceDetailTabContents({
             />
           </RecordTabGroup>
         ) : null}
-        <RecordTabGroup id="commands" title="Command history">
-          {offersAppleMDM && hasCapability('fleet.read') && (
+        <RecordTabGroup
+          id="commands"
+          anchorPrefix={unified ? 'agent' : undefined}
+          title="Command history"
+        >
+          {!unified && offersAppleMDM && hasCapability('fleet.read') && (
             <AgentMDMCommandHistory
               key={workspace.device.id}
               deviceId={workspace.device.id}
