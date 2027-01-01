@@ -93,6 +93,9 @@ function CommandHistory({
     'getMDMCommandHistory' | 'cancelMDMCommands'
   >
 }) {
+  const location = useLocation()
+  const historyParameters = new URLSearchParams(location.search)
+  historyParameters.delete('command')
   const [observation, setObservation] = useState<Observation | null>(null)
   const [request, setRequest] = useState<{ cursor?: string }>({})
   const [load, setLoad] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -213,7 +216,10 @@ function CommandHistory({
           Refresh commands
         </Button>
         {selected !== null && (
-          <Link to={deviceRecordHref('enrolment', enrolmentId, 'activity')}>
+          <Link
+            to={{ search: historyParameters.toString(), hash: location.hash }}
+            state={location.state}
+          >
             All MDM commands
           </Link>
         )}

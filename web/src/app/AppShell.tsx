@@ -32,6 +32,7 @@ import {
 } from './HealthBanner'
 import { ShellHealthReadsProvider } from './shell-health-reads'
 import { ShellHelp } from './ShellHelp'
+import { useListReturn } from './list-return'
 import { AddDeviceReturnLink } from '../features/add-device/AddDeviceReturnLink'
 import { SetupReturnLink } from '../features/settings-setup/SetupReturnLink'
 import { ShellReleaseVersion } from './ShellReleaseVersion'
@@ -110,15 +111,20 @@ function ShellFrame() {
     useCapabilities()
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
+  const { contentRef, rememberRow } = useListReturn(sessionIdentity)
   const [drawerState, setDrawerState] = useState({ pathname, open: false })
   const drawerOpen = drawerState.pathname === pathname && drawerState.open
   const setDrawerOpen = (open: boolean) => setDrawerState({ pathname, open })
   // The published block renders the scrolling region as a bare main element
   // with no prop for it, so the keyboard stop is applied from the content
   // wrapper this shell owns.
-  const onContent = useCallback((node: HTMLDivElement | null) => {
-    node?.closest('main')?.setAttribute('tabindex', '0')
-  }, [])
+  const onContent = useCallback(
+    (node: HTMLDivElement | null) => {
+      contentRef.current = node
+      node?.closest('main')?.setAttribute('tabindex', '0')
+    },
+    [contentRef],
+  )
   const onMobileSessionPanel = useCallback((node: HTMLDivElement | null) => {
     if (node) window.dispatchEvent(new Event('console-session-target-change'))
   }, [])
@@ -367,6 +373,7 @@ function ShellFrame() {
           id="console-content"
           data-workspace={route?.workspace}
           ref={onContent}
+          onClickCapture={rememberRow}
           tabIndex={-1}
         >
           <PageHeaderSlot.Provider value={headingSlot}>
