@@ -100,14 +100,33 @@ connectivity and collector availability. A failed upload does not block console 
    messages, stack traces and console output stay in the browser.
 3. For a slow or failed `console.request`, inspect the initiating view
    (`request_view`), method, status and `duration_ms`.
-   Status zero means no response arrived. When present, match `request_id` to `request.id`
-   on the browser span and `http.request.id` in the server request log. Follow the log's trace
-   ID to the server span. The console adds no tracing headers. Authentication and step-up
-   requests are excluded from request tracking.
+   Status zero means no response arrived. The console omits authentication and step-up
+   requests and adds no tracing headers. When you have a `request_id`, follow the steps below.
+   Either trace may be absent if the backend sampled it out.
 4. For recorded sessions, open the replay to inspect movement, clicks, scrolling and layout
    changes. A fixed stylesheet approximates the layout. Text is masked apart from approved
    navigation labels. The recorder excludes form values and original assets. Use the view
    and event list when a hidden control makes the replay hard to interpret.
+
+### Match a browser request to a server trace
+
+The browser and server have independent traces. Use the request ID from the browser event
+to find the access log named `brewmdm.http.request.completed`. The log field is
+`http.request.id` (often `http_request_id` in Loki). Check the release, environment, method,
+route and response status. Use the same ID to find the spans in Tempo. Replace
+`REQUEST_ID` in each TraceQL query.
+
+```traceql
+{ resource.service.name = "brewmdm-console" && span.request.id = "REQUEST_ID" }
+```
+
+```traceql
+{ resource.service.name = "brewmdm-control-plane" && span.http.request.id = "REQUEST_ID" }
+```
+
+If you changed the server service name, use it in the second query. Use the server span's
+trace ID and span ID to find the separate `brewmdm.request.completed` log. Check both IDs.
+The access log can lack trace context. Several requests can share a route and timestamp.
 
 ## Health probes
 
