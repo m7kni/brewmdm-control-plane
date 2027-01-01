@@ -185,6 +185,7 @@ import {
   maskSecrets,
   duplicateDeclarationPayload,
   attentionFields,
+  draftSettingKeys,
   channels,
   osFloors,
 } from './schema-facts'
@@ -2089,13 +2090,7 @@ function BuilderWorkspace({
         type={type}
         title={`${identifier || type.title}: targets`}
         identifier={identifier}
-        settingKeys={type.fields
-          .filter(
-            (field) =>
-              field.path === field.wireKey &&
-              Object.hasOwn(payload, field.wireKey),
-          )
-          .map((field) => field.wireKey)}
+        settingKeys={draftSettingKeys(type, payload)}
         editing={editId !== undefined}
         saved={saved}
         draft={targetDraft}

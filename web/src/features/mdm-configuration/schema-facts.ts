@@ -2,6 +2,7 @@ import { normalizeKey, sensitiveKeyName } from '../../lib/sensitive-key-name'
 import type {
   BuilderField,
   BuilderSupport,
+  BuilderType,
 } from '../mdm-declarations/builder-api'
 import { parentPath, schemaIndex } from '../mdm-declarations/schema-index'
 import { isManagementPropertyNumber } from './management-property-json'
@@ -240,6 +241,39 @@ function valueAt(payload: unknown, keys: readonly string[]): unknown {
     current = (current as Record<string, unknown>)[key]
   }
   return current
+}
+
+// Walk the catalogue, never user-defined keys. Send the paths of populated
+// fields only, keeping each wire key intact even when it contains dots.
+export function draftSettingKeys(
+  type: Pick<BuilderType, 'family' | 'fields'>,
+  payload: Record<string, unknown>,
+): string[] {
+  const { children } = schemaIndex(type.fields)
+  const paths = new Set<string>()
+  function walk(parent: string, values: Record<string, unknown>) {
+    for (const field of children.get(parent) ?? []) {
+      if (
+        field.arrayItem ||
+        field.wireKey === 'ANY' ||
+        !Object.hasOwn(values, field.wireKey)
+      )
+        continue
+      const value = values[field.wireKey]
+      if (
+        type.family === 'declaration' &&
+        field.valueType === 'dictionary' &&
+        value !== null &&
+        typeof value === 'object' &&
+        !Array.isArray(value) &&
+        children.has(field.path)
+      ) {
+        walk(field.path, value as Record<string, unknown>)
+      } else paths.add(field.path)
+    }
+  }
+  walk('', payload)
+  return [...paths]
 }
 
 // Hints over the top-level and nested dictionary keys (array items are

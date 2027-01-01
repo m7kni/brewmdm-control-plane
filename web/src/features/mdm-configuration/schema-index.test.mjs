@@ -198,3 +198,27 @@ test('real schemas still show server errors and hints and mask secret keys', () 
   }
   assert.ok(masked > 0, 'no secret field was rendered')
 })
+
+test('draft impact sends populated nested Apple paths without content or free-form keys', async () => {
+  const { draftSettingKeys } = await server.ssrLoadModule(
+    '/src/features/mdm-configuration/schema-facts.ts',
+  )
+  const type = types.find(
+    (t) => t.payloadType === 'com.apple.configuration.softwareupdate.settings',
+  )
+  const input = {
+    RapidSecurityResponse: { Enable: false, Unknown: 'synthetic' },
+    Unrecognised: 'private',
+  }
+  assert.deepEqual(draftSettingKeys(type, input), [
+    'RapidSecurityResponse.Enable',
+  ])
+  assert.deepEqual(
+    draftSettingKeys(type, { RapidSecurityResponse: { EnableRollback: true } }),
+    ['RapidSecurityResponse.EnableRollback'],
+  )
+  assert.deepEqual(
+    draftSettingKeys(type, { RapidSecurityResponse: { NotApple: 'test' } }),
+    [],
+  )
+})

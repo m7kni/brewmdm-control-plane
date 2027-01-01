@@ -482,8 +482,25 @@ func DraftPayload(profile bool, identifier, payloadType string, keys []string) P
 	p := Payload{Kind: KindDeclaration, ID: "draft", Identifier: identifier}
 	if !profile {
 		body := map[string]any{}
+		// Use schema segments, as a literal Apple wire key can contain dots.
+		// Reconstruct only the object's shape for the saved-body reader.
+		selected := map[string]bool{}
 		for _, key := range keys {
-			body[key] = nil
+			selected[key] = true
+		}
+		for _, item := range schema.Items {
+			if item.Family != schema.FamilyDeclaration || item.Name != payloadType || !selected[item.Path] || len(item.Segments) == 0 || slices.Contains(item.Segments, "ANY") {
+				continue
+			}
+			current := body
+			for _, part := range item.Segments {
+				child, ok := current[part].(map[string]any)
+				if !ok {
+					child = map[string]any{}
+					current[part] = child
+				}
+				current = child
+			}
 		}
 		raw, _ := json.Marshal(body)
 		p.Settings = DeclarationSettings("configuration", payloadType, raw)
