@@ -838,6 +838,7 @@ export function operationVisibleCSVValue(
 export function operationListQueryKey(parameters: URLSearchParams): string {
   return listQueryKey(parameters, [
     'state',
+    'completedBy',
     'endpointId',
     'from',
     'to',

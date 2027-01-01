@@ -238,7 +238,7 @@ export const ownerApiExactKeyParserRegistry = [
   { parser: 'parseObservedTapPage', exactCalls: 2, responseCalls: 0 },
   { parser: 'parseFleetPackageDetail', exactCalls: 2, responseCalls: 0 },
   { parser: 'parseLicenseRollupPage', exactCalls: 2, responseCalls: 0 },
-  { parser: 'parseFleetDashboard', exactCalls: 5, responseCalls: 5 },
+  { parser: 'parseFleetDashboard', exactCalls: 6, responseCalls: 5 },
   {
     parser: 'validateDashboardManagementCounts',
     exactCalls: 1,

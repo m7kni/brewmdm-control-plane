@@ -2965,3 +2965,102 @@ test('OperationsPage empty state omits the devices link without fleet.read', asy
     })
   }
 })
+
+test('completed failures survive the Overview handoff and list request', async () => {
+  const query = new URLSearchParams(
+    'state=completed-with-failures&completedBy=2026-08-08T09:00:00Z',
+  )
+  const filters = operationListFiltersFromSearchParams(
+    new URLSearchParams(operationListQueryKey(query)),
+  )
+  const html = renderToStaticMarkup(
+    createElement(OperationFilters, {
+      filters,
+      busy: false,
+      onApply: () => {},
+    }),
+  )
+  assert.match(html, /Completed with failures/)
+  let url
+  const api = createOperationsApiClient({
+    cookies: () => csrfCookie,
+    fetch: async (input) => {
+      url = new URL(input, 'https://example.test')
+      return Response.json({ schemaVersion: 1, items: [], nextCursor: null })
+    },
+  })
+  await api.listOperations(filters)
+  for (const [name, value] of query) {
+    assert.equal(url.searchParams.get(name), value)
+    assert.equal(operationListFiltersToSearchParams(filters).get(name), value)
+  }
+})
+
+test('completed failures show a count without a full progress bar', () => {
+  const operation = sampleOperation()
+  operation.state = 'terminal'
+  operation.targetCounts.failed = 1
+  const markup = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(OperationDetailPanels, {
+        operation,
+        targetSort: { key: 'endpointId', direction: 'ascending' },
+        targetBusy: false,
+        onTargetSortChange: () => {},
+      }),
+    ),
+  )
+  assert.match(markup, /1 failed/)
+  assert.doesNotMatch(markup, /role="progressbar"|100%/)
+})
+
+test('completed failures group the device cause across pages and explain unchanged retries', async () => {
+  const operation = sampleOperation()
+  operation.state = 'terminal'
+  operation.targetCounts.failed = 3
+  operation.nextCursor = 'next-page'
+  const cause = {
+    outcome: 'prediction-unavailable-or-ambiguous',
+    platform: 'macos',
+    policyUnchanged: true,
+  }
+  operation.failureGroups = [
+    { ...cause, count: 2 },
+    { ...cause, outcome: 'target-denied', policyUnchanged: false, count: 1 },
+  ]
+  Object.assign(operation.targets[0], {
+    state: 'failed',
+    terminalDisposition: 'failed',
+    failureCause: cause,
+  })
+  const api = createOperationsApiClient({
+    cookies: () => csrfCookie,
+    fetch: async () => Response.json({ operation }),
+  })
+  const detail = await api.getOperation(operation.operationId)
+  const markup = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(OperationDetailPanels, {
+        operation: detail,
+        canRetry: true,
+        onRetryTarget: () => {},
+        targetSort: { key: 'endpointId', direction: 'ascending' },
+        targetBusy: false,
+        onTargetSortChange: () => {},
+      }),
+    ),
+  )
+  assert.match(
+    markup,
+    /2 devices.*Homebrew could not preview the change.*installed app/s,
+  )
+  assert.match(markup, /1 device.*Target denied by policy/s)
+  assert.match(markup, /policy.*unchanged.*Retry/s)
+  assert.doesNotMatch(markup, /No diagnostic summary/)
+  cause.outcome = 'untrusted'
+  await assert.rejects(api.getOperation(operation.operationId))
+})
