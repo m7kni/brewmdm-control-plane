@@ -2620,7 +2620,12 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           aria-label={
             checkedDevices.length > 0
               ? 'Bulk actions for checked devices'
-              : 'Bulk MDM actions'
+              : linuxOnly ||
+                  triage ||
+                  bulkResultLabel === null ||
+                  !(canBulkRestart || canBulkShutdown || canBulkLostMode)
+                ? undefined
+                : 'Bulk MDM actions'
           }
           data-more={showMore ? 'open' : 'closed'}
         >
