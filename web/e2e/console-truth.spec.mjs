@@ -128,9 +128,11 @@ for (const { width, height, firstRowLimit } of [
     expect(geometry.top).toBeLessThan(firstRowLimit)
     expect(geometry.overflow).toBe(0)
     await expect.soft(reviewMobile).toHaveText('Review', { timeout: 1_000 })
+    expect(reviewHeight).toBeLessThanOrEqual(36)
     await expect(reviewLaptop).toBeInViewport({ ratio: 1 })
     await expect(laptop).toContainText('macOS 27.0.1')
     await expect(laptop).toContainText('2 Oct 2026, 17:00')
+    await expect(laptop).toContainText('Matches accepted')
     await reviewLaptop.click()
     const drawer = page.getByRole('dialog', { name: 'Laptops' })
     await expect(drawer).toContainText('26A434')
@@ -140,6 +142,10 @@ for (const { width, height, firstRowLimit } of [
     await expect(
       drawer.getByRole('group', { name: 'Laptops held extension' }),
     ).toBeVisible()
+    await drawer.getByText('Target preview details', { exact: true }).click()
+    await expect(
+      drawer.getByRole('table', { name: 'Laptops hardware groups' }),
+    ).toContainText('26A434')
   })
 }
 

@@ -9,6 +9,16 @@
   font-size: var(--font-size-sm);
 }
 
+.update-latest__note,
+.update-latest__default {
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-xs);
+}
+
+.update-latest__note {
+  display: block;
+}
+
 /* Keep bootstrap counts and the review action in the desktop cohort table. */
 @media (min-width: 40rem) {
   .update-latest__tables
@@ -17,10 +27,44 @@
     padding-inline: var(--space-2);
   }
 
-  .update-latest__tables
-    > .ui-table-wrap:first-child
-    :is([data-slot='table-head'], button) {
+  .update-latest__tables > .ui-table-wrap:first-child [data-slot='table-head'] {
     white-space: normal;
     overflow-wrap: break-word;
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .update-latest__tables > .ui-table-wrap:first-child {
+    & [data-slot='table-body'] [data-slot='table-row'] {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2) var(--space-3);
+      align-items: start;
+    }
+
+    & [data-slot='table-cell'][data-label] {
+      display: block;
+      min-width: 0;
+      padding: 0;
+    }
+
+    & [data-label]::before {
+      display: block;
+      font-size: var(--font-size-xs);
+    }
+
+    & [data-label='State'] {
+      grid-column: 1 / -1;
+    }
+
+    & [data-label='Details'] {
+      grid-column: 2;
+      grid-row: 1;
+      text-align: end;
+    }
+
+    & [data-label='Details']::before {
+      content: none;
+    }
   }
 }

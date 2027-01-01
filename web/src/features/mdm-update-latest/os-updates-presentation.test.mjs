@@ -39,7 +39,7 @@ test('the cohorts render as a table row each, with intent and target in the row'
   assert.match(markup, /<table/)
   assert.match(markup, /Laptops/)
   assert.match(markup, /Servers/)
-  assert.match(markup, /No intent is set/)
+  assert.match(markup, />No intent</)
   assert.match(markup, /macOS 27\.0\.1/)
   assert.doesNotMatch(markup, /<h2/)
 })
