@@ -7810,7 +7810,6 @@ test('bulk command review overlaps a bounded set of reads and stops scheduling w
   }
   const harness = createDeviceFactsHookHarness(bulkBar.FleetMDMBulkActions)
   const render = () => harness.render(props)
-  clickLabel(render(), 'Review 12 checked devices')
   clickLabel(render(), 'Restart')
   await settleRead()
   const started = reads.length
@@ -7998,7 +7997,6 @@ test('bulk power commands keep the role split and stop after declined step-up', 
   const harness = createDeviceFactsHookHarness(bulkBar.FleetMDMBulkActions)
   const button = (view, label) =>
     findElement(view, (node) => node.props?.children === label)
-  button(harness.render(props), 'Review 2 checked devices').props.onClick()
   assert.ok(button(harness.render(props), 'Restart'))
   assert.equal(button(harness.render(props), 'Shut down'), null)
 
@@ -8026,8 +8024,7 @@ test('bulk power commands keep the role split and stop after declined step-up', 
   await settleRead()
   const refreshed = { ...admin, reviewContext: 'refreshed' }
   assert.equal(review(harness.render(refreshed)), null)
-  assert.equal(button(harness.render(refreshed), 'Shut down'), null)
-  button(harness.render(refreshed), 'Review 2 checked devices').props.onClick()
+  assert.ok(button(harness.render(refreshed), 'Shut down'))
   button(harness.render(refreshed), 'Shut down').props.onClick()
   await settleRead()
   reads.length = 0
@@ -8271,7 +8268,16 @@ test('bulk rename excludes cached endpoint channels but sends the unchanged nati
   input.props.onChange({ target: { value: 'Lab <A> & B' } })
   assert.deepEqual(sent, [])
   assert.match(review().props.blastRadius, /Targeted: 2\. Skipped: 1\./)
-  assert.match(review().props.blastRadius, /Endpoint records are not included/)
+  const skipped = findElement(review(), (node) =>
+    node.props?.devices?.some(
+      ({ reason }) => reason === 'Bulk rename uses native MDM records only.',
+    ),
+  )
+  assert.equal(skipped.props.devices.length, 1)
+  assert.equal(
+    skipped.props.devices[0].name,
+    rows.find(({ agent }) => agent !== null).name,
+  )
   review().props.onConfirm()
   await settleRead()
   assert.deepEqual(
@@ -8476,7 +8482,6 @@ test('destructive dialogs require the displayed serial and post only to the revi
       ).props.onClick()
     bar.render(props)
     await settleRead()
-    click('Send MDM command')
     click(label)
     await settleRead()
     const selected = findElement(
@@ -8602,7 +8607,6 @@ test('a bulk destructive command takes one confirmation that states the count', 
     ).props.onClick()
   bar.render(props)
   await settleRead()
-  click('Send MDM command')
   click('Erase')
   await settleRead()
   const started = [...detailReads]
@@ -8717,7 +8721,6 @@ test('bulk erase refuses the whole selection when a fresh serial is invalid', as
     findElement(render(), (node) => node.type === BulkDestructiveDialog)
   render()
   await settleRead()
-  clickLabel(render(), 'Send MDM command')
   clickLabel(render(), 'Erase')
   await settleRead()
   assert.equal(dialog(), null)
@@ -8860,7 +8863,6 @@ test('a destructive review is discarded when its selection or permission is with
 
   bar.render(props)
   await settleRead()
-  click('Send MDM command')
   click('Erase')
   await settleRead()
   assert.equal(review().props.enrolmentId, iPhone.enrolmentId)
@@ -8873,7 +8875,6 @@ test('a destructive review is discarded when its selection or permission is with
 
   await settleRead()
   enrolmentRead = pending.promise
-  click('Send MDM command')
   click('Erase')
   await settleRead()
   assert.equal(review({ ...props, hasCapability: hasInventory }), null)
@@ -9249,10 +9250,10 @@ test('bulk actions are withheld beyond 100 devices or across platforms', () => {
   assert.doesNotMatch(render(make(50)), /one platform only/)
   assert.match(render(make(50)), /Add to group/)
   const over = render(make(bulkBar.fleetBulkSelectionLimit + 1))
-  assert.match(over, /Select devices from one platform only/)
+  assert.match(over, /Select devices from one platform for other actions/)
   assert.doesNotMatch(over, /Add to group|Retire|Run operation/)
   const mixed = render(make(2, (index) => (index === 0 ? 'macos' : 'ios')))
-  assert.match(mixed, /Select devices from one platform only/)
+  assert.match(mixed, /Select devices from one platform for other actions/)
   assert.doesNotMatch(mixed, /Add to group|Retire|Run operation/)
 })
 
@@ -10926,7 +10927,6 @@ test('Devices search lets a checked MDM review span platforms and pages', async 
       },
     })
   }
-  clickLabel(menu(), 'Review 2 checked devices')
   clickLabel(menu(), 'Shut down')
   await settleRead()
   const confirmation = () =>
@@ -11069,9 +11069,21 @@ for (const [name, role, isOwner, grants, expectedControls] of [
         checkedMenu.render(checked.props),
         (node) => node.props?.children === 'Send MDM command',
       )
-      assert.ok(trigger)
-      assert.equal(trigger.props.disabled, false)
-      trigger.props.onClick()
+      const ordinary =
+        isOwner ||
+        role === 'admin' ||
+        grants.includes('operations.create') ||
+        grants.includes('mdm.remote-operations')
+      assert.equal(trigger !== null, ordinary)
+      if (trigger !== null) {
+        assert.equal(trigger.props.disabled, false)
+        trigger.props.onClick()
+      }
+      const lock = findElement(
+        checkedMenu.render(checked.props),
+        (node) => node.props?.children === 'Lock',
+      )
+      assert.equal(lock !== null, grants.includes('device.destructive'))
       const rename = findElement(
         checkedMenu.render(checked.props),
         (node) => node.props?.children === 'Set device name',
