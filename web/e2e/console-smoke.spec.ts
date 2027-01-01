@@ -14303,7 +14303,14 @@ for (const theme of ['light', 'dark'] as const) {
     const content = page.locator('#console-content')
     await expect(
       page.getByRole('region', { name: 'Platform health needs attention' }),
-    ).toBeVisible()
+    ).toHaveCount(0)
+    await page.getByRole('button', { name: /open alerts/ }).click()
+    const alerts = page.getByRole('dialog', { name: 'Platform alerts' })
+    await expect(
+      alerts.getByRole('link', { name: 'Review', exact: true }).first(),
+    ).toHaveAttribute('href', '/settings/notifications')
+    await page.keyboard.press('Escape')
+    await expect(alerts).toBeHidden()
     const first = content
       .getByRole('table', { name: 'Attention findings' })
       .getByRole('link')
