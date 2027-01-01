@@ -289,6 +289,30 @@ func TestBreachReviewSurvivesUnavailableDirectory(t *testing.T) {
 			t.Fatalf("%s directory changes: %v", stage, seen)
 		}
 	}
+	// An actual database failure reading the directory is different from
+	// a successful read that finds no current snapshot.
+	t.Run("directory query fails", func(t *testing.T) {
+		lock, err := h.MigrationPool().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = lock.Rollback(ctx) }()
+		if _, err := lock.Exec(ctx, "LOCK TABLE external_device_metadata_provider_configurations IN ACCESS EXCLUSIVE MODE"); err != nil {
+			t.Fatal(err)
+		}
+		read, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = read.Rollback(ctx) }()
+		if _, err := read.Exec(ctx, "SET LOCAL lock_timeout = '100ms'"); err != nil {
+			t.Fatal(err)
+		}
+		changes, err := smart.PreviewHomebrewConformance(ctx, read, owner, uuid.MustParse(device), "not-evaluated", time.Now())
+		if !errors.Is(err, groups.ErrUnavailable) || changes != nil {
+			t.Fatalf("failed directory query returned %v and %v", changes, err)
+		}
+	})
 	syncDirectory(73 * time.Hour)
 	check("stale", "unavailable")
 	syncDirectory(time.Hour)

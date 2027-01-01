@@ -13,7 +13,7 @@ func addHomebrewBreachOpenAPI(_ map[string]any, paths map[string]any) {
 		"admission": enum("admitted", "denied"), "presence": enum("unknown", "installed", "not-installed"),
 	})
 	groups := closedOpenAPIObject([]string{"groupId", "groupName", "change"}, map[string]any{
-		"groupId": id, "groupName": text, "change": enum("join", "leave"),
+		"groupId": id, "groupName": text, "change": enum("join", "leave", "unavailable"),
 	})
 	review := closedOpenAPIObject([]string{"executionId", "outcome", "acceptedAt", "operation", "targetKind", "targetIdentity", "inventoryCollectedAt", "changes", "statusAfterClearance", "smartGroupChanges"}, map[string]any{
 		"executionId": id, "outcome": enum("containment-breach", "containment-unknown"), "acceptedAt": time,
@@ -26,7 +26,7 @@ func addHomebrewBreachOpenAPI(_ map[string]any, paths map[string]any) {
 	})
 	receipt := closedOpenAPIObject([]string{"executionId"}, map[string]any{"executionId": id})
 
-	read := waveSixBrowserOperation("Review the current Homebrew breach and preview the clearance for this device. Requires an Owner or Admin.", nil, review, "200")
+	read := waveSixBrowserOperation("Review the current Homebrew breach and preview the clearance for this device. A smart group change of unavailable means that directory data prevents a membership prediction for that group. Requires an Owner or Admin.", nil, review, "200")
 	write := waveSixBrowserOperation("Record why the reviewed Homebrew breach was cleared. Requires an Owner or Admin. A different current breach returns 409.", request, receipt, "200")
 	headers := []map[string]any{
 		{"name": "deviceId", "in": "path", "required": true, "schema": id},

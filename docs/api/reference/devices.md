@@ -141,7 +141,7 @@ Read current Homebrew compliance state. Requires paired session/CSRF cookies and
 
 ## `GET /api/v1/devices/{deviceId}/compliance/homebrew/breach`
 
-Review the current Homebrew breach and preview the clearance for this device. Requires an Owner or Admin.
+Review the current Homebrew breach and preview the clearance for this device. A smart group change of unavailable means that directory data prevents a membership prediction for that group. Requires an Owner or Admin.
 
 - Parameters:
     - `Sec-Fetch-Mode` (header, required). Fixed value: `cors`

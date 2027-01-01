@@ -211,13 +211,23 @@ function BreachReviewEvidence({
         </ul>
       )}
       <h3>Smart group changes</h3>
+      {review.smartGroupChanges.some(
+        (group) => group.change === 'unavailable',
+      ) ? (
+        <p>
+          Directory data is unavailable. Membership may change for the groups
+          marked below. You can still clear the reviewed breach.
+        </p>
+      ) : null}
       {review.smartGroupChanges.length === 0 ? (
         <p>No membership changes expected from the clearance.</p>
       ) : (
         <ul>
           {review.smartGroupChanges.map((group) => (
             <li key={group.groupId}>
-              {presentation(group.change)} {group.groupName}
+              {group.change === 'unavailable'
+                ? `${group.groupName} · Membership prediction unavailable`
+                : `${presentation(group.change)} ${group.groupName}`}
             </li>
           ))}
         </ul>

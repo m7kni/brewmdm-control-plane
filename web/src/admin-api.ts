@@ -1477,7 +1477,7 @@ export interface HomebrewBreachReview {
   readonly smartGroupChanges: readonly {
     readonly groupId: string
     readonly groupName: string
-    readonly change: 'join' | 'leave'
+    readonly change: 'join' | 'leave' | 'unavailable'
   }[]
 }
 
@@ -5257,7 +5257,7 @@ function parseHomebrewBreachReview(value: unknown): HomebrewBreachReview {
   for (const value of record.smartGroupChanges) {
     const move = exactResponseRecord(value, ['groupId', 'groupName', 'change'])
     if (!isUUID(move.groupId) || typeof move.groupName !== 'string' ||
-        (move.change !== 'join' && move.change !== 'leave')) throw ConsoleAPIError.invalidResponse()
+        (move.change !== 'join' && move.change !== 'leave' && move.change !== 'unavailable')) throw ConsoleAPIError.invalidResponse()
   }
   return record as unknown as HomebrewBreachReview
 }

@@ -12,6 +12,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
+const conformanceUnavailable = "unavailable"
+
 type ConformanceChange struct {
 	GroupID   string `json:"groupId"`
 	GroupName string `json:"groupName"`
@@ -41,7 +43,7 @@ func (service *Service) PreviewHomebrewConformance(ctx context.Context, tx pgx.T
 		return nil, err
 	}
 	changes := []ConformanceChange{}
-	changed := map[string]bool{}
+	changed := map[string]string{}
 	visited := map[string]bool{}
 	var evaluate func(string) error
 	evaluate = func(id string) error {
@@ -62,17 +64,12 @@ func (service *Service) PreviewHomebrewConformance(ctx context.Context, tx pgx.T
 		if !affected {
 			return nil
 		}
-		before, after, err := service.conformanceVerdicts(ctx, tx, actor, endpoint, group, next, changed, now)
+		change, err := service.conformanceChange(ctx, tx, actor, endpoint, group, next, changed, now)
 		if err != nil {
 			return err
 		}
-		if (before == VerdictTrue) != (after == VerdictTrue) {
-			joins := after == VerdictTrue
-			changed[id] = joins
-			change := "leave"
-			if joins {
-				change = "join"
-			}
+		if change != "" {
+			changed[id] = change
 			changes = append(changes, ConformanceChange{GroupID: id, GroupName: group.name, Change: change})
 		}
 		return nil
@@ -111,39 +108,65 @@ func readConformanceRules(ctx context.Context, tx pgx.Tx) (map[string]conformanc
 	return rules, order, nil
 }
 
-func (service *Service) conformanceVerdicts(ctx context.Context, tx pgx.Tx, actor auth.Session, endpoint uuid.UUID, group conformanceRule, next string, changed map[string]bool, now time.Time) (Verdict, Verdict, error) {
+func (service *Service) conformanceChange(ctx context.Context, tx pgx.Tx, actor auth.Session, endpoint uuid.UUID, group conformanceRule, next string, changed map[string]string, now time.Time) (string, error) {
 	rule := group.rule
 	if err := requireRuleReads(ctx, tx, actor, now, rule, authz.DeviceGroupsRead); err != nil {
-		return VerdictUnknown, VerdictUnknown, err
+		return "", err
 	}
 	rosters, err := groupRosters(ctx, tx, rule)
 	if err != nil {
-		return VerdictUnknown, VerdictUnknown, err
+		return "", err
 	}
 	directory, err := readAssignedDirectory(ctx, tx, directoryPredicates(rule), []string{endpoint.String()}, nil)
 	if err != nil {
-		return VerdictUnknown, VerdictUnknown, err
+		return "", err
 	}
 	// Match the saved evaluator's treatment of a previously unique serial
 	// which is now reported by more than one agent.
 	groupID, err := uuid.Parse(group.id)
 	if err != nil {
-		return VerdictUnknown, VerdictUnknown, ErrUnavailable
+		return "", ErrUnavailable
 	}
 	options := verdictReadOptions{serialGroup: groupID, subjects: []uuid.UUID{endpoint}, external: &externalGroupMatches{}, groupRosters: rosters, directory: directory}
-	before, complete, err := service.matchingEndpointVerdicts(ctx, tx, rule, now, options)
-	if err != nil || !complete {
-		return VerdictUnknown, VerdictUnknown, ErrUnavailable
+	// Incomplete external data holds the saved evaluator. That prevents a
+	// prediction, not the independent breach review. Read failures still fail it.
+	read := func() (Verdict, bool, error) {
+		verdicts, complete, err := service.matchingEndpointVerdicts(ctx, tx, rule, now, options)
+		if err != nil || (!complete && !ruleUsesExternalGroup(rule)) {
+			return VerdictUnknown, false, ErrUnavailable
+		}
+		return verdicts[endpoint], complete, nil
 	}
+	before, complete, err := read()
+	if err != nil {
+		return "", err
+	}
+	if !complete {
+		return conformanceUnavailable, nil
+	}
+	// A dependent rule must not substitute its current roster for a
+	// prediction that the directory could not supply.
 	for id, roster := range rosters {
-		if joins, moves := changed[id]; moves {
-			roster.endpoints[endpoint] = joins
+		if move, moves := changed[id]; moves {
+			if move == conformanceUnavailable {
+				return conformanceUnavailable, nil
+			}
+			roster.endpoints[endpoint] = move == "join"
 		}
 	}
 	options.policyConformance = &next
-	after, complete, err := service.matchingEndpointVerdicts(ctx, tx, rule, now, options)
-	if err != nil || !complete {
-		return VerdictUnknown, VerdictUnknown, ErrUnavailable
+	after, complete, err := read()
+	if err != nil {
+		return "", err
 	}
-	return before[endpoint], after[endpoint], nil
+	if !complete {
+		return conformanceUnavailable, nil
+	}
+	if (before == VerdictTrue) == (after == VerdictTrue) {
+		return "", nil
+	}
+	if after == VerdictTrue {
+		return "join", nil
+	}
+	return "leave", nil
 }
