@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,8 +10,10 @@ import { actionClassName } from './action-class-name'
 export function IdentifierMenu({
   subject,
   ids,
+  children,
 }: {
   readonly subject: string
+  readonly children?: ReactNode
   readonly ids: readonly { label: string; value: string }[]
 }) {
   const [status, setStatus] = useState('')
@@ -29,7 +31,11 @@ export function IdentifierMenu({
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={subject + ' actions'}
-          title={ids.map((id) => 'Copy ' + id.label).join(', ')}
+          title={
+            children
+              ? subject + ' actions'
+              : ids.map((id) => 'Copy ' + id.label).join(', ')
+          }
           className={actionClassName({
             variant: 'ghost',
             size: 'icon-sm',
@@ -39,6 +45,7 @@ export function IdentifierMenu({
           ⋯
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {children}
           {ids.map(({ label, value }) => (
             <DropdownMenuItem
               key={label}

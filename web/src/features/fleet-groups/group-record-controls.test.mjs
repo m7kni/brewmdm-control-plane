@@ -445,10 +445,19 @@ test(
 
     await page.goto(`${origin}/devices/groups`)
     const groupList = page.getByRole('table', { name: 'Saved device groups' })
-    await groupList.getByText('Show ID', { exact: true }).click()
+    await groupList
+      .getByRole('button', { name: group.name + ' actions', exact: true })
+      .click()
     await expect(
-      groupList.getByRole('button', { name: 'Copy group ID' }),
+      page.getByRole('menuitem', { name: 'Copy group ID', exact: true }),
     ).toBeVisible()
+    await expect(
+      page.getByRole('menuitem', { name: 'View devices', exact: true }),
+    ).toHaveAttribute('href', '/devices?groupId=' + group.id)
+    await expect(
+      page.getByRole('menuitem', { name: 'Diagnostics', exact: true }),
+    ).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await groupList.getByRole('link', { name: group.name, exact: true }).click()
     // Ownership reads beside the group name, without joining the heading.
     await expect(
@@ -1066,3 +1075,143 @@ test(
     assert.deepEqual(suspensions, [{ reason: 'Fixture ownership review' }])
   },
 )
+
+for (const theme of ['light', 'dark']) {
+  test(
+    `group actions keep Updated on screen and honour each grant at 1280px in ${theme}`,
+    { timeout: 60_000 },
+    async (t) => {
+      const server = await createServer({
+        server: { host: '127.0.0.1', port: 0, ws: false },
+      })
+      t.after(() => server.close())
+      await server.listen()
+      const origin = 'http://127.0.0.1:' + server.httpServer.address().port
+      const browser = await chromium.launch(browserLaunchOptions())
+      t.after(() => browser.close())
+      for (const owner of [true, false]) {
+        const page = await browser.newPage({
+          serviceWorkers: 'block',
+          viewport: { width: 1280, height: 800 },
+          colorScheme: theme,
+        })
+        await page.clock.setFixedTime(new Date('2026-12-03T10:00:00Z'))
+        await page
+          .context()
+          .grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+        const older = {
+          ...group,
+          id: zebraId,
+          name: 'Alpine lab',
+          updatedAt: '2026-11-27T10:00:00Z',
+        }
+        await page.route('**/*', (route) => {
+          const request = route.request()
+          const url = new URL(request.url())
+          if (url.origin !== origin || request.method() !== 'GET')
+            return route.abort()
+          if (!url.pathname.startsWith('/api/')) return route.continue()
+          if (url.pathname === '/api/v1/session')
+            return route.fulfill({
+              headers: {
+                'Set-Cookie':
+                  '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+              },
+              json: {
+                authenticated: true,
+                userId: owner ? actorId : unknownId,
+                displayName: 'Fixture operator',
+                role: owner ? 'owner' : 'auditor',
+                ownerAuthority: owner,
+                capabilities: owner
+                  ? [
+                      'device-groups.read',
+                      'device-groups.manage',
+                      'fleet.read',
+                      'diagnostics.manage',
+                    ]
+                  : ['device-groups.read'],
+                scope: 'general',
+                idleExpiresAt: '2099-12-10T12:00:00Z',
+                absoluteExpiresAt: '2099-12-10T12:00:00Z',
+              },
+            })
+          if (url.pathname === '/api/v1/device-groups')
+            return route.fulfill({
+              json: { items: [older, group], nextCursor: null },
+            })
+          if (url.pathname === '/api/v1/mdm/builder/library')
+            return route.fulfill({
+              json: { status: 'empty', readAt: saved, items: [] },
+            })
+          return route.fulfill({ status: 404, json: {} })
+        })
+        const table = page.getByRole('table', { name: 'Saved device groups' })
+        const rows = table.locator('tbody tr')
+        const row = rows.filter({ hasText: group.name })
+        const updated = table.getByRole('columnheader', {
+          name: 'Updated',
+          exact: true,
+        })
+        const trigger = row.getByRole('button', {
+          name: group.name + ' actions',
+          exact: true,
+        })
+        await page.goto(origin + '/devices/groups')
+        await expect(rows).toHaveCount(2)
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+        await page.evaluate(() => document.fonts.ready)
+        const overflow = await table.evaluate(
+          (node) =>
+            node.parentElement.scrollWidth - node.parentElement.clientWidth,
+        )
+        t.diagnostic(
+          `group table overflow ${theme} owner=${owner}: ${overflow}px`,
+        )
+        expect.soft(overflow).toBe(0)
+        await expect
+          .soft(updated)
+          .toBeInViewport({ ratio: 0.999, timeout: 900 })
+        await expect
+          .soft(row.locator('time'))
+          .toBeInViewport({ ratio: 0.999, timeout: 900 })
+        await expect(rows.first()).toContainText(older.name)
+        await sortBy(table, 'Updated', 'descending')
+        await expect(rows.first()).toContainText(group.name)
+        await expect(
+          row.getByRole('button', { name: /Revise group/ }),
+        ).toHaveCount(owner ? 1 : 0)
+        await expect(trigger).toBeInViewport({ ratio: 0.999, timeout: 1500 })
+        await trigger.focus()
+        await page.keyboard.press('Enter')
+        const menu = page.getByRole('menu')
+        await expect(menu).toBeVisible()
+        const item = (name) => menu.getByRole('menuitem', { name, exact: true })
+        if (owner) {
+          await expect(item('View devices')).toHaveAttribute(
+            'href',
+            '/devices?groupId=' + groupId,
+          )
+          await expect(item('Diagnostics')).toHaveAttribute(
+            'href',
+            '/settings/diagnostics?scope=group&target=' + groupId,
+          )
+        } else {
+          await expect(item('View devices')).toHaveCount(0)
+          await expect(item('Diagnostics')).toHaveCount(0)
+        }
+        await page.keyboard.press('Escape')
+        await expect(trigger).toBeFocused()
+        await trigger.click()
+        await page.evaluate(() => navigator.clipboard.writeText('before'))
+        await item('Copy group ID').click()
+        await expect
+          .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+          .toBe(groupId)
+        await expect(
+          row.getByRole('status').filter({ hasText: 'group ID copied' }),
+        ).toHaveCount(1)
+      }
+    },
+  )
+}
