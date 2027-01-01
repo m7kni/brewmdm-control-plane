@@ -39,8 +39,8 @@ test('epochSecondsToDate treats the value as seconds, not milliseconds', () => {
   const wrong = new Date(epochSeconds)
   const correct = epochSecondsToDate(epochSeconds)
   assert.notEqual(correct.getTime(), wrong.getTime())
-  assert.equal(correct.getFullYear(), 2025)
-  assert.equal(wrong.getFullYear(), 1970)
+  assert.equal(correct.getUTCFullYear(), 2025)
+  assert.equal(wrong.getUTCFullYear(), 1970)
 })
 
 test('epochSecondsToDate handles the Unix epoch itself', () => {
