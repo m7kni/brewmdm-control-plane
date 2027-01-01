@@ -80,11 +80,20 @@ test('New operation spaces its fields and aligns the action at the end', async (
   expect(kindBox).not.toBeNull()
   expect(operationBox).not.toBeNull()
   expect(operationBox!.y - kindBox!.y - kindBox!.height).toBe(16)
-  await expect(
-    dialog
-      .getByRole('button', { name: 'Create operation', exact: true })
-      .locator('..'),
-  ).toHaveCSS('justify-content', 'flex-end')
+  const create = dialog.getByRole('button', {
+    name: 'Create operation',
+    exact: true,
+  })
+  const [actionBox, footerBox] = await Promise.all([
+    create.boundingBox(),
+    create.locator('..').boundingBox(),
+  ])
+  expect(actionBox).not.toBeNull()
+  expect(footerBox).not.toBeNull()
+  expect(actionBox!.x + actionBox!.width).toBeCloseTo(
+    footerBox!.x + footerBox!.width,
+    0,
+  )
   expect(writes).toEqual([])
 })
 

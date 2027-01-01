@@ -94,7 +94,7 @@ export function CreateDialog({
       )}
     >
       <form
-        className="console-create-dialog__form"
+        className="ui-form-grid"
         id={formId}
         ref={formRef}
         onSubmit={submit}

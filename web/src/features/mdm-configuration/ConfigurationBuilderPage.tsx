@@ -33,7 +33,9 @@ import {
   StatusWord,
   Table,
   Timestamp,
+  Field,
 } from '../../components'
+import { schemaHelpText } from './schema-help'
 import { DiscardChangesDialog } from '../../components/dialog'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { deviceCountText } from '../../lib/device-count-text'
@@ -427,7 +429,7 @@ function Header({
       className="flex flex-wrap items-center gap-3 border-b border-border px-6 py-4"
     >
       {back}
-      <h1 className="m-0 flex-1 text-base font-semibold">{title}</h1>
+      <h1 className="m-0 min-w-0 flex-1 text-xl font-semibold">{title}</h1>
       {children}
     </header>
   )
@@ -650,17 +652,15 @@ export function Picker({
       ? matchingAppManifests(needle)
       : []
   return (
-    <div className="flex flex-col gap-3 px-6 py-4">
+    <div className="ui-form-grid px-6 py-4">
       {family === 'credentials' ? (
         <p className="m-0 text-sm">
           Choose the credential asset that the app will reference. Review its
           settings and scope before publishing.
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <label htmlFor="builder-type-search">Search types</label>
+      <Field id="builder-type-search" label="Search types">
         <Input
-          id="builder-type-search"
           className="font-mono"
           value={query}
           placeholder={
@@ -672,7 +672,7 @@ export function Picker({
             onViewChange({ ...view, query: event.target.value })
           }
         />
-      </div>
+      </Field>
       <div
         role="group"
         aria-label="Catalogue views"
@@ -774,7 +774,9 @@ export function Picker({
                         : `${taskName(t)} (${t.title})`}
                     </Button>
                     {t.help === '' ? null : (
-                      <span className="text-sm text-ink-muted">{t.help}</span>
+                      <span className="whitespace-pre-line text-sm text-ink-muted">
+                        {schemaHelpText(t.help)}
+                      </span>
                     )}
                   </div>
                 ),
