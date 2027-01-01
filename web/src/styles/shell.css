@@ -238,7 +238,7 @@
 /* Keep one line stable while independent checks settle. Routine alerts
    appear only in the header and never add a row. */
 .platform-health-slot {
-  height: 32px;
+  height: var(--space-8);
   min-width: 0;
 }
 
@@ -262,7 +262,7 @@
 
 .platform-health-banner {
   box-sizing: border-box;
-  height: 32px;
+  height: var(--space-8);
   align-items: center;
   overflow: hidden;
   display: flex;
