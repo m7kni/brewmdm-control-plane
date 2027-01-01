@@ -288,9 +288,13 @@ test(
     await expect(updates).toHaveCount(0)
 
     await page.goto(origin + '/devices/groups')
-    await expect(main).toContainText(
-      'Group diagnostics and MDM assignments do not apply to Linux devices.',
-    )
+    await page.getByRole('button', { name: 'About this page' }).click()
+    await expect(
+      page.getByText(
+        'Group diagnostics and MDM assignments do not apply to Linux devices.',
+      ),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
     await main
       .getByRole('link', { name: 'Canary endpoints', exact: true })
       .click()

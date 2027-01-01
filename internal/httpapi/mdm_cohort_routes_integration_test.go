@@ -96,3 +96,19 @@ func cohortHTTPCaller(t *testing.T, f agentRouteFixture, service *cohort.Service
 	}
 	return call
 }
+
+func TestCohortDraftImpactRoute(t *testing.T) {
+	_, _, _, _, call := cohortHTTPFixture(t)
+	const route = "/api/v1/mdm/cohorts/previews"
+	draft := map[string]any{"identifier": "example.test.draft", "payloadType": "com.apple.loginwindow", "keys": []string{"LoginwindowText"}, "changed": false}
+	input := map[string]any{"workloads": []cohort.Proposal{{Workload: cohort.Workload{ID: uuid.NewString(), Kind: cohort.ProfileWorkload, IncludeGroups: []string{"all-macos-devices"}}, SourceID: uuid.NewString()}}, "draft": draft}
+	response := call("POST", route, input, true)
+	var result cohort.Impact
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &result) != nil || len(result.Targets) != 1 || result.Targets[0].Delta != cohort.Add || result.Targets[0].Reason != "" || bytes.Contains(response.Body.Bytes(), []byte("publishable")) {
+		t.Fatalf("draft result %d %s", response.Code, response.Body.String())
+	}
+	draft["values"] = map[string]string{"LoginwindowText": "synthetic value"}
+	if response = call("POST", route, input, true); response.Code != 400 {
+		t.Fatalf("accepted values: %d", response.Code)
+	}
+}

@@ -2070,7 +2070,8 @@ function selectGroupRevision(tree, group) {
     cell,
     (node) =>
       node.type?.name === 'Button' &&
-      node.props.children?.[0] === 'Revise group',
+      node.props.children?.[0] === 'Revise' &&
+      node.props.children?.[1]?.props?.children?.[1] === group.name,
   ).props.onClick()
 }
 

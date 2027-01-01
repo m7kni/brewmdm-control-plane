@@ -3689,6 +3689,34 @@ test('Change review withholds Library tools and search results without planning 
   ).toHaveCount(0)
 })
 
+test('row density selects three laptop heights from the list and account', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await page.goto('/devices')
+  const menu = page.getByRole('combobox', { name: 'Table density' })
+  const row = page.getByRole('row').filter({ hasText: 'Lab Mac' }).first()
+  const height = () =>
+    row.evaluate((tr) => Math.round(tr.getBoundingClientRect().height))
+  await expect(row).toBeVisible()
+  await expect.poll(height).toBe(36)
+  for (const [value, px] of [
+    ['dense', 28],
+    ['comfortable', 44],
+    ['compact', 36],
+  ] as const) {
+    await menu.selectOption(value)
+    await expect.poll(height).toBe(px)
+    await page.reload()
+    await expect(menu).toHaveValue(value)
+    await expect.poll(height).toBe(px)
+  }
+  await page.locator('summary.session-menu__summary:visible').click()
+  await page.getByRole('button', { name: 'Dense', exact: true }).click()
+  await expect(menu).toHaveValue('dense')
+  await expect.poll(height).toBe(28)
+})
+
 test('an operator signs in, moves through the shell and opens a device record', async ({
   page,
 }) => {
@@ -12524,16 +12552,178 @@ async function expectLibraryColumnsInView(
   }
 }
 
+for (const [width, height, scheme] of [
+  [1440, 900, 'light'],
+  [1280, 800, 'dark'],
+] as const) {
+  test(
+    'compact work lists keep data visible at ' + width + 'px',
+    async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.emulateMedia({ colorScheme: scheme })
+      await installConsole(page, { signedInOwner: true })
+      const groups = Array.from({ length: 28 }, (_, i) => ({
+        id: `22222222-2222-4222-8222-${String(i).padStart(12, '0')}`,
+        name: `Team ${String(i).padStart(3, '0')}`,
+        kind: 'static',
+        description: null,
+        ownership: null,
+        currentRevision: 1,
+        memberCount: 1,
+        endpointCount: 1,
+        createdAt: activationAt,
+        updatedAt: activationAt,
+      }))
+      await page.route(
+        '**/api/v1/inventory/homebrew/package-rollups?*',
+        (route) =>
+          route.fulfill({
+            json: {
+              items: groups
+                .map((g) => 'formula-' + g.name.slice(-3))
+                .map((identity) => ({
+                  kind: 'formula',
+                  identity,
+                  devicesInstalled: 5,
+                  outdatedDevices: 1,
+                  dependencyCount: 0,
+                  dependentCount: 0,
+                  installation: 'explicit',
+                  asOf: activationAt,
+                })),
+              truncated: true,
+            },
+          }),
+      )
+      await page.route('**/api/v1/package-taxonomy/tags', (route) =>
+        route.fulfill({
+          json: { items: [{ tag: 'Office', installedDevices: 5 }] },
+        }),
+      )
+      const operation = {
+        schemaVersion: 1,
+        operationId: '55555555-5555-4555-8555-555555555555',
+        operation: {
+          kind: 'homebrew-install',
+          target: { kind: 'formula', identity: 'example-package' },
+        },
+        createdAt: Math.floor(Date.parse(activationAt) / 1000),
+        creator: { kind: 'console-user', userId: owner.userId },
+        targetSnapshotDigest: 'a'.repeat(64),
+        state: 'active',
+        targetCounts: {
+          queued: 1,
+          offered: 0,
+          acknowledged: 0,
+          running: 0,
+          succeeded: 0,
+          failed: 0,
+          cancelled: 0,
+          expired: 0,
+          targetAuthorityRevoked: 0,
+        },
+      }
+      await page.route(
+        (url) => url.pathname === '/api/v1/operations',
+        (route) => {
+          const state = new URL(route.request().url()).searchParams.get('state')
+          return route.fulfill({
+            json: {
+              schemaVersion: 1,
+              items:
+                state === null || state === operation.state
+                  ? groups.map((g) => ({ ...operation, operationId: g.id }))
+                  : [],
+              nextCursor: null,
+            },
+          })
+        },
+      )
+      await page.route('**/api/v1/device-groups*', (route) =>
+        route.fulfill({ json: { items: groups, nextCursor: null } }),
+      )
+      await page.route('**/api/v1/mdm/builder/library*', (route) =>
+        route.fulfill({
+          json: {
+            ...libraryFixture,
+            items: groups.map((g, i) => ({
+              ...libraryFixture.items[i % 5],
+              ...(i === 0
+                ? {
+                    layerAssignments: {
+                      groups: 3,
+                      devices: 0,
+                      groupNames: ['Workstations', 'Studio'],
+                    },
+                  }
+                : {}),
+              id: g.id,
+              name: 'Workstation ' + g.name,
+            })),
+          },
+        }),
+      )
+      for (const [route, caption] of [
+        ['/devices/groups', 'Saved device groups'],
+        ['/library', 'Configurations'],
+        ['/software', 'Fleet packages'],
+        ['/activity', 'Recorded operations'],
+      ] as const) {
+        await page.goto(route)
+        const table = page.getByRole('table', { name: caption, exact: true })
+        const rows = table.locator('tbody tr')
+        await expect(rows).toHaveCount(28)
+        if (route === '/library')
+          await expect(
+            rows
+              .first()
+              .getByRole('link', { name: /3 group layer assignments/ }),
+          ).toHaveText('3 group layers')
+        await page.evaluate(() => document.fonts.ready.then(() => undefined))
+        const scroller = table.locator('..')
+        const metrics = await rows.evaluateAll((list) => {
+          const rects = list.map((r) => r.getBoundingClientRect())
+          return {
+            first: Math.round(rects[0]!.top),
+            height: Math.round(rects[0]!.height),
+            visible: rects.filter((r) => r.bottom <= innerHeight && r.top >= 0)
+              .length,
+          }
+        })
+        stdout.write(
+          caption + ' ' + width + ' ' + JSON.stringify(metrics) + '\n',
+        )
+        expect
+          .soft(metrics.first, caption)
+          .toBeLessThan(width === 1440 ? 200 : 220)
+        expect.soft(metrics.height, caption).toBe(36)
+        if (width === 1440)
+          expect.soft(metrics.visible, caption).toBeGreaterThanOrEqual(15)
+        const header = table.getByRole('columnheader').first()
+        const start = (await header.boundingBox())!.y
+        await scroller.evaluate((node) => (node.scrollTop = node.scrollHeight))
+        await expect
+          .poll(() => scroller.evaluate((node) => node.scrollTop))
+          .toBeGreaterThan(0)
+        expect
+          .soft(Math.abs((await header.boundingBox())!.y - start), caption)
+          .toBeLessThan(2)
+      }
+    },
+  )
+}
+
 test('list return polish restores the Library row and scroll after the list refreshes', async ({
   page,
 }) => {
   await installConsole(page, { signedInOwner: true })
-  const rows = Array.from({ length: 32 }, (_, index) => ({
+  // Compact rows fit the former test selection without any scrolling.
+  const rows = Array.from({ length: 64 }, (_, index) => ({
     ...libraryFixture.items[0]!,
     id: `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`,
     name: `Fixture configuration ${String(index).padStart(2, '0')}`,
   }))
-  const selected = rows[18]!
+  const selected = rows[45]!
   let reads = 0
   await page.route(
     (url) => url.pathname === '/api/v1/mdm/builder/library',
@@ -12762,6 +12952,9 @@ test('Library shows an Operator layered profile counts and declaration evidence 
     .filter({ hasText: profile.name })
   await expect(profileRow).toContainText('2 assigned targets')
   await expect(profileRow).toContainText('2 deployed, 0 pending, 0 failed')
+  await page
+    .getByRole('button', { name: 'Detail columns', exact: true })
+    .click()
   await test.step('the six trailing Configuration columns are readable at desktop width', async () => {
     const cells = profileRow.getByRole('cell')
     await expect(configurations.getByRole('columnheader')).toHaveText([
@@ -18490,6 +18683,9 @@ test.describe('paged fleet lists', () => {
     await page.goto('/software')
     const csv = page.getByRole('button', { name: 'Download visible CSV' })
     await expect(csv).toBeEnabled()
+    await page
+      .getByRole('button', { name: 'More filters', exact: true })
+      .click()
     await page.locator('#package-taxonomy-tag').selectOption('Office')
     await expect(
       page.getByText('The package category could not be loaded'),
