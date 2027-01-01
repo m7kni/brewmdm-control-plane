@@ -1,3 +1,4 @@
+import { CreateDrawer } from '../../components/create-drawer'
 import { useUnsavedChanges } from '../../components/unsaved-changes'
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -450,10 +451,7 @@ function AuditEventDetails({
       ? event.subjectId
       : event.actorDeviceId
   return (
-    <aside aria-label="Audit event details">
-      <Button type="button" variant="secondary" onClick={close}>
-        Close details
-      </Button>
+    <CreateDrawer open title="Audit event details" onClose={close}>
       <dl>
         <dt>Source</dt>
         <dd>
@@ -573,7 +571,7 @@ function AuditEventDetails({
           </dl>
         </section>
       ) : null}
-    </aside>
+    </CreateDrawer>
   )
 }
 

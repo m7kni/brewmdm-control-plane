@@ -506,7 +506,7 @@ test(
       const row = timeline.getByRole('row').filter({
         has: page.getByRole('button', { name: 'View' }),
       })
-      const details = page.getByRole('complementary', {
+      const details = page.getByRole('dialog', {
         name: 'Audit event details',
       })
       function assertExactRead(selectedId) {
@@ -579,7 +579,7 @@ test(
         'This session is not permitted to read this data.',
       )
       await expect(
-        unauthorised.page.getByRole('complementary', {
+        unauthorised.page.getByRole('dialog', {
           name: 'Audit event details',
         }),
       ).toHaveCount(0)
