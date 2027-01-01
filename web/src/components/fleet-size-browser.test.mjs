@@ -130,6 +130,7 @@ test(
       'eligible software keeps later request targets available',
       async () => {
         await page.goto(origin + '/software/requests')
+        await page.getByRole('link', { name: 'Catalogue and filters' }).click()
         const eligible = table('Eligible software')
         await expect(eligible.locator('tbody tr')).toHaveCount(50)
         const more = page.getByRole('button', {

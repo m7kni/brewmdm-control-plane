@@ -91,23 +91,23 @@ test(
     await expect(nav).toBeVisible({ timeout: 10000 })
     const link = nav.getByRole('link', { name: 'Requests', exact: true })
     await link.click()
-    const table = page.getByRole('table', { name: 'Managed app requests' })
+    const table = page.getByRole('table', { name: 'Software requests' })
     await expect(table).toContainText('Example Tool')
     await table.getByRole('button', { name: 'Approve' }).click()
     await expect(
       page.getByText(/permission to approve or reject/i),
     ).toBeVisible()
-    await table.getByRole('button', { name: 'Reject' }).click()
+    await table.getByRole('button', { name: 'Decline' }).click()
     const dialog = page.getByRole('dialog')
     await dialog.locator('input').fill('Reason for rejection')
-    await dialog.getByRole('button', { name: 'Reject request' }).click()
+    await dialog.getByRole('button', { name: 'Decline request' }).click()
     await expect(dialog).toContainText('shorter reason')
     assert.deepEqual(decisions, ['approval', 'rejection'])
     canDecide = false
     await page.reload()
     await expect(table).toContainText('Example Tool')
     await expect(table.getByRole('button', { name: 'Approve' })).toHaveCount(0)
-    await expect(table.getByRole('button', { name: 'Reject' })).toHaveCount(0)
+    await expect(table.getByRole('button', { name: 'Decline' })).toHaveCount(0)
     scoped = true
     await page.reload()
     await expect(page.getByText('Requests unavailable')).toBeVisible()
@@ -244,7 +244,7 @@ test(
     })
 
     page.setDefaultTimeout(10000)
-    await page.goto(origin + '/software/requests')
+    await page.goto(origin + '/software/requests?view=tools')
 
     const managedTable = page.getByRole('table', {
       name: 'Managed app requests',
@@ -412,7 +412,7 @@ test(
     })
 
     page.setDefaultTimeout(10000)
-    await page.goto(origin + '/software/requests')
+    await page.goto(origin + '/software/requests?view=tools')
 
     const table = page.getByRole('table', { name: 'Managed app requests' })
     await expect(table).toContainText('Design Studio')

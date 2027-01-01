@@ -5575,7 +5575,7 @@ test('an operator reaches the reviewed package check from Library', async ({
   // The older request feeds are unavailable in this fixture. Managed package
   // requests should still load and refresh through their own endpoint.
   await content.getByRole('link', { name: 'View managed app requests' }).click()
-  await expect(page).toHaveURL(/\/software\/requests$/u)
+  await expect(page).toHaveURL(/\/software\/requests\?view=tools$/u)
   const requests = page.getByRole('table', { name: 'Managed app requests' })
   const requestRow = requests
     .getByRole('row')
