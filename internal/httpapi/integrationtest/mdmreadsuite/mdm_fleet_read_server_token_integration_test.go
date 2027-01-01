@@ -275,7 +275,7 @@ func TestNoFleetReadRouteExposesAStoredDeclarationServerToken(t *testing.T) {
 	parameters := map[string]string{
 		"deviceId": device, "enrolmentId": agentRouteEnrolment, "declarationId": declarationID,
 		"fromRevisionId": currentRevisionID, "toRevisionId": currentRevisionID,
-		"previewId": unknown, "publicationId": unknown, "groupId": unknown, "profileId": unknown, "revision": "1",
+		"previewId": unknown, "publicationId": unknown, "rolloutId": unknown, "groupId": unknown, "profileId": unknown, "revision": "1",
 		"exportID": exportJob.ID, "format": "json", "family": "configuration", "schema": "com.apple.configuration.passcode.settings",
 		// Owner baseline export and diff (BMC-0389), when that router is mounted.
 		"template": "baseline", "from": "2026.10.1", "to": "2026.10.1",
