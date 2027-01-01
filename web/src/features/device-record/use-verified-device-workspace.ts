@@ -56,6 +56,7 @@ export function useVerifiedDeviceWorkspace(
   source: Source,
   id: string | undefined,
   currentRecord: object | null,
+  reviewVisit?: string,
 ) {
   const { sessionIdentity } = useCapabilities()
   const visit = useRef(0)
@@ -64,6 +65,7 @@ export function useVerifiedDeviceWorkspace(
     id: string
     session: object
     record: object
+    reviewVisit?: string
     link: Link
   } | null>(null)
   const read = useCallback(
@@ -79,10 +81,11 @@ export function useVerifiedDeviceWorkspace(
           id,
           session: sessionIdentity,
           record: currentRecord,
+          reviewVisit,
           link,
         })
     },
-    [source, id, sessionIdentity, currentRecord],
+    [source, id, sessionIdentity, currentRecord, reviewVisit],
   )
   useEffect(() => {
     const invalidate = () => {
@@ -95,6 +98,7 @@ export function useVerifiedDeviceWorkspace(
   return result?.source === source &&
     result.id === id &&
     result.session === sessionIdentity &&
+    result.reviewVisit === reviewVisit &&
     result.record === currentRecord
     ? result.link
     : null

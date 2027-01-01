@@ -1396,7 +1396,10 @@ function enrolmentSectionBoundary(
       const index = cursor++
       const old = slots[index]
       if (
-        old?.dependencies.every((value, i) => Object.is(value, dependencies[i]))
+        dependencies !== undefined &&
+        old?.dependencies !== undefined &&
+        old.dependencies.length === dependencies.length &&
+        old.dependencies.every((value, i) => Object.is(value, dependencies[i]))
       )
         return old.value
       const value = create(old?.value)
@@ -3463,7 +3466,11 @@ test('MDM-only Configuration offers enablement and shows the device’s declarat
       ],
     },
   }
-  const activeMarkup = renderRecord(active, declarations, capabilities)
+  assert.doesNotMatch(renderRecord(active, declarations, capabilities), sync)
+  const activeMarkup = renderRecord(active, declarations, [
+    ...capabilities,
+    'mdm.remote-operations',
+  ])
   assert.match(activeMarkup, sync)
   assert.doesNotMatch(activeMarkup, enable)
   assert.match(activeMarkup, /com\.example\.fixture\.configuration/u)

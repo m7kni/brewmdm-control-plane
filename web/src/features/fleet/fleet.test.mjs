@@ -6188,6 +6188,10 @@ test('device-channel declarative sync keeps an exact command link after refreshi
         { status: 202 },
       )
     },
+    '',
+    undefined,
+    'custom',
+    ['fleet.read', 'mdm.remote-operations'],
   )
   await settleRead()
   const channel = findElement(render(), (node) => node.type === ChannelSummary)

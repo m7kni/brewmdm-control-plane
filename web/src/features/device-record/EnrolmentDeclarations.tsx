@@ -11,13 +11,21 @@ import {
 } from '../fleet/device-declarations-tab'
 import { MDMCommandReceiptLink } from '../mdm-enrolments/MDMCommandHistory'
 import { declarativeManagementAnchor } from './device-record-addressing'
+import type { EnrolmentQueueRequests } from './paired-enrolment-write'
 
 export function EnrolmentDeclarations({
   channel,
   refresh,
+  queueRequests,
+  sendSync,
 }: {
   readonly channel: MDMDeclarativeChannel | undefined
   readonly refresh: () => Promise<boolean>
+  readonly queueRequests?: EnrolmentQueueRequests
+  readonly sendSync?: (
+    enrolmentId: string,
+    requestKey: string,
+  ) => Promise<string>
 }) {
   const { hasCapability } = useCapabilities()
   const [accepted, setAccepted] = useState<{ commandUuid?: string } | null>(
@@ -60,8 +68,13 @@ export function EnrolmentDeclarations({
             </p>
           ) : null}
           <ChannelSummary
+            key={channel.enrolmentId}
             channel={channel}
             canOperate={hasCapability('operations.create') && !refreshFailed}
+            canSync={hasCapability('mdm.remote-operations') && !refreshFailed}
+            queueRequests={queueRequests}
+            sendSync={sendSync}
+            onSyncStart={() => setAccepted(null)}
             reload={async (commandUuid) => {
               setAccepted({ commandUuid })
               setRefreshFailed(!(await refresh()))

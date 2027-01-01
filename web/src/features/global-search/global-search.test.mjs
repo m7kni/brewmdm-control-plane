@@ -1293,6 +1293,173 @@ test('device search advances one page per source and replaces the cached enrolme
   assert.equal(packageCalls, 2)
 })
 
+test('action lookup continues past twelve candidates and retries failures without skipping source pages', async () => {
+  const enrolments = Array.from({ length: 13 }, (_, index) => ({
+    enrolmentId: `enrol-${index + 1}`,
+    deviceName: `Lab ${String(index + 1).padStart(2, '0')}`,
+    platform: 'macos',
+    modelFamily: 'Mac',
+    state: 'active',
+    enrolmentType: 'device',
+  }))
+  const later = {
+    ...enrolments[0],
+    enrolmentId: 'enrol-later',
+    deviceName: 'Lab',
+  }
+  const calls = []
+  let failure = true
+  const setup = (paged, beforeEligibility = () => {}) => {
+    let sourceReads = 0
+    const search = createBrowserGlobalSearch({
+      devices: {
+        async listDevices({ cursor }) {
+          sourceReads++
+          return {
+            items:
+              cursor === 'next'
+                ? [
+                    {
+                      id: 'agent-later',
+                      name: 'Lab',
+                      platform: 'macos',
+                      authorityStatus: 'active',
+                    },
+                  ]
+                : [],
+            nextCursor: paged && !cursor ? 'next' : null,
+          }
+        },
+      },
+      mdm: { getMDMEnrolments: async () => ({ enrolments, nextCursor: null }) },
+      actionReads: {
+        async getDeviceMDMIdentity(agentId) {
+          return { deviceId: agentId, enrolmentId: later.enrolmentId }
+        },
+        async getMDMEnrolment(id) {
+          calls.push(id)
+          await beforeEligibility(id)
+          if (paged && id === 'enrol-2' && failure)
+            throw new Error('read unavailable')
+          return {
+            enrolment: {
+              enrolmentId: id,
+              enrolmentType: 'device',
+              state: 'active',
+            },
+            actions: [
+              {
+                action: 'restart',
+                available:
+                  ['enrol-13', 'enrol-2', later.enrolmentId].includes(id) &&
+                  (paged || id === 'enrol-13'),
+              },
+            ],
+            ...(id === later.enrolmentId
+              ? { verifiedAgentDeviceId: 'agent-later' }
+              : {}),
+          }
+        },
+      },
+    })
+    return { search, sourceReads: () => sourceReads }
+  }
+  const capabilities = ['fleet.read', 'mdm.remote-operations']
+  const exhausted = setup(false)
+  const denied = await exhausted.search(
+    'Lab',
+    ['fleet.read'],
+    undefined,
+    true,
+    'restart',
+  )
+  assert.deepEqual(denied.results, [])
+  assert.equal(denied.loadMoreDevices, undefined)
+  assert.equal(exhausted.sourceReads(), 0)
+  const first = await exhausted.search(
+    'Lab',
+    capabilities,
+    undefined,
+    true,
+    'restart',
+  )
+  assert.equal(exhausted.sourceReads(), 1)
+  assert.equal(calls.length, 12)
+  assert.deepEqual(first.results, [])
+  assert.deepEqual(first.incomplete, ['device'])
+  assert.equal(typeof first.loadMoreDevices, 'function')
+  const last = await first.loadMoreDevices()
+  assert.deepEqual(
+    last.results.map(({ id }) => id),
+    ['enrol-13'],
+  )
+  assert.equal(last.incomplete, false)
+  assert.equal(last.loadMore, undefined)
+  assert.equal(calls.length, 13)
+
+  calls.length = 0
+  const pipelined = setup(true)
+  const start = await pipelined.search(
+    'Lab',
+    capabilities,
+    undefined,
+    true,
+    'restart',
+  )
+  const [remaining, duplicate] = await Promise.all([
+    start.loadMoreDevices(),
+    start.loadMoreDevices(),
+  ])
+  assert.equal(remaining, duplicate)
+  assert.equal(pipelined.sourceReads(), 1)
+  assert.equal(calls.length, 13)
+  assert.deepEqual(
+    remaining.results.map(({ id }) => id),
+    ['enrol-13'],
+  )
+  assert.equal(remaining.failed, true)
+  failure = false
+  const sourcePage = await remaining.loadMore()
+  assert.equal(pipelined.sourceReads(), 2)
+  assert.deepEqual(calls.slice(13), [later.enrolmentId])
+  assert.deepEqual(
+    sourcePage.results.map(({ id }) => id),
+    [later.enrolmentId, 'enrol-13'],
+  )
+  assert.equal(sourcePage.failed, true)
+  const finished = await sourcePage.loadMore()
+  assert.equal(pipelined.sourceReads(), 2)
+  assert.deepEqual(calls.slice(13), [later.enrolmentId, 'enrol-2'])
+  assert.deepEqual(
+    finished.results.map(({ id }) => id),
+    [later.enrolmentId, 'enrol-2', 'enrol-13'],
+  )
+  assert.equal(finished.incomplete, false)
+  assert.equal(finished.loadMore, undefined)
+
+  const controller = new AbortController()
+  const started = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const interrupted = setup(false, (id) => {
+    if (id !== 'enrol-13') return
+    started.resolve()
+    return finish.promise
+  })
+  const available = await interrupted.search(
+    'Lab',
+    capabilities,
+    controller.signal,
+    true,
+    'restart',
+  )
+  const stalePage = available.loadMoreDevices()
+  await started.promise
+  controller.abort()
+  finish.resolve()
+  await assert.rejects(stalePage, { name: 'AbortError' })
+  assert.equal(interrupted.sourceReads(), 1)
+})
+
 test('device search withdraws awaiting-enrolment results when the ADE source becomes unavailable', async () => {
   let tokenAvailable = true
   const query = 'SYNTH-LAB'

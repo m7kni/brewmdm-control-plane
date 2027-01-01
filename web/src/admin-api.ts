@@ -2041,7 +2041,7 @@ export interface OwnerApiClient {
   getMDMGroupSettingOverlaps(query: MDMGroupSettingOverlapsQuery): Promise<GroupSettingOverlaps>
   getDeviceSecurityBaseline(deviceId: string): Promise<MDMSecurityBaselineRead>
   enableDeclarativeManagement(enrolmentId: string): Promise<void>
-  syncDeclarativeManagement(enrolmentId: string): Promise<string>
+  syncDeclarativeManagement(enrolmentId: string, requestKey?: string): Promise<string>
   queueLostModeCommand(enrolmentId: string, command: MDMLostModeRequest, idempotencyKey: string): Promise<string>
   queueSettingsCommand(enrolmentId: string, request: MDMSettingsCommandRequest, idempotencyKey: string): Promise<string>
   queueDestructiveCommand(enrolmentId: string, request: MDMDestructiveRequest, idempotencyKey: string, signal?: AbortSignal): Promise<string>
@@ -2590,11 +2590,11 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         method: 'POST', body: { acknowledgeIrreversible: true }, expectedStatus: 202, emptyResponse: true,
       })
     },
-    syncDeclarativeManagement(enrolmentId) {
+    syncDeclarativeManagement(enrolmentId, requestKey) {
       // A 202 confirms only with a receipt for this exact enrolment; anything
       // else is an unknown outcome, never a confirmation.
       return request<string>(`/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}/declarative-management/sync`, {
-        method: 'POST', body: {}, expectedStatus: 202,
+        method: 'POST', body: {}, expectedStatus: 202, idempotencyKey: requestKey,
       }, (value) => parseMDMDeclarativeSyncReceipt(value, enrolmentId))
     },
     async queueLostModeCommand(enrolmentId, command, lostModeIdempotencyKey) {

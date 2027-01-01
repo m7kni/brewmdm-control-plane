@@ -44,6 +44,7 @@ import { AddDeviceReturnLink } from '../features/add-device/AddDeviceReturnLink'
 import { SetupReturnLink } from '../features/settings-setup/SetupReturnLink'
 import { ShellReleaseVersion } from './ShellReleaseVersion'
 import { complianceDevicesHref } from '../features/compliance/compliance-model'
+import type { DeviceReviewIntent } from '../features/device-record/device-action-intent'
 import { GlobalSearchPalette } from '../features/global-search/GlobalSearchPalette'
 import { ElevatedModeIndicator } from '../features/auth/elevated-mode-indicator'
 import {
@@ -185,9 +186,12 @@ function ShellFrame() {
     }
   }, [key, navigationType, state])
   const navigate = useNavigate()
-  const openSearchResult = (href: string) => {
+  const openSearchResult = (
+    href: string,
+    deviceReview?: DeviceReviewIntent & { id: string },
+  ) => {
     setDrawerOpen(false)
-    void navigate(href, { state: { fromConsoleSearch: true } })
+    void navigate(href, { state: { fromConsoleSearch: true, deviceReview } })
   }
   const { contentRef, rememberRow } = useListReturn(sessionIdentity)
   const [drawerState, setDrawerState] = useState({ pathname, open: false })

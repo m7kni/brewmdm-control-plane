@@ -105,7 +105,7 @@ import {
   loadDeviceMDMIdentity,
 } from '../mdm-configuration/load-device-mdm-identity'
 import type { PendingLifecycleReceipt } from '../mdm-enrolments/enrolment-lifecycle'
-import type { EnrolmentPowerRequests } from '../device-record/paired-enrolment-write'
+import type { EnrolmentQueueRequests } from '../device-record/paired-enrolment-write'
 import { LifecycleReceiptRecovery } from './LifecycleReceiptRecovery'
 import { MDMCommandHistory } from '../mdm-enrolments/MDMCommandHistory'
 import { SecurityBaselinePanel } from '../security-baseline/security-baseline-panel'
@@ -148,7 +148,7 @@ type LifecycleReceipt = {
 
 export function DeviceDetailPage() {
   const { deviceId } = useParams()
-  const { search, hash } = useLocation()
+  const { search, hash, key, state } = useLocation()
   const {
     sessionIdentity,
     role,
@@ -173,13 +173,13 @@ export function DeviceDetailPage() {
     owner: {
       deviceId: string | undefined
       session: object
-      powerRequests: EnrolmentPowerRequests
+      queueRequests: EnrolmentQueueRequests
     }
     receipt: LifecycleReceipt | null
     pending: readonly PendingLifecycleReceipt[]
     settledKeys: ReadonlySet<string>
   }>(() => ({
-    owner: { deviceId, session: sessionIdentity, powerRequests: new Map() },
+    owner: { deviceId, session: sessionIdentity, queueRequests: new Map() },
     receipt: null,
     pending: [],
     settledKeys: new Set(),
@@ -190,7 +190,7 @@ export function DeviceDetailPage() {
     lifecycleOwner.session === sessionIdentity
   if (!ownsLifecycleReceipt)
     setLifecycleVisit({
-      owner: { deviceId, session: sessionIdentity, powerRequests: new Map() },
+      owner: { deviceId, session: sessionIdentity, queueRequests: new Map() },
       receipt: null,
       pending: [],
       settledKeys: new Set(),
@@ -283,9 +283,20 @@ export function DeviceDetailPage() {
     'agent',
     deviceId,
     proofRecord,
+    state?.deviceReview ? key : undefined,
   )
   const linkedMDM =
     workspaceLink?.kind === 'verified' ? workspaceLink.mdm : null
+  // A failed hand-off ends this choice. A later poll may restore the
+  // connection, but only a fresh search may request another review.
+  const [refusedReview, setRefusedReview] = useState<string | null>(null)
+  if (
+    state?.deviceReview &&
+    workspaceLink !== null &&
+    refusedReview !== key &&
+    linkedMDM?.enrolment.enrolmentId !== state.deviceReview.enrolmentId
+  )
+    setRefusedReview(key)
   // Keep a single visit across an interrupted proof. No evidence or controls
   // are shown until the same pairing is independently confirmed again.
   const [visit, setVisit] = useState<{
@@ -563,6 +574,7 @@ export function DeviceDetailPage() {
     <DeviceRecordActions
       device={workspace.device}
       api={ownerApi}
+      queueRequests={lifecycleOwner.queueRequests}
       client={authClient}
       hasCapability={(key) =>
         key === 'device.destructive'
@@ -688,6 +700,7 @@ export function DeviceDetailPage() {
                 configurationRead.error
               }
               selectedTab={tab}
+              queueRequests={lifecycleOwner.queueRequests}
               unified={linkedMDM !== null}
               workspace={workspace}
               hasCapability={(key) =>
@@ -721,11 +734,12 @@ export function DeviceDetailPage() {
                 >
                   <VerifiedMDMRecordTab
                     agentDeviceId={mdmVisit.id}
+                    reviewRefused={refusedReview === key}
                     detail={mdmVisit.detail}
                     verified={linkedMDM !== null}
                     onLifecycleCompleted={receiveLifecycleReceipt}
                     onLifecycleUncertain={recordPendingLifecycle}
-                    powerRequests={lifecycleOwner.powerRequests}
+                    queueRequests={lifecycleOwner.queueRequests}
                     settledLifecycleKeys={
                       ownsLifecycleReceipt
                         ? lifecycleVisit.settledKeys
@@ -765,6 +779,7 @@ export interface DeviceRecordActionsProps {
   readonly onErased: (receipt: DeviceErasureReceipt) => void
   readonly client: AuthClient
   readonly api: OwnerApiClient
+  readonly queueRequests?: EnrolmentQueueRequests
 }
 
 export function DeviceRecordActions({
@@ -781,6 +796,7 @@ export function DeviceRecordActions({
   onErased,
   client,
   api,
+  queueRequests,
 }: DeviceRecordActionsProps) {
   return (
     <div className="fleet-actions">
@@ -798,6 +814,7 @@ export function DeviceRecordActions({
       <DeviceActionsMenu
         key={device.id}
         api={api}
+        queueRequests={queueRequests}
         client={client}
         hasCapability={hasCapability}
         deviceGroupScoped={deviceGroupScoped}
@@ -961,6 +978,7 @@ export function DeviceDetailTabContents({
   configurationLoading = false,
   configurationError = false,
   selectedTab,
+  queueRequests,
   unified = false,
   workspace,
   hasCapability,
@@ -974,6 +992,7 @@ export function DeviceDetailTabContents({
   readonly configurationLoading?: boolean
   readonly configurationError?: boolean
   readonly selectedTab: DeviceRecordTabId
+  readonly queueRequests?: EnrolmentQueueRequests
   readonly unified?: boolean
   readonly workspace: DeviceWorkspace
   readonly hasCapability: (capability: ConsoleCapability) => boolean
@@ -1099,7 +1118,10 @@ export function DeviceDetailTabContents({
         ) : null}
         {!unified && hasCapability('fleet.read') ? (
           <RecordTabGroup id="declarations" title="Declarations">
-            <DeviceDeclarationsTab deviceId={workspace.device.id} />
+            <DeviceDeclarationsTab
+              deviceId={workspace.device.id}
+              queueRequests={queueRequests}
+            />
           </RecordTabGroup>
         ) : null}
         {!unified && hasCapability('fleet.read') ? (

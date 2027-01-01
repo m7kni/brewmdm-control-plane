@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,9 +34,17 @@ import {
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { correlatedMDMEnrolmentId } from '../mdm-configuration/load-device-mdm-identity'
+import {
+  unverifiedPairMessage,
+  type EnrolmentQueueRequests,
+} from '../device-record/paired-enrolment-write'
 import { TypedDeviceFacts } from './typed-device-facts'
 import { AgentPackageStatusPanel } from './agent-package-status-panel'
 import { MDMCommandReceiptLink } from '../mdm-enrolments/MDMCommandHistory'
+import {
+  queueDeclarativeSync,
+  unknownSyncOutcome,
+} from '../mdm-enrolments/mdm-queue-outcome'
 
 import {
   isMigrationProgressPath,
@@ -48,18 +57,26 @@ export function DeviceDeclarationsTab({
   deviceId,
   expectedEnrolmentId,
   view = 'delivery',
+  queueRequests,
 }: {
   readonly deviceId: string
   readonly expectedEnrolmentId?: string
   readonly view?: 'delivery' | 'facts'
+  readonly queueRequests?: EnrolmentQueueRequests
 }) {
   const session = useCapabilities()
-  const [read, setRead] = useState<MDMDeviceRead | null>(null)
+  const [snapshot, setSnapshot] = useState<{
+    read: MDMDeviceRead
+    session: object
+  } | null>(null)
+  const read =
+    snapshot?.session === session.sessionIdentity ? snapshot.read : null
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<OwnerApiError | null>(null)
   const [selectedChannel, setSelectedChannel] = useState<string | null>(null)
   const [receipt, setReceipt] = useState<{
     deviceId: string
+    session: object
     enrolmentId: string
     commandUuid: string
   } | null>(null)
@@ -70,11 +87,11 @@ export function DeviceDeclarationsTab({
     const generation = ++requestGeneration.current
     setLoading(true)
     setFailure(null)
-    setRead(null)
+    setSnapshot(null)
     try {
       const value = await ownerApi.getDeviceMDM(deviceId)
       if (generation !== requestGeneration.current) return
-      setRead(value)
+      setSnapshot({ read: value, session: session.sessionIdentity })
       setSelectedChannel((current) =>
         current !== null &&
         value.mdm.declarative.channels.some(
@@ -89,7 +106,7 @@ export function DeviceDeclarationsTab({
     } finally {
       if (generation === requestGeneration.current) setLoading(false)
     }
-  }, [deviceId])
+  }, [deviceId, session.sessionIdentity])
   const invalidateRequests = useCallback(() => {
     requestGeneration.current++
   }, [])
@@ -106,9 +123,9 @@ export function DeviceDeclarationsTab({
     return <WholeReadUnavailable failure={failure} retry={load} />
   if (
     read === null ||
+    read.deviceId !== deviceId ||
     (expectedEnrolmentId !== undefined &&
-      (read.deviceId !== deviceId ||
-        correlatedMDMEnrolmentId(read.mdm) !== expectedEnrolmentId))
+      correlatedMDMEnrolmentId(read.mdm) !== expectedEnrolmentId)
   )
     return <WholeReadUnavailable retry={load} />
   if (read.mdm.declarative.status === 'unavailable')
@@ -223,6 +240,7 @@ export function DeviceDeclarationsTab({
         aria-labelledby={selectedChannelTabId}
       >
         {receipt?.deviceId === deviceId &&
+        receipt.session === session.sessionIdentity &&
         receipt.enrolmentId === channel.enrolmentId ? (
           <p role="status">
             Sync request accepted.{' '}
@@ -242,11 +260,16 @@ export function DeviceDeclarationsTab({
           <>
             <DeclarationDrift channel={channel} />
             <ChannelSummary
+              key={channel.enrolmentId}
               channel={channel}
+              queueRequests={queueRequests}
+              canSync={session.hasCapability('mdm.remote-operations')}
+              onSyncStart={() => setReceipt(null)}
               reload={async (commandUuid) => {
                 if (channel.channel === 'device' && commandUuid !== undefined)
                   setReceipt({
                     deviceId,
+                    session: session.sessionIdentity,
                     enrolmentId: channel.enrolmentId,
                     commandUuid,
                   })
@@ -305,33 +328,85 @@ export function ChannelSummary({
   channel,
   reload,
   canOperate = true,
+  canSync = canOperate,
+  queueRequests,
+  sendSync,
+  onSyncStart,
 }: {
   readonly channel: MDMDeclarativeChannel
   readonly reload: (commandUuid?: string) => Promise<void>
   readonly canOperate?: boolean
+  readonly canSync?: boolean
+  readonly queueRequests?: EnrolmentQueueRequests
+  readonly sendSync?: (
+    enrolmentId: string,
+    requestKey: string,
+  ) => Promise<string>
+  readonly onSyncStart?: () => void
 }) {
   const [mutating, setMutating] = useState<'enable' | 'sync' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [enableConfirmationOpen, setEnableConfirmationOpen] = useState(false)
-  const mutate = async (action: 'enable' | 'sync') => {
-    setMutating(action)
+  const [localQueueRequests] = useState<EnrolmentQueueRequests>(() => new Map())
+  const requests = queueRequests ?? localQueueRequests
+  const [syncMessage, setSyncMessage] = useState<{
+    requests: EnrolmentQueueRequests
+    message: string
+  } | null>(null)
+  const syncGeneration = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      syncGeneration.current++
+    },
+    [requests, channel.enrolmentId, canSync],
+  )
+  const syncAvailable =
+    canSync && channel.enabled && !channel.preSyncRefusal.refused
+  const reportSync = async () => {
+    if (!syncAvailable || mutating !== null) return
+    const generation = syncGeneration.current
+    const current = () => generation === syncGeneration.current
+    const { enrolmentId } = channel
+    setMutating('sync')
     setMessage(null)
+    setSyncMessage(null)
+    onSyncStart?.()
+    const show = (message: string) => {
+      if (current()) setSyncMessage({ requests, message })
+    }
     try {
-      if (action === 'enable') {
-        await ownerApi.enableDeclarativeManagement(channel.enrolmentId)
-        await reload()
-      } else {
-        const commandUuid = await ownerApi.syncDeclarativeManagement(
-          channel.enrolmentId,
-        )
-        await reload(commandUuid)
-      }
-    } catch (error) {
-      setMessage(
-        error instanceof OwnerApiError && error.status === 403
-          ? 'This action requires current authority to create operations.'
-          : 'The request was not accepted. Try again when the service is available.',
+      const result = await queueDeclarativeSync(
+        requests,
+        enrolmentId,
+        (requestKey) =>
+          sendSync
+            ? sendSync(enrolmentId, requestKey)
+            : ownerApi.syncDeclarativeManagement(enrolmentId, requestKey),
       )
+      if (!current()) return
+      if (result.kind === 'queued') {
+        try {
+          await reload(result.commandUuid)
+        } catch {
+          show('Sync request accepted. The channel could not be refreshed.')
+        }
+      } else if (result.kind === 'unknown') show(unknownSyncOutcome)
+      else if (result.kind === 'unverified') show(unverifiedPairMessage)
+      else if (result.kind === 'refused')
+        show(declarationsRefusalMessage(result.error))
+    } finally {
+      setMutating(null)
+    }
+  }
+  const enable = async () => {
+    setMutating('enable')
+    setMessage(null)
+    setSyncMessage(null)
+    try {
+      await ownerApi.enableDeclarativeManagement(channel.enrolmentId)
+      await reload()
+    } catch (error) {
+      setMessage(declarationsRefusalMessage(error))
     } finally {
       setMutating(null)
     }
@@ -442,11 +517,11 @@ export function ChannelSummary({
             : 'refused by the device'}
           . Retry delivery is transport recovery: it queues a fresh sync for
           this device without editing any assignment.{' '}
-          {canOperate ? (
+          {syncAvailable ? (
             <Button
               variant="secondary"
               disabled={mutating !== null}
-              onClick={() => void mutate('sync')}
+              onClick={() => void reportSync()}
             >
               {mutating === 'sync'
                 ? 'Retrying delivery…'
@@ -455,11 +530,11 @@ export function ChannelSummary({
           ) : null}
         </p>
       ) : null}
-      {canOperate && channel.enabled && !channel.preSyncRefusal.refused ? (
+      {syncAvailable ? (
         <Button
           variant="secondary"
           disabled={mutating !== null}
-          onClick={() => void mutate('sync')}
+          onClick={() => void reportSync()}
         >
           {mutating === 'sync'
             ? 'Syncing current declarations…'
@@ -496,7 +571,7 @@ export function ChannelSummary({
         onCancel={() => setEnableConfirmationOpen(false)}
         onConfirm={() => {
           setEnableConfirmationOpen(false)
-          void mutate('enable')
+          void enable()
         }}
       />
       {channel.enabled &&
@@ -511,8 +586,19 @@ export function ChannelSummary({
           {message}
         </p>
       )}
+      {syncMessage?.requests === requests ? (
+        <p className="fleet-muted" role="alert">
+          {syncMessage.message}
+        </p>
+      ) : null}
     </Panel>
   )
+}
+
+function declarationsRefusalMessage(error: unknown) {
+  return error instanceof OwnerApiError && error.status === 403
+    ? 'This action requires current authority to create operations.'
+    : 'The request was not accepted. Try again when the service is available.'
 }
 
 export function ReceiptTable({
