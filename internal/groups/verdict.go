@@ -118,16 +118,17 @@ func ruleValidityBoundary(rule Rule, facts CurrentFacts, lastSeen, enrolled, liv
 }
 
 type verdictReadOptions struct {
-	external       *externalGroupMatches
-	serialGroup    uuid.UUID
-	generations    map[uuid.UUID]uuid.UUID
-	subjects       []uuid.UUID // Nil reads every subject.
-	subjectUntil   map[uuid.UUID]time.Time
-	validUntil     *time.Time
-	maximumAge     time.Duration
-	unknownReasons *PreviewUnknownReasons
-	groupRosters   map[string]*groupRoster
-	directory      *assignedDirectorySnapshot
+	policyConformance *string
+	external          *externalGroupMatches
+	serialGroup       uuid.UUID
+	generations       map[uuid.UUID]uuid.UUID
+	subjects          []uuid.UUID // Nil reads every subject.
+	subjectUntil      map[uuid.UUID]time.Time
+	validUntil        *time.Time
+	maximumAge        time.Duration
+	unknownReasons    *PreviewUnknownReasons
+	groupRosters      map[string]*groupRoster
+	directory         *assignedDirectorySnapshot
 }
 
 // Other selectors use their existing source fences. An ordinary group roster
@@ -156,6 +157,9 @@ const (
 )
 
 func (opts verdictReadOptions) verdict(rule Rule, facts CurrentFacts) Verdict {
+	if opts.policyConformance != nil {
+		facts.PolicyConformance = *opts.policyConformance
+	}
 	verdict := canonicalVerdict(rule, facts)
 	if counts := opts.unknownReasons; counts != nil && verdict == VerdictUnknown {
 		reasons := undecidedReasons(rule, facts)
