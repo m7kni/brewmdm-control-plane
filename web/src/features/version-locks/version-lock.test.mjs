@@ -152,8 +152,17 @@ test('version locks are reachable from the Software navigation', async () => {
   )
   assert.match(
     navigation,
-    /route\.navigation && route\.tab !== null && canAccessRoute\(route\)/,
+    /visibleTasks\(section, hasCapability, deviceGroupScoped\)/,
   )
+  const { visibleTasks } = await server.ssrLoadModule(
+    '/src/app/operator-navigation.ts',
+  )
+  const offered = (grant) =>
+    visibleTasks('Software', (key) => key === grant, false)
+      .flatMap(({ first, rest }) => [first, ...rest])
+      .some((route) => route.id === 'version-locks')
+  assert.equal(offered('fleet.read'), true)
+  assert.equal(offered(null), false)
 })
 
 test('version-lock parser refuses an invented drift state', () => {

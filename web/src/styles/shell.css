@@ -141,17 +141,39 @@
   content: '';
 }
 
-/* Keep the eight sections and account controls reachable even when the
-   active section contains more links than fit on a laptop. */
-.console-navigation .console-navigation__tabs {
-  max-height: max(
-    8rem,
-    calc(100dvh - 8 * (var(--row-table) + var(--space-1)) - 11rem)
-  );
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-fg-on-nav) 50%, transparent)
-    transparent;
+/* Only the sidebar scrolls. Keep the destination and disclosure separate. */
+.console-navigation__task {
+  display: flex;
+  align-items: center;
+}
+.console-navigation__task a {
+  flex: 1;
+  min-width: 0;
+}
+.console-navigation__task button {
+  display: grid;
+  place-items: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.console-navigation__task button:hover {
+  background: color-mix(in srgb, var(--color-fg-on-nav) 10%, transparent);
+}
+.console-navigation__task button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.console-navigation__children {
+  list-style: none;
+  margin: 0;
+  padding-left: var(--space-3);
+}
+.console-navigation .console-navigation__children a {
+  font-size: var(--font-size-xs);
 }
 
 .console-navigation .console-navigation__tab-list {

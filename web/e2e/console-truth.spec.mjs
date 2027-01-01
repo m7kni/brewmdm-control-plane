@@ -290,7 +290,7 @@ test('first Mac setup leads from the dashboard through push to a manual profile'
   await expect
     .soft(page.locator('body'))
     .toContainText(
-      'For a Mac, set up Apple push, then go to Enrolment > Add a device.',
+      'For a Mac, set up Apple push, then go to Devices > Add devices.',
     )
   await expect
     .soft(page.locator('body'))
@@ -1091,6 +1091,7 @@ test('fleet Auditor navigation keeps Operator and diagnostics writes group-limit
   await expect(
     settings.getByRole('link', { name: 'People and roles', exact: true }),
   ).toBeVisible()
+  await settings.getByRole('button', { name: 'System pages' }).click()
   await settings.getByRole('link', { name: 'Diagnostics', exact: true }).click()
   await page.getByRole('button', { name: 'Set diagnostics levels' }).click()
   const options = page
@@ -1264,6 +1265,7 @@ test('minimal diagnostics.manage custom role without endpoint.update.read reache
   // Fleet-wide minimal role reaches Settings > Diagnostics through main nav.
   await page.goto('/devices')
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'System pages' }).click()
   await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
   await expect(
@@ -1336,6 +1338,7 @@ test('API tokens navigation offers optional agent grants to Admin unchecked and 
   })
 
   await page.goto('/settings')
+  await page.getByRole('button', { name: 'People and roles pages' }).click()
   await page.getByRole('link', { name: 'API tokens', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\/api-tokens$/u)
   await expect(
@@ -1360,6 +1363,7 @@ test('API tokens navigation offers optional agent grants to Admin unchecked and 
   currentRole = 'auditor'
   const beforeAuditor = tokenListRequests
   await page.goto('/settings')
+  await page.getByRole('button', { name: 'People and roles pages' }).click()
   await page.getByRole('link', { name: 'API tokens', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\/api-tokens$/u)
   await expect(page.getByRole('status')).toContainText('access.mutate')
@@ -1718,8 +1722,9 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
       },
     })
   })
-  await sections.getByRole('link', { name: 'Software', exact: true }).click()
-  await softwareTabs.locator('a[href="/software/vulnerabilities"]').click()
+  const security = sections.getByRole('link', { name: 'Security', exact: true })
+  await expect(security).toHaveAttribute('href', '/software/vulnerabilities')
+  await security.click()
   await expect(page).toHaveURL('/software/vulnerabilities')
   await expect(page.locator('#console-content')).toContainText(
     /trend requires fleet-wide access/u,
@@ -1727,6 +1732,7 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
 
   // Open Exports through Activity. The create form omits the global models.
   await sections.getByRole('link', { name: 'Activity', exact: true }).click()
+  await activityTabs.getByRole('button', { name: 'Reports pages' }).click()
   await activityTabs.locator('a[href="/activity/exports"]').click()
   await expect(page).toHaveURL('/activity/exports')
   await expect(page.locator('body')).toContainText(
@@ -1739,10 +1745,10 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
   await expect(modelSelect).not.toContainText('Policy revisions')
 
   await page.keyboard.press('Escape')
-  const compliance = sections.getByRole('link', {
-    name: 'Compliance',
-    exact: true,
-  })
+  await security.click()
+  const compliance = page
+    .getByRole('navigation', { name: 'Security navigation' })
+    .getByRole('link', { name: 'Standards', exact: true })
   await expect(compliance).toHaveAttribute('href', '/compliance/conformance')
   await compliance.click()
   await expect(page).toHaveURL('/compliance/conformance')
@@ -2655,11 +2661,11 @@ test('scoped office operator opens Library > Scripts, sees approved revision wit
   await page.goto('/devices')
   await page.getByRole('link', { name: 'Software', exact: true }).click()
   await expect(page).toHaveURL(/\/library\/signed-packages$/u)
-  await page.getByRole('link', { name: 'Library', exact: true }).click()
+  await page.getByRole('link', { name: 'Configuration', exact: true }).click()
   await expect(page).toHaveURL(/\/library\/scripts$/u)
   await page
-    .getByRole('navigation', { name: 'Library navigation' })
-    .getByRole('link', { name: 'Scripts', exact: true })
+    .getByRole('navigation', { name: 'Configuration navigation' })
+    .getByRole('link', { name: 'Scripts and checks', exact: true })
     .click()
   await expect(page).toHaveURL(/\/library\/scripts$/u)
   await expect(page.locator('body')).toContainText('Check Disk Space')

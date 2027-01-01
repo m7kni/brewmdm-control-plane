@@ -143,10 +143,10 @@ test(
       await page.goto(origin)
       await page
         .getByRole('complementary')
-        .getByRole('link', { name: 'Library', exact: true })
+        .getByRole('link', { name: 'Configuration', exact: true })
         .click()
       await page
-        .getByRole('navigation', { name: 'Library navigation' })
+        .getByRole('navigation', { name: 'Configuration navigation' })
         .getByRole('link', { name: 'Commands', exact: true })
         .click()
       await expect(page).toHaveURL(/\/library\/commands$/u)

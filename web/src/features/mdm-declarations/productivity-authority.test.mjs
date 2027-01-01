@@ -139,7 +139,7 @@ test(
       await page.goto(origin)
       await page
         .getByRole('complementary')
-        .getByRole('link', { name: 'Library', exact: true })
+        .getByRole('link', { name: 'Configuration', exact: true })
         .click()
       await expect(page).toHaveURL(/\/library$/u)
       await page
@@ -147,9 +147,14 @@ test(
         .getByRole('link', { name: 'Declaration diagnostics', exact: true })
         .click()
       await expect(page).toHaveURL(/\/library\/declarations$/u)
-      const tabs = page.getByRole('navigation', { name: 'Library navigation' })
+      const tabs = page.getByRole('navigation', {
+        name: 'Configuration navigation',
+      })
       await expect(
-        tabs.getByRole('link', { name: 'Configuration', exact: true }),
+        tabs.getByRole('link', {
+          name: 'Profiles and declarations',
+          exact: true,
+        }),
       ).toHaveAttribute('aria-current', 'page')
       await expect(
         tabs.getByRole('link', { name: 'Declarations', exact: true }),

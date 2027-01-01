@@ -85,6 +85,9 @@ test(
         .getByRole('navigation', { name: 'Sections', exact: true })
         .getByRole('link', { name: 'Software', exact: true })
         .click()
+      await page
+        .getByRole('button', { name: 'Rules pages', exact: true })
+        .click()
       await Promise.all([
         page.waitForRequest(
           (request) =>

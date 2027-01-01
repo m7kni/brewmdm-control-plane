@@ -47,9 +47,17 @@ test('commands are reachable from the primary navigation', async () => {
   )
   assert.match(
     navigation,
-    /route\.navigation && route\.tab !== null && canAccessRoute\(route\)/,
+    /visibleTasks\(section, hasCapability, deviceGroupScoped\)/,
   )
-  assert.match(appShell, /<SectionTabs \/>/)
+  assert.match(appShell, /<SectionTabs key=\{pathname\} \/>/)
+  assert.match(
+    renderNavigation('/activity', ['commands.read']),
+    /href="\/activity\/commands"/,
+  )
+  assert.doesNotMatch(
+    renderNavigation('/activity', ['operations.read']),
+    /href="\/activity\/commands"/,
+  )
 })
 
 test('the eight-section navigation regroups every stable route ID without changing its capability', async () => {
@@ -623,7 +631,7 @@ test('command analytics has an in-page entry under its active capability-aware s
   )?.[0]
 
   assert.ok(tabs)
-  assert.equal(rail.length, 8)
+  assert.equal(rail.length, 7)
   assert.deepEqual(
     rail
       .filter((entry) => entry.active)
