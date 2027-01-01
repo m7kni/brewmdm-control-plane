@@ -10306,6 +10306,7 @@ test('verified enrolment actions use the existing Lock review and refuse an ambi
   const { enrolmentId } = channel
   const serial = 'SYNTHETIC-MDM-01'
   let channels = [channel]
+  let reverse: string | undefined = device.id
   let writes = 0
   await page.route(`**/api/v1/devices/${device.id}/mdm`, (route) =>
     route.fulfill({
@@ -10335,7 +10336,9 @@ test('verified enrolment actions use the existing Lock review and refuse an ambi
             platform: 'macos',
             modelFamily: 'Mac',
             serialNumber: serial,
+            correlation: 'verified',
           },
+          ...(reverse ? { verifiedAgentDeviceId: reverse } : {}),
           actions: mdmDetailFixture.actions
             .filter(({ action }) => action !== 'clear-passcode')
             .map((item) =>
@@ -10376,6 +10379,13 @@ test('verified enrolment actions use the existing Lock review and refuse an ambi
   await lock.getByLabel('Confirmation', { exact: true }).fill(serial)
   await expect(confirm).toBeEnabled()
   expect(writes).toBe(0)
+  reverse = undefined
+  await confirm.click()
+  await expect(lock.getByRole('alert')).toContainText(
+    'Request was not accepted',
+  )
+  expect(writes).toBe(0)
+  reverse = device.id
   channels = [channel, second]
   await confirm.click()
   await expect(lock.getByRole('alert')).toContainText(

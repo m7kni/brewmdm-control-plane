@@ -138,7 +138,10 @@ function VerifiedEnrolment({
     void api.getMDMEnrolment(enrolmentId, { view: 'eligibility' }).then(
       (value) => {
         if (!current) return
-        if (value.enrolment.enrolmentId !== enrolmentId) {
+        if (
+          value.enrolment.enrolmentId !== enrolmentId ||
+          value.verifiedAgentDeviceId !== deviceId
+        ) {
           setFailed(true)
           return
         }
@@ -152,16 +155,23 @@ function VerifiedEnrolment({
     return () => {
       current = false
     }
-  }, [api, attempt, enrolmentId, sessionIdentity])
+  }, [api, attempt, deviceId, enrolmentId, sessionIdentity])
 
   async function verifyLink(target: string) {
     // An enrolment can change while a confirmation is open. Re-read the
     // binding and refuse the request before the command producer in that case.
     if (activeSession.current !== sessionIdentity || target !== enrolmentId)
       throw new OwnerApiError(409)
-    const read = await api.getDeviceMDM(deviceId).catch(() => null)
+    const [read, eligibility] = await Promise.all([
+      api.getDeviceMDM(deviceId).catch(() => null),
+      api
+        .getMDMEnrolment(enrolmentId, { view: 'eligibility' })
+        .catch(() => null),
+    ])
     if (
       activeSession.current !== sessionIdentity ||
+      eligibility?.enrolment.enrolmentId !== target ||
+      eligibility.verifiedAgentDeviceId !== deviceId ||
       read?.deviceId !== deviceId ||
       correlatedMDMEnrolmentId(read.mdm) !== enrolmentId
     )
