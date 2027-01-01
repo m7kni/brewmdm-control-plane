@@ -71,6 +71,12 @@ export function ProfileRevisionHistory({
         appear once, at their first recorded time. These dates show when the
         server stored the files, not when a device received them.
       </p>
+      {state.value.status === 'partial' ? (
+        <p role="status" className="m-0 text-sm text-ink-muted">
+          Only part of the revision history is shown. Open older revisions to
+          see more.
+        </p>
+      ) : null}
       <RevisionPageButtons {...historyPages} selected={selected.length} />
       <Table
         caption="Recorded profile files"
