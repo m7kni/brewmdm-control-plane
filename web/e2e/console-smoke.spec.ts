@@ -4525,7 +4525,13 @@ test('Automated profiles filters the current page without hiding enrolment evide
   )
   await signIn(page)
   await page.goto('/devices/enrolment')
-  await page.getByRole('link', { name: 'Automated enrolment status' }).click()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Add a device' }),
+  ).toBeVisible()
+  await expect(
+    page.locator('#console-content a[href="/devices/enrolment/automated"]'),
+  ).toHaveCount(0)
+  await openConsoleTab(page, 'Devices', 'Automated')
   await expect(page).toHaveURL(/\/devices\/enrolment\/automated$/u)
   const devices = page.getByRole('table', { name: 'ADE device records' })
   await expect(devices.getByRole('columnheader').first()).toHaveText('Select')
@@ -8154,6 +8160,23 @@ test('Mac agent setup and Pre-authorisations stay out of a non-Owner session', a
       page.getByRole('heading', { name: 'MDM-only enrolments', exact: true }),
     ).toBeVisible()
   }
+  // Fleet readers still need Automated when they cannot open the picker for a new device.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const picker = nav.getByRole('button')
+  await expect(picker).toHaveText('DevicesMDM-only enrolments')
+  await picker.click()
+  for (const name of ['Add devices', 'Pre-authorisations'])
+    await expect(page.getByRole('menuitem', { name, exact: true })).toHaveCount(
+      0,
+    )
+  await page.getByRole('menuitem', { name: 'Automated', exact: true }).click()
+  await expect(page).toHaveURL(`${localOrigin}/devices/enrolment/automated`)
+  await expect(
+    page.getByRole('table', { name: 'ADE device records' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Back to Add a device' }),
+  ).toHaveCount(0)
   expect(ownerReads).toEqual([])
 })
 
