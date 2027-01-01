@@ -10122,6 +10122,168 @@ for (const latestRepliesFirst of [false, true]) {
   })
 }
 
+test('verified enrolment actions use the existing Lock review and refuse an ambiguous target', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const channel = mdmDeviceEvidence.mdm.declarative.channels[0]!
+  const second = {
+    ...channel,
+    enrolmentId: '77777777-7777-4777-8777-777777777777',
+  }
+  const { enrolmentId } = channel
+  const serial = 'SYNTHETIC-MDM-01'
+  let channels = [channel]
+  let writes = 0
+  await page.route(`**/api/v1/devices/${device.id}/mdm`, (route) =>
+    route.fulfill({
+      json: {
+        ...mdmDeviceEvidence,
+        deviceId: device.id,
+        mdm: {
+          ...mdmDeviceEvidence.mdm,
+          correlation: {
+            ...mdmDeviceEvidence.mdm.correlation,
+            status: 'verified',
+            confidence: 'verified',
+          },
+          declarative: { ...mdmDeviceEvidence.mdm.declarative, channels },
+        },
+      },
+    }),
+  )
+  await page.route(
+    (url) => url.pathname === `/api/v1/mdm/enrolments/${enrolmentId}`,
+    (route) =>
+      route.fulfill({
+        json: {
+          enrolment: {
+            ...mdmDetailFixture.enrolment,
+            enrolmentId,
+            platform: 'macos',
+            modelFamily: 'Mac',
+            serialNumber: serial,
+          },
+          actions: mdmDetailFixture.actions
+            .filter(({ action }) => action !== 'clear-passcode')
+            .map((item) =>
+              item.action === 'lock' || item.action === 'erase'
+                ? { ...item, available: true, reason: null }
+                : item,
+            ),
+          lostMode: null,
+        },
+      }),
+  )
+  await page.route(
+    '**/api/v1/mdm/enrolments/*/destructive-commands',
+    (route) => {
+      writes += 1
+      return route.fulfill({ status: 409, json: {} })
+    },
+  )
+
+  const open = async () => {
+    await page.goto(`/devices/${device.id}?tab=overview`)
+    await page.getByRole('button', { name: 'Actions', exact: true }).click()
+    return page.getByRole('region', { name: 'Device actions', exact: true })
+  }
+  let actions = await open()
+  await expect(
+    actions.getByRole('button', { name: 'Erase', exact: true }),
+  ).toBeEnabled()
+  await expect(
+    actions.getByRole('button', { name: 'Retire', exact: true }),
+  ).toBeEnabled()
+  await actions.getByRole('button', { name: 'Lock', exact: true }).click()
+  const lock = page.getByRole('dialog', { name: /^Lock /u })
+  const confirm = lock.getByRole('button', { name: 'Lock device', exact: true })
+  await expect(confirm).toBeDisabled()
+  await lock.getByLabel('Six-digit unlock PIN').fill('012345')
+  await expect(confirm).toBeDisabled()
+  await lock.getByLabel('Confirmation', { exact: true }).fill(serial)
+  await expect(confirm).toBeEnabled()
+  expect(writes).toBe(0)
+  channels = [channel, second]
+  await confirm.click()
+  await expect(lock.getByRole('alert')).toContainText(
+    'Request was not accepted',
+  )
+  expect(writes).toBe(0)
+
+  actions = await open()
+  await expect(
+    actions.getByText(/More than one MDM enrolment is linked/u),
+  ).toBeVisible()
+  await expect(
+    actions.getByRole('link', { name: /MDM enrolment [0-9a-f]/u }),
+  ).toHaveCount(2)
+  await expect(
+    actions.getByRole('button', { name: 'Lock', exact: true }),
+  ).toHaveCount(0)
+  channels = []
+  actions = await open()
+  await expect(
+    actions.getByText(/No verified MDM enrolment is linked/u),
+  ).toBeVisible()
+  await expect(
+    actions.getByRole('link', { name: 'View MDM enrolments', exact: true }),
+  ).toBeVisible()
+})
+
+test('verified enrolment actions place Lost Mode first on an eligible mobile record', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const { enrolmentId } = mdmDetailFixture.enrolment
+  await page.route(
+    (url) => url.pathname === `/api/v1/mdm/enrolments/${enrolmentId}`,
+    (route) =>
+      route.fulfill({
+        json: {
+          ...mdmDetailFixture,
+          actions: mdmDetailFixture.actions.map((item) =>
+            item.action === 'erase'
+              ? { ...item, available: true, reason: null }
+              : item,
+          ),
+          lostMode: {
+            actions: [
+              { action: 'enable-lost-mode', available: true, reason: null },
+            ],
+            parked: [],
+          },
+        },
+      }),
+  )
+  await page.goto(`/devices/enrolments/${enrolmentId}?tab=overview`)
+  await page.getByRole('button', { name: 'Actions', exact: true }).click()
+  const actions = page.getByRole('region', {
+    name: 'Device actions',
+    exact: true,
+  })
+  const lost = actions.getByRole('button', {
+    name: 'Enable Lost Mode',
+    exact: true,
+  })
+  await expect(lost).toBeEnabled()
+  const buttons = await actions.getByRole('button').allTextContents()
+  const eraseIndex = buttons.findIndex((name) =>
+    /^Erase(?: device)?$/u.test(name.trim()),
+  )
+  expect(eraseIndex).toBeGreaterThanOrEqual(0)
+  expect(
+    buttons.findIndex((name) => name.trim() === 'Enable Lost Mode'),
+  ).toBeLessThan(eraseIndex)
+  await lost.click()
+  const review = page.getByRole('dialog', { name: /^Enable Lost Mode on/u })
+  await expect(
+    review.getByRole('button', { name: 'Enable Lost Mode', exact: true }),
+  ).toBeDisabled()
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(review).toBeHidden()
+})
+
 test('single-device and bulk inventory actions send the same refresh request', async ({
   page,
 }) => {
