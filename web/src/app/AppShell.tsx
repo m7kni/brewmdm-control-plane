@@ -119,12 +119,26 @@ function watchToolbarMenus() {
       'details[data-console-menu][open]',
     )
   const outside = (event: Event) => {
+    const modal =
+      event.target instanceof Element
+        ? event.target.closest('[aria-modal="true"]')
+        : null
     for (const menu of openMenus()) {
+      // The confirmation dialog belongs to Elevate. Its result is displayed
+      // back in the account menu. A containing mobile sheet is still outside.
+      if (
+        modal &&
+        !modal.contains(menu) &&
+        menu.classList.contains('session-menu')
+      )
+        continue
       if (!event.composedPath().includes(menu)) menu.open = false
     }
   }
   const escape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return
+    if (event.target instanceof Element && event.target.closest('.ui-dialog'))
+      return
     for (const menu of openMenus()) {
       menu.open = false
       menu.querySelector('summary')?.focus()
