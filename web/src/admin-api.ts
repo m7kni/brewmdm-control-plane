@@ -1458,6 +1458,29 @@ export type HomebrewContainmentOutcome =
   | 'containment-breach'
   | 'containment-unknown'
 
+export interface HomebrewBreachReview {
+  readonly executionId: string
+  readonly outcome: 'containment-breach' | 'containment-unknown'
+  readonly acceptedAt: string
+  readonly operation: 'install' | 'upgrade' | 'uninstall'
+  readonly targetKind: PackageKind
+  readonly targetIdentity: string
+  readonly inventoryCollectedAt: string | null
+  readonly changes: readonly {
+    readonly kind: PackageKind
+    readonly identity: string
+    readonly changeKind: 'added' | 'changed' | 'removed'
+    readonly admission: 'admitted' | 'denied'
+    readonly presence: 'unknown' | 'installed' | 'not-installed'
+  }[]
+  readonly statusAfterClearance: 'compliant' | 'not-evaluated'
+  readonly smartGroupChanges: readonly {
+    readonly groupId: string
+    readonly groupName: string
+    readonly change: 'join' | 'leave'
+  }[]
+}
+
 export interface HomebrewCompliance {
   readonly deviceId: string
   readonly status: HomebrewComplianceStatus
@@ -1672,6 +1695,11 @@ export interface HomebrewComplianceHistoryItem {
   readonly outcome: HomebrewContainmentOutcome
   readonly status: Exclude<HomebrewComplianceStatus, 'not-evaluated'>
   readonly acceptedAt: string
+  readonly clearance?: {
+    readonly actorUserId: string
+    readonly clearedAt: string
+    readonly reason: string
+  }
 }
 
 export interface HomebrewComplianceHistory {
@@ -2026,6 +2054,8 @@ export interface OwnerApiClient {
   retireDevices(deviceIds: readonly string[], idempotencyKey: string): Promise<DeviceRetirementResult>
   getHomebrewInventory(deviceId: string, query?: ConsoleListInput): Promise<HomebrewInventory>
   getHomebrewCompliance(deviceId: string): Promise<HomebrewCompliance>
+  reviewHomebrewBreach(deviceId: string): Promise<HomebrewBreachReview>
+  clearHomebrewBreach(deviceId: string, executionId: string, reason: string): Promise<void>
   getFleetDiagnosticsLevels(): Promise<DiagnosticsConfiguration>
   listDiagnosticsOverrides(groupAfter?: string, deviceAfter?: string): Promise<DiagnosticsOverridePage>
   getGroupDiagnosticsLevels(groupId: string): Promise<DiagnosticsConfiguration>
@@ -2719,6 +2749,19 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
       return request<HomebrewCompliance>(
         `/api/v1/devices/${encodeURIComponent(deviceId)}/compliance/homebrew`,
         {}, (value) => bindHomebrewCompliance(value, deviceId),
+      )
+    },
+    reviewHomebrewBreach(deviceId) {
+      return request<HomebrewBreachReview>(
+        `/api/v1/devices/${encodeURIComponent(deviceId)}/compliance/homebrew/breach`,
+        {}, parseHomebrewBreachReview,
+      )
+    },
+    clearHomebrewBreach(deviceId, executionId, reason) {
+      return request<void>(
+        `/api/v1/devices/${encodeURIComponent(deviceId)}/compliance/homebrew/breach/clear`,
+        { method: 'POST', body: { executionId, reason }, suppressIdempotencyKey: true },
+        (value) => parseHomebrewBreachClearance(value, executionId),
       )
     },
     getFleetDiagnosticsLevels() {
@@ -5176,6 +5219,36 @@ function parseHomebrewCompliance(value: unknown): HomebrewCompliance {
   return record as unknown as HomebrewCompliance
 }
 
+function parseHomebrewBreachReview(value: unknown): HomebrewBreachReview {
+  const record = exactResponseRecord(value, ['executionId', 'outcome', 'acceptedAt', 'operation', 'targetKind',
+    'targetIdentity', 'inventoryCollectedAt', 'changes', 'statusAfterClearance', 'smartGroupChanges'])
+  if (!isUUID(record.executionId) || (record.outcome !== 'containment-breach' && record.outcome !== 'containment-unknown') ||
+      !isTimestamp(record.acceptedAt) || !isNullableTimestamp(record.inventoryCollectedAt) ||
+      (record.operation !== 'install' && record.operation !== 'upgrade' && record.operation !== 'uninstall') ||
+      !isPackageKind(record.targetKind) || typeof record.targetIdentity !== 'string' ||
+      (record.statusAfterClearance !== 'compliant' && record.statusAfterClearance !== 'not-evaluated') ||
+      !Array.isArray(record.changes) || !Array.isArray(record.smartGroupChanges)) throw ConsoleAPIError.invalidResponse()
+  for (const value of record.changes) {
+    const change = exactResponseRecord(value, ['kind', 'identity', 'changeKind', 'admission', 'presence'])
+    if (!isPackageKind(change.kind) || typeof change.identity !== 'string' ||
+        (change.changeKind !== 'added' && change.changeKind !== 'changed' && change.changeKind !== 'removed') ||
+        (change.admission !== 'admitted' && change.admission !== 'denied') ||
+        (change.presence !== 'unknown' && change.presence !== 'installed' && change.presence !== 'not-installed') ||
+        (change.presence === 'unknown') !== (record.inventoryCollectedAt === null)) throw ConsoleAPIError.invalidResponse()
+  }
+  for (const value of record.smartGroupChanges) {
+    const move = exactResponseRecord(value, ['groupId', 'groupName', 'change'])
+    if (!isUUID(move.groupId) || typeof move.groupName !== 'string' ||
+        (move.change !== 'join' && move.change !== 'leave')) throw ConsoleAPIError.invalidResponse()
+  }
+  return record as unknown as HomebrewBreachReview
+}
+
+function parseHomebrewBreachClearance(value: unknown, executionId: string): void {
+  const receipt = exactResponseRecord(value, ['executionId'])
+  if (receipt.executionId !== executionId) throw ConsoleAPIError.invalidResponse()
+}
+
 function parseDiagnosticsConfiguration(value: unknown, sourceRequired: boolean): DiagnosticsConfiguration {
   const record = responseRecord(value, ['levels', 'issuedAt', 'expiresAt'], ['source'])
   const levels = exactResponseRecord(record.levels, ['daemon', 'containment', 'rootHelper'])
@@ -5506,10 +5579,16 @@ function parseDashboardCount(value: unknown): DashboardCount {
 }
 
 function parseComplianceHistoryItem(value: unknown): HomebrewComplianceHistoryItem {
-  const record = exactResponseRecord(value, ['executionId', 'operation', 'targetKind', 'targetIdentity', 'effectiveRevision', 'outcome', 'status', 'acceptedAt'])
+  const record = responseRecord(value, ['executionId', 'operation', 'targetKind', 'targetIdentity', 'effectiveRevision', 'outcome', 'status', 'acceptedAt'], ['clearance'])
   if (!isUUID(record.executionId) || (record.operation !== 'install' && record.operation !== 'upgrade' && record.operation !== 'uninstall') || !isPackageKind(record.targetKind) ||
       typeof record.targetIdentity !== 'string' || !isPositiveCount(record.effectiveRevision) || !isContainmentOutcome(record.outcome) ||
       (record.status !== 'compliant' && record.status !== 'non-compliant') || !isTimestamp(record.acceptedAt)) throw ConsoleAPIError.invalidResponse()
+  if (Object.hasOwn(record, 'clearance')) {
+    const clearance = exactResponseRecord(record.clearance, ['actorUserId', 'clearedAt', 'reason'])
+    if (!isUUID(clearance.actorUserId) || !isTimestamp(clearance.clearedAt) ||
+        typeof clearance.reason !== 'string' || clearance.reason.length === 0 ||
+        (record.outcome !== 'containment-breach' && record.outcome !== 'containment-unknown')) throw ConsoleAPIError.invalidResponse()
+  }
   return record as unknown as HomebrewComplianceHistoryItem
 }
 

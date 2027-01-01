@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/compliance"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/ownerread"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
@@ -54,6 +55,7 @@ type OwnerWaveTwoRoutesConfig struct {
 	Reads           OwnerWaveTwoReads
 	Activation      OwnerPolicyActivation
 	Compliance      OwnerComplianceRead
+	BreachGroups    *groups.Service
 	ExpectedOrigin  string
 	CursorUTF8Bytes uint64
 	ResponseBytes   uint64
@@ -65,6 +67,7 @@ func MountOwnerWaveTwoRoutes(router chi.Router, config OwnerWaveTwoRoutesConfig)
 		return errors.New("complete Owner Wave 2 route dependencies are required")
 	}
 	routes := ownerWaveTwoRoutes{config: config, browser: ownerEnrollmentRoutes{sessions: config.Sessions, expectedOrigin: config.ExpectedOrigin}}
+	routes.mountHomebrewBreach(router)
 	router.Method(http.MethodGet, "/api/v1/devices", readScoped(apitoken.FleetRead, routes.devices, routes.devicesScoped))
 	router.Method(http.MethodGet, "/api/v1/devices/{deviceId}", readScoped(apitoken.FleetRead, routes.device, routes.deviceScoped))
 	router.Method(http.MethodGet, "/api/v1/devices/{deviceId}/inventory/homebrew", agentOperation{authz.FleetRead, routes.inventory})

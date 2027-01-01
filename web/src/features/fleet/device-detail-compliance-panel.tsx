@@ -30,6 +30,7 @@ import {
   type TableSort,
 } from '../../components'
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
+import { ReviewHomebrewBreach } from './homebrew-breach-review'
 import { deviceRecordTabSearch } from '../device-record/device-record-tabs'
 import {
   complianceHistoryQueryFromSearchParams,
@@ -206,12 +207,26 @@ export function ComplianceSection({
           workspace.device?.platform,
           item.targetKind,
         )
-        return hint === null ? (
-          presentation(item.outcome)
-        ) : (
+        return (
           <>
             {presentation(item.outcome)}
-            <p>{hint}</p>
+            {hint === null ? null : <p>{hint}</p>}
+            {item.clearance === undefined ? null : (
+              <p>
+                Cleared{' '}
+                <Timestamp
+                  value={{ kind: 'rfc3339', value: item.clearance.clearedAt }}
+                />
+                {' by '}
+                <IdentifierCopy
+                  variant="ghost"
+                  label="administrator ID"
+                  value={item.clearance.actorUserId}
+                />
+                {' · '}
+                {item.clearance.reason}
+              </p>
+            )}
           </>
         )
       },
@@ -324,11 +339,21 @@ export function ComplianceSection({
         <>
           <ComplianceSummary compliance={workspace.compliance} />
           {workspace.compliance.status === 'non-compliant' ? (
-            <HomebrewBreachExplanation />
+            <>
+              <HomebrewBreachExplanation />
+              <ReviewHomebrewBreach
+                key={deviceId}
+                deviceId={deviceId}
+                onRefresh={async () => {
+                  await Promise.all([onRefresh(), load()])
+                  historyHeading.current?.focus()
+                }}
+              />
+            </>
           ) : null}
         </>
       ) : null}
-      <h3 id="homebrew-compliance-history" ref={historyHeading}>
+      <h3 id="homebrew-compliance-history" ref={historyHeading} tabIndex={-1}>
         Homebrew run history
       </h3>
       <FilterBar

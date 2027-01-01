@@ -558,7 +558,11 @@ func addWaveSixDepthOpenAPI(document map[string]any, enrollmentQueue, fleetDepth
 		schemas["PackageHistoryEventPageV1"] = closedOpenAPIObject([]string{"kind", "identity", "items", "nextCursor"}, map[string]any{
 			"kind": packageKind, "identity": map[string]any{"type": "string"}, "items": map[string]any{"type": "array", "items": ref("PackageHistoryEventV1")}, "nextCursor": nullableString,
 		})
-		schemas["ComplianceHistoryItemV1"] = closedOpenAPIObject([]string{"executionId", "operation", "targetKind", "targetIdentity", "effectiveRevision", "outcome", "status", "acceptedAt"}, map[string]any{"executionId": map[string]any{"type": "string", "format": "uuid"}, "operation": map[string]any{"type": "string"}, "targetKind": map[string]any{"type": "string"}, "targetIdentity": map[string]any{"type": "string"}, "effectiveRevision": map[string]any{"type": "integer", "minimum": 1}, "outcome": map[string]any{"type": "string"}, "status": map[string]any{"type": "string"}, "acceptedAt": dateTime})
+		schemas["ComplianceHistoryItemV1"] = closedOpenAPIObject([]string{"executionId", "operation", "targetKind", "targetIdentity", "effectiveRevision", "outcome", "status", "acceptedAt"}, map[string]any{"executionId": map[string]any{"type": "string", "format": "uuid"}, "operation": map[string]any{"type": "string"}, "targetKind": map[string]any{"type": "string"}, "targetIdentity": map[string]any{"type": "string"}, "effectiveRevision": map[string]any{"type": "integer", "minimum": 1}, "outcome": map[string]any{"type": "string"}, "status": map[string]any{"type": "string"}, "acceptedAt": dateTime,
+			"clearance": closedOpenAPIObject([]string{"actorUserId", "clearedAt", "reason"}, map[string]any{
+				"actorUserId": map[string]any{"type": "string", "format": "uuid"}, "clearedAt": dateTime, "reason": map[string]any{"type": "string"},
+			}),
+		})
 		schemas["DeviceTimelineItemV1"] = closedOpenAPIObject([]string{"kind", "occurredAt"}, map[string]any{"kind": map[string]any{"type": "string"}, "occurredAt": dateTime})
 		schemas["InventoryHistoryPageV1"] = page("InventoryHistoryItemV1")
 		schemas["ComplianceHistoryPageV1"] = page("ComplianceHistoryItemV1")

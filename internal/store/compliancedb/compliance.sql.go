@@ -242,6 +242,8 @@ ON CONFLICT (device_id) DO UPDATE
 SET status = CASE
         WHEN device_homebrew_compliance_state.status = 'non-compliant'
           OR $2::boolean THEN 'non-compliant'
+        WHEN device_homebrew_compliance_state.status = 'not-evaluated'
+          AND $5 <> 'executed-contained' THEN 'not-evaluated'
         ELSE 'compliant'
     END,
     first_violation_at = CASE
@@ -294,6 +296,8 @@ type UpsertComplianceStateRow struct {
 //	SET status = CASE
 //	        WHEN device_homebrew_compliance_state.status = 'non-compliant'
 //	          OR $2::boolean THEN 'non-compliant'
+//	        WHEN device_homebrew_compliance_state.status = 'not-evaluated'
+//	          AND $5 <> 'executed-contained' THEN 'not-evaluated'
 //	        ELSE 'compliant'
 //	    END,
 //	    first_violation_at = CASE

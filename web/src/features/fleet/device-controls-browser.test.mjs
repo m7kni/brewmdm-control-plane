@@ -147,7 +147,7 @@ test.after(async () => {
   }
 })
 
-async function withDeviceRecord(t, theme, role, customRead) {
+async function withDeviceRecord(t, theme, role, customRead, customWrite) {
   const context = await browser.newContext({
     colorScheme: theme,
     serviceWorkers: 'block',
@@ -185,6 +185,8 @@ async function withDeviceRecord(t, theme, role, customRead) {
     if (method !== 'GET') {
       const write = { method, pathname }
       writes.push(write)
+      const result = customWrite?.(write, request)
+      if (result !== undefined) return route.fulfill(result)
       // Simulate the one allowed write and read it back through both GETs.
       if (role !== 'owner' || method !== 'PUT' || pathname !== diagnosticsPath)
         return route.fulfill({ status: 405 })
@@ -352,6 +354,158 @@ test(
     ).toContainText('Containment breach')
     assert.equal(searches.at(-1), auditRun.executionId)
     assert.deepEqual(writes, [])
+  },
+)
+
+test(
+  'Homebrew clearance replaces a stale review and records the reviewed run',
+  timeout,
+  async (t) => {
+    const path = `${devicePath}/compliance/homebrew`
+    const first = '90111111-1111-4111-8111-111111111111'
+    const latest = '90222222-2222-4222-8222-222222222222'
+    const occurredAt = '2026-10-28T10:00:00Z'
+    let executionId = first
+    let reason
+    const responses = (pathname) => {
+      if (pathname === path) {
+        return {
+          json: {
+            ...owner.getHomebrewCompliance,
+            status: reason === undefined ? 'non-compliant' : 'not-evaluated',
+            latestExecutionId: executionId,
+            latestOutcome: 'containment-breach',
+            firstViolationAt: reason === undefined ? occurredAt : null,
+            lastViolationAt: reason === undefined ? occurredAt : null,
+          },
+        }
+      }
+      if (pathname === `${path}/breach`) {
+        return {
+          json: {
+            executionId,
+            outcome: 'containment-breach',
+            acceptedAt: occurredAt,
+            operation: 'install',
+            targetKind: 'formula',
+            targetIdentity:
+              executionId === first
+                ? 'first/fixture/app'
+                : 'latest/fixture/app',
+            inventoryCollectedAt: occurredAt,
+            changes: [
+              {
+                kind: 'formula',
+                identity: 'test/tap/unexpected',
+                changeKind: 'added',
+                admission: 'denied',
+                presence: 'installed',
+              },
+            ],
+            statusAfterClearance: 'not-evaluated',
+            smartGroupChanges: [
+              {
+                groupId: '11991199-1199-4199-8199-119911991199',
+                groupName: 'Breach response',
+                change: 'leave',
+              },
+            ],
+          },
+        }
+      }
+      if (pathname === `${path}/history`) {
+        return {
+          json: {
+            ...emptyPage,
+            items: [
+              {
+                ...owner.getHomebrewComplianceHistory.items[0],
+                executionId,
+                outcome: 'containment-breach',
+                status: 'non-compliant',
+                ...(reason === undefined
+                  ? {}
+                  : {
+                      clearance: {
+                        actorUserId: '28332833-2833-4833-8833-283328332833',
+                        clearedAt: occurredAt,
+                        reason,
+                      },
+                    }),
+              },
+            ],
+          },
+        }
+      }
+    }
+    const auditor = await withDeviceRecord(t, 'light', 'auditor', responses)
+    await auditor.openTab('Compliance')
+    await expect(
+      auditor.main.getByText('Non-compliant', { exact: true }).first(),
+    ).toBeVisible()
+    await expect(
+      auditor.main.getByRole('button', { name: 'Review breach' }),
+    ).toHaveCount(0)
+
+    const { page, main, openTab, writes } = await withDeviceRecord(
+      t,
+      'dark',
+      'owner',
+      responses,
+      (write, request) => {
+        if (
+          write.method !== 'POST' ||
+          write.pathname !== `${path}/breach/clear`
+        )
+          return
+        assert.equal(request.headers()['x-csrf-token'], csrf)
+        assert.equal(request.headers()['idempotency-key'], undefined)
+        write.body = request.postDataJSON()
+        if (write.body.executionId === first) {
+          executionId = latest
+          return { status: 409, json: { error: 'invalid-state' } }
+        }
+        assert.equal(write.body.executionId, latest)
+        reason = write.body.reason
+        return { json: { executionId } }
+      },
+    )
+    await openTab('Compliance')
+    await main.getByRole('button', { name: 'Review breach' }).click()
+    const drawer = page.getByRole('dialog', { name: 'Review Homebrew breach' })
+    const input = drawer.getByRole('textbox', { name: 'Reason for clearance' })
+    const clear = drawer.getByRole('button', { name: 'Clear reviewed breach' })
+    await expect(drawer.getByText('Install first/fixture/app')).toBeVisible()
+    await expect(
+      drawer.getByText(/test\/tap\/unexpected.*Installed/u),
+    ).toBeVisible()
+    await expect(drawer.getByText('Leave Breach response')).toBeVisible()
+    await expect(clear).toBeDisabled()
+    await input.fill('Initial review')
+    await clear.click()
+    await expect(drawer.getByRole('status')).toContainText(
+      'The active breach changed',
+    )
+    await expect(drawer.getByText('Install latest/fixture/app')).toBeVisible()
+    await expect(input).toHaveValue('')
+    await expect(clear).toBeDisabled()
+    await input.fill('Latest inventory checked')
+    await clear.click()
+    await expect(drawer).toHaveCount(0)
+    await expect(
+      main.getByText('Not evaluated', { exact: true }).first(),
+    ).toBeVisible()
+    await expect(
+      main.getByRole('table', { name: 'Compliance history' }),
+    ).toContainText('Latest inventory checked')
+    assert.deepEqual(
+      writes.map((write) => write.body),
+      [
+        { executionId: first, reason: 'Initial review' },
+        { executionId: latest, reason: 'Latest inventory checked' },
+      ],
+    )
+    assert.deepEqual(auditor.writes, [])
   },
 )
 

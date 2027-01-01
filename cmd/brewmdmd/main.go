@@ -674,7 +674,7 @@ func runServer(ctx context.Context) (resultErr error) {
 	}
 	ownerReads := ownerread.NewService(applicationPool, adminLimits.PageItems, adminLimits.ResponseBytes).WithPolicyKeys(policyKeys)
 	ownerWaveTwoRoutes := httpapi.OwnerWaveTwoRoutesConfig{
-		Sessions: ownerSessions, Reads: ownerReads, Activation: policyService, Compliance: complianceService,
+		Sessions: ownerSessions, Reads: ownerReads, Activation: policyService, Compliance: complianceService, BreachGroups: groupService,
 		ExpectedOrigin: processConfig.PublicOrigin, CursorUTF8Bytes: adminLimits.CursorUTF8Bytes, ResponseBytes: adminLimits.ResponseBytes,
 	}
 	ownerEndpointUpdateRoutes := httpapi.OwnerEndpointUpdateRoutesConfig{

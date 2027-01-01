@@ -173,7 +173,7 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 	if priorStatusErr != nil && !errors.Is(priorStatusErr, pgx.ErrNoRows) {
 		return acceptanceResult{}, ErrUnavailable
 	}
-	if priorStatusErr == nil && ((priorState.Status != "compliant" && priorState.Status != "non-compliant") || !priorState.UpdatedAt.Valid) {
+	if priorStatusErr == nil && (!validCurrentStatus(priorState.Status) || !priorState.UpdatedAt.Valid) {
 		return acceptanceResult{}, ErrUnavailable
 	}
 	now, err := store.DatabaseNow(ctx, tx)
@@ -241,10 +241,15 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 		DeviceID: devicePG, IsViolation: containmentViolation(input.report.Outcome), AcceptedAt: pgconv.Timestamptz(now.UTC()),
 		ExecutionID: pgconv.UUID(input.executionID), Outcome: string(input.report.Outcome),
 	})
-	if err != nil || state.Status != complianceStatus {
+	projectedStatus := complianceStatus
+	if priorState.Status == "not-evaluated" && complianceStatus == "compliant" &&
+		input.report.Outcome != protocol.HomebrewContainmentOutcomeV1ExecutedContained {
+		projectedStatus = "not-evaluated"
+	}
+	if err != nil || state.Status != projectedStatus {
 		return acceptanceResult{}, ErrUnavailable
 	}
-	outcome, err := receiptOutcome(ctx, tx, devicePG, now, input.report.Outcome, state.Status)
+	outcome, err := receiptOutcome(ctx, tx, devicePG, now, input.report.Outcome, complianceStatus)
 	if err != nil {
 		return acceptanceResult{}, ErrUnavailable
 	}
@@ -252,7 +257,7 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 		return acceptanceResult{}, ErrUnavailable
 	}
 	return acceptanceResult{deviceID: deviceID, result: Result{status: resultCommitted, receipt: Receipt{
-		executionID: input.executionID.String(), acceptedAt: now.UTC(), complianceStatus: state.Status, outcome: outcome,
+		executionID: input.executionID.String(), acceptedAt: now.UTC(), complianceStatus: complianceStatus, outcome: outcome,
 	}}}, nil
 }
 
@@ -399,7 +404,7 @@ func (service *Service) Read(ctx context.Context, session auth.Session, deviceID
 		if !row.Status.Valid {
 			return nil
 		}
-		if row.Status.String != "compliant" && row.Status.String != "non-compliant" ||
+		if !validCurrentStatus(row.Status.String) ||
 			!row.LatestExecutionID.Valid || !row.LatestOutcome.Valid {
 			return ErrUnavailable
 		}
@@ -413,7 +418,7 @@ func (service *Service) Read(ctx context.Context, session auth.Session, deviceID
 		if row.ViolationExecutionID != "" {
 			result.LatestViolation = &Violation{ExecutionID: row.ViolationExecutionID, Outcome: row.ViolationOutcome}
 		}
-		if result.Status == "compliant" && (result.FirstViolationAt != nil || result.LastViolationAt != nil) ||
+		if result.Status != "non-compliant" && (result.FirstViolationAt != nil || result.LastViolationAt != nil) ||
 			result.Status == "non-compliant" && (result.FirstViolationAt == nil || result.LastViolationAt == nil) {
 			return ErrUnavailable
 		}
@@ -423,6 +428,10 @@ func (service *Service) Read(ctx context.Context, session auth.Session, deviceID
 		return DeviceCompliance{}, err
 	}
 	return result, nil
+}
+
+func validCurrentStatus(status string) bool {
+	return status == "compliant" || status == "non-compliant" || status == "not-evaluated"
 }
 
 func canonicalUUID(value string) (uuid.UUID, error) {

@@ -1544,7 +1544,7 @@ func (service *Service) readEndpointVerdicts(ctx context.Context, tx pgx.Tx, rul
 			CASE WHEN endpoint.first_authoritative_activity_at IS NULL THEN 'never-seen' WHEN endpoint.last_seen_at < $1::timestamptz - liveness_policy.stale_after THEN 'stale' ELSE 'current' END,
 			endpoint.last_seen_at,endpoint.created_at,endpoint.last_seen_at+liveness_policy.stale_after,
 			COALESCE((SELECT assignment.label FROM device_custodian_assignments AS assignment WHERE assignment.device_id=endpoint.id AND assignment.effective_until IS NULL), '')
-			, COALESCE(policy_head.highest_effective_revision::text, ''), COALESCE(compliance.status, ''),
+			, COALESCE(policy_head.highest_effective_revision::text, ''), COALESCE(NULLIF(compliance.status, 'not-evaluated'), ''),
 			EXISTS(SELECT 1 FROM device_homebrew_inventory_heads AS inventory_head WHERE inventory_head.device_id=endpoint.id),
 			CASE WHEN cardinality($2::text[])>0 THEN COALESCE((SELECT jsonb_object_agg(projected.identity, projected.versions)
 			          FROM (

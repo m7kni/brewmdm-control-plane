@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	catalogueprotocol "github.com/m7kni/brewmdm-protocol/go/catalogue"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -320,14 +321,21 @@ type PackageHistoryEventPage struct {
 }
 
 type ComplianceHistoryItem struct {
-	ExecutionID       string    `json:"executionId"`
-	Operation         string    `json:"operation"`
-	TargetKind        string    `json:"targetKind"`
-	TargetIdentity    string    `json:"targetIdentity"`
-	EffectiveRevision uint64    `json:"effectiveRevision"`
-	Outcome           string    `json:"outcome"`
-	Status            string    `json:"status"`
-	AcceptedAt        time.Time `json:"acceptedAt"`
+	ExecutionID       string               `json:"executionId"`
+	Operation         string               `json:"operation"`
+	TargetKind        string               `json:"targetKind"`
+	TargetIdentity    string               `json:"targetIdentity"`
+	EffectiveRevision uint64               `json:"effectiveRevision"`
+	Outcome           string               `json:"outcome"`
+	Status            string               `json:"status"`
+	AcceptedAt        time.Time            `json:"acceptedAt"`
+	Clearance         *ComplianceClearance `json:"clearance,omitempty"`
+}
+
+type ComplianceClearance struct {
+	ActorUserID string    `json:"actorUserId"`
+	ClearedAt   time.Time `json:"clearedAt"`
+	Reason      string    `json:"reason"`
 }
 
 type ComplianceHistoryPage struct {
@@ -1801,26 +1809,23 @@ func (service *Service) ComplianceHistory(ctx context.Context, session auth.Sess
 			return err
 		}
 		rows, err := tx.Query(ctx, `
-			SELECT execution_id, operation, target_kind, target_identity, effective_revision, outcome, compliance_status, accepted_at
-			FROM homebrew_containment_reports
-			WHERE device_id = $1
-			  AND ($2::timestamptz IS NULL OR (accepted_at, execution_id) < ($2, $3::uuid))
-			ORDER BY accepted_at DESC, execution_id DESC
+			SELECT report.execution_id, report.operation, report.target_kind, report.target_identity, report.effective_revision,
+			       report.outcome, report.compliance_status, report.accepted_at, clearance.actor_user_id, clearance.cleared_at, clearance.reason
+			FROM homebrew_containment_reports AS report
+			LEFT JOIN homebrew_containment_clearances AS clearance USING (device_id, execution_id)
+			WHERE report.device_id = $1
+			  AND ($2::timestamptz IS NULL OR (report.accepted_at, report.execution_id) < ($2, $3::uuid))
+			ORDER BY report.accepted_at DESC, report.execution_id DESC
 			LIMIT $4`, id, decoded.at, decoded.id, service.queryLimit())
 		if err != nil {
 			return fmt.Errorf("list compliance history: %w", err)
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var item ComplianceHistoryItem
-			var revision int64
-			if err := rows.Scan(&item.ExecutionID, &item.Operation, &item.TargetKind, &item.TargetIdentity, &revision, &item.Outcome, &item.Status, &item.AcceptedAt); err != nil {
+			item, err := scanComplianceHistory(rows)
+			if err != nil {
 				return err
 			}
-			if _, err := canonicalUUID(item.ExecutionID); err != nil || revision < 0 || !validComplianceHistory(item) {
-				return ErrUnavailable
-			}
-			item.EffectiveRevision, item.AcceptedAt = uint64(revision), item.AcceptedAt.UTC()
 			result.Items = append(result.Items, item)
 		}
 		if err := rows.Err(); err != nil {
@@ -1869,8 +1874,10 @@ func (service *Service) ComplianceHistoryQuery(ctx context.Context, session auth
 			keyset = "AND ($6::text IS NULL OR (report.compliance_status, report.execution_id) " + depthSeekOperator(query.Direction) + " ($6::text, $7::uuid))"
 		}
 		rows, err := tx.Query(ctx, `
-			SELECT report.execution_id, report.operation, report.target_kind, report.target_identity, report.effective_revision, report.outcome, report.compliance_status, report.accepted_at
+			SELECT report.execution_id, report.operation, report.target_kind, report.target_identity, report.effective_revision,
+			       report.outcome, report.compliance_status, report.accepted_at, clearance.actor_user_id, clearance.cleared_at, clearance.reason
 			FROM homebrew_containment_reports AS report
+			LEFT JOIN homebrew_containment_clearances AS clearance USING (device_id, execution_id)
 			WHERE report.device_id = $1
 			  AND ($2::text = '' OR report.execution_id::text ILIKE '%' || $2 || '%' ESCAPE E'\\' OR report.operation ILIKE '%' || $2 || '%' ESCAPE E'\\' OR report.target_identity ILIKE '%' || $2 || '%' ESCAPE E'\\' OR report.outcome ILIKE '%' || $2 || '%' ESCAPE E'\\' OR report.compliance_status ILIKE '%' || $2 || '%' ESCAPE E'\\')
 			  AND ($3::text = '' OR report.operation = $3)
@@ -1884,15 +1891,10 @@ func (service *Service) ComplianceHistoryQuery(ctx context.Context, session auth
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var item ComplianceHistoryItem
-			var revision int64
-			if err := rows.Scan(&item.ExecutionID, &item.Operation, &item.TargetKind, &item.TargetIdentity, &revision, &item.Outcome, &item.Status, &item.AcceptedAt); err != nil {
+			item, err := scanComplianceHistory(rows)
+			if err != nil {
 				return err
 			}
-			if _, err := canonicalUUID(item.ExecutionID); err != nil || revision < 0 || !validComplianceHistory(item) {
-				return ErrUnavailable
-			}
-			item.EffectiveRevision, item.AcceptedAt = uint64(revision), item.AcceptedAt.UTC()
 			result.Items = append(result.Items, item)
 		}
 		if err := rows.Err(); err != nil {
@@ -1922,6 +1924,26 @@ func (service *Service) ComplianceHistoryQuery(ctx context.Context, session auth
 		result.Items = []ComplianceHistoryItem{}
 	}
 	return result, nil
+}
+
+func scanComplianceHistory(row pgx.Row) (ComplianceHistoryItem, error) {
+	var item ComplianceHistoryItem
+	var revision int64
+	var actor pgtype.UUID
+	var clearedAt pgtype.Timestamptz
+	var reason pgtype.Text
+	if err := row.Scan(&item.ExecutionID, &item.Operation, &item.TargetKind, &item.TargetIdentity, &revision, &item.Outcome, &item.Status, &item.AcceptedAt,
+		&actor, &clearedAt, &reason); err != nil {
+		return ComplianceHistoryItem{}, err
+	}
+	if _, err := canonicalUUID(item.ExecutionID); err != nil || revision < 0 || !validComplianceHistory(item) {
+		return ComplianceHistoryItem{}, ErrUnavailable
+	}
+	item.EffectiveRevision, item.AcceptedAt = uint64(revision), item.AcceptedAt.UTC()
+	if actor.Valid && clearedAt.Valid && reason.Valid {
+		item.Clearance = &ComplianceClearance{ActorUserID: uuid.UUID(actor.Bytes).String(), ClearedAt: clearedAt.Time.UTC(), Reason: reason.String}
+	}
+	return item, nil
 }
 
 func (service *Service) Timeline(ctx context.Context, session auth.Session, deviceID, cursor string) (TimelinePage, error) {

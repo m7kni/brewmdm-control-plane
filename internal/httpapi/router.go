@@ -2129,6 +2129,10 @@ func observedRoute(value string) (obs.Route, bool) {
 		return obs.RouteOwnerPackageInventory, true
 	case string(obs.RouteOwnerPackageInventoryHistory):
 		return obs.RouteOwnerPackageInventoryHistory, true
+	case string(obs.RouteOwnerHomebrewBreach):
+		return obs.RouteOwnerHomebrewBreach, true
+	case string(obs.RouteOwnerHomebrewBreachClearance):
+		return obs.RouteOwnerHomebrewBreachClearance, true
 	case string(obs.RouteOwnerDeviceComplianceHistory):
 		return obs.RouteOwnerDeviceComplianceHistory, true
 	case string(obs.RouteOwnerDeviceTimeline):
@@ -2481,6 +2485,7 @@ func foundationOpenAPI(includeAgent, includeAgentRotation, includeOwnerEnrollmen
 		paths["/api/v1/policy"] = map[string]any{"get": closedPost("Read the current baseline policy", "200", "400", "401", "403", "405", "503"), "head": unsupportedHead}
 		addClosedPath("/api/v1/policy/activate", "Activate a baseline policy revision", "200", "400", "401", "403", "405", "409", "503")
 		addOwnerWaveTwoOpenAPI(document, paths)
+		addHomebrewBreachOpenAPI(document, paths)
 	}
 	if includeQuota {
 		addQuotaOpenAPI(document, paths)
