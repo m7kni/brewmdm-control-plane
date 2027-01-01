@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import type { ConfigurationSource, MDMConfigurationData } from './parser'
 export { parseMDMConfiguration } from './parser'
 export type { ConfigurationSource, MDMConfigurationData } from './parser'
@@ -124,7 +125,11 @@ export function MDMConfiguration({
           <p>Evaluation code: {evaluation.status}</p>
           <p>
             Evaluation: {evaluation.id}; targeting code: {evaluation.targeting};
-            evaluated at: {evaluation.evaluatedAt}.
+            evaluated at:{' '}
+            <Timestamp
+              value={{ kind: 'rfc3339', value: evaluation.evaluatedAt }}
+            />
+            .
           </p>
         </>
       ) : (
@@ -136,7 +141,9 @@ export function MDMConfiguration({
         <article key={`${item.key}-${item.kind}`}>
           <h4>{item.key}</h4>
           <p>
-            Withheld {item.kind} since {item.withheldSince}.
+            Withheld {item.kind} since{' '}
+            <Timestamp value={{ kind: 'rfc3339', value: item.withheldSince }} />
+            .
           </p>
           {item.acceptedSource && (
             <>

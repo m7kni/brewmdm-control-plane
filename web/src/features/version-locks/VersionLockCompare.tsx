@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { NativeSelect } from '@m7kni/ui'
 import { useState } from 'react'
 import { Button, Dialog, Field, QueryBoundary, Table } from '../../components'
@@ -29,7 +30,9 @@ export function VersionLockCompare({
   )
   const options = manifests.map((manifest) => (
     <option key={manifest.manifestDigest} value={manifest.manifestDigest}>
-      {manifest.snapshotId} · {manifest.createdAt} · {manifest.manifestDigest}
+      {manifest.snapshotId} ·{' '}
+      <Timestamp value={{ kind: 'rfc3339', value: manifest.createdAt }} /> ·{' '}
+      {manifest.manifestDigest}
     </option>
   ))
   return (

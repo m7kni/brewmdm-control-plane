@@ -113,7 +113,15 @@ export function AuditStreamPanel({
   return (
     <section aria-labelledby="audit-stream-heading">
       <h2 id="audit-stream-heading">Log stream destination</h2>
-      {lastRead && <p>Last read {lastRead.toLocaleTimeString()}.</p>}
+      {lastRead && (
+        <p>
+          Last read{' '}
+          <Timestamp
+            value={{ kind: 'rfc3339', value: lastRead.toISOString() }}
+          />
+          .
+        </p>
+      )}
       <p>
         Send every audit event, in order, to your log platform as it happens:
         JSON lines over HTTPS, signed with a shared secret, or syslog over TLS.

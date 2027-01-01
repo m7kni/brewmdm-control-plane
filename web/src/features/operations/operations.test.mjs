@@ -2211,7 +2211,7 @@ test('operation detail shows target-count segmented progress, absolute UTC time 
       failed: 1,
     },
   }
-  assert.equal(absoluteUTC(1786064400), '2026-08-07 01:00:00 UTC')
+  assert.equal(absoluteUTC(1786064400), '7 Aug 2026, 01:00:00 UTC')
   assert.equal(
     absoluteUTC(Number('1710000000000')),
     'Recorded time unavailable',
@@ -2229,7 +2229,7 @@ test('operation detail shows target-count segmented progress, absolute UTC time 
       }),
     ),
   )
-  assert.match(markup, /\(2026-08-07 01:00:00 UTC\)/)
+  assert.match(markup, /title="7 Aug 2026, 01:00:00 UTC"/)
   assert.match(markup, /aria-valuemax="6"/)
   assert.match(markup, /aria-valuenow="4"/)
   assert.match(markup, /aria-valuetext="Succeeded: 3, Failed: 1, Queued: 2"/)

@@ -812,11 +812,11 @@ function MDMPushExpiryScorecard({
           </span>
         </div>
         <p className="dashboard-scorecard__value dashboard-scorecard__value--date">
-          {expiry === undefined
-            ? 'Unavailable'
-            : new Date(expiry.expiresAt).toLocaleDateString(undefined, {
-                timeZone: 'UTC',
-              })}
+          {expiry === undefined ? (
+            'Unavailable'
+          ) : (
+            <Timestamp value={{ kind: 'rfc3339', value: expiry.expiresAt }} />
+          )}
         </p>
         {expired ? (
           <Badge tone="danger">Expired, renewal required</Badge>

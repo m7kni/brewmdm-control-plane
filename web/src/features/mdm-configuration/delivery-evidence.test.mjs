@@ -12,7 +12,7 @@ const profileDetail =
 const declarationDetail =
   '/library/configuration/declaration/11111111-1111-4111-8111-111111111111'
 
-async function withEvidence(state, run, theme) {
+async function withEvidence(state, run, theme, contextOptions = {}) {
   const server = await createServer({
     server: { host: '127.0.0.1', port: 0, hmr: false },
   })
@@ -23,7 +23,10 @@ async function withEvidence(state, run, theme) {
       ...browserLaunchOptions(),
     })
     try {
-      const page = await browser.newPage({ serviceWorkers: 'block' })
+      const page = await browser.newPage({
+        ...contextOptions,
+        serviceWorkers: 'block',
+      })
       await page.addInitScript((detail) => {
         window.mdmEnrolmentDetail = detail
       }, mdmEnrolmentDetail)
@@ -1160,4 +1163,38 @@ test(
         null,
       )
     }),
+)
+
+test(
+  'table times are relative and details show the local minute with UTC on hover',
+  { timeout: 60000 },
+  async () => {
+    await withEvidence(
+      'profile',
+      async ({ page }) => {
+        const updated = page
+          .locator('time[datetime="2026-10-02T09:00:00.000Z"]')
+          .first()
+        await expect(updated).toHaveText('2 Oct 2026, 05:00')
+        await expect(updated).toHaveAttribute(
+          'title',
+          '2 Oct 2026, 09:00:00 UTC',
+        )
+        const table = page.getByRole('table', {
+          name: 'Devices this profile was delivered to',
+        })
+        const sent = table
+          .locator('time[datetime="2026-10-12T08:00:00.000Z"]')
+          .first()
+        await expect(sent).toHaveText(/ago|just now|in [0-9]+/u)
+        await expect(sent).toHaveAttribute('title', '12 Oct 2026, 08:00:00 UTC')
+        assert.doesNotMatch(
+          await page.locator('body').innerText(),
+          /\d{4}-\d\d-\d\dT\d\d:\d\d/u,
+        )
+      },
+      'light',
+      { timezoneId: 'America/New_York', locale: 'en-US' },
+    )
+  },
 )

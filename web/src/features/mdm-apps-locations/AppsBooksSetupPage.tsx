@@ -309,12 +309,9 @@ export function RegisterLocationForm({
             <dd>{preview.locationName}</dd>
             <dt>Token expiry reported by Apple (local time)</dt>
             <dd>
-              <time dateTime={preview.expiresAt}>
-                {new Date(preview.expiresAt).toLocaleString(undefined, {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                })}
-              </time>
+              <Timestamp
+                value={{ kind: 'rfc3339', value: preview.expiresAt }}
+              />
             </dd>
           </dl>
           <Field

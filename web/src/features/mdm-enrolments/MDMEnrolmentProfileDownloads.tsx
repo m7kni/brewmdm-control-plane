@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { useRef, useState } from 'react'
 
 import profileLimits from '../../../../internal/mdm/enrolmentlife/profile-limits.v1.json' with { type: 'json' }
@@ -179,14 +180,9 @@ function LastManualProfileRetry({
         ) : deadline !== undefined ? (
           <>
             The last profile was refused. Wait until{' '}
-            <time dateTime={deadline}>
-              {new Date(deadline).toLocaleString(undefined, {
-                dateStyle: 'medium',
-                timeStyle: 'long',
-              })}
-            </time>
-            , or end the hold now, then refresh before retrying with a freshly
-            issued profile. The refused file cannot be used again.
+            <Timestamp value={{ kind: 'rfc3339', value: deadline }} />, or end
+            the hold now, then refresh before retrying with a freshly issued
+            profile. The refused file cannot be used again.
           </>
         ) : state.status === 'error' || state.status === 'partial' ? (
           'Could not check the retry time. Refresh to try again.'

@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -348,8 +349,13 @@ export function GroupAssignmentEditor({
             />
           ) : null}
           <p>
-            Previewed {confirmation.asOf}. Expires {confirmation.expiresAt}.
-            Cancel and review again if membership changes.
+            Previewed{' '}
+            <Timestamp value={{ kind: 'rfc3339', value: confirmation.asOf }} />.
+            Expires{' '}
+            <Timestamp
+              value={{ kind: 'rfc3339', value: confirmation.expiresAt }}
+            />
+            . Cancel and review again if membership changes.
           </p>
         </ConfirmWithBlastRadius>
       )}
