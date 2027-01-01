@@ -48,27 +48,51 @@ func (q *Queries) GetContainmentReport(ctx context.Context, arg GetContainmentRe
 
 const getDeviceCompliance = `-- name: GetDeviceCompliance :one
 SELECT endpoint.id AS device_id, state.status, state.first_violation_at,
-       state.last_violation_at, state.latest_execution_id, state.latest_outcome
+       state.last_violation_at, state.latest_execution_id, state.latest_outcome,
+       COALESCE(violation.execution_id::text, '')::text AS violation_execution_id,
+       COALESCE(violation.outcome, '')::text AS violation_outcome
 FROM managed_endpoints AS endpoint
 LEFT JOIN device_homebrew_compliance_state AS state ON state.device_id = endpoint.id
+LEFT JOIN LATERAL (
+    SELECT report.execution_id, report.outcome
+    FROM homebrew_containment_reports AS report
+    WHERE state.status = 'non-compliant' AND report.device_id = state.device_id
+      AND report.accepted_at = state.last_violation_at
+      AND report.outcome IN ('containment-breach', 'containment-unknown')
+    ORDER BY report.execution_id
+    LIMIT 1
+) AS violation ON true
 WHERE endpoint.id = $1
 `
 
 type GetDeviceComplianceRow struct {
-	DeviceID          pgtype.UUID
-	Status            pgtype.Text
-	FirstViolationAt  pgtype.Timestamptz
-	LastViolationAt   pgtype.Timestamptz
-	LatestExecutionID pgtype.UUID
-	LatestOutcome     pgtype.Text
+	DeviceID             pgtype.UUID
+	Status               pgtype.Text
+	FirstViolationAt     pgtype.Timestamptz
+	LastViolationAt      pgtype.Timestamptz
+	LatestExecutionID    pgtype.UUID
+	LatestOutcome        pgtype.Text
+	ViolationExecutionID string
+	ViolationOutcome     string
 }
 
 // GetDeviceCompliance
 //
 //	SELECT endpoint.id AS device_id, state.status, state.first_violation_at,
-//	       state.last_violation_at, state.latest_execution_id, state.latest_outcome
+//	       state.last_violation_at, state.latest_execution_id, state.latest_outcome,
+//	       COALESCE(violation.execution_id::text, '')::text AS violation_execution_id,
+//	       COALESCE(violation.outcome, '')::text AS violation_outcome
 //	FROM managed_endpoints AS endpoint
 //	LEFT JOIN device_homebrew_compliance_state AS state ON state.device_id = endpoint.id
+//	LEFT JOIN LATERAL (
+//	    SELECT report.execution_id, report.outcome
+//	    FROM homebrew_containment_reports AS report
+//	    WHERE state.status = 'non-compliant' AND report.device_id = state.device_id
+//	      AND report.accepted_at = state.last_violation_at
+//	      AND report.outcome IN ('containment-breach', 'containment-unknown')
+//	    ORDER BY report.execution_id
+//	    LIMIT 1
+//	) AS violation ON true
 //	WHERE endpoint.id = $1
 func (q *Queries) GetDeviceCompliance(ctx context.Context, deviceID pgtype.UUID) (GetDeviceComplianceRow, error) {
 	row := q.db.QueryRow(ctx, getDeviceCompliance, deviceID)
@@ -80,6 +104,8 @@ func (q *Queries) GetDeviceCompliance(ctx context.Context, deviceID pgtype.UUID)
 		&i.LastViolationAt,
 		&i.LatestExecutionID,
 		&i.LatestOutcome,
+		&i.ViolationExecutionID,
+		&i.ViolationOutcome,
 	)
 	return i, err
 }
@@ -216,6 +242,8 @@ ON CONFLICT (device_id) DO UPDATE
 SET status = CASE
         WHEN device_homebrew_compliance_state.status = 'non-compliant'
           OR $2::boolean THEN 'non-compliant'
+        WHEN device_homebrew_compliance_state.status = 'not-evaluated'
+          AND $5 <> 'executed-contained' THEN 'not-evaluated'
         ELSE 'compliant'
     END,
     first_violation_at = CASE
@@ -268,6 +296,8 @@ type UpsertComplianceStateRow struct {
 //	SET status = CASE
 //	        WHEN device_homebrew_compliance_state.status = 'non-compliant'
 //	          OR $2::boolean THEN 'non-compliant'
+//	        WHEN device_homebrew_compliance_state.status = 'not-evaluated'
+//	          AND $5 <> 'executed-contained' THEN 'not-evaluated'
 //	        ELSE 'compliant'
 //	    END,
 //	    first_violation_at = CASE

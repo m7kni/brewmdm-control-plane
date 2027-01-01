@@ -32,6 +32,9 @@ var personOnlyRoutes = map[string]personOnlyReason{
 	"POST /api/v1/session/step-up/end":                      personBrowserSession,
 	"POST /api/v1/session/step-up/identity-provider/cancel": personBrowserSession,
 	"POST /api/v1/session/step-up/identity-provider/start":  personBrowserSession,
+	// A person reviews and clears the exact recorded containment breach.
+	"GET /api/v1/devices/{deviceId}/compliance/homebrew/breach":        personBrowserSession,
+	"POST /api/v1/devices/{deviceId}/compliance/homebrew/breach/clear": personBrowserSession,
 	// Which identities may sign in, the emergency Owner among them.
 	"PUT /api/v1/oidc/admission": personIdentityBinding,
 	// The identity provider's own secret. It has no expiry and names no creator,

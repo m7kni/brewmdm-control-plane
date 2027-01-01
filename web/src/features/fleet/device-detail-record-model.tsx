@@ -8,13 +8,18 @@ import {
   type DeviceRecordFact,
   type DeviceRecordModel,
 } from '../device-record/device-record-model'
+import { deviceRecordTabSearch } from '../device-record/device-record-tabs'
 import { PolicyAssignmentStateDetail } from '../policy-assignment-state/policy-assignment-state'
 import {
   agentDeviceName,
   agentManagement,
   agentPlatform,
 } from './all-devices-model'
-import { presentation, reportedText } from './device-detail-shared'
+import {
+  presentation,
+  reportedText,
+  scopedQueryToSearchParams,
+} from './device-detail-shared'
 
 function livenessValue(
   liveness: DeviceWorkspace['device']['liveness'],
@@ -33,7 +38,7 @@ function livenessValue(
 }
 
 function complianceValue(compliance: DeviceWorkspace['compliance']): ReactNode {
-  return (
+  const status = (
     <StatusWord
       status={
         compliance?.status === 'compliant'
@@ -48,6 +53,63 @@ function complianceValue(compliance: DeviceWorkspace['compliance']): ReactNode {
           : presentation(compliance.status)
       }
     />
+  )
+  if (
+    compliance?.status !== 'non-compliant' ||
+    compliance.lastViolationAt === null
+  )
+    return status
+  const outcome =
+    compliance.latestViolation?.outcome ?? compliance.latestOutcome
+  const executionId =
+    compliance.latestViolation?.executionId ??
+    (outcome === 'containment-breach' || outcome === 'containment-unknown'
+      ? compliance.latestExecutionId
+      : null)
+  return executionId === null ? (
+    status
+  ) : (
+    <HomebrewBreachLink
+      executionId={executionId}
+      acceptedAt={compliance.lastViolationAt}
+    >
+      {status}
+    </HomebrewBreachLink>
+  )
+}
+
+const reportDate = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
+function HomebrewBreachLink({
+  executionId,
+  acceptedAt,
+  children,
+}: {
+  readonly executionId: string
+  readonly acceptedAt: string
+  readonly children: ReactNode
+}) {
+  const location = useLocation()
+  const parameters = scopedQueryToSearchParams(
+    'complianceHistory',
+    { search: executionId },
+    new URLSearchParams(deviceRecordTabSearch(location.search, 'compliance')),
+    { sort: 'acceptedAt', direction: 'desc' },
+  )
+  parameters.set('section', 'posture')
+  const date = new Date(acceptedAt)
+  return (
+    <Link
+      to={{ search: `?${parameters}`, hash: '#homebrew-compliance-history' }}
+      state={location.state}
+    >
+      {children}
+      {' · '}
+      <time dateTime={date.toISOString()}>{reportDate.format(date)}</time>
+    </Link>
   )
 }
 

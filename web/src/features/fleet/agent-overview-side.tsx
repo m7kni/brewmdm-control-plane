@@ -1,4 +1,11 @@
+import type { ReactNode } from 'react'
 import type { DeviceWorkspace } from '../../admin-api'
+import {
+  StatusWord,
+  Table,
+  Timestamp,
+  type TableColumn,
+} from '../../components'
 import {
   type EnrolmentCheck,
   type EnrolmentActivityRow,
@@ -7,7 +14,17 @@ import {
   postureChecks,
   useOverviewRead,
 } from '../mdm-enrolments/enrolment-overview-side'
-import { loadDevice } from '../mdm-posture/posture-api'
+import {
+  loadDevice,
+  type DeviceView,
+  type RuleResult,
+} from '../mdm-posture/posture-api'
+import {
+  osVersionBoundsText,
+  policyRuleLabel,
+  ruleStateLabels,
+} from '../mdm-posture/presentation'
+import { HomebrewBreachExplanation } from './device-detail-compliance-panel'
 import { presentation } from './device-detail-shared'
 
 const inventoryCheck = {
@@ -63,10 +80,12 @@ export function agentActivity(
     }))
 }
 
-export function AgentOverviewSide({
+export function AgentOverview({
   workspace,
+  children,
 }: {
   readonly workspace: DeviceWorkspace
+  readonly children: ReactNode
 }) {
   const { id } = workspace.device
   // Posture is Apple state, so a Linux device has none to read.
@@ -76,21 +95,110 @@ export function AgentOverviewSide({
     workspace.device.platform === 'linux' ? noPosture : loadDevice,
   )
   return (
-    <OverviewSummary
-      source="agent"
-      id={id}
-      checks={[
-        ...(posture === null || workspace.device.platform === 'linux'
-          ? []
-          : postureChecks(posture)),
-        ...agentChecks(workspace),
-      ]}
-      activity={agentActivity(workspace)}
-      activityNotice={
-        workspace.timelineState === 'failed'
-          ? 'Device activity could not be read.'
-          : null
-      }
+    <div className="device-record__overview">
+      <div className="device-record__overview-main">
+        {workspace.compliance?.status === 'non-compliant' ? (
+          <HomebrewBreachExplanation />
+        ) : null}
+        {posture?.status === 'ready' ? (
+          <FailingRules view={posture.value} />
+        ) : null}
+        {children}
+      </div>
+      <aside
+        className="device-record__overview-side"
+        aria-label="Device summary"
+      >
+        <OverviewSummary
+          source="agent"
+          id={id}
+          checks={[
+            ...(posture === null || workspace.device.platform === 'linux'
+              ? []
+              : postureChecks(posture).slice(0, 1)),
+            ...agentChecks(workspace),
+          ]}
+          activity={agentActivity(workspace)}
+          activityNotice={
+            workspace.timelineState === 'failed'
+              ? 'Device activity could not be read.'
+              : null
+          }
+        />
+      </aside>
+    </div>
+  )
+}
+
+function FailingRules({ view }: { readonly view: DeviceView }) {
+  const rules = view.device.verdict.rules.filter(
+    (rule) => rule.state === 'non-compliant',
+  )
+  if (rules.length === 0) return null
+  const columns: readonly TableColumn<
+    RuleResult & { readonly reportTime?: never }
+  >[] = [
+    {
+      key: 'ruleId',
+      header: 'Rule',
+      primary: true,
+      render: (rule) => policyRuleLabel(view.policy, rule.ruleId),
+    },
+    {
+      key: 'state',
+      header: 'Compliance',
+      render: (rule) => (
+        <StatusWord status="fail" label={ruleStateLabels[rule.state]} />
+      ),
+    },
+    {
+      key: 'expected',
+      header: 'Expected',
+      render: (rule) =>
+        osVersionBoundsText(rule) ??
+        (rule.expected === 'true' ? 'Yes' : rule.expected),
+    },
+    {
+      key: 'evidence',
+      header: 'Reported',
+      render: (rule) =>
+        rule.evidence.length === 0
+          ? 'No report'
+          : rule.evidence.map((item, index) => (
+              <div key={index}>
+                {item.osVersion ??
+                  item.restrictedApp?.name ??
+                  item.restrictedApp?.bundleId ??
+                  (item.observed === null
+                    ? 'Unreadable'
+                    : item.observed
+                      ? 'Yes'
+                      : 'No')}
+              </div>
+            )),
+    },
+    {
+      key: 'reportTime',
+      header: 'Report time',
+      render: (rule) =>
+        rule.evidence.length === 0
+          ? 'No report'
+          : rule.evidence.map((item, index) => (
+              <div key={index}>
+                <Timestamp
+                  value={{ kind: 'rfc3339', value: item.observedAt }}
+                />
+              </div>
+            )),
+    },
+  ]
+  return (
+    <Table
+      caption="Failing rules"
+      columns={columns}
+      rows={rules}
+      rowKey={(rule) => rule.ruleId}
+      layout="cards"
     />
   )
 }
