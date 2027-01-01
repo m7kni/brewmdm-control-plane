@@ -13995,6 +13995,14 @@ test('Devices clears ADE rows on a no-token continuation and Refresh starts agai
   await expect(mdmRow).toBeVisible()
   await expect(more).toBeEnabled()
   expect(cursors).toEqual([null, firstADE.id, null])
+  await expect(page).toHaveURL(`${localOrigin}/devices`)
+
+  // A new operator request can still follow the refreshed cursor.
+  await more.click()
+  await expect(adeRow).toHaveCount(0)
+  await expect(mdmRow).toBeVisible()
+  await expect(more).toHaveCount(0)
+  expect(cursors).toEqual([null, firstADE.id, null, firstADE.id])
 })
 
 const fleetAssignmentPath = '/api/v1/policy-assignment-state'

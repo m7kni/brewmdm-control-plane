@@ -2900,7 +2900,7 @@ function mountReadPage(
     '__Host-brewmdm-csrf=test',
   )
   navigate(search, 'POP')
-  exposeNavigation?.(navigate)
+  exposeNavigation?.(navigate, contexts.get(UNSAFE_NavigationContext).navigator)
   contexts.set(CapabilityContext, {
     role,
     ownerAuthority,
@@ -12046,4 +12046,77 @@ test('filter edits keep only source depths that still describe the same read', (
   const retired = update('view=triage&', { retired: true })
   assert.equal(retired.has('agentPages'), false)
   assert.equal(retired.has('mdmPages'), false)
+})
+
+test('Fleet refresh ignores the previous ADE depth until the router commits its replacement', async (t) => {
+  const ade = adeRecord('QUNUSVZF', 'ACTIVE', 'Mac mini')
+  const cursors = []
+  let navigator
+  let navigate
+  const render = mountReadPage(
+    t,
+    FleetPage,
+    '/devices',
+    {},
+    async (request) => {
+      const [path, query] = request.split('?')
+      if (path === '/api/v1/devices') return defaultFleetPage([])
+      if (path === '/api/v1/mdm/enrolments')
+        return Response.json({ enrolments: [fleetPhone()], nextCursor: null })
+      if (path !== '/api/v1/mdm/ade-devices')
+        return new Response(null, { status: 404 })
+      const cursor = new URLSearchParams(query).get('cursor')
+      cursors.push(cursor)
+      return Response.json({
+        status: cursor === null ? 'observed' : 'no-token',
+        asOf: testTime,
+        sync: { status: 'unknown', startedAt: null, completedAt: null },
+        devices: cursor === null ? [ade] : [],
+        nextCursor: cursor === null ? ade.id : null,
+      })
+    },
+    '',
+    (visit, router) => {
+      navigate = visit
+      navigator = router
+    },
+  )
+  await settleRead()
+  clickLabel(render(), 'Load more ADE records')
+  await settleRead()
+  const unavailable = renderRoutedMarkup(render())
+  assert.doesNotMatch(unavailable, /Load more ADE records|QUNUSVZF/)
+  assert.match(unavailable, /devices\/enrolments\//)
+  assert.deepEqual(cursors, [null, ade.id])
+
+  // The fresh page can arrive before React Router applies the replacement URL.
+  let replacement
+  navigator.replace = ({ search }) => {
+    replacement = search
+  }
+  clickLabel(render().props.toolbarActions, 'Refresh')
+  render()
+  assert.ok(replacement !== undefined)
+  assert.equal(new URLSearchParams(replacement).has('adePages'), false)
+  await settleRead()
+  render()
+  await settleRead()
+  assert.deepEqual(
+    cursors,
+    [null, ade.id, null],
+    'refresh must not replay the lost continuation',
+  )
+  navigate(replacement, 'REPLACE')
+  const refreshed = renderRoutedMarkup(render())
+  assert.match(refreshed, /Load more ADE records/)
+  assert.match(refreshed, /QUNUSVZF/)
+  // Genuine back/forward navigation still restores a deliberately deep view.
+  navigate('?adePages=2', 'POP')
+  render()
+  await settleRead()
+  assert.deepEqual(cursors, [null, ade.id, null, ade.id])
+  assert.doesNotMatch(
+    renderRoutedMarkup(render()),
+    /Load more ADE records|QUNUSVZF/,
+  )
 })

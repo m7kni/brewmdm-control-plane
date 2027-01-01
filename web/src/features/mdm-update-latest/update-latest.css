@@ -6,6 +6,7 @@
 .update-latest__catalogue {
   margin: 0;
   align-self: center;
+  font-size: var(--font-size-sm);
 }
 
 /* Keep bootstrap counts and the review action in the desktop cohort table. */
