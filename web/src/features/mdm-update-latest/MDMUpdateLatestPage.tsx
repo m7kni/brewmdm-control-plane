@@ -648,7 +648,7 @@ export function CohortsTable({
     { key: 'intent', header: 'Intent', render: (c) => intentText(c.intent) },
     {
       key: 'heldDevices',
-      header: 'Devices without a target',
+      header: 'No target',
       render: (c) => String(c.heldDevices.length),
     },
     {
@@ -1313,7 +1313,7 @@ export function MDMUpdateLatestPage() {
             type="search"
             aria-label="Search cohorts"
             placeholder="Search cohorts"
-            className="w-44 max-w-full"
+            className="w-36 max-w-full"
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
