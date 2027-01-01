@@ -103,6 +103,10 @@ func TestMDMUpdateLatestDeclarationRetirementNamesEveryDeclarationReference(t *t
 	owned := map[string]bool{
 		"mdm_declaration_revisions(declaration_id)->mdm_declarations:c":         true,
 		"mdm_declarations(current_revision_id,id)->mdm_declaration_revisions:a": true,
+		// A restored revision and its source belong to the same declaration.
+		// The composite reference requires both the declaration and the
+		// original content to match. It cannot pin a different declaration.
+		"mdm_declaration_revisions(restored_from,declaration_id,payload_digest)->mdm_declaration_revisions:a": true,
 	}
 	// Every other reference, with the table the scan must name.
 	named := map[string]string{
