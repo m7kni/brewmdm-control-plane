@@ -1,0 +1,3 @@
+# Generated verbatim third-party copyright notices. The matching package
+# licences are checked by just notices-check. No source or metadata files.
+email web/third-party/npm-notices.txt
