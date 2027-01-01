@@ -35,6 +35,7 @@ import {
   isUncertainLifecycleResult,
   UnverifiedEnrolmentPair,
   unverifiedPairMessage,
+  type EnrolmentPowerRequests,
   usePairedEnrolmentSubmit,
 } from '../device-record/paired-enrolment-write'
 import { useVerifiedDeviceWorkspace } from '../device-record/use-verified-device-workspace'
@@ -136,6 +137,9 @@ const powerCommands = {
 
 type PowerAction = keyof typeof powerCommands
 
+const unknownPowerOutcome =
+  'The queue result is unknown. Retrying uses the same request.'
+
 const inventoryAnswerLabels: Record<MDMInventoryQueryType, string> = {
   DeviceInformation: 'Device information',
   SecurityInfo: 'Security information',
@@ -151,6 +155,7 @@ export interface EnrolmentRecordProps {
   readonly verifiedAgentId?: string
   readonly actionApi?: OwnerApiClient
   readonly pairedFetch?: typeof fetch
+  readonly settledLifecycleKeys?: ReadonlySet<string>
   readonly workspaceUncertain?: boolean
   readonly onNativeReview?: (open: boolean) => void
   readonly busy: boolean
@@ -161,6 +166,7 @@ export interface EnrolmentRecordProps {
   readonly setDestructive: (action: DestructiveAction | null) => void
   readonly lifecycleNotice: ReactNode
   readonly onRun: (action: string) => void
+  readonly onReviewPower: (action: PowerAction) => void
   readonly onConfirmPower: (action: PowerAction) => Promise<boolean>
   readonly onRefresh: () => void
   readonly onNameSaved?: () => void
@@ -539,6 +545,7 @@ function sectionBody(
           setBusy={props.setBusy}
           onConfirmationOpenChange={props.onNativeReview}
           notice={props.lifecycleNotice}
+          settledRequestKeys={props.settledLifecycleKeys}
           onCompleted={props.onLifecycleCompleted}
           onRefused={props.onLifecycleRefused}
         />
@@ -1036,6 +1043,7 @@ function DeviceActions({
   busy,
   setBusy,
   notice,
+  onReviewPower,
   setNotice,
   destructive,
   setDestructive,
@@ -1110,7 +1118,7 @@ function DeviceActions({
                             item.action === 'restart' ||
                             item.action === 'shutdown'
                           ) {
-                            setNotice('')
+                            onReviewPower(item.action)
                             setPower(item.action)
                           } else if (item.action === 'return-to-service') {
                             if (returnChoices === null || !item.available)
@@ -1431,6 +1439,8 @@ export function VerifiedMDMRecordTab({
   agentDeviceId,
   onLifecycleCompleted,
   onLifecycleUncertain,
+  powerRequests,
+  settledLifecycleKeys,
   verified,
   detail,
   tab,
@@ -1438,6 +1448,8 @@ export function VerifiedMDMRecordTab({
   readonly detail: MDMFleetEnrolmentDetail
   readonly verified: boolean
   readonly agentDeviceId: string
+  readonly powerRequests: EnrolmentPowerRequests
+  readonly settledLifecycleKeys?: ReadonlySet<string>
   readonly tab: DeviceRecordTabId
   readonly onLifecycleCompleted: EnrolmentRecordProps['onLifecycleCompleted']
   readonly onLifecycleUncertain: (request: PendingLifecycleReceipt) => void
@@ -1451,6 +1463,8 @@ export function VerifiedMDMRecordTab({
         tab,
         verified,
         agentDeviceId,
+        powerRequests,
+        settledLifecycleKeys,
         onLifecycleCompleted,
         onLifecycleUncertain,
       }}
@@ -1467,6 +1481,8 @@ function EnrolmentDetail({
     readonly onLifecycleCompleted: EnrolmentRecordProps['onLifecycleCompleted']
     readonly onLifecycleUncertain: (request: PendingLifecycleReceipt) => void
     readonly agentDeviceId: string
+    readonly powerRequests: EnrolmentPowerRequests
+    readonly settledLifecycleKeys?: ReadonlySet<string>
     readonly verified: boolean
     readonly detail: MDMFleetEnrolmentDetail
     readonly tab: DeviceRecordTabId
@@ -1585,11 +1601,14 @@ function EnrolmentDetail({
   const [destructive, setDestructive] = useState<DestructiveAction | null>(null)
   const [lifecycleNotice, setLifecycleNotice] = useState<ReactNode>('')
   const visit = useRef<{ active: boolean; generation: number } | null>(null)
-  // The enclosing route is keyed by enrolmentId. Keep one request per action
-  // here, where neither a tab change nor a read refresh can discard it.
-  const powerRequests = useRef<
-    Partial<Record<PowerAction, { key: string; uncertain: boolean }>>
-  >({})
+  const [nativePowerRequests] = useState<EnrolmentPowerRequests>(
+    () => new Map(),
+  )
+  const powerRequests = embedded?.powerRequests ?? nativePowerRequests
+  const reviewPower = (action: PowerAction) => {
+    const prior = powerRequests.get(`${enrolmentId}:${action}`)
+    setNotice(prior?.uncertain ? unknownPowerOutcome : '')
+  }
   // A release or retirement changes the enrolment's state. After one, the
   // detail is re-read in place: the page keeps the last detail on screen (so
   // the dialog and its result do not unmount) and a failed re-read is reported
@@ -1682,10 +1701,18 @@ function EnrolmentDetail({
       !detail.actions.some((item) => item.action === action && item.available)
     )
       return false
-    const request = (powerRequests.current[action] ??= {
+    const targetAction = `${enrolmentId}:${action}`
+    const request = powerRequests.get(targetAction) ?? {
       key: crypto.randomUUID(),
       uncertain: false,
-    })
+      inFlight: false,
+    }
+    if (request.inFlight) {
+      setNotice('The request for this action is still pending.')
+      return false
+    }
+    request.inFlight = true
+    powerRequests.set(targetAction, request)
     setBusy(true)
     setNotice('')
     try {
@@ -1696,31 +1723,34 @@ function EnrolmentDetail({
           '',
           request.key,
         )
-      const commandUuid = await (embedded ? submit(queue) : queue())
+      const commandUuid = await (embedded
+        ? submit(queue, enrolmentId, action)
+        : queue())
+      powerRequests.delete(targetAction)
       if (!current.active) return false
-      delete powerRequests.current[action]
       showNotice(
         'Request queued. Device execution is not confirmed.',
         commandUuid,
       )
       return true
     } catch (error) {
-      if (!current.active) return false
       if (error instanceof UnverifiedEnrolmentPair) {
-        setNotice(unverifiedPairMessage)
+        if (current.active) setNotice(unverifiedPairMessage)
         return false
       }
       const failure = remoteOperationFailure(error)
       if (failure.kind === 'unknown') request.uncertain = true
+      if (!current.active) return false
       setNotice(
         request.uncertain
-          ? 'The queue result is unknown. Retrying uses the same request.'
+          ? unknownPowerOutcome
           : failure.kind === 'refused'
             ? failure.message
             : 'The request was not authorised.',
       )
       return false
     } finally {
+      request.inFlight = false
       setBusy(false)
     }
   }
@@ -1777,6 +1807,7 @@ function EnrolmentDetail({
           detail={detail}
           embeddedTab={embedded?.tab}
           actionApi={pairedApi}
+          settledLifecycleKeys={embedded?.settledLifecycleKeys}
           pairedFetch={embedded ? pairedFetch : undefined}
           onNativeReview={embedded ? undefined : keepNativeVisit}
           verifiedAgentId={
@@ -1791,6 +1822,7 @@ function EnrolmentDetail({
           setDestructive={setDestructive}
           lifecycleNotice={embedded ? undefined : lifecycleNotice}
           onRun={(action) => void run(action)}
+          onReviewPower={reviewPower}
           onConfirmPower={confirmPower}
           onRefresh={() => void load()}
           onNameSaved={() => void load('lifecycle')}

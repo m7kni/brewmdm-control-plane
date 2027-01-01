@@ -103,6 +103,7 @@ import {
   loadDeviceMDMIdentity,
 } from '../mdm-configuration/load-device-mdm-identity'
 import type { PendingLifecycleReceipt } from '../mdm-enrolments/enrolment-lifecycle'
+import type { EnrolmentPowerRequests } from '../device-record/paired-enrolment-write'
 import { LifecycleReceiptRecovery } from './LifecycleReceiptRecovery'
 import { MDMCommandHistory } from '../mdm-enrolments/MDMCommandHistory'
 import { SecurityBaselinePanel } from '../security-baseline/security-baseline-panel'
@@ -167,13 +168,19 @@ export function DeviceDetailPage() {
     readonly receipt: DeviceErasureReceipt
   } | null>(null)
   const [lifecycleVisit, setLifecycleVisit] = useState<{
-    owner: { deviceId: string | undefined; session: object }
+    owner: {
+      deviceId: string | undefined
+      session: object
+      powerRequests: EnrolmentPowerRequests
+    }
     receipt: LifecycleReceipt | null
     pending: readonly PendingLifecycleReceipt[]
+    settledKeys: ReadonlySet<string>
   }>(() => ({
-    owner: { deviceId, session: sessionIdentity },
+    owner: { deviceId, session: sessionIdentity, powerRequests: new Map() },
     receipt: null,
     pending: [],
+    settledKeys: new Set(),
   }))
   const { owner: lifecycleOwner } = lifecycleVisit
   const ownsLifecycleReceipt =
@@ -181,9 +188,10 @@ export function DeviceDetailPage() {
     lifecycleOwner.session === sessionIdentity
   if (!ownsLifecycleReceipt)
     setLifecycleVisit({
-      owner: { deviceId, session: sessionIdentity },
+      owner: { deviceId, session: sessionIdentity, powerRequests: new Map() },
       receipt: null,
       pending: [],
+      settledKeys: new Set(),
     })
   const lifecycleReceipt = ownsLifecycleReceipt ? lifecycleVisit.receipt : null
   const lifecycleReceiptRef = useRef<HTMLParagraphElement>(null)
@@ -198,6 +206,7 @@ export function DeviceDetailPage() {
               ...current,
               receipt: { enrolmentId, message },
               pending: current.pending.filter(({ key }) => key !== requestKey),
+              settledKeys: new Set(current.settledKeys).add(requestKey),
             }
           : current,
       ),
@@ -252,17 +261,16 @@ export function DeviceDetailPage() {
   } | null>(null)
   const currentDevice =
     summary?.base === workspace ? summary.device : workspace?.device
-  const macRecord =
+  const retainsMDMVisit =
     workspace?.device.id === deviceId &&
     currentDevice?.platform === 'macos' &&
     currentDevice.authorityStatus === 'active' &&
     !currentDevice.retiredAt &&
     erasedRecord === null &&
-    workspaceState === 'ready' &&
     !appleMDMDisabled &&
     hasCapability('fleet.read')
-      ? workspace
-      : null
+  const macRecord =
+    retainsMDMVisit && workspaceState === 'ready' ? workspace : null
   // A lifecycle result may end the channel. Recheck the link without
   // retaining the proof or the action controls that were read before it.
   const proofRecord = useMemo(
@@ -290,7 +298,7 @@ export function DeviceDetailPage() {
         visit.session === sessionIdentity
         ? visit
         : { session: sessionIdentity, id: deviceId, detail: linkedMDM }
-      : macRecord &&
+      : retainsMDMVisit &&
           visit?.id === deviceId &&
           visit?.session === sessionIdentity
         ? visit
@@ -723,6 +731,12 @@ export function DeviceDetailPage() {
                     verified={linkedMDM !== null}
                     onLifecycleCompleted={receiveLifecycleReceipt}
                     onLifecycleUncertain={recordPendingLifecycle}
+                    powerRequests={lifecycleOwner.powerRequests}
+                    settledLifecycleKeys={
+                      ownsLifecycleReceipt
+                        ? lifecycleVisit.settledKeys
+                        : undefined
+                    }
                     tab={tab}
                   />
                 </Suspense>

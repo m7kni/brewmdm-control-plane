@@ -10276,9 +10276,11 @@ async function installVerifiedMac(
     readonly ade?: boolean
     readonly inventoryAvailable?: boolean
     readonly shutdownAvailable?: boolean
+    readonly enrolmentId?: string
   } = {},
 ) {
-  const enrolmentId = '90909090-9090-4090-8090-909090909090'
+  const enrolmentId =
+    options.enrolmentId ?? '90909090-9090-4090-8090-909090909090'
   const enrolment = {
     ...mdmDetailFixture.enrolment,
     enrolmentId,
@@ -10307,6 +10309,7 @@ async function installVerifiedMac(
     reverse: device.id as string | undefined,
     identityStatus: 200,
     detailStatus: 200,
+    restartAvailable: true,
     enrolmentState: 'active' as 'active' | 'retired' | 'checked-out',
   }
   await page.route(
@@ -10335,7 +10338,15 @@ async function installVerifiedMac(
         json: eligibility
           ? {
               enrolment: observed,
-              actions: detail.actions,
+              actions: detail.actions.map((item) =>
+                item.action === 'restart' && !proof.restartAvailable
+                  ? {
+                      ...item,
+                      available: false,
+                      reason: 'Restart is no longer available.',
+                    }
+                  : item,
+              ),
               lostMode: null,
               ...(proof.reverse
                 ? { verifiedAgentDeviceId: proof.reverse }
@@ -10882,6 +10893,114 @@ for (const [action, command] of [
     ])
   })
 }
+
+test('embedded power isolates unresolved requests by enrolment and session and rechecks eligibility', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  let currentOwner = owner
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: { ...currentOwner, capabilities: roleCapabilities.owner },
+    }),
+  )
+  await page.route('**/api/v1/session/refresh', (route) =>
+    route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: {
+        session: { ...currentOwner, capabilities: roleCapabilities.owner },
+      },
+    }),
+  )
+  const first = await installVerifiedMac(page)
+  const other = await installVerifiedMac(page, {
+    enrolmentId: '80808080-8080-4080-8080-808080808080',
+  })
+  other.proof.forward = first.enrolmentId
+  const posts: { target: string; key: string }[] = []
+  await page.route('**/api/v1/mdm/enrolments/*/remote-operations', (route) => {
+    const request = route.request()
+    expect(request.postDataJSON()).toEqual({ command: 'RestartDevice' })
+    posts.push({
+      target: new URL(request.url()).pathname.split('/').at(-2)!,
+      key: request.headers()['idempotency-key'] ?? '',
+    })
+    return route.abort('failed')
+  })
+  await page.goto(`/devices/${device.id}`)
+  const embedded = page.getByRole('region', { name: 'MDM record evidence' })
+  const menu = embedded.getByRole('button', {
+    name: 'MDM actions',
+    exact: true,
+  })
+  const dialog = page.getByRole('dialog', { name: 'Restart device?' })
+  const submit = dialog.getByRole('button', { name: 'Restart', exact: true })
+  const review = async (enrolmentId: string) => {
+    await expect(menu).toBeVisible()
+    if ((await menu.getAttribute('aria-expanded')) === 'false')
+      await menu.click()
+    await embedded.getByRole('button', { name: 'Restart', exact: true }).click()
+    await expect(dialog).toContainText(enrolmentId)
+  }
+  const submitAndClose = async () => {
+    await submit.click()
+    await expect(dialog.getByRole('status')).toContainText(
+      'The queue result is unknown.',
+    )
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  }
+  await review(first.enrolmentId)
+  await submitAndClose()
+  const selectPair = async (enrolmentId: string) => {
+    other.proof.forward = enrolmentId
+    const detail = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === `/api/v1/mdm/enrolments/${enrolmentId}` &&
+        !url.searchParams.has('view')
+      )
+    })
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange')),
+    )
+    await detail
+  }
+  await selectPair(other.enrolmentId)
+  await review(other.enrolmentId)
+  other.proof.restartAvailable = false
+  await submit.click()
+  await expect(dialog.getByRole('status')).toContainText(
+    'could not be verified',
+  )
+  expect(posts).toHaveLength(1)
+  other.proof.restartAvailable = true
+  await submitAndClose()
+  await selectPair(first.enrolmentId)
+  await review(first.enrolmentId)
+  await submitAndClose()
+  currentOwner = { ...owner, userId: '44334433-4433-4433-8433-443344334433' }
+  const { menu: session } = await openConsoleSessionPanel(page)
+  await openConsoleSessionMenu(session)
+  const refreshed = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/v1/session/refresh',
+  )
+  await session
+    .getByRole('button', { name: 'Refresh session', exact: true })
+    .click()
+  await refreshed
+  await review(first.enrolmentId)
+  await submitAndClose()
+  expect(posts.map(({ target }) => target)).toEqual([
+    first.enrolmentId,
+    other.enrolmentId,
+    first.enrolmentId,
+    first.enrolmentId,
+  ])
+  expect(posts[2]).toEqual(posts[0])
+  expect(new Set(posts.map(({ key }) => key)).size).toBe(3)
+})
 
 for (const action of ['retire', 'release'] as const) {
   test(`embedded MDM recovers the original ${action} receipt after a lost reply`, async ({

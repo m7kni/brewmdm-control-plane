@@ -5,6 +5,11 @@ import { ConsoleAPIError } from '../../lib/console-api-error'
 export const unverifiedPairMessage =
   'The MDM connection could not be verified. Refresh the device before trying again.'
 
+export type EnrolmentPowerRequests = Map<
+  string,
+  { readonly key: string; uncertain: boolean; inFlight: boolean }
+>
+
 export class UnverifiedEnrolmentPair extends OwnerApiError {
   constructor() {
     super(409, ConsoleAPIError.fromHTTPStatus(409))
@@ -17,6 +22,7 @@ export async function submitForCurrentEnrolmentPair<T>(
     deviceId,
     enrolmentId,
     isCurrent,
+    requiredAction,
     readAgentEnrolment = async () => {
       const identity = await api.getDeviceMDMIdentity(deviceId)
       return identity.deviceId === deviceId ? identity.enrolmentId : null
@@ -29,6 +35,7 @@ export async function submitForCurrentEnrolmentPair<T>(
     readonly deviceId: string
     readonly enrolmentId: string
     readonly isCurrent: () => boolean
+    readonly requiredAction?: string
     readonly readAgentEnrolment?: () => Promise<string | null>
   },
   submit: () => Promise<T>,
@@ -43,7 +50,11 @@ export async function submitForCurrentEnrolmentPair<T>(
     forward !== enrolmentId ||
     reverse?.enrolment.enrolmentId !== enrolmentId ||
     reverse.verifiedAgentDeviceId !== deviceId ||
-    reverse.enrolment.state !== 'active'
+    reverse.enrolment.state !== 'active' ||
+    (requiredAction !== undefined &&
+      !reverse.actions.some(
+        ({ action, available }) => action === requiredAction && available,
+      ))
   )
     throw new UnverifiedEnrolmentPair()
   return submit()
@@ -77,7 +88,11 @@ export function usePairedEnrolmentSubmit(
   }, [agentId, enrolmentId, session, verified])
 
   return useCallback(
-    <T>(write: () => Promise<T>, target = enrolmentId) => {
+    <T>(
+      write: () => Promise<T>,
+      target = enrolmentId,
+      requiredAction?: string,
+    ) => {
       const current = binding.current
       if (agentId === undefined || enrolmentId === undefined)
         return Promise.reject(new UnverifiedEnrolmentPair())
@@ -86,6 +101,7 @@ export function usePairedEnrolmentSubmit(
           api,
           deviceId: agentId,
           enrolmentId,
+          requiredAction,
           isCurrent: () =>
             current?.session === session &&
             current.agentId === agentId &&

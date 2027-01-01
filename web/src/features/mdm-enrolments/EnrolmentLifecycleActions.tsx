@@ -130,6 +130,7 @@ export interface EnrolmentLifecycleActionsProps {
   readonly busy: boolean
   readonly setBusy: (busy: boolean) => void
   readonly notice: ReactNode
+  readonly settledRequestKeys?: ReadonlySet<string>
   readonly onCompleted: (
     enrolmentId: string,
     message: ReactNode,
@@ -154,14 +155,21 @@ export function EnrolmentLifecycleActions({
   busy,
   setBusy,
   notice,
+  settledRequestKeys,
   onCompleted,
   onRefused,
 }: EnrolmentLifecycleActionsProps) {
   const allowed = useCapability('identity.manage')
-  const [selected, setSelected] = useState<Action | null>(null)
+  const [selection, setSelection] = useState<{
+    action: Action
+    key: string
+  } | null>(null)
+  const selected =
+    selection !== null && !settledRequestKeys?.has(selection.key)
+      ? selection.action
+      : null
   const [failure, setFailure] = useState('')
   const [resultFocus, setResultFocus] = useState(0)
-  const key = useRef<string | null>(null)
   const inFlight = useRef(false)
   const noticeRef = useRef<HTMLParagraphElement>(null)
   // A success closes the dialog, which returns focus to the trigger, and the
@@ -199,27 +207,25 @@ export function EnrolmentLifecycleActions({
   }
   const close = () => {
     if (inFlight.current) return
-    setSelected(null)
+    setSelection(null)
     setFailure('')
-    key.current = null
   }
   const open = (action: Action) => {
     if (busy || !availability(action).available) return
-    key.current = crypto.randomUUID()
     setFailure('')
-    setSelected(action)
+    setSelection({ action, key: crypto.randomUUID() })
   }
   const confirm = async () => {
     if (
       selected === null ||
-      key.current === null ||
+      selection === null ||
       busy ||
       inFlight.current ||
       !availability(selected).available
     )
       return
     const action = selected
-    const requestKey = key.current
+    const requestKey = selection.key
     inFlight.current = true
     setBusy(true)
     setFailure('')
@@ -249,8 +255,7 @@ export function EnrolmentLifecycleActions({
           await api.retireMDMEnrolment(enrolmentId, requestKey),
         )
       }
-      setSelected(null)
-      key.current = null
+      setSelection(null)
       setResultFocus((count) => count + 1)
       onCompleted(enrolmentId, message, requestKey)
     } catch (error) {
