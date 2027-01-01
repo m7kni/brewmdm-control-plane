@@ -631,6 +631,31 @@
   .console-list-page:has(> .console-page-header) {
     gap: var(--space-1);
   }
+
+  /* Match the extra height of Comfortable titles with less space above
+     primary lists. Use their toolbars so loading data cannot move the title. */
+  html[data-density='comfortable'] main:has(
+    .console-list-page__toolbar
+      :is(
+        .fleet-filters,
+        .ade-filters,
+        [aria-label='Migration wave filters'],
+        #apps-catalogue-search,
+        #baseline-control-search,
+        .operations-page__filters
+      )
+  ) > [data-slot='app-shell-subheader'] {
+    margin-block-start: 0;
+  }
+
+  html[data-density='comfortable'] .console-list-page:has(.fleet-inventory) {
+    gap: var(--space-1);
+  }
+
+  html[data-density='comfortable'] .console-list-page:has(.fleet-inventory) .console-list-page__toolbar {
+    padding-block: 0;
+  }
+
   .console-list-page__toolbar .operations-page__filter-grid .ui-field {
     gap: 0;
   }
