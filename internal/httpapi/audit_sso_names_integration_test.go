@@ -67,7 +67,9 @@ func TestAuditSSOActorNamesMountedPostgres(t *testing.T) {
 	seed := func(stored *string, claims string) actorFixture {
 		t.Helper()
 		actor := actorFixture{user: uuid.NewString(), event: uuid.NewString()}
-		exec(`INSERT INTO users(id,state,display_name) VALUES($1,'active',$2)`, actor.user, stored)
+		exec(`INSERT INTO users(id,state,display_name,display_name_source,display_name_updated_at)
+VALUES($1,'active',$2,CASE WHEN $2::text IS NOT NULL THEN 'scim' END,
+       CASE WHEN $2::text IS NOT NULL THEN clock_timestamp() END)`, actor.user, stored)
 		actor.identity = testdb.EnsureIdentity(ctx, t, pool, actor.user).String()
 		if claims != "" {
 			binding := brewcrypto.OIDCDisplayContext{UserID: actor.user, IdentityID: actor.identity}
