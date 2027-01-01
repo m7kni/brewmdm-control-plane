@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import { consoleAction } from '../lib/console-observation'
 import { createBrowserRouter, isRouteErrorResponse, Navigate, useLocation, useParams, useRouteError } from 'react-router'
 import { useCapabilities } from '../auth/CapabilityContext'
 import { complianceDeviceRedirect, consoleRedirectForPath, consoleRoutes, firstAccessibleRoute, settingsAccessRedirect } from './route-manifest'
@@ -15,6 +17,7 @@ const ownerApi = createOwnerApiClient()
 /** A failed page, with a way out. Stays inside the shell when a page fails. */
 function RouteError() {
   const error = useRouteError()
+  useEffect(() => consoleAction('route.error'), [error])
   const message = isRouteErrorResponse(error)
     ? `The requested console route returned ${error.status}.`
     : 'This page could not be displayed.'
@@ -22,7 +25,7 @@ function RouteError() {
     <div className="flex flex-col items-start gap-3">
       <ErrorState message={message} />
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => window.location.reload()}>Try again</Button>
+        <Button onClick={() => { consoleAction('retry'); window.location.reload() }}>Try again</Button>
         <Button variant="secondary" href="/">
           Go to Dashboard
         </Button>

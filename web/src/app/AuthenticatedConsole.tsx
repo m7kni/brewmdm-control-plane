@@ -1,3 +1,4 @@
+import { useConsoleObservability } from './console-observability'
 import { useEffect, useState } from 'react'
 import { RouterProvider } from 'react-router'
 import { CapabilityProvider } from '../auth/CapabilityContext'
@@ -25,6 +26,7 @@ export function AuthenticatedConsole({
 }) {
   // Once, before the router is first rendered.
   useState(resumeSignInReturn)
+  useConsoleObservability(session.userId)
 
   useEffect(() => {
     let lastPath: string | undefined

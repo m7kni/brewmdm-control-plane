@@ -141,7 +141,7 @@ func runRecoveryServerChild(t *testing.T, mode string) {
 	startupSBOMValidator = func(context.Context, config.Config) (sbom.StandardValidator, error) {
 		return sbom.StandardValidator{}, nil
 	}
-	startupConsole = func() (http.Handler, error) { return http.NotFoundHandler(), nil }
+	startupConsole = func(config.Faro) (http.Handler, error) { return http.NotFoundHandler(), nil }
 
 	if mode == "serve" {
 		ctx, cancel := context.WithCancel(t.Context())

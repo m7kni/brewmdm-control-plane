@@ -169,9 +169,11 @@ those inputs from Settings because sign-in depends on them.
 | `BREWMDM_PUBLIC_ORIGIN` | required | none | Exact canonical HTTPS origin | The browser origin and base for the registered OIDC callback |
 | `BREWMDM_RELEASE_VERSION` | required | none | No leading or trailing whitespace, no tab or line break | The release label carried in telemetry and by the sidecar binaries |
 | `BREWMDM_DEPLOYMENT_ENVIRONMENT` | required | none | One of `development`, `test`, `production` | Selects the security posture, including database identity and advisory override checks |
-| `BREWMDM_TELEMETRY_ENVIRONMENT` | optional | Unset inherits `BREWMDM_DEPLOYMENT_ENVIRONMENT` | Exactly one of `development`, `test`, `preprod`, `production`; empty and unknown values are refused | Sets the control plane's `deployment.environment.name` resource label at startup without changing any security settings |
+| `BREWMDM_TELEMETRY_ENVIRONMENT` | optional | Unset inherits `BREWMDM_DEPLOYMENT_ENVIRONMENT` | Exactly one of `development`, `test`, `preprod`, `production`; empty and unknown values are refused | Sets the control plane's `deployment.environment.name` resource label and the Faro environment at startup without changing any security settings |
 | `BREWMDM_ADE_FIXTURE_VERIFY_AT` | test only | none | RFC 3339 time | Read only by binaries built with the `brewmdm_ade_fixture` tag, and only inside a test binary: the verification clock of the synthetic ADE MachineInfo fixture. Production builds do not contain the code that reads it; never set it in a deployment |
 | `BREWMDM_LOG_LEVEL` | optional | `info` | One of `debug`, `info`, `warn`, `error` | Minimum level of the structured log |
+| `BREWMDM_FARO_COLLECTOR_URL` | optional | Unset or empty disables Faro | `https://faro-collector-<region>.grafana.net/collect/<public-app-key>` with letters, digits, underscores or hyphens in the key. No credentials, port, query or fragment. | The console publishes this URL to browsers and permits connections to this collector origin. Use only the public ingestion key. The enrolment portal stays separate. |
+| `BREWMDM_FARO_REPLAY_ENABLED` | optional | `false` | Exactly `true` or `false`. Setting `true` requires a collector URL. | Permits the console to send session replay to the configured collector. Restart the daemon after changing either Faro setting. |
 | `BREWMDM_TRACE_SAMPLE_RATIO` | optional | `1` | A plain decimal from `0` to `1` inclusive (`0`, `0.25`, `1`); anything else refuses to start | The share of request traces the server keeps and exports, including requests that continue an inbound trace (their inbound sampled flag is ignored); probe paths are never traced (see `docs/monitoring.md`, "Trace defaults") |
 | `BREWMDM_DATABASE_URL` | required | none | Database URL | The application database authority; the asset sidecar reads the same key but applies stricter rules (see "Sidecar listen addresses") |
 | `BREWMDM_MIGRATION_DATABASE_URL` | required | none | Database URL | The migration authority used by the forward migration chain |
@@ -969,7 +971,7 @@ key moves to "Retired keys".
 | `startup` | A deployment fact read once at start-up: database, listen address, origin, release identity, migration budget, image-local path. Some are optional; see each key's table |
 | `custody` | A root key or secret reference held by deployment custody; never shown in Settings |
 | `first-owner` | First Owner single sign-on, needed before any Settings page exists |
-| `telemetry` | Logging, trace sampling and OpenTelemetry inputs |
+| `telemetry` | Logging, trace sampling, Faro and OpenTelemetry inputs |
 | `test-only` | Refused in production, or compiled only into a test binary |
 | `historical-auth` | Refused even when empty in the serving command; see "Retired sign-in inputs" for the upgrade tooling exception |
 | `capture-build` | Not a deployment input for the shipped server |

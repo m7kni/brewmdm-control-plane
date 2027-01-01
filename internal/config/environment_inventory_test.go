@@ -20,7 +20,7 @@ import (
 //	             image-local path)
 //	custody      a root key or secret reference held by deployment custody
 //	first-owner  first Owner single sign-on, before any Settings page exists
-//	telemetry    logging, trace sampling and OpenTelemetry inputs
+//	telemetry    logging, trace sampling, Faro and OpenTelemetry inputs
 //	test-only    refused in production, or compiled only into a test binary
 //	historical-auth  refused by the serving command, but recognised by
 //	                 upgrade tooling or historical configuration fixtures
@@ -73,6 +73,8 @@ var environmentInventory = map[string]environmentInput{
 	"BREWMDM_EXTERNAL_DEVICE_METADATA_SECRET_VERSION":                         {"retired", "internal/config/config.go", "Retired name kept only so startup can warn; never read as a value.", 0},
 	"BREWMDM_EXTERNAL_DEVICE_METADATA_SYNC_CADENCE_SECONDS":                   {"retired", "internal/config/config.go", "Retired name kept only so startup can warn; never read as a value.", 0},
 	"BREWMDM_EXTERNAL_DEVICE_METADATA_TENANT_ID":                              {"retired", "internal/config/config.go", "Retired name kept only so startup can warn; never read as a value.", 0},
+	"BREWMDM_FARO_COLLECTOR_URL":                                              {"telemetry", "internal/config/faro.go", "Hosted collector origin and public ingestion URL for the console.", 0},
+	"BREWMDM_FARO_REPLAY_ENABLED":                                             {"telemetry", "internal/config/faro.go", "Deployment consent to export console replay to that collector.", 0},
 	"BREWMDM_HTTP_ADDR":                                                       {"startup", "internal/config/config.go", "Listener address the daemon binds to serve requests.", 0},
 	"BREWMDM_TRUSTED_PROXY_CIDRS":                                             {"startup", "internal/config/config.go", "Networks the deployment's proxies connect from; a deployment fact, not a product setting.", 0},
 	"BREWMDM_CLIENT_ADDRESS_HEADER":                                           {"startup", "internal/config/config.go", "Header in which those proxies name the client; a deployment fact, not a product setting.", 0},
@@ -238,6 +240,8 @@ var environmentClassKeys = map[string][]string{
 		"BREWMDM_OIDC_REDIRECT_URI",
 	},
 	"telemetry": {
+		"BREWMDM_FARO_COLLECTOR_URL",
+		"BREWMDM_FARO_REPLAY_ENABLED",
 		"BREWMDM_LOG_LEVEL",
 		"BREWMDM_TELEMETRY_ENVIRONMENT",
 		"BREWMDM_TRACE_SAMPLE_RATIO",

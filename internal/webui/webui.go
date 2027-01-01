@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
+	"html"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/config"
 )
 
 // minCompressibleSize is the smallest asset worth compressing at build time of the handler.
@@ -36,11 +39,16 @@ var (
 
 // Handler serves the embedded web applications, or fails when a bundle is missing or broken.
 func Handler() (http.Handler, error) {
+	return HandlerWithFaro(config.Faro{})
+}
+
+// HandlerWithFaro limits the optional collector to the console document.
+func HandlerWithFaro(faro config.Faro) (http.Handler, error) {
 	dist, err := fs.Sub(embedded, "dist")
 	if err != nil {
 		return nil, errors.New("open embedded web application")
 	}
-	console, err := handlerFor(dist)
+	console, err := handlerFor(dist, faro)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +75,7 @@ func validateBundle(dist fs.FS, index []byte) error {
 	return nil
 }
 
-func handlerFor(dist fs.FS) (http.Handler, error) {
+func handlerFor(dist fs.FS, faro config.Faro) (http.Handler, error) {
 	index, err := fs.ReadFile(dist, "index.html")
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrConsoleBundleMissing
@@ -77,6 +85,18 @@ func handlerFor(dist fs.FS) (http.Handler, error) {
 	}
 	if err := validateBundle(dist, index); err != nil {
 		return nil, err
+	}
+	policy := contentSecurityPolicy
+	if faro.CollectorURL() != "" {
+		if bytes.Count(index, []byte("</head>")) != 1 {
+			return nil, errors.New("console bundle is broken: expected one document head")
+		}
+		meta := `<meta name="brewmdm-faro" content="` + html.EscapeString(faro.CollectorURL()) +
+			`" data-environment="` + html.EscapeString(string(faro.Environment)) +
+			`" data-version="` + html.EscapeString(faro.ReleaseVersion) +
+			`" data-replay="` + strconv.FormatBool(faro.ReplayEnabled) + `">`
+		index = bytes.Replace(index, []byte("</head>"), []byte(meta+"</head>"), 1)
+		policy = strings.Replace(policy, "connect-src 'self';", "connect-src 'self' "+faro.Origin()+";", 1)
 	}
 	compressed, err := compressAssets(dist)
 	if err != nil {
@@ -116,6 +136,7 @@ func handlerFor(dist fs.FS) (http.Handler, error) {
 			return
 		}
 		writer.Header().Set("Cache-Control", "no-store")
+		writer.Header().Set("Content-Security-Policy", policy)
 		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 		writer.WriteHeader(http.StatusOK)
 		if request.Method == http.MethodGet {

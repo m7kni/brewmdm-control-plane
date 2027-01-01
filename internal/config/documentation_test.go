@@ -54,10 +54,11 @@ func TestOperatorGuideNamesEveryEnvironmentKey(t *testing.T) {
 
 // startupEnablementKeys are the only *_ENABLED keys the server may read. Each
 // enables start-up configuration (a server role with its secret references,
-// a credentialed connection, or a development-only path), never a finished
+// a telemetry export, a credentialed connection or a development-only path), never a finished
 // feature: features ship on, and a switch with a wider effect is a runtime
 // setting in Settings (#1566, docs/decisions.md "Every finished feature is on").
 var startupEnablementKeys = map[string]string{
+	"BREWMDM_FARO_REPLAY_ENABLED":             "permission to export replay to the deployment's external telemetry collector",
 	"BREWMDM_DEV_AUTH_ENABLED":                "development authentication, refused in production",
 	"BREWMDM_NONPRODUCTION_OIDC_SEED_ENABLED": "the non-production first-Owner seed",
 }

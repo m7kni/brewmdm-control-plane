@@ -1,3 +1,4 @@
+import { consoleAction } from '../../lib/console-observation'
 import {
   useEffect,
   useId,
@@ -278,12 +279,20 @@ function SessionPalette({
     remoteResults,
     showRemoteRecents,
   ])
+  useEffect(() => {
+    if (open) consoleAction('search.open')
+  }, [open])
+  const empty = open && !!reply && trimmedQuery !== '' && results.length === 0
+  useEffect(() => {
+    if (empty) consoleAction('search.empty')
+  }, [empty])
   const boundedActiveIndex = Math.min(
     activeIndex,
     Math.max(results.length - 1, 0),
   )
 
   const choose = (result: GlobalSearchResult) => {
+    consoleAction('search.select')
     storeRecentGlobalSearchResult(storage, operator, result)
     setRecent(readRecentGlobalSearchResults(storage, operator))
     close()

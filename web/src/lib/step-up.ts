@@ -1,3 +1,5 @@
+import { observeRequest } from './console-observation.ts'
+
 // In-place step-up (issue 1550). Sensitive operations (secret reveals,
 // destructive device actions, role changes, trust anchors) need a step-up
 // proof inside the server's freshness window; routine work never does. When a
@@ -91,13 +93,25 @@ export function createStepUpFetch(
       return base(input, init)
     // Keep the replayable copy local to this fetch, not in the shared prompt.
     const replay = new Request(input, init)
-    const response = await base(replay.clone())
+    const send = async (request: Request) => {
+      const finish = observeRequest(path, request.method)
+      if (!finish) return base(request)
+      try {
+        const result = await base(request)
+        finish(result)
+        return result
+      } catch (error) {
+        if (!request.signal.aborted) finish()
+        throw error
+      }
+    }
+    const response = await send(replay.clone())
     if (!(await isStepUpRefusal(response))) return response
     const issuesToken =
       replay.method === 'POST' &&
       /^\/api\/v1\/access\/api-tokens(?:\/[^/]+\/rotate)?$/u.test(path)
     if (!(await confirmOnce(issuesToken))) return response
-    return base(replay)
+    return send(replay)
   }
 }
 

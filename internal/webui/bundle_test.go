@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/config"
 )
 
 const goodIndex = `<!doctype html><html><head><script type="module" crossorigin src="/assets/index-a.js"></script><link rel="stylesheet" crossorigin href="/assets/index-a.css"></head><body><div id="root"></div></body></html>`
@@ -19,7 +21,7 @@ func file(body string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(bod
 
 func TestHandlerRefusesAMissingBundle(t *testing.T) {
 	t.Parallel()
-	if _, err := handlerFor(fstest.MapFS{}); !errors.Is(err, ErrConsoleBundleMissing) {
+	if _, err := handlerFor(fstest.MapFS{}, config.Faro{}); !errors.Is(err, ErrConsoleBundleMissing) {
 		t.Fatalf("handlerFor(empty) error = %v, want ErrConsoleBundleMissing", err)
 	}
 }
@@ -34,7 +36,7 @@ func TestHandlerRefusesABrokenBundle(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := handlerFor(bundle); err == nil {
+			if _, err := handlerFor(bundle, config.Faro{}); err == nil {
 				t.Fatal("handlerFor accepted a broken bundle")
 			}
 		})
@@ -45,7 +47,7 @@ func TestHandlerServesACompleteBundle(t *testing.T) {
 	t.Parallel()
 	handler, err := handlerFor(fstest.MapFS{
 		"index.html": file(goodIndex), "assets/index-a.js": file("1"), "assets/index-a.css": file("a{}"),
-	})
+	}, config.Faro{})
 	if err != nil {
 		t.Fatal(err)
 	}

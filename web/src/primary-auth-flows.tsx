@@ -1,3 +1,4 @@
+import { observationConfig } from './lib/console-observation'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button as PublishedButton } from '@m7kni/ui'
 import { createPortal } from 'react-dom'
@@ -379,6 +380,7 @@ function AuthenticatedSession({
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
+  const diagnostics = observationConfig()
   const expiresSoon = sessionExpiresSoon(session.idleExpiresAt, now)
   const { appearance, changeAppearance } = useAppearancePreference()
   const { density, changeDensity, sessionOnly } = useDisplayDensity(
@@ -438,6 +440,13 @@ function AuthenticatedSession({
             ) : null}
           </>
         ) : null}
+        {diagnostics && target && (
+          <p className="session-menu__expiry">
+            {diagnostics.replay
+              ? 'Diagnostics include masked session replay. Form values and record text are hidden.'
+              : 'Performance and error diagnostics are enabled.'}
+          </p>
+        )}
         <p className="session-menu__expiry">
           Session expires{' '}
           {session.idleExpiresAt === null ? (
