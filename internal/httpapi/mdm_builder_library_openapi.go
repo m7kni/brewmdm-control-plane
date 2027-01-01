@@ -88,18 +88,22 @@ func addMDMBuilderLibraryOpenAPI(document map[string]any) {
 		"security":    security, "parameters": with(map[string]any{"name": "profileId", "in": "path", "required": true, "schema": uuidText}),
 		"responses": responses("Copyable settings", draft, true),
 	}}
+	olderRevisions := map[string]any{
+		"name": "beforeRevisionId", "in": "query", "schema": uuidText,
+		"description": "Exclusive cursor. Pass the last revision ID from a partial page to read older versions.",
+	}
 	profileResponses := responses("The exact stored profile and its recorded files", profileRevisions, true)
 	profileResponses["404"] = map[string]any{"description": "No such recorded raw profile file"}
 	paths[mdmBuilderProfileRevisionsPath] = map[string]any{"get": map[string]any{
 		"summary":     "Read recorded files for an exact stored profile revision",
 		"description": authority + "Lists every numbered library revision under the same PayloadIdentifier (including a rollback that re-uploads earlier bytes) and the earliest retained unnumbered raw-upload row for any other distinct file, most recently recorded first. Excludes typed editor and compiled records. Times are record storage times, not delivery times. Author is the recorded saving user's current display name, or null when unavailable. No author is inferred. " + excluded,
 		"security":    security,
-		"parameters":  with(map[string]any{"name": "profileId", "in": "path", "required": true, "schema": uuidText}),
+		"parameters":  with(map[string]any{"name": "profileId", "in": "path", "required": true, "schema": uuidText}, olderRevisions),
 		"responses":   profileResponses,
 	}}
 	paths[mdmBuilderRevisionsPath] = map[string]any{"get": map[string]any{
 		"summary": "List the immutable revisions of one operator declaration, newest first", "description": metadata,
-		"security": security, "parameters": with(declarationParameter), "responses": responses("Revisions, newest first", revisions, true),
+		"security": security, "parameters": with(declarationParameter, olderRevisions), "responses": responses("Revisions, newest first", revisions, true),
 	}}
 	paths[mdmBuilderDiffPath] = map[string]any{"get": map[string]any{
 		"summary": "Compare two revisions of one operator declaration by revision id", "description": metadata,

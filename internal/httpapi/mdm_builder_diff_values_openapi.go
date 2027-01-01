@@ -39,4 +39,16 @@ func addMDMBuilderDiffValuesOpenAPI(document map[string]any) {
 			"403": map[string]any{"description": "Forbidden"}, "404": map[string]any{"description": "No such operator declaration or revision"}, "503": map[string]any{"description": "Unavailable"},
 		},
 	}}
+
+	profileDiff := closedOpenAPIObject([]string{"profileId", "from", "to", "changes", "truncated"}, map[string]any{"profileId": uuidText, "from": ref, "to": ref, "changes": map[string]any{"type": "array", "maxItems": 2048, "items": change}, "truncated": map[string]any{"type": "boolean"}})
+	profileParameters := []map[string]any{}
+	for _, name := range []string{"profileId", "fromRevisionId", "toRevisionId"} {
+		profileParameters = append(profileParameters, map[string]any{"name": name, "in": "path", "required": true, "schema": uuidText})
+	}
+	for path, description := range map[string]string{mdmProfileDiffPath: "Requires fleet.read. Both records must be visible in the requested profile history. All values are withheld.", mdmProfileDiffValuesPath: "Requires a fresh Owner or Admin session. Values are masked for sensitive or unrecognised settings. Each successful view is audited."} {
+		paths[path] = map[string]any{"get": map[string]any{"summary": "Compare two stored profile revisions", "description": description, "security": []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}}, "parameters": append(profileParameters, headers...), "responses": map[string]any{
+			"200": map[string]any{"description": "Profile setting changes", "content": map[string]any{"application/json": map[string]any{"schema": profileDiff}}},
+			"400": map[string]any{"description": "Invalid request"}, "401": map[string]any{"description": "Unauthenticated"}, "403": map[string]any{"description": "Forbidden"}, "404": map[string]any{"description": "Profile or revision not found"}, "503": map[string]any{"description": "Unavailable"},
+		}}}
+	}
 }

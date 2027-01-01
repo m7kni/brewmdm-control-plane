@@ -14,6 +14,11 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layerread"
 )
 
+const settingsPath = "/api/v1/mdm/enrolments/{enrolmentId}/configuration/settings"
+
+type mdmSettingsReader interface {
+	Settings(context.Context, auth.Session, string, bool) (layerread.Settings, error)
+}
 type MDMConfigurationReadService interface {
 	Configuration(context.Context, auth.Session, string) (layerread.Configuration, error)
 }
@@ -40,6 +45,10 @@ func MountMDMConfigurationRoutes(router chi.Router, config MDMConfigurationRoute
 	}
 	routes := mdmConfigurationRoutes{config: config, browser: ownerEnrollmentRoutes{sessions: config.Sessions, expectedOrigin: config.ExpectedOrigin}}
 	router.Method(http.MethodGet, "/api/v1/mdm/enrolments/{enrolmentId}/configuration", agentOperation{authz.FleetRead, routes.configuration})
+	if _, ok := config.Service.(mdmSettingsReader); ok {
+		router.Method(http.MethodGet, settingsPath, agentOperation{authz.FleetRead, routes.settings(false)})
+		router.Method(http.MethodGet, settingsPath+"/values", agentOperation{"", routes.settings(true)})
+	}
 	if _, ok := config.Service.(MDMGroupOverlapService); ok {
 		router.Method(http.MethodGet, mdmGroupSettingOverlapsPath, agentOperation{authz.FleetRead, routes.groupOverlaps})
 	}
@@ -66,6 +75,26 @@ func (r mdmConfigurationRoutes) configuration(w http.ResponseWriter, req *http.R
 		return
 	}
 	result, err := r.config.Service.Configuration(req.Context(), session, chi.URLParam(req, "enrolmentId"))
+	r.writeConfiguration(w, result, err)
+}
+
+func (r mdmConfigurationRoutes) settings(values bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		transport := mdmDeviceRoutes{config: MDMDeviceRoutesConfig{ExpectedOrigin: r.config.ExpectedOrigin}}
+		id := chi.URLParam(req, "enrolmentId")
+		if !transport.validGET(req) || !canonicalid.Valid(id) {
+			writeFailure(w, FailureSet{Schema: errInvalidRequest})
+			return
+		}
+		session, ok := r.browser.authorizeRequest(w, req)
+		if !ok {
+			return
+		}
+		result, err := r.config.Service.(mdmSettingsReader).Settings(req.Context(), session, id, values)
+		r.writeConfiguration(w, result, err)
+	}
+}
+func (r mdmConfigurationRoutes) writeConfiguration(w http.ResponseWriter, result any, err error) {
 	if err != nil {
 		switch {
 		case errors.Is(err, layerread.ErrInvalidInput):

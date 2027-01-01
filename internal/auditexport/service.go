@@ -227,7 +227,7 @@ func eventInCategory(eventType, category string) bool {
 		switch eventType {
 		case string(audit.SensitiveValueRead), string(audit.SensitiveRevealBurst), string(audit.MDMLocationRead), string(audit.ExportDownloaded), string(audit.MDMProfileDownloaded),
 			string(audit.MDMActivationLockBypassRevealed), string(audit.MDMLocalAdminPasswordRevealed),
-			string(audit.MDMRecoveryLockPasswordRevealed), string(audit.MDMDeclarationRevisionValuesRead),
+			string(audit.MDMRecoveryLockPasswordRevealed), string(audit.MDMDeclarationRevisionValuesRead), string(audit.MDMProfileRevisionValuesRead), string(audit.MDMEffectiveValuesRead),
 			"mdm.filevault.prk-revealed", "mdm.filevault.reveal-burst":
 			return true
 		default:

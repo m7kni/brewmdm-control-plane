@@ -338,6 +338,10 @@ type manifestBrewfileService struct {
 
 type manifestMDMConfigurationService struct{ MDMConfigurationReadService }
 
+func (manifestMDMConfigurationService) Settings(context.Context, auth.Session, string, bool) (layerread.Settings, error) {
+	panic("manifest placeholder is never called")
+}
+
 func (manifestMDMConfigurationService) GroupOverlaps(context.Context, auth.Session, layerread.GroupOverlapQuery) (layerread.GroupOverlaps, error) {
 	panic("manifest placeholder is never called")
 }

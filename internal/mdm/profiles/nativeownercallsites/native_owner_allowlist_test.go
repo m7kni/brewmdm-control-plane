@@ -23,7 +23,8 @@ import (
 // erase, recovery keys and role changes: secret and recovery-key reveals and
 // writes (Activation Lock custody, Recovery Lock and local administrator
 // passwords, FileVault editor, escrow epochs, anomaly resolution and rotation,
-// baseline tenant binding secrets, builder diffs with values, the isolated
+// baseline tenant binding secrets, profile and declaration values, restores,
+// effective setting values, the isolated
 // productivity document reader, audit stream secrets), an agent credential
 // that can issue MDM enrolment profiles (#1767), and the secret-bearing trust-anchor uploads
 // (the Apps and Books token, a service certificate configuration's SCEP
@@ -48,9 +49,12 @@ func TestNativeOwnerCallSiteAllowlist(t *testing.T) {
 		"mdm/appsbooks/custody.go:authorizeOwner:RequireActorAdministrative(proof)",
 		"mdm/baseline/postgres.go:authorizeSave:RequireFreshNativeAdministrativeSession",
 		"mdm/builderread/owner_values.go:ReadRevisionDiffValues:RequireFreshNativeAdministrativeSession",
+		"mdm/builderread/profile_diff.go:ReadProfileDiffValues:RequireFreshNativeAdministrativeSession",
 		"mdm/declarative/document.go:ReadProductivityDocument:requireFreshNative",
 		"mdm/declarative/document.go:ReadProductivityDocument:requireFreshNative",
+		"mdm/declarative/operator.go:Save:RequireFreshNativeAdministrativeSession",
 		"mdm/declarative/operator.go:requireFreshNative:RequireFreshNativeAdministrativeSession",
+		"mdm/declarative/restore.go:hydrateRestore:RequireFreshNativeAdministrativeSession",
 		// An external enrolment issuer seals its CA's challenge and decides where new
 		// device identities come from: save, activate and retire are step-up actions (#4355).
 		"mdm/enrolissuer/postgres.go:authorize:RequireFreshNativeAdministrativeSession",
@@ -75,6 +79,7 @@ func TestNativeOwnerCallSiteAllowlist(t *testing.T) {
 		"mdm/layercompose/q4_adapter.go:upsertProfile:requireFileVaultEditorAuthor",
 		"mdm/layercompose/q4_adapter.go:requireFileVaultEditorAuthor:RequireEditorOwner",
 		"mdm/layercompose/withdraw.go:authorizeFileVaultRetractionsTx:requireFileVaultOwnerTx",
+		"mdm/layerread/settings.go:Settings:RequireFreshNativeAdministrativeSession",
 		"mdm/localadmin/service.go:requireOwner:RequireFreshNativeAdministrativeSession",
 		"mdm/pkgcatalogue/curated_policy.go:requirePolicyOwner:RequireFreshNativeAdministrativeSession",
 		// Five browser proof points plus the delegated exclusion's final recheck.

@@ -123,6 +123,7 @@ func DeriveAssetReferencePayload(payload []byte, assetOrigin string, locator uui
 // every affected persisted manifest is recomputed before that transaction
 // commits.
 type SaveRequest struct {
+	restore          *RevisionRestore
 	DeclarationID    uuid.UUID
 	DeclarationClass string
 	DeclarationType  string
@@ -641,7 +642,11 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 			return uuid.Nil, err
 		}
 	}
-	if !reuseRevision {
+	if request.restore != nil {
+		if err := copyRestoredDeclarationRevision(ctx, tx, request.restore, declarationID, revisionID, request.Actor, persistedPayload, false); err != nil {
+			return uuid.Nil, err
+		}
+	} else if !reuseRevision {
 		if request.Actor != uuid.Nil {
 			if err := insertOperatorRevision(ctx, tx, revisionID, declarationID, persistedPayload, request.Actor); err != nil {
 				return uuid.Nil, err

@@ -15229,6 +15229,211 @@ test('list return polish restores the Library row and scroll after the list refr
   await expect(row).toHaveAttribute('data-returned-row', '')
 })
 
+for (const outcome of ['success', 'left page', 'changed session']) {
+  test(`profile restore follows the saved record only in its active view (${outcome})`, async ({
+    page,
+  }) => {
+    await installConsole(page, { signedInOwner: true })
+    const priorId = '00000000-0000-4000-8000-000000000010'
+    const newId = '00000000-0000-4000-8000-000000000011'
+    const profile = {
+      ...libraryFixture.items[4]!,
+      libraryRevision: 2,
+      worst: 'INFO',
+    }
+    const restored = {
+      ...profile,
+      id: newId,
+      revisionId: newId,
+      libraryRevision: 3,
+      revisionCount: 3,
+    }
+    const libraryPath = '/library?sort=name&direction=asc'
+    const profilePath = `/library/configuration/profile/${profile.id}`
+    const savedPath = `/library/configuration/profile/${newId}`
+    const restorePath = `/api/v1/mdm/profiles/library/${profile.id}/revisions`
+    let saved = false
+    let finishRestore!: () => void
+    let finishLookup!: () => void
+    const waitingToSave = new Promise<void>((resolve) => {
+      finishRestore = resolve
+    })
+    const waitingToRead = new Promise<void>((resolve) => {
+      finishLookup = resolve
+    })
+    await page.route('**/api/v1/mdm/builder/library*', async (route) => {
+      const id = new URL(route.request().url()).searchParams.get(
+        'configurationId',
+      )
+      if (saved) await waitingToRead
+      const current = saved ? restored : profile
+      const items = id === null || id === current.id ? [current] : []
+      await route.fulfill({
+        json: {
+          ...libraryFixture,
+          status: items.length ? 'complete' : 'empty',
+          items,
+        },
+      })
+    })
+    await page.route(`**/api/v1/mdm/builder/profiles/*/revisions`, (route) => {
+      const record = (id: string) => ({
+        id,
+        createdAt: activationAt,
+        author: 'Fixture operator',
+        reinstall: false,
+      })
+      const addressed = new URL(route.request().url()).pathname
+        .split('/')
+        .at(-2)!
+      return route.fulfill({
+        json: {
+          status: 'complete',
+          identifier: profile.identifier,
+          profile: record(addressed),
+          revisions: [
+            ...(saved ? [record(newId)] : []),
+            record(profile.id),
+            record(priorId),
+          ],
+        },
+      })
+    })
+    await page.route(`**${restorePath}`, async (route) => {
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toEqual({
+        restoreProfileId: priorId,
+        expectedRevision: 2,
+        reinstall: false,
+      })
+      await waitingToSave
+      saved = true
+      await route.fulfill({
+        status: 201,
+        json: {
+          profileId: newId,
+          previousProfileId: profile.id,
+          revision: 3,
+          reinstall: false,
+          workloads: [],
+          standingAssignments: [],
+        },
+      })
+    })
+    await page.goto(libraryPath)
+    await page.getByRole('link', { name: profile.name!, exact: true }).click()
+    await expect(page).toHaveURL(localOrigin + profilePath)
+    await page.getByRole('tab', { name: 'Revisions' }).click()
+    await page
+      .getByRole('checkbox', { name: `Compare revision ${profile.id}` })
+      .check()
+    await page
+      .getByRole('checkbox', { name: `Compare revision ${priorId}` })
+      .check()
+    await page.getByRole('button', { name: 'Review restore' }).click()
+    await expect(
+      page.getByRole('region', { name: 'Restore impact' }),
+    ).toContainText('No existing devices will reinstall')
+    const submitted = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === restorePath,
+    )
+    try {
+      await page.getByRole('button', { name: 'Restore as new version' }).click()
+      await submitted
+      if (outcome !== 'success') {
+        if (outcome === 'left page') {
+          await page.getByRole('link', { name: 'Home', exact: true }).click()
+          await expect(
+            page.getByRole('heading', { name: 'Fleet health', level: 1 }),
+          ).toBeVisible()
+        } else {
+          await page.route('**/api/v1/session/refresh', (route) =>
+            route.fulfill({
+              json: {
+                session: {
+                  ...owner,
+                  role: 'auditor',
+                  ownerAuthority: false,
+                  capabilities: roleCapabilities.auditor,
+                },
+              },
+            }),
+          )
+          const panel = await openConsoleSessionPanel(page)
+          await openConsoleSessionMenu(panel.menu)
+          await panel.menu
+            .getByRole('button', { name: 'Refresh session' })
+            .click()
+          await expect(
+            page.getByRole('button', { name: 'Replace', exact: true }),
+          ).toHaveCount(0)
+        }
+        const destination = page.url()
+        const completed = page.waitForResponse(
+          (response) => new URL(response.url()).pathname === restorePath,
+        )
+        finishRestore()
+        await (await completed).finished()
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve()),
+              )
+            }),
+        )
+        await expect(page).toHaveURL(destination)
+        await expect(
+          page.getByText('Saved as a new revision.', { exact: true }),
+        ).toHaveCount(0)
+        return
+      }
+      const exactRead = page.waitForRequest((request) => {
+        const url = new URL(request.url())
+        return (
+          url.pathname === '/api/v1/mdm/builder/library' &&
+          url.searchParams.get('configurationId') === newId
+        )
+      })
+      finishRestore()
+      await expect(page).toHaveURL(localOrigin + savedPath)
+      await exactRead
+      await expect(
+        page.getByRole('status', { name: 'Loading configuration' }),
+      ).toBeVisible()
+      await expect(
+        page.getByText('Saved as a new revision.', { exact: true }),
+      ).toBeVisible()
+      finishLookup()
+      await expect(
+        page.getByRole('heading', { name: profile.name!, exact: true }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Assign to a group', exact: true }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Replace', exact: true }),
+      ).toBeVisible()
+      await expect(
+        page.getByText('Edit assignments', { exact: true }),
+      ).toBeVisible()
+      await expect(
+        page.getByText('Saved as a new revision.', { exact: true }),
+      ).toBeVisible()
+      const back = page.getByRole('link', {
+        name: '‹ Configuration',
+        exact: true,
+      })
+      await expect(back).toHaveAttribute('href', libraryPath)
+      await back.click()
+      await expect(page).toHaveURL(localOrigin + libraryPath)
+    } finally {
+      finishRestore()
+      finishLookup()
+    }
+  })
+}
+
 test('Library lets an Owner import a profile in place', async ({ page }) => {
   await installConsole(page, { signedInOwner: true })
   await page.route(

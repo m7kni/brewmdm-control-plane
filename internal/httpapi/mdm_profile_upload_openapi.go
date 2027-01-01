@@ -133,6 +133,7 @@ func addMDMProfileUploadOpenAPI(document map[string]any) {
 			"503": map[string]any{"description": "Dependency unavailable"},
 		},
 	}}
+	schemas["MDMProfileLibraryRestoreRequest"] = closedOpenAPIObject([]string{"restoreProfileId", "expectedRevision", "reinstall"}, map[string]any{"restoreProfileId": map[string]any{"type": "string", "format": "uuid", "description": "An earlier stored file of this profile. Restores create a new revision and keep existing installations."}, "expectedRevision": map[string]any{"type": "integer", "minimum": 1}, "reinstall": map[string]any{"const": false}})
 	schemas["MDMProfileLibraryRevisionRequest"] = closedOpenAPIObject([]string{"profile", "expectedRevision", "reinstall"}, map[string]any{
 		"profile":          map[string]any{"type": "string", "contentEncoding": "base64", "description": "Unsigned XML configuration profile with the library profile's PayloadIdentifier."},
 		"expectedRevision": map[string]any{"type": "integer", "minimum": 1, "description": "The current revision number the caller replaces. Another value returns 409."},
@@ -161,7 +162,7 @@ func addMDMProfileUploadOpenAPI(document map[string]any) {
 			{"name": "Sec-Fetch-Site", "in": "header", "required": true, "schema": map[string]any{"const": "same-origin"}},
 			{"name": "Sec-Fetch-Mode", "in": "header", "required": true, "schema": map[string]any{"const": "cors"}},
 		}),
-		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/MDMProfileLibraryRevisionRequest"}}}},
+		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"oneOf": []any{map[string]any{"$ref": "#/components/schemas/MDMProfileLibraryRevisionRequest"}, map[string]any{"$ref": "#/components/schemas/MDMProfileLibraryRestoreRequest"}}}}}},
 		"responses": map[string]any{
 			"201": pppcJSONResponse("New revision stored. A replay with the same key and file returns the same revision.", "MDMProfileLibraryReplacement"),
 			"400": map[string]any{"description": "Invalid request or profile, including a different PayloadIdentifier", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"oneOf": []map[string]any{

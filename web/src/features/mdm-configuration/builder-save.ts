@@ -460,3 +460,30 @@ export async function saveGeneratedProfile(
     throw ConsoleAPIError.invalidResponse()
   return delivery.profileId
 }
+
+export async function restoreDeclaration(
+  declarationId: string,
+  restoreRevisionId: string,
+  expectedRevisionId: string,
+  expectedEnrolmentIds: readonly string[],
+  key: string,
+) {
+  const response = await fetch('/api/v1/mdm/declarations', {
+    method: 'POST',
+    credentials: 'same-origin',
+    redirect: 'error',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken(),
+      'Idempotency-Key': key,
+    },
+    body: JSON.stringify({
+      declarationId,
+      restoreRevisionId,
+      expectedRevisionId,
+      expectedEnrolmentIds,
+    }),
+  })
+  return savedDeclarationId(response, declarationId)
+}

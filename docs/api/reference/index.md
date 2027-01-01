@@ -28,11 +28,11 @@ these credentials.
 | [mdm](mdm.md) | 78 |
 | [mdm-ade](mdm-ade.md) | 8 |
 | [mdm-apps-catalogue](mdm-apps-catalogue.md) | 12 |
-| [mdm-builder](mdm-builder.md) | 11 |
+| [mdm-builder](mdm-builder.md) | 13 |
 | [mdm-cohorts](mdm-cohorts.md) | 9 |
 | [mdm-declarations](mdm-declarations.md) | 8 |
 | [mdm-enrolment-issuer](mdm-enrolment-issuer.md) | 8 |
-| [mdm-enrolments](mdm-enrolments.md) | 34 |
+| [mdm-enrolments](mdm-enrolments.md) | 36 |
 | [mdm-layer-assignments](mdm-layer-assignments.md) | 7 |
 | [mdm-migration-waves](mdm-migration-waves.md) | 10 |
 | [mdm-package-catalogue](mdm-package-catalogue.md) | 38 |

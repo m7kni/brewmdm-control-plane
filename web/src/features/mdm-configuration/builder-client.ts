@@ -592,16 +592,27 @@ export async function archiveConfiguration(item: LibraryItem): Promise<void> {
   if (response.status !== 204) fail()
 }
 
-export const readProfileRevisions = (profileId: string, signal?: AbortSignal) =>
+const revisionPageQuery = (before?: string) =>
+  before === undefined ? '' : `?beforeRevisionId=${encodeURIComponent(before)}`
+
+export const readProfileRevisions = (
+  profileId: string,
+  signal?: AbortSignal,
+  before?: string,
+) =>
   read(
-    `${base}/profiles/${encodeURIComponent(profileId)}/revisions`,
+    `${base}/profiles/${encodeURIComponent(profileId)}/revisions${revisionPageQuery(before)}`,
     (value) => parseProfileRevisions(value, profileId),
     signal,
   )
 
-export const readRevisions = (declarationId: string, signal?: AbortSignal) =>
+export const readRevisions = (
+  declarationId: string,
+  signal?: AbortSignal,
+  before?: string,
+) =>
   read(
-    `${base}/declarations/${encodeURIComponent(declarationId)}/revisions`,
+    `${base}/declarations/${encodeURIComponent(declarationId)}/revisions${revisionPageQuery(before)}`,
     (value) => parseRevisions(value, declarationId),
     signal,
   )
@@ -624,3 +635,120 @@ export const readDependencies = (declarationId: string, signal?: AbortSignal) =>
     (value) => parseDependencies(value, declarationId),
     signal,
   )
+
+export interface VersionComparison {
+  readonly changes: readonly (RevisionChange & {
+    readonly masked: boolean
+    readonly from: unknown
+    readonly to: unknown
+  })[]
+  readonly truncated: boolean
+}
+export function readVersionComparison(
+  kind: 'profile' | 'declaration',
+  id: string,
+  from: string,
+  to: string,
+  values: boolean,
+  signal: AbortSignal,
+) {
+  return read(
+    `${base}/${kind}s/${encodeURIComponent(id)}/revisions/${encodeURIComponent(from)}/diff/${encodeURIComponent(to)}${values ? '/values' : ''}`,
+    (value) => {
+      const ref = kind === 'profile' ? 'profileId' : 'declaration'
+      const raw = exact(value, [ref, 'from', 'to', 'changes', 'truncated'])
+      if (
+        (kind === 'profile'
+          ? uuid(raw.profileId)
+          : parseDeclarationRef(raw.declaration).id) !== id ||
+        revisionRef(raw.from).id !== from ||
+        revisionRef(raw.to).id !== to
+      )
+        fail()
+      const changes = list(raw.changes, (item) => {
+        const c = exact(item, [
+          'path',
+          'keys',
+          'change',
+          'fromKind',
+          'toKind',
+          'masked',
+          'from',
+          'to',
+        ])
+        const masked = flag(c.masked)
+        if (
+          (!values && !masked) ||
+          (masked && (c.from !== null || c.to !== null))
+        )
+          fail()
+        const keys = list(c.keys, (k) => text(k))
+        if (!keys.length || keys.join('.') !== c.path) fail()
+        return {
+          path: text(c.path),
+          keys,
+          change: oneOf(c.change, ['added', 'removed', 'changed'] as const),
+          fromKind: nullableText(c.fromKind),
+          toKind: nullableText(c.toKind),
+          masked,
+          from: c.from,
+          to: c.to,
+        }
+      })
+      return { changes, truncated: flag(raw.truncated) }
+    },
+    signal,
+  )
+}
+
+export interface SettingSource {
+  readonly name: string
+  readonly group: string
+  readonly value: unknown
+  readonly masked: boolean
+}
+export interface EffectiveSettings {
+  readonly partial: boolean
+  readonly rows: readonly {
+    readonly key: string
+    readonly required: SettingSource | null
+    readonly others: readonly SettingSource[]
+    readonly rule: string
+  }[]
+}
+export function readEffectiveSettings(
+  enrolmentId: string,
+  values: boolean,
+  signal: AbortSignal,
+) {
+  const source = (value: unknown): SettingSource => {
+    const s = exact(value, ['name', 'group', 'value', 'masked'])
+    const masked = flag(s.masked)
+    if ((!values && !masked) || (masked && s.value !== null)) fail()
+    return { name: text(s.name), group: text(s.group), value: s.value, masked }
+  }
+  return read(
+    `/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}/configuration/settings${values ? '/values' : ''}`,
+    (raw): EffectiveSettings => {
+      const data = exact(raw, ['enrolmentId', 'partial', 'rows'])
+      if (uuid(data.enrolmentId) !== enrolmentId) fail()
+      const seen = new Set<string>()
+      return {
+        partial: flag(data.partial),
+        rows: list(data.rows, (value) => {
+          const row = exact(value, ['key', 'required', 'others', 'rule'])
+          const key = text(row.key)
+          if (seen.has(key) || typeof row.rule !== 'string') fail()
+          seen.add(key)
+          return {
+            key,
+            required: row.required === null ? null : source(row.required),
+            others: list(row.others, source),
+            rule: row.rule,
+          }
+        }),
+      }
+    },
+    signal,
+  )
+}

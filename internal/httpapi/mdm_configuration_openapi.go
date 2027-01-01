@@ -85,6 +85,16 @@ func addMDMConfigurationReadOpenAPI(document map[string]any) {
 			"404": map[string]any{"description": "Missing enrolment"}, "503": map[string]any{"description": "Unavailable or over budget; no partial view substituted"},
 		},
 	}}
+	requirement := closedOpenAPIObject([]string{"name", "group", "value", "masked"}, map[string]any{"name": text, "group": text, "value": map[string]any{"description": "Configured value or null when hidden."}, "masked": map[string]any{"type": "boolean"}})
+	setting := closedOpenAPIObject([]string{"key", "required", "others", "rule"}, map[string]any{"key": text, "required": nullable(requirement), "others": array(requirement), "rule": text})
+	settings := closedOpenAPIObject([]string{"enrolmentId", "rows", "partial"}, map[string]any{"enrolmentId": identifier, "rows": array(setting), "partial": map[string]any{"type": "boolean"}})
+	sourceOp := paths["/api/v1/mdm/enrolments/{enrolmentId}/configuration"].(map[string]any)["get"].(map[string]any)
+	for path, description := range map[string]string{settingsPath: "Requires fleet.read on this enrolment. Returns named settings and precedence without values.", settingsPath + "/values": "Requires a fresh Owner or Admin session. The value view is audited and secrets remain masked."} {
+		paths[path] = map[string]any{"get": map[string]any{"summary": "Read effective settings and their sources", "description": description, "security": sourceOp["security"], "parameters": sourceOp["parameters"], "responses": map[string]any{
+			"200": map[string]any{"description": "Required settings, other claims and selection rules", "content": map[string]any{"application/json": map[string]any{"schema": settings}}},
+			"400": map[string]any{"description": "Invalid request"}, "401": map[string]any{"description": "Unauthenticated"}, "403": map[string]any{"description": "Forbidden"}, "404": map[string]any{"description": "Missing enrolment"}, "503": map[string]any{"description": "Unavailable"},
+		}}}
+	}
 	limits, err := layerread.GroupOverlapLimitsV1()
 	if err != nil {
 		panic(err)

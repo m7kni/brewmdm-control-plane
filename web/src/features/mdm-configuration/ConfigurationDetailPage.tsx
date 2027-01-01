@@ -85,19 +85,65 @@ export function ConfigurationDetailPage() {
 
 function DetailRoute() {
   const { family, configurationId } = useParams()
+  const { state } = useLocation()
+  const navigate = useNavigate()
+  const { sessionIdentity } = useCapabilities()
+  const [receipt, setReceipt] = useState<{
+    readonly family: string | undefined
+    readonly id: string
+    readonly sessionIdentity: object
+  } | null>(null)
+  const showReceipt =
+    receipt?.sessionIdentity === sessionIdentity &&
+    receipt.family === family &&
+    receipt.id === configurationId
+  const exact = showReceipt && family === 'profile'
+  const onRestored = (id: string) => {
+    setReceipt({ family, id, sessionIdentity })
+    if (family === 'profile')
+      void navigate(`/library/configuration/profile/${id}`, {
+        replace: true,
+        state: { librarySearch: libraryReturnSearch(state) },
+      })
+  }
   return (
-    <ConfigurationLookup family={family} configurationId={configurationId} />
+    <>
+      {showReceipt ? (
+        <p role="status" className="m-0 px-6 pt-3 text-sm">
+          Saved as a new revision.
+        </p>
+      ) : null}
+      <ConfigurationLookup
+        key={exact ? configurationId : undefined}
+        family={family}
+        configurationId={configurationId}
+        exact={exact}
+        onRestored={onRestored}
+      />
+    </>
   )
+}
+
+function libraryReturnSearch(state: unknown): string {
+  return typeof state === 'object' &&
+    state !== null &&
+    'librarySearch' in state &&
+    typeof state.librarySearch === 'string' &&
+    state.librarySearch.startsWith('?')
+    ? state.librarySearch
+    : ''
 }
 
 function ConfigurationLookup({
   family,
   configurationId,
   exact = false,
+  onRestored,
 }: {
   readonly family: string | undefined
   readonly configurationId: string | undefined
   readonly exact?: boolean
+  readonly onRestored: (id: string) => void
 }) {
   const { state, retry, refresh } = useLibrary(
     exact ? configurationId : undefined,
@@ -133,6 +179,7 @@ function ConfigurationLookup({
         exact
         family={family}
         configurationId={configurationId}
+        onRestored={onRestored}
       />
     )
   if (item === undefined)
@@ -152,6 +199,7 @@ function ConfigurationLookup({
       readAt={state.library.readAt}
       stale={state.stale}
       onWithdrawn={refresh}
+      onRestored={onRestored}
     />
   )
 }
@@ -596,11 +644,13 @@ export function ConfigurationDetail({
   readAt,
   stale = false,
   onWithdrawn,
+  onRestored,
 }: {
   readonly item: LibraryItem
   readonly readAt: string
   readonly stale?: boolean
   readonly onWithdrawn?: () => void
+  readonly onRestored: (id: string) => void
 }) {
   const location = useLocation()
   const navigate = useNavigate()
@@ -635,13 +685,7 @@ export function ConfigurationDetail({
       navigationState.declarationSearch.startsWith('?'))
       ? navigationState.declarationSearch
       : null
-  const librarySearch =
-    hasNavigationState &&
-    'librarySearch' in navigationState &&
-    typeof navigationState.librarySearch === 'string' &&
-    navigationState.librarySearch.startsWith('?')
-      ? navigationState.librarySearch
-      : ''
+  const librarySearch = libraryReturnSearch(navigationState)
   const assignmentsRef = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     if (
@@ -988,11 +1032,20 @@ export function ConfigurationDetail({
             </TabsContent>
             <TabsContent value="revisions" className="pt-3">
               {isDeclaration ? (
-                <RevisionHistory declarationId={item.id} />
+                <RevisionHistory
+                  key={item.revisionId}
+                  declarationId={item.id}
+                  onSaved={(id) => {
+                    onRestored(id)
+                    refreshAssignments()
+                  }}
+                />
               ) : (
                 <ProfileRevisionHistory
                   key={item.revisionId}
                   profileId={item.revisionId}
+                  libraryRevision={item.libraryRevision}
+                  onSaved={onRestored}
                 />
               )}
             </TabsContent>

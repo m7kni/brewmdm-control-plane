@@ -55,6 +55,7 @@ type OperatorResult struct {
 }
 
 type OperatorSaveRequest struct {
+	Restore          *RevisionRestore
 	DeclarationID    string
 	DeclarationClass string
 	DeclarationType  string
@@ -184,6 +185,11 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 	if err := updateenforcement.ValidateAcknowledgementInput(request.DeadlineAcknowledgements); err != nil {
 		return OperatorResult{}, ErrOperatorInvalidRequest
 	}
+	if request.Restore != nil {
+		if err := service.hydrateRestore(ctx, session, &request); err != nil {
+			return OperatorResult{}, err
+		}
+	}
 	declarationID, enrolmentIDs, err := parseSaveRequest(request)
 	if err != nil {
 		return OperatorResult{}, err
@@ -254,7 +260,7 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 			}
 			// A replacement file always makes a new revision, even under the
 			// same metadata, because its Reference names the new bytes.
-			if request.Asset == nil {
+			if request.Asset == nil && request.Restore == nil {
 				if _, err := queries.GetMDMDeclarationOperatorRevisionByPayload(ctx, mdmdb.GetMDMDeclarationOperatorRevisionByPayloadParams{DeclarationID: pgconv.ZeroToNullUUID(declarationID), Payload: comparisonPayload}); err == nil {
 					if !protected.removes {
 						return OperatorResult{}, ErrOperatorConflict
@@ -270,6 +276,15 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 			for _, value := range stored {
 				affected = appendUUIDOnceValue(affected, fromPGUUIDValue(value))
 			}
+			if request.Restore != nil {
+				if !request.Restore.matches(fromPGUUIDValue(declaration.RevisionID), affected) || hasProtectedHeaders(request.DeclarationType, current.Payload) {
+					return OperatorResult{}, ErrOperatorConflict
+				}
+				actorID, sid, identityErr := auth.OperationIdentity(session)
+				if identityErr != nil || auth.RequireFreshNativeAdministrativeSession(ctx, tx, actorID, sid, now) != nil {
+					return OperatorResult{}, ErrOperatorForbidden
+				}
+			}
 		} else {
 			if _, err := queries.GetMDMDeclarationOperatorByIdentifier(ctx, request.Identifier); err == nil {
 				return OperatorResult{}, ErrOperatorConflict
@@ -283,6 +298,12 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 		}
 		for _, value := range enrolmentIDs {
 			affected = appendUUIDOnceValue(affected, value)
+		}
+		if len(affected) == 0 && request.Restore != nil {
+			if err := restoreUnassignedDeclaration(ctx, tx, declarationID, actor, request); err != nil {
+				return OperatorResult{}, classifyOperatorMutation(err)
+			}
+			return savedDeclarationResult(declarationID)
 		}
 		if len(affected) == 0 || len(affected) > 64 {
 			return OperatorResult{}, ErrOperatorInvalidRequest
@@ -306,7 +327,7 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 		}
 		engine = engine.WithDeadlineAcknowledgements(session, key, request.DeadlineAcknowledgements)
 		id, err := engine.saveTx(ctx, tx, SaveRequest{
-			DeclarationID: declarationID, DeclarationClass: declarationClass, DeclarationType: request.DeclarationType,
+			restore: request.Restore, DeclarationID: declarationID, DeclarationClass: declarationClass, DeclarationType: request.DeclarationType,
 			Identifier: request.Identifier, Payload: append([]byte(nil), request.Payload...), EnrolmentIDs: enrolmentIDs, Asset: asset,
 			DisplayName: request.DisplayName, Actor: actor, ProtectedValues: request.ProtectedValues, protected: &protected, protectedOwner: &who,
 		}, scope)
@@ -326,15 +347,19 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 				return OperatorResult{}, ErrOperatorUnavailable
 			}
 		}
-		body, err := json.Marshal(struct {
-			DeclarationID string `json:"declarationId"`
-			State         string `json:"state"`
-		}{DeclarationID: id.String(), State: "saved"})
-		if err != nil {
-			return OperatorResult{}, ErrOperatorUnavailable
-		}
-		return OperatorResult{Status: 200, Body: body}, nil
+		return savedDeclarationResult(id)
 	})
+}
+
+func savedDeclarationResult(id uuid.UUID) (OperatorResult, error) {
+	body, err := json.Marshal(struct {
+		DeclarationID string `json:"declarationId"`
+		State         string `json:"state"`
+	}{DeclarationID: id.String(), State: "saved"})
+	if err != nil {
+		return OperatorResult{}, ErrOperatorUnavailable
+	}
+	return OperatorResult{Status: 200, Body: body}, nil
 }
 
 func (service *OperatorService) Assign(ctx context.Context, session auth.Session, declarationID, enrolmentID, key string) (OperatorResult, error) {
@@ -1261,7 +1286,8 @@ func operatorSaveFingerprint(request OperatorSaveRequest, ids []uuid.UUID, key s
 		AssetSHA256              string                              `json:"assetSHA256"`
 		DeadlineAcknowledgements []updateenforcement.Acknowledgement `json:"deadlineAcknowledgements,omitempty"`
 		DisplayName              string                              `json:"displayName,omitempty"`
-	}{"save", request.DeclarationID, request.DeclarationClass, request.DeclarationType, request.Identifier, base64.StdEncoding.EncodeToString(request.Payload), values, operatorAssetContentType(request.Asset), operatorAssetDigest(request.DeclarationType, request.Asset, key), request.DeadlineAcknowledgements, request.DisplayName})
+		Restore                  *RevisionRestore                    `json:"restore,omitempty"`
+	}{"save", request.DeclarationID, request.DeclarationClass, request.DeclarationType, request.Identifier, base64.StdEncoding.EncodeToString(request.Payload), values, operatorAssetContentType(request.Asset), operatorAssetDigest(request.DeclarationType, request.Asset, key), request.DeadlineAcknowledgements, request.DisplayName, request.Restore})
 	if err != nil {
 		return [sha256.Size]byte{}, err
 	}

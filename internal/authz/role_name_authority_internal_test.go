@@ -235,6 +235,9 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/mdm/declarative/cohort.go", "PostgresEngine.ReadCohortDeclarationTx", 1, reasonNotRole},
 	{"internal/mdm/declarative/display_name.go", "OperatorService.Rename", 1, reasonNotRole},
 	{"internal/mdm/declarative/document.go", "OperatorService.ReadProductivityDocument", 1, reasonNotRole},
+	// Both restore queries restrict the declaration's origin to 'operator', not a user role.
+	{"internal/mdm/declarative/restore.go", "OperatorService.hydrateRestore", 1, reasonNotRole},
+	{"internal/mdm/declarative/restore.go", "copyRestoredDeclarationRevision", 1, reasonNotRole},
 	{"internal/mdm/declarative/save.go", "PostgresEngine.saveTx", 1, reasonNotRole},
 	{"internal/mdm/declarative/save.go", "PostgresEngine.saveTxWithOrigin", 3, reasonNotRole},
 	{"internal/mdm/filevault/rotation/rotation.go", "ownerRequester.record", 1, reasonRotationSource},

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -303,5 +304,28 @@ func TestMDMDeclarationSyncUsesEmptySchemaAndSyncAuthority(t *testing.T) {
 	router.ServeHTTP(response, declarationRouteRequest("/api/v1/mdm/enrolments/22222222-2222-4222-8222-222222222222/declarative-management/sync", `{}`))
 	if response.Code != http.StatusForbidden || spy.sync != 0 {
 		t.Fatalf("sync authority refusal status=%d body=%s calls=%d, want 403 and no service call", response.Code, response.Body, spy.sync)
+	}
+}
+
+func TestDeclarationRestoreAcceptsOnlyReferences(t *testing.T) {
+	spy := &declarationRouteMutationSpy{}
+	router := renameRouter(t, spy, declarationRouteAuthority{})
+	const body = `{"declarationId":"11111111-1111-4111-8111-111111111111","restoreRevisionId":"22222222-2222-4222-8222-222222222222","expectedRevisionId":"33333333-3333-4333-8333-333333333333","expectedEnrolmentIds":["44444444-4444-4444-8444-444444444444"]}`
+	empty := strings.Replace(body, `["44444444-4444-4444-8444-444444444444"]`, "[]", 1)
+	for _, row := range []struct {
+		raw  string
+		code int
+	}{{body, 200}, {empty, 200}, {strings.Replace(empty, "[]", "null", 1), 400}, {body[:len(body)-1] + `,"payload":"e30="}`, 400}, {body[:len(body)-1] + `,"enrolmentIds":[]}`, 400}} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, declarationRouteRequest("/api/v1/mdm/declarations", row.raw))
+		if w.Code != row.code {
+			t.Fatalf("status %d want %d", w.Code, row.code)
+		}
+	}
+	if spy.save != 2 || spy.savedRequests[0].Restore == nil || len(spy.savedRequests[0].Restore.Targets) != 1 || len(spy.savedRequests[0].Payload) > 0 {
+		t.Fatal("invalid restore was forwarded")
+	}
+	if restore := spy.savedRequests[1].Restore; restore == nil || restore.Targets == nil || len(restore.Targets) != 0 {
+		t.Fatal("an explicitly empty impact must remain empty at the service boundary")
 	}
 }

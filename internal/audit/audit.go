@@ -229,6 +229,7 @@ func KnownFoundationEventNames() []string {
 		string(MDMBetaChoiceSet),
 		string(MDMBootstrapTokenMissing),
 		string(MDMCommandCancelled),
+		string(MDMEffectiveValuesRead),
 		string(MDMConfigurationWithdrawn),
 		string(MDMCorrelationResolved),
 		string(MDMDeclarationArchived),
@@ -324,6 +325,7 @@ func KnownFoundationEventNames() []string {
 		string(MDMProfileIntentSaved),
 		string(MDMProfileLayerComposed),
 		string(MDMProfilePPPCSaved),
+		string(MDMProfileRevisionValuesRead),
 		string(MDMProfileRouteReselected),
 		string(MDMProfileRouteSelected),
 		"mdm.push-certificate.expiring",
@@ -1496,6 +1498,8 @@ func postgresEvent(entry Entry) (postgresAuditRecord, error) {
 	case scimEntry:
 		return typed.record()
 	case sensitiveRevealBurstEntry:
+		return typed.record()
+	case configurationView:
 		return typed.record()
 	case mdmDeclarationRevisionValuesReadEntry:
 		return typed.record()

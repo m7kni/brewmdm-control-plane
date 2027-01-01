@@ -20,7 +20,11 @@ import (
 // bounded by responseBytes in api/admin-api-limits.v1.json.
 const mdmBuilderDiffValuesPath = "/api/v1/mdm/builder/declarations/{declarationId}/revisions/{fromRevisionId}/diff/{toRevisionId}/values"
 
+const mdmProfileDiffPath = mdmBuilderProfileRevisionsPath + "/{fromRevisionId}/diff/{toRevisionId}"
+const mdmProfileDiffValuesPath = mdmProfileDiffPath + "/values"
+
 func (routes mdmBuilderRoutes) mountOwnerValueReads(router chi.Router) {
+	router.Method(http.MethodGet, mdmProfileDiffValuesPath, agentOperation{"", routes.diffValues})
 	router.Method(http.MethodGet, mdmBuilderDiffValuesPath, agentOperation{"", routes.diffValues})
 }
 
@@ -41,6 +45,10 @@ func (routes mdmBuilderRoutes) responseBytes() (int, error) {
 
 func (routes mdmBuilderRoutes) diffValues(w http.ResponseWriter, r *http.Request) {
 	id, from, to := chi.URLParam(r, "declarationId"), chi.URLParam(r, "fromRevisionId"), chi.URLParam(r, "toRevisionId")
+	profile := chi.URLParam(r, "profileId")
+	if profile != "" {
+		id = profile
+	}
 	if !routes.validRead(r) || !canonicalid.Valid(id) || !canonicalid.Valid(from) || !canonicalid.Valid(to) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
@@ -54,7 +62,13 @@ func (routes mdmBuilderRoutes) diffValues(w http.ResponseWriter, r *http.Request
 		writeFailure(w, FailureSet{Dependency: builderread.ErrUnavailable})
 		return
 	}
-	diff, err := builderread.NewOwnerValueReader(routes.config.Pool).ReadRevisionDiffValues(r.Context(), session, id, from, to, limit)
+	var diff any
+	reader := builderread.NewOwnerValueReader(routes.config.Pool)
+	if profile != "" {
+		diff, err = reader.ReadProfileDiffValues(r.Context(), session, id, from, to, limit)
+	} else {
+		diff, err = reader.ReadRevisionDiffValues(r.Context(), session, id, from, to, limit)
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, builderread.ErrForbidden):

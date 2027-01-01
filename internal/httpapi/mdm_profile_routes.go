@@ -162,10 +162,11 @@ var mdmProfileUploadSchema = strictObject{fields: map[string]strictRule{
 // A replacement names no target and has no default distribution: reinstall
 // must be chosen explicitly.
 var mdmProfileLibraryRevisionSchema = strictObject{fields: map[string]strictRule{
+	"restoreProfileId": {kind: strictString},
 	"profile":          {kind: strictString},
 	"expectedRevision": {kind: strictNumber},
 	"reinstall":        {kind: strictBoolean},
-}, required: required("profile", "expectedRevision", "reinstall")}
+}, required: required("expectedRevision", "reinstall")}
 
 var mdmProfileFormRevisionSettingsSchema = strictObject{fields: map[string]strictRule{
 	"displayName":  {kind: strictString},
@@ -754,6 +755,19 @@ func (routes mdmProfileRoutes) replaceLibraryProfile(writer http.ResponseWriter,
 	encoded, encodedOK := decodeJSONString(fields["profile"])
 	var expected int
 	expectedErr := json.Unmarshal(fields["expectedRevision"], &expected)
+	if source, restore := fields["restoreProfileId"]; restore {
+		sourceID, valid := decodeJSONString(source)
+		service, available := routes.config.Service.(interface {
+			RestoreLibraryProfile(context.Context, auth.Session, string, string, int, string) (profiles.LibraryReplacement, error)
+		})
+		if !available || !valid || !canonicalid.Valid(sourceID) || expectedErr != nil || expected < 1 || fields["profile"] != nil || string(fields["reinstall"]) != "false" {
+			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+			return
+		}
+		result, err := service.RestoreLibraryProfile(request.Context(), session, profileID, sourceID, expected, key)
+		routes.writeLibraryRevision(writer, result, err)
+		return
+	}
 	if !encodedOK || expectedErr != nil || expected < 1 || strings.ContainsAny(encoded, "\r\n") || len(encoded) > encodedLimit {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
@@ -764,6 +778,9 @@ func (routes mdmProfileRoutes) replaceLibraryProfile(writer http.ResponseWriter,
 		return
 	}
 	result, err := replacer.Replace(request.Context(), session, profileID, raw, expected, string(fields["reinstall"]) == "true", key)
+	routes.writeLibraryRevision(writer, result, err)
+}
+func (routes mdmProfileRoutes) writeLibraryRevision(writer http.ResponseWriter, result profiles.LibraryReplacement, err error) {
 	switch {
 	case errors.Is(err, profiles.ErrNotFound):
 		writeNoStoreJSON(writer, http.StatusNotFound, map[string]string{"error": "not-found"})
