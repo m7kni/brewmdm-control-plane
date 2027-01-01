@@ -638,6 +638,8 @@ type EnrolmentEligibility struct {
 	Enrolment EnrolmentSummary   `json:"enrolment"`
 	Actions   []EnrolmentAction  `json:"actions"`
 	LostMode  *EnrolmentLostMode `json:"lostMode"`
+	// VerifiedAgentDeviceID is a browser-only link to an independently readable agent.
+	VerifiedAgentDeviceID *string `json:"verifiedAgentDeviceId,omitempty"`
 }
 
 func (service *Service) Enrolment(ctx context.Context, session auth.Session, enrolmentID string) (EnrolmentDetail, error) {
@@ -703,6 +705,10 @@ func (service *Service) EnrolmentEligibilityWithRuntime(ctx context.Context, ses
 			return err
 		}
 		result.LostMode, err = service.enrolmentLostMode(ctx, tx, session, actor, id, result.Enrolment.State, target, issued.Mask, false)
+		if err == nil && session.ReadGrant == nil && target.Platform == "macos" && result.Enrolment.EnrolmentType == "device" && target.Channel == "device" &&
+			result.Enrolment.State == "active" && result.Enrolment.Correlation == "verified" {
+			result.VerifiedAgentDeviceID = service.verifiedEnrolmentAgent(ctx, tx, session, id)
+		}
 		return err
 	})
 	return result, err

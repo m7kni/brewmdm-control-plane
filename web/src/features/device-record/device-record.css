@@ -106,6 +106,12 @@
   min-width: 0;
 }
 
+ul.device-record__channels {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .device-record__actions {
   justify-content: flex-end;
 }

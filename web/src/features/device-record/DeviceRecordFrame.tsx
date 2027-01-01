@@ -27,6 +27,7 @@ import './device-record.css'
 export interface DeviceRecordFrameProps {
   readonly model: DeviceRecordModel
   readonly actionPanel?: ReactNode
+  readonly connections?: boolean
   /** Called only for the active tab, and only when that tab applies. */
   readonly renderTab: (tab: DeviceRecordTabId) => ReactNode
   readonly headingRef?: Ref<HTMLHeadingElement>
@@ -83,6 +84,7 @@ function recordEditorIdentity(parameters: URLSearchParams, hash = ''): string {
 export function DeviceRecordFrame({
   model,
   actionPanel,
+  connections = false,
   renderTab,
   headingRef,
 }: DeviceRecordFrameProps) {
@@ -157,11 +159,24 @@ export function DeviceRecordFrame({
             <p className="device-record__subtitle">{model.subtitle}</p>
             <div className="device-record__channels">
               <Badge tone="neutral">{model.platformLabel}</Badge>
-              {model.managementChannels.map((channel) => (
-                <Badge key={channel} tone="neutral">
-                  {managementLabels[channel]}
-                </Badge>
-              ))}
+              {connections ? (
+                <ul
+                  aria-label="Connections"
+                  className="device-record__channels"
+                >
+                  {model.managementChannels.map((channel) => (
+                    <li key={channel}>
+                      <Badge tone="neutral">{managementLabels[channel]}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                model.managementChannels.map((channel) => (
+                  <Badge key={channel} tone="neutral">
+                    {managementLabels[channel]}
+                  </Badge>
+                ))
+              )}
             </div>
           </div>
           {model.actions === null ? null : (
