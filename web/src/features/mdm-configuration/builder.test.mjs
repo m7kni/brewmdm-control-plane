@@ -742,8 +742,8 @@ test('the Restrictions builder warns about macOS Screen Sharing before editing',
     'Allow screenshots and screen recording',
   ]) {
     const row = restrictions
-      .split('>' + label + '</span>')[1]
-      ?.split('<span class="font-medium" id=')[0]
+      .split('>' + label + '</label>')[1]
+      ?.split(/<(?:label|span) class="font-medium"/u)[0]
     assert.ok(row, label)
     assert.match(row, notice, label)
     assert.match(
