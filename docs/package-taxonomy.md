@@ -54,13 +54,17 @@ the evaluator therefore see only concrete package identities.
 ## Operator overrides
 
 An operator with `fleet.metadata.manage` (Owner, Admin and Operator today) sets or
-clears one package's categories from the package detail page in the Packages view. An
+clears one package's categories from the package detail page in **Software > Installed**. An
 override is a fleet-configuration metadata write, so it uses the capability that gates the
 other metadata writes, not policy activation: expansion happens at activation, so a change
 never alters an already activated policy.
+If an installed package has no category record, the console shows that no record is
+available and does not offer a category editor.
 
 - `GET /api/v1/package-taxonomy/packages/{kind}/{identity}` (`fleet.read`) returns the
-  automatic tags, the effective tags and whether a correction applies.
+  automatic tags, the effective tags and whether a correction applies. See the
+  [API reference](api/reference/other.md)
+  for its response when no classification record exists.
 - `PUT .../override` with `{"tags": [...]}` replaces the effective tags; an empty list is valid.
   `DELETE .../override` returns to the automatic tags. `identity` is percent-encoded, for
   example `homebrew%2Fcore%2Fopenssl`. Both need `fleet.metadata.manage`, from a browser session or

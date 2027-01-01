@@ -26,6 +26,11 @@ For an optional on/off setting, choose **Not set**, **On** or **Off**. **Not set
 the setting; where Apple's default is known, the builder shows it beside that choice.
 Choose **On** or **Off** to save an explicit value. Required on/off settings use a checkbox.
 
+When a declaration cannot be opened for editing, the builder can explain why. For a
+configuration published through a group, edit its workload from the group assignment.
+Configurations with protected values and configurations the builder does not support
+cannot be opened in that editor.
+
 On an eligible profile's detail page, choose **Save as a new item for my
 groups** to create a profile with a new identifier for selected static groups.
 The action requires `operations.create`, `operations.read` and

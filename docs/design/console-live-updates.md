@@ -18,7 +18,7 @@ the editor or other panels around it.
 
 | View | Mode | Reason |
 | --- | --- | --- |
-| Dashboard, platform health banner and alerts | Live | Device observations, service failures and recovery arrive independently. |
+| Home, platform health banner and alerts | Live | Device observations, service failures and recovery arrive independently. |
 | Devices, All devices | Live for the first agent page and its policy assignments | A check-in changes liveness. Selection, further pages and cross-page ordering pause updates to keep the working set stable. |
 | Triage, MDM and automated columns of All devices, suggested links | Manual | These combine several lists or reconciliation decisions. A complete refresh keeps the sources together. |
 | Device record | Live for the agent summary, command history, managed package and App Store requests, and configuration report | A reply can change liveness, delivery or installation state while the operator waits. The summary is independent of the editable name. |
@@ -32,7 +32,7 @@ the editor or other panels around it.
 | Operations, campaigns, their detail pages and agent releases including release detail | Live | Devices report in batches. Finished operation and campaign details stop. Lists recheck their first page. |
 | Schedules, commands ledger, command analytics, reports, exports and audit history | Manual | These are saved plans or results for a chosen range. Device command history is live separately. |
 | Audit stream destination | Live | Delivery can fall behind or recover while the settings form is open. |
-| **Software > Apps**, selected managed app report | Live | One enrolment can confirm an installation. The target list is manual. |
+| **Software > Catalogue**, selected managed app report | Live | One enrolment can confirm an installation. The target list is manual. |
 | Library, configuration detail, declarations, profile import, packages, app catalogue, commands, scripts and Brewfiles | Manual | Editing and targeting use a reviewed version. |
 | Configuration builder and open account menu | Return for protected draft and elevation checks | Recheck the current session before using sensitive controls. The elevation deadline also triggers a check while visible. |
 | Compliance overview, device posture, benchmarks, policies, OS updates, baseline, conformance, remediation and maintenance windows | Manual | These reports and controls depend on an evaluation or a selected population. |

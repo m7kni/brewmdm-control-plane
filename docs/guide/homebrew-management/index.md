@@ -111,12 +111,15 @@ and batch number to see the device outcomes. The totals above the table
 always cover the whole campaign, including devices waiting for later stages.
 
 In **Activity > Operations**, filter **State** by **Completed with failures**
-to find finished operations with at least one failed device. The Dashboard
+to find finished operations with at least one failed device. Home
 also links to operations completed with failures in the 24 hours ending at the
 count's observation time. An operation's target outcomes group visible failures
 by cause and platform, including devices on other pages. Review the cause and
 any advice before retrying. The retry confirmation warns when the recorded
 policy is unchanged for every device in a failure group.
+
+Target outcomes show a device's current name when it is available and your `fleet.read` access covers it;
+otherwise they show its ID. Use **Device actions > Copy device ID** to copy the ID.
 
 On a finished operation, a person with `operations.create` can choose **Retry**
 on a failed or expired device, or retry all failed and expired targets from the
