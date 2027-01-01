@@ -215,6 +215,25 @@ test('choosing a platform keeps a method it has and otherwise opens the manual p
   })
 })
 
+test('Add a device starts with the situation and puts the result and requirement before the selected steps', () => {
+  const first = render('')
+  assert.match(first, /What are you adding\?/)
+  assert.match(first, /Bought through Apple or a reseller/)
+  assert.match(first, /Already in use/)
+  assert.match(first, /No Apple Business account/)
+  assert.match(first, /Linux/)
+  assert.doesNotMatch(first, /Download macOS enrolment profile/)
+
+  const noAccount = render('?platform=mac&method=profile')
+  assert.match(noAccount, /MDM only/)
+  assert.ok(
+    noAccount.indexOf('Check the Apple push certificate') <
+      noAccount.indexOf('Download the profile below.'),
+  )
+  assert.doesNotMatch(noAccount, /Enrol a Mac with the agent/)
+  assert.doesNotMatch(noAccount, /<p[^>]*>Method<\/p>/)
+})
+
 test('the first screen asks for a platform and has no second tab strip or Mac-only prose', () => {
   const markup = render('')
   assert.match(markup, /<h1[^>]*>Add a device<\/h1>/)
