@@ -3,7 +3,7 @@ kind: explanation
 reader: operator
 ---
 
-# Containment is not automatic uninstall or breach clearance
+# Homebrew containment, clearance and uninstall
 
 A denied package appearing after an operation is not evidence that policy has
 an automatic cleanup step. A later operation reported as contained does not
@@ -36,9 +36,14 @@ then the compliance read-back for the resulting containment condition. The
 explains those separate views. The compliance projection is not package
 inventory and cannot establish that a particular package was uninstalled.
 
-Do not infer a remediation or clearance procedure from a successful later
-operation. Owner remediation or acknowledgement remains a separate future
-contract; this page supplies no uninstall or breach-reset recipe.
+An Owner or Admin can [review and clear the recorded breach](../homebrew-policy-enforcement.md#review-and-clear-a-breach).
+The review shows the exact run, the package changes, the latest applicable
+inventory and changes to smart group membership. Clearance requires a reason
+and keeps the original run and the decision in history. A later breach or
+unknown result makes the device non-compliant again.
+
+Clearing a breach updates fleet compliance and can change targeting. Package
+cleanup is a separate operation. Check inventory for any package still installed.
 
 ## Scope and non-guarantees
 

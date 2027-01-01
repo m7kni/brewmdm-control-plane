@@ -111,7 +111,7 @@ func compliancePosture(ctx context.Context, tx pgx.Tx, window Window, scope repo
 SELECT
   count(*) FILTER (WHERE state.status = 'compliant')::bigint,
   count(*) FILTER (WHERE state.status = 'non-compliant')::bigint,
-  count(*) FILTER (WHERE state.device_id IS NULL)::bigint
+  count(*) FILTER (WHERE state.device_id IS NULL OR state.status = 'not-evaluated')::bigint
 FROM managed_endpoints endpoint
 LEFT JOIN device_homebrew_compliance_state state ON state.device_id = endpoint.id
 WHERE endpoint.status = 'active'`
@@ -127,9 +127,17 @@ WHERE endpoint.status = 'active'`
 	rows = append(rows, row("summary", "compliant", compliant, "nonCompliant", nonCompliant, "unknown", unknown))
 
 	reasonsQuery := `
-SELECT state.latest_outcome, count(*)::bigint
+SELECT breach.outcome, count(*)::bigint
 FROM device_homebrew_compliance_state state
 JOIN managed_endpoints endpoint ON endpoint.id = state.device_id
+JOIN LATERAL (
+    SELECT report.outcome
+    FROM homebrew_containment_reports report
+    WHERE report.device_id = state.device_id AND report.accepted_at = state.last_violation_at
+      AND report.outcome IN ('containment-breach', 'containment-unknown')
+    ORDER BY report.execution_id
+    LIMIT 1
+) breach ON true
 WHERE endpoint.status = 'active' AND state.status = 'non-compliant'`
 	var reasonsArgs []any
 	if scope.restricted {
@@ -137,8 +145,8 @@ WHERE endpoint.status = 'active' AND state.status = 'non-compliant'`
 		reasonsArgs = []any{scope.userID, scope.qualified}
 	}
 	reasons, err := tx.Query(ctx, reasonsQuery+`
-GROUP BY state.latest_outcome
-ORDER BY state.latest_outcome COLLATE "C"`, reasonsArgs...)
+GROUP BY breach.outcome
+ORDER BY breach.outcome COLLATE "C"`, reasonsArgs...)
 	if err != nil {
 		return nil, err
 	}

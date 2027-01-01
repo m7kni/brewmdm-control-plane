@@ -91,6 +91,46 @@ func TestServiceReadProjectsCompliantAndStickyNonCompliantState(t *testing.T) {
 	}
 }
 
+func TestReadIdentifiesTheBreachAfterALaterContainedRun(t *testing.T) {
+	t.Parallel()
+	h := startComplianceSchema(t)
+	ctx := t.Context()
+	owner := seedComplianceOwner(ctx, t, h, "owner", "general", "active", "live")
+	pool := h.ApplicationPool()
+	device := seedComplianceDevice(ctx, t, h, owner.UserID)
+	breach := seedComplianceReport(ctx, t, h, device, "containment-breach")
+	contained := seedComplianceReport(ctx, t, h, device, "executed-contained")
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO device_homebrew_compliance_state(
+			device_id, status, first_violation_at, last_violation_at, latest_execution_id, latest_outcome, updated_at
+		)
+		SELECT $1, 'non-compliant', breach.accepted_at, breach.accepted_at, clean.execution_id, clean.outcome, clean.accepted_at
+		FROM homebrew_containment_reports breach JOIN homebrew_containment_reports clean USING (device_id)
+		WHERE breach.device_id=$1 AND breach.execution_id=$2 AND clean.execution_id=$3`, device, breach, contained); err != nil {
+		t.Fatal(err)
+	}
+	result, err := NewService(pool, nil).Read(ctx, owner, device)
+	if err != nil || result.Status != "non-compliant" || result.LatestExecutionID == nil || *result.LatestExecutionID != contained {
+		t.Fatalf("latest contained run and sticky status were not retained: %v", err)
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var projected struct {
+		LatestViolation *struct {
+			ExecutionID string `json:"executionId"`
+			Outcome     string `json:"outcome"`
+		} `json:"latestViolation"`
+	}
+	if err := json.Unmarshal(raw, &projected); err != nil {
+		t.Fatal(err)
+	}
+	if projected.LatestViolation == nil || projected.LatestViolation.ExecutionID != breach || projected.LatestViolation.Outcome != "containment-breach" {
+		t.Fatal("Homebrew compliance did not identify the breach that keeps the device non-compliant")
+	}
+}
+
 func TestServiceReadRevalidatesOwnerAuthorityAndDeviceExistence(t *testing.T) {
 	t.Parallel()
 	harness := startComplianceSchema(t)

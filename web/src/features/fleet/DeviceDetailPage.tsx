@@ -48,7 +48,7 @@ import {
   RecordTabGroup,
   RecordTabGroups,
 } from '../device-record/RecordTabGroups'
-import { AgentOverviewSide } from './agent-overview-side'
+import { AgentOverview } from './agent-overview-side'
 import { mayReviewLinks, SuggestedLinkReview } from './SuggestedLinks'
 import {
   recordSectionAt,
@@ -705,15 +705,7 @@ export function DeviceDetailPage() {
             tab !== 'overview' ? (
               contents
             ) : (
-              <div className="device-record__overview">
-                <div className="device-record__overview-main">{contents}</div>
-                <aside
-                  className="device-record__overview-side"
-                  aria-label="Device summary"
-                >
-                  <AgentOverviewSide workspace={workspace} />
-                </aside>
-              </div>
+              <AgentOverview workspace={workspace}>{contents}</AgentOverview>
             )
           if (mdmVisit === null) return agent
           return (
