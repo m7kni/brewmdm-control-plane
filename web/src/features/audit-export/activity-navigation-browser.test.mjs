@@ -219,6 +219,69 @@ test('a fleet Audit reader with scoped operations can read events without export
   )
 })
 
+test('an Audit reader filters sign-in names without guessing unnamed actors', async () => {
+  const name = 'Fixture Sign-In Person'
+  const deletedActor = '22222222-2222-4222-8222-222222222222'
+  const eventType = 'user.authenticated'
+  const named = {
+    ...auditEvent(eventType, 'fixture-sso-event', fixtureUser),
+    actorUserName: name,
+  }
+  const unnamed = auditEvent(eventType, 'fixture-removed-event', deletedActor)
+  const timelineActors = []
+  await withConsole(
+    ['audit.read'],
+    (url) => {
+      if (url.pathname === timelinePath) {
+        const actor = url.searchParams.get('actor')
+        timelineActors.push(actor)
+        return {
+          json: {
+            items: actor === fixtureUser ? [named] : [named, unnamed],
+            hasMore: false,
+            windowTruncated: false,
+            windowToken: 'fixture-window',
+            nextCursor: '',
+          },
+        }
+      }
+      if (url.pathname === '/api/v1/audit-events/people')
+        return {
+          json: {
+            items:
+              url.searchParams.get('q') === 'sign-in pers'
+                ? [{ id: fixtureUser, name }]
+                : [],
+          },
+        }
+      if (url.pathname === '/api/v1/audit-events/export-event-types')
+        return { json: { items: [eventType] } }
+    },
+    async (page, origin) => {
+      await page.goto(origin + auditPath)
+      const table = page.getByRole('table', { name: 'Audit event timeline' })
+      await expect(table.getByText(name, { exact: true })).toBeVisible()
+      await expect(
+        table.getByText('Person (name unavailable)', { exact: true }),
+      ).toBeVisible()
+      const person = page.getByRole('searchbox', { name: 'Find a person' })
+      await person.fill('sign-in pers')
+      await page
+        .getByRole('combobox', { name: 'Actor', exact: true })
+        .selectOption({ label: name })
+      await page.getByRole('button', { name: 'Apply actor' }).click()
+      await expect(
+        table.getByText('Person (name unavailable)', { exact: true }),
+      ).toHaveCount(0)
+      await expect(table.getByText(name, { exact: true })).toBeVisible()
+      assert.equal(timelineActors.at(-1), fixtureUser)
+      assert.equal(new URL(page.url()).searchParams.get('actor'), fixtureUser)
+      assert.ok(!page.url().includes('sign-in+pers'))
+    },
+    { role: 'auditor', ownerAuthority: false },
+  )
+})
+
 test(
   'the Audit log shows local command outcomes from the reporting device',
   { timeout: 60_000 },
