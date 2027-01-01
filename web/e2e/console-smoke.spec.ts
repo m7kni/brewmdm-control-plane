@@ -10270,7 +10270,10 @@ for (const latestRepliesFirst of [false, true]) {
   })
 }
 
-async function installVerifiedMac(page: Page) {
+async function installVerifiedMac(
+  page: Page,
+  options: { readonly ade?: boolean } = {},
+) {
   const enrolmentId = '90909090-9090-4090-8090-909090909090'
   const enrolment = {
     ...mdmDetailFixture.enrolment,
@@ -10278,6 +10281,7 @@ async function installVerifiedMac(page: Page) {
     platform: 'macos',
     modelFamily: 'Mac',
     correlation: 'verified',
+    ...options,
   }
   const detail = {
     ...mdmDetailFixture,
@@ -10297,6 +10301,7 @@ async function installVerifiedMac(page: Page) {
     reverse: device.id as string | undefined,
     identityStatus: 200,
     detailStatus: 200,
+    enrolmentState: 'active' as 'active' | 'retired' | 'checked-out',
   }
   await page.route(
     (url) =>
@@ -10314,18 +10319,23 @@ async function installVerifiedMac(page: Page) {
       const eligibility =
         new URL(route.request().url()).searchParams.get('view') ===
         'eligibility'
+      const observed = {
+        ...enrolment,
+        state: proof.enrolmentState,
+        ...(proof.enrolmentState === 'active' ? {} : { inactivity: undefined }),
+      }
       return route.fulfill({
         status: eligibility ? 200 : proof.detailStatus,
         json: eligibility
           ? {
-              enrolment,
+              enrolment: observed,
               actions: detail.actions,
               lostMode: null,
               ...(proof.reverse
                 ? { verifiedAgentDeviceId: proof.reverse }
                 : {}),
             }
-          : detail,
+          : { ...detail, enrolment: observed },
       })
     },
   )
@@ -10511,6 +10521,199 @@ for (const scope of ['fleet', 'group'] as const) {
     ).toBeVisible()
     await expect(page).toHaveURL(`${localOrigin}${native}`)
     await expect(connections).toHaveCount(0)
+  })
+}
+
+for (const action of ['retire', 'release'] as const) {
+  test(`embedded MDM ${action} keeps a receipt after the pairing ends`, async ({
+    page,
+  }) => {
+    await installConsole(page, { signedInOwner: true })
+    const { proof, enrolmentId } = await installVerifiedMac(page, {
+      ade: false,
+    })
+    const retired = action === 'retire'
+    const path = retired
+      ? 'enrolment-retirements'
+      : 'enrolment-channel-releases'
+    const responseMessage = retired ? 'Enrolment retired.' : 'Channel released.'
+    let releaseResponse!: () => void
+    const response = new Promise<void>((resolve) => {
+      releaseResponse = resolve
+    })
+    let recordPost!: () => void
+    const posted = new Promise<void>((resolve) => {
+      recordPost = resolve
+    })
+    const keys: string[] = []
+    let currentOwner = owner
+    await page.route('**/api/v1/session', (route) =>
+      route.fulfill({
+        headers: { 'Set-Cookie': csrfCookie },
+        json: { ...currentOwner, capabilities: roleCapabilities.owner },
+      }),
+    )
+    await page.route('**/api/v1/session/refresh', (route) =>
+      route.fulfill({
+        json: {
+          session: { ...currentOwner, capabilities: roleCapabilities.owner },
+        },
+      }),
+    )
+    await page.route(`**/api/v1/mdm/${path}`, async (route) => {
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toEqual({ enrolmentId })
+      keys.push(route.request().headers()['idempotency-key'] ?? '')
+      recordPost()
+      if (!retired) await response
+      return route.fulfill({
+        json: {
+          schemaVersion: 1,
+          receipt: retired
+            ? {
+                retirementId: '55555555-5555-4555-8555-555555555555',
+                retiredByOwnerUserId: owner.userId,
+                retiredAt: '2026-10-25T09:00:00Z',
+                targetEnrolmentId: enrolmentId,
+                enrolmentIds: [enrolmentId],
+                publicState: 'retired',
+                identityDisposition: 'retired-enrolment-denied',
+                identityCount: 1,
+                lineageCount: 1,
+                parkedCommandCount: 0,
+              }
+            : {
+                releaseId: '55555555-5555-4555-8555-555555555555',
+                releasedByOwnerUserId: owner.userId,
+                releasedAt: '2026-10-25T09:00:00Z',
+                targetEnrolmentId: enrolmentId,
+                enrolmentCount: 1,
+                publicState: 'released',
+              },
+        },
+      })
+    })
+    const poll = () =>
+      page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    const connections = page.getByRole('list', { name: 'Connections' })
+    const embedded = page.getByRole('region', { name: 'MDM record evidence' })
+    const receipt = page.getByRole('status', { name: 'MDM lifecycle receipt' })
+    try {
+      await page.goto(`/devices/${device.id}?tab=overview&returnTo=%2Fdevices`)
+      await expect(connections).toBeVisible()
+      const lifecycle = embedded.getByRole('region', {
+        name: 'Re-enrolment and retirement',
+      })
+      await lifecycle
+        .getByRole('button', {
+          name: retired ? 'Retire' : 'Release for re-enrolment',
+          exact: true,
+        })
+        .click()
+      const dialog = page.getByRole('dialog', {
+        name: retired ? /^Retire /u : /^Release /u,
+      })
+      await expect(dialog).toContainText(enrolmentId)
+      expect(keys).toHaveLength(0)
+      const confirm = dialog.getByRole('button', {
+        name: retired ? 'Retire enrolment' : 'Release channel',
+        exact: true,
+      })
+      await confirm.click()
+      await posted
+      if (retired) {
+        await expect(
+          page.getByText(responseMessage, { exact: false }),
+        ).toBeVisible()
+      } else {
+        await expect(confirm).toBeDisabled()
+        await confirm.press('Enter')
+        expect(keys).toHaveLength(1)
+      }
+      proof.enrolmentState = retired ? 'retired' : 'checked-out'
+      proof.reverse = undefined
+      await poll()
+      await expect(connections).toHaveCount(0)
+      await expect(embedded).toHaveCount(0)
+      await expect(dialog).toBeHidden()
+      releaseResponse()
+      // The same successful response must be visible after an ended proof,
+      // including one that arrived while the embedded workspace was hidden.
+      await expect(
+        page.getByText(responseMessage, { exact: false }),
+      ).toBeVisible({ timeout: 2000 })
+      await expect(receipt).toContainText(enrolmentId)
+      await expect(receipt).toBeFocused()
+      expect(keys).toHaveLength(1)
+      expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/u)
+      await page
+        .getByRole('navigation', { name: 'Device record tabs' })
+        .getByRole('link', { name: 'Activity', exact: true })
+        .click()
+      await expect(receipt).toContainText(responseMessage)
+      if (retired) {
+        currentOwner = {
+          ...owner,
+          userId: '44334433-4433-4433-8433-443344334433',
+        }
+        const { menu } = await openConsoleSessionPanel(page)
+        await openConsoleSessionMenu(menu)
+        const refreshed = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === '/api/v1/session/refresh',
+        )
+        await menu
+          .getByRole('button', { name: 'Refresh session', exact: true })
+          .click()
+        await refreshed
+        await expect(receipt).toHaveCount(0)
+        await expect(page).toHaveURL(
+          (url) =>
+            url.pathname === `/devices/${device.id}` &&
+            url.searchParams.get('tab') === 'activity',
+        )
+      } else {
+        const other = {
+          ...device,
+          id: '22334455-2233-4233-8233-223344552233',
+          name: 'Other synthetic Mac',
+          deviceName: null,
+          logicalName: null,
+        }
+        await page.route(
+          (url) => url.pathname === '/api/v1/devices',
+          (route) =>
+            route.fulfill({
+              json: {
+                ...ownerReadResponseFixtures.listDevices,
+                items: [device, other],
+              },
+            }),
+        )
+        await page.route(`**/api/v1/devices/${other.id}`, (route) =>
+          route.fulfill({
+            json: {
+              ...other,
+              livenessEvaluation:
+                ownerReadResponseFixtures.listDevices.livenessEvaluation,
+            },
+          }),
+        )
+        await page
+          .getByRole('link', { name: 'Back to results', exact: true })
+          .click()
+        const otherLink = page.getByRole('link', {
+          name: other.name,
+          exact: true,
+        })
+        await expect(otherLink).toBeVisible()
+        await otherLink.click()
+        await expect(page).toHaveURL(new RegExp(`/devices/${other.id}`, 'u'))
+        await expect(receipt).toHaveCount(0)
+      }
+    } finally {
+      releaseResponse()
+    }
   })
 }
 
