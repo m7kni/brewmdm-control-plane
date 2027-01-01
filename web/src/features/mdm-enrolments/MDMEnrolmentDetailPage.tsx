@@ -1603,7 +1603,15 @@ function EnrolmentDetail({
     setLifecycleNotice('')
     void load('lifecycle')
   }
-  if (workspaceLink?.kind === 'verified' && !busy && destructive === null)
+  // A native action owns this history visit, including any lost response
+  // and retry key. A later pairing must not navigate away from its result.
+  if (
+    workspaceLink?.kind === 'verified' &&
+    !busy &&
+    destructive === null &&
+    notice === '' &&
+    lifecycleNotice === ''
+  )
     return (
       <Navigate
         replace

@@ -10306,9 +10306,43 @@ for (const scope of ['fleet', 'group'] as const) {
       await expect.poll(() => keys.length).toBe(2)
       expect(keys[0]).toBeTruthy()
       expect(keys[1]).toBe(keys[0])
+      // The native address is also usable while proof is unavailable.
+      reverse = undefined
+      await page.goto(native)
+      await expect(
+        page.getByText(/No unique verified agent connection/u),
+      ).toBeVisible()
+      await page.getByRole('button', { name: 'Actions', exact: true }).click()
+      await page
+        .getByRole('region', { name: 'Device actions' })
+        .getByRole('button', { name: 'Restart', exact: true })
+        .click()
+      await restart.click()
+      await expect(dialog.getByRole('status')).toContainText(
+        'The queue result is unknown.',
+      )
+      reverse = device.id
+      const paired = page.waitForResponse((response) =>
+        response.url().includes('/mdm?view=identity'),
+      )
+      await poll()
+      await paired
+      await expect(
+        page.getByText(/No unique verified agent connection/u),
+      ).toBeHidden()
+      await expect(dialog.getByRole('status')).toContainText(
+        'The queue result is unknown.',
+        { timeout: 2500 },
+      )
+      await expect(page).toHaveURL(localOrigin + native)
+      await restart.click()
+      await expect.poll(() => keys.length).toBe(4)
+      expect(keys[3]).toBeTruthy()
+      expect(keys[3]).toBe(keys[2])
     }
     forward = null
-    await page.goto(native)
+    if (scope === 'fleet') await page.reload()
+    else await page.goto(native)
     await expect(page).toHaveURL(`${localOrigin}${native}`)
     await expect(
       page.getByText(/No unique verified agent connection/u),
