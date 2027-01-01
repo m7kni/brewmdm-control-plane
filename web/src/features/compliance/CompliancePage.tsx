@@ -72,6 +72,7 @@ function sourceOf(rule: ComplianceRule): ComplianceSourceName {
 /** A count is null when the evidence this rule counts from could not be loaded. */
 interface OverviewRow {
   readonly rule: ComplianceRule
+  readonly ruleSet: RuleSetDefinition | undefined
   readonly passing: number | null
   readonly failing: number | null
   readonly unknown: number | null
@@ -119,6 +120,7 @@ function ruleRows(
             : null
     return {
       rule,
+      ruleSet: ruleSetDefinitions.find((set) => set.id === rule.ruleSet),
       sourceTime: sourceTime ?? null,
       stale,
       evaluationErrors,
@@ -204,6 +206,7 @@ export function RuleSetTable({
           ? `${definition.title}: devices passing, failing and unknown per rule`
           : 'Compliance findings by rule'
       }
+      layout={findingHref ? 'cards' : 'scroll'}
       rowKey={(row) => row.rule.key}
       rows={rows}
       columns={[
@@ -212,28 +215,55 @@ export function RuleSetTable({
           header: 'Rule',
           primary: true,
           render: (row) => (
-            <div className="flex min-w-0 flex-col gap-1">
-              <strong>{row.rule.label}</strong>
-              {findingHref ? (
-                <span className="text-ink-soft">
-                  {
-                    ruleSetDefinitions.find(
-                      (set) => set.id === row.rule.ruleSet,
-                    )?.title
-                  }
-                </span>
-              ) : null}
-              {row.rule.detail === null ? null : (
-                <span className="text-ink-soft">{row.rule.detail}</span>
+            <div
+              className={
+                findingHref
+                  ? 'flex flex-wrap items-center gap-x-2 gap-y-1'
+                  : 'flex min-w-0 flex-col gap-1'
+              }
+            >
+              {findingHref && row.ruleSet ? (
+                <details>
+                  <summary className="cursor-pointer">
+                    <strong>{row.rule.label}</strong>
+                  </summary>
+                  <p className="text-ink-soft max-w-prose">
+                    {row.rule.detail ?? row.ruleSet.description}
+                  </p>
+                </details>
+              ) : (
+                <>
+                  <strong>{row.rule.label}</strong>
+                  {row.rule.detail === null ? null : (
+                    <span className="text-ink-soft">{row.rule.detail}</span>
+                  )}
+                </>
               )}
               {row.unsetDelays.map((platform) => (
-                <Link key={platform} to={updateDelayHref(platform)}>
+                <Link
+                  key={platform}
+                  to={updateDelayHref(platform)}
+                  className="text-xs"
+                >
                   {platformLabel(platform)} update delay is not set
                 </Link>
               ))}
             </div>
           ),
         },
+        ...(findingHref
+          ? [
+              {
+                key: 'ruleSet' as const,
+                header: 'Rule set',
+                render: (row: OverviewRow) => (
+                  <span className="text-ink-soft text-xs md:whitespace-nowrap">
+                    {row.ruleSet?.title}
+                  </span>
+                ),
+              },
+            ]
+          : []),
         ...complianceOutcomes.map((outcome) => ({
           key: outcome,
           header: complianceOutcomeLabels[outcome],
@@ -249,7 +279,7 @@ export function RuleSetTable({
                 />
                 {findingHref && row[outcome] > 0 && outcome !== 'passing' ? (
                   <Link
-                    className="block"
+                    className="ml-2"
                     to={findingHref(row.rule.key, outcome)}
                     aria-label={`Inspect ${outcome} devices for ${row.rule.label}`}
                   >
@@ -279,7 +309,7 @@ function FindingEvidence({ row }: { readonly row: OverviewRow }) {
   if (row.passing + row.failing + row.unknown === 0)
     return <span>No device results</span>
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {row.failing > 0 ? <span>{row.failing} failed</span> : null}
       {row.stale > 0 ? <span>{row.stale} stale</span> : null}
       {row.evaluationErrors > 0 ? (
@@ -292,9 +322,11 @@ function FindingEvidence({ row }: { readonly row: OverviewRow }) {
         <span>{row.passing} passed</span>
       ) : null}
       {row.sourceTime === null ? (
-        <span className="text-ink-soft">Source time unavailable</span>
+        <span className="text-ink-soft text-xs md:whitespace-nowrap">
+          Source time unavailable
+        </span>
       ) : (
-        <span className="text-ink-soft">
+        <span className="text-ink-soft text-xs md:whitespace-nowrap">
           {row.rule.key.startsWith('posture.')
             ? 'Evaluated '
             : row.rule.key.startsWith('conformance.')
@@ -388,16 +420,18 @@ function ReadableCompliancePage() {
       actions={<RefreshButton disabled={refreshing} onClick={query.reload} />}
       filters={
         <FilterBar label="Compliance rule filters">
-          <Field id="compliance-search" label="Search rules">
-            <input
-              type="search"
-              value={termDraft}
-              onChange={(event) => {
-                const next = event.currentTarget.value
-                changeFilters({ q: next }, writeTerm(next))
-              }}
-            />
-          </Field>
+          <div className="min-w-0 md:whitespace-nowrap">
+            <Field id="compliance-search" label="Search rules">
+              <input
+                type="search"
+                value={termDraft}
+                onChange={(event) => {
+                  const next = event.currentTarget.value
+                  changeFilters({ q: next }, writeTerm(next))
+                }}
+              />
+            </Field>
+          </div>
           <Field id="compliance-rules" label="Show rules">
             <NativeSelect
               value={show}

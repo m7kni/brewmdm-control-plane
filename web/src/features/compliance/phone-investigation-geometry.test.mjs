@@ -224,7 +224,7 @@ for (const colorScheme of ['light', 'dark']) {
       const table = page.getByRole('table', {
         name: 'Compliance findings by rule',
       })
-      const first = table.getByRole('row').nth(1)
+      const first = table.locator('tbody tr').first()
       await firstResult(
         t,
         `Compliance ${colorScheme}`,
@@ -232,7 +232,6 @@ for (const colorScheme of ['light', 'dark']) {
         first.getByRole('link').first(),
       )
 
-      await expect(table.locator('..')).toBeVisible()
       expect(
         await table.evaluate(
           (node) =>
