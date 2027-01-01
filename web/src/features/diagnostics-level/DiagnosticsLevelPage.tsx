@@ -36,6 +36,7 @@ import {
 } from '../../components'
 import { useAddressDraft } from '../../lib/use-applied-draft'
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
   DiagnosticsTargetPicker,
@@ -502,9 +503,10 @@ export function DiagnosticsLevelPage() {
             <h2>Fleet default</h2>
             {!mayReadFleet ? (
               <p>
-                Fleet default diagnostics levels require fleet-wide access. You
-                can inspect and set overrides for your assigned groups and
-                devices below.
+                Fleet default diagnostics levels require fleet-wide access.{' '}
+                {mayManageScoped
+                  ? 'You can inspect and set overrides for your assigned groups and devices below.'
+                  : 'You can inspect overrides for your assigned groups and devices below.'}
               </p>
             ) : fleet !== null ? (
               <FactList
@@ -901,6 +903,7 @@ export function DiagnosticsOverridesTable({
     entry: DiagnosticsOverrideEntry,
   ) => void
 }) {
+  const canOpenDevice = consoleLinkVisible('fleet-device', useCapabilities())
   if (!ready)
     return loading ? <Skeleton label="Loading diagnostics overrides" /> : null
 
@@ -938,10 +941,10 @@ export function DiagnosticsOverridesTable({
       sortKey: 'name',
       primary: true,
       render: (entry) =>
-        entry.scope === 'device' ? (
+        entry.scope === 'device' && canOpenDevice ? (
           <Link
             className="diagnostics-level__link"
-            to={`/devices/${encodeURIComponent(entry.id)}`}
+            to={consoleHref('fleet-device', { deviceId: entry.id })}
           >
             {entry.name}
           </Link>

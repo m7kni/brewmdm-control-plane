@@ -117,7 +117,7 @@ export function patcherDomainRefusalMessage(
     cause.status === 400 &&
     cause.code === 'invalid-request' &&
     cause.detail === 'reserved-patcher-domain'
-    ? "A profile or custom preference can't carry patcher settings. Use the App Auto-Patch settings in Settings, Third-Party-Patcher instead."
+    ? "A profile or custom preference can't carry patcher settings. Open Software > Third-Party-Patcher to change App Auto-Patch settings."
     : null
 }
 

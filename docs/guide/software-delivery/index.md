@@ -49,7 +49,7 @@ the assignment already gives permission.
 
 ## Managed signed macOS packages
 
-Start in **Library > Signed packages** when you want a repeatable MDM delivery
+Start in **Software > Signed packages** when you want a repeatable MDM delivery
 of a signed `.pkg`. Admission verifies the installer against a trusted publisher
 and saves an immutable revision. Approval applies to that exact revision;
 promotion makes an approved revision the one that following assignments use.
@@ -206,7 +206,7 @@ that displays `ManagedAppView`.
 2. For new account-driven enrolments, also enter the numeric
    [App Store ID](../../mdm-enrolment-profile.md#name-the-management-app-at-account-driven-enrolment)
    from the same record. This leaves existing enrolments unchanged.
-3. In **Library > Apps**, assign that app as **Required** through Apps and Books.
+3. In **Software > Apps**, assign that app as **Required** through Apps and Books.
    You need the chosen build to be available to your organisation through Apps
    and Books. Installing it from TestFlight alone does not confirm managed
    distribution.
@@ -231,7 +231,7 @@ before you choose **Register location**.
 
 1. Open the device's **Software** tab. Under **Apps and Books installs**,
    choose **Assign an app to this device**.
-2. In **Library > Apps**, choose **View details** for the app. Check the
+2. In **Software > Apps**, choose **View details** for the app. Check the
    selected device under **Direct device assignment**.
 3. Review **Automatic updates** and choose **Assign to this device**. This
    requests a licence and a Required install. Check the result on
@@ -244,7 +244,7 @@ to check and confirm removal separately.
 
 ### Assign to groups
 
-In **Library > Apps**, open **View details** for an app, select the groups
+In **Software > Apps**, open **View details** for an app, select the groups
 and choose the install mode.
 For a new eligible **Required** assignment,
 **Allocate licences for these groups** is selected.
@@ -333,7 +333,7 @@ own declaration, check [how a version pin affects updates](#author-a-managed-app
 On an eligible iPhone or iPad, use a managed build of BrewMDM that includes
 **Search apps** to find an offer by name.
 
-1. In **Library > Apps**, assign the app you want to offer as **Optional** to a
+1. In **Software > Apps**, assign the app you want to offer as **Optional** to a
    [group containing the eligible device](#assign-to-groups). Check that the
    device has a confirmed licence for that app, separately from its licence
    for the management app.
@@ -403,7 +403,7 @@ offer. A required assignment is not held back by this version requirement.
 
 ### Author a managed app declaration
 
-In **Library > Apps**, choose **Add a managed app** to write the declaration
+In **Software > Apps**, choose **Add a managed app** to write the declaration
 instead of using a catalogue assignment. For either `AppStoreID` or `BundleID`,
 set `InstallBehavior.License.Assignment` to `Device` or `User` to match the
 licence already assigned through Apps and Books. This field does not allocate a
@@ -435,7 +435,7 @@ User Enrollment, Apple always removes managed apps when enrolment ends.
 An app sent as a declaration
 loses its declaration, and Apple removes a declaratively managed app when its
 declaration is removed. That is also how you remove such an app: uninstalling
-from **Library > Apps** refuses while an assignment of the app covers the device,
+from **Software > Apps** refuses while an assignment of the app covers the device,
 and names the group to change. An assignment, declaration or licence change for a
 different app does not block an uninstall once Apple has confirmed that app's
 bundle identifier. The licence count is per device or Managed Apple Account.
@@ -451,7 +451,7 @@ An Owner or Admin with `device.destructive` can request a separate uninstall.
 This leaves assignments and licences in place. A Required or Optional
 assignment can block the uninstall.
 
-1. In **Library > Apps**, choose **Uninstall managed app** and enter the
+1. In **Software > Apps**, choose **Uninstall managed app** and enter the
    **App bundle identifier**.
 2. For **One device**, enter its **MDM enrolment ID**. For **Device group**,
    select the group or enter its ID if the picker is unavailable.

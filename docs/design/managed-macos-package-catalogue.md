@@ -122,7 +122,7 @@ distribution can use the separate vendor HTTPS import. A mutable installer endpo
 the metadata; refuse the package unless its signed app version exactly matches the checked
 version.
 
-In Library → Signed packages, operators can check metadata without downloading an installer.
+In **Software > Signed packages**, operators can check metadata without downloading an installer.
 Release check history distinguishes that observation from staging, which checks the feed again
 and verifies the actual package. Recent outcomes are shown with the source host and check time.
 For an item without a reviewed source, an operator can save a public HTTPS installer URL and

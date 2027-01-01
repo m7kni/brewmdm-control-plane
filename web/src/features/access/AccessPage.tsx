@@ -156,7 +156,7 @@ export const accessSectionReads: Readonly<
   'api-tokens': [],
 }
 
-// Pre-authorised enrolments moved to Devices > Enrolment > Pre-authorisations;
+// Pre-authorised enrolments moved to Enrolment > Pre-authorisations;
 // the router sends the old `?tab=authorisations` links there.
 export function accessTabs(
   section: AccessSettingsSection = 'people-and-roles',

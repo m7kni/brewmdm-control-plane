@@ -422,6 +422,7 @@ export function CompliancePage() {
 }
 
 function ReadableCompliancePage() {
+  const canAddDevice = consoleLinkVisible('fleet-enrollment', useCapabilities())
   const query = useConsoleQuery<OverviewRead>({
     key: 'compliance-overview',
     load: loadOverview,
@@ -506,7 +507,9 @@ function ReadableCompliancePage() {
               title="No devices to measure"
               description="Compliance appears once a device enrols and reports."
               action={
-                <Link to={consoleHref('fleet-enrollment')}>Add a device</Link>
+                canAddDevice ? (
+                  <Link to={consoleHref('fleet-enrollment')}>Add a device</Link>
+                ) : undefined
               }
             />
           ),

@@ -254,7 +254,7 @@ This follows [Apple's enrolment profile replacement rules](https://developer.app
 It does not apply to ADE, User Enrollment or profiles without an issuance
 receipt and matching renewal template.
 
-In the console, go to **Devices > MDM-only enrolments**, open the record and
+In the console, go to **Enrolment > MDM-only enrolments**, open the record and
 look under **Details** on the **Overview** tab. **Replace with ACME** is shown
 only when the server reports an eligible identity and your Owner session holds
 `identity.manage`. Nothing is sent until you choose **Queue ACME replacement**.
@@ -299,7 +299,7 @@ same record when BrewMDM can verify the previous holder. Otherwise an Owner or
 Admin must approve the return, including for a link without sign-in. A profile
 issued directly by an Owner needs no separate approval.
 
-Go to **Devices > MDM-only enrolments > Refused re-enrolments**. Choose **View
+Go to **Enrolment > MDM-only enrolments > Refused re-enrolments**. Choose **View
 refusal details** and verify the device and request with the person enrolling
 it. Choose **Approve re-enrolment**, confirm your sign-in if asked and choose
 **Approve once**. Approval applies only to that request and that checkout or
@@ -394,7 +394,7 @@ retirement covered stays denied: those identities are revoked at that moment.
 The returned enrolment can be retired again, with its own receipt.
 
 The console offers the release without devtools. The MDM enrolment detail page
-(Devices, then MDM-only enrolments, then the enrolment) shows **Release for
+(**Enrolment > MDM-only enrolments**, then the enrolment) shows **Release for
 re-enrolment** and **Retire** to a session holding `identity.manage`. Each opens a
 confirmation that names the enrolment, the channel it affects and what is not
 undone. The server requires a current Owner session from the configured identity

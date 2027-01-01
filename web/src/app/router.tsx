@@ -54,7 +54,7 @@ function EffectivePolicyRoute({ Page }: { readonly Page: typeof import('../featu
 
 /**
  * Settings hosts Access sections as separate tabs; old `?tab=` links follow
- * them. Old Access `?tab=authorisations` links open Devices > Enrolment >
+ * them. Old Access `?tab=authorisations` links open Enrolment >
  * Pre-authorisations first.
  */
 function SettingsAccessRoute({ section, Page }: { readonly section: 'people-and-roles' | 'authentication' | 'api-tokens'; readonly Page: typeof import('../features/access/AccessPage').AccessPage }) {

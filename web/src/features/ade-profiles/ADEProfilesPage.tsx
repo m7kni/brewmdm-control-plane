@@ -1614,7 +1614,7 @@ type ProfileAuthority = {
   readonly manageRefused: boolean
 }
 
-/** Devices > Enrolment > Automated > Profiles. Connecting a token stays out. */
+/** Enrolment > Automated > Profiles. Connecting a token stays out. */
 export function ADEProfilesPage({
   api,
   ade,

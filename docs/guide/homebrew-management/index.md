@@ -111,7 +111,7 @@ for devices left out at creation. Before retrying, follow the
 
 ## Declare package lists in Brewfiles
 
-Use **Library > Brewfiles** when you want a reviewable package list for the
+Use **Software > Brewfiles** when you want a reviewable package list for the
 fleet, a group or a device. Under **Deployment scope**, choose **Fleet default**,
 **One saved group** or **One device**. The fleet default is selected for a new
 Brewfile and applies to current and future devices where no more specific target

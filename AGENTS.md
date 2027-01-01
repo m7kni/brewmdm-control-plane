@@ -155,7 +155,7 @@ device fixtures, or Settings eligibility, and when diagnosing a 400 or 401.
 A console feature that compiles and passes tests may still be unreachable. Prove the entry point
 resolves (route, nav item, link), not just that the page renders when navigated to directly.
 
-With MDM configured, Devices > Automated > Manage ADE token uses six onboarding routes.
+With MDM configured, Enrolment > Automated > Manage ADE token uses six onboarding routes.
 Keep `TestADEOnboardingProductionRoutes` and `TestADEOnboardingRealHTTPServiceClientLifecycle` green.
 Use synthetic material for upload, refusal and activation proof. A browser fixture cannot establish CMS
 qualification or provider behaviour. Never replace a live ADE token for a deployment check.

@@ -280,7 +280,7 @@ macOS does not come with the tools, and a run never installs them. Without them 
 
 To see whether a Mac has the tools, open the Mac, then its **Inventory** tab, and read **Command Line Tools**.
 
-BrewMDM does not install the tools. **Library**, then **Signed packages** holds installers that put an app on a Mac, and the
+BrewMDM does not install the tools. **Software > Signed packages** holds installers that put an app on a Mac, and the
 tools are not an app. Install them in one of these ways:
 
 - On the Mac, run `xcode-select --install` in Terminal and follow the prompts.
@@ -365,7 +365,7 @@ agent credential and its issuer.
 
 ## Third-Party-Patcher profile
 
-Use **Settings > All settings > Third-Party-Patcher** to roll out App Auto-Patch.
+Use **Software > Third-Party-Patcher** to roll out App Auto-Patch.
 It updates selected apps already on a Mac. To install an app for the first time,
 see [software delivery](guide/software-delivery/index.md). **Previous provider**
 only keeps profile revisions. Publishing there sends nothing to Macs.
@@ -387,7 +387,7 @@ you review and assign it again.
 1. Check **App Auto-Patch assignments**. Rollout starts off. If it is already on,
    confirming an assignment starts delivery to eligible Macs.
 2. Approve the [definitions package](#app-auto-patch-definitions-package) and
-   the reviewed App Auto-Patch installer before assigning Macs. In **Library >
+   the reviewed App Auto-Patch installer before assigning Macs. In **Software >
    Signed packages**, use the **App Auto-Patch** delivery route for the title
    to update. Changing the route alone assigns nothing.
 3. Under **Preview**, choose a **Proposed device group**, add the catalogue titles

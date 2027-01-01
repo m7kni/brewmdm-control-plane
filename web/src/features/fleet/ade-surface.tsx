@@ -853,7 +853,7 @@ function ADERead({
   const { page, fallback } = useADERead(requestKey, load)
   return page ? <ADEObservation page={page} /> : fallback
 }
-// The Automated body of Devices > Enrolment. Each record opens its
+// The Automated body of Enrolment. Each record opens its
 // pre-enrolment state. Token setup does not require an existing record.
 export function ADEDevicesBody({
   api,

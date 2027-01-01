@@ -32,7 +32,7 @@ the editor or other panels around it.
 | Operations, campaigns, their detail pages and agent releases including release detail | Live | Devices report in batches. Finished operation and campaign details stop. Lists recheck their first page. |
 | Schedules, commands ledger, command analytics, reports, exports and audit history | Manual | These are saved plans or results for a chosen range. Device command history is live separately. |
 | Audit stream destination | Live | Delivery can fall behind or recover while the settings form is open. |
-| Library apps, selected managed app report | Live | One enrolment can confirm an installation. The target list is manual. |
+| **Software > Apps**, selected managed app report | Live | One enrolment can confirm an installation. The target list is manual. |
 | Library, configuration detail, declarations, profile import, packages, app catalogue, commands, scripts and Brewfiles | Manual | Editing and targeting use a reviewed version. |
 | Configuration builder and open account menu | Return for protected draft and elevation checks | Recheck the current session before using sensitive controls. The elevation deadline also triggers a check while visible. |
 | Compliance overview, device posture, benchmarks, policies, OS updates, baseline, conformance, remediation and maintenance windows | Manual | These reports and controls depend on an evaluation or a selected population. |

@@ -2430,11 +2430,11 @@ test('patcher settings in a profile are sent to their own page', async () => {
     parameter: 'PayloadType',
     domain: 'xyz.techitout.appAutoPatch',
     guidance:
-      'Use the App Auto-Patch settings in Settings, Third-Party-Patcher instead.',
+      'Open Software > Third-Party-Patcher to change App Auto-Patch settings.',
   })
   assert.equal(
     refusal.profileAPIErrorMessage(reserved),
-    "A profile or custom preference can't carry patcher settings. Use the App Auto-Patch settings in Settings, Third-Party-Patcher instead.",
+    "A profile or custom preference can't carry patcher settings. Open Software > Third-Party-Patcher to change App Auto-Patch settings.",
   )
 })
 
