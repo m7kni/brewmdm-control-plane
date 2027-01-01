@@ -633,3 +633,9 @@
     padding-inline: var(--space-2);
   }
 }
+
+@media (max-width: 63.99rem) {
+  .console-page-header:has(> .console-page-header__actions) > .console-page-header__text {
+    flex-basis: 100%;
+  }
+}

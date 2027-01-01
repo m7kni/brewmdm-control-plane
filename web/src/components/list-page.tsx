@@ -43,6 +43,11 @@ export function ListPage({
       <PageHeader
         {...header}
         inlineActions
+        titleDescription={
+          typeof header.description === 'string'
+            ? header.description
+            : undefined
+        }
         description={
           typeof header.description === 'string'
             ? undefined

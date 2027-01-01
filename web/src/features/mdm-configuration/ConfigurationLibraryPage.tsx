@@ -126,7 +126,7 @@ function libraryColumns(
             to={detailPath(item)}
             state={{ librarySearch }}
             className="console-row-name"
-            title={displayName(item)}
+            title={`${displayName(item)} · ${revisionText(item.revisionId)}`}
           >
             {displayName(item)}
           </Link>
@@ -186,7 +186,7 @@ function libraryColumns(
             aria-label={assignedText(item)}
           >
             {item.standingPlatforms?.length
-              ? 'All devices'
+              ? 'All devices (standing)'
               : item.layerAssignments &&
                   (item.layerAssignments.groups ||
                     item.layerAssignments.devices)

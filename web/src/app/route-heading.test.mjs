@@ -149,9 +149,23 @@ test(
     for (const { path, title, ready } of routes) {
       await t.test(path, async () => {
         await page.goto(`${origin}${path}`)
+        if (
+          [
+            '/library/configuration/import',
+            '/settings/service-certificates',
+          ].includes(path)
+        )
+          await page.getByRole('button', { name: 'About this page' }).click()
         await expect(page.getByText(ready).first()).toBeVisible({
           timeout: 20_000,
         })
+        if (
+          [
+            '/library/configuration/import',
+            '/settings/service-certificates',
+          ].includes(path)
+        )
+          await page.keyboard.press('Escape')
         await expect(page.getByRole('heading', { level: 1 })).toHaveText([
           title,
         ])
