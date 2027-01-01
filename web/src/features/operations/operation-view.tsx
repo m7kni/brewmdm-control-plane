@@ -218,7 +218,7 @@ export function OperationsTable({
         header: 'Operation',
         primary: true,
         render: (operation) => (
-          <div>
+          <div className="operation-list-name">
             <Link
               className="operations-page__link operations-page__operation-name"
               to={`/activity/operations/${encodeURIComponent(operation.operationId)}`}
@@ -231,11 +231,14 @@ export function OperationsTable({
                 </span>
               </span>
             </Link>
-            <IdentifierCopy
-              variant="ghost"
-              label="operation ID"
-              value={operation.operationId}
-            />
+            <details>
+              <summary> ID </summary>
+              <IdentifierCopy
+                variant="ghost"
+                label="operation ID"
+                value={operation.operationId}
+              />
+            </details>
             {operation.campaign === undefined ? null : (
               <Link
                 to={`/activity/campaigns/${encodeURIComponent(operation.campaign.campaignId)}`}
@@ -279,7 +282,28 @@ export function OperationsTable({
         key: 'targetCounts',
         header: 'Targets',
         render: (operation) => (
-          <OperationTargetProgress operation={operation} />
+          <details className="operation-list-progress">
+            <summary>
+              {operation.targetCounts.succeeded} succeeded ·{' '}
+              {operation.targetCounts.failed} failed ·{' '}
+              {operation.targetCounts.queued +
+                operation.targetCounts.offered +
+                operation.targetCounts.acknowledged +
+                operation.targetCounts.running}{' '}
+              pending
+              {operation.targetCounts.cancelled +
+                operation.targetCounts.targetAuthorityRevoked +
+                operation.targetCounts.expired >
+              0
+                ? ' · ' +
+                  (operation.targetCounts.cancelled +
+                    operation.targetCounts.targetAuthorityRevoked +
+                    operation.targetCounts.expired) +
+                  ' not run'
+                : null}
+            </summary>
+            <OperationTargetProgress operation={operation} />
+          </details>
         ),
       },
       {
@@ -288,7 +312,8 @@ export function OperationsTable({
         render: (operation) =>
           mayCancel && canCancelOperationSummary(operation) ? (
             <PublishedButton
-              variant="destructive"
+              variant="outline"
+              size="sm"
               onClick={() => onCancel(operation)}
               disabled={busy}
             >

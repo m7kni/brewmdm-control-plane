@@ -505,14 +505,14 @@ function OperationLists() {
         aria-pressed={operationsActive}
         onClick={() => setActiveList('operations')}
       >
-        Operations list
+        Operations<span className="sr-only"> list</span>
       </PublishedButton>
       <PublishedButton
         variant="outline"
         aria-pressed={!operationsActive}
         onClick={() => setActiveList('schedules')}
       >
-        Scheduled operations
+        Scheduled<span className="sr-only"> operations</span>
       </PublishedButton>
       <Link
         to="/activity?list=campaigns"

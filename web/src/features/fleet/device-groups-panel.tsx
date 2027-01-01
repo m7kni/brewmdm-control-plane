@@ -153,6 +153,7 @@ function GroupSearch({
     >
       <Field id="device-group-search" label="Search groups">
         <Input
+          placeholder="Search groups"
           value={searchDraft}
           onChange={(event) => setSearchDraft(event.target.value)}
         />
@@ -386,7 +387,12 @@ export function DeviceGroupsPanel({
       key: 'name',
       header: 'Group',
       render: (group) => (
-        <Link to={groupDetailPath(group.id)} state={listState}>
+        <Link
+          className="console-row-name"
+          title={group.name}
+          to={groupDetailPath(group.id)}
+          state={listState}
+        >
           {group.name}
         </Link>
       ),
@@ -429,7 +435,7 @@ export function DeviceGroupsPanel({
             key: 'diagnostics' as const,
             header: 'Actions',
             render: (group: DeviceGroup) => (
-              <div className="fleet-actions">
+              <div className="fleet-actions group-row-actions">
                 {canManage && group.ownership?.state !== 'code-owned' ? (
                   <Button
                     type="button"
@@ -438,14 +444,15 @@ export function DeviceGroupsPanel({
                     disabled={busy || createStep !== null}
                     onClick={() => openEditor(group.id)}
                   >
-                    Revise group<span className="sr-only"> {group.name}</span>
+                    Revise<span className="sr-only"> group {group.name}</span>
                   </Button>
                 ) : null}
                 {canOpenFleet ? (
                   <Link
                     to={consoleHref('fleet', undefined, { groupId: group.id })}
                   >
-                    View devices in {group.name}
+                    View devices
+                    <span className="sr-only"> in {group.name}</span>
                   </Link>
                 ) : null}
                 {canReadDiagnostics ? (
@@ -455,7 +462,8 @@ export function DeviceGroupsPanel({
                       target: group.id,
                     })}
                   >
-                    Diagnostics for {group.name}
+                    Diagnostics
+                    <span className="sr-only"> for {group.name}</span>
                   </Link>
                 ) : null}
               </div>
@@ -484,7 +492,14 @@ export function DeviceGroupsPanel({
     {
       key: 'description',
       header: 'Description',
-      render: (group) => group.description ?? 'No description',
+      render: (group) =>
+        group.description ? (
+          <span title={group.description} className="console-row-name">
+            {group.description}
+          </span>
+        ) : (
+          '—'
+        ),
     },
     {
       key: 'currentRevision',
@@ -1189,7 +1204,7 @@ export function DeviceGroupsPanel({
                 )
               }
             >
-              Download visible groups CSV
+              Download<span className="sr-only"> visible groups CSV</span>
             </Button>
             <MatchingExportButton
               input={{
@@ -1299,8 +1314,11 @@ function AssignedItemsSummary({
       <Link to={`${groupDetailPath(groupId)}/assigned`} state={listState}>
         Not counted
       </Link>
-      {'. Layers are not included.'}
-      {shown === '' ? null : <div>{shown}</div>}
+      <details className="group-assignment-note">
+        <summary>Why?</summary>
+        Layers are not included.
+        {shown === '' ? null : ' Known assignments: ' + shown}
+      </details>
     </>
   )
 }

@@ -100,10 +100,19 @@ export function FleetGroupsPage() {
     <section className="console-page" aria-labelledby="fleet-groups-heading">
       <PageHeader
         title={<span id="fleet-groups-heading">Groups</span>}
-        description="Static rosters and rules that every assignment targets."
+
         about={
           <>
-            <p>Immutable membership revisions.</p>
+            <p>
+              Static rosters and rules that every assignment targets. Membership
+              revisions are immutable.
+            </p>
+            {canReadWorkloads || hasCapability('endpoint.update.read') ? (
+              <p>
+                Group diagnostics and MDM assignments do not apply to Linux
+                devices.
+              </p>
+            ) : null}
             <p>
               One group object, a static roster or a rule, targets every
               assignment: profiles, declarations, apps, update policies,
@@ -117,11 +126,6 @@ export function FleetGroupsPage() {
         }
       />
 
-      {canReadWorkloads || hasCapability('endpoint.update.read') ? (
-        <p className="ui-text-secondary">
-          Group diagnostics and MDM assignments do not apply to Linux devices.
-        </p>
-      ) : null}
       <DeviceGroupsPanel
         appleMDMDisabled={appleMDMDisabled}
         view={groupListView(location.state)}
@@ -137,7 +141,7 @@ export function FleetGroupsPage() {
           <>
             {canReadWorkloads && !appleMDMDisabled ? (
               <Link to="/devices/groups/assignments">
-                Assign items to groups
+                Assign items<span className="sr-only"> to groups</span>
               </Link>
             ) : null}
             <RefreshButton

@@ -11823,6 +11823,152 @@ async function expectLibraryColumnsInView(
   }
 }
 
+for (const [width, height, scheme] of [
+  [1440, 900, 'light'],
+  [1280, 800, 'dark'],
+] as const) {
+  test(
+    'compact work lists keep data visible at ' + width + 'px',
+    async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.emulateMedia({ colorScheme: scheme })
+      await installConsole(page, { signedInOwner: true })
+      const groups = Array.from({ length: 28 }, (_, i) => ({
+        id: `22222222-2222-4222-8222-${String(i).padStart(12, '0')}`,
+        name: `Team ${String(i).padStart(3, '0')}`,
+        kind: 'static',
+        description: null,
+        ownership: null,
+        currentRevision: 1,
+        memberCount: 1,
+        endpointCount: 1,
+        createdAt: activationAt,
+        updatedAt: activationAt,
+      }))
+      await page.route(
+        '**/api/v1/inventory/homebrew/package-rollups?*',
+        (route) =>
+          route.fulfill({
+            json: {
+              items: groups
+                .map((g) => 'formula-' + g.name.slice(-3))
+                .map((identity) => ({
+                  kind: 'formula',
+                  identity,
+                  devicesInstalled: 5,
+                  outdatedDevices: 1,
+                  dependencyCount: 0,
+                  dependentCount: 0,
+                  installation: 'explicit',
+                  asOf: activationAt,
+                })),
+              truncated: true,
+            },
+          }),
+      )
+      await page.route('**/api/v1/package-taxonomy/tags', (route) =>
+        route.fulfill({
+          json: { items: [{ tag: 'Office', installedDevices: 5 }] },
+        }),
+      )
+      const operation = {
+        schemaVersion: 1,
+        operationId: '55555555-5555-4555-8555-555555555555',
+        operation: {
+          kind: 'homebrew-install',
+          target: { kind: 'formula', identity: 'example-package' },
+        },
+        createdAt: Math.floor(Date.parse(activationAt) / 1000),
+        creator: { kind: 'console-user', userId: owner.userId },
+        targetSnapshotDigest: 'a'.repeat(64),
+        state: 'active',
+        targetCounts: {
+          queued: 1,
+          offered: 0,
+          acknowledged: 0,
+          running: 0,
+          succeeded: 0,
+          failed: 0,
+          cancelled: 0,
+          expired: 0,
+          targetAuthorityRevoked: 0,
+        },
+      }
+      await page.route(
+        (url) => url.pathname === '/api/v1/operations',
+        (route) => {
+          const state = new URL(route.request().url()).searchParams.get('state')
+          return route.fulfill({
+            json: {
+              schemaVersion: 1,
+              items:
+                state === null || state === operation.state
+                  ? groups.map((g) => ({ ...operation, operationId: g.id }))
+                  : [],
+              nextCursor: null,
+            },
+          })
+        },
+      )
+      await page.route('**/api/v1/device-groups*', (route) =>
+        route.fulfill({ json: { items: groups, nextCursor: null } }),
+      )
+      await page.route('**/api/v1/mdm/builder/library*', (route) =>
+        route.fulfill({
+          json: {
+            ...libraryFixture,
+            items: groups.map((g, i) => ({
+              ...libraryFixture.items[i % 5],
+              id: g.id,
+              name: 'Workstation ' + g.name,
+            })),
+          },
+        }),
+      )
+      for (const [route, caption] of [
+        ['/devices/groups', 'Saved device groups'],
+        ['/library', 'Configurations'],
+        ['/software', 'Fleet packages'],
+        ['/activity', 'Recorded operations'],
+      ] as const) {
+        await page.goto(route)
+        const table = page.getByRole('table', { name: caption, exact: true })
+        const rows = table.locator('tbody tr')
+        await expect(rows).toHaveCount(28)
+        await page.evaluate(() => document.fonts.ready.then(() => undefined))
+        const scroller = table.locator('..')
+        const metrics = await rows.evaluateAll((list) => {
+          const rects = list.map((r) => r.getBoundingClientRect())
+          return {
+            first: Math.round(rects[0]!.top),
+            height: Math.round(rects[0]!.height),
+            visible: rects.filter((r) => r.bottom <= innerHeight && r.top >= 0)
+              .length,
+          }
+        })
+        stdout.write(
+          caption + ' ' + width + ' ' + JSON.stringify(metrics) + '\n',
+        )
+        expect
+          .soft(metrics.first, caption)
+          .toBeLessThan(width === 1440 ? 200 : 220)
+        expect.soft(metrics.height, caption).toBe(36)
+        if (width === 1440)
+          expect.soft(metrics.visible, caption).toBeGreaterThanOrEqual(15)
+        const header = table.getByRole('columnheader').first()
+        const start = (await header.boundingBox())!.y
+        await scroller.evaluate((node) => (node.scrollTop = node.scrollHeight))
+        await expect
+          .poll(() => scroller.evaluate((node) => node.scrollTop))
+          .toBeGreaterThan(0)
+        expect
+          .soft(Math.abs((await header.boundingBox())!.y - start), caption)
+          .toBeLessThan(2)
+      }
+    },
+  )
+}
+
 test('Library lets an Owner import a profile in place', async ({ page }) => {
   await installConsole(page, { signedInOwner: true })
   await page.route(
@@ -11996,6 +12142,9 @@ test('Library shows an Operator layered profile counts and declaration evidence 
     .filter({ hasText: profile.name })
   await expect(profileRow).toContainText('2 assigned targets')
   await expect(profileRow).toContainText('2 deployed, 0 pending, 0 failed')
+  await page
+    .getByRole('button', { name: 'Detail columns', exact: true })
+    .click()
   await test.step('the six trailing Configuration columns are readable at desktop width', async () => {
     const cells = profileRow.getByRole('cell')
     await expect(configurations.getByRole('columnheader')).toHaveText([
@@ -17724,6 +17873,9 @@ test.describe('paged fleet lists', () => {
     await page.goto('/software')
     const csv = page.getByRole('button', { name: 'Download visible CSV' })
     await expect(csv).toBeEnabled()
+    await page
+      .getByRole('button', { name: 'More filters', exact: true })
+      .click()
     await page.locator('#package-taxonomy-tag').selectOption('Office')
     await expect(
       page.getByText('The package category could not be loaded'),
