@@ -1,3 +1,4 @@
+import { createOwnerApiClient } from '../../admin-api'
 import { useMemo, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -471,15 +472,115 @@ function sessionKey(identity: object): string {
 }
 
 export function MDMDeclarationsPage() {
-  const { hasCapability, sessionIdentity } = useCapabilities()
-  if (!hasCapability('fleet.read'))
+  const { hasCapability, sessionIdentity, deviceGroupScoped } =
+    useCapabilities()
+  const [params] = useSearchParams()
+  const invalid = params.get('status') === 'invalid'
+  if (
+    !hasCapability('fleet.read') ||
+    (invalid && (deviceGroupScoped || !hasCapability('fleet.read', 'fleet')))
+  )
     return (
       <div className="console-page">
         <PageHeader eyebrow="Library" title="MDM declarations" />
         <p role="alert">This session is not permitted to read declarations.</p>
       </div>
     )
+  if (invalid) return <InvalidReports key={sessionKey(sessionIdentity)} />
   return <DeclarationsRead key={sessionKey(sessionIdentity)} />
+}
+
+function InvalidReports() {
+  const [pages, setPages] = useState([0])
+  const offset = pages.at(-1) ?? 0
+  const { state, reload } = useConsoleQuery({
+    key: String(offset),
+    load: (signal) =>
+      createOwnerApiClient().getInvalidDeclarations(offset, signal),
+  })
+  return (
+    <ListPage
+      eyebrow="Library"
+      title="Invalid MDM declarations"
+      description="Current status reports from active device enrolments. Each row is a reported item. A device can report several items, including assets outside the configuration library."
+      actions={<Link to="/#invalid-declarations">Back to Overview</Link>}
+    >
+      <QueryBoundary
+        state={state}
+        subject="invalid declarations"
+        capability="fleet.read"
+        onRetry={reload}
+        empty={{ when: () => false, view: null }}
+      >
+        {(page) => (
+          <>
+            <p>
+              {page.total} invalid {page.total === 1 ? 'item' : 'items'} on
+              active device enrolments
+            </p>
+            <Table
+              caption="Invalid declaration reports"
+              layout="cards"
+              rows={page.items.map((item, index) => ({
+                ...item,
+                position: offset + index,
+              }))}
+              rowKey={(row) => String(row.position)}
+              empty="No items on this page."
+              columns={[
+                {
+                  key: 'device',
+                  header: 'Device',
+                  primary: true,
+                  render: (item) => (
+                    <Link
+                      to={deviceRecordHref(
+                        'enrolment',
+                        item.enrolmentId,
+                        'compliance',
+                        { returnTo: '/library/declarations?status=invalid' },
+                      )}
+                    >
+                      {item.device}
+                    </Link>
+                  ),
+                },
+                {
+                  key: 'name',
+                  header: 'Declaration',
+                  render: (item) => (
+                    <span className="wrap-anywhere">
+                      {item.name}
+                      <br />
+                      <code>{item.identifier}</code>
+                    </span>
+                  ),
+                },
+                { key: 'class', header: 'Class', render: (item) => item.class },
+                {
+                  key: 'observedAt',
+                  header: 'Reported',
+                  render: (item) => <ReadTime value={item.observedAt} />,
+                },
+              ]}
+            />
+            {offset > 0 ? (
+              <Button onClick={() => setPages(pages.slice(0, -1))}>
+                Previous page
+              </Button>
+            ) : null}
+            {offset + page.items.length < page.total ? (
+              <Button
+                onClick={() => setPages([...pages, offset + page.items.length])}
+              >
+                Next page
+              </Button>
+            ) : null}
+          </>
+        )}
+      </QueryBoundary>
+    </ListPage>
+  )
 }
 
 function deploymentFor(
