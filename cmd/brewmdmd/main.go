@@ -879,6 +879,9 @@ func runServer(ctx context.Context) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	if err := auditExportService.SetSSOProfileCustody(waveFour.mdmCipherFactory); err != nil {
+		return err
+	}
 	auditStreamSettings := auditstream.DefaultSettings()
 	auditStreamService, err := auditstream.NewService(auditstream.Dependencies{
 		Pool: applicationPool, Cipher: waveFour.endpointSecretCipher, Audit: auditAppender, Sender: newAuditStreamSender(auditStreamSettings, runtimeSettings), Settings: auditStreamSettings,

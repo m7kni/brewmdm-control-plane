@@ -885,6 +885,7 @@ List immutable Owner operations Send exactly Accept: text/csv to export matching
     - `Sec-Fetch-Mode` (header). Fixed value: `cors`
     - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
     - `X-CSRF-Token` (header). Must match the paired CSRF cookie.
+    - `completedBy` (query). With completed-with-failures, restrict completion to the 24 hours ending at this instant.
     - `cursor` (query)
     - `direction` (query)
     - `endpointId` (query)

@@ -1493,6 +1493,22 @@ function collectDashboardAttentionItems(
       title: 'Queued operation targets',
       tone: 'info',
     })
+  const completed = operations?.completedFailures
+  if (completed !== undefined && completed.count > 0) {
+    items.push({
+      count: completed.count,
+      detail:
+        'Operations that finished in the last 24 hours with at least one failed device.',
+      href: `/activity?state=completed-with-failures&completedBy=${encodeURIComponent(completed.observedAt)}`,
+      icon: 'triangle-alert',
+      observedAt: completed.observedAt,
+      priority: priority.failed,
+      source: 'Operation completion times',
+      state: 'Failed',
+      title: 'Operations completed with failures',
+      tone: 'danger',
+    })
+  }
   if (operations !== undefined && operations.recentlyFailed > 0) {
     const failure = operations.latestFailure
     const operationId = failure?.operationId ?? null

@@ -410,7 +410,12 @@ function AuthenticatedSession({
   )
   // Keep the intent above the portal, which can be moved by responsive navigation.
   const content = (
-    <details className="session-menu" ref={disclosure} onToggle={onToggle}>
+    <details
+      data-console-menu
+      className="session-menu"
+      ref={disclosure}
+      onToggle={onToggle}
+    >
       <summary className="session-menu__summary">
         <span className="session-menu__identity flex min-w-0 items-center justify-between gap-2">
           <span className="min-w-0 break-words">{displayName || role}</span>

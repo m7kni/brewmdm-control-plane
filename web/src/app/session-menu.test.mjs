@@ -505,6 +505,11 @@ test(
         assert.equal(state.starts.length, 1)
         assert.equal(state.writes.length, 1)
 
+        // Saving outside the account menu dismisses it. Reopen it while
+        // elevation is current to check the transition at expiry.
+        await expect(menu.locator('..')).toHaveJSProperty('open', false)
+        await menu.click()
+        await expectAccountElevation(footer, until)
         state.deadline = null
         await page.clock.fastForward((state.windowSeconds + 1) * 1000)
         await expectAccountElevation(footer)

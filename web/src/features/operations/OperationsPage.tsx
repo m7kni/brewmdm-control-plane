@@ -612,6 +612,7 @@ function OperationLists() {
                   variant="ghost"
                   size="sm"
                   onClick={() => void load()}
+                  focusableWhenDisabled
                   disabled={state === 'loading' || incrementalLoading}
                 >
                   <ArrowsClockwiseIcon aria-hidden="true" />
@@ -837,6 +838,7 @@ export function operationVisibleCSVValue(
 export function operationListQueryKey(parameters: URLSearchParams): string {
   return listQueryKey(parameters, [
     'state',
+    'completedBy',
     'endpointId',
     'from',
     'to',

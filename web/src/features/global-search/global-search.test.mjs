@@ -36,7 +36,7 @@ const { createPackageCatalogueAPI } = await server.ssrLoadModule(
 const { createAppsCatalogueAPI } = await server.ssrLoadModule(
   '/src/features/mdm-apps-catalogue/apps-catalogue-api.ts',
 )
-const { CapabilityProvider } = await server.ssrLoadModule(
+const { CapabilityProvider, useCapabilities } = await server.ssrLoadModule(
   '/src/auth/CapabilityContext.tsx',
 )
 const { adePageLimit, mdmPageLimit } = await server.ssrLoadModule(
@@ -380,6 +380,10 @@ test('palette finds bounded library objects and people only from readable source
       ['brewfile', '/library/brewfiles?search=fixture-2'],
       ['brewfile', '/library/brewfiles?search=fixture-3'],
       ['brewfile', '/library/brewfiles?search=fixture-4'],
+      ['brewfile', '/library/brewfiles?search=fixture-5'],
+      ['brewfile', '/library/brewfiles?search=fixture-6'],
+      ['brewfile', '/library/brewfiles?search=fixture-7'],
+      ['brewfile', '/library/brewfiles?search=fixture-8'],
       ['signed-package', `/library/signed-packages?item=${groupId}`],
       ['person', `/devices/users/${deviceId}`],
     ],
@@ -399,7 +403,7 @@ test('palette finds bounded library objects and people only from readable source
   assert.deepEqual(bySubject.results, [])
 })
 
-test('signed-package palette search sends the term to the catalogue and caps its results', async () => {
+test('signed-package search passes all eligible rows to palette ranking', async () => {
   const catalogue = JSON.parse(
     await readFile(
       new URL(
@@ -435,7 +439,7 @@ test('signed-package palette search sends the term to the catalogue and caps its
   const response = await search('  %_READY & Test  ', ['fleet.read'])
   assert.deepEqual(
     response.results.map(({ href }) => href),
-    rows.slice(0, 5).map(({ id }) => `/library/signed-packages?item=${id}`),
+    rows.map(({ id }) => `/library/signed-packages?item=${id}`),
   )
   assert.deepEqual(calls, [
     '/api/v1/mdm/package-catalogue?search=%25_READY+%26+Test',
@@ -581,6 +585,64 @@ test('page search is capability-aware and excludes entity-only route templates',
     ),
     ['/'],
   )
+})
+
+test('destination aliases retain fleet and limited route grants', () => {
+  const lookup = [
+    ['inventory', '/devices'],
+    ['device groups', '/devices/groups'],
+    ['maintenance windows', '/compliance/maintenance-windows'],
+  ]
+  for (const [fleet, limited, expected] of [
+    [
+      ['fleet.read', 'device-groups.read', 'remediation.manage'],
+      [],
+      [true, true, true],
+    ],
+    [
+      [],
+      ['fleet.read', 'device-groups.read', 'remediation.manage'],
+      [true, false, false],
+    ],
+    [
+      ['fleet.read', 'device-groups.read'],
+      ['remediation.manage'],
+      [true, true, false],
+    ],
+  ]) {
+    const seen = []
+    function SearchRoutes() {
+      const { deviceGroupScoped, hasCapability } = useCapabilities()
+      for (const [query, href] of lookup) {
+        seen.push(
+          pageSearchResults(
+            query,
+            consoleRoutes,
+            hasCapability,
+            deviceGroupScoped,
+          ).some((result) => result.href === href),
+        )
+      }
+      return null
+    }
+    renderToStaticMarkup(
+      createElement(
+        CapabilityProvider,
+        {
+          role: 'custom',
+          ownerAuthority: false,
+          sessionIdentity: {},
+          capabilities: [...fleet, ...limited],
+          assignments: [
+            { limited: false, capabilities: fleet },
+            { limited: true, capabilities: limited },
+          ].filter(({ capabilities }) => capabilities.length > 0),
+        },
+        createElement(SearchRoutes),
+      ),
+    )
+    assert.deepEqual(seen, expected)
+  }
 })
 
 test('recent matching results rank first without changing the closed result set', () => {
@@ -1004,6 +1066,60 @@ test('device search finds an MDM-only device past the first page and an awaiting
   )
 })
 
+test('device search recognises retired MDM records and ranks them after active matches', async () => {
+  const lastSeenAt = '2026-07-20T12:34:56Z'
+  const enrolments = ['retired', 'disabled', 'active', 'checked-out'].map(
+    (state) => ({
+      enrolmentId: `${state}-fixture`,
+      deviceName: 'Fixture shared iPad',
+      state,
+      platform: 'ios',
+      modelFamily: 'iPad',
+      lastSeenAt,
+    }),
+  )
+  const search = createBrowserGlobalSearch({
+    devices: {
+      listDevices: async () => ({
+        items: [
+          {
+            id: deviceId,
+            name: 'Fixture shared iPad',
+            retiredAt: '2026-08-05T08:00:00Z',
+            ddmFacts: { enrolmentId: 'active-fixture' },
+            lastSeenAt,
+          },
+        ],
+        nextCursor: null,
+      }),
+    },
+    mdm: {
+      getMDMEnrolments: async ({ state }) => ({
+        enrolments:
+          state === 'all'
+            ? enrolments
+            : enrolments.filter((item) => item.state === state),
+        nextCursor: null,
+      }),
+    },
+    groups: { list: async () => ({ items: [] }) },
+    packages: { getFleetPackages: async () => ({ items: [] }) },
+    operations: { listOperations: async () => ({ items: [] }) },
+  })
+  const query = 'Fixture shared iPad'
+  const { results } = await search(query, ['fleet.read'])
+  assert.deepEqual(
+    rankGlobalSearchResults(results, [], query).map(
+      ({ href, deviceStatus, lastSeenAt }) => [href, deviceStatus, lastSeenAt],
+    ),
+    [
+      ['/devices/enrolments/active-fixture', 'enrolled', lastSeenAt],
+      [`/devices/${deviceId}`, 'retired', lastSeenAt],
+      ['/devices/enrolments/retired-fixture', 'retired', lastSeenAt],
+    ],
+  )
+})
+
 test('device search advances one page per source and replaces the cached enrolment when its agent arrives', async () => {
   const agentCalls = []
   const mdmCalls = []
@@ -1050,7 +1166,7 @@ test('device search advances one page per source and replaces the cached enrolme
     },
     mdm: {
       async getMDMEnrolments({ cursor, state }) {
-        assert.equal(state, 'active')
+        assert.equal(state, 'all')
         mdmCalls.push(cursor)
         if (mdmCalls.length <= mdmPageLimit)
           return {
@@ -1389,7 +1505,7 @@ test('device search retries a missing first page without restarting answered sou
   assert.equal(typeof initial.loadMoreDevices, 'function')
   assert.deepEqual(calls, {
     agent: [['Synthetic', undefined]],
-    mdm: [['active', undefined]],
+    mdm: [['all', undefined]],
     ade: [undefined],
   })
 
@@ -1407,8 +1523,8 @@ test('device search retries a missing first page without restarting answered sou
       ['Synthetic', undefined],
     ],
     mdm: [
-      ['active', undefined],
-      ['active', undefined],
+      ['all', undefined],
+      ['all', undefined],
     ],
     ade: [undefined, undefined],
   })
@@ -1424,9 +1540,9 @@ test('device search retries a missing first page without restarting answered sou
       ['Synthetic', undefined],
     ],
     mdm: [
-      ['active', undefined],
-      ['active', undefined],
-      ['active', 'mdm-next'],
+      ['all', undefined],
+      ['all', undefined],
+      ['all', 'mdm-next'],
     ],
     ade: [undefined, undefined],
   })

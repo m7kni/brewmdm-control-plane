@@ -95,7 +95,7 @@ func TestWaveThreeOperationOpenAPIHasOnlyClosedMountedRoutesAndStatuses(t *testi
 		}
 		return names
 	}
-	if got, want := parameterNames(operationParameters("/api/v1/operations", "get")), []string{"state", "endpointId", "from", "to", "search", "sort", "direction", "cursor", "Sec-Fetch-Site", "Sec-Fetch-Mode", "X-CSRF-Token"}; !reflect.DeepEqual(got, want) {
+	if got, want := parameterNames(operationParameters("/api/v1/operations", "get")), []string{"state", "completedBy", "endpointId", "from", "to", "search", "sort", "direction", "cursor", "Sec-Fetch-Site", "Sec-Fetch-Mode", "X-CSRF-Token"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("operation list parameters = %#v, want %#v", got, want)
 	}
 	if got, want := parameterNames(operationParameters("/api/v1/operations/{operationId}", "get")), []string{"operationId", "state", "terminalDisposition", "search", "sort", "direction", "cursor", "Sec-Fetch-Site", "Sec-Fetch-Mode", "X-CSRF-Token"}; !reflect.DeepEqual(got, want) {

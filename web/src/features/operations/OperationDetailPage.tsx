@@ -60,6 +60,7 @@ import {
 } from './operations-api'
 import {
   OperationDetailActions,
+  FailureSummary,
   OperationDetailPanels,
   OperationFacts,
   OperationNotFound,
@@ -816,6 +817,17 @@ export function OperationDetailPage({
         }}
         onConfirm={() => void confirmRetry()}
       >
+        <FailureSummary
+          groups={
+            retryDialog?.kind === 'single'
+              ? retryDialog.target.failureCause
+                ? [{ ...retryDialog.target.failureCause, count: 1 }]
+                : []
+              : loadedOperation.failureGroups
+          }
+          kind={loadedOperation.operation.target.kind}
+          canRetry
+        />
         {retryError === '' ? null : (
           <p className="operations-page__status" role="alert">
             {retryError}

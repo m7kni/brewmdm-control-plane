@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -83,12 +84,80 @@ func (service *Store) Read(ctx context.Context, input ReadInput) (OperationView,
 		if err := PageOperationTargets(&result, input.Targets, input.PageItems); err != nil {
 			return err
 		}
+		if result.Counts.Failed > 0 {
+			if err := loadOperationFailures(ctx, tx, operationID, accessActor.Principal.UserID, qualified, &result); err != nil {
+				return err
+			}
+		}
 		return loadTargetTransitionTimes(ctx, tx, operationID, result.Targets)
 	})
 	if err != nil {
 		return OperationView{}, err
 	}
 	return result, nil
+}
+
+// Group all visible failures, including devices beyond the current page. A
+// report belongs to this attempt only when its digest matches the accepted result.
+func loadOperationFailures(ctx context.Context, tx pgx.Tx, operationID, userID uuid.UUID, qualified []uuid.UUID, view *OperationView) error {
+	rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+        SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+    )
+    SELECT target.endpoint_id::text, COALESCE(report.outcome,failure.failure_reason,target.terminal_disposition),
+           COALESCE(endpoint.platform,'macos'),
+           COALESCE(policy.effective_revision=target.policy_effective_revision AND
+                    policy.authenticated_envelope_digest=target.policy_envelope_digest,false)
+    FROM operation_targets target
+    JOIN managed_endpoints endpoint ON endpoint.id=target.endpoint_id
+    LEFT JOIN operation_failure_receipts failure
+      ON (failure.operation_id,failure.endpoint_id)=(target.operation_id,target.endpoint_id)
+    LEFT JOIN operation_result_receipts receipt
+      ON (receipt.operation_id,receipt.endpoint_id)=(target.operation_id,target.endpoint_id)
+    LEFT JOIN homebrew_containment_reports report
+      ON (report.device_id,report.execution_id,report.request_digest)=
+         (target.endpoint_id,target.operation_id,receipt.containment_report_digest)
+    LEFT JOIN LATERAL (
+        SELECT effective_revision,authenticated_envelope_digest
+        FROM policy_effective_bundles WHERE device_id=target.endpoint_id
+        ORDER BY effective_revision DESC LIMIT 1
+    ) policy ON true
+    WHERE target.operation_id=$1 AND target.state='failed'
+      AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
+          SELECT 1 FROM access_scope sc
+          JOIN device_groups g ON g.id=sc.group_id
+          JOIN device_group_memberships m ON m.group_id=g.id AND m.revision=g.current_revision
+          WHERE m.endpoint_id=target.endpoint_id
+      ))
+    ORDER BY 2,3,1`, operationID, userID, qualified)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer rows.Close()
+	targets := make(map[string]*TargetView, len(view.Targets))
+	for i := range view.Targets {
+		targets[view.Targets[i].EndpointID] = &view.Targets[i]
+	}
+	var current *FailureGroup
+	for rows.Next() {
+		var endpointID string
+		var cause FailureCause
+		if err := rows.Scan(&endpointID, &cause.Outcome, &cause.Platform, &cause.PolicyUnchanged); err != nil {
+			return ErrUnavailable
+		}
+		if target := targets[endpointID]; target != nil {
+			target.FailureCause = &cause
+		}
+		if current == nil || current.Outcome != cause.Outcome || current.Platform != cause.Platform {
+			view.FailureGroups = append(view.FailureGroups, FailureGroup{FailureCause: cause})
+			current = &view.FailureGroups[len(view.FailureGroups)-1]
+		}
+		current.Count++
+		current.PolicyUnchanged = current.PolicyUnchanged && cause.PolicyUnchanged
+	}
+	if rows.Err() != nil {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 // Read timestamps and offer waits only for the returned page, in the same authorised snapshot.
@@ -367,7 +436,9 @@ func (service *Store) List(ctx context.Context, input ListInput) (ListResult, er
 			}
 		}
 		var rows []operationRow
-		if restricted {
+		// Failure state and completion time must use the same visible targets.
+		// Share the scoped predicate for fleet and group readers.
+		if restricted || query.State == "completed-with-failures" {
 			rows, err = listScopedOperationRows(ctx, tx, filter, query, cursor, int32(input.PageItems+1), accessActor.Principal.UserID, qualified) // #nosec G115 -- validOperationReadInput bounds PageItems below MaxInt32.
 		} else {
 			rows, err = listOperationRows(ctx, queries, filter, query, cursor, int32(input.PageItems+1)) // #nosec G115 -- validOperationReadInput bounds PageItems below MaxInt32.
@@ -448,9 +519,12 @@ func operationListFilter(input ListFilter) (operationListQueryFilter, error) {
 		}
 		result.search = pgtype.Text{String: escapeOperationLike(input.Search), Valid: true}
 	}
+	if input.CompletedBy != nil && (input.CompletedBy.IsZero() || input.State != "completed-with-failures") {
+		return operationListQueryFilter{}, ErrInvalid
+	}
 	switch input.State {
 	case "":
-	case "active", "cancelled", "terminal":
+	case "active", "cancelled", "terminal", "completed-with-failures":
 		result.state = pgtype.Text{String: input.State, Valid: true}
 	default:
 		return operationListQueryFilter{}, ErrInvalid
@@ -460,6 +534,7 @@ func operationListFilter(input ListFilter) (operationListQueryFilter, error) {
 
 type normalizedOperationListQuery struct {
 	Search, State, EndpointID, From, To string
+	CompletedBy                         string `json:"completedBy,omitempty"`
 	Sort                                OperationListSort
 	Direction                           OperationSortDirection
 }
@@ -481,6 +556,9 @@ func normalizeOperationListQuery(input ListFilter) (normalizedOperationListQuery
 	}
 	if input.To != nil {
 		query.To = input.To.UTC().Format(time.RFC3339Nano)
+	}
+	if input.CompletedBy != nil {
+		query.CompletedBy = input.CompletedBy.UTC().Format(time.RFC3339Nano)
 	}
 	if (query.Sort == "") != (query.Direction == "") {
 		return normalizedOperationListQuery{}, ErrInvalid
@@ -743,6 +821,13 @@ func listScopedOperationRows(ctx context.Context, tx pgx.Tx, filter operationLis
 	} else {
 		endpointArg, fromArg, toArg, searchArg, stateArg, limitArg = "$5", "$6", "$7", "$8", "$9", "$10"
 	}
+	completionClause := ""
+	if query.CompletedBy != "" {
+		args = append(args, operationCursorTime(query.CompletedBy))
+		boundary := fmt.Sprintf("$%d::timestamptz", len(args))
+		completionClause = ` AND (SELECT max(target.terminal_at) FROM operation_targets AS target
+            WHERE target.operation_id = operation.id AND ` + visibleTargetPred + `) BETWEEN ` + boundary + ` - interval '24 hours' AND ` + boundary
+	}
 	statement := `WITH access_scope AS MATERIALIZED (
 	SELECT fleet, group_id FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[])
 )
@@ -765,9 +850,10 @@ WHERE ` + cursorClause + `
   AND (` + stateArg + `::text IS NULL OR ` + stateArg + `::text = CASE
       WHEN EXISTS (SELECT 1 FROM operation_targets AS target WHERE target.operation_id = operation.id AND ` + visibleTargetPred + ` AND target.state IN ('queued', 'offered', 'acknowledged', 'running')) THEN 'active'
       WHEN NOT EXISTS (SELECT 1 FROM operation_targets AS target WHERE target.operation_id = operation.id AND ` + visibleTargetPred + ` AND target.state <> 'cancelled') THEN 'cancelled'
+      WHEN ` + stateArg + `::text = 'completed-with-failures' AND EXISTS (SELECT 1 FROM operation_targets AS target WHERE target.operation_id = operation.id AND ` + visibleTargetPred + ` AND target.state='failed') THEN 'completed-with-failures'
       ELSE 'terminal'
   END)
-` + orderClause + `
+` + completionClause + " " + orderClause + `
 LIMIT ` + limitArg
 	rows, err := tx.Query(ctx, statement, args...)
 	if err != nil {

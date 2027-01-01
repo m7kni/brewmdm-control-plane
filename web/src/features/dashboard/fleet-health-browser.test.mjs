@@ -122,9 +122,13 @@ async function openAttentionSession(t, capabilities, flags = {}) {
               state.pending || url.searchParams.get('state') !== 'pending'
                 ? [
                     {
-                      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                      requestId: url.searchParams.has('cursor')
+                        ? 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+                        : 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
                       kind: 'formula',
-                      identity: 'homebrew/core/example-tool',
+                      identity: url.searchParams.has('cursor')
+                        ? 'homebrew/core/other-tool'
+                        : 'homebrew/core/example-tool',
                       globalPopularity: null,
                       creator: { kind: 'console-user', userId: 'fixture-user' },
                       justification: 'Required for a fixture',
@@ -138,7 +142,10 @@ async function openAttentionSession(t, capabilities, flags = {}) {
                     },
                   ]
                 : [],
-            nextCursor: state.pending ? 'next-page' : null,
+            nextCursor:
+              state.pending && !url.searchParams.has('cursor')
+                ? 'next-page'
+                : null,
           },
         })
       case managedRequests:
@@ -220,7 +227,7 @@ test(
         .filter({
           has: page.getByRole('link', { name: softwareFinding, exact: true }),
         })
-        .getByRole('cell', { name: '2+', exact: true }),
+        .getByRole('cell', { name: '3', exact: true }),
     ).toBeVisible()
     await check(
       remediationLink,
@@ -241,11 +248,15 @@ test(
     await requestsLink.click()
     await check(page).toHaveURL(/\/software\/requests\?requestState=pending$/u)
     await check(
-      content.getByRole('table', { name: 'Catalogue request lifecycle' }),
+      content.getByRole('table', { name: 'Software requests' }),
     ).toContainText('homebrew/core/example-tool')
     await check(
-      content.getByRole('table', { name: 'Managed app requests' }),
+      content.getByRole('table', { name: 'Software requests' }),
     ).toContainText('Example Tool')
+    await check(
+      content.getByRole('table', { name: 'Software requests' }),
+    ).toContainText('homebrew/core/other-tool')
+    await check(content.getByText('3 awaiting approval')).toBeVisible()
     await page.goBack()
     await remediationLink.click()
     await check(page).toHaveURL(/\/compliance\/remediation$/u)
@@ -502,3 +513,146 @@ for (const colorScheme of ['light', 'dark']) {
     },
   )
 }
+
+test(
+  'the software queue combines decisions and keeps pre-approved App Store history read-only',
+  { timeout: 60000 },
+  async (t) => {
+    const { page, attention, content } = await attentionDashboard(t, [
+      'catalogue.requests.read',
+      'catalogue.requests.manage',
+      'fleet.read',
+      'operations.create',
+    ])
+    const link = attention.getByRole('link', {
+      name: softwareFinding,
+      exact: true,
+    })
+    await expect(link).toBeVisible()
+    const mutations = []
+    const catalogue = {
+      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      kind: 'formula',
+      identity: 'homebrew/core/example-tool',
+      globalPopularity: null,
+      creator: { kind: 'console-user', userId: 'fixture-user' },
+      justification: 'Tools',
+      state: 'pending',
+      createdAt: Date.parse(recent) / 1000,
+      stateChangedAt: Date.parse(recent) / 1000,
+      stateChangedByUserId: null,
+      rejectionReason: null,
+      proposedPolicyRevisionId: null,
+      activatedPolicyRevision: null,
+    }
+    const managed = {
+      ...consoleAnswer(managedRequests, new URL(origin + managedRequests))
+        .items[0],
+      state: 'awaiting-approval',
+      deliveryId: null,
+      decidedByUserId: null,
+    }
+    await page.route('**/api/v1/catalogue/requests**', (route) => {
+      const url = new URL(route.request().url())
+      if (route.request().method() === 'POST') {
+        mutations.push([url.pathname, route.request().postDataJSON()])
+        Object.assign(catalogue, {
+          state: 'approved',
+          stateChangedByUserId: 'fixture-reviewer',
+          proposedPolicyRevisionId: 'fixture-proposal',
+        })
+        return route.fulfill({ json: catalogue })
+      }
+      return route.fulfill({
+        json: {
+          ...consoleAnswer(url.pathname, url),
+          items:
+            catalogue.state === 'pending' || !url.searchParams.has('state')
+              ? [catalogue]
+              : [],
+        },
+      })
+    })
+    let unavailable = false
+    await page.route('**/api/v1/mdm/self-service/requests**', (route) => {
+      if (unavailable) return route.fulfill({ status: 503 })
+      const url = new URL(route.request().url())
+      if (route.request().method() === 'POST') {
+        mutations.push([url.pathname, route.request().postDataJSON()])
+        Object.assign(managed, {
+          state: 'rejected',
+          reason: 'Already supplied',
+          decidedByUserId: '11111111-1111-4111-8111-111111111111',
+        })
+        return route.fulfill({ json: managed })
+      }
+      return route.fulfill({
+        json: {
+          items:
+            managed.state === 'awaiting-approval' ||
+            !url.searchParams.has('state')
+              ? [managed]
+              : [],
+          nextCursor: null,
+        },
+      })
+    })
+    await link.click()
+    const queue = content.getByRole('table', { name: 'Software requests' })
+    await expect(queue).toContainText('homebrew/core/example-tool')
+    await expect(queue).toContainText('Example Tool')
+    const count = content.getByText('2 awaiting approval', { exact: true })
+    await expect(count).toBeVisible()
+    unavailable = true
+    const poll = () =>
+      page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    const stopped = content.getByText(/Managed apps.*Updates stopped/u)
+    await poll()
+    await expect(stopped).toBeVisible()
+    await expect(queue).toContainText('Example Tool')
+    await expect(count).toHaveCount(0)
+    unavailable = false
+    await poll()
+    await expect(stopped).toHaveCount(0)
+    await expect(count).toBeVisible()
+    await expect(content.getByRole('table')).toHaveCount(1)
+    await expect(content.getByText('Example Store App')).toHaveCount(0)
+    await content
+      .getByRole('link', { name: 'All requests', exact: true })
+      .click()
+    const store = queue
+      .getByRole('row')
+      .filter({ hasText: 'Example Store App' })
+    await expect(store).toContainText('Not required')
+    await expect(store.getByRole('button')).toHaveCount(0)
+    await expect(queue.locator('tbody tr')).toHaveCount(3)
+    await content.getByRole('link', { name: 'Pending', exact: true }).click()
+    const approve = queue
+      .getByRole('row')
+      .filter({ hasText: 'homebrew/core/example-tool' })
+      .getByRole('button', { name: 'Approve', exact: true })
+    await approve.focus()
+    await page.keyboard.press('Enter')
+    await expect(queue).not.toContainText('homebrew/core/example-tool')
+    const decline = queue
+      .getByRole('row')
+      .filter({ hasText: 'Example Tool' })
+      .getByRole('button', { name: 'Decline' })
+    await decline.focus()
+    await page.keyboard.press('Space')
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('textbox').fill('Already supplied')
+    await dialog.getByRole('button', { name: 'Decline request' }).press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await expect(
+      content.getByText('No requests awaiting approval.'),
+    ).toBeVisible()
+    assert.deepEqual(mutations, [
+      [catalogueRequests + '/' + catalogue.requestId + '/approve', {}],
+      [
+        managedRequests + '/' + managed.id + '/rejection',
+        { reason: 'Already supplied' },
+      ],
+    ])
+  },
+)

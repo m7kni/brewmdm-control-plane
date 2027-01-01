@@ -826,6 +826,15 @@ func TestOperationLifecyclePostgres(t *testing.T) {
 		if err != nil || len(result.Operations) != 0 {
 			t.Fatalf("package filtered List() = (%#v, %v)", result, err)
 		}
+		if _, err := harness.AdminPool().Exec(ctx, "UPDATE operation_targets SET state='failed',terminal_at=clock_timestamp(),terminal_disposition='failed' WHERE operation_id=$1", active.Request.OperationID); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []OperationListSort{OperationListSortCreatedAt, OperationListSortPackageIdentity} {
+			page, err := service.List(ctx, ListInput{OwnerUserID: ownerID, SessionID: sessionID, PageItems: 1, Filter: ListFilter{State: "completed-with-failures", Sort: key, Direction: OperationSortDescending}})
+			if err != nil || len(page.Operations) != 1 || page.Operations[0].Request.OperationID != active.Request.OperationID || page.NextOperationID != nil {
+				t.Fatalf("completed failures by %s = %#v, %v", key, page, err)
+			}
+		}
 	})
 
 	t.Run("retained list sorts remain complete across aggregate state updates", func(t *testing.T) {
@@ -2292,6 +2301,32 @@ func TestOperationLifecyclePostgres(t *testing.T) {
 		if err != nil || receipt.TargetState != "failed" {
 			t.Fatalf("prelaunch AcceptResult() = (%#v, %v)", receipt, err)
 		}
+
+		ownerID, sessionID := seedOperationOwner(ctx, t, harness)
+		checkCause := func(unchanged bool) {
+			t.Helper()
+			view, readErr := service.Read(ctx, ReadInput{OwnerUserID: ownerID, SessionID: sessionID, OperationID: offer.OperationID, PageItems: 1})
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			data, marshalErr := json.Marshal(view)
+			if marshalErr != nil {
+				t.Fatal(marshalErr)
+			}
+			var result struct {
+				FailureGroups []struct {
+					Outcome         string
+					Count           int
+					PolicyUnchanged bool
+				}
+			}
+			if err := json.Unmarshal(data, &result); err != nil || len(result.FailureGroups) != 1 || result.FailureGroups[0].Outcome != "target-denied" || result.FailureGroups[0].Count != 1 || result.FailureGroups[0].PolicyUnchanged != unchanged {
+				t.Fatalf("unexpected failure groups: %+v", result.FailureGroups)
+			}
+		}
+		checkCause(true)
+		seedOperationEffectivePolicy(ctx, t, harness, binding.EndpointID, 2)
+		checkCause(false)
 
 		harness = startOperationSchema(t)
 		service, binding, offer, journal := prepareAcknowledgedOperation(ctx, t, harness, "prelaunch-result-acknowledged")

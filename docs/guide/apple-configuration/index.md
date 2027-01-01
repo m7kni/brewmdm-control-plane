@@ -22,6 +22,10 @@ reviewed Mac configurations for FileVault, Firewall, Gatekeeper and Passcode.
 Each opens in its editor for you to review before saving or assigning it.
 The Passcode starting point is a declaration; the others are profiles.
 
+For an optional on/off setting, choose **Not set**, **On** or **Off**. **Not set** omits
+the setting; where Apple's default is known, the builder shows it beside that choice.
+Choose **On** or **Off** to save an explicit value. Required on/off settings use a checkbox.
+
 On an eligible profile's detail page, choose **Save as a new item for my
 groups** to create a profile with a new identifier for selected static groups.
 The action requires `operations.create`, `operations.read` and
