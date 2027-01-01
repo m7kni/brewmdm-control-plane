@@ -8164,8 +8164,9 @@ test('a paused notification destination stays in platform health without deliver
   )
   await signIn(page)
 
+  await page.getByRole('button', { name: /open alerts/ }).click()
   const alert = page
-    .getByRole('region', { name: 'Platform health needs attention' })
+    .getByRole('dialog', { name: 'Platform alerts' })
     .getByRole('listitem')
     .filter({ hasText: /webhook notification destination.*paused/i })
   await expect(alert).toBeVisible()
@@ -8191,7 +8192,7 @@ test('a paused notification destination stays in platform health without deliver
   await expect(subscription).toBeVisible()
 })
 
-test('Dashboard keeps notification failure evidence after dismissing its aligned banner', async ({
+test('Dashboard keeps notification failure evidence after closing the header list', async ({
   page,
 }) => {
   await installConsole(page, { notificationSink: 'failing' })
@@ -8224,9 +8225,14 @@ test('Dashboard keeps notification failure evidence after dismissing its aligned
     '2026-08-08T11:00:00.000Z',
   )
 
-  const banner = page.getByRole('region', {
-    name: 'Platform health needs attention',
-  })
+  await expect(
+    page.getByRole('region', { name: 'Platform health needs attention' }),
+  ).toHaveCount(0)
+  const headingTop = await fleetHeading.evaluate(
+    (element) => element.getBoundingClientRect().top,
+  )
+  await page.getByRole('button', { name: /open alerts/ }).click()
+  const banner = page.getByRole('dialog', { name: 'Platform alerts' })
   const alert = banner.getByRole('listitem').filter({
     hasText:
       'webhook notification destination has a delivery failure after its last success.',
@@ -8236,25 +8242,13 @@ test('Dashboard keeps notification failure evidence after dismissing its aligned
     alert.getByRole('link', { name: 'Review', exact: true }),
   ).toHaveAttribute('href', '/settings/notifications')
 
-  await expect
-    .poll(
-      async () => {
-        const [fleetBox, alertBox] = await Promise.all([
-          fleetHeading.boundingBox(),
-          alert.boundingBox(),
-        ])
-        if (!fleetBox || !alertBox) return null
-        return Math.round(alertBox.x - fleetBox.x)
-      },
-      { message: 'Banner text starts at the Dashboard heading' },
-    )
-    .toBe(0)
-  await expect(banner.getByRole('heading')).toHaveText(
-    'Platform health needs attention',
-  )
-  expect((await banner.boundingBox())!.height).toBeLessThan(52)
-  await banner.getByRole('button', { name: 'Hide strip', exact: true }).click()
+  await page.keyboard.press('Escape')
   await expect(banner).toBeHidden()
+  expect(
+    await fleetHeading.evaluate(
+      (element) => element.getBoundingClientRect().top,
+    ),
+  ).toBe(headingTop)
   await expect(state).toBeVisible()
   await action.click()
   await expect(page).toHaveURL(/\/settings\/notifications$/u)
@@ -15409,7 +15403,14 @@ for (const theme of ['light', 'dark'] as const) {
     const content = page.locator('#console-content')
     await expect(
       page.getByRole('region', { name: 'Platform health needs attention' }),
-    ).toBeVisible()
+    ).toHaveCount(0)
+    await page.getByRole('button', { name: /open alerts/ }).click()
+    const alerts = page.getByRole('dialog', { name: 'Platform alerts' })
+    await expect(
+      alerts.getByRole('link', { name: 'Review', exact: true }).first(),
+    ).toHaveAttribute('href', '/settings/notifications')
+    await page.keyboard.press('Escape')
+    await expect(alerts).toBeHidden()
     const first = content
       .getByRole('table', { name: 'Attention findings' })
       .getByRole('link')
@@ -18828,6 +18829,106 @@ test.describe('paged fleet lists', () => {
         json: { items: [{ tag: 'Office', installedDevices: 5 }] },
       }),
     )
+  }
+
+  for (const path of ['/devices', '/library', '/software', '/compliance']) {
+    test(`late platform alerts preserve the first row and layout on ${path}`, async ({
+      page,
+    }) => {
+      await installPackages(page)
+      let releaseAlarms!: () => void
+      const alarms = new Promise<void>((resolve) => {
+        releaseAlarms = resolve
+      })
+      let releaseAdvisory!: () => void
+      const advisory = new Promise<void>((resolve) => {
+        releaseAdvisory = resolve
+      })
+      const asOf = '2026-12-01T00:00:00Z'
+      await page.route('**/api/v1/mdm/credential-alarms', async (route) => {
+        await alarms
+        await route.fulfill({
+          json: {
+            asOf,
+            alarms: [
+              {
+                kind: 'tls-chain',
+                window: '7d',
+                recordedAt: asOf,
+                expiresAt: '2026-12-07T00:00:00Z',
+              },
+            ],
+          },
+        })
+      })
+      await page.route('**/api/v1/advisory/health', async (route) => {
+        await advisory
+        await route.fulfill({
+          json: {
+            items: [
+              {
+                provider: 'osv',
+                status: 'failing',
+                lastAttemptAt: asOf,
+                lastSuccessAt: null,
+                advisoriesSeen: 0,
+                remedyPath: '/software/vulnerabilities',
+              },
+            ],
+          },
+        })
+      })
+      await page.addInitScript(() => {
+        let total = 0
+        new PerformanceObserver((entries) => {
+          for (const entry of entries.getEntries()) {
+            const shift = entry as PerformanceEntry & {
+              hadRecentInput: boolean
+              value: number
+            }
+            if (!shift.hadRecentInput) total += shift.value
+          }
+        }).observe({ type: 'layout-shift', buffered: true })
+        Object.defineProperty(window, 'alertShift', { get: () => total })
+      })
+      await page.goto(path)
+      const first = page.locator('#console-content tbody tr').first()
+      await expect(first).toBeVisible()
+      const top = async () =>
+        first.evaluate((element) => element.getBoundingClientRect().top)
+      const before = await top()
+      releaseAlarms()
+      const strip = page.getByRole('region', {
+        name: 'Platform health needs attention',
+      })
+      await expect(strip).toContainText('TLS certificate chain')
+      expect((await strip.boundingBox())?.height).toBe(32)
+      expect(await top()).toBe(before)
+      releaseAdvisory()
+      const button = page.getByRole('button', {
+        name: /2 need attention, open alerts/,
+      })
+      await expect(button).toBeVisible()
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      )
+      expect(await top()).toBe(before)
+      const cls = await page.evaluate(() =>
+        Number(Reflect.get(window, 'alertShift')),
+      )
+      stdout.write(`${path} CLS ${cls}, first row ${before}px\n`)
+      expect(cls).toBeLessThan(0.1)
+      await button.click()
+      const dialog = page.getByRole('dialog', { name: 'Platform alerts' })
+      await expect(dialog.getByRole('listitem')).toHaveCount(2)
+      await expect(
+        dialog.getByRole('link', { name: 'Renew server certificates' }),
+      ).toHaveAttribute('href', /renewal-calendar\/#tls-chain-expiry-alarm$/)
+      await expect(dialog).toContainText('OSV advisory provider')
+    })
   }
 
   test('the visible package CSV cannot include other categories when the category read fails', async ({
