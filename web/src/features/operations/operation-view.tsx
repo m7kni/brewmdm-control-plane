@@ -591,6 +591,7 @@ export function OperationCreatePanel({
   open,
   onCreate,
   initialTargetEndpointIDs,
+  inventoryUpgrade,
   operationListQuery,
 }: {
   readonly api: OperationsApiClient
@@ -601,16 +602,28 @@ export function OperationCreatePanel({
   readonly open: boolean
   readonly onCreate: () => Promise<void>
   readonly initialTargetEndpointIDs?: readonly string[]
+  readonly inventoryUpgrade?: {
+    readonly kind: PackageKind
+    readonly identity: string
+    readonly installed: string
+    readonly target: string
+    readonly deviceId: string
+  }
   readonly operationListQuery?: string
 }) {
   const intentKey = useRef(createIntentKeyHolder())
-  const [packageKind, setPackageKind] = useState<PackageKind>('formula')
-  const [operationKind, setOperationKind] =
-    useState<OperationKind>('homebrew-install')
+  const [packageKind, setPackageKind] = useState<PackageKind>(
+    inventoryUpgrade?.kind ?? 'formula',
+  )
+  const [operationKind, setOperationKind] = useState<OperationKind>(
+    inventoryUpgrade ? 'homebrew-upgrade' : 'homebrew-install',
+  )
   const [caskUpgradePolicy, setCaskUpgradePolicy] = useState<
     CaskUpgradePolicy | undefined
   >()
-  const [packageIdentity, setPackageIdentity] = useState('')
+  const [packageIdentity, setPackageIdentity] = useState(
+    inventoryUpgrade?.identity ?? '',
+  )
   const [targetEndpointIds, setTargetEndpointIds] = useState<readonly string[]>(
     initialTargetEndpointIDs ?? [],
   )
@@ -652,12 +665,13 @@ export function OperationCreatePanel({
     targetMode,
   ])
   const [savedOptions, setSavedOptions] = useState(options)
+  const [savedIdentity, setSavedIdentity] = useState(packageIdentity)
   const [initialTargets, setInitialTargets] = useState(
     initialTargetEndpointIDs ?? [],
   )
   useUnsavedChanges(
     options !== savedOptions ||
-      packageIdentity !== '' ||
+      packageIdentity !== savedIdentity ||
       selectedGroupID !== '' ||
       targetEndpointIds.length !== initialTargets.length ||
       targetEndpointIds.some((id, index) => id !== initialTargets[index]),
@@ -748,6 +762,7 @@ export function OperationCreatePanel({
         setSavedOptions(options)
         setInitialTargets([])
         setPackageIdentity('')
+        setSavedIdentity('')
         setTargetEndpointIds([])
         setSelectedGroupID('')
         if ('campaignId' in created) setCreatedCampaignID(created.campaignId)
@@ -769,6 +784,18 @@ export function OperationCreatePanel({
 
   return (
     <form onSubmit={submit}>
+      {inventoryUpgrade &&
+      targetMode === 'endpoints' &&
+      targetEndpointIds.length === 1 &&
+      targetEndpointIds[0] === inventoryUpgrade.deviceId &&
+      operationKind === 'homebrew-upgrade' &&
+      packageKind === inventoryUpgrade.kind &&
+      packageIdentity === inventoryUpgrade.identity ? (
+        <p>
+          Installed: {inventoryUpgrade.installed} · Target:{' '}
+          {inventoryUpgrade.target} (last reported by this Mac)
+        </p>
+      ) : null}
       <div className="operations-page__form-grid">
         <Field id="operation-package-kind" label="Package kind">
           <NativeSelect
@@ -805,7 +832,7 @@ export function OperationCreatePanel({
           <Field
             id="operation-cask-upgrade-policy"
             label="Self-updating applications"
-            hint="Choose whether Homebrew includes applications that update themselves."
+            hint="Choose Include to upgrade applications that update themselves. Skip leaves those applications alone."
           >
             <NativeSelect
               value={caskUpgradePolicy ?? ''}
