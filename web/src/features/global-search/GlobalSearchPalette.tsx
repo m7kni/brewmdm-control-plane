@@ -255,6 +255,7 @@ function SessionPalette({
   const deviceRetry =
     reply?.deviceFailed === true || activeRun?.continuationFailed === true
   const canContinue = reply?.loadMoreDevices !== undefined
+  const reviewPending = review !== undefined && reply?.reviewPending === true
   const retrySearch =
     failed ||
     (partial &&
@@ -298,6 +299,7 @@ function SessionPalette({
             ...(page.incomplete ? ['device' as const] : []),
           ],
           deviceFailed: page.failed,
+          reviewPending: page.reviewPending,
           loadMoreDevices: page.loadMore,
         },
       })
@@ -383,6 +385,12 @@ function SessionPalette({
     review === undefined ? Math.max(selectedIndex, 0) : selectedIndex
   const selectedResult = results[activeIndex]
   const resultCount = `${results.length} result${results.length === 1 ? '' : 's'}`
+  const partialCount =
+    review === undefined || results.length > 0
+      ? resultCount
+      : reviewPending
+        ? 'No eligible devices confirmed yet'
+        : 'No eligible devices confirmed'
 
   const choose = (result: GlobalSearchResult) => {
     consoleAction('search.select')
@@ -493,7 +501,7 @@ function SessionPalette({
                 : failed
                   ? 'Search is temporarily unavailable.'
                   : partial
-                    ? `${resultCount}. Some results may be missing.`
+                    ? `${partialCount}. ${reviewPending ? 'More devices can be checked.' : 'Some results may be missing.'}`
                     : resultCount}
           </p>
           <div
@@ -553,12 +561,16 @@ function SessionPalette({
               onClick={() => void loadMore()}
             >
               {activeRun?.continuing
-                ? 'Loading devices…'
-                : deviceRetry
-                  ? retrySearch
-                    ? 'Retry device search'
-                    : 'Try again'
-                  : 'Load more devices'}
+                ? review === undefined
+                  ? 'Loading devices…'
+                  : 'Checking devices…'
+                : reviewPending
+                  ? 'Check more devices'
+                  : deviceRetry
+                    ? retrySearch
+                      ? 'Retry device search'
+                      : 'Try again'
+                    : 'Load more devices'}
             </Button>
           ) : null}
           {empty || (trimmedQuery === '' && results.length === 0) ? (

@@ -168,6 +168,8 @@ type DeviceSearchPage = {
   readonly answered: boolean
   readonly incomplete: boolean
   readonly failed: boolean
+  /** Action lookups have candidates left in a batch or a readable source. */
+  readonly reviewPending?: boolean
   readonly loadMore?: () => Promise<DeviceSearchPage>
 }
 
@@ -188,6 +190,7 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
     /** Kinds whose results may be missing rows: a bounded read stopped early or a channel failed. */
     incomplete?: readonly GlobalSearchResultKind[]
     deviceFailed?: boolean
+    reviewPending?: boolean
     loadMoreDevices?: DeviceSearchPage['loadMore']
   }> {
     const query = rawQuery.trim()
@@ -211,6 +214,7 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
         unavailable: page.answered ? [] : ['device'],
         incomplete: page.incomplete ? ['device'] : [],
         deviceFailed: page.failed,
+        reviewPending: page.reviewPending,
         loadMoreDevices: page.loadMore,
       }
     }
@@ -438,9 +442,101 @@ async function searchDevices(
   sources: GlobalSearchSources,
   query: string,
   signal?: AbortSignal,
-  previous?: DeviceSearchChannels,
+  previous?: DeviceSearchContinuation,
   review?: DeviceReviewAction,
 ): Promise<DeviceSearchPage> {
+  // Drain the current candidates before advancing source cursors. Re-ranking
+  // an accumulated source page cannot push an unchecked row behind old work.
+  const deviceChannels = previous?.reviews?.pending
+    ? previous.channels
+    : await readDeviceChannels(sources, query, signal, previous?.channels)
+  const { agents, enrolments, records } = deviceChannels
+  const channels = [agents, enrolments, records]
+  const answered = channels.some(
+    (channel) => channel?.cursor !== undefined && !channel.unavailable,
+  )
+  const failed = channels.some((channel) => channel?.failed)
+  const hasMore = channels.some(
+    (channel) => channel !== undefined && channel.cursor !== null,
+  )
+  const incomplete = hasMore || channels.some((channel) => channel?.unavailable)
+  const candidates = mergeAllDevices({
+    agents: agents.items,
+    mdm:
+      enrolments?.items.filter(
+        ({ state }) => state === 'active' || state === 'retired',
+      ) ?? [],
+    ade: records?.items ?? [],
+    adeIdentity: 'enrolment-only',
+    compliance: null,
+    groups: null,
+  })
+  const retired = (row: AllDevicesRow) =>
+    row.agent?.retiredAt != null || row.mdm?.state === 'retired'
+  // A historical link must not replace a present-day enrolment or ADE row.
+  const rows = [
+    ...reconcileDeviceListRows(candidates.filter((row) => !retired(row))),
+    ...reconcileDeviceListRows(candidates.filter(retired)),
+  ]
+  let continuation: Promise<DeviceSearchPage> | undefined
+  const reviews =
+    review && sources.actionReads
+      ? await readActionTargets(
+          sources.actionReads,
+          rows,
+          review,
+          query,
+          signal,
+          previous?.reviews?.checks,
+        )
+      : undefined
+  return {
+    results:
+      review === undefined
+        ? rows.map((row) => deviceRowResult(row, query))
+        : (reviews?.results ?? []),
+    answered,
+    incomplete:
+      incomplete || reviews?.pending === true || reviews?.failed === true,
+    failed: failed || reviews?.failed === true,
+    ...(review === undefined
+      ? {}
+      : {
+          reviewPending:
+            reviews?.pending === true ||
+            channels.some(
+              (channel) =>
+                channel !== undefined &&
+                !channel.failed &&
+                channel.cursor !== null,
+            ),
+        }),
+    ...((hasMore || reviews?.pending || reviews?.failed) && !signal?.aborted
+      ? {
+          // Coalesce repeated activation of the same page. Ordinary source
+          // failures return a new page with the failed cursor still retryable.
+          loadMore: () =>
+            (continuation ??= searchDevices(
+              sources,
+              query,
+              signal,
+              { channels: deviceChannels, reviews },
+              review,
+            ).catch((error: unknown) => {
+              continuation = undefined
+              throw error
+            })),
+        }
+      : {}),
+  }
+}
+
+async function readDeviceChannels(
+  sources: GlobalSearchSources,
+  query: string,
+  signal?: AbortSignal,
+  previous?: DeviceSearchChannels,
+): Promise<DeviceSearchChannels> {
   const { mdm, ade } = sources
   const [agents, enrolments, records] = await Promise.all([
     readDevicePages(
@@ -484,73 +580,18 @@ async function searchDevices(
         signal,
       ),
   ])
-  const channels = [agents, enrolments, records]
-  const answered = channels.some(
-    (channel) => channel?.cursor !== undefined && !channel.unavailable,
-  )
-  const failed = channels.some((channel) => channel?.failed)
-  const hasMore = channels.some(
-    (channel) => channel !== undefined && channel.cursor !== null,
-  )
-  const incomplete = hasMore || channels.some((channel) => channel?.unavailable)
-  const candidates = mergeAllDevices({
-    agents: agents.items,
-    mdm:
-      enrolments?.items.filter(
-        ({ state }) => state === 'active' || state === 'retired',
-      ) ?? [],
-    ade: records?.items ?? [],
-    adeIdentity: 'enrolment-only',
-    compliance: null,
-    groups: null,
-  })
-  const retired = (row: AllDevicesRow) =>
-    row.agent?.retiredAt != null || row.mdm?.state === 'retired'
-  // A historical link must not replace a present-day enrolment or ADE row.
-  const rows = [
-    ...reconcileDeviceListRows(candidates.filter((row) => !retired(row))),
-    ...reconcileDeviceListRows(candidates.filter(retired)),
-  ]
-  let continuation: Promise<DeviceSearchPage> | undefined
-  const reviews =
-    review && sources.actionReads
-      ? await readActionTargets(
-          sources.actionReads,
-          rows,
-          review,
-          query,
-          signal,
-        )
-      : undefined
-  return {
-    results:
-      review === undefined
-        ? rows.map((row) => deviceRowResult(row, query))
-        : (reviews?.results ?? []),
-    answered,
-    incomplete: incomplete || reviews?.partial === true,
-    failed: failed || reviews?.failed === true,
-    ...(hasMore && !signal?.aborted
-      ? {
-          // Coalesce repeated activation of the same page. Ordinary source
-          // failures return a new page with the failed cursor still retryable.
-          loadMore: () =>
-            (continuation ??= searchDevices(
-              sources,
-              query,
-              signal,
-              {
-                agents,
-                enrolments,
-                records,
-              },
-              review,
-            ).catch((error: unknown) => {
-              continuation = undefined
-              throw error
-            })),
-        }
-      : {}),
+  return { agents, enrolments, records }
+}
+
+type ActionTargetChecks = ReadonlyMap<
+  string,
+  GlobalSearchResult | null | 'failed'
+>
+type DeviceSearchContinuation = {
+  readonly channels: DeviceSearchChannels
+  readonly reviews?: {
+    readonly checks: ActionTargetChecks
+    readonly pending: boolean
   }
 }
 
@@ -562,6 +603,7 @@ async function readActionTargets(
   action: DeviceReviewAction,
   query: string,
   signal?: AbortSignal,
+  previous?: ActionTargetChecks,
 ) {
   const candidates = rows.flatMap((row) => {
     if (row.agent !== null) {
@@ -596,13 +638,22 @@ async function readActionTargets(
     [],
     query,
   )
-  const ordered = new Map(
+  const rowsByHref = new Map(
     candidates.map(({ row, result }) => [result.href, row]),
   )
+  const checks = new Map(previous)
+  const unchecked = exact.filter(({ href }) => !checks.has(href))
+  const byHref = new Map(exact.map((result) => [result.href, result]))
+  const retries = [...checks].flatMap(([href, result]) => {
+    const candidate = byHref.get(href)
+    return result === 'failed' && candidate ? [candidate] : []
+  })
   const limit = 12
+  const batch = (unchecked.length > 0 ? unchecked : retries).slice(0, limit)
+  signal?.throwIfAborted()
   const reads = await Promise.allSettled(
-    exact.slice(0, limit).map(async (result) => {
-      const row = ordered.get(result.href)!
+    batch.map(async (result) => {
+      const row = rowsByHref.get(result.href)!
       const forward =
         row.agent && (await api.getDeviceMDMIdentity(row.agent.id))
       const enrolmentId = forward ? forward.enrolmentId : row.mdm?.enrolmentId
@@ -612,7 +663,9 @@ async function readActionTargets(
         view: 'eligibility',
         signal,
       })
+      signal?.throwIfAborted()
       if (
+        detail.enrolment.enrolmentId !== enrolmentId ||
         detail.enrolment.enrolmentType !== 'device' ||
         detail.enrolment.state !== 'active'
       )
@@ -651,20 +704,24 @@ async function readActionTargets(
     }),
   )
   signal?.throwIfAborted()
-  const failed = reads.some((item) => item.status === 'rejected')
+  for (const [index, item] of reads.entries()) {
+    const { href } = batch[index]!
+    // Put a failed retry at the back so a permanent failure cannot starve
+    // later candidates which also need a retry.
+    checks.delete(href)
+    checks.set(href, item.status === 'fulfilled' ? item.value : 'failed')
+  }
   const results = new Map<string, GlobalSearchResult>()
-  for (const item of reads) {
-    if (
-      item.status === 'fulfilled' &&
-      item.value &&
-      !results.has(item.value.id)
-    )
-      results.set(item.value.id, item.value)
+  for (const { href } of exact) {
+    const result = checks.get(href)
+    if (result && result !== 'failed' && !results.has(result.id))
+      results.set(result.id, result)
   }
   return {
     results: [...results.values()],
-    partial: failed || exact.length > limit,
-    failed,
+    checks,
+    pending: unchecked.length > limit,
+    failed: exact.some(({ href }) => checks.get(href) === 'failed'),
   }
 }
 

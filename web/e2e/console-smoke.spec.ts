@@ -13758,6 +13758,110 @@ test('search action review requires a device choice and opens existing MDM confi
   }
 })
 
+test('search action review continues eligibility past twelve and keeps an explicit keyboard choice', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await seedSearchProof(page)
+  const enrolments = Array.from({ length: 13 }, (_, index) => ({
+    ...mdmDetailFixture.enrolment,
+    enrolmentId: `90909090-9090-4090-8090-${String(index + 1).padStart(12, '0')}`,
+    deviceName: `Lab ${String(index + 1).padStart(2, '0')}`,
+    platform: 'macos',
+    modelFamily: 'Mac',
+  }))
+  const candidate = enrolments[12]!
+  const read = new Set<string>()
+  let writes = 0
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && request.url().includes('/api/v1/mdm/'))
+      writes++
+  })
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/devices' &&
+      url.searchParams.get('search') === 'Lab',
+    (route) =>
+      route.fulfill({
+        json: {
+          ...ownerReadResponseFixtures.listDevices,
+          items: [],
+          nextCursor: null,
+        },
+      }),
+  )
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/enrolments',
+    (route) => route.fulfill({ json: { enrolments, nextCursor: null } }),
+  )
+  await page.route(
+    (url) =>
+      enrolments.some(
+        ({ enrolmentId }) =>
+          url.pathname === `/api/v1/mdm/enrolments/${enrolmentId}`,
+      ),
+    (route) => {
+      const url = new URL(route.request().url())
+      const enrolment = enrolments.find(({ enrolmentId }) =>
+        url.pathname.endsWith(enrolmentId),
+      )!
+      const actions = mdmDetailFixture.actions.map((item) =>
+        item.action === 'restart'
+          ? {
+              ...item,
+              available: enrolment === candidate,
+              reason: enrolment === candidate ? null : 'Restart unavailable.',
+            }
+          : item,
+      )
+      const detail = { enrolment, actions, lostMode: null }
+      if (url.searchParams.get('view') === 'eligibility') {
+        read.add(enrolment.enrolmentId)
+        return route.fulfill({ json: detail })
+      }
+      return route.fulfill({
+        json: {
+          ...mdmDetailFixture,
+          ...detail,
+          settingsCommands: null,
+          installedApplications: null,
+        },
+      })
+    },
+  )
+  await page.goto('/devices')
+  await page.getByRole('button', { name: /^Search/u }).click()
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  const input = palette.getByRole('combobox')
+  await input.fill('restart Lab')
+  await expect(
+    palette.getByRole('button', { name: 'Check more devices', exact: true }),
+  ).toBeVisible()
+  await expect(palette.getByRole('status')).toContainText(
+    'No eligible devices confirmed yet.',
+  )
+  expect(read.size).toBe(12)
+  await palette
+    .getByRole('button', { name: 'Check more devices', exact: true })
+    .press('Enter')
+  const result = palette
+    .getByRole('option')
+    .filter({ hasText: 'Restart Lab 13' })
+  await expect(result).toBeVisible()
+  await expect(palette.getByRole('status')).toHaveText('1 result')
+  expect(read.size).toBe(13)
+  await input.focus()
+  await input.press('Enter')
+  await expect(palette).toBeVisible()
+  await input.press('ArrowDown')
+  await expect(result).toHaveAttribute('aria-selected', 'true')
+  await input.press('Enter')
+  await expect(
+    page.getByRole('dialog', { name: 'Restart device?' }),
+  ).toContainText(candidate.enrolmentId)
+  expect(writes).toBe(0)
+})
+
 test('search action review offers the FileVault failures view only within fleet scope', async ({
   page,
 }) => {
