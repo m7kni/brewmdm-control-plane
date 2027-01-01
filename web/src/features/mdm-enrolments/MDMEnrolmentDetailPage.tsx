@@ -183,6 +183,11 @@ export interface EnrolmentRecordProps {
   readonly onRefresh: () => void
   readonly onNameSaved?: () => void
   readonly onRefreshDeclarations: () => Promise<boolean>
+  readonly queueRequests?: EnrolmentQueueRequests
+  readonly onSyncDeclarations?: (
+    enrolmentId: string,
+    requestKey: string,
+  ) => Promise<string>
   readonly onRefreshIdentity: () => Promise<boolean>
   readonly onLifecycleCompleted: (
     enrolmentId: string,
@@ -708,6 +713,8 @@ function sectionBody(
         <EnrolmentDeclarations
           channel={detail.declarativeChannel}
           refresh={props.onRefreshDeclarations}
+          queueRequests={props.queueRequests}
+          sendSync={props.onSyncDeclarations}
         />
       )
     case 'profile-delivery':
@@ -1965,6 +1972,16 @@ function EnrolmentDetail({
           onRefresh={() => void load()}
           onNameSaved={() => void load('lifecycle')}
           onRefreshDeclarations={() => load('declarations')}
+          queueRequests={queueRequests}
+          onSyncDeclarations={(target, requestKey) => {
+            if (target !== enrolmentId)
+              return Promise.reject(new UnverifiedEnrolmentPair())
+            const queue = () =>
+              ownerApi.syncDeclarativeManagement(target, requestKey)
+            return embedded
+              ? submit(queue, target, 'declarative-sync')
+              : queue()
+          }}
           onRefreshIdentity={() => load('identity')}
           onLifecycleCompleted={lifecycleCompleted}
           onLifecycleRefused={lifecycleRefused}

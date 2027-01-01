@@ -18,8 +18,13 @@ import {
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
+import type { EnrolmentQueueRequests } from '../device-record/paired-enrolment-write'
 import { correlatedMDMEnrolmentId } from '../mdm-configuration/load-device-mdm-identity'
 import { MDMCommandReceiptLink } from '../mdm-enrolments/MDMCommandHistory'
+import {
+  queueDeclarativeSync,
+  unknownSyncOutcome,
+} from '../mdm-enrolments/mdm-queue-outcome'
 import { RunScriptOnDeviceAction } from '../managed-scripts/DeviceScriptRunsSection'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
 import { LinkedEnrolmentActions } from './linked-enrolment-actions'
@@ -54,6 +59,7 @@ export interface DeviceActionsMenuProps {
   readonly onRevoked: () => void
   readonly client: AuthClient
   readonly api: OwnerApiClient
+  readonly queueRequests?: EnrolmentQueueRequests
 }
 
 export function DeviceActionsMenu({
@@ -72,6 +78,7 @@ export function DeviceActionsMenu({
   onRevoked,
   client,
   api,
+  queueRequests,
 }: DeviceActionsMenuProps) {
   const [open, setOpen] = useState(false)
   const [opened, setOpened] = useState(false)
@@ -291,6 +298,7 @@ export function DeviceActionsMenu({
                         deviceName={deviceName}
                         api={api}
                         read={read}
+                        queueRequests={queueRequests}
                         outcome={outcome}
                         onRetry={refreshMDM}
                         administrativeAuthority={administrativeAuthority}
@@ -570,6 +578,7 @@ function MDMActions({
   administrativeAuthority,
   hasCapability,
   onConfirmationOpenChange,
+  queueRequests,
 }: {
   readonly deviceId: string
   readonly deviceName: string
@@ -578,6 +587,7 @@ function MDMActions({
   readonly outcome: MDMReadOutcome | null
   readonly onRetry: () => void
   readonly onConfirmationOpenChange: (open: boolean) => void
+  readonly queueRequests?: EnrolmentQueueRequests
 } & RemoteAuthority) {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -590,6 +600,14 @@ function MDMActions({
     commandUuid: string
   } | null>(null)
   const [key, setKey] = useState<string | null>(null)
+  const [localQueueRequests] = useState<EnrolmentQueueRequests>(() => new Map())
+  const requests = queueRequests ?? localQueueRequests
+  const [syncStatus, setSyncStatus] = useState<{
+    requests: EnrolmentQueueRequests
+    enrolmentId: string
+    message: string
+    commandUuid?: string
+  } | null>(null)
   const userInputId = useId()
   const confirming = selected !== null
   useEffect(() => {
@@ -602,14 +620,15 @@ function MDMActions({
   )
   // Never infer an enrolment target from correlation or pick among ambiguous channels.
   const target = deviceChannels.length === 1 ? deviceChannels[0] : undefined
-  const syncChannels = administrativeAuthority
-    ? channels.filter(
-        (channel) =>
-          channel.enabled &&
-          channel.capabilities === 'advertised' &&
-          !channel.preSyncRefusal.refused,
-      )
-    : []
+  const syncChannels =
+    administrativeAuthority && outcome === 'read' && read?.deviceId === deviceId
+      ? channels.filter(
+          (channel) =>
+            channel.enabled &&
+            channel.capabilities === 'advertised' &&
+            !channel.preSyncRefusal.refused,
+        )
+      : []
   const { actions, confirmation } = remoteActionsView(
     read?.mdm,
     target,
@@ -639,27 +658,60 @@ function MDMActions({
   else if (read === null) readMessage = 'Loading MDM actions…'
   else if (offersNothing)
     readMessage = noMDMActionsMessage(deviceChannels.length)
-  const status = [message, readMessage].filter(Boolean).join(' ')
+  const currentSync =
+    syncStatus?.requests === requests &&
+    syncChannels.some(
+      (channel) => channel.enrolmentId === syncStatus.enrolmentId,
+    )
+      ? syncStatus
+      : null
+  const status = [message, currentSync?.message, readMessage]
+    .filter(Boolean)
+    .join(' ')
+  const commandReceipt =
+    receipt ??
+    (currentSync?.commandUuid && target?.enrolmentId === currentSync.enrolmentId
+      ? {
+          enrolmentId: currentSync.enrolmentId,
+          commandUuid: currentSync.commandUuid,
+        }
+      : null)
   async function sync(enrolmentId: string) {
+    if (
+      busy ||
+      !syncChannels.some((channel) => channel.enrolmentId === enrolmentId)
+    )
+      return
     setBusy(true)
     setMessage('')
     setReceipt(null)
+    setSyncStatus(null)
     try {
-      const commandUuid = await api.syncDeclarativeManagement(enrolmentId)
-      if (target?.enrolmentId === enrolmentId)
-        setReceipt({ enrolmentId, commandUuid })
-      setMessage(
-        'DDM sync queued. This is not proof that the device applied declarations.',
+      const result = await queueDeclarativeSync(
+        requests,
+        enrolmentId,
+        (requestKey) => api.syncDeclarativeManagement(enrolmentId, requestKey),
       )
-    } catch {
-      setMessage(
-        'DDM sync was not queued. Check your session and channel state before retrying.',
-      )
+      if (result.kind === 'pending') return
+      setSyncStatus({
+        requests,
+        enrolmentId,
+        message:
+          result.kind === 'queued'
+            ? 'DDM sync queued. This is not proof that the device applied declarations.'
+            : result.kind === 'unknown'
+              ? unknownSyncOutcome
+              : 'DDM sync was not queued. Check your session and channel state before retrying.',
+        ...(result.kind === 'queued'
+          ? { commandUuid: result.commandUuid }
+          : {}),
+      })
     } finally {
       setBusy(false)
     }
   }
   function openRemoteConfirmation(action: RemoteAction, enrolmentId: string) {
+    setSyncStatus(null)
     setSelected({ action, enrolmentId })
     setKey(crypto.randomUUID())
     setUserName('')
@@ -830,10 +882,10 @@ function MDMActions({
       {status ? (
         <p role="status" aria-live="polite">
           {status}
-          {receipt && (
+          {commandReceipt && (
             <>
               {' '}
-              <MDMCommandReceiptLink {...receipt} />
+              <MDMCommandReceiptLink {...commandReceipt} />
             </>
           )}
         </p>

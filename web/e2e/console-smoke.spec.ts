@@ -10719,6 +10719,7 @@ async function installVerifiedMac(
     readonly inventoryAvailable?: boolean
     readonly shutdownAvailable?: boolean
     readonly syncAvailable?: boolean
+    readonly declarationsAvailable?: boolean
     readonly enrolmentId?: string
   } = {},
 ) {
@@ -10738,6 +10739,15 @@ async function installVerifiedMac(
     installedApplications: null,
     lostMode: null,
     settingsCommands: null,
+    ...(options.declarationsAvailable
+      ? {
+          declarativeStatus: 'observed',
+          declarativeChannel: {
+            ...mdmDeviceEvidence.mdm.declarative.channels[0],
+            enrolmentId,
+          },
+        }
+      : {}),
     actions: mdmDetailFixture.actions.map((item) =>
       item.action === 'restart' ||
       (options.shutdownAvailable && item.action === 'shutdown') ||
@@ -13952,6 +13962,165 @@ test('MDM inventory ignores a late queue receipt after leaving the device', asyn
   } finally {
     releaseReply()
   }
+})
+
+for (const entry of ['Actions menu', 'Declarations tab'] as const) {
+  test(`agent-only Sync keeps its original key after an uncertain reply in the ${entry}`, async ({
+    page,
+  }) => {
+    await installConsole(page, { signedInOwner: true })
+    const offered = {
+      ...mdmDeviceEvidence.mdm.declarative.channels[0]!,
+      enabled: true,
+      capabilities: 'advertised',
+      manifestWithheld: false,
+      preSyncRefusal: { refused: false, reason: null },
+    }
+    const { enrolmentId } = offered
+    await page.route(
+      (url) => url.pathname === `/api/v1/devices/${device.id}/mdm`,
+      (route) => {
+        const eligibility =
+          new URL(route.request().url()).searchParams.get('view') === 'identity'
+        return route.fulfill({
+          json: eligibility
+            ? { deviceId: device.id, enrolmentId: null }
+            : {
+                ...mdmDeviceEvidence,
+                deviceId: device.id,
+                mdm: {
+                  ...mdmDeviceEvidence.mdm,
+                  declarative: {
+                    ...mdmDeviceEvidence.mdm.declarative,
+                    channels: [offered],
+                  },
+                },
+              },
+        })
+      },
+    )
+    const keys: string[] = []
+    const commandUuid = '55555555-5555-4555-8555-555555555555'
+    await page.route(
+      `**/api/v1/mdm/enrolments/${enrolmentId}/declarative-management/sync`,
+      (route) => {
+        expect(route.request().postDataJSON()).toEqual({})
+        keys.push(route.request().headers()['idempotency-key'] ?? '')
+        if (keys.length === 1) return route.fulfill({ status: 403 })
+        if (keys.length === 2) return route.abort('failed')
+        if (keys.length === 3)
+          return route.fulfill({ status: 202, json: { commandUuid } })
+        return route.fulfill({
+          status: 202,
+          json: {
+            commandUuid,
+            enrolmentId,
+            requestedAt: activationAt,
+            declarationsToken: 'a'.repeat(64),
+            state: 'queued',
+          },
+        })
+      },
+    )
+    const menu = entry === 'Actions menu'
+    const declarations = '?tab=configuration&section=declarations'
+    await page.goto(`/devices/${device.id}${menu ? '' : declarations}`)
+    if (menu)
+      await page.getByRole('button', { name: 'Actions', exact: true }).click()
+    const controls = menu
+      ? page.getByRole('region', { name: 'MDM actions' })
+      : page.getByRole('tabpanel')
+    const button = menu
+      ? 'DDM sync (device channel)'
+      : 'Sync current declarations'
+    await controls.getByRole('button', { name: button, exact: true }).click()
+    await expect(
+      controls.getByText(
+        menu ? /DDM sync was not queued/u : /requires current authority/u,
+      ),
+    ).toBeVisible()
+    await controls.getByRole('button', { name: button, exact: true }).click()
+    await expect(
+      controls.getByText(
+        'The queue result is unknown. Retrying uses the same request.',
+      ),
+    ).toBeVisible()
+    await expect(
+      controls.getByRole('link', { name: 'View queued command' }),
+    ).toHaveCount(0)
+    if (menu)
+      await page
+        .getByRole('link', { name: 'Review MDM declarations', exact: true })
+        .click()
+    else
+      await page
+        .getByRole('button', { name: 'Refresh declarations', exact: true })
+        .click()
+    const channel = page.getByRole('tabpanel')
+    const sync = channel.getByRole('button', {
+      name: 'Sync current declarations',
+      exact: true,
+    })
+    await sync.click()
+    await expect(
+      channel.getByText(
+        'The queue result is unknown. Retrying uses the same request.',
+      ),
+    ).toBeVisible()
+    await expect(
+      channel.getByRole('link', { name: 'View queued command' }),
+    ).toHaveCount(0)
+    await sync.click()
+    await expect(
+      channel.getByRole('link', { name: 'View queued command' }),
+    ).toHaveAttribute('href', new RegExp(commandUuid, 'u'))
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/u)
+    expect(keys[1]).not.toBe(keys[0])
+    expect(keys.slice(1)).toEqual(Array(3).fill(keys[1]))
+    if (menu) {
+      await page.getByRole('button', { name: 'Actions', exact: true }).click()
+      await controls.getByRole('button', { name: button, exact: true }).click()
+      await expect(controls.getByText(/DDM sync queued/u)).toBeVisible()
+      await expect(
+        controls.getByRole('link', { name: 'View queued command' }),
+      ).toHaveAttribute('href', new RegExp(commandUuid, 'u'))
+      expect(keys).toHaveLength(5)
+      expect(keys[4]).not.toBe(keys[1])
+    }
+  })
+}
+
+test('verified Declarations Sync checks the pair again before dispatch', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const { proof, enrolmentId } = await installVerifiedMac(page, {
+    syncAvailable: true,
+    declarationsAvailable: true,
+  })
+  let posted = 0
+  await page.route(
+    `**/api/v1/mdm/enrolments/${enrolmentId}/declarative-management/sync`,
+    (route) => {
+      posted++
+      return route.fulfill({ status: 403 })
+    },
+  )
+  await page.goto(
+    `/devices/${device.id}?tab=configuration&section=declarations`,
+  )
+  const embedded = page.getByRole('region', { name: 'MDM record evidence' })
+  const sync = embedded.getByRole('button', {
+    name: 'Sync current declarations',
+    exact: true,
+  })
+  await expect(sync).toBeVisible()
+  proof.reverse = undefined
+  await sync.click()
+  await expect(
+    embedded.getByText(/The MDM connection could not be verified/u),
+  ).toBeVisible()
+  expect(posted).toBe(0)
 })
 
 test('search action review uses the MDM remote operations permission for declarative sync', async ({

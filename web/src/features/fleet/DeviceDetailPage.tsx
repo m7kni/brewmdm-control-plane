@@ -574,6 +574,7 @@ export function DeviceDetailPage() {
     <DeviceRecordActions
       device={workspace.device}
       api={ownerApi}
+      queueRequests={lifecycleOwner.queueRequests}
       client={authClient}
       hasCapability={(key) =>
         key === 'device.destructive'
@@ -699,6 +700,7 @@ export function DeviceDetailPage() {
                 configurationRead.error
               }
               selectedTab={tab}
+              queueRequests={lifecycleOwner.queueRequests}
               unified={linkedMDM !== null}
               workspace={workspace}
               hasCapability={(key) =>
@@ -777,6 +779,7 @@ export interface DeviceRecordActionsProps {
   readonly onErased: (receipt: DeviceErasureReceipt) => void
   readonly client: AuthClient
   readonly api: OwnerApiClient
+  readonly queueRequests?: EnrolmentQueueRequests
 }
 
 export function DeviceRecordActions({
@@ -793,6 +796,7 @@ export function DeviceRecordActions({
   onErased,
   client,
   api,
+  queueRequests,
 }: DeviceRecordActionsProps) {
   return (
     <div className="fleet-actions">
@@ -810,6 +814,7 @@ export function DeviceRecordActions({
       <DeviceActionsMenu
         key={device.id}
         api={api}
+        queueRequests={queueRequests}
         client={client}
         hasCapability={hasCapability}
         deviceGroupScoped={deviceGroupScoped}
@@ -973,6 +978,7 @@ export function DeviceDetailTabContents({
   configurationLoading = false,
   configurationError = false,
   selectedTab,
+  queueRequests,
   unified = false,
   workspace,
   hasCapability,
@@ -986,6 +992,7 @@ export function DeviceDetailTabContents({
   readonly configurationLoading?: boolean
   readonly configurationError?: boolean
   readonly selectedTab: DeviceRecordTabId
+  readonly queueRequests?: EnrolmentQueueRequests
   readonly unified?: boolean
   readonly workspace: DeviceWorkspace
   readonly hasCapability: (capability: ConsoleCapability) => boolean
@@ -1111,7 +1118,10 @@ export function DeviceDetailTabContents({
         ) : null}
         {!unified && hasCapability('fleet.read') ? (
           <RecordTabGroup id="declarations" title="Declarations">
-            <DeviceDeclarationsTab deviceId={workspace.device.id} />
+            <DeviceDeclarationsTab
+              deviceId={workspace.device.id}
+              queueRequests={queueRequests}
+            />
           </RecordTabGroup>
         ) : null}
         {!unified && hasCapability('fleet.read') ? (
