@@ -11550,6 +11550,352 @@ for (const [journey, fleet, scoped, query, destination] of [
   })
 }
 
+test('global search polish resolves operator terms and ranks visible names above history', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await seedSearchProof(page)
+  await page.goto('/devices')
+  const trigger = page.getByRole('button', { name: /^Search/u })
+  await trigger.click()
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  const input = palette.getByRole('combobox')
+  for (const [query, label] of [
+    ['device groups', 'Groups'],
+    ['groups devices', 'Groups'],
+    ['compliance overview', 'Overview'],
+    ['activity audit log', 'Audit log'],
+    ['inventory', 'All devices'],
+    ['applications', 'Apps'],
+    ['licenses', 'Licences'],
+    ['enrollment', 'Add a device'],
+    ['maintenance windows', 'Quiet hours'],
+    ['ADE', 'Automated'],
+    ['APNs', 'Push certificate'],
+  ]) {
+    await input.fill(query!)
+    await expect(
+      palette.getByRole('option').getByText(label!, { exact: true }),
+      query,
+    ).toBeVisible()
+  }
+  await input.fill('groups')
+  const selection = palette.getByRole('option', { selected: true })
+  await expect(selection).toContainText('Groups')
+  await input.press('Escape')
+
+  await page.evaluate(({ userId }) => {
+    localStorage.setItem(
+      `brewmdm.global-search.recent.v2:${userId}`,
+      JSON.stringify([
+        {
+          kind: 'page',
+          id: 'library-change-review',
+          label: 'Change review',
+          description: 'Library page',
+          href: '/library/change-review',
+          recent: true,
+          selectedAt: Date.now(),
+        },
+      ]),
+    )
+  }, owner)
+  await trigger.click()
+  await input.fill('groups')
+  await expect(
+    palette.getByRole('option', { name: /Change review Recent/u }),
+  ).toBeVisible()
+  await expect(selection).toContainText('Groups')
+  await input.press('Enter')
+  await expect(page).toHaveURL(`${localOrigin}/devices/groups`)
+  await trigger.click()
+  await input.fill('groups')
+  await selection.click()
+  await expect(palette).toBeHidden()
+  await expect(page).toHaveURL(`${localOrigin}/devices/groups`)
+})
+
+async function installSearchOperator(page: Page) {
+  await installConsole(page, { signedInOwner: true })
+  await seedSearchProof(page)
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: {
+        ...owner,
+        role: 'operator',
+        ownerAuthority: false,
+        capabilities: [
+          'device-groups.read',
+          'operations.read',
+          'fleet-config:plan',
+        ],
+      },
+    }),
+  )
+  await page.route(
+    (url) => url.pathname === '/api/v1/operations',
+    (route) =>
+      route.fulfill({
+        json: { schemaVersion: 1, items: [], nextCursor: null },
+      }),
+  )
+}
+
+const searchGroup = {
+  id: '22222222-2222-4222-8222-222222222222',
+  name: 'Groups',
+  description: null,
+  ownership: null,
+  currentRevision: 1,
+  kind: 'static',
+  memberCount: 0,
+  endpointCount: 0,
+  createdAt: activationAt,
+  updatedAt: activationAt,
+}
+
+test('global search polish ranks the full group reply consistently before limiting', async ({
+  page,
+}) => {
+  await installSearchOperator(page)
+  const candidates = ['A', 'B', 'C', 'D', 'E', ''].map((suffix, index) => ({
+    ...searchGroup,
+    id: `22222222-2222-4222-8222-22222222222${index}`,
+    name: `Synthetic group ${suffix}`.trim(),
+  }))
+  let reads = 0
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/device-groups' &&
+      url.searchParams.get('search') === 'synthetic group',
+    (route) =>
+      route.fulfill({
+        json: {
+          items: reads++ === 0 ? candidates : [...candidates].reverse(),
+          nextCursor: null,
+        },
+      }),
+  )
+  await page.goto('/activity')
+  await page.getByRole('button', { name: /^Search/u }).click()
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  const input = palette.getByRole('combobox')
+  const groupRows = palette.getByRole('option', { name: /Device group ·/u })
+  const expected = [
+    'Synthetic group',
+    'Synthetic group A',
+    'Synthetic group B',
+    'Synthetic group C',
+    'Synthetic group D',
+  ]
+  await input.fill('synthetic group')
+  await expect(groupRows.locator('strong')).toHaveText(expected)
+  await input.fill('')
+  await expect(groupRows).toHaveCount(0)
+  await input.fill('synthetic group')
+  await expect(groupRows.locator('strong')).toHaveText(expected)
+})
+
+test('global search polish keeps the keyboard choice through a delayed reply and discards stale replies', async ({
+  page,
+}) => {
+  await installSearchOperator(page)
+  let releaseGroup = () => {}
+  let releaseStale = () => {}
+  const delayed = new Promise<void>((resolve) => {
+    releaseGroup = resolve
+  })
+  const stale = new Promise<void>((resolve) => {
+    releaseStale = resolve
+  })
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/device-groups' &&
+      url.searchParams.has('search'),
+    async (route) => {
+      const query = new URL(route.request().url()).searchParams.get('search')
+      if (query === 'groups') await delayed
+      if (query === 'older synthetic query') {
+        await stale
+        return route.fulfill({
+          json: {
+            items: [{ ...searchGroup, name: 'Stale group' }],
+            nextCursor: null,
+          },
+        })
+      }
+      return route.fulfill({ json: { items: [searchGroup], nextCursor: null } })
+    },
+  )
+  await page.goto('/activity')
+  const trigger = page.getByRole('button', { name: /^Search/u })
+  await trigger.click()
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  const input = palette.getByRole('combobox')
+  const destination = palette.getByRole('option', {
+    name: 'Groups page Devices page',
+  })
+  const selected = palette.getByRole('option', { selected: true })
+  const staleRequest = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).searchParams.get('search') ===
+      'older synthetic query',
+  )
+  try {
+    await input.fill('older synthetic query')
+    const oldRequest = await staleRequest
+    const oldRequestAborted = page.waitForEvent(
+      'requestfailed',
+      (request) => request === oldRequest,
+    )
+    await input.fill('groups')
+    await oldRequestAborted
+    await expect(destination).toBeVisible()
+    await input.press(
+      (await destination.getAttribute('aria-selected')) === 'true'
+        ? 'ArrowUp'
+        : 'ArrowDown',
+    )
+    await expect(selected).toHaveText(/Groups.*Devices page/u)
+
+    releaseGroup()
+    const remote = palette.getByRole('option', {
+      name: /Groups group Device group/u,
+    })
+    await expect(remote).toBeVisible()
+    await expect(selected).toHaveText(/Groups.*Devices page/u)
+    await expect(input).toHaveAttribute(
+      'aria-activedescendant',
+      (await destination.getAttribute('id'))!,
+    )
+    releaseStale()
+    await expect(
+      palette.getByRole('option', { name: /Stale group/u }),
+    ).toHaveCount(0)
+    await input.press('Enter')
+    await expect(page).toHaveURL(`${localOrigin}/devices/groups`)
+  } finally {
+    releaseGroup()
+    releaseStale()
+  }
+})
+
+async function captureSearchDiagnostics(page: Page) {
+  const collector =
+    'https://faro-collector-synthetic.grafana.net/collect/fixture'
+  const batches: string[] = []
+  await page.exposeFunction('captureDiagnostics', (body: string) =>
+    batches.push(body),
+  )
+  await page.addInitScript((url) => {
+    const meta = document.createElement('meta')
+    meta.name = 'brewmdm-faro'
+    meta.content = url
+    meta.dataset.environment = 'test'
+    meta.dataset.replay = 'false'
+    const observer = new MutationObserver(() => {
+      if (!document.head) return
+      document.head.append(meta)
+      observer.disconnect()
+    })
+    observer.observe(document, { childList: true, subtree: true })
+
+    const fetch = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      if ((input instanceof Request ? input.url : String(input)) !== url)
+        return fetch(input, init)
+      const request = new Request(input, init)
+      const gzip = request.headers.get('content-encoding') === 'gzip'
+      const body =
+        gzip && request.body
+          ? await new Response(
+              request.body.pipeThrough(new DecompressionStream('gzip')),
+            ).text()
+          : await request.text()
+      const capture = (
+        window as unknown as {
+          captureDiagnostics: (value: string) => Promise<void>
+        }
+      ).captureDiagnostics
+      await capture(body)
+      return new Response(null, { status: 202 })
+    }
+  }, collector)
+  const count = (action: string) =>
+    batches
+      .flatMap((batch) => JSON.parse(batch).events ?? [])
+      .filter(
+        (event: { name: string; attributes?: { action: string } }) =>
+          event.name === 'console.action' &&
+          event.attributes?.action === action,
+      ).length
+  return { batches, count }
+}
+
+test('global search polish separates a partial reply from a genuine miss and retries', async ({
+  page,
+}) => {
+  await installSearchOperator(page)
+  const diagnostics = await captureSearchDiagnostics(page)
+  const miss = 'synthetic zero matches'
+  const partial = 'synthetic partial page'
+  let groupsAvailable = false
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/device-groups' &&
+      url.searchParams.has('search'),
+    (route) => {
+      if (!groupsAvailable) return route.fulfill({ status: 503, json: {} })
+      const query = new URL(route.request().url()).searchParams.get('search')
+      return route.fulfill({
+        json: {
+          items: query === partial ? [{ ...searchGroup, name: partial }] : [],
+          nextCursor: query === partial ? searchGroup.id : null,
+        },
+      })
+    },
+  )
+  await page.goto('/activity')
+  const trigger = page.getByRole('button', { name: /^Search/u })
+  await trigger.click()
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  const input = palette.getByRole('combobox')
+  const status = palette.getByRole('status')
+  const noResults = palette.getByText('No results match this search.')
+  const retry = palette.getByRole('button', { name: 'Try again', exact: true })
+
+  await input.fill(miss)
+  await expect(status).toContainText('Some results may be missing')
+  await expect(noResults).toHaveCount(0)
+  await input.press('Escape')
+  await trigger.click()
+  // A later action has reached the synthetic collector, so any empty event
+  // from the first search would already be visible.
+  await expect.poll(() => diagnostics.count('search.open')).toBe(2)
+  expect(diagnostics.count('search.empty')).toBe(0)
+
+  await input.fill(miss)
+  await expect(retry).toBeVisible()
+  groupsAvailable = true
+  await retry.click()
+  await expect(noResults).toBeVisible()
+  await expect.poll(() => diagnostics.count('search.empty')).toBe(1)
+
+  await input.fill(partial)
+  await expect(status).toContainText('Some results may be missing')
+  await expect(
+    palette.getByRole('option').getByText(partial, { exact: true }),
+  ).toBeVisible()
+  await expect(noResults).toHaveCount(0)
+  await input.press('Escape')
+  await trigger.click()
+  await expect.poll(() => diagnostics.count('search.open')).toBe(3)
+  expect(diagnostics.count('search.empty')).toBe(1)
+  expect(diagnostics.batches.join('')).not.toContain(miss)
+  expect(diagnostics.batches.join('')).not.toContain(partial)
+})
+
 test('Devices and global search open the same unlinked awaiting-enrolment record', async ({
   page,
 }) => {
