@@ -476,3 +476,29 @@ func WithoutClashes(overlaps []Overlap, clashes []Clash) []Overlap {
 		})
 	})
 }
+
+// DraftPayload compares only Apple schema keys, never free-form names or values.
+func DraftPayload(profile bool, identifier, payloadType string, keys []string) Payload {
+	p := Payload{Kind: KindDeclaration, ID: "draft", Identifier: identifier}
+	if !profile {
+		body := map[string]any{}
+		for _, key := range keys {
+			body[key] = nil
+		}
+		raw, _ := json.Marshal(body)
+		p.Settings = DeclarationSettings("configuration", payloadType, raw)
+		return p
+	}
+	p.Kind = KindProfile
+	for _, key := range keys {
+		if schema.IsProfileEnvelopeKey(key) || !appleKey(schema.FamilyProfile, payloadType, key) {
+			continue
+		}
+		name := canonical(payloadType, key)
+		if mapped, ok := profileCanonical[name]; ok {
+			name = mapped
+		}
+		p.Settings = append(p.Settings, Setting{Canonical: name, Type: payloadType, Key: key})
+	}
+	return p
+}

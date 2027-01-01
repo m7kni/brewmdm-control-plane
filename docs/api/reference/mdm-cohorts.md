@@ -11,7 +11,7 @@ Generated from the served OpenAPI document. See the [API reference](index.md) fo
 
 previewMDMCohort
 
-Select at least one include group or enrolment profile role. All devices (macOS) is the built-in group id all-macos-devices; use it as the sole include group. It is not an exclude group and does not bypass enrolment, role or delivery eligibility. Excluded groups and per-device exceptions retain their existing precedence. Preview does not publish the assignment.
+Select at least one include group or enrolment profile role. All devices (macOS) is the built-in group id all-macos-devices; use it as the sole include group. It is not an exclude group and does not bypass enrolment, role or delivery eligibility. Excluded groups and per-device exceptions retain their existing precedence. Preview does not publish the assignment. A browser Owner or Admin can supply draft setting keys for one workload to estimate impact without saving a source or issuing a publication receipt.
 
 - Agent credential: `operations.create`.
 - Parameters:
@@ -20,7 +20,7 @@ Select at least one include group or enrolment profile role. All devices (macOS)
     - `Sec-Fetch-Mode` (header). Fixed value: `cors`
     - `Sec-Fetch-Site` (header). Fixed value: `same-origin`
     - `X-CSRF-Token` (header)
-- Request body: `application/json` with `workloads` (required).
+- Request body: `application/json` with `workloads` (required), `draft`.
 - Responses: 200 Cohort response; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `GET /api/v1/mdm/cohorts/previews/{previewId}`

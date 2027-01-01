@@ -399,3 +399,53 @@ export const publicationPage = (id: string, cursor = '') =>
     `publications/${encodeURIComponent(id)}/targets${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
     parsePage,
   )
+
+export interface DraftImpact {
+  targets: {
+    id: string
+    delta: Decision['delta']
+    reason: string
+    overlaps: string[]
+  }[]
+  partial: boolean
+}
+
+export function draftImpact(
+  workload: Workload,
+  draft: {
+    identifier: string
+    payloadType: string
+    keys: string[]
+    changed: boolean
+  },
+) {
+  return request(
+    'previews',
+    (value): DraftImpact => {
+      const result = object(value)
+      if (
+        !list(result.targets, limits.targets) ||
+        typeof result.partial !== 'boolean'
+      )
+        return fail()
+      const seen = new Set<string>()
+      for (const target of result.targets) {
+        const row = object(target)
+        if (
+          !text(row.id) ||
+          !row.id ||
+          seen.has(row.id) ||
+          !text(row.delta) ||
+          !deltas.includes(row.delta) ||
+          !text(row.reason) ||
+          !list(row.overlaps, limits.targets) ||
+          !row.overlaps.every(text)
+        )
+          return fail()
+        seen.add(row.id)
+      }
+      return result as unknown as DraftImpact
+    },
+    { workloads: [workload], draft },
+  )
+}

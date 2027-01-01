@@ -942,6 +942,36 @@ window.fetch = async (input, init) => {
         workloads: assigned,
       })
     case '/api/v1/mdm/cohorts/previews': {
+      if (init?.method === 'POST' && typeof init.body === 'string') {
+        const { draft, workloads } = JSON.parse(init.body)
+        if (draft) {
+          if (
+            draft.payloadType !== profile.payloadType ||
+            Object.keys(draft).sort().join(',') !==
+              'changed,identifier,keys,payloadType' ||
+            workloads.length !== 1
+          )
+            break
+          const targets = workloads[0].includeGroups.includes(builtIn.id)
+            ? [
+                {
+                  id: id(2),
+                  delta: 'unchanged',
+                  reason: 'Requires a Mac device enrolment.',
+                  overlaps: [],
+                },
+              ]
+            : [
+                {
+                  id: id(1),
+                  delta: 'add',
+                  reason: '',
+                  overlaps: ['LoginwindowText · Sign-in baseline'],
+                },
+              ]
+          return Response.json({ targets, partial: false })
+        }
+      }
       if (
         (!groupOnly &&
           !allDevicesScenario &&

@@ -1646,6 +1646,56 @@ test('group previews only suggest assignment to someone who can read groups', as
 })
 
 test(
+  'draft group impact is available before saving or sending',
+  { timeout: 60000 },
+  async () => {
+    await withTargetBuilder('?group-only', async (page) => {
+      await page.getByLabel('Search types').fill('com.apple.loginwindow')
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      const group = page.getByRole('checkbox', {
+        name: 'Pilot ring',
+        exact: true,
+      })
+      await expect(group).toHaveAccessibleDescription('1 member')
+      await group.check()
+      const impact = page.getByRole('region', { name: 'Group impact' })
+      await expect(impact).toContainText('1 eligible device')
+      await expect(impact).toContainText('Sign-in baseline')
+      for (const title of [
+        'Updated (0)',
+        'Added (1)',
+        'Removed (0)',
+        'Unchanged (0)',
+      ]) {
+        await impact.getByText(title, { exact: true }).click()
+      }
+      await expect(impact.getByRole('listitem')).toContainText(targetID(1))
+      await page
+        .getByRole('checkbox', { name: 'All devices (macOS)', exact: true })
+        .check()
+      await expect(impact).toContainText('0 eligible devices')
+      await expect(impact).not.toContainText('Sign-in baseline')
+      await impact.getByText('Ineligible or unconfirmed (1)').click()
+      await expect(impact.getByRole('listitem')).toContainText(
+        'Requires a Mac device enrolment.',
+      )
+      await expect(page.locator('html')).not.toHaveAttribute(
+        'data-profile-writes',
+        /./u,
+      )
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-publication-attempts',
+        '0',
+      )
+    })
+  },
+)
+
+test(
   'a group-only profile can be revised, previewed and published without direct delivery',
   { timeout: 60000 },
   async () => {

@@ -298,3 +298,12 @@ func TestWithoutClashesDropsOnlySettingsBetweenTheClashingProfiles(t *testing.T)
 		t.Fatalf("overlaps = %+v", got)
 	}
 }
+
+func TestDraftOverlapUsesOnlyKnownSettingNames(t *testing.T) {
+	draft := DraftPayload(true, "com.example.profile", "com.apple.mobiledevice.passwordpolicy", []string{"minLength", "custom-value"})
+	other := DraftPayload(false, "com.example.other", "com.apple.configuration.passcode.settings", []string{"MinimumLength"})
+	other.ID = "other"
+	if got := Overlaps([]Payload{draft, other}); len(draft.Settings) != 1 || len(got) != 1 || got[0].Setting != "com.apple.configuration.passcode.settings/MinimumLength" {
+		t.Fatalf("draft overlap: %+v, %+v", draft, got)
+	}
+}

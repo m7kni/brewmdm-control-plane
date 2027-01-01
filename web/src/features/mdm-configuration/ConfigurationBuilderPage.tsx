@@ -144,6 +144,7 @@ import {
   managementPropertyChanges,
   payloadChanges,
 } from './payload-diff'
+import { DraftImpact } from './DraftImpact'
 import { AgentBinariesNote } from './AgentBinariesNote'
 import { AccountChangeNote } from './account-change'
 import { CredentialAssetForm } from './CredentialAssetForm'
@@ -2088,6 +2089,13 @@ function BuilderWorkspace({
         type={type}
         title={`${identifier || type.title}: targets`}
         identifier={identifier}
+        settingKeys={type.fields
+          .filter(
+            (field) =>
+              field.path === field.wireKey &&
+              Object.hasOwn(payload, field.wireKey),
+          )
+          .map((field) => field.wireKey)}
         editing={editId !== undefined}
         saved={saved}
         draft={targetDraft}
@@ -2894,6 +2902,7 @@ export function TargetsStep({
   type,
   title,
   identifier,
+  settingKeys,
   editing,
   saved,
   draft,
@@ -2914,6 +2923,7 @@ export function TargetsStep({
   readonly canSaveProfile: boolean
   // The declaration or profile identifier, to find its overlapping settings.
   readonly identifier: string
+  readonly settingKeys: string[]
   readonly editing: boolean
   readonly saved: Saved | null
   readonly draft: TargetDraft
@@ -3033,6 +3043,30 @@ export function TargetsStep({
           [...include].sort(),
           [...exclude].sort(),
         ])
+  const impactInput =
+    grouped &&
+    !missingGroupInclude &&
+    loadedChoices !== null &&
+    (saved === null || pending)
+      ? JSON.stringify([
+          {
+            id: workloadId,
+            kind,
+            revision: '',
+            sourceId: saved?.sourceId ?? workloadId,
+            roles: existing?.roles ?? [],
+            includeGroups: include,
+            excludeGroups: exclude,
+            exceptions: existing?.exceptions ?? {},
+          },
+          {
+            identifier,
+            payloadType: type.payloadType,
+            keys: settingKeys,
+            changed: pending,
+          },
+        ])
+      : null
   const previewable =
     grouped &&
     !missingGroupInclude &&
@@ -3446,6 +3480,11 @@ export function TargetsStep({
                 <label key={group.id} className="flex items-baseline gap-2">
                   <input
                     type="checkbox"
+                    aria-describedby={
+                      group.memberCount !== null
+                        ? 'group-size-' + group.id
+                        : undefined
+                    }
                     checked={include.includes(group.id)}
                     disabled={
                       busy ||
@@ -3465,6 +3504,16 @@ export function TargetsStep({
                     }
                   />
                   <span>{group.name}</span>
+                  {group.memberCount !== null ? (
+                    <span
+                      id={'group-size-' + group.id}
+                      aria-hidden="true"
+                      className="text-ink-muted"
+                    >
+                      {group.memberCount}{' '}
+                      {group.memberCount === 1 ? 'member' : 'members'}
+                    </span>
+                  ) : null}
                 </label>
               ))}
               {missingGroupInclude && (
@@ -3601,6 +3650,13 @@ export function TargetsStep({
               ) : null}
             </div>
             <div className="flex flex-col gap-1 rounded border border-border p-3 text-sm">
+              {impactInput !== null ? (
+                <DraftImpact
+                  key={impactInput}
+                  input={impactInput}
+                  label={deviceContext}
+                />
+              ) : null}
               <strong>Direct targets</strong>
               <p role="status" className="m-0">
                 {checks.length} selected · {matches} platform{' '}
