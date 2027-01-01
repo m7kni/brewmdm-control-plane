@@ -3767,8 +3767,10 @@ test('an operator signs in, moves through the shell and opens a device record', 
       .locator('[aria-current="page"]'),
   ).toHaveText(device.name)
   await expect(
-    page.getByRole('navigation', { name: 'Devices navigation' }),
-  ).toHaveCount(0)
+    page
+      .getByRole('navigation', { name: 'Devices navigation' })
+      .getByRole('link', { name: 'All devices', exact: true }),
+  ).toHaveAttribute('aria-current', 'page')
 
   const tasks = page.getByRole('table', { name: 'Setup tasks' })
   const taskRow = (name: string) =>
@@ -11692,7 +11694,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(record.getByRole('heading', { level: 1 })).toHaveText(
         shortName,
       )
-      await expect(sectionTabs).toHaveCount(0)
+      await expect(sectionTabs).toBeVisible()
+      await expect(sectionTabs.locator('a[aria-current="page"]')).toHaveCount(1)
       const crumb = page
         .getByRole('navigation', { name: 'Breadcrumb' })
         .locator('[aria-current="page"]')

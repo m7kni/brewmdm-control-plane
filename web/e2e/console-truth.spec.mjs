@@ -290,7 +290,7 @@ test('first Mac setup leads from the dashboard through push to a manual profile'
   await expect
     .soft(page.locator('body'))
     .toContainText(
-      'For a Mac, set up Apple push, then go to Enrolment > Add a device.',
+      'For a Mac, set up Apple push, then go to Devices > Add devices.',
     )
   await expect
     .soft(page.locator('body'))
@@ -1716,8 +1716,9 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
       },
     })
   })
-  await sections.getByRole('link', { name: 'Software', exact: true }).click()
-  await softwareTabs.locator('a[href="/software/vulnerabilities"]').click()
+  const security = sections.getByRole('link', { name: 'Security', exact: true })
+  await expect(security).toHaveAttribute('href', '/software/vulnerabilities')
+  await security.click()
   await expect(page).toHaveURL('/software/vulnerabilities')
   await expect(page.locator('#console-content')).toContainText(
     /trend requires fleet-wide access/u,
@@ -1725,6 +1726,7 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
 
   // Open Exports through Activity. The create form omits the global models.
   await sections.getByRole('link', { name: 'Activity', exact: true }).click()
+  await activityTabs.getByRole('button', { name: 'Reports pages' }).click()
   await activityTabs.locator('a[href="/activity/exports"]').click()
   await expect(page).toHaveURL('/activity/exports')
   await expect(page.locator('body')).toContainText(
@@ -1737,10 +1739,10 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
   await expect(modelSelect).not.toContainText('Policy revisions')
 
   await page.keyboard.press('Escape')
-  const compliance = sections.getByRole('link', {
-    name: 'Security',
-    exact: true,
-  })
+  await security.click()
+  const compliance = page
+    .getByRole('navigation', { name: 'Security navigation' })
+    .getByRole('link', { name: 'Standards', exact: true })
   await expect(compliance).toHaveAttribute('href', '/compliance/conformance')
   await compliance.click()
   await expect(page).toHaveURL('/compliance/conformance')
