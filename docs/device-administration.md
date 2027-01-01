@@ -587,6 +587,11 @@ Open **Devices > Groups**, select the group and open **Assigned items**. Remove 
 assignments before selecting **Delete group**. Deleting a group does not delete
 its devices.
 
+The groups list shows **Not counted** because its assignment view is partial and
+does not include layers. Select that link to open the group's authorised assignment
+read. **Assignment coverage notes**, when shown, explain missing sources or reads
+that failed. A missing item in the list does not mean the group has no assignment.
+
 If the console says an automatic agent rollout targets the group, choose another
 target or turn off the rollout in the group that holds the Macs. If it says a
 retained agent enrolment record prevents deletion, keep the group to preserve

@@ -184,9 +184,9 @@ export function DeviceGroupsPanel({
   readonly refreshToken?: number
   readonly deviceClient?: GroupRosterClient
   readonly appleMDMDisabled?: boolean
-  /** Items assigned to each group, when the page could read them. */
+  /** A partial view of the items assigned to each group. */
   readonly assignments?: ReadonlyMap<string, readonly AssignedItem[]> | null
-  /** Reasons the assignment column may be missing or incomplete. */
+  /** Why the partial assignment view may omit items. */
   readonly assignmentNotes?: readonly string[]
   readonly toolbarActions?: ReactNode
 }) {
@@ -412,21 +412,17 @@ export function DeviceGroupsPanel({
         </details>
       ),
     },
-    ...(assignments === undefined || assignments === null
-      ? []
-      : [
-          {
-            key: 'assigned' as const,
-            header: 'Assigned items',
-            render: (group: DeviceGroup) => (
-              <AssignedItemsSummary
-                groupId={group.id}
-                listState={listState}
-                items={assignments.get(group.id) ?? []}
-              />
-            ),
-          },
-        ]),
+    {
+      key: 'assigned',
+      header: 'Assigned items',
+      render: (group) => (
+        <AssignedItemsSummary
+          groupId={group.id}
+          listState={listState}
+          items={assignments?.get(group.id) ?? []}
+        />
+      ),
+    },
     ...(canReadDiagnostics || canOpenFleet || canManage
       ? [
           {
@@ -1292,22 +1288,19 @@ function AssignedItemsSummary({
   readonly listState: { readonly groupList: GroupListView }
   readonly items: readonly AssignedItem[]
 }) {
-  if (items.length === 0) return 'None'
-  const shown = items.slice(0, 2)
-  const rest = items.length - shown.length
+  // The list sources omit layers and other assignment types. The group
+  // record reads the authorised inventory for this one group.
+  const shown = items
+    .slice(0, 2)
+    .map((item) => `${item.name} (${assignedItemKindLabel(item.kind)})`)
+    .join(', ')
   return (
     <>
-      {shown
-        .map((item) => `${item.name} (${assignedItemKindLabel(item.kind)})`)
-        .join(', ')}
-      {rest > 0 ? (
-        <>
-          {' '}
-          <Link to={`${groupDetailPath(groupId)}/assigned`} state={listState}>
-            and {rest} more
-          </Link>
-        </>
-      ) : null}
+      <Link to={`${groupDetailPath(groupId)}/assigned`} state={listState}>
+        Not counted
+      </Link>
+      {'. Layers are not included.'}
+      {shown === '' ? null : <div>{shown}</div>}
     </>
   )
 }

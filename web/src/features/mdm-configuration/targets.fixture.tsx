@@ -75,6 +75,8 @@ const blockGroup = {
 const blockRequirements = appSettings.support
 const blockDevice = { enrolmentId: id(2) }
 const fixtureMode = location.search.slice(1)
+const booleanWriter = fixtureMode === 'optional-booleans'
+const booleanReader = fixtureMode === 'optional-booleans-reader'
 const intent = fixtureMode.startsWith('intent-')
   ? fixtureMode.slice('intent-'.length)
   : ''
@@ -172,6 +174,8 @@ const pickerRetry = fixtureMode === 'picker-retry'
 const startersScenario =
   fixtureMode === 'starters' ||
   fixtureMode === 'firewall-targets' ||
+  booleanWriter ||
+  booleanReader ||
   startersAnomalyScenario ||
   pickerRetry
 let typesFailed = false
@@ -227,7 +231,7 @@ const starterTypes = [
     title: 'Firewall',
     help: '',
     support: starterMacSupport,
-    fieldCount: 3,
+    fieldCount: 5,
   },
   {
     family: 'profile',
@@ -588,6 +592,8 @@ window.fetch = async (input, init) => {
             starterField('EnableFirewall', 'boolean', { required: true }),
             starterField('EnableStealthMode', 'boolean'),
             starterField('BlockAllIncoming', 'boolean'),
+            starterField('AllowSigned', 'boolean', { default: 'true' }),
+            starterField('AllowSignedApp', 'boolean', { default: 'true' }),
           ],
         },
       })
@@ -1169,7 +1175,17 @@ window.fetch = async (input, init) => {
           { status: 400 },
         )
       }
-      if (startersScenario && init?.method === 'POST') {
+      if (booleanWriter && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as {
+          profile: string
+          enrolmentId?: string
+        }
+        if (body.enrolmentId !== undefined) break
+        retryEvidence.lastProfile = atob(body.profile)
+        retryEvidence.profileWrites = '1'
+        return Response.json({ profileId: source }, { status: 201 })
+      }
+      if (startersScenario && !booleanReader && init?.method === 'POST') {
         const body = JSON.parse(String(init.body)) as {
           enrolmentId?: string
           profile: string
@@ -1532,7 +1548,7 @@ const router = createMemoryRouter(
                 ? `/devices/enrolments/${id(2)}?tab=software`
                 : fixtureMode === 'edit'
                   ? editPath
-                  : deadlineScenario || walk
+                  : deadlineScenario || walk || booleanWriter || booleanReader
                     ? '/library'
                     : profilePublished
                       ? libraryPath
@@ -1557,14 +1573,22 @@ const root = createRoot(document.getElementById('root')!)
 function render(identity: object) {
   root.render(
     <CapabilityProvider
-      role={walk || groupOnly ? humanRoles.Admin : 'custom'}
-      ownerAuthority={startersScenario || blockedDirect}
+      role={
+        booleanWriter
+          ? humanRoles.Owner
+          : booleanReader
+            ? humanRoles.Auditor
+            : walk || groupOnly
+              ? humanRoles.Admin
+              : 'custom'
+      }
+      ownerAuthority={(startersScenario && !booleanReader) || blockedDirect}
       capabilities={
         fixtureMode === 'block-app' ||
         fixtureMode === 'block-app-fleet' ||
         deferBlockSave
           ? blockCapabilities
-          : walk || groupOnly
+          : walk || groupOnly || booleanWriter
             ? [
                 ...(fixtureMode === 'group-only' || profileRevisions
                   ? ['device-groups.read' as const]
@@ -1575,7 +1599,7 @@ function render(identity: object) {
                 'software.manage',
               ]
             : allDevicesScenario ||
-                startersScenario ||
+                (startersScenario && !booleanReader) ||
                 (withdrawalFixture && fixtureMode !== 'withdraw-reader')
               ? ['fleet.read', 'operations.read', 'operations.create']
               : ['fleet.read', 'operations.read']

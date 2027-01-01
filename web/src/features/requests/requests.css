@@ -30,3 +30,12 @@
 .requests-page__status--error {
   color: var(--color-status-fail);
 }
+
+.requests-page__actions[aria-label='Request views'] a {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+}
+.requests-page__actions[aria-label='Request views'] a[aria-current] {
+  background: var(--color-bg-selected);
+  font-weight: var(--font-weight-semibold);
+}

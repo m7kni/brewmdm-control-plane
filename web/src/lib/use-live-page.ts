@@ -54,6 +54,7 @@ export function useLivePage<T>(
   return {
     received,
     invalidate,
+    failed,
     status: [
       lastRead && 'Last read ' + lastRead.toLocaleTimeString() + '.',
       extended

@@ -26,6 +26,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 )
 
@@ -288,7 +289,8 @@ func (service *Service) Timeline(ctx context.Context, query TimelineQuery) (Time
 	if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout = '1500ms'`); err != nil {
 		return fail(obs.ReadStageConfigure, err)
 	}
-	if actor, ok := auth.AdmittedAgent(ctx); ok {
+	actor, agent := auth.AdmittedAgent(ctx)
+	if agent {
 		if err := auth.RequireAgentGrant(ctx, tx, actor, authz.AuditRead, false); err != nil {
 			return TimelinePage{}, err
 		}
@@ -410,6 +412,14 @@ func (service *Service) Timeline(ctx context.Context, query TimelineQuery) (Time
 		page.HasMore = true
 		page.Items = page.Items[:TimelinePageSize]
 	}
+	// Sign-in names are optional browser presentation. The event store,
+	// exports and delegated API responses retain their original projection.
+	if !agent && service.ssoProfiles != nil {
+		service.labelTimelineActors(ctx, tx, page.Items)
+		if err := ctx.Err(); err != nil {
+			return fail(obs.ReadStagePage, err)
+		}
+	}
 	if len(page.Items) > 0 {
 		last := page.Items[len(page.Items)-1]
 		claims.Before = &windowBoundary{last.OccurredAt, last.ID}
@@ -506,6 +516,7 @@ var (
 
 type Service struct {
 	pool          *pgxpool.Pool
+	ssoProfiles   *brewcrypto.TxCipherFactory
 	timelineSlots chan struct{}
 	// timelineAdmissionWait bounds how long a read queues for a slot. It is
 	// spent inside the read's own budget, never added to it.
