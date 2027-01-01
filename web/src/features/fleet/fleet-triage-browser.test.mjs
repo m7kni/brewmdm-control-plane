@@ -1006,6 +1006,26 @@ for (const colorScheme of ['light', 'dark']) {
         const name = table.getByRole('link', { name: longDeviceName })
         await check(name).toBeVisible()
         await check(name).toHaveAttribute('title', longDeviceName)
+        if (size === 'laptop') {
+          const row = rows.filter({
+            has: page.getByRole('link', { name: longDeviceName, exact: true }),
+          })
+          const actions = row.getByRole('button', { name: 'Device actions' })
+          await check(actions).toBeInViewport({ ratio: 1 })
+          await actions.focus()
+          await page.keyboard.press('Shift+Tab')
+          await check(name).toBeFocused()
+          assert.ok(
+            await name.evaluate(
+              (link) =>
+                link.scrollHeight <= link.clientHeight &&
+                link.scrollWidth <= link.clientWidth,
+            ),
+            'Keyboard focus exposes the full name',
+          )
+          await page.keyboard.press('Tab')
+          await check(actions).toBeFocused()
+        }
         await check(state).toBeInViewport()
         await ensureNoPageOverflow()
         empty = true
