@@ -334,7 +334,7 @@ test('a requirement names its policies, or the platform default', () => {
   )
 })
 
-test('check policies are a Compliance route under the Device posture tab, reached from Device posture', async () => {
+test('check policies keep their Compliance address and open through Configuration', async () => {
   const entry = manifest.consoleRoutes.find(
     (route) => route.id === 'check-policies',
   )
@@ -343,7 +343,7 @@ test('check policies are a Compliance route under the Device posture tab, reache
   assert.equal(entry.path, '/compliance/check-policies')
   assert.equal(entry.tab, 'mdm-posture')
   assert.equal(entry.capability, 'fleet.read')
-  // The Compliance strip keeps its seven tabs: the page is not one of them.
+  // The operator task map groups this route without changing its saved address.
   assert.equal(entry.navigation, false)
   const posture = await server.ssrLoadModule(
     '/src/features/mdm-posture/MDMPosturePage.tsx',
@@ -351,11 +351,12 @@ test('check policies are a Compliance route under the Device posture tab, reache
   const { CapabilityProvider } = await server.ssrLoadModule(
     '/src/auth/CapabilityContext.tsx',
   )
-  const renderPosture = (capabilities) =>
+  const { SectionTabs } = await server.ssrLoadModule('/src/app/Navigation.tsx')
+  const render = (component, path, capabilities) =>
     renderToStaticMarkup(
       createElement(
         MemoryRouter,
-        { initialEntries: ['/compliance/device-posture'] },
+        { initialEntries: [path] },
         createElement(
           CapabilityProvider,
           {
@@ -364,15 +365,25 @@ test('check policies are a Compliance route under the Device posture tab, reache
             sessionIdentity: {},
             capabilities,
           },
-          createElement(posture.MDMPosturePage),
+          createElement(component),
         ),
       ),
     )
+  const renderPosture = (capabilities) =>
+    render(posture.MDMPosturePage, '/compliance/device-posture', capabilities)
   const markup = renderPosture(['fleet.read'])
+  const checkPolicies =
+    /<a [^>]*href="\/compliance\/check-policies"[^>]*>Check policies<\/a>/u
   assert.match(
-    markup,
-    /<a [^>]*href="\/compliance\/check-policies"[^>]*>Check policies<\/a>/u,
+    render(SectionTabs, '/library', ['fleet.read', 'scripts.run']),
+    checkPolicies,
   )
+  assert.match(render(SectionTabs, '/library', ['fleet.read']), checkPolicies)
+  assert.doesNotMatch(
+    render(SectionTabs, '/library', ['scripts.run']),
+    checkPolicies,
+  )
+  assert.doesNotMatch(markup, checkPolicies)
   const reportLink = /href="\/activity\/reports\?type=compliance-posture"/u
   assert.doesNotMatch(markup, reportLink)
   assert.match(renderPosture(['fleet.read', 'reports.read']), reportLink)
