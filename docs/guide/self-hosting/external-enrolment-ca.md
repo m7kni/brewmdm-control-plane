@@ -98,7 +98,7 @@ and not yet installed: issue those again.
 Your CA is now part of the enrolment path. While it is down or refusing requests, no new device can enrol
 through SCEP and no identity can renew through it. Enrolled devices with a valid identity are not affected.
 
-The issuer page shows the last failure and its reason. In **Settings > Notifications**, subscribe a
+The issuer page shows the last failure and its reason. In **Settings > All settings > Notifications**, subscribe a
 destination to these notices. A new subscription does not replay earlier ones.
 
 | Notice | Sent when |

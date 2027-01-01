@@ -153,7 +153,7 @@ allow time for the comparison and a possible restore, not only the migration its
    has not been removed either fleet-wide Admin or a narrower role with the same device
    limits. For a locally managed person, the **Limited administrator** custom role retains
    the eligible capabilities. Review the dropped capabilities listed on the page. For a
-   directory-managed person, change the mapping in **Settings > Authentication** instead of
+   directory-managed person, change the mapping in **Settings > People and roles > Authentication** instead of
    assigning a local role. Split directory groups if their members' current device limits
    cannot be reproduced by the winning mappings. Confirm the required plan as an Owner after
    resolving the blockers. Confirming the plan does not itself change live access. If the
@@ -269,7 +269,7 @@ rolling upgrade.
    with the preview. In **People**, check that existing directory assignments
    and their scopes are unchanged and that Admin is fleet-wide. On the
    rehearsal installation, sign in as an Admin and use
-   [Library > Commands](../identity/console-access.md#use-saved-homebrew-checks)
+   [Configuration > Commands](../identity/console-access.md#use-saved-homebrew-checks)
    to verify the saved-check controls. Check that an existing full Admin agent
    credential can use its issuer's expanded rights but cannot change an Owner
    or take a person-only action. Start the remaining nodes on the same image

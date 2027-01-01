@@ -13,7 +13,7 @@ use an [API token with selected actions](guide/identity/console-access.md#issue-
 
 ## Issue a credential
 
-1. As a fleet-wide Owner or Admin, open **Settings > API tokens > New agent credential**.
+1. As a fleet-wide Owner or Admin, open **Settings > People and roles > API tokens > New agent credential**.
 2. Keep the preselected **Full access** for an agent credential. Enter a name
    and choose the shortest expiry in UTC that covers the job. The form starts
    at the maximum of 90 days.
@@ -159,7 +159,7 @@ for what stays in access logs.
 
 Separate API tokens and agent credentials it issued or rotated stay in place. That
 includes a replacement it made for itself, which keeps the extra permissions. In
-**Settings > API tokens**, find the events naming that credential and revoke each
+**Settings > People and roles > API tokens**, find the events naming that credential and revoke each
 token separately.
 
 Self-service offers made by this credential stay live after revocation, so

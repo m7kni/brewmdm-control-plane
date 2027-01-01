@@ -27,7 +27,7 @@ Apple School Manager. The Apps and Books token is separate.
 
 ### Connect the service in the console
 
-1. Sign in as an Owner and open **Enrolment > Automated > Manage ADE token**.
+1. Sign in as an Owner and open **Devices > Add devices > Automated > Manage ADE token**.
    Confirm your identity if asked.
 2. Select **Create certificate**, then **Download certificate**. BrewMDM
    keeps the private key sealed in its database.
@@ -82,7 +82,7 @@ control plane reads your organisation's devices from Apple Business, hourly:
 That feeds the organisation device state shown in device details, the Activation Lock state for Macs and
 the key's own expiry alarm.
 
-With permission to manage Automated Device Enrolment, open **Enrolment > Automated**.
+With permission to manage Automated Device Enrolment, open **Devices > Add devices > Automated**.
 Choose **Find Apple Business device**, enter the exact **Apple Business serial number** and
 select **Find device**. You can assign the device to your service, unassign it, schedule a
 migration to your service, or change or cancel a pending migration to it.
@@ -161,13 +161,13 @@ with the certificate and a test you can run against your service.
    never shown in the console or stored with push metadata. The signing service must admit the source
    address the control plane uses to reach it. Give its operator that address, which may be your NAT
    gateway's public address rather than the host's address.
-2. The **Push certificate signing URL** in **Settings > Features** defaults to
+2. The **Push certificate signing URL** in **Settings > All settings > Features** defaults to
    `https://signing.brewmdm.app/sign`. To use another service, sign in as an Owner and confirm your
    identity when saving the endpoint. The URL must be HTTPS with exactly the path `/sign`, with no
    credentials, query or fragment. BrewMDM does not follow redirects. It sends the deployment's bearer
    to the endpoint you select, so use only a service you trust with it. The next signing attempt or
    recovery uses the saved endpoint without a restart. Reset returns to the vendor service.
-3. As an Owner, open **Settings > Setup** and choose **Set up push certificate**.
+3. As an Owner, open **Settings > Push certificate**.
    Select **Create signing request**. The server generates the private key inside the control plane,
    seals it in the database and returns a signed request. Select **Download signed request**.
 4. Submit the request at the Apple Push Certificates Portal, signed in with the Managed Apple Account you

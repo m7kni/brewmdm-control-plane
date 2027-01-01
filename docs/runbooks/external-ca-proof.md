@@ -19,7 +19,7 @@ endpoint names.
   device could renew in that time. Do not change **Renew the device management identity** in the console's settings
   until step 9 is done, and do not let the window run over: the check says nothing about later renewals.
 - The agent credential needs full access and the `agent:enrolment-profiles` grant. Without the grant, use
-  **Add a device > Mac > Manual MDM profile** in the console at step 6.
+  **Devices > Add devices > No Apple Business account > Mac** in the console at step 6.
 - The VM's host and guest builds must be a pair known to enrol. Use a pair that has enrolled before, and
   record it with your results.
 - Keep serial numbers, enrolment identifiers and the profile out of issues and shared evidence. The script

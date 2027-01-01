@@ -111,7 +111,7 @@ allow setup again. Review the startup input before serving a restored database.
 ## Emergency access alerts
 
 Before relying on the emergency Owner, subscribe a monitored email destination
-in **Settings > Notifications** to `security.emergency-access.used`. Both a
+in **Settings > All settings > Notifications** to `security.emergency-access.used`. Both a
 successful emergency sign-in and a successful emergency confirmation trigger
 that subscription. To receive denials too, subscribe to
 `security.emergency-access.denied` separately.
@@ -119,7 +119,7 @@ that subscription. To receive denials too, subscribe to
 If a message is missing, first check for the corresponding event in **Audit**.
 A provider error or unverified callback is not a verified emergency denial.
 If the event is present, check the subscription, destination and pause status
-in **Settings > Notifications**. **Send test delivery** checks the destination,
+in **Settings > All settings > Notifications**. **Send test delivery** checks the destination,
 not the emergency event subscription. Confirm actual delivery with the
 [provider checks](#provider-checks).
 

@@ -198,7 +198,7 @@ sign-in, confirmation and alert receipt separately from release readback.
 
 A browser session ends after a period without activity (the idle timeout) and, whatever the
 activity, after its absolute lifetime. An Owner, or anyone holding `governance.mutate`, sets both in
-Settings > Features under Console sessions. In Settings > All settings, search for "session idle timeout"
+Settings > All settings > Features under Console sessions. In Settings > All settings, search for "session idle timeout"
 or "absolute session lifetime" to go straight to the corresponding control. They ship at the
 protocol's browser authentication lifetimes, 30 minutes idle and 12 hours absolute, and the bounds come
 from `api/admin-api-limits.v1.json`: 5 minutes to 8 hours idle, 1 hour to 24 hours absolute. Using the
@@ -287,7 +287,7 @@ Use this flow for a Mac already running the BrewMDM agent for your instance.
 It does not enrol the Mac in Apple MDM or provide a public installer. Sign in
 with permission to approve device enrolments.
 
-1. Open **Enrolment > Add a device > Mac > Agent**. The claim appears under
+1. Open **Devices > Add devices > Agent enrolment requests**. The claim appears under
    **Waiting for approval** after the agent proves its identity.
 2. Enter the full enrolment code shown on the Mac in **Search claims** to find
    its claim. If it does not appear, clear any other filters, refresh and check

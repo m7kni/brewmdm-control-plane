@@ -41,7 +41,7 @@ appears to switch off. Remove the settings you do not want to send.
 ## App Auto-Patch settings
 
 A profile cannot carry App Auto-Patch settings, because the server writes them
-itself. Open **Software > Third-Party-Patcher**. An upload that contains that
+itself. Open **Software > Updates > Third-Party-Patcher**. An upload that contains that
 preference domain is refused, and the answer names the field that holds it.
 
 ## Create or replace an assignment

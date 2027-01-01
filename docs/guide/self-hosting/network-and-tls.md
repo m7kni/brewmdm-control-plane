@@ -51,7 +51,7 @@ If an identity-aware proxy such as Cloudflare Access guards the public origin, g
 agent credential client its own way through, such as an Access service token, and send the BrewMDM
 token as `Authorization: Bearer` beside it. The proxy may add its own cookie to the request it forwards;
 Access adds `CF_Authorization`. BrewMDM refuses a bearer request that carries a cookie, except the cookie
-names listed in Settings > Features under API tokens ("Proxy cookies to ignore on API token requests",
+names listed in Settings > All settings > Features under API tokens ("Proxy cookies to ignore on API token requests",
 `apiTokens.ignoredProxyCookies`). The list ships with `CF_Authorization`; add your proxy's cookie name if
 it uses another. Listed cookies are removed before BrewMDM reads the request. BrewMDM's own cookies can
 never be listed, and an `Origin`, `X-CSRF-Token` or Fetch Metadata header still refuses a bearer request.

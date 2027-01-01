@@ -12,7 +12,7 @@ its own token with only the reads it needs.
 
 ## Mint a token
 
-In the console, open **Settings → API tokens → New read-only API token**. Choose
+In the console, open **Settings → People and roles → API tokens → New read-only API token**. Choose
 only the scopes the client needs, set an expiry and select **Mint API token**.
 If prompted, confirm with the identity provider. Copy the token to the client's
 secret store before closing the one-time disclosure. The console offers only
