@@ -15,6 +15,7 @@ import {
   EmptyState,
   Field,
   FilterBar,
+  ListControls,
   ListPage,
   QueryBoundary,
   RefreshButton,
@@ -710,8 +711,18 @@ export function PackagesPage() {
         </FilterBar>
       }
       toolbarActions={
-        <>
+        <ListControls>
           <PackageControls label="View and export">
+            <BrowserSavedViewsMenu
+              id="packages-saved-view-name"
+              storageKey="brewmdm.packages.saved-views.v1"
+              query={parameters.toString()}
+              onOpen={(query) => {
+                const saved = new URLSearchParams(query)
+                setSearchDraft(saved.get('search') ?? '')
+                setParameters(saved)
+              }}
+            />
             <ColumnVisibilityMenu
               options={columnOptions}
               onChange={(key) =>
@@ -722,16 +733,6 @@ export function PackagesPage() {
                   ),
                 )
               }
-            />
-            <BrowserSavedViewsMenu
-              id="packages-saved-view-name"
-              storageKey="brewmdm.packages.saved-views.v1"
-              query={parameters.toString()}
-              onOpen={(query) => {
-                const saved = new URLSearchParams(query)
-                setSearchDraft(saved.get('search') ?? '')
-                setParameters(saved)
-              }}
             />
             <Button
               variant="secondary"
@@ -769,7 +770,7 @@ export function PackagesPage() {
             ) : null}
           </PackageControls>
           <RefreshButton onClick={listQuery.reload} />
-        </>
+        </ListControls>
       }
     >
       <div className="packages-page">
@@ -789,14 +790,6 @@ export function PackagesPage() {
             </PackageControls>
             {historyLinked && <PackageFleetHistory linked />}
           </>
-        ) : null}
-        {tagsQuery.state.status === 'error' ? (
-          <p role="status">
-            Package categories could not be loaded.{' '}
-            <Button variant="outline" size="sm" onClick={tagsQuery.reload}>
-              Try again
-            </Button>
-          </p>
         ) : null}
         <QueryBoundary
           state={listQuery.state}
@@ -826,6 +819,14 @@ export function PackagesPage() {
             </>
           )}
         </QueryBoundary>
+        {tagsQuery.state.status === 'error' ? (
+          <p role="status">
+            Package categories could not be loaded.{' '}
+            <Button variant="outline" size="sm" onClick={tagsQuery.reload}>
+              Try again
+            </Button>
+          </p>
+        ) : null}
         {canReadFleet && !historyLinked && (
           <PackageFleetHistory linked={false} />
         )}

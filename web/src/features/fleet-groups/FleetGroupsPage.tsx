@@ -139,16 +139,16 @@ export function FleetGroupsPage() {
         }}
         assignmentNotes={assignments?.notes}
         toolbarActions={
-          <>
-            {canReadWorkloads && !appleMDMDisabled ? (
-              <Link to="/devices/groups/assignments">
-                Assign items<span className="sr-only"> to groups</span>
-              </Link>
-            ) : null}
-            <RefreshButton
-              onClick={() => setRefreshKey((current) => current + 1)}
-            />
-          </>
+          canReadWorkloads && !appleMDMDisabled ? (
+            <Link to="/devices/groups/assignments">
+              Assign items<span className="sr-only"> to groups</span>
+            </Link>
+          ) : undefined
+        }
+        refreshAction={
+          <RefreshButton
+            onClick={() => setRefreshKey((current) => current + 1)}
+          />
         }
         canReadDiagnostics={
           hasCapability('endpoint.update.read') ||
