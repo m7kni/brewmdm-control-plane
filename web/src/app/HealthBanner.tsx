@@ -938,6 +938,8 @@ export function HealthPill({
 }) {
   const [open, setOpen] = useState(false)
   const count = conditions.length
+  // Losing access closes the sheet even if a later read restores an alert.
+  if (open && count === 0) setOpen(false)
   const state =
     count > 0
       ? ({ status: 'warn', label: 'WARN' } as const)

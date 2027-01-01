@@ -211,6 +211,10 @@ test(
             await expect.poll(() => pending.length).toBe(1)
             await settle(0, 200, [sink])
             await expect(finding).toBeVisible()
+            await expect(banner).toHaveCount(0)
+            await page
+              .getByRole('button', { name: /^Platform health WARN/u })
+              .click()
             await expect(banner).toBeVisible()
             await refresh()
             await expect.poll(() => pending.length).toBe(2)
@@ -262,6 +266,10 @@ test(
             await expect.poll(() => pending.length).toBe(4)
             await settle(3, 200, [sink])
             await expect(finding).toBeVisible()
+            await expect(banner).toHaveCount(0)
+            await page
+              .getByRole('button', { name: /^Platform health WARN/u })
+              .click()
             await expect(banner).toBeVisible()
           } finally {
             await page.close()
