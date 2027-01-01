@@ -1324,10 +1324,12 @@ const targetColumns = (
               },
             )}
           >
-            {target.endpointName ?? target.endpointId}
+            {target.endpointName ?? (
+              <code className="ui-machine-value">{target.endpointId}</code>
+            )}
           </Link>
         ) : (
-          target.endpointId
+          <code className="ui-machine-value">{target.endpointId}</code>
         )}
         <IdentifierMenu
           subject="Device"

@@ -1780,7 +1780,7 @@ test('target evidence distinguishes agent acceptance, completion and refusal fro
   const row = (state) => {
     const result = markup
       .match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)
-      ?.find((html) => html.includes(`>fixture-${state}</a></code>`))
+      ?.find((html) => html.includes(`>fixture-${state}</code></a>`))
     assert.ok(result, `expected the target row for ${state}`)
     return result
   }
@@ -1873,7 +1873,10 @@ test('operation target dispositions stay visible without access to the narrowed 
   assert.doesNotMatch(withoutFleet, /href="\/devices\//)
   assert.match(withoutFleet, /Disposition: Failed<\/span>/)
   assert.match(withoutFleet, /ui-machine-value[^>]*>endpoint-a<\/code>/)
-  assert.match(markup, /ui-machine-value[^>]*><a[^>]*>endpoint-a<\/a><\/code>/)
+  assert.match(
+    markup,
+    /<a[^>]*><code[^>]*ui-machine-value[^>]*>endpoint-a<\/code><\/a>/,
+  )
   assert.match(markup, /Disposition: Failed<\/span>/)
   assert.match(
     markup,
@@ -2334,7 +2337,7 @@ function sampleOperation() {
       kind: 'homebrew-uninstall',
       target: { kind: 'cask', identity: 'homebrew/cask/example' },
     },
-    createdAt: Number('1710000000000'),
+    createdAt: 1710000000,
     creator: { kind: 'console-user', userId: 'owner-id' },
     targetSnapshotDigest: 'snapshot-digest',
     state: 'active',
