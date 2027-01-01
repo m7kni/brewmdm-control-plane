@@ -2983,6 +2983,7 @@ test('completed failures survive the Overview handoff and list request', async (
   assert.match(html, /Completed with failures/)
   let url
   const api = createOperationsApiClient({
+    cookies: () => csrfCookie,
     fetch: async (input) => {
       url = new URL(input, 'https://example.test')
       return Response.json({ schemaVersion: 1, items: [], nextCursor: null })
