@@ -928,7 +928,7 @@ html[data-density='compact'] main:has(.fleet-inventory) {
        Keep identities readable and let long values wrap between words. */
     &:has([data-label='Management'] [data-slot='status-word']) {
       & .console-table__primary {
-        min-width: 17ch;
+        min-width: max(17ch, 8.75rem);
       }
 
       & [data-label='OS version'] .ui-machine-value,
