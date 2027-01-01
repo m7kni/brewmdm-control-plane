@@ -94,16 +94,12 @@ test('an intent shows its stored revision id, Apple type and assignment instead 
   const [profile, declaration, named] = rows
   assert.equal(profile.appleType, 'com.apple.loginwindow')
   assert.equal(profile.revision, '00000000-0000-4000-8000-0000000000b1')
-  assert.equal(
-    profile.assignment,
-    'Direct assignment 00000000-0000-4000-8000-0000000000a1',
-  )
+  assert.equal(profile.assignment, 'Direct assignment')
+  assert.equal(profile.assignmentId, '00000000-0000-4000-8000-0000000000a1')
   assert.equal(declaration.appleType, 'com.apple.activation.simple')
   assert.equal(declaration.revision, '00000000-0000-4000-8000-0000000000b2')
-  assert.equal(
-    declaration.assignment,
-    'Cohort assignment 00000000-0000-4000-8000-0000000000a2',
-  )
+  assert.equal(declaration.assignment, 'Cohort assignment')
+  assert.equal(declaration.assignmentId, '00000000-0000-4000-8000-0000000000a2')
   assert.equal(named.name, 'Passcode baseline')
   assert.equal(named.appleType, 'com.apple.configuration.passcode.settings')
   for (const row of rows.filter((item) => item.origin === 'intent'))
@@ -145,4 +141,14 @@ test('effective assignments prefer the named group and preserve its selector ID'
   assert.equal(entry.assignment, 'Engineering Macs')
   assert.equal(entry.selectorId, value.entries[0].source.selectorId)
   assert.equal(entry.assignmentId, value.entries[0].source.assignmentId)
+})
+
+test('an all-devices intent names its scope separately from its copyable assignment ID', () => {
+  const intent = { ...fixture.intents[0], sourceKind: 'all-devices' }
+  const [row] = effectiveRows(
+    parseMDMConfiguration({ ...fixture, intents: [intent] }),
+  )
+  assert.equal(row.source, 'All devices')
+  assert.equal(row.assignment, 'All devices assignment')
+  assert.equal(row.assignmentId, intent.id)
 })
