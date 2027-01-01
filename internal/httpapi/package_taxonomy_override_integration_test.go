@@ -72,6 +72,36 @@ type packageTaxonomyOverrideRecord struct {
 	Overridden    bool     `json:"overridden"`
 }
 
+func TestPackageTaxonomyReadWithoutCategories(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	source, err := dbschema.Source()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := testdb.StartWithSchema(t, source)
+	owner := seedPackageTaxonomyOverrideActor(ctx, t, h, "owner", 0x41)
+	service := packagetaxonomy.NewService(h.ApplicationPool())
+	router := chi.NewRouter()
+	if err := MountPackageTaxonomyRoutes(router, PackageTaxonomyRoutesConfig{
+		Sessions: auth.NewStore(h.ApplicationPool()), Reads: service, Writes: service,
+		ExpectedOrigin: packageTaxonomyOverrideTestOrigin, ResponseBytes: 4096,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	request := owner.request(http.MethodGet, packageTaxonomyOverridePath, "")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != "null" {
+		t.Fatalf("missing taxonomy should be a successful empty read: HTTP %d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, packageTaxonomyOverridePath, nil))
+	if response.Code == http.StatusOK {
+		t.Fatal("missing taxonomy bypassed browser authentication")
+	}
+}
+
 func TestPackageTaxonomyOverrideRoutesSetClearAuditAndSurviveRederivation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
