@@ -17686,6 +17686,104 @@ test.describe('paged fleet lists', () => {
     )
   }
 
+  for (const path of ['/devices', '/library', '/software', '/compliance']) {
+    test(`late platform alerts preserve the first row and layout on ${path}`, async ({
+      page,
+    }) => {
+      await installPackages(page)
+      let releaseAlarms!: () => void
+      const alarms = new Promise<void>((resolve) => {
+        releaseAlarms = resolve
+      })
+      let releaseAdvisory!: () => void
+      const advisory = new Promise<void>((resolve) => {
+        releaseAdvisory = resolve
+      })
+      const asOf = '2026-12-01T00:00:00Z'
+      await page.route('**/api/v1/mdm/credential-alarms', async (route) => {
+        await alarms
+        await route.fulfill({
+          json: {
+            asOf,
+            alarms: [
+              {
+                kind: 'tls-chain',
+                window: '7d',
+                recordedAt: asOf,
+                expiresAt: '2026-12-07T00:00:00Z',
+              },
+            ],
+          },
+        })
+      })
+      await page.route('**/api/v1/advisory/health', async (route) => {
+        await advisory
+        await route.fulfill({
+          json: {
+            items: [
+              {
+                provider: 'osv',
+                status: 'failing',
+                lastAttemptAt: asOf,
+                lastSuccessAt: null,
+                advisoriesSeen: 0,
+                remedyPath: '/software/vulnerabilities',
+              },
+            ],
+          },
+        })
+      })
+      await page.addInitScript(() => {
+        let total = 0
+        new PerformanceObserver((entries) => {
+          for (const entry of entries.getEntries()) {
+            const shift = entry as PerformanceEntry & {
+              hadRecentInput: boolean
+              value: number
+            }
+            if (!shift.hadRecentInput) total += shift.value
+          }
+        }).observe({ type: 'layout-shift', buffered: true })
+        Object.defineProperty(window, 'alertShift', { get: () => total })
+      })
+      await page.goto(path)
+      const first = page.locator('#console-content tbody tr').first()
+      await expect(first).toBeVisible()
+      const top = async () =>
+        first.evaluate((element) => element.getBoundingClientRect().top)
+      const before = await top()
+      releaseAlarms()
+      const strip = page.getByRole('region', {
+        name: 'Platform health needs attention',
+      })
+      await expect(strip).toContainText('TLS certificate chain')
+      expect((await strip.boundingBox())?.height).toBe(32)
+      expect(await top()).toBe(before)
+      releaseAdvisory()
+      const button = page.getByRole('button', {
+        name: /2 need attention, open alerts/,
+      })
+      await expect(button).toBeVisible()
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      )
+      expect(await top()).toBe(before)
+      expect(
+        await page.evaluate(() => Reflect.get(window, 'alertShift')),
+      ).toBeLessThan(0.1)
+      await button.click()
+      const dialog = page.getByRole('dialog', { name: 'Platform alerts' })
+      await expect(dialog.getByRole('listitem')).toHaveCount(2)
+      await expect(
+        dialog.getByRole('link', { name: 'Renew server certificates' }),
+      ).toHaveAttribute('href', /renewal-calendar\/#tls-chain-expiry-alarm$/)
+      await expect(dialog).toContainText('OSV advisory provider')
+    })
+  }
+
   test('the visible package CSV cannot include other categories when the category read fails', async ({
     page,
   }) => {

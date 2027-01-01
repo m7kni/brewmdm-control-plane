@@ -518,6 +518,13 @@ func TestDashboardUsesRecordedPushExpiryAndInvalidDeclarationReport(t *testing.T
 	if err != nil || withNewerValid.MDMDeclarations == nil || withNewerValid.MDMDeclarations.Invalid != 2 || withNewerValid.MDMDeclarations.ObservedAt == nil || !withNewerValid.MDMDeclarations.ObservedAt.Equal(invalidObservedAt) {
 		t.Fatalf("newer valid report changed failure freshness: %+v, %v", withNewerValid.MDMDeclarations, err)
 	}
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE mdm_enrolments SET enabled=false WHERE id=$1`, enrolment); err != nil {
+		t.Fatal(err)
+	}
+	inactive, err := service.Dashboard(ctx, owner)
+	if err != nil || inactive.MDMDeclarations == nil || inactive.MDMDeclarations.Invalid != 0 || inactive.MDMDeclarations.FirstIdentifier != nil || inactive.MDMDeclarations.FirstInvalid != nil {
+		t.Fatalf("inactive enrolment counted: %+v, %v", inactive.MDMDeclarations, err)
+	}
 }
 
 // After a wipe and re-enrolment the device's earlier-generation declaration

@@ -1813,3 +1813,21 @@ test('a fleet refusal count adds one condition beside node warnings', () => {
   )
   assert.deepEqual(nodeHealthConditions({ warnings: [] }), [])
 })
+
+test('header alerts offer a list and routine notices never occupy the urgent strip', () => {
+  const conditions = [
+    condition('notification:failure'),
+    condition('advisory:provider'),
+  ]
+  const pill = renderInRouter(createElement(HealthPill, { conditions }))
+  assert.match(pill, /2 need attention, open alerts/)
+  assert.doesNotMatch(pill, /href="\/settings\/system"/)
+  assert.equal(renderInRouter(createElement(HealthStrip, { conditions })), '')
+  const mixed = renderInRouter(
+    createElement(HealthStrip, {
+      conditions: [...conditions, condition('credential:tls-chain')],
+    }),
+  )
+  assert.match(mixed, /credential:tls-chain/)
+  assert.doesNotMatch(mixed, /notification:failure|advisory:provider/)
+})
