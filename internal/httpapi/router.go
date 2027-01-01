@@ -3225,7 +3225,7 @@ func addOwnerWaveTwoOpenAPI(document, paths map[string]any) {
 		map[string]any{"name": "ring", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"canary", "early", "broad"}}},
 		map[string]any{"name": "agentReleaseMismatch", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"true"}}},
 		map[string]any{"name": "policyDeviation", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"true"}}},
-		map[string]any{"name": "retired", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"true"}}},
+		map[string]any{"name": "retired", "in": "query", "required": false, "description": "Browser sessions use true to list only retired devices or false to omit retired devices. An omitted filter includes both. Read-scoped API tokens accept true or omission.", "schema": map[string]any{"type": "string", "enum": []string{"true", "false"}}},
 		map[string]any{"name": "license", "in": "query", "required": false, "schema": map[string]any{"type": "string"}},
 		map[string]any{"name": "licenseUnknown", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"true"}}},
 		map[string]any{"name": "vulnerabilityKind", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"formula"}}},

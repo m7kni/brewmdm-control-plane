@@ -1794,7 +1794,12 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     (canReadGroups && evidencePending(groupQuery.state))
   // Each channel can list rows before the others finish and after they fail.
   const loadedRows = mergeAllDevices({
-    agents: showingFleetQuery ? devices : [],
+    agents: showingFleetQuery
+      ? devices.filter(
+          (device) =>
+            (device.retiredAt != null) === (fleetFilters.retired === true),
+        )
+      : [],
     mdm: shownSecondary.mdm,
     ade: triage ? [] : shownSecondary.ade,
     adeIdentity: 'enrolment-only',
@@ -1904,7 +1909,10 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     showingFleetQuery && (!includesMDMOnly || mdmPager.data !== null)
   const { rows: displayedRows, hiddenCount } = triage
     ? { rows: triageReady ? scopedRows : [], hiddenCount: 0 }
-    : applyInactivityVisibility(reconcileDeviceListRows(scopedRows), showHidden)
+    : applyInactivityVisibility(
+        reconcileDeviceListRows(scopedRows),
+        showHidden || fleetFilters.retired === true,
+      )
   // This is a display position in authorised rows already read, not a source
   // cursor. Do not fetch more to reach it or discard it on a short first read.
   const rawPage = searchParameters.get(sortedDisplayPageParam) ?? ''
@@ -4845,7 +4853,7 @@ function fleetFiltersToAPIParameters(
       ? { agentReleaseMismatch: 'true' }
       : {}),
     ...(filters.policyDeviation === true ? { policyDeviation: 'true' } : {}),
-    ...(filters.retired === true ? { retired: 'true' } : {}),
+    retired: filters.retired === true ? 'true' : 'false',
     ...(filters.licenseUnknown === true
       ? { licenseUnknown: 'true' }
       : filters.license === undefined
