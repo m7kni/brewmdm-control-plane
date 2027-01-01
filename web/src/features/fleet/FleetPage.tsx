@@ -59,7 +59,10 @@ import {
 } from '../../lib/console-api-error'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { enrolmentLinksHref } from '../add-device/enrolment-links'
-import { EndpointUpdateVariantBadge } from '../endpoint-update-variant'
+import {
+  EndpointUpdateVariantBadge,
+  UpdateRingBadge,
+} from '../endpoint-update-variant'
 import { MatchingExportButton } from '../export/MatchingExportPanel'
 import { ringName } from '../releases/release-presentation'
 import {
@@ -4634,16 +4637,6 @@ export function fleetListResponseMatchesQuery(
   return responseQueryKey === activeQueryKey
 }
 
-function UpdateRingBadge({ ring }: { readonly ring: DeviceUpdateRing }) {
-  return (
-    <Badge
-      tone={ring === 'canary' ? 'warn' : ring === 'early' ? 'info' : 'neutral'}
-    >
-      {ringName(ring)}
-    </Badge>
-  )
-}
-
 function DeviceAuthorityBadge({
   status,
 }: {
@@ -4652,7 +4645,7 @@ function DeviceAuthorityBadge({
   return (
     <StatusWord
       status={status === 'active' ? 'ok' : 'fail'}
-      label={status === 'active' ? 'Authority: Active' : 'Authority: Revoked'}
+      label={status === 'active' ? 'Active' : 'Revoked'}
       quiet
     />
   )
@@ -4664,13 +4657,13 @@ function DeviceLivenessBadge({
   readonly liveness: DeviceSummary['liveness']
 }) {
   if (liveness === null)
-    return <StatusWord status="info" label="Liveness: not applicable" />
+    return <StatusWord status="info" label="Not applicable" />
   if (liveness === 'never-seen')
-    return <StatusWord status="info" label="Liveness: never seen" />
+    return <StatusWord status="info" label="Never seen" />
   return (
     <StatusWord
       status={liveness === 'current' ? 'ok' : 'warn'}
-      label={liveness === 'current' ? 'Liveness: Current' : 'Liveness: Stale'}
+      label={liveness === 'current' ? 'Current' : 'Stale'}
       warning="age"
       quiet
     />

@@ -441,16 +441,12 @@ export function PackagesPage() {
       key: 'installation',
       header: 'Installation',
       sortKey: 'installation',
-      render: (item) =>
-        item.installation === 'explicit' ? (
-          <Badge tone="neutral">
-            <span className="sr-only">Installation: </span>explicit
-          </Badge>
-        ) : (
-          <Badge tone="neutral">
-            <span className="sr-only">Installation: </span>dependency
-          </Badge>
-        ),
+      render: (item) => (
+        <Badge tone="outline">
+          <span className="sr-only">Installation: </span>
+          {item.installation === 'explicit' ? 'explicit' : 'dependency'}
+        </Badge>
+      ),
     },
     {
       key: 'outdatedDevices',

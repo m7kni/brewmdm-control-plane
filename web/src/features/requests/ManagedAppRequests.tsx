@@ -329,6 +329,7 @@ export function ManagedAppRequests({
     row.state === 'awaiting-approval' && hasCapability('operations.create') ? (
       <>
         <Button
+          variant="secondary"
           size="sm"
           disabled={busy || refreshFailed}
           onClick={() =>

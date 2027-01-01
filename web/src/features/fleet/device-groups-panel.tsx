@@ -1661,7 +1661,11 @@ function GroupReferencePicker({
       {current === null ? (
         <p role="status">Loading saved groups…</p>
       ) : current.page === null ? (
-        <Button type="button" onClick={() => setRetry((value) => value + 1)}>
+        <Button
+          variant="secondary"
+          type="button"
+          onClick={() => setRetry((value) => value + 1)}
+        >
           Retry loading saved groups
         </Button>
       ) : (
@@ -1673,12 +1677,17 @@ function GroupReferencePicker({
         />
       )}
       {cursor !== undefined ? (
-        <Button type="button" onClick={() => setCursor(undefined)}>
+        <Button
+          variant="secondary"
+          type="button"
+          onClick={() => setCursor(undefined)}
+        >
           First groups
         </Button>
       ) : null}
       {current?.page?.nextCursor ? (
         <Button
+          variant="secondary"
           type="button"
           onClick={() => setCursor(current.page?.nextCursor ?? undefined)}
         >

@@ -2461,13 +2461,13 @@ test('test endpoint variants are visibly flagged while production stays literal'
     renderToStaticMarkup(
       createElement(EndpointUpdateVariantBadge, { variant: 'test' }),
     ),
-    /Test device/,
+    /ui-badge--outline">Test device<\/span>/,
   )
   assert.match(
     renderToStaticMarkup(
       createElement(EndpointUpdateVariantBadge, { variant: 'production' }),
     ),
-    /Production/,
+    /ui-badge--outline">Production<\/span>/,
   )
 })
 

@@ -264,11 +264,7 @@ export function OperationsTable({
       {
         key: 'state',
         header: 'State',
-        render: (operation) => (
-          <Badge dot tone={operationStateTone(operation)}>
-            Operation: {operationStatePresentation(operation)}
-          </Badge>
-        ),
+        render: (operation) => <OperationStateBadge operation={operation} />,
       },
       {
         key: 'createdAt',
@@ -1110,15 +1106,13 @@ export function operationFactItems(
 
 export function OperationStateBadge({
   operation,
-  showPrefix = true,
 }: {
-  readonly operation: OperationSummaryV1
-  readonly showPrefix?: boolean
+  readonly operation: Pick<OperationSummaryV1, 'state' | 'targetCounts'>
 }) {
+  const { label, tone } = operationStatePresentation(operation)
   return (
-    <Badge dot tone={operationStateTone(operation)}>
-      {showPrefix ? 'Operation: ' : ''}
-      {operationStatePresentation(operation)}
+    <Badge dot tone={tone}>
+      {label}
     </Badge>
   )
 }
@@ -1731,19 +1725,12 @@ function toLocalDateTime(value: string | undefined): string {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16)
 }
 
-function operationStateTone(operation: OperationSummaryV1): BadgeProps['tone'] {
-  if (operation.state === 'terminal')
-    return operation.targetCounts.failed > 0 ? 'danger' : 'neutral'
-  if (operation.state === 'cancelled') return 'warn'
-  return 'info'
-}
-
 function targetDispositionBadge(
   disposition: OperationDetailV1['targets'][number]['terminalDisposition'],
 ) {
   return (
     <Badge dot tone={targetDispositionTone(disposition)}>
-      Disposition: {terminalDispositionPresentation(disposition)}
+      {terminalDispositionPresentation(disposition)}
     </Badge>
   )
 }
@@ -1834,7 +1821,8 @@ function targetStateTone(
   if (state === 'succeeded') return 'success'
   if (state === 'failed' || state === 'target-authority-revoked')
     return 'danger'
-  if (state === 'cancelled' || state === 'expired') return 'warn'
+  if (state === 'cancelled') return 'neutral'
+  if (state === 'expired') return 'warn'
   return 'info'
 }
 

@@ -361,17 +361,18 @@ export function outputSummaryPresentation(
 
 export function operationStatePresentation(
   operation: Pick<OperationSummaryV1, 'state' | 'targetCounts'>,
-): string {
+): { label: string; tone: 'danger' | 'warn' | 'success' | 'neutral' | 'info' } {
   if (operation.state === 'terminal') {
     const { failed, targetAuthorityRevoked, expired, cancelled } =
       operation.targetCounts
-    if (failed > 0) return 'Completed with failures'
+    if (failed > 0) return { label: 'Completed with failures', tone: 'danger' }
     if (targetAuthorityRevoked + expired + cancelled > 0)
-      return 'Settled with targets not completed'
-    return 'Complete'
+      return { label: 'Settled with targets not completed', tone: 'warn' }
+    return { label: 'Complete', tone: 'success' }
   }
-  if (operation.state === 'cancelled') return 'Cancelled'
-  return 'Active'
+  if (operation.state === 'cancelled')
+    return { label: 'Cancelled', tone: 'neutral' }
+  return { label: 'Active', tone: 'info' }
 }
 
 /** Name the latest recorded outcome, independently of which times were recorded. */

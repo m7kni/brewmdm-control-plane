@@ -8417,8 +8417,9 @@ test('a paused notification destination stays in platform health without deliver
   )
   await signIn(page)
 
+  await page.getByRole('button', { name: /open alerts/ }).click()
   const alert = page
-    .getByRole('region', { name: 'Platform health needs attention' })
+    .getByRole('dialog', { name: 'Platform alerts' })
     .getByRole('listitem')
     .filter({ hasText: /webhook notification destination.*paused/i })
   await expect(alert).toBeVisible()
@@ -8444,7 +8445,7 @@ test('a paused notification destination stays in platform health without deliver
   await expect(subscription).toBeVisible()
 })
 
-test('Dashboard keeps notification failure evidence after dismissing its aligned banner', async ({
+test('Dashboard keeps notification failure evidence after closing the header list', async ({
   page,
 }) => {
   await installConsole(page, { notificationSink: 'failing' })
@@ -8477,9 +8478,14 @@ test('Dashboard keeps notification failure evidence after dismissing its aligned
     '2026-08-08T11:00:00.000Z',
   )
 
-  const banner = page.getByRole('region', {
-    name: 'Platform health needs attention',
-  })
+  await expect(
+    page.getByRole('region', { name: 'Platform health needs attention' }),
+  ).toHaveCount(0)
+  const headingTop = await fleetHeading.evaluate(
+    (element) => element.getBoundingClientRect().top,
+  )
+  await page.getByRole('button', { name: /open alerts/ }).click()
+  const banner = page.getByRole('dialog', { name: 'Platform alerts' })
   const alert = banner.getByRole('listitem').filter({
     hasText:
       'webhook notification destination has a delivery failure after its last success.',
@@ -8489,25 +8495,13 @@ test('Dashboard keeps notification failure evidence after dismissing its aligned
     alert.getByRole('link', { name: 'Review', exact: true }),
   ).toHaveAttribute('href', '/settings/notifications')
 
-  await expect
-    .poll(
-      async () => {
-        const [fleetBox, alertBox] = await Promise.all([
-          fleetHeading.boundingBox(),
-          alert.boundingBox(),
-        ])
-        if (!fleetBox || !alertBox) return null
-        return Math.round(alertBox.x - fleetBox.x)
-      },
-      { message: 'Banner text starts at the Dashboard heading' },
-    )
-    .toBe(0)
-  await expect(banner.getByRole('heading')).toHaveText(
-    'Platform health needs attention',
-  )
-  expect((await banner.boundingBox())!.height).toBeLessThan(52)
-  await banner.getByRole('button', { name: 'Hide strip', exact: true }).click()
+  await page.keyboard.press('Escape')
   await expect(banner).toBeHidden()
+  expect(
+    await fleetHeading.evaluate(
+      (element) => element.getBoundingClientRect().top,
+    ),
+  ).toBe(headingTop)
   await expect(state).toBeVisible()
   await action.click()
   await expect(page).toHaveURL(/\/settings\/notifications$/u)
@@ -15767,7 +15761,14 @@ for (const theme of ['light', 'dark'] as const) {
     const content = page.locator('#console-content')
     await expect(
       page.getByRole('region', { name: 'Platform health needs attention' }),
-    ).toBeVisible()
+    ).toHaveCount(0)
+    await page.getByRole('button', { name: /open alerts/ }).click()
+    const alerts = page.getByRole('dialog', { name: 'Platform alerts' })
+    await expect(
+      alerts.getByRole('link', { name: 'Review', exact: true }).first(),
+    ).toHaveAttribute('href', '/settings/notifications')
+    await page.keyboard.press('Escape')
+    await expect(alerts).toBeHidden()
     const first = content
       .getByRole('table', { name: 'Attention findings' })
       .getByRole('link')
@@ -19188,6 +19189,106 @@ test.describe('paged fleet lists', () => {
     )
   }
 
+  for (const path of ['/devices', '/library', '/software', '/compliance']) {
+    test(`late platform alerts preserve the first row and layout on ${path}`, async ({
+      page,
+    }) => {
+      await installPackages(page)
+      let releaseAlarms!: () => void
+      const alarms = new Promise<void>((resolve) => {
+        releaseAlarms = resolve
+      })
+      let releaseAdvisory!: () => void
+      const advisory = new Promise<void>((resolve) => {
+        releaseAdvisory = resolve
+      })
+      const asOf = '2026-12-01T00:00:00Z'
+      await page.route('**/api/v1/mdm/credential-alarms', async (route) => {
+        await alarms
+        await route.fulfill({
+          json: {
+            asOf,
+            alarms: [
+              {
+                kind: 'tls-chain',
+                window: '7d',
+                recordedAt: asOf,
+                expiresAt: '2026-12-07T00:00:00Z',
+              },
+            ],
+          },
+        })
+      })
+      await page.route('**/api/v1/advisory/health', async (route) => {
+        await advisory
+        await route.fulfill({
+          json: {
+            items: [
+              {
+                provider: 'osv',
+                status: 'failing',
+                lastAttemptAt: asOf,
+                lastSuccessAt: null,
+                advisoriesSeen: 0,
+                remedyPath: '/software/vulnerabilities',
+              },
+            ],
+          },
+        })
+      })
+      await page.addInitScript(() => {
+        let total = 0
+        new PerformanceObserver((entries) => {
+          for (const entry of entries.getEntries()) {
+            const shift = entry as PerformanceEntry & {
+              hadRecentInput: boolean
+              value: number
+            }
+            if (!shift.hadRecentInput) total += shift.value
+          }
+        }).observe({ type: 'layout-shift', buffered: true })
+        Object.defineProperty(window, 'alertShift', { get: () => total })
+      })
+      await page.goto(path)
+      const first = page.locator('#console-content tbody tr').first()
+      await expect(first).toBeVisible()
+      const top = async () =>
+        first.evaluate((element) => element.getBoundingClientRect().top)
+      const before = await top()
+      releaseAlarms()
+      const strip = page.getByRole('region', {
+        name: 'Platform health needs attention',
+      })
+      await expect(strip).toContainText('TLS certificate chain')
+      expect((await strip.boundingBox())?.height).toBe(32)
+      expect(await top()).toBe(before)
+      releaseAdvisory()
+      const button = page.getByRole('button', {
+        name: /2 need attention, open alerts/,
+      })
+      await expect(button).toBeVisible()
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      )
+      expect(await top()).toBe(before)
+      const cls = await page.evaluate(() =>
+        Number(Reflect.get(window, 'alertShift')),
+      )
+      stdout.write(`${path} CLS ${cls}, first row ${before}px\n`)
+      expect(cls).toBeLessThan(0.1)
+      await button.click()
+      const dialog = page.getByRole('dialog', { name: 'Platform alerts' })
+      await expect(dialog.getByRole('listitem')).toHaveCount(2)
+      await expect(
+        dialog.getByRole('link', { name: 'Renew server certificates' }),
+      ).toHaveAttribute('href', /renewal-calendar\/#tls-chain-expiry-alarm$/)
+      await expect(dialog).toContainText('OSV advisory provider')
+    })
+  }
+
   test('the visible package CSV cannot include other categories when the category read fails', async ({
     page,
   }) => {
@@ -21205,3 +21306,166 @@ test('quiet hours reviews named current members and requires review after a memb
   expect(writes).toBe(1)
   expect(saved?.scope).toEqual({ fleetWide: false, groupIds })
 })
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`page actions keep a single main action and neutral facts (${theme})`, async ({
+    page,
+  }) => {
+    test.setTimeout(165_000)
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    await page.setViewportSize(
+      theme === 'light'
+        ? { width: 1440, height: 900 }
+        : { width: 1280, height: 800 },
+    )
+    await installRetirementCandidateHandlers(page)
+    const violations: string[] = []
+    const paths = new Set(consoleRoutes.map((r) => r.testPath))
+    for (const path of paths) {
+      await page.goto(path)
+      const content = page.locator('#console-content')
+      await expect(content).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1 }).last()).toBeVisible()
+      await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
+      const { primary, utility, misleading } = await content.evaluate(
+        async (root) => {
+          await document.fonts.ready
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          )
+          const shown = (element: Element) =>
+            !!element.getClientRects().length &&
+            !element.closest(
+              '[role="dialog"],[role="alertdialog"],dialog,[hidden]',
+            )
+          const label = (element: Element) =>
+            (element.getAttribute('aria-label') || element.textContent || '')
+              .trim()
+              .replace(/\s+/gu, ' ')
+          const actions = [
+            ...root.querySelectorAll('button,a,[role="button"]'),
+          ].filter((el) => shown(el) && el.classList.contains('bg-action'))
+          const primary = actions.map(label)
+          const utility = actions
+            .filter(
+              (el) =>
+                el.hasAttribute('aria-haspopup') ||
+                /^(refresh|apply filters?|filter|clear filters?|more actions|columns|search|next page|previous page)(\b|$)/iu.test(
+                  label(el),
+                ),
+            )
+            .map(label)
+          const misleading = [...root.querySelectorAll('.ui-badge--warn')]
+            .filter(
+              (el) =>
+                shown(el) &&
+                /^(Package: )?(canary|test device|production|formula|cask)$/iu.test(
+                  label(el),
+                ),
+            )
+            .map(label)
+          return { primary, utility, misleading }
+        },
+      )
+      if (primary.length > 1 || utility.length || misleading.length)
+        violations.push(
+          path + ' ' + JSON.stringify({ primary, utility, misleading }),
+        )
+    }
+    expect(paths.size).toBeGreaterThan(40)
+    expect(violations).toEqual([])
+  })
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`populated requests keep a single create action and outlined facts (${theme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    await installRetirementCandidateHandlers(page)
+    const entries = ['cask', 'formula'].map((kind) => ({
+      kind,
+      identity: 'fixture/tools/' + kind,
+      displayName: 'Fixture ' + kind,
+      description: null,
+      homepage: null,
+      availableVersion: null,
+      globalPopularity: null,
+      required: false,
+      selfInstallable: true,
+      selfInstallUnavailableReason: null,
+    }))
+    await page.route(
+      (url) => url.pathname === '/api/v1/catalogue',
+      (route) => route.fulfill({ json: { items: entries, nextCursor: null } }),
+    )
+    await page.route(
+      (url) => url.pathname === '/api/v1/catalogue/requests',
+      (route) =>
+        route.fulfill({
+          json: {
+            items: entries.map(({ identity, kind }) => ({
+              requestId: 'request-' + kind,
+              identity,
+              kind,
+              globalPopularity: null,
+              creator: { kind: 'console-user', userId: owner.userId },
+              justification: 'Fixture request',
+              state: 'pending',
+              createdAt: 1786064400,
+              stateChangedAt: 1786064400,
+              stateChangedByUserId: null,
+              rejectionReason: null,
+              proposedPolicyRevisionId: null,
+              activatedPolicyRevision: null,
+            })),
+            nextCursor: null,
+            limits: {
+              justificationUtf8BytesMaximum: 500,
+              rejectionReasonUtf8BytesMaximum: 500,
+            },
+          },
+        }),
+    )
+    await page.route(
+      (url) => url.pathname === '/api/v1/devices/' + device.id,
+      (route) =>
+        route.fulfill({
+          json: {
+            ...device,
+            updateRing: 'canary',
+            livenessEvaluation:
+              ownerReadResponseFixtures.listDevices.livenessEvaluation,
+          },
+        }),
+    )
+    await page.goto('/software/requests')
+    const main = page.locator('#console-content')
+    for (const table of ['Software requests', 'Catalogue request lifecycle']) {
+      if (table === 'Catalogue request lifecycle')
+        await page.getByRole('link', { name: 'Catalogue and filters' }).click()
+      await expect(
+        page
+          .getByRole('table', { name: table, exact: true })
+          .getByRole('button', { name: 'Approve', exact: true }),
+      ).toHaveCount(2)
+      await expect
+        .soft(main.locator('button.bg-action:visible'))
+        .toHaveText(['New software request'], { timeout: 1500 })
+    }
+    const software = page.getByRole('table', {
+      name: 'Eligible software',
+      exact: true,
+    })
+    await expect(software).toContainText('Fixture cask')
+    await expect
+      .soft(software.locator('.ui-badge--outline'))
+      .toHaveText(['Cask', 'Formula'], { timeout: 1500 })
+    await page.goto('/devices/' + device.id)
+    await expect(main.getByText('Test device', { exact: true })).toBeVisible()
+    for (const fact of ['Test device', 'Canary'])
+      await expect
+        .soft(main.locator('.ui-badge--outline').filter({ hasText: fact }))
+        .toHaveCount(1, { timeout: 1500 })
+  })
+}

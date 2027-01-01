@@ -269,7 +269,9 @@ export function ConformancePage() {
                         primary: true,
                         render: (item) => (
                           <>
-                            <Badge tone="neutral">Package: {item.kind}</Badge>{' '}
+                            <Badge tone="outline">
+                              {item.kind === 'formula' ? 'Formula' : 'Cask'}
+                            </Badge>{' '}
                             <IdentifierCopy
                               variant="ghost"
                               value={item.identity}
@@ -391,8 +393,10 @@ export function ConformancePage() {
                         primary: true,
                         render: (item) => (
                           <>
-                            <Badge tone="neutral">
-                              Package: {item.candidate.kind}
+                            <Badge tone="outline">
+                              {item.candidate.kind === 'formula'
+                                ? 'Formula'
+                                : 'Cask'}
                             </Badge>{' '}
                             <IdentifierCopy
                               value={item.candidate.identity}
@@ -406,9 +410,9 @@ export function ConformancePage() {
                         header: 'Admission',
                         render: (item) =>
                           item.result.blocked ? (
-                            <Badge tone="danger">Admission: blocked</Badge>
+                            <Badge tone="danger">Blocked</Badge>
                           ) : (
-                            <Badge tone="success">Admission: not blocked</Badge>
+                            <Badge tone="success">Not blocked</Badge>
                           ),
                       },
                       {

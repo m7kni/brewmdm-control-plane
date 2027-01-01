@@ -4,7 +4,6 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@m7kni/ui'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
-  Badge,
   Button,
   ConfirmWithBlastRadius,
   DataErrorState,
@@ -21,12 +20,12 @@ import {
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
 import { performReleaseTransition } from './release-page-state'
-import { releaseRollup } from './release-presentation'
 import { listFailure } from '../operations/list-query-state'
 import {
   ReleaseActions,
   ReleaseOutcomes,
   ReleaseRingBreakdown,
+  ReleaseStateBadge,
   ReleaseTransitionHistory,
 } from './release-view'
 import {
@@ -261,7 +260,6 @@ export function ReleaseDetailPage({
       </DetailPage>
     )
 
-  const rollup = releaseRollup(release)
   return (
     <Tabs
       value={currentTab}
@@ -314,22 +312,7 @@ export function ReleaseDetailPage({
               {
                 key: 'status',
                 label: 'Status',
-                value: (
-                  <Badge
-                    dot
-                    tone={
-                      rollup.state === 'complete'
-                        ? 'success'
-                        : rollup.state === 'halted'
-                          ? 'danger'
-                          : rollup.state === 'active'
-                            ? 'info'
-                            : 'neutral'
-                    }
-                  >
-                    Release: {rollup.label}
-                  </Badge>
-                ),
+                value: <ReleaseStateBadge release={release} />,
               },
               {
                 key: 'variant',

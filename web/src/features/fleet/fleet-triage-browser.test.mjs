@@ -509,9 +509,7 @@ for (const colorScheme of ['light', 'dark']) {
         'data-density',
         'compact',
       )
-      await check(
-        page.getByText(/OSV advisory provider is failing/u),
-      ).toBeVisible()
+      await inspectAdvisory(page)
       const table = page.getByRole('table', { name: 'All devices' })
       await check(table.getByText('Agent', { exact: true })).toBeVisible()
       await check(table.getByText('MDM only', { exact: true })).toBeVisible()
@@ -686,9 +684,7 @@ test(
       'data-density',
       'compact',
     )
-    await expect(
-      page.getByText(/OSV advisory provider is failing/u),
-    ).toBeVisible()
+    await inspectAdvisory(page)
     await expect(page.getByText(/ADE server token expires/u)).toBeVisible()
     await expect(page.getByText(/emergency access event/u)).toBeVisible()
     const table = page.getByRole('table', { name: 'All devices' })
@@ -1446,3 +1442,12 @@ test(
     )
   },
 )
+
+async function inspectAdvisory(page) {
+  const advisory = page.getByText(/OSV advisory provider is failing/u)
+  await expect(advisory).toHaveCount(0)
+  await page.getByRole('button', { name: /^Platform health WARN/u }).click()
+  await expect(advisory).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(advisory).toBeHidden()
+}
