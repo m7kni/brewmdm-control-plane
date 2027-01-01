@@ -1,3 +1,4 @@
+import { TableTime } from './timestamp'
 import {
   useCallback,
   useEffect,
@@ -348,7 +349,9 @@ export function Table<
                     className={columnClass(column)}
                     data-label={cards ? columnLabel(column) : undefined}
                   >
-                    {cellContent(column, row)}
+                    <TableTime.Provider value>
+                      {cellContent(column, row)}
+                    </TableTime.Provider>
                   </TableCell>
                 ))}
               </TableRow>

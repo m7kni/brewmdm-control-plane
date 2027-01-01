@@ -118,7 +118,7 @@ for the Apple requirements.
 
 Agent enrolment and Apple MDM enrolment are separate. Installing or approving the agent does not enrol the Mac in Apple MDM, and installing an MDM profile does not enrol the agent. If a Mac needs Homebrew management, enrol it in both. For the agent, follow [enrol and approve a device](../../local-control-plane.md#3-enrol-and-approve-a-device).
 
-Check the device in **Devices > All devices**. An ADE device marked pending is only an assignment. The **Overview** tab of an enrolled Mac lists four [setup tasks](../../local-control-plane.md#setup-tasks-on-the-device-record): enrolment, agent, first policy and required software. Each reads from current evidence, so reopen the record to see progress. If the device does not appear, use [devices and enrolment](../troubleshooting/devices-and-enrolment.md).
+Check the device in **Devices > All devices**. Retired agent records are excluded from the default list; open **Filters** and select **Retired only** to find them. An ADE device marked pending is only an assignment. The **Overview** tab of an enrolled Mac lists four [setup tasks](../../local-control-plane.md#setup-tasks-on-the-device-record): enrolment, agent, first policy and required software. Each reads from current evidence, so reopen the record to see progress. If the device does not appear, use [devices and enrolment](../troubleshooting/devices-and-enrolment.md).
 
 ### Enrol a Linux machine
 

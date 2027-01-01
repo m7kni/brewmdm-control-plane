@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { type ReactNode, useId, useRef, useState } from 'react'
 import { NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import {
   OwnerApiError,
@@ -133,6 +133,7 @@ export function DestructiveCommandDialog({
   copySerial = false,
   platform,
   returnToService,
+  reviewNotes,
   api,
   busy,
   setBusy,
@@ -151,6 +152,7 @@ export function DestructiveCommandDialog({
     readonly signal: AbortSignal
     readonly refresh: () => Promise<ReturnProfileChoices>
   }
+  readonly reviewNotes?: ReactNode
   readonly api: Pick<OwnerApiClient, 'queueDestructiveCommand'>
   readonly busy: boolean
   readonly setBusy: (busy: boolean) => void
@@ -348,6 +350,7 @@ export function DestructiveCommandDialog({
       onCancel={close}
       onConfirm={() => void confirm()}
     >
+      {reviewNotes}
       {action === 'lock' ? (
         <>
           <label htmlFor={ids.message}>Lock screen message (optional)</label>

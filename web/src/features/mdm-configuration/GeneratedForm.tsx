@@ -1,6 +1,7 @@
 import { Input, NativeSelect, Textarea } from '@m7kni/ui'
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { Button } from '../../components'
+import { schemaHelpText } from './schema-help'
 import type { BuilderField, BuilderType } from '../mdm-declarations/builder-api'
 import { childFields } from '../mdm-declarations/BuilderFields'
 import { schemaIndex } from '../mdm-declarations/schema-index'
@@ -812,7 +813,9 @@ export function ValueField({
         storeVersion={managedAppVersion}
       />
       {field.help !== '' ? (
-        <span className="text-sm text-ink-muted">{field.help}</span>
+        <span className="whitespace-pre-line text-sm text-ink-muted">
+          {schemaHelpText(field.help)}
+        </span>
       ) : null}
       {operatorNote !== undefined ? (
         <span className="text-sm text-warn">{operatorNote}</span>

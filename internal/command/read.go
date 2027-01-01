@@ -89,7 +89,16 @@ func (service *Store) Read(ctx context.Context, input ReadInput) (OperationView,
 				return err
 			}
 		}
-		return loadTargetTransitionTimes(ctx, tx, operationID, result.Targets)
+		// Operations access determines the page. Independently check fleet
+		// visibility on each endpoint before projecting its current name.
+		var fleet []uuid.UUID
+		if actor.AgentGrant == nil && actor.ReadGrant == nil {
+			fleet, err = auth.QualifyForList(ctx, tx, accessActor, auth.OperationFor("operations.target-name", authz.FleetRead))
+			if err != nil && !errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrUnavailable
+			}
+		}
+		return loadTargetTransitionTimes(ctx, tx, operationID, result.Targets, accessActor.Principal.UserID, fleet)
 	})
 	if err != nil {
 		return OperationView{}, err
@@ -162,7 +171,7 @@ func loadOperationFailures(ctx context.Context, tx pgx.Tx, operationID, userID u
 
 // Read timestamps and offer waits only for the returned page, in the same authorised snapshot.
 // A replaced or reclaimed attempt must not lend its acknowledgement to a target.
-func loadTargetTransitionTimes(ctx context.Context, tx pgx.Tx, operationID uuid.UUID, targets []TargetView) error {
+func loadTargetTransitionTimes(ctx context.Context, tx pgx.Tx, operationID uuid.UUID, targets []TargetView, user uuid.UUID, fleet []uuid.UUID) error {
 	if len(targets) == 0 {
 		return nil
 	}
@@ -178,12 +187,14 @@ func loadTargetTransitionTimes(ctx context.Context, tx pgx.Tx, operationID uuid.
 		byEndpoint[id] = &targets[i]
 	}
 	rows, err := tx.Query(ctx, `SELECT target.endpoint_id, target.created_at, acknowledgement.acknowledged_at, target.terminal_at,
-		CASE WHEN target.state IN ('queued','offered','acknowledged') THEN target.offer_block_reason END
-		FROM operation_targets AS target
+		CASE WHEN target.state IN ('queued','offered','acknowledged') THEN target.offer_block_reason END,
+ COALESCE(NULLIF(btrim(endpoint.name),''),'')
+ FROM operation_targets AS target
+ LEFT JOIN managed_endpoints endpoint ON endpoint.id=target.endpoint_id AND cardinality($4::uuid[])>0 AND public.access_endpoint($3,$4,false,NULL,endpoint.id)
 		LEFT JOIN operation_acknowledgements AS acknowledgement
 		  ON (acknowledgement.delivery_attempt_id, acknowledgement.operation_id, acknowledgement.endpoint_id) =
 		     (target.current_delivery_attempt_id, target.operation_id, target.endpoint_id)
-		WHERE target.operation_id=$1 AND target.endpoint_id=ANY($2::uuid[])`, pgconv.UUID(operationID), endpointIDs)
+		WHERE target.operation_id=$1 AND target.endpoint_id=ANY($2::uuid[])`, pgconv.UUID(operationID), endpointIDs, user, fleet)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -192,13 +203,15 @@ func loadTargetTransitionTimes(ctx context.Context, tx pgx.Tx, operationID uuid.
 		var endpointID pgtype.UUID
 		var queued, acknowledged, terminal pgtype.Timestamptz
 		var block *string
-		if err := rows.Scan(&endpointID, &queued, &acknowledged, &terminal, &block); err != nil {
+		var name string
+		if err := rows.Scan(&endpointID, &queued, &acknowledged, &terminal, &block, &name); err != nil {
 			return ErrUnavailable
 		}
 		target := byEndpoint[endpointID]
 		if target == nil {
 			return ErrUnavailable
 		}
+		target.EndpointName = name
 		target.OfferBlockReason = block
 		target.InitialQueuedAt = queued.Time.UTC()
 		target.AcknowledgedAt = acknowledged.Time.UTC()

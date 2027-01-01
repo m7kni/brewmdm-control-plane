@@ -180,6 +180,9 @@ test(
       const navigation = page.getByRole('navigation', {
         name: 'Software navigation',
       })
+      await page
+        .getByRole('button', { name: 'Catalogue pages', exact: true })
+        .click()
       await navigation
         .getByRole('link', { name: 'Signed packages', exact: true })
         .click({ timeout: 15_000 })

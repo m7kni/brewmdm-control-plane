@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Field, Panel } from '../../components'
@@ -412,9 +413,10 @@ export function PPPCEditor({
                 {document.revisions?.map((revision) => (
                   <li key={revision.id}>
                     {revision.displayName} · <code>{revision.id}</code> ·{' '}
-                    <time dateTime={revision.createdAt}>
-                      {revision.createdAt}
-                    </time>{' '}
+                    <Timestamp
+                      preserveWireTime
+                      value={{ kind: 'rfc3339', value: revision.createdAt }}
+                    />{' '}
                     <EditorRevisionDownloadButton
                       editor="pppc"
                       documentId={document.id}

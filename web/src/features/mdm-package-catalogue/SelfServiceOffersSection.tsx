@@ -1,3 +1,4 @@
+import { IdentifierMenu } from '../../components/identifier-menu'
 import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
@@ -177,10 +178,17 @@ export function SelfServiceOffersSection({
             {
               key: 'groupId',
               header: 'Group',
-              render: (row: SelfServiceOffer) =>
-                groupName.get(row.groupId) ?? (
-                  <span className="ui-machine-value">{row.groupId}</span>
-                ),
+              render: (row: SelfServiceOffer) => (
+                <>
+                  {groupName.get(row.groupId) ?? (
+                    <span className="ui-machine-value">{row.groupId}</span>
+                  )}
+                  <IdentifierMenu
+                    subject="Group"
+                    ids={[{ label: 'group ID', value: row.groupId }]}
+                  />
+                </>
+              ),
             },
             {
               key: 'versionPolicy',

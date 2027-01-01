@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { useState } from 'react'
 import { Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import { Button, Field, Panel, Table } from '../../components'
@@ -188,7 +189,7 @@ export function ComparisonResult({ result, error }: View) {
           <p>
             GitHub {result.repository} · {result.ref} · commit{' '}
             <code className="break-all">{result.commit}</code> · observed{' '}
-            {result.observedAt}
+            <Timestamp value={{ kind: 'rfc3339', value: result.observedAt }} />
           </p>
           <h3>
             Intended {portable ? 'configuration' : 'groups'}: preprod versus

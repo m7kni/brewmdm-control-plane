@@ -193,7 +193,7 @@ for (const colorScheme of ['light', 'dark']) {
         page.getByText('No devices yet', { exact: true }),
       ).toBeVisible()
 
-      await rail.getByRole('link', { name: 'Overview', exact: true }).click()
+      await rail.getByRole('link', { name: 'Home', exact: true }).click()
       await page
         .getByRole('link', {
           name: 'Previous triage (includes inactive records)',
@@ -509,9 +509,7 @@ for (const colorScheme of ['light', 'dark']) {
         'data-density',
         'compact',
       )
-      await check(
-        page.getByText(/OSV advisory provider is failing/u),
-      ).toBeVisible()
+      await inspectAdvisory(page)
       const table = page.getByRole('table', { name: 'All devices' })
       await check(table.getByText('Agent', { exact: true })).toBeVisible()
       await check(table.getByText('MDM only', { exact: true })).toBeVisible()
@@ -686,9 +684,7 @@ test(
       'data-density',
       'compact',
     )
-    await expect(
-      page.getByText(/OSV advisory provider is failing/u),
-    ).toBeVisible()
+    await inspectAdvisory(page)
     await expect(page.getByText(/ADE server token expires/u)).toBeVisible()
     await expect(page.getByText(/emergency access event/u)).toBeVisible()
     const table = page.getByRole('table', { name: 'All devices' })
@@ -773,6 +769,30 @@ test(
       geometry.nameWidth >= 140,
       `name column is ${geometry.nameWidth}px`,
     )
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async (value) => {
+            document.documentElement.dataset.copiedGroup = value
+          },
+        },
+      })
+    })
+    for (const group of groups) {
+      await phoneRow
+        .getByRole('button', { name: 'Group actions', exact: true })
+        .click()
+      await page
+        .getByRole('menuitem', {
+          name: 'Copy ' + group.name + ' group ID',
+          exact: true,
+        })
+        .click()
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-copied-group',
+        group.id,
+      )
+    }
   },
 )
 
@@ -1334,7 +1354,7 @@ test(
 )
 
 test(
-  'duplicate identities stay distinct and filter changes clear checked devices',
+  'duplicate identities stay distinct and filters retain the checked identity',
   { timeout: 60_000 },
   async (t) => {
     const page = await browser.newPage({ serviceWorkers: 'block' })
@@ -1375,6 +1395,12 @@ test(
       .getByRole('searchbox', { name: 'Search', exact: true })
       .fill('LAB-MAC-01')
     await check(checks).toHaveCount(1)
+    await check(checks.first()).toBeChecked()
+    await check(names.first()).toHaveAttribute(
+      'href',
+      new RegExp('/devices/' + duplicates[0].id),
+    )
+    await checks.first().uncheck()
     await check(checks.first()).not.toBeChecked()
 
     const exports = page
@@ -1440,3 +1466,12 @@ test(
     )
   },
 )
+
+async function inspectAdvisory(page) {
+  const advisory = page.getByText(/OSV advisory provider is failing/u)
+  await expect(advisory).toHaveCount(0)
+  await page.getByRole('button', { name: /^Platform health WARN/u }).click()
+  await expect(advisory).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(advisory).toBeHidden()
+}

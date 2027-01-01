@@ -113,7 +113,9 @@ function ReturnApproval({
       ) : hasAdministrativeCapability('identity.manage') &&
         (item.channelHold === null || item.channelHold.state === 'open') ? (
         <>
-          <Button onClick={() => setOpen(true)}>Approve re-enrolment</Button>
+          <Button variant="secondary" onClick={() => setOpen(true)}>
+            Approve re-enrolment
+          </Button>
           <ConfirmWithBlastRadius
             open={open}
             title="Approve this re-enrolment?"
@@ -273,7 +275,7 @@ export function RebindRefusalsSection() {
               subject="refused re-enrolments"
               unchanged="No current refusal result is available."
               action={
-                <Button onClick={() => void load()}>
+                <Button variant="secondary" onClick={() => void load()}>
                   Retry refused re-enrolments
                 </Button>
               }

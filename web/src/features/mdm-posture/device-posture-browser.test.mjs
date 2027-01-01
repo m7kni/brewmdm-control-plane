@@ -28,7 +28,7 @@ async function withPostureFixture(handleAPI, check) {
       headless: true,
       ...browserLaunchOptions(),
     })
-    const page = await browser.newPage()
+    const page = await browser.newPage({ timezoneId: 'America/New_York' })
     await page.addInitScript((value) => {
       document.cookie = `__Host-brewmdm-csrf=${value}; Path=/; Secure`
     }, csrf)
@@ -152,10 +152,16 @@ test(
         )
         const grant = section.getByRole('button', { name: 'Grant exception' })
         await expect(current).toBeVisible()
-        await expect(evidence).toHaveAttribute(
+        await expect(evidence).toBeVisible()
+        await expect(evidence.locator('time')).toHaveAttribute(
           'datetime',
           observation.observedAt,
         )
+        await expect(evidence.locator('time')).toHaveAttribute(
+          'title',
+          '30 Oct 2026, 10:00:00 UTC',
+        )
+        await expect(evidence.locator('time')).toHaveText('30 Oct 2026, 06:00')
         await expect(evaluated).toBeVisible()
         await expect(grant).toBeEnabled()
 
@@ -167,10 +173,16 @@ test(
         await expect(
           section.getByText(/refresh failed.*last successful/u),
         ).toBeVisible()
-        await expect(evidence).toHaveAttribute(
+        await expect(evidence).toBeVisible()
+        await expect(evidence.locator('time')).toHaveAttribute(
           'datetime',
           observation.observedAt,
         )
+        await expect(evidence.locator('time')).toHaveAttribute(
+          'title',
+          '30 Oct 2026, 10:00:00 UTC',
+        )
+        await expect(evidence.locator('time')).toHaveText('30 Oct 2026, 06:00')
         await expect(evaluated).toBeVisible()
         await expect(grant).toBeDisabled()
 
@@ -246,22 +258,33 @@ test(
         })
         const active = section
           .getByRole('list', { name: 'Exceptions' })
-          .getByText(
-            `FileVault on: active, expires ${receipt.exception.expiresAt}`,
+          .getByRole('listitem')
+          .filter({ hasText: 'FileVault on: active, expires' })
+        const checkActive = async () => {
+          await expect(active).toBeVisible()
+          await expect(active.locator('time')).toHaveAttribute(
+            'datetime',
+            new Date(receipt.exception.expiresAt).toISOString(),
           )
+          await expect(active.locator('time')).toHaveText('1 Dec 2026, 18:59')
+          await expect(active.locator('time')).toHaveAttribute(
+            'title',
+            '1 Dec 2026, 23:59:59 UTC',
+          )
+        }
         await rule.selectOption('storage-encryption')
         await section
           .getByLabel('Expires at the end of (UTC)')
           .fill(receipt.exception.expiresAt.slice(0, 10))
         await grant.click()
-        await expect(active).toBeVisible()
+        await checkActive()
         await expect(revoke).toBeEnabled()
 
         role = 'auditor'
         await page
           .getByRole('button', { name: 'Use Auditor fixture session' })
           .click()
-        await expect(active).toBeVisible()
+        await checkActive()
         await expect(grant).toHaveCount(0)
         await expect(revoke).toHaveCount(0)
         expect(writes).toEqual([

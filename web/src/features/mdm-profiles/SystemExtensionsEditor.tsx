@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Field, Panel } from '../../components'
@@ -495,7 +496,10 @@ export function SystemExtensionsEditor({
               <ul aria-label="Saved revisions">
                 {document.revisions.map((revision) => (
                   <li key={`${document.id}:${revision.id}`}>
-                    {revision.displayName} — {revision.createdAt}{' '}
+                    {revision.displayName} —{' '}
+                    <Timestamp
+                      value={{ kind: 'rfc3339', value: revision.createdAt }}
+                    />{' '}
                     <EditorRevisionDownloadButton
                       editor="sysext"
                       documentId={document.id}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 )
@@ -78,6 +79,18 @@ func TestMDMProductivityDocumentHTTPPersistedCurrentAndNativeOwner(t *testing.T)
 	_, collection := declarationsReadHTTP(t, server, admin, nil)
 	if strings.Contains(collection, `"payload"`) {
 		t.Fatal("broad collection exposed payload")
+	}
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE mdm_declaration_assignments SET cohort_workload_id=$1 WHERE declaration_id=$2`, uuid.New(), receipt.DeclarationID); err != nil {
+		t.Fatal(err)
+	}
+	code, body = get(admin, nil)
+	var refusal map[string]any
+	if code != 404 || json.Unmarshal([]byte(body), &refusal) != nil || refusal["reason"] != "group-managed" || refusal["payload"] != nil {
+		t.Fatalf("cohort edit refusal did not identify the applicable reason: HTTP %d", code)
+	}
+	code, body = get(operator, nil)
+	if code != 403 || strings.Contains(body, "group-managed") {
+		t.Fatalf("operator was authorised to see the edit-block reason: HTTP %d", code)
 	}
 	if _, err := h.AdminPool().Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 day' WHERE id=$1`, owner.session.ID); err != nil {
 		t.Fatal(err)

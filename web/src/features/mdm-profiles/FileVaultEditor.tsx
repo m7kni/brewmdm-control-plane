@@ -358,6 +358,7 @@ export function FileVaultEditor({
                     previous keys are kept.
                   </p>
                   <Button
+                    variant="secondary"
                     disabled={disabled || busy}
                     onClick={() => void resolve(id)}
                   >
@@ -372,6 +373,7 @@ export function FileVaultEditor({
                 </>
               ) : (
                 <Button
+                  variant="secondary"
                   disabled={disabled || busy}
                   onClick={() => setConfirming(id)}
                 >
@@ -507,6 +509,7 @@ export function FileVaultEditor({
                 </NativeSelect>
               </Field>
               <Button
+                variant="secondary"
                 disabled={disabled || busy || rotation === savedRotation}
                 onClick={() => void saveRotation()}
               >

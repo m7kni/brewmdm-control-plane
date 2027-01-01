@@ -1,3 +1,4 @@
+import { localTimestamp } from '../../lib/timestamps'
 import { NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -172,7 +173,7 @@ export function SinkActions({
     <div className="ui-panel__actions">
       {sink.pausedAt !== null && onResume ? (
         <Button
-          variant="primary"
+          variant="secondary"
           size="sm"
           disabled={locked}
           onClick={onResume}
@@ -489,7 +490,7 @@ export function NotificationsPage() {
               .then((result) => {
                 setTestResults((current) => ({
                   ...current,
-                  [sink.id]: `${result.outcome} at ${result.testedAt}`,
+                  [sink.id]: `${result.outcome} at ${localTimestamp(result.testedAt)}`,
                 }))
               })
               .catch(() => setError('The test delivery could not be sent.'))

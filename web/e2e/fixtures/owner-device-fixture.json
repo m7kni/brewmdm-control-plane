@@ -785,6 +785,19 @@
       ],
       "nextCursor": null
     },
+    "getInvalidDeclarations": {
+      "total": 1,
+      "items": [
+        {
+          "enrolmentId": "11111111-1111-4111-8111-111111111111",
+          "device": "Fixture Mac",
+          "name": "Office Wi-Fi",
+          "class": "configuration",
+          "identifier": "test.invalid",
+          "observedAt": "2026-08-08T10:00:00Z"
+        }
+      ]
+    },
     "getLicenseRollups": {
       "items": [
         {

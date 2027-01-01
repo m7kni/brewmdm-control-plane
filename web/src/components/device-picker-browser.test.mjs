@@ -302,7 +302,10 @@ test(
   async (t) => {
     const { page, origin, state } = await openConsole(t)
     await page.goto(`${origin}/devices/groups/${groupId}`)
-    await page.getByRole('button', { name: 'Add devices' }).first().click()
+    await page
+      .getByRole('button', { name: 'Add devices', exact: true })
+      .first()
+      .click()
     const drawer = page.getByRole('dialog', { name: 'Add devices' })
     const select = (index) =>
       drawer.getByRole('checkbox', {

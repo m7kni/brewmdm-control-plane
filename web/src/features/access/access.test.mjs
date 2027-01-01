@@ -376,6 +376,9 @@ test(
         await page.goto(origin)
         await page.getByRole('link', { name: 'Settings', exact: true }).click()
         await page
+          .getByRole('button', { name: 'People and roles pages', exact: true })
+          .click()
+        await page
           .getByRole('navigation', { name: 'Settings navigation' })
           .getByRole('link', { name: 'Authentication', exact: true })
           .click()

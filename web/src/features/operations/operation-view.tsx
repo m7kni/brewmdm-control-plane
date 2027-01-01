@@ -37,11 +37,12 @@ import {
   type ColumnVisibilityOption,
   type FactListItem,
   IdentifierCopy,
+  IdentifierMenu,
   type TableColumn,
   type TableSort,
 } from '../../components'
 import { FilterBar, type FilterBarChip } from '../../components/filter-bar'
-import { epochSecondsToDate } from '../../lib/timestamps'
+import { epochSecondsToDate, utcTimestamp } from '../../lib/timestamps'
 import { useAppliedDraft } from '../../lib/use-applied-draft'
 import { consoleHref } from '../../lib/console-links'
 import { allLeftOutText, leftOutText } from '../../lib/left-out-macs'
@@ -234,14 +235,28 @@ export function OperationsTable({
                 </span>
               </span>
             </Link>
-            <details>
-              <summary> ID </summary>
-              <IdentifierCopy
-                variant="ghost"
-                label="operation ID"
-                value={operation.operationId}
-              />
-            </details>
+            <IdentifierMenu
+              subject="Operation"
+              ids={[
+                { label: 'operation ID', value: operation.operationId },
+                ...(operation.campaign
+                  ? [
+                      {
+                        label: 'campaign ID',
+                        value: operation.campaign.campaignId,
+                      },
+                    ]
+                  : []),
+                ...(operation.targetGroup
+                  ? [
+                      {
+                        label: 'group ID',
+                        value: operation.targetGroup.groupId,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
             {operation.campaign === undefined ? null : (
               <Link
                 to={`/activity/campaigns/${encodeURIComponent(operation.campaign.campaignId)}`}
@@ -264,11 +279,7 @@ export function OperationsTable({
       {
         key: 'state',
         header: 'State',
-        render: (operation) => (
-          <Badge dot tone={operationStateTone(operation)}>
-            Operation: {operationStatePresentation(operation)}
-          </Badge>
-        ),
+        render: (operation) => <OperationStateBadge operation={operation} />,
       },
       {
         key: 'createdAt',
@@ -641,6 +652,7 @@ export function OperationCreatePanel({
     initialTargetEndpointIDs ?? [],
   )
   const [message, setMessage] = useState<string | null>(null)
+  const [packageError, setPackageError] = useState<string | null>(null)
   const [leftOut, setLeftOut] = useState<string | null>(null)
   const [createdOperationID, setCreatedOperationID] = useState<string | null>(
     null,
@@ -730,6 +742,7 @@ export function OperationCreatePanel({
     if (!canSubmit) return
     setSubmitting(true)
     setMessage(null)
+    setPackageError(null)
     setLeftOut(null)
     setCreatedOperationID(null)
     setCreatedCampaignID(null)
@@ -783,12 +796,18 @@ export function OperationCreatePanel({
         setLeftOut(leftOutText(created.leftOut))
       }, onCreate)
     } catch (error) {
-      setMessage(
-        allLeftOutText(error) ??
-          newTapRefusal(error, operationKind, packageIdentity) ??
-          (many ? tooManyDevicesRefusal(error, deviceCount) : null) ??
-          operationErrorMessage(error, 'create'),
-      )
+      const targetError = allLeftOutText(error)
+      const tapError =
+        targetError === null
+          ? newTapRefusal(error, operationKind, packageIdentity)
+          : null
+      if (tapError !== null) setPackageError(tapError)
+      else
+        setMessage(
+          targetError ??
+            (many ? tooManyDevicesRefusal(error, deviceCount) : null) ??
+            operationErrorMessage(error, 'create'),
+        )
     } finally {
       setSubmitting(false)
       setConfirmingMany(false)
@@ -796,7 +815,7 @@ export function OperationCreatePanel({
   }
 
   return (
-    <form onSubmit={submit}>
+    <form className="ui-form-grid" onSubmit={submit}>
       {inventoryUpgrade &&
       targetMode === 'endpoints' &&
       targetEndpointIds.length === 1 &&
@@ -809,83 +828,87 @@ export function OperationCreatePanel({
           {inventoryUpgrade.target} (last reported by this Mac)
         </p>
       ) : null}
-      <div className="operations-page__form-grid">
-        <Field id="operation-package-kind" label="Package kind">
-          <NativeSelect
-            value={packageKind}
-            disabled={disabled}
-            onChange={(event) => {
-              const nextKind = event.target.value as PackageKind
-              setPackageKind(nextKind)
-              setOperationKind(operationKindsForPackage(nextKind)[0]!)
-              setCaskUpgradePolicy(undefined)
-            }}
-          >
-            <NativeSelectOption value="formula">Formula</NativeSelectOption>
-            <NativeSelectOption value="cask">Cask</NativeSelectOption>
-          </NativeSelect>
-        </Field>
-        <Field id="operation-kind" label="Operation">
-          <NativeSelect
-            value={operationKind}
-            disabled={disabled}
-            onChange={(event) => {
-              setOperationKind(event.target.value as OperationKind)
-              setCaskUpgradePolicy(undefined)
-            }}
-          >
-            {kinds.map((kind) => (
-              <NativeSelectOption key={kind} value={kind}>
-                {operationLabel(kind)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        {packageKind === 'cask' && operationKind === 'homebrew-upgrade' ? (
-          <Field
-            id="operation-cask-upgrade-policy"
-            label="Self-updating applications"
-            hint="Choose Include to upgrade applications that update themselves. Skip leaves those applications alone."
-          >
-            <NativeSelect
-              value={caskUpgradePolicy ?? ''}
-              disabled={disabled}
-              onChange={(event) =>
-                setCaskUpgradePolicy(
-                  event.target.value === ''
-                    ? undefined
-                    : (event.target.value as CaskUpgradePolicy),
-                )
-              }
-            >
-              <NativeSelectOption value="">Choose a policy</NativeSelectOption>
-              <NativeSelectOption value="skip-self-updating">
-                Skip self-updating applications
-              </NativeSelectOption>
-              <NativeSelectOption value="include-self-updating">
-                Include self-updating applications
-              </NativeSelectOption>
-            </NativeSelect>
-          </Field>
-        ) : null}
-        <Field
-          id="operation-package-identity"
-          label="Package identity"
-          hint={
-            mayAddTap
-              ? 'Use the package identity accepted by the service.'
-              : newTapHint
-          }
+      <Field id="operation-package-kind" label="Package kind">
+        <NativeSelect
+          value={packageKind}
+          disabled={disabled}
+          onChange={(event) => {
+            const nextKind = event.target.value as PackageKind
+            setPackageKind(nextKind)
+            setOperationKind(operationKindsForPackage(nextKind)[0]!)
+            setCaskUpgradePolicy(undefined)
+            setPackageError(null)
+          }}
         >
-          <input
-            value={packageIdentity}
+          <NativeSelectOption value="formula">Formula</NativeSelectOption>
+          <NativeSelectOption value="cask">Cask</NativeSelectOption>
+        </NativeSelect>
+      </Field>
+      <Field id="operation-kind" label="Operation">
+        <NativeSelect
+          value={operationKind}
+          disabled={disabled}
+          onChange={(event) => {
+            setOperationKind(event.target.value as OperationKind)
+            setCaskUpgradePolicy(undefined)
+            setPackageError(null)
+          }}
+        >
+          {kinds.map((kind) => (
+            <NativeSelectOption key={kind} value={kind}>
+              {operationLabel(kind)}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </Field>
+      {packageKind === 'cask' && operationKind === 'homebrew-upgrade' ? (
+        <Field
+          id="operation-cask-upgrade-policy"
+          label="Self-updating applications"
+          hint="Choose Include to upgrade applications that update themselves. Skip leaves those applications alone."
+        >
+          <NativeSelect
+            value={caskUpgradePolicy ?? ''}
             disabled={disabled}
-            required
-            autoComplete="off"
-            onChange={(event) => setPackageIdentity(event.target.value)}
-          />
+            onChange={(event) =>
+              setCaskUpgradePolicy(
+                event.target.value === ''
+                  ? undefined
+                  : (event.target.value as CaskUpgradePolicy),
+              )
+            }
+          >
+            <NativeSelectOption value="">Choose a policy</NativeSelectOption>
+            <NativeSelectOption value="skip-self-updating">
+              Skip self-updating applications
+            </NativeSelectOption>
+            <NativeSelectOption value="include-self-updating">
+              Include self-updating applications
+            </NativeSelectOption>
+          </NativeSelect>
         </Field>
-      </div>
+      ) : null}
+      <Field
+        id="operation-package-identity"
+        label="Package identity"
+        error={packageError ?? undefined}
+        hint={
+          mayAddTap
+            ? 'Use the package identity accepted by the service.'
+            : newTapHint
+        }
+      >
+        <Input
+          value={packageIdentity}
+          disabled={disabled}
+          required
+          autoComplete="off"
+          onChange={(event) => {
+            setPackageIdentity(event.target.value)
+            setPackageError(null)
+          }}
+        />
+      </Field>
       <Field
         id="operation-target-mode"
         label="Target selection"
@@ -940,43 +963,43 @@ export function OperationCreatePanel({
           Selecting every device. Wait before you create.
         </p>
       ) : null}
-      <div className="operations-page__form-actions">
+      {createdOperationID === null ? null : (
+        <p className="operations-page__status" role="status">
+          Operation recorded by the service. This is not a device result.{' '}
+          <Link
+            to={`/activity/operations/${encodeURIComponent(createdOperationID)}`}
+            state={{ operationListQuery }}
+          >
+            View operation outcomes
+          </Link>
+        </p>
+      )}
+      {createdCampaignID === null ? null : (
+        <p className="operations-page__status" role="status">
+          Campaign recorded by the service. This is not a device result.{' '}
+          <Link
+            to={`/activity/campaigns/${encodeURIComponent(createdCampaignID)}`}
+            state={{ operationListQuery }}
+          >
+            View campaign progress
+          </Link>
+        </p>
+      )}
+      {leftOut === null ? null : (
+        <p className="operations-page__status" role="status">
+          {leftOut}
+        </p>
+      )}
+      {message ? (
+        <p className="operations-page__status" role="alert">
+          {message}
+        </p>
+      ) : null}
+      <footer className="ui-form-actions">
         <PublishedButton type="submit" disabled={!canSubmit}>
           {submitting ? 'Creating operation…' : 'Create operation'}
         </PublishedButton>
-        {createdOperationID === null ? null : (
-          <p className="operations-page__status" role="status">
-            Operation recorded by the service. This is not a device result.{' '}
-            <Link
-              to={`/activity/operations/${encodeURIComponent(createdOperationID)}`}
-              state={{ operationListQuery }}
-            >
-              View operation outcomes
-            </Link>
-          </p>
-        )}
-        {createdCampaignID === null ? null : (
-          <p className="operations-page__status" role="status">
-            Campaign recorded by the service. This is not a device result.{' '}
-            <Link
-              to={`/activity/campaigns/${encodeURIComponent(createdCampaignID)}`}
-              state={{ operationListQuery }}
-            >
-              View campaign progress
-            </Link>
-          </p>
-        )}
-        {leftOut === null ? null : (
-          <p className="operations-page__status" role="status">
-            {leftOut}
-          </p>
-        )}
-        {message ? (
-          <p className="operations-page__status" role="alert">
-            {message}
-          </p>
-        ) : null}
-      </div>
+      </footer>
       <ConfirmWithBlastRadius
         open={confirmingMany}
         title={confirmAction}
@@ -1022,11 +1045,7 @@ export async function completeOperationListMutation<T>(
 
 /** Absolute UTC wording for a recorded time, so a fact never depends on the viewer's zone. */
 export function absoluteUTC(epochSeconds: number): string {
-  const date = epochSecondsToDate(epochSeconds)
-  // toISOString writes a signed six-digit year outside 0000 to 9999.
-  if (Number.isNaN(date.getTime()) || date.getUTCFullYear() > 9999)
-    return 'Recorded time unavailable'
-  return `${date.toISOString().slice(0, 19).replace('T', ' ')} UTC`
+  return utcTimestamp(epochSecondsToDate(epochSeconds))
 }
 
 export function operationFactItems(
@@ -1042,6 +1061,10 @@ export function operationFactItems(
           <span className="ui-machine-value">
             {operation.operation.target.identity}
           </span>
+          <IdentifierMenu
+            subject="Operation"
+            ids={[{ label: 'operation ID', value: operation.operationId }]}
+          />
         </>
       ),
     },
@@ -1054,14 +1077,9 @@ export function operationFactItems(
       key: 'created',
       label: 'Created by the operation service',
       value: (
-        <>
-          <Timestamp
-            value={{ kind: 'unix-seconds', value: operation.createdAt }}
-          />{' '}
-          <span className="operations-page__muted">
-            ({absoluteUTC(operation.createdAt)})
-          </span>
-        </>
+        <Timestamp
+          value={{ kind: 'unix-seconds', value: operation.createdAt }}
+        />
       ),
     },
     {
@@ -1092,8 +1110,17 @@ export function operationFactItems(
           {
             key: 'group',
             label: 'Target group',
-            value:
-              `${operation.targetGroup.name} (revision ${operation.targetGroup.revision}) ${skippedTargetsNotice(operation.targetGroup.skippedTargets)}`.trim(),
+            value: (
+              <>
+                {`${operation.targetGroup.name} (revision ${operation.targetGroup.revision}) ${skippedTargetsNotice(operation.targetGroup.skippedTargets)}`.trim()}
+                <IdentifierMenu
+                  subject="Group"
+                  ids={[
+                    { label: 'group ID', value: operation.targetGroup.groupId },
+                  ]}
+                />
+              </>
+            ),
           },
         ]),
     ...(operation.campaign === undefined
@@ -1110,15 +1137,13 @@ export function operationFactItems(
 
 export function OperationStateBadge({
   operation,
-  showPrefix = true,
 }: {
-  readonly operation: OperationSummaryV1
-  readonly showPrefix?: boolean
+  readonly operation: Pick<OperationSummaryV1, 'state' | 'targetCounts'>
 }) {
+  const { label, tone } = operationStatePresentation(operation)
   return (
-    <Badge dot tone={operationStateTone(operation)}>
-      {showPrefix ? 'Operation: ' : ''}
-      {operationStatePresentation(operation)}
+    <Badge dot tone={tone}>
+      {label}
     </Badge>
   )
 }
@@ -1311,15 +1336,11 @@ const targetColumns = (
     header: 'Device',
     primary: true,
     render: (target) => (
-      <IdentifierCopy
-        variant="ghost"
-        label="device ID"
-        value={target.endpointId}
-      >
+      <>
         {mayReadFleet ? (
           <Link
             className="operations-page__link"
-            aria-label={`View device activity for ${target.endpointId}`}
+            aria-label={`View device activity for ${target.endpointName ?? target.endpointId}`}
             state={deviceReturn}
             to={consoleHref(
               'fleet-device',
@@ -1331,10 +1352,18 @@ const targetColumns = (
               },
             )}
           >
-            {target.endpointId}
+            {target.endpointName ?? (
+              <code className="ui-machine-value">{target.endpointId}</code>
+            )}
           </Link>
-        ) : null}
-      </IdentifierCopy>
+        ) : (
+          <code className="ui-machine-value">{target.endpointId}</code>
+        )}
+        <IdentifierMenu
+          subject="Device"
+          ids={[{ label: 'device ID', value: target.endpointId }]}
+        />
+      </>
     ),
     sortKey: 'endpointId',
   },
@@ -1731,19 +1760,12 @@ function toLocalDateTime(value: string | undefined): string {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16)
 }
 
-function operationStateTone(operation: OperationSummaryV1): BadgeProps['tone'] {
-  if (operation.state === 'terminal')
-    return operation.targetCounts.failed > 0 ? 'danger' : 'neutral'
-  if (operation.state === 'cancelled') return 'warn'
-  return 'info'
-}
-
 function targetDispositionBadge(
   disposition: OperationDetailV1['targets'][number]['terminalDisposition'],
 ) {
   return (
     <Badge dot tone={targetDispositionTone(disposition)}>
-      Disposition: {terminalDispositionPresentation(disposition)}
+      {terminalDispositionPresentation(disposition)}
     </Badge>
   )
 }
@@ -1822,8 +1844,7 @@ function TargetEvidenceTime({
   return (
     <p>
       {targetTimeSources[evidence.source]}:{' '}
-      <Timestamp value={{ kind: 'unix-seconds', value: evidence.at }} /> (
-      {absoluteUTC(evidence.at)})
+      <Timestamp value={{ kind: 'unix-seconds', value: evidence.at }} />
     </p>
   )
 }
@@ -1834,7 +1855,8 @@ function targetStateTone(
   if (state === 'succeeded') return 'success'
   if (state === 'failed' || state === 'target-authority-revoked')
     return 'danger'
-  if (state === 'cancelled' || state === 'expired') return 'warn'
+  if (state === 'cancelled') return 'neutral'
+  if (state === 'expired') return 'warn'
   return 'info'
 }
 

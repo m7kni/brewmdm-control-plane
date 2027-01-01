@@ -51,7 +51,7 @@ func addMDMConfigurationReadOpenAPI(document map[string]any) {
 	})
 	entry := closedOpenAPIObject([]string{"sourceKind", "key", "name", "desired", "targeting", "source", "suppressedSources", "delivery", "observation"}, map[string]any{
 		"sourceKind": codes("layer", "cohort", "all-devices", "standing-all-devices"), "key": text, "name": text, "desired": codes("present", "absent"), "targeting": codes("live", "carried-forward"), "source": source,
-		"suppressedSources": array(source), "delivery": nullable(delivery), "observation": observation,
+		"selectorName": text, "suppressedSources": array(source), "delivery": nullable(delivery), "observation": observation,
 	})
 	withheld := closedOpenAPIObject([]string{"key", "kind", "withheldSince"}, map[string]any{
 		"key": text, "kind": codes("grant", "revocation", "change"), "withheldSince": timestamp, "acceptedSource": source, "candidateSource": source,

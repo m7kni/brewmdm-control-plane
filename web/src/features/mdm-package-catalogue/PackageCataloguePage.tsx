@@ -1506,7 +1506,11 @@ function CatalogueItemPanel({
                   row.retiredAt === null &&
                   row.approval !== null &&
                   !row.active ? (
-                    <Button disabled={busy} onClick={() => setPromoting(row)}>
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => setPromoting(row)}
+                    >
                       Promote revision {row.number}
                     </Button>
                   ) : null}
@@ -1587,6 +1591,7 @@ function CatalogueItemPanel({
               />
             </Field>
             <Button
+              variant="secondary"
               type="submit"
               disabled={busy || !httpsURL(sourceUrl.trim())}
             >

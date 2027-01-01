@@ -21,6 +21,7 @@ type Limits struct {
 	CursorUTF8Bytes                  uint64
 	ResponseBytes                    uint64
 	CustodianLabelUTF8Bytes          uint64
+	HomebrewClearanceReasonUTF8Bytes uint64
 	NoteBodyUTF8Bytes                uint64
 	DeviceDetailImportRows           uint64
 	DeviceGroupNameUTF8Bytes         uint64
@@ -90,6 +91,7 @@ type limitsDocument struct {
 	CursorUTF8Bytes                         uint64 `json:"cursorUtf8Bytes"`
 	ResponseBytes                           uint64 `json:"responseBytes"`
 	CustodianLabelUTF8Bytes                 uint64 `json:"custodianLabelUtf8Bytes"`
+	HomebrewClearanceReasonUTF8Bytes        uint64 `json:"homebrewClearanceReasonUtf8Bytes"`
 	NoteBodyUTF8Bytes                       uint64 `json:"noteBodyUtf8Bytes"`
 	DeviceDetailImportRows                  uint64 `json:"deviceDetailImportRows"`
 	DeviceGroupNameUTF8Bytes                uint64 `json:"deviceGroupNameUtf8Bytes"`
@@ -134,7 +136,7 @@ func parseLimits(source []byte) (Limits, error) {
 	}
 	if document.FormatVersion != 1 || document.PageItems == 0 ||
 		document.CompliancePageItems < document.PageItems || document.CompliancePageItems >= uint64(math.MaxInt32) || document.CursorUTF8Bytes == 0 || document.ResponseBytes == 0 ||
-		document.CustodianLabelUTF8Bytes == 0 || document.NoteBodyUTF8Bytes == 0 || document.DeviceDetailImportRows == 0 || document.DeviceDetailImportRows >= uint64(math.MaxInt32) || document.DeviceGroupNameUTF8Bytes == 0 || document.DeviceGroupDescriptionUTF8Bytes == 0 ||
+		document.CustodianLabelUTF8Bytes == 0 || document.NoteBodyUTF8Bytes == 0 || document.HomebrewClearanceReasonUTF8Bytes == 0 || document.DeviceDetailImportRows == 0 || document.DeviceDetailImportRows >= uint64(math.MaxInt32) || document.DeviceGroupNameUTF8Bytes == 0 || document.DeviceGroupDescriptionUTF8Bytes == 0 ||
 		document.EndpointRetirementMaximumDevices == 0 ||
 		document.DeclarationDisplayNameUTF8Bytes == 0 || document.DeclarationDisplayNameUTF8Bytes >= uint64(math.MaxInt32) ||
 		document.DeclarationProtectedValueItems == 0 || document.DeclarationProtectedValueItems >= uint64(math.MaxInt32) ||
@@ -152,7 +154,7 @@ func parseLimits(source []byte) (Limits, error) {
 		document.FileVaultRotationIntervalMinimumMonths == 0 || document.FileVaultRotationIntervalMaximumMonths < document.FileVaultRotationIntervalMinimumMonths ||
 		document.FileVaultRotationIntervalMaximumMonths > 24 ||
 		document.PageItems >= uint64(math.MaxInt64) || document.CursorUTF8Bytes >= uint64(math.MaxInt64) || document.ResponseBytes >= uint64(math.MaxInt64) ||
-		document.CustodianLabelUTF8Bytes >= uint64(math.MaxInt64) || document.NoteBodyUTF8Bytes >= uint64(math.MaxInt64) ||
+		document.CustodianLabelUTF8Bytes >= uint64(math.MaxInt64) || document.NoteBodyUTF8Bytes >= uint64(math.MaxInt64) || document.HomebrewClearanceReasonUTF8Bytes >= uint64(math.MaxInt64) ||
 		document.DeviceGroupNameUTF8Bytes >= uint64(math.MaxInt64) || document.DeviceGroupDescriptionUTF8Bytes >= uint64(math.MaxInt64) ||
 		document.EndpointRetirementMaximumDevices >= uint64(math.MaxInt64) ||
 		document.OperationScheduleMaximumLeadSeconds >= uint64(math.MaxInt64) || document.OperationScheduleMaximumWindowSeconds >= uint64(math.MaxInt64) ||
@@ -164,7 +166,8 @@ func parseLimits(source []byte) (Limits, error) {
 	}
 	return Limits{
 		CompliancePageItems: document.CompliancePageItems, PageItems: document.PageItems, CursorUTF8Bytes: document.CursorUTF8Bytes, ResponseBytes: document.ResponseBytes,
-		CustodianLabelUTF8Bytes: document.CustodianLabelUTF8Bytes, NoteBodyUTF8Bytes: document.NoteBodyUTF8Bytes, DeviceDetailImportRows: document.DeviceDetailImportRows,
+		CustodianLabelUTF8Bytes: document.CustodianLabelUTF8Bytes, HomebrewClearanceReasonUTF8Bytes: document.HomebrewClearanceReasonUTF8Bytes,
+		NoteBodyUTF8Bytes: document.NoteBodyUTF8Bytes, DeviceDetailImportRows: document.DeviceDetailImportRows,
 		DeviceGroupNameUTF8Bytes: document.DeviceGroupNameUTF8Bytes, DeviceGroupDescriptionUTF8Bytes: document.DeviceGroupDescriptionUTF8Bytes,
 		EndpointRetirementMaximumDevices:        document.EndpointRetirementMaximumDevices,
 		InactiveEnrolmentRetirementMinimumDays:  document.InactiveEnrolmentRetirementMinimumDays,

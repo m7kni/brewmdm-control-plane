@@ -2680,6 +2680,7 @@ func addOwnerOperationOpenAPI(document, paths map[string]any, schemas map[string
 		"terminalEvidence":     transitionEvidence(operationTerminalEvidenceSource, "Server-recorded end of the target, including refusal, expiry or cancellation; not device inventory."),
 		"endpointId":           uuid, "state": map[string]any{"enum": []string{"queued", "offered", "acknowledged", "running", "succeeded", "failed", "cancelled", "expired", "target-authority-revoked"}},
 		"attemptCount": map[string]any{"type": "integer"}, "terminalDisposition": nullableString,
+		"endpointName":     map[string]any{"type": "string", "minLength": 1, "description": "Current device name, only when fleet.read covers this target."},
 		"offerBlockReason": map[string]any{"type": "string", "enum": []string{"missing-bottle", "policy-unavailable"}},
 		"outputManifest":   map[string]any{"oneOf": []map[string]any{manifest, {"type": "null"}}},
 		"outputSummary":    map[string]any{"oneOf": []map[string]any{outputSummary, {"type": "null"}}},

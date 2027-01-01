@@ -15,6 +15,19 @@ export type ListPageCreate = {
   }) => ReactNode
 }
 
+/** Column, export and refresh controls at the end of a list toolbar. */
+export function ListControls({ children }: { readonly children: ReactNode }) {
+  return (
+    <div
+      className="console-list-page__controls"
+      role="group"
+      aria-label="List controls"
+    >
+      {children}
+    </div>
+  )
+}
+
 export type ListPageProps = PageHeaderProps & {
   /** Search and filter controls, normally a FilterBar. */
   readonly filters?: ReactNode

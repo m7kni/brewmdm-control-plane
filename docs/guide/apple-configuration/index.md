@@ -49,6 +49,18 @@ choose another configuration. When the platform or version cannot be checked,
 the review shows an unknown result. A platform match is not final eligibility:
 the server also checks the channel, supervision and individual settings.
 
+When an Owner or Admin selects groups for an unsaved or changed draft, the
+builder estimates group impact before saving. The group picker shows member
+counts when available; membership alone does not establish eligibility. The
+estimate shows eligible devices,
+added, updated, removed and unchanged targets, and reasons where eligibility
+is unconfirmed. It also names detected setting overlaps; a partial overlap
+check means some devices or settings could not be compared. Group previews in
+the builder cover Macs. To assign a saved profile to iPhones or iPads, open its
+detail page and choose **Assign to a group**. If group impact is unavailable,
+check your access and select the group again. This estimate neither saves nor
+publishes the draft; the saved preview checks delivery before publication.
+
 When you select groups as well as direct devices, saving a revision can request
 direct assignments or withdraw removed declaration assignments before the
 group preview is ready. These changes persist if the preview fails or you leave.

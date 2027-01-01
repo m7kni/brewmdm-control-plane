@@ -201,6 +201,9 @@ func (routes packageTaxonomyRoutes) packageRecord(writer http.ResponseWriter, re
 	}
 	routes.read(writer, request, func(ctx context.Context, session auth.Session) (any, error) {
 		record, err := routes.config.Writes.ReadForOwner(ctx, session, reference)
+		if errors.Is(err, packagetaxonomy.ErrUnclassified) {
+			return (*packageTaxonomyRecordResponse)(nil), nil
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -301,8 +304,9 @@ func (routes packageTaxonomyRoutes) read(writer http.ResponseWriter, request *ht
 	encoder := json.NewEncoder(&output)
 	encoder.SetEscapeHTML(false)
 	var payload any = map[string]any{"items": items}
-	if single, ok := items.(packageTaxonomyRecordResponse); ok {
-		payload = single
+	switch items.(type) {
+	case packageTaxonomyRecordResponse, *packageTaxonomyRecordResponse:
+		payload = items
 	}
 	if encoder.Encode(payload) != nil || uint64(output.Len()) > routes.config.ResponseBytes { // #nosec G115 -- bytes.Buffer length is non-negative.
 		writeFailure(writer, FailureSet{Dependency: packagetaxonomy.ErrUnavailable})

@@ -44,7 +44,13 @@ export const movingFromAnotherMDMHref = `${controlPlaneDocs}guide/apple-mdm-onbo
 /** Renew an existing ADE token on the host, using the same server entry. */
 export const adeTokenRenewalRunbookHref = `${controlPlaneDocs}runbooks/ade-token-renewal/`
 
+export const tlsRenewalHref = controlPlaneDocHref(
+  'guide/self-hosting/renewal-calendar/#tls-chain-expiry-alarm',
+)
+
 /** A runbook lives off the console origin and opens in its own tab. */
 export function isRunbookHref(href: string): boolean {
-  return href.startsWith(`${controlPlaneDocs}runbooks/`)
+  return (
+    href === tlsRenewalHref || href.startsWith(`${controlPlaneDocs}runbooks/`)
+  )
 }

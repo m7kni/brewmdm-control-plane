@@ -103,7 +103,16 @@ function EnrolmentObservation({
         return (
           <>
             {query.lastRead && (
-              <p>Last read {query.lastRead.toLocaleTimeString()}.</p>
+              <p>
+                Last read{' '}
+                <Timestamp
+                  value={{
+                    kind: 'rfc3339',
+                    value: query.lastRead.toISOString(),
+                  }}
+                />
+                .
+              </p>
             )}
             <p>
               Enrolment device:{' '}

@@ -31,7 +31,13 @@ type InvalidDeclarationEvidence struct {
 // The caller must authorise fleet.read and confirm posture device eligibility
 // in the same snapshot before exposing either the enrolment ID or evidence.
 func InvalidDeclarationRepresentative(ctx context.Context, tx pgx.Tx, enrolment *uuid.UUID) (string, uuid.UUID, *InvalidDeclarationEvidence, error) {
-	scope := ""
+	scope := ` AND EXISTS (
+        SELECT 1 FROM mdm_enrolments e WHERE e.id=facts.enrolment_id
+          AND e.enabled AND NOT e.checked_out AND e.user_channel_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM mdm_retirement_enrolments retired
+            WHERE retired.enrolment_id=e.id AND NOT EXISTS (
+               SELECT 1 FROM mdm_device_channel_reinstatements reinstated WHERE reinstated.retirement_id=retired.retirement_id))
+    )`
 	args := []any{DeclarationEvidenceIdentifierChars}
 	if enrolment != nil {
 		// The detail read expands at most the one retained (enrolment, path) row.

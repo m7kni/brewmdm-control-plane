@@ -105,8 +105,17 @@ test('Secrets page is reachable from the capability-gated primary navigation', a
   )
   assert.match(
     navigation,
-    /route\.navigation && route\.tab !== null && canAccessRoute\(route\)/,
+    /visibleTasks\(section, hasCapability, deviceGroupScoped\)/,
   )
+  const { visibleTasks } = await server.ssrLoadModule(
+    '/src/app/operator-navigation.ts',
+  )
+  const offered = (grant) =>
+    visibleTasks('Settings', (key) => key === grant, false)
+      .flatMap(({ first, rest }) => [first, ...rest])
+      .some((route) => route.id === 'endpoint-secrets')
+  assert.equal(offered('endpoint-secrets.manage'), true)
+  assert.equal(offered(null), false)
   assert.match(router, /path: 'settings\/secrets'/)
 })
 

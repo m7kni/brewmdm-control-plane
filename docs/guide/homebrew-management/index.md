@@ -110,6 +110,14 @@ failed device. An active batch can already have failures. Follow the stage
 and batch number to see the device outcomes. The totals above the table
 always cover the whole campaign, including devices waiting for later stages.
 
+In **Activity > Operations**, filter **State** by **Completed with failures**
+to find finished operations with at least one failed device. The Dashboard
+also links to operations completed with failures in the 24 hours ending at the
+count's observation time. An operation's target outcomes group visible failures
+by cause and platform, including devices on other pages. Review the cause and
+any advice before retrying. The retry confirmation warns when the recorded
+policy is unchanged for every device in a failure group.
+
 On a finished operation, a person with `operations.create` can choose **Retry**
 on a failed or expired device, or retry all failed and expired targets from the
 operation. Review the confirmation. It creates a new operation with the same

@@ -1,3 +1,4 @@
+import { deviceLocalTime } from '../../lib/timestamps'
 import { useUnsavedChanges } from '../../components/unsaved-changes'
 import {
   useCallback,
@@ -236,7 +237,10 @@ function groupColumns(
     {
       key: 'holdReason',
       header: 'Deadline (device-local)',
-      render: (group) => group.resolution.effective?.deadline ?? 'None',
+      render: (group) =>
+        group.resolution.effective
+          ? deviceLocalTime(group.resolution.effective.deadline)
+          : 'None',
     },
     {
       key: 'aheadDeviceIds',
@@ -268,7 +272,7 @@ function storedGroupColumns(
     {
       key: 'accepted',
       header: 'Deadline (device-local)',
-      render: (stored) => stored.accepted.deadline,
+      render: (stored) => deviceLocalTime(stored.accepted.deadline),
     },
     {
       key: 'resolvedAt',
@@ -283,10 +287,10 @@ function storedGroupColumns(
       render: (stored) => (
         <>
           {stored.hold !== null
-            ? `Held: the target would extend it to ${stored.hold.afterDeadline} and needs an exact acknowledgement. `
+            ? `Held: the target would extend it to ${deviceLocalTime(stored.hold.afterDeadline)} and needs an exact acknowledgement. `
             : ''}
           {stored.acknowledged !== null
-            ? `Extended from ${stored.acknowledged.beforeDeadline} by an acknowledgement. `
+            ? `Extended from ${deviceLocalTime(stored.acknowledged.beforeDeadline)} by an acknowledgement. `
             : ''}
           {stored.vacatedAt !== null ? (
             <>
@@ -620,7 +624,7 @@ export function CohortsTable({
       render: (c) =>
         c.accepted === null
           ? 'No target accepted yet.'
-          : `${targetText(c.accepted, c.role)}, deadline ${c.accepted.deadline}`,
+          : `${targetText(c.accepted, c.role)}, deadline ${deviceLocalTime(c.accepted.deadline)}`,
     },
     {
       key: 'groups',
@@ -634,7 +638,7 @@ export function CohortsTable({
               <li key={group.key}>
                 {group.resolution.effective === null
                   ? `${group.key}: ${group.resolution.reason}`
-                  : `${targetText(group.resolution.effective, c.role)}, deadline ${group.resolution.effective.deadline}`}{' '}
+                  : `${targetText(group.resolution.effective, c.role)}, deadline ${deviceLocalTime(group.resolution.effective.deadline)}`}{' '}
                 ({deviceCountText(group.deviceIds.length)})
               </li>
             ))}
@@ -875,8 +879,8 @@ function MobilePublicationConfirmation({
                 >
                   <p>
                     Enrolment <code>{enrolmentId}</code>: OS {version} deadline
-                    moves from {beforeDeadline} to {afterDeadline}{' '}
-                    (device-local).
+                    moves from {deviceLocalTime(beforeDeadline)} to{' '}
+                    {deviceLocalTime(afterDeadline)} (device-local).
                   </p>
                   <Field
                     id={`mobile-publication-reason-${index}`}
@@ -1359,6 +1363,7 @@ export function MDMUpdateLatestPage() {
           ) : null}
           {mayWrite && view !== null ? (
             <Button
+              variant="secondary"
               disabled={busy || loading || view.catalogue.state !== 'current'}
               onClick={() => void resolve()}
             >
@@ -1510,7 +1515,7 @@ export function MDMUpdateLatestPage() {
             blastRadius={
               confirmedHold === null
                 ? ''
-                : `Moves the accepted deadline for ${familyLabel(confirming ?? 'laptop')} ${confirmedHold.version} from ${confirmedHold.beforeDeadline} to ${confirmedHold.afterDeadline} (device-local). ${confirming === 'ios' ? 'Devices change only when the target is published from this panel.' : 'Devices change only when the target is published through Group assignments.'}`
+                : `Moves the accepted deadline for ${familyLabel(confirming ?? 'laptop')} ${confirmedHold.version} from ${deviceLocalTime(confirmedHold.beforeDeadline)} to ${deviceLocalTime(confirmedHold.afterDeadline)} (device-local). ${confirming === 'ios' ? 'Devices change only when the target is published from this panel.' : 'Devices change only when the target is published through Group assignments.'}`
             }
             impact={{
               kind: 'fleet-change',
@@ -1550,7 +1555,7 @@ function Target({
             : ''}
       </dd>
       <dt>Deadline (device-local)</dt>
-      <dd>{update.deadline}</dd>
+      <dd>{deviceLocalTime(update.deadline)}</dd>
       <dt>Release posted</dt>
       <dd>
         {update.postingDate}, {update.releaseAgeDays} days ago; delay{' '}
@@ -1635,9 +1640,10 @@ function CohortDetail(props: {
         <div role="group" aria-label={`${label} held extension`}>
           <p>
             The target would move the deadline for {familyLabel(cohort.role)}{' '}
-            {preview.hold.version} from {preview.hold.beforeDeadline} to{' '}
-            {preview.hold.afterDeadline}. The prior target stays until the exact
-            extension is acknowledged.
+            {preview.hold.version} from{' '}
+            {deviceLocalTime(preview.hold.beforeDeadline)} to{' '}
+            {deviceLocalTime(preview.hold.afterDeadline)}. The prior target
+            stays until the exact extension is acknowledged.
           </p>
           {props.mayAcknowledge ? (
             <>
@@ -1659,6 +1665,7 @@ function CohortDetail(props: {
                 />
               </Field>
               <Button
+                variant="secondary"
                 disabled={busy || props.reason.trim() === '' || reasonTooLong}
                 onClick={props.onAcknowledge}
               >

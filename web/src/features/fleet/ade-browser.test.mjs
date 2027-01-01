@@ -740,6 +740,9 @@ test(
       await expect(serial('ACTIVE')).toHaveCount(0, within())
       await search.fill('', within())
       await page
+        .getByRole('button', { name: 'Additional filters' })
+        .click(within())
+      await page
         .getByLabel('Profile UUID', { exact: true })
         .fill(exact.profileUuid, within())
       await page
@@ -829,6 +832,9 @@ test(
         })
       const filter = page.getByLabel('Model', { exact: true })
       await expect(serial(outside)).toBeVisible(within())
+      await page
+        .getByRole('button', { name: 'Additional filters' })
+        .click(within())
       await filter.fill(model, within())
       await page.getByRole('button', { name: 'Apply filters' }).click(within())
       await page.getByRole('link', { name: 'Next ADE records' }).click(within())

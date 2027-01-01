@@ -111,6 +111,13 @@ searches cover only devices and enrolments in your scope. Previously opened
 records are hidden from recent results because their group membership has not
 been rechecked.
 
+Search accepts familiar terms for destinations as well as their names. It ranks
+exact names and identifiers ahead of incidental matches, with retired records
+after other results. Device results show their status and last seen time when
+available. If the palette says **Some results may be missing**, a source failed
+or its results are incomplete. Choose **Try again** or load more devices when
+offered before treating the results as complete.
+
 If all selected groups are deleted, the assignment remains limited and covers no
 devices until you add another group or make it fleet-wide. Unverified links between
 an MDM enrolment and the BrewMDM agent never widen access.

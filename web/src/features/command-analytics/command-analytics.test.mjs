@@ -33,9 +33,21 @@ test('command analytics is wired into navigation and routing', async () => {
   )
   assert.match(
     navigation,
-    /route\.navigation && route\.tab !== null && canAccessRoute\(route\)/,
+    /visibleTasks\(section, hasCapability, deviceGroupScoped\)/,
   )
-  assert.match(appShell, /<SectionTabs \/>/)
+  const { visibleTasks } = await import('../../app/operator-navigation.ts')
+  for (const allowed of [false, true]) {
+    const offered = visibleTasks(
+      'Activity',
+      (key) => allowed && key === 'commands.read',
+      false,
+    )
+      .flatMap(({ first, rest }) => [first, ...rest])
+      .some((page) => page.id === 'command-analytics')
+    assert.equal(offered, allowed)
+  }
+  assert.match(appShell, /item\.active && <SectionTabs key=\{pathname\} \/>/)
+  assert.match(appShell, /<SectionTabs narrow \/>/)
   assert.match(
     router,
     /path: 'activity\/command-analytics', lazy: async \(\) => \(\{ Component: \(await import\('\.\.\/features\/command-analytics\/CommandAnalyticsPage'\)\)\.CommandAnalyticsPage \}\) /,
