@@ -220,7 +220,9 @@ test(
     assert.deepEqual(writes[0].body.cumulativeStageBasisPoints, [10000])
 
     await page.getByRole('link', { name: 'View campaign progress' }).click()
-    await expect(page.getByText('1 succeeded')).toBeVisible()
+    await expect(
+      page.getByText('1 succeeded · 0 failed', { exact: true }),
+    ).toBeVisible()
     await page.getByRole('button', { name: 'Cancel campaign' }).click()
     await page
       .getByRole('dialog', { name: 'Cancel campaign' })

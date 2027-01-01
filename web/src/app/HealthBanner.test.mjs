@@ -131,9 +131,11 @@ for (const [label, role, grants, openWarnings] of [
       await expect(pill).toHaveAttribute('href', '/settings/system')
       await warningLink('OSV advisory provider').click()
       await expect(page).toHaveURL(`${origin}/software/vulnerabilities`)
+      await page.getByRole('button', { name: 'About this page' }).click()
       await expect(
         page.getByText(/Findings from mapped Homebrew packages/u),
       ).toBeVisible()
+      await page.keyboard.press('Escape')
       await warningLink('Apple Business API key').click()
       await expect(page).toHaveURL(
         `${origin}/settings#apple-business-connection`,

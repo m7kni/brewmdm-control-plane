@@ -360,6 +360,7 @@ function ShellFrame() {
         search={
           <>
             <GlobalSearchPalette navigate={openSearchResult} />
+            <div id="console-density-panel" />
             {!deviceGroupScoped && <ShellHealthPill />}
             <ShellHelp />
             <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>

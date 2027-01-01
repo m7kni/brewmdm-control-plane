@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 
 export type Appearance = 'system' | 'light' | 'dark'
-type DisplayDensity = 'compact' | 'comfortable'
+export const displayDensities = ['dense', 'compact', 'comfortable'] as const
+type DisplayDensity = (typeof displayDensities)[number]
 
 const appearanceStorageKey = 'brewmdm.appearance'
 
 function readDensity(key: string | null): DisplayDensity {
   try {
-    if (key && window.localStorage.getItem(key) === 'comfortable')
-      return 'comfortable'
+    const stored = key && window.localStorage.getItem(key)
+    if (stored === 'dense' || stored === 'comfortable') return stored
   } catch {
     // Private browsing can prevent access to storage altogether.
   }

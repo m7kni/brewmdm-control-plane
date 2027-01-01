@@ -40,7 +40,30 @@ export function ListPage({
   const hasActions = toolbarActions !== undefined || create !== undefined
   return (
     <div className="console-page console-list-page">
-      <PageHeader {...header} />
+      <PageHeader
+        {...header}
+        inlineActions
+        titleDescription={
+          typeof header.description === 'string'
+            ? header.description
+            : undefined
+        }
+        description={
+          typeof header.description === 'string'
+            ? undefined
+            : header.description
+        }
+        about={
+          typeof header.description === 'string' ? (
+            <>
+              <p>{header.description}</p>
+              {header.about}
+            </>
+          ) : (
+            header.about
+          )
+        }
+      />
       {filters !== undefined || hasActions ? (
         <div className="console-list-page__toolbar">
           {filters === undefined ? null : (
