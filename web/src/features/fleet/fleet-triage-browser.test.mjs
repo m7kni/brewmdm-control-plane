@@ -769,6 +769,30 @@ test(
       geometry.nameWidth >= 140,
       `name column is ${geometry.nameWidth}px`,
     )
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async (value) => {
+            document.documentElement.dataset.copiedGroup = value
+          },
+        },
+      })
+    })
+    for (const group of groups) {
+      await phoneRow
+        .getByRole('button', { name: 'Group actions', exact: true })
+        .click()
+      await page
+        .getByRole('menuitem', {
+          name: 'Copy ' + group.name + ' group ID',
+          exact: true,
+        })
+        .click()
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-copied-group',
+        group.id,
+      )
+    }
   },
 )
 

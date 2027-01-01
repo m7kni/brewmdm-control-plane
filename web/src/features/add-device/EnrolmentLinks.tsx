@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { NativeSelect } from '@m7kni/ui'
 import {
   useCallback,
@@ -340,9 +341,10 @@ export function EnrolmentLinks() {
           {page === null ? null : (
             <p>
               Link service, read at{' '}
-              <time dateTime={page.observedAt}>
-                {new Date(page.observedAt).toLocaleString()}
-              </time>
+              <Timestamp
+                preserveWireTime
+                value={{ kind: 'rfc3339', value: page.observedAt }}
+              />
             </p>
           )}
         </div>
@@ -381,9 +383,10 @@ export function EnrolmentLinks() {
                       {link.platform === 'iOS' ? 'iPhone or iPad' : 'Mac'}
                     </td>
                     <td>
-                      <time dateTime={link.expiresAt}>
-                        {new Date(link.expiresAt).toLocaleString()}
-                      </time>
+                      <Timestamp
+                        preserveWireTime
+                        value={{ kind: 'rfc3339', value: link.expiresAt }}
+                      />
                     </td>
                     <td>
                       {link.uses}

@@ -1003,9 +1003,10 @@ function UbuntuUpdateObservation({
     <>
       <p className="fleet-muted">
         Observed{' '}
-        <time className="ui-machine-value" dateTime={report.observedAt}>
-          {report.observedAt.replace('T', ' ').replace('Z', ' UTC')}
-        </time>
+        <Timestamp
+          preserveWireTime
+          value={{ kind: 'rfc3339', value: report.observedAt }}
+        />
       </p>
       {stale ? (
         <p>Stale</p>

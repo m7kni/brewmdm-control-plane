@@ -1780,7 +1780,7 @@ test('target evidence distinguishes agent acceptance, completion and refusal fro
   const row = (state) => {
     const result = markup
       .match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)
-      ?.find((html) => html.includes(`>fixture-${state}</a></code>`))
+      ?.find((html) => html.includes(`>fixture-${state}</code></a>`))
     assert.ok(result, `expected the target row for ${state}`)
     return result
   }
@@ -1874,7 +1874,10 @@ test('operation target dispositions stay visible without access to the narrowed 
   assert.match(withoutFleet, /<\/span>Failed<\/span>/)
   assert.doesNotMatch(withoutFleet, /Disposition: Failed/)
   assert.match(withoutFleet, /ui-machine-value[^>]*>endpoint-a<\/code>/)
-  assert.match(markup, /ui-machine-value[^>]*><a[^>]*>endpoint-a<\/a><\/code>/)
+  assert.match(
+    markup,
+    /<a[^>]*><code[^>]*ui-machine-value[^>]*>endpoint-a<\/code><\/a>/,
+  )
   assert.match(markup, /<\/span>Failed<\/span>/)
   assert.doesNotMatch(markup, /Disposition: Failed/)
   assert.match(
@@ -2214,7 +2217,7 @@ test('an operation opened from the audit timeline falls back to Operations witho
   assert.doesNotMatch(markup, /Back to Audit log/)
 })
 
-test('operation detail shows target-count segmented progress, absolute UTC time and only the actions the server would accept', () => {
+test('operation detail shows target-count progress, local time with UTC on hover and permitted actions', () => {
   const operation = {
     ...sampleOperation(),
     createdAt: 1786064400,
@@ -2225,7 +2228,7 @@ test('operation detail shows target-count segmented progress, absolute UTC time 
       failed: 1,
     },
   }
-  assert.equal(absoluteUTC(1786064400), '2026-08-07 01:00:00 UTC')
+  assert.equal(absoluteUTC(1786064400), '7 Aug 2026, 01:00:00 UTC')
   assert.equal(
     absoluteUTC(Number('1710000000000')),
     'Recorded time unavailable',
@@ -2243,7 +2246,20 @@ test('operation detail shows target-count segmented progress, absolute UTC time 
       }),
     ),
   )
-  assert.match(markup, /\(2026-08-07 01:00:00 UTC\)/)
+  const createdAt = '2026-08-07T01:00:00.000Z'
+  const localTime = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(createdAt))
+  assert.ok(
+    markup.includes(
+      `dateTime="${createdAt}" title="7 Aug 2026, 01:00:00 UTC">${localTime}</time>`,
+    ),
+  )
   assert.match(markup, /aria-valuemax="6"/)
   assert.match(markup, /aria-valuenow="4"/)
   assert.match(markup, /aria-valuetext="Succeeded: 3, Failed: 1, Queued: 2"/)
@@ -2348,7 +2364,7 @@ function sampleOperation() {
       kind: 'homebrew-uninstall',
       target: { kind: 'cask', identity: 'homebrew/cask/example' },
     },
-    createdAt: Number('1710000000000'),
+    createdAt: 1710000000,
     creator: { kind: 'console-user', userId: 'owner-id' },
     targetSnapshotDigest: 'snapshot-digest',
     state: 'active',

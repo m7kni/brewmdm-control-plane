@@ -39,8 +39,8 @@ test('epochSecondsToDate treats the value as seconds, not milliseconds', () => {
   const wrong = new Date(epochSeconds)
   const correct = epochSecondsToDate(epochSeconds)
   assert.notEqual(correct.getTime(), wrong.getTime())
-  assert.equal(correct.getFullYear(), 2025)
-  assert.equal(wrong.getFullYear(), 1970)
+  assert.equal(correct.getUTCFullYear(), 2025)
+  assert.equal(wrong.getUTCFullYear(), 1970)
 })
 
 test('epochSecondsToDate handles the Unix epoch itself', () => {
@@ -94,22 +94,35 @@ test('Table renders a parent-controlled server sort without reordering the suppl
   assert.deepEqual(requested, [], 'rendering must not request a sort')
 })
 
-test('Timestamp presents relative time and keeps the viewer-local absolute time on hover', () => {
+test('Timestamp shows a local minute in detail and relative time in a table, with UTC on hover', () => {
   const canonical = '2026-08-08T09:30:00.000Z'
-  const absolute = new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+  const absolute = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
   }).format(new Date(canonical))
-  const markup = renderToStaticMarkup(
-    createElement(Timestamp, {
-      value: { kind: 'rfc3339', value: '2026-08-08T10:30:00+01:00' },
-      now: new Date('2026-08-08T11:30:00.000Z'),
+  const stamp = createElement(Timestamp, {
+    value: { kind: 'rfc3339', value: '2026-08-08T10:30:00+01:00' },
+    now: new Date('2026-08-08T11:30:00.000Z'),
+  })
+  const detail = renderToStaticMarkup(stamp)
+  const table = renderToStaticMarkup(
+    createElement(Table, {
+      caption: 'Evidence',
+      columns: [{ key: 'name', header: 'Time', render: () => stamp }],
+      rows: [{ name: 'sample' }],
+      rowKey: () => 'sample',
     }),
   )
-
-  assert.match(markup, new RegExp(`dateTime="${canonical}"`, 'u'))
-  assert.match(markup, new RegExp(`title="${absolute}"`, 'u'))
-  assert.match(markup, /<time[^>]*>2 hours ago<\/time>/u)
+  for (const markup of [detail, table]) {
+    assert.ok(markup.includes('dateTime="' + canonical + '"'))
+    assert.match(markup, /title="8 Aug 2026, 09:30:00 UTC"/u)
+  }
+  assert.ok(detail.includes('>' + absolute + '</time>'))
+  assert.match(table, /<time[^>]*>2 hours ago<\/time>/u)
 })
 
 test('Timestamp merges the machine-value class with a caller class', () => {

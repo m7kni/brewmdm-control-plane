@@ -37,11 +37,12 @@ import {
   type ColumnVisibilityOption,
   type FactListItem,
   IdentifierCopy,
+  IdentifierMenu,
   type TableColumn,
   type TableSort,
 } from '../../components'
 import { FilterBar, type FilterBarChip } from '../../components/filter-bar'
-import { epochSecondsToDate } from '../../lib/timestamps'
+import { epochSecondsToDate, utcTimestamp } from '../../lib/timestamps'
 import { useAppliedDraft } from '../../lib/use-applied-draft'
 import { consoleHref } from '../../lib/console-links'
 import { allLeftOutText, leftOutText } from '../../lib/left-out-macs'
@@ -234,14 +235,28 @@ export function OperationsTable({
                 </span>
               </span>
             </Link>
-            <details>
-              <summary> ID </summary>
-              <IdentifierCopy
-                variant="ghost"
-                label="operation ID"
-                value={operation.operationId}
-              />
-            </details>
+            <IdentifierMenu
+              subject="Operation"
+              ids={[
+                { label: 'operation ID', value: operation.operationId },
+                ...(operation.campaign
+                  ? [
+                      {
+                        label: 'campaign ID',
+                        value: operation.campaign.campaignId,
+                      },
+                    ]
+                  : []),
+                ...(operation.targetGroup
+                  ? [
+                      {
+                        label: 'group ID',
+                        value: operation.targetGroup.groupId,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
             {operation.campaign === undefined ? null : (
               <Link
                 to={`/activity/campaigns/${encodeURIComponent(operation.campaign.campaignId)}`}
@@ -1030,11 +1045,7 @@ export async function completeOperationListMutation<T>(
 
 /** Absolute UTC wording for a recorded time, so a fact never depends on the viewer's zone. */
 export function absoluteUTC(epochSeconds: number): string {
-  const date = epochSecondsToDate(epochSeconds)
-  // toISOString writes a signed six-digit year outside 0000 to 9999.
-  if (Number.isNaN(date.getTime()) || date.getUTCFullYear() > 9999)
-    return 'Recorded time unavailable'
-  return `${date.toISOString().slice(0, 19).replace('T', ' ')} UTC`
+  return utcTimestamp(epochSecondsToDate(epochSeconds))
 }
 
 export function operationFactItems(
@@ -1050,6 +1061,10 @@ export function operationFactItems(
           <span className="ui-machine-value">
             {operation.operation.target.identity}
           </span>
+          <IdentifierMenu
+            subject="Operation"
+            ids={[{ label: 'operation ID', value: operation.operationId }]}
+          />
         </>
       ),
     },
@@ -1062,14 +1077,9 @@ export function operationFactItems(
       key: 'created',
       label: 'Created by the operation service',
       value: (
-        <>
-          <Timestamp
-            value={{ kind: 'unix-seconds', value: operation.createdAt }}
-          />{' '}
-          <span className="operations-page__muted">
-            ({absoluteUTC(operation.createdAt)})
-          </span>
-        </>
+        <Timestamp
+          value={{ kind: 'unix-seconds', value: operation.createdAt }}
+        />
       ),
     },
     {
@@ -1100,8 +1110,17 @@ export function operationFactItems(
           {
             key: 'group',
             label: 'Target group',
-            value:
-              `${operation.targetGroup.name} (revision ${operation.targetGroup.revision}) ${skippedTargetsNotice(operation.targetGroup.skippedTargets)}`.trim(),
+            value: (
+              <>
+                {`${operation.targetGroup.name} (revision ${operation.targetGroup.revision}) ${skippedTargetsNotice(operation.targetGroup.skippedTargets)}`.trim()}
+                <IdentifierMenu
+                  subject="Group"
+                  ids={[
+                    { label: 'group ID', value: operation.targetGroup.groupId },
+                  ]}
+                />
+              </>
+            ),
           },
         ]),
     ...(operation.campaign === undefined
@@ -1317,15 +1336,11 @@ const targetColumns = (
     header: 'Device',
     primary: true,
     render: (target) => (
-      <IdentifierCopy
-        variant="ghost"
-        label="device ID"
-        value={target.endpointId}
-      >
+      <>
         {mayReadFleet ? (
           <Link
             className="operations-page__link"
-            aria-label={`View device activity for ${target.endpointId}`}
+            aria-label={`View device activity for ${target.endpointName ?? target.endpointId}`}
             state={deviceReturn}
             to={consoleHref(
               'fleet-device',
@@ -1337,10 +1352,18 @@ const targetColumns = (
               },
             )}
           >
-            {target.endpointId}
+            {target.endpointName ?? (
+              <code className="ui-machine-value">{target.endpointId}</code>
+            )}
           </Link>
-        ) : null}
-      </IdentifierCopy>
+        ) : (
+          <code className="ui-machine-value">{target.endpointId}</code>
+        )}
+        <IdentifierMenu
+          subject="Device"
+          ids={[{ label: 'device ID', value: target.endpointId }]}
+        />
+      </>
     ),
     sortKey: 'endpointId',
   },
@@ -1821,8 +1844,7 @@ function TargetEvidenceTime({
   return (
     <p>
       {targetTimeSources[evidence.source]}:{' '}
-      <Timestamp value={{ kind: 'unix-seconds', value: evidence.at }} /> (
-      {absoluteUTC(evidence.at)})
+      <Timestamp value={{ kind: 'unix-seconds', value: evidence.at }} />
     </p>
   )
 }

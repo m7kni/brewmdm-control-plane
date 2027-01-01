@@ -21396,6 +21396,73 @@ test('quiet hours reviews named current members and requires review after a memb
   expect(saved?.scope).toEqual({ fleetWide: false, groupIds })
 })
 
+test('operation targets use the authorised device name and copy the original ID from a menu', async ({
+  page,
+  context,
+}) => {
+  await installConsole(page)
+  const operationId = '55555555-5555-4555-8555-555555555555'
+  const endpointId = device.id
+  await page.route(`**/api/v1/operations/${operationId}*`, (route) =>
+    route.fulfill({
+      json: {
+        operation: {
+          schemaVersion: 1,
+          operationId,
+          operation: {
+            kind: 'homebrew-install',
+            target: { kind: 'formula', identity: 'example-package' },
+          },
+          createdAt: Math.floor(Date.parse('2027-01-01T18:22:00Z') / 1000),
+          creator: { kind: 'console-user', userId: owner.userId },
+          targetSnapshotDigest: 'a'.repeat(64),
+          state: 'active',
+          targetCounts: {
+            queued: 1,
+            offered: 0,
+            acknowledged: 0,
+            running: 0,
+            succeeded: 0,
+            failed: 0,
+            cancelled: 0,
+            expired: 0,
+            targetAuthorityRevoked: 0,
+          },
+          targets: [
+            {
+              endpointId,
+              endpointName: 'Reception Mac',
+              state: 'queued',
+              attemptCount: 0,
+              terminalDisposition: null,
+              outputManifest: null,
+              outputSummary: null,
+            },
+          ],
+          nextCursor: null,
+        },
+      },
+    }),
+  )
+  await signIn(page)
+  await page.goto('/activity/operations/' + operationId)
+  const targets = page.getByRole('table', { name: 'Operation target outcomes' })
+  const link = targets.getByRole('link', {
+    name: 'View device activity for Reception Mac',
+  })
+  await expect(link).toHaveText('Reception Mac')
+  await expect(link).toHaveAttribute('href', new RegExp(endpointId))
+  await expect(targets).not.toContainText(endpointId)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: new URL(page.url()).origin,
+  })
+  await targets.getByRole('button', { name: 'Device actions' }).click()
+  await page.getByRole('menuitem', { name: 'Copy device ID' }).click()
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(endpointId)
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test(`page actions keep a single main action and neutral facts (${theme})`, async ({
     page,

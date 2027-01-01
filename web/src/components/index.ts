@@ -59,6 +59,7 @@ export {
   type PastedIdentifierResult,
 } from './entity-picker'
 export { Icon, type IconName, type IconProps } from './icon'
+export { IdentifierMenu } from './identifier-menu'
 export { IdentifierCopy, type IdentifierCopyProps } from './identifier-copy'
 export {
   ListControls,

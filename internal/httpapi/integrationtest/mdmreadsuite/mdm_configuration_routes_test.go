@@ -15,10 +15,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layering"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layerread"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 // Real browser authentication, persisted fleet.read, canonical PostgreSQL schema,
@@ -129,7 +131,7 @@ func TestMDMConfigurationHTTPPersistedSources(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil {
 		t.Fatal(err)
 	}
-	if view.AcceptedGeneration != 1 || !view.Pending || view.Evaluation == nil || view.Evaluation.ID != latest.String() || view.Evaluation.Status != "conflict" || len(view.Entries) != 1 || view.Entries[0].Key != "opaque/profile/app.example.config" || view.Entries[0].Name != "Login window" || view.Entries[0].SourceKind != layerread.SourceLayer || view.Entries[0].Source.Revision != 1 || *view.Entries[0].Source.SelectorRevision != 3 || *view.Entries[0].Source.GroupPriority != 7 || *view.Entries[0].Source.GroupPriorityRevision != 4 || len(view.Entries[0].SuppressedSources) != 1 || view.Entries[0].SuppressedSources[0].Revision != 2 || len(view.Withheld) != 1 || !view.Withheld[0].WithheldSince.Equal(withheld[0].WithheldSince) || len(view.Conflicts) != 1 || len(view.Conflicts[0].Claimants) != 2 {
+	if view.AcceptedGeneration != 1 || !view.Pending || view.Evaluation == nil || view.Evaluation.ID != latest.String() || view.Evaluation.Status != "conflict" || len(view.Entries) != 1 || view.Entries[0].Key != "opaque/profile/app.example.config" || view.Entries[0].Name != "Login window" || view.Entries[0].SelectorName != "New group label" || view.Entries[0].SourceKind != layerread.SourceLayer || view.Entries[0].Source.Revision != 1 || *view.Entries[0].Source.SelectorRevision != 3 || *view.Entries[0].Source.GroupPriority != 7 || *view.Entries[0].Source.GroupPriorityRevision != 4 || len(view.Entries[0].SuppressedSources) != 1 || view.Entries[0].SuppressedSources[0].Revision != 2 || len(view.Withheld) != 1 || !view.Withheld[0].WithheldSince.Equal(withheld[0].WithheldSince) || len(view.Conflicts) != 1 || len(view.Conflicts[0].Claimants) != 2 {
 		t.Fatalf("wrong historical provenance: %+v", view)
 	}
 	if view.Entries[0].Delivery == nil || view.Entries[0].Delivery.TransitionState != "effective" || view.Entries[0].Observation.Status != "unavailable" {
@@ -235,6 +237,51 @@ func TestMDMConfigurationHTTPPersistedSources(t *testing.T) {
 	if r.Code != 200 || len(cohortView.Entries) != 2 || cohortView.Entries[0].SourceKind != layerread.SourceCohort || cohortView.Entries[1].SourceKind != layerread.SourceCohort {
 		t.Fatalf("cohort-owned layer claim not attributed to the cohort: %d %s", r.Code, r.Body)
 	}
+	// The accepted selector and a second group both include this enrolment.
+	// Access through one group must not reveal the name of the other.
+	t.Run("selector name follows group scope", func(t *testing.T) {
+		scopeGroup, owner := uuid.New(), uuid.New()
+		setup, err := h.MigrationPool().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = setup.Rollback(ctx) }()
+		for _, stmt := range []struct {
+			sql  string
+			args []any
+		}{
+			{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner}},
+			{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Visible group',1,$2,now(),now())`, []any{scopeGroup, owner}},
+			{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Visible group',$2,$3,now())`, []any{scopeGroup, make([]byte, 32), owner}},
+			{`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$3),($2,9,$3)`, []any{scopeGroup, group, enrolment}},
+		} {
+			if _, err := setup.Exec(ctx, stmt.sql, stmt.args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := setup.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			access uuid.UUID
+			want   string
+		}{{scopeGroup, ""}, {group, "New group label"}} {
+			if err := rolefixture.SetScope(ctx, h.MigrationPool(), rolefixture.ScopeSpec{UserID: actor, Limited: true, SetByUserID: uuid.NullUUID{UUID: owner, Valid: true}, GroupIDs: []uuid.UUID{tc.access}}); err != nil {
+				t.Fatal(err)
+			}
+			read := auth.WithOperation(ctx, auth.OperationFor("GET /api/v1/mdm/enrolments/{enrolmentId}/configuration", authz.FleetRead), devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+			out := httptest.NewRecorder()
+			router.ServeHTTP(out, mdmDeviceRouteRequest(http.MethodGet, path).WithContext(read))
+			var scoped layerread.Configuration
+			if out.Code != http.StatusOK || json.Unmarshal(out.Body.Bytes(), &scoped) != nil || len(scoped.Entries) != 2 || scoped.Entries[0].Source.SelectorID != group.String() {
+				t.Fatalf("lost authorised configuration: %d %s", out.Code, out.Body)
+			}
+			if scoped.Entries[0].SelectorName != tc.want || (tc.want == "" && strings.Contains(out.Body.String(), "New group label")) {
+				t.Errorf("group selector name = %q, want %q", scoped.Entries[0].SelectorName, tc.want)
+			}
+		}
+	})
 	// The service rechecks persisted session authority even when the caller
 	// presents an otherwise well-formed, previously authorized session object.
 	session := auth.Session{ID: sid.String(), UserID: actor.String(), Scope: authz.GeneralSession}

@@ -1,3 +1,4 @@
+import { Timestamp } from '../../components/timestamp'
 import { Input } from '@m7kni/ui'
 import { useState } from 'react'
 import limits from '../../../../api/fleet-config-limits.v1.json' with { type: 'json' }
@@ -123,7 +124,10 @@ export function ExportComparisonResult({ result, error }: View) {
         Recorded Git revision{' '}
         <code className="break-all">{result.sourceRevision}</code>
         {' · '}Compared{' '}
-        <time dateTime={result.comparedAt}>{result.comparedAt}</time>
+        <Timestamp
+          preserveWireTime
+          value={{ kind: 'rfc3339', value: result.comparedAt }}
+        />
       </p>
       {result.resources.length > 0 ? (
         <Table

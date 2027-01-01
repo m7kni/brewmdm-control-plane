@@ -1,3 +1,4 @@
+import { IdentifierMenu } from '../../components/identifier-menu'
 import { consoleAction } from '../../lib/console-observation'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
@@ -3030,7 +3031,11 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           <div className="fleet-observations">
             {includesAgents && lastRead ? (
               <p className="fleet-muted">
-                Agent devices last read {lastRead.toLocaleTimeString()}.{' '}
+                Agent devices last read{' '}
+                <Timestamp
+                  value={{ kind: 'rfc3339', value: lastRead.toISOString() }}
+                />
+                .{' '}
                 {pauseList &&
                   'Updates paused for this selection or multi-page view.'}
               </p>
@@ -3862,6 +3867,20 @@ function DeviceTable({
             >
               <span>{row.name}</span>
             </Link>
+            <IdentifierMenu
+              subject="Device"
+              ids={[
+                ...(row.agent?.id
+                  ? [{ label: 'device ID', value: row.agent.id }]
+                  : []),
+                ...(row.mdm?.enrolmentId
+                  ? [{ label: 'enrolment ID', value: row.mdm.enrolmentId }]
+                  : []),
+                ...(row.ade?.id
+                  ? [{ label: 'ADE record ID', value: row.ade.id }]
+                  : []),
+              ]}
+            />
             {context ? (
               <small
                 className="fleet-table__identity-context"
@@ -4052,6 +4071,13 @@ function DeviceTable({
                 )}
               </Fragment>
             ))}
+            <IdentifierMenu
+              subject="Group"
+              ids={row.groups.map(({ id, name }) => ({
+                label: name + ' group ID',
+                value: id,
+              }))}
+            />
             {row.groupMembershipPartial ? partialGroupMembership : null}
           </>
         ),

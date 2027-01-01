@@ -52,6 +52,7 @@ import {
   OperationColumnsMenu,
   OperationCreatePanel,
   operationColumnLabels,
+  operationLabel,
   operationColumnsFromSearchParams,
   operationColumnsToSearchParams,
   OperationFilters,
@@ -794,7 +795,11 @@ function OperationLists() {
         actionLabel={cancelling ? 'Cancelling…' : 'Cancel operation'}
         object={{
           kind: 'Operation',
-          name: pendingCancellation?.operationId ?? 'Unknown operation',
+          name: pendingCancellation
+            ? operationLabel(pendingCancellation.operation.kind) +
+              ' ' +
+              pendingCancellation.operation.target.identity
+            : 'Unknown operation',
         }}
         blastRadius="Every target in this operation that has not started."
         impact={{

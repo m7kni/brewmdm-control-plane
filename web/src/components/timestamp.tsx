@@ -1,4 +1,10 @@
-import { relativeTimestamp } from '../lib/timestamps'
+import { createContext, useContext } from 'react'
+import {
+  relativeTimestamp,
+  localTimestamp,
+  utcTimestamp,
+  epochSecondsToDate,
+} from '../lib/timestamps'
 
 export type TimestampValue =
   | { readonly kind: 'rfc3339'; readonly value: string }
@@ -8,22 +14,27 @@ export type TimestampProps = {
   readonly value: TimestampValue
   readonly className?: string
   readonly now?: Date
+  /** Keep the recorded offset and precision on evidence and deadline elements. */
+  readonly preserveWireTime?: boolean
 }
 
-const viewerTimestamp = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-})
+export const TableTime = createContext(false)
 const rfc3339 =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u
 
-export function Timestamp({ value, className, now }: TimestampProps) {
+export function Timestamp({
+  value,
+  className,
+  now,
+  preserveWireTime,
+}: TimestampProps) {
+  const table = useContext(TableTime)
   const date = timestampDate(value)
   if (date === null)
     return <span className={className}>Recorded time unavailable</span>
 
-  const absolute = viewerTimestamp.format(date)
-  const relative = relativeTimestamp(date, now)
+  const absolute = localTimestamp(date)
+  const hover = utcTimestamp(date)
   const machineValueClassName = ['ui-machine-value', className]
     .filter(Boolean)
     .join(' ')
@@ -31,12 +42,16 @@ export function Timestamp({ value, className, now }: TimestampProps) {
     <span className="ui-timestamp">
       <time
         className={machineValueClassName}
-        dateTime={date.toISOString()}
-        title={absolute}
+        dateTime={
+          preserveWireTime && value.kind === 'rfc3339'
+            ? value.value
+            : date.toISOString()
+        }
+        title={hover}
       >
-        {relative}
+        {table ? relativeTimestamp(date, now) : absolute}
       </time>
-      <span className="sr-only"> ({absolute})</span>
+      <span className="sr-only"> ({hover})</span>
     </span>
   )
 }
@@ -44,7 +59,7 @@ export function Timestamp({ value, className, now }: TimestampProps) {
 function timestampDate(value: TimestampValue): Date | null {
   if (value.kind === 'unix-seconds') {
     if (!Number.isSafeInteger(value.value)) return null
-    return validDate(new Date(value.value * 1000))
+    return validDate(epochSecondsToDate(value.value))
   }
 
   const match = rfc3339.exec(value.value)
@@ -71,5 +86,7 @@ function validCalendarParts(match: RegExpExecArray): boolean {
 }
 
 function validDate(value: Date): Date | null {
-  return Number.isFinite(value.getTime()) ? value : null
+  return Number.isFinite(value.getTime()) && value.getUTCFullYear() <= 9999
+    ? value
+    : null
 }

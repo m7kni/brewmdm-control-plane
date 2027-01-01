@@ -64,7 +64,7 @@ async function mount(
   t,
   { owner = false, holdPushStatus = false, appleMDMDisabled = false } = {},
 ) {
-  const page = await browser.newPage()
+  const page = await browser.newPage({ timezoneId: 'America/New_York' })
   t.after(() => page.close())
   const pending = new Map([
     [dashboardPath, []],
@@ -207,7 +207,15 @@ test(
       .getByText('Device counts, package details and observation sources')
       .click()
     await expect(oldPackage).toBeVisible()
-    await expect(snapshot).toContainText(/^Fleet read just now/u)
+    const readAt = await page.evaluate(() => new Date().toISOString())
+    const time = snapshot.locator('time')
+    await expect(snapshot).toContainText(/^Fleet read /u)
+    await expect(time).toHaveAttribute('datetime', readAt)
+    await expect(time).toHaveText('1 Nov 2026, 23:00')
+    await expect(time).toHaveAttribute(
+      'title',
+      '2 Nov 2026, ' + readAt.slice(11, 19) + ' UTC',
+    )
   },
 )
 
