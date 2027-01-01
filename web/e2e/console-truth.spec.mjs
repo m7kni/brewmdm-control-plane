@@ -3,6 +3,7 @@ import { consoleAnswer } from '../test/fixtures/console-walk-api.mjs'
 import roles from './fixtures/role-capabilities.json' with { type: 'json' }
 
 const at = '2026-10-18T07:14:00Z'
+const userId = '33333333-3333-4333-8333-333333333333'
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/**', async (route) => {
@@ -16,7 +17,7 @@ test.beforeEach(async ({ page }) => {
         },
         json: {
           authenticated: true,
-          userId: '33333333-3333-4333-8333-333333333333',
+          userId,
           displayName: 'Fixture admin',
           role: 'owner',
           ownerAuthority: true,
@@ -2819,4 +2820,51 @@ for (const [href, name] of [
       expect(layout.clipped).toBe(0)
     })
   }
+}
+
+for (const [href, caption] of [
+  ['/devices', 'All devices'],
+  ['/devices/enrolment/automated', 'ADE device records'],
+  ['/devices/enrolment/migration', 'Open migration waves'],
+  ['/library/apps', 'Recorded assets for Unnamed Apps and Books location'],
+  [
+    '/compliance/macos-baseline',
+    'Baseline drift: devices passing, failing and unknown per rule',
+  ],
+  ['/activity', 'Recorded operations'],
+]) {
+  test(`Comfortable keeps ${caption} above the fold without shrinking rows`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (id) =>
+        localStorage.setItem(`brewmdm.console.density.v1:${id}`, 'comfortable'),
+      userId,
+    )
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(href)
+    const row = page
+      .getByRole('table', { name: caption, exact: true })
+      .locator('tbody tr')
+      .filter({ has: page.locator('td:nth-child(2)') })
+      .first()
+    await expect(row).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-density',
+      'comfortable',
+    )
+    await page.evaluate(() => document.fonts.ready)
+    for (const [width, height, limit] of [
+      [1440, 900, 200],
+      [1280, 800, 220],
+    ]) {
+      await page.setViewportSize({ width, height })
+      const bounds = await row.boundingBox()
+      expect.soft(bounds.y, caption + ' at ' + width).toBeLessThanOrEqual(limit)
+      expect.soft(bounds.height).toBeGreaterThanOrEqual(44)
+      await expect(page.getByRole('heading', { level: 1 })).toBeInViewport({
+        ratio: 0.99,
+      })
+    }
+  })
 }
