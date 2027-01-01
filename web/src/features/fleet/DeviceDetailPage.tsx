@@ -148,7 +148,7 @@ type LifecycleReceipt = {
 
 export function DeviceDetailPage() {
   const { deviceId } = useParams()
-  const { search, hash } = useLocation()
+  const { search, hash, key, state } = useLocation()
   const {
     sessionIdentity,
     role,
@@ -283,9 +283,20 @@ export function DeviceDetailPage() {
     'agent',
     deviceId,
     proofRecord,
+    state?.deviceReview ? key : undefined,
   )
   const linkedMDM =
     workspaceLink?.kind === 'verified' ? workspaceLink.mdm : null
+  // A failed hand-off ends this choice. A later poll may restore the
+  // connection, but only a fresh search may request another review.
+  const [refusedReview, setRefusedReview] = useState<string | null>(null)
+  if (
+    state?.deviceReview &&
+    workspaceLink !== null &&
+    refusedReview !== key &&
+    linkedMDM?.enrolment.enrolmentId !== state.deviceReview.enrolmentId
+  )
+    setRefusedReview(key)
   // Keep a single visit across an interrupted proof. No evidence or controls
   // are shown until the same pairing is independently confirmed again.
   const [visit, setVisit] = useState<{
@@ -721,6 +732,7 @@ export function DeviceDetailPage() {
                 >
                   <VerifiedMDMRecordTab
                     agentDeviceId={mdmVisit.id}
+                    reviewRefused={refusedReview === key}
                     detail={mdmVisit.detail}
                     verified={linkedMDM !== null}
                     onLifecycleCompleted={receiveLifecycleReceipt}

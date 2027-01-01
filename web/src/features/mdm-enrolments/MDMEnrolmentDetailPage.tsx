@@ -41,6 +41,10 @@ import {
 import { useVerifiedDeviceWorkspace } from '../device-record/use-verified-device-workspace'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import type { DeviceRecordTabId } from '../device-record/device-record-tabs'
+import {
+  deviceReviewActions,
+  deviceReviewFromState,
+} from '../device-record/device-action-intent'
 import { DeviceRecordFrame } from '../device-record/DeviceRecordFrame'
 import {
   RecordSections,
@@ -153,11 +157,14 @@ export interface EnrolmentRecordProps {
   readonly detail: MDMFleetEnrolmentDetail
   readonly embeddedTab?: DeviceRecordTabId
   readonly verifiedAgentId?: string
+  readonly reviewRefused?: boolean
   readonly actionApi?: OwnerApiClient
   readonly pairedFetch?: typeof fetch
   readonly settledLifecycleKeys?: ReadonlySet<string>
   readonly workspaceUncertain?: boolean
   readonly onNativeReview?: (open: boolean) => void
+  readonly retireReviewVisit?: string
+  readonly onSearchReviewHandled?: () => void
   readonly busy: boolean
   readonly setBusy: (busy: boolean) => void
   readonly notice: ReactNode
@@ -211,11 +218,32 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
     appleMDMDisabled,
   } = useCapabilities()
   const location = useLocation()
+  const requested = deviceReviewFromState(
+    location.state,
+    detail.enrolment.enrolmentId,
+  )
+  const [handledReview, setHandledReview] = useState<string | null>(null)
+  const onSearchReviewHandled = () => {
+    if (requested !== null) setHandledReview(requested.id)
+  }
+  const review =
+    !appleMDMDisabled &&
+    !props.reviewRefused &&
+    (props.embeddedTab === undefined || props.verifiedAgentId !== undefined) &&
+    requested !== null &&
+    requested.id !== handledReview &&
+    detail.enrolment.state === 'active' &&
+    detail.enrolment.enrolmentType === 'device' &&
+    hasCapability(deviceReviewActions[requested.action].capability)
+      ? requested.action
+      : null
   const [actionsAt, setActionsAt] = useState<{ locationKey: string } | null>(
     null,
   )
   const actionVisit = actionsAt?.locationKey === location.key ? actionsAt : null
   const actionsOpen = actionVisit !== null
+  if (review !== null && review !== 'retire' && !actionsOpen)
+    setActionsAt({ locationKey: location.key })
   const actionsId = useId()
   const hardwareModel = useADEHardwareModel(detail)
   const canReadConfiguration = !appleMDMDisabled && hasCapability('fleet.read')
@@ -266,7 +294,15 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
       )
     const block = (section: (typeof here)[number]) => (
       <div key={section.id} data-enrolment-section={section.id}>
-        {sectionBody(section.id, props, model.title)}
+        {sectionBody(
+          section.id,
+          {
+            ...props,
+            retireReviewVisit: review === 'retire' ? requested?.id : undefined,
+            onSearchReviewHandled,
+          },
+          model.title,
+        )}
       </div>
     )
     const groups = enrolmentRecordGroups[tab]
@@ -315,6 +351,8 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
       <DeviceActions
         {...props}
         actionVisit={actionVisit}
+        review={review === 'retire' ? null : review}
+        onSearchReviewHandled={onSearchReviewHandled}
         deviceName={model.title}
       />
     </div>
@@ -546,7 +584,9 @@ function sectionBody(
           setBusy={props.setBusy}
           onConfirmationOpenChange={props.onNativeReview}
           notice={props.lifecycleNotice}
+          reviewVisit={props.retireReviewVisit}
           settledRequestKeys={props.settledLifecycleKeys}
+          onReviewHandled={props.onSearchReviewHandled}
           onCompleted={props.onLifecycleCompleted}
           onRefused={props.onLifecycleRefused}
         />
@@ -1038,9 +1078,11 @@ const actionCategories = [
 ]
 
 function DeviceActions({
-  detail,
   actionApi = ownerApi,
+  detail,
   actionVisit,
+  review,
+  onSearchReviewHandled,
   busy,
   setBusy,
   notice,
@@ -1054,9 +1096,12 @@ function DeviceActions({
 }: EnrolmentRecordProps & {
   readonly deviceName: string
   readonly actionVisit: object | null
+  readonly review?: 'lock' | 'erase' | 'restart' | 'declarative-sync' | null
 }) {
   const enrolmentId = detail.enrolment.enrolmentId
-  const [power, setPower] = useState<PowerAction | null>(null)
+  const [command, setCommand] = useState<
+    PowerAction | 'declarative-sync' | null
+  >(null)
   const returnChoices = useReturnChoices(detail, actionVisit)
   const [returnVisit, setReturnVisit] = useState<AbortSignal | null>(null)
   const returnOpen =
@@ -1073,6 +1118,46 @@ function DeviceActions({
       reason: available
         ? null
         : (returnChoices?.reason ?? item.reason ?? noQualifiedReturnChoices),
+    }
+  })
+  function openAction(action: string) {
+    if (
+      busy ||
+      !actions.some((item) => item.action === action && item.available)
+    )
+      return
+    if (action === 'restart' || action === 'shutdown') {
+      onReviewPower(action)
+      setCommand(action)
+    } else if (action === 'declarative-sync') {
+      setNotice('')
+      setCommand(action)
+    } else if (action === 'return-to-service' && returnChoices !== null) {
+      setNotice('')
+      setReturnVisit(returnChoices.signal)
+    } else if (isDestructiveAction(action)) {
+      setNotice('')
+      setDestructive(action)
+    } else if (action === 'inventory') {
+      onRun(action)
+    }
+  }
+  useEffect(() => {
+    if (!actionVisit || !review) return
+    // Only consume a search intent once its destination has committed.
+    // A replaced route or session cancels the pending hand-off.
+    let current = true
+    queueMicrotask(() => {
+      if (!current) return
+      onSearchReviewHandled?.()
+      if (!actions.some((item) => item.action === review && item.available)) {
+        setNotice('This device action is no longer available.')
+        return
+      }
+      openAction(review)
+    })
+    return () => {
+      current = false
     }
   })
   return (
@@ -1114,28 +1199,7 @@ function DeviceActions({
                             : 'outline'
                         }
                         disabled={!item.available || busy}
-                        onClick={() => {
-                          if (
-                            item.action === 'restart' ||
-                            item.action === 'shutdown'
-                          ) {
-                            onReviewPower(item.action)
-                            setPower(item.action)
-                          } else if (item.action === 'return-to-service') {
-                            if (returnChoices === null || !item.available)
-                              return
-                            setNotice('')
-                            setReturnVisit(returnChoices.signal)
-                          } else if (isDestructiveAction(item.action)) {
-                            setNotice('')
-                            setDestructive(item.action)
-                          } else if (
-                            item.action === 'inventory' ||
-                            item.action === 'declarative-sync'
-                          ) {
-                            onRun(item.action)
-                          }
-                        }}
+                        onClick={() => openAction(item.action)}
                         aria-describedby={
                           item.reason === null
                             ? undefined
@@ -1153,13 +1217,17 @@ function DeviceActions({
               </section>
             )
           })}
-          <p role="status">{power === null ? notice : ''}</p>
+          <p role="status">{command === null ? notice : ''}</p>
           <ConfirmWithBlastRadius
-            open={power !== null}
+            open={command !== null}
             title={
-              power === 'shutdown' ? 'Shut down device?' : 'Restart device?'
+              command === 'declarative-sync'
+                ? 'Request declarative sync?'
+                : command === 'shutdown'
+                  ? 'Shut down device?'
+                  : 'Restart device?'
             }
-            actionLabel={power === 'shutdown' ? 'Shut down' : 'Restart'}
+            actionLabel={command === null ? '' : actionLabels[command]}
             object={{
               kind: 'MDM enrolment',
               name: `${deviceName} enrolment ${enrolmentId}`,
@@ -1168,23 +1236,30 @@ function DeviceActions({
             impact={{
               kind: 'fleet-change',
               description:
-                power === 'shutdown'
-                  ? 'The device will go offline when it runs the command. Someone may need to turn it back on.'
-                  : 'The device may be briefly unavailable when it runs the command.',
+                command === 'declarative-sync'
+                  ? 'The device will be asked to synchronise its declarations on check-in.'
+                  : command === 'shutdown'
+                    ? 'The device will go offline when it runs the command. Someone may need to turn it back on.'
+                    : 'The device may be briefly unavailable when it runs the command.',
             }}
             busy={busy}
             confirmDisabled={
               !detail.actions.some(
-                ({ action, available }) => action === power && available,
+                ({ action, available }) => action === command && available,
               )
             }
             onCancel={() => {
-              if (!busy) setPower(null)
+              if (!busy) setCommand(null)
             }}
             onConfirm={() => {
-              if (power === null) return
-              void onConfirmPower(power).then((queued) => {
-                if (queued) setPower(null)
+              if (command === null || busy) return
+              if (command === 'declarative-sync') {
+                setCommand(null)
+                onRun(command)
+                return
+              }
+              void onConfirmPower(command).then((queued) => {
+                if (queued) setCommand(null)
               })
             }}
           >
@@ -1441,6 +1516,7 @@ export function VerifiedMDMRecordTab({
   onLifecycleCompleted,
   onLifecycleUncertain,
   powerRequests,
+  reviewRefused,
   settledLifecycleKeys,
   verified,
   detail,
@@ -1450,6 +1526,7 @@ export function VerifiedMDMRecordTab({
   readonly verified: boolean
   readonly agentDeviceId: string
   readonly powerRequests: EnrolmentPowerRequests
+  readonly reviewRefused: boolean
   readonly settledLifecycleKeys?: ReadonlySet<string>
   readonly tab: DeviceRecordTabId
   readonly onLifecycleCompleted: EnrolmentRecordProps['onLifecycleCompleted']
@@ -1465,6 +1542,7 @@ export function VerifiedMDMRecordTab({
         verified,
         agentDeviceId,
         powerRequests,
+        reviewRefused,
         settledLifecycleKeys,
         onLifecycleCompleted,
         onLifecycleUncertain,
@@ -1483,6 +1561,7 @@ function EnrolmentDetail({
     readonly onLifecycleUncertain: (request: PendingLifecycleReceipt) => void
     readonly agentDeviceId: string
     readonly powerRequests: EnrolmentPowerRequests
+    readonly reviewRefused: boolean
     readonly settledLifecycleKeys?: ReadonlySet<string>
     readonly verified: boolean
     readonly detail: MDMFleetEnrolmentDetail
@@ -1550,6 +1629,22 @@ function EnrolmentDetail({
     if (agentId === undefined) return undefined
     return {
       ...createOwnerApiClient({ fetch: pairedFetch }),
+      queueDestructiveCommand(...args) {
+        const [target, request] = args
+        const action =
+          request.command === 'DeviceLock'
+            ? 'lock'
+            : request.command === 'ClearPasscode'
+              ? 'clear-passcode'
+              : request.returnToService === undefined
+                ? 'erase'
+                : 'return-to-service'
+        return submit(
+          () => ownerApi.queueDestructiveCommand(...args),
+          target,
+          action,
+        )
+      },
       retireMDMEnrolment(target, key) {
         return submit(async () => {
           try {
@@ -1667,11 +1762,13 @@ function EnrolmentDetail({
     setNotice('')
     try {
       if (action !== 'inventory' && action !== 'declarative-sync') return
-      const api = pairedApi ?? ownerApi
-      const commandUuid =
+      const queue = () =>
         action === 'inventory'
-          ? await api.refreshMDMInventory(enrolmentId)
-          : await api.syncDeclarativeManagement(enrolmentId)
+          ? ownerApi.refreshMDMInventory(enrolmentId)
+          : ownerApi.syncDeclarativeManagement(enrolmentId)
+      const commandUuid = await (embedded
+        ? submit(queue, enrolmentId, action)
+        : queue())
       if (current.active && request === current.generation)
         showNotice(
           action === 'inventory'
@@ -1781,6 +1878,8 @@ function EnrolmentDetail({
   if (
     workspaceLink?.kind === 'verified' &&
     !nativeReview &&
+    (enrolmentId === undefined ||
+      deviceReviewFromState(location.state, enrolmentId) === null) &&
     !busy &&
     destructive === null &&
     notice === '' &&
@@ -1806,6 +1905,7 @@ function EnrolmentDetail({
       <Activity mode={embedded?.verified === false ? 'hidden' : 'visible'}>
         <EnrolmentRecord
           detail={detail}
+          reviewRefused={embedded?.reviewRefused}
           embeddedTab={embedded?.tab}
           actionApi={pairedApi}
           settledLifecycleKeys={embedded?.settledLifecycleKeys}

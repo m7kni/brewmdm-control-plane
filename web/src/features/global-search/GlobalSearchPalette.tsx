@@ -15,6 +15,11 @@ import { useCapabilities } from '../../auth/CapabilityContext'
 import type { ConsoleCapability } from '../../auth-client'
 import { Button, Dialog, Icon, Timestamp } from '../../components'
 import { consoleRoutes } from '../../app/route-manifest'
+import {
+  type DeviceReviewIntent,
+  deviceReviewActions,
+  searchDeviceAction,
+} from '../device-record/device-action-intent'
 import { operatorPreferenceKey } from '../fleet/all-devices-model'
 import {
   createDefaultBrowserGlobalSearch,
@@ -37,12 +42,20 @@ type SearchRun = {
   readonly limitedRecords: boolean
   readonly search: GlobalSearch
   readonly query: string
+  readonly review?: DeviceReviewIntent['action']
   readonly attempt: number
   readonly reply: SearchReply | null
   readonly continuing?: boolean
   readonly continuationFailed?: boolean
 }
 const noResults: readonly GlobalSearchResult[] = []
+const fileVaultFailures: GlobalSearchResult = {
+  kind: 'page',
+  id: 'filevault-off-fleet',
+  label: 'Macs with FileVault off',
+  description: 'All devices · macOS · FileVault check failing',
+  href: '/devices?platform=macos&compliance=posture.storage-encryption%3Afailing',
+}
 
 function resultKey({ kind, id }: GlobalSearchResult) {
   return `${kind}:${id}`
@@ -52,7 +65,10 @@ export type GlobalSearchPaletteProps = {
   readonly initiallyOpen?: boolean
   readonly keyboardShortcut?: boolean
   readonly search?: GlobalSearch
-  readonly navigate?: (href: string) => void
+  readonly navigate?: (
+    href: string,
+    review?: DeviceReviewIntent & { id: string },
+  ) => void
   readonly storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null
 }
 
@@ -83,8 +99,13 @@ function SessionPalette({
   storage: storageOverride,
 }: GlobalSearchPaletteProps = {}) {
   const routerNavigate = useNavigate()
-  const { capabilities, hasCapability, deviceGroupScoped, sessionIdentity } =
-    useCapabilities()
+  const {
+    appleMDMDisabled,
+    capabilities,
+    hasCapability,
+    deviceGroupScoped,
+    sessionIdentity,
+  } = useCapabilities()
   // Record queries stay device-only when fleet.read is limited. This is
   // not the scope of unrelated page or editor grants.
   const limitedRecords =
@@ -101,6 +122,22 @@ function SessionPalette({
   const [open, setOpen] = useState(initiallyOpen)
   const [query, setQuery] = useState('')
   const trimmedQuery = query.trim()
+  const requestedAction = searchDeviceAction(trimmedQuery)
+  const review =
+    !appleMDMDisabled &&
+    hasCapability('fleet.read') &&
+    requestedAction &&
+    hasCapability(deviceReviewActions[requestedAction.action].capability)
+      ? requestedAction.action
+      : undefined
+  const lookup = review === undefined ? trimmedQuery : requestedAction!.target
+  const currentCapabilities =
+    review === undefined ? recordCapabilities : capabilities
+  const showFileVault =
+    !appleMDMDisabled &&
+    !limitedRecords &&
+    hasCapability('fleet.read', 'fleet') &&
+    /^file\s*vault$/iu.test(trimmedQuery)
   const [run, setRun] = useState<SearchRun | null>(null)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -144,7 +181,7 @@ function SessionPalette({
   }, [keyboardShortcut, storage, operator])
 
   useLayoutEffect(() => {
-    if (!open || trimmedQuery === '') return
+    if (!open || lookup === '') return
     const generation = ++requestGeneration.current
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
@@ -152,10 +189,11 @@ function SessionPalette({
       const publish = (reply: SearchReply | null) => {
         if (requestGeneration.current === generation)
           setRun({
-            recordCapabilities,
+            recordCapabilities: currentCapabilities,
             limitedRecords,
             search,
-            query: trimmedQuery,
+            query: lookup,
+            review,
             attempt,
             reply,
           })
@@ -169,12 +207,13 @@ function SessionPalette({
         controller.abort()
       }
       void search(
-        trimmedQuery,
-        recordCapabilities,
+        lookup,
+        currentCapabilities,
         controller.signal,
         sessionIdentity,
         refuse,
         limitedRecords,
+        review,
       ).then(publish, () => publish(null))
     }, 180)
     return () => {
@@ -184,27 +223,29 @@ function SessionPalette({
     }
   }, [
     attempt,
-    recordCapabilities,
+    currentCapabilities,
     limitedRecords,
+    lookup,
     open,
+    review,
     search,
     sessionIdentity,
-    trimmedQuery,
   ])
 
   const activeRun =
     open &&
-    run?.recordCapabilities === recordCapabilities &&
+    run?.recordCapabilities === currentCapabilities &&
     run.limitedRecords === limitedRecords &&
     run.search === search &&
-    run.query === trimmedQuery
+    run.review === review &&
+    run.query === lookup
       ? run
       : null
   const reply = activeRun?.reply
   const remoteResults = reply?.results ?? noResults
   const unavailable = reply?.unavailable ?? []
   const incomplete = reply?.incomplete ?? []
-  const loading = open && trimmedQuery !== '' && activeRun === null
+  const loading = open && lookup !== '' && activeRun === null
   const retrying = activeRun !== null && activeRun.attempt !== attempt
   const failed = reply === null
   const partial =
@@ -269,6 +310,10 @@ function SessionPalette({
   }
 
   const results = useMemo(() => {
+    if (review !== undefined)
+      return limitGlobalSearchResults(
+        remoteResults.filter((result) => result.review?.action === review),
+      )
     const visibleRecent =
       operator === null
         ? []
@@ -292,7 +337,7 @@ function SessionPalette({
       pages,
       deviceGroupScoped,
     )
-    return limitGlobalSearchResults(
+    const ranked = limitGlobalSearchResults(
       rankGlobalSearchResults(
         [
           ...visibleRecentResults(remoteResults, hasCapability, limitedRecords),
@@ -303,6 +348,7 @@ function SessionPalette({
         query,
       ),
     )
+    return showFileVault ? [fileVaultFailures, ...ranked] : ranked
   }, [
     hasCapability,
     limitedRecords,
@@ -311,6 +357,8 @@ function SessionPalette({
     query,
     recent,
     remoteResults,
+    review,
+    showFileVault,
     showRemoteRecents,
   ])
   useEffect(() => {
@@ -331,16 +379,27 @@ function SessionPalette({
       ? -1
       : results.findIndex((result) => resultKey(result) === selectedKey)
   if (selectedKey !== null && selectedIndex === -1) setSelectedKey(null)
-  const activeIndex = Math.max(selectedIndex, 0)
+  const activeIndex =
+    review === undefined ? Math.max(selectedIndex, 0) : selectedIndex
   const selectedResult = results[activeIndex]
   const resultCount = `${results.length} result${results.length === 1 ? '' : 's'}`
 
   const choose = (result: GlobalSearchResult) => {
     consoleAction('search.select')
-    storeRecentGlobalSearchResult(storage, operator, result)
-    setRecent(readRecentGlobalSearchResults(storage, operator))
+    if (result.review === undefined && result !== fileVaultFailures) {
+      storeRecentGlobalSearchResult(storage, operator, result)
+      setRecent(readRecentGlobalSearchResults(storage, operator))
+    }
     close()
-    ;(navigateOverride ?? routerNavigate)(result.href)
+    const review = result.review
+      ? { ...result.review, id: crypto.randomUUID() }
+      : undefined
+    if (navigateOverride) navigateOverride(result.href, review)
+    else
+      void routerNavigate(
+        result.href,
+        review ? { state: { deviceReview: review } } : undefined,
+      )
   }
   const onInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -427,13 +486,15 @@ function SessionPalette({
             role="status"
             aria-live="polite"
           >
-            {loading || retrying
-              ? 'Searching…'
-              : failed
-                ? 'Search is temporarily unavailable.'
-                : partial
-                  ? `${resultCount}. Some results may be missing.`
-                  : resultCount}
+            {review !== undefined && lookup === ''
+              ? 'Which device?'
+              : loading || retrying
+                ? 'Searching…'
+                : failed
+                  ? 'Search is temporarily unavailable.'
+                  : partial
+                    ? `${resultCount}. Some results may be missing.`
+                    : resultCount}
           </p>
           <div
             className="global-search__results"

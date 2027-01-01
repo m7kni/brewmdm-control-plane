@@ -130,7 +130,9 @@ export interface EnrolmentLifecycleActionsProps {
   readonly busy: boolean
   readonly setBusy: (busy: boolean) => void
   readonly notice: ReactNode
+  readonly reviewVisit?: string
   readonly settledRequestKeys?: ReadonlySet<string>
+  readonly onReviewHandled?: () => void
   readonly onCompleted: (
     enrolmentId: string,
     message: ReactNode,
@@ -155,7 +157,9 @@ export function EnrolmentLifecycleActions({
   busy,
   setBusy,
   notice,
+  reviewVisit,
   settledRequestKeys,
+  onReviewHandled,
   onCompleted,
   onRefused,
 }: EnrolmentLifecycleActionsProps) {
@@ -184,7 +188,6 @@ export function EnrolmentLifecycleActions({
     onConfirmationOpenChange?.(confirming)
     return () => onConfirmationOpenChange?.(false)
   }, [confirming, onConfirmationOpenChange])
-  if (!allowed && removeManagement === undefined) return null
 
   const availability = (action: Action) => {
     if (action === 'remove-management')
@@ -215,6 +218,14 @@ export function EnrolmentLifecycleActions({
     setFailure('')
     setSelection({ action, key: crypto.randomUUID() })
   }
+  const reviewed = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!reviewVisit || reviewed.current === reviewVisit) return
+    reviewed.current = reviewVisit
+    onReviewHandled?.()
+    open('retire')
+  })
+  if (!allowed && removeManagement === undefined) return null
   const confirm = async () => {
     if (
       selected === null ||

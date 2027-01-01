@@ -26,6 +26,13 @@ import {
   type AllDevicesRow,
 } from '../fleet/all-devices-model'
 import { adePageLimit, mdmPageLimit } from '../fleet/all-devices-sources'
+import {
+  deviceReviewActions,
+  type DeviceReviewAction,
+  type DeviceReviewIntent,
+} from '../device-record/device-action-intent'
+import { deviceRecordHref } from '../device-record/device-record-addressing'
+import { enrolmentLifecycleAvailability } from '../mdm-enrolments/enrolment-lifecycle'
 import { createBrewfilesApi } from '../brewfiles/brewfiles-api'
 import { createDirectoryUsersClient } from '../directory-users/directory-users-api'
 import type { AppsCatalogueAPI } from '../mdm-apps-catalogue/apps-catalogue-api'
@@ -103,6 +110,7 @@ export type GlobalSearchResult = {
   readonly contextMatch?: boolean
   readonly deviceStatus?: DeviceSearchStatus
   readonly lastSeenAt?: string | null
+  readonly review?: DeviceReviewIntent
 }
 
 export type RecentGlobalSearchResult = GlobalSearchResult & {
@@ -116,6 +124,10 @@ type GlobalSearchSources = {
    * Without them the device search covers agents only.
    */
   readonly mdm?: Pick<OwnerApiClient, 'getMDMEnrolments'>
+  readonly actionReads?: Pick<
+    OwnerApiClient,
+    'getDeviceMDMIdentity' | 'getMDMEnrolment'
+  >
   readonly ade?: Pick<ADEAPI, 'list'>
   readonly groups: Pick<DeviceGroupsAPI, 'list'>
   readonly packages: Pick<OwnerApiClient, 'getFleetPackages'>
@@ -169,6 +181,7 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
     capabilities: readonly ConsoleCapability[],
     signal?: AbortSignal,
     deviceGroupScoped = false,
+    review?: DeviceReviewAction,
   ): Promise<{
     results: readonly GlobalSearchResult[]
     unavailable: readonly GlobalSearchResultKind[]
@@ -180,6 +193,27 @@ export function createBrowserGlobalSearch(sources: GlobalSearchSources) {
     const query = rawQuery.trim()
     if (query === '') return { results: [], unavailable: [] }
     const granted = new Set<ConsoleCapability>(capabilities)
+    if (review !== undefined) {
+      if (
+        !granted.has('fleet.read') ||
+        !granted.has(deviceReviewActions[review].capability)
+      )
+        return { results: [], unavailable: [] }
+      const page = await searchDevices(
+        { ...sources, ade: undefined },
+        query,
+        signal,
+        undefined,
+        review,
+      )
+      return {
+        results: page.results,
+        unavailable: page.answered ? [] : ['device'],
+        incomplete: page.incomplete ? ['device'] : [],
+        deviceFailed: page.failed,
+        loadMoreDevices: page.loadMore,
+      }
+    }
     const requests: Promise<readonly GlobalSearchResult[]>[] = []
     const kinds: GlobalSearchResultKind[] = []
     const incomplete = new Set<GlobalSearchResultKind>()
@@ -405,6 +439,7 @@ async function searchDevices(
   query: string,
   signal?: AbortSignal,
   previous?: DeviceSearchChannels,
+  review?: DeviceReviewAction,
 ): Promise<DeviceSearchPage> {
   const { mdm, ade } = sources
   const [agents, enrolments, records] = await Promise.all([
@@ -477,26 +512,159 @@ async function searchDevices(
     ...reconcileDeviceListRows(candidates.filter(retired)),
   ]
   let continuation: Promise<DeviceSearchPage> | undefined
+  const reviews =
+    review && sources.actionReads
+      ? await readActionTargets(
+          sources.actionReads,
+          rows,
+          review,
+          query,
+          signal,
+        )
+      : undefined
   return {
-    results: rows.map((row) => deviceRowResult(row, query)),
+    results:
+      review === undefined
+        ? rows.map((row) => deviceRowResult(row, query))
+        : (reviews?.results ?? []),
     answered,
-    incomplete,
-    failed,
+    incomplete: incomplete || reviews?.partial === true,
+    failed: failed || reviews?.failed === true,
     ...(hasMore && !signal?.aborted
       ? {
           // Coalesce repeated activation of the same page. Ordinary source
           // failures return a new page with the failed cursor still retryable.
           loadMore: () =>
-            (continuation ??= searchDevices(sources, query, signal, {
-              agents,
-              enrolments,
-              records,
-            }).catch((error: unknown) => {
+            (continuation ??= searchDevices(
+              sources,
+              query,
+              signal,
+              {
+                agents,
+                enrolments,
+                records,
+              },
+              review,
+            ).catch((error: unknown) => {
               continuation = undefined
               throw error
             })),
         }
       : {}),
+  }
+}
+
+// The bounded live reads prevent a broad action query from fanning out over
+// the fleet. Known unsupported targets never reach the confirmation list.
+async function readActionTargets(
+  api: NonNullable<GlobalSearchSources['actionReads']>,
+  rows: readonly AllDevicesRow[],
+  action: DeviceReviewAction,
+  query: string,
+  signal?: AbortSignal,
+) {
+  const candidates = rows.flatMap((row) => {
+    if (row.agent !== null) {
+      if (
+        row.agent.platform !== 'macos' ||
+        row.agent.retiredAt != null ||
+        row.agent.authorityStatus !== 'active'
+      )
+        return []
+    } else if (
+      row.mdm?.state !== 'active' ||
+      row.mdm.enrolmentType !== 'device'
+    ) {
+      return []
+    }
+    if (
+      row.platformValue === 'linux' ||
+      !matches(query, [
+        row.name,
+        rowLogicalName(row) ?? '',
+        row.agent?.facts?.serialNumber ?? '',
+        row.agent?.id ?? '',
+        row.mdm?.serialNumber ?? '',
+        row.mdm?.enrolmentId ?? '',
+      ])
+    )
+      return []
+    return [{ row, result: deviceRowResult(row, query) }]
+  })
+  const exact = rankGlobalSearchResults(
+    candidates.map(({ result }) => result),
+    [],
+    query,
+  )
+  const ordered = new Map(
+    candidates.map(({ row, result }) => [result.href, row]),
+  )
+  const limit = 12
+  const reads = await Promise.allSettled(
+    exact.slice(0, limit).map(async (result) => {
+      const row = ordered.get(result.href)!
+      const forward =
+        row.agent && (await api.getDeviceMDMIdentity(row.agent.id))
+      const enrolmentId = forward ? forward.enrolmentId : row.mdm?.enrolmentId
+      signal?.throwIfAborted()
+      if (!enrolmentId) return null
+      const detail = await api.getMDMEnrolment(enrolmentId, {
+        view: 'eligibility',
+        signal,
+      })
+      if (
+        detail.enrolment.enrolmentType !== 'device' ||
+        detail.enrolment.state !== 'active'
+      )
+        return null
+      // An agent match is only actionable with independent proof from
+      // that enrolment. Do not fall back to a native action on a stale link.
+      const agentId = detail.verifiedAgentDeviceId
+      if (row.agent && row.agent.id !== agentId) return null
+      if (agentId) {
+        const identity = forward ?? (await api.getDeviceMDMIdentity(agentId))
+        if (
+          identity.deviceId !== agentId ||
+          identity.enrolmentId !== enrolmentId
+        )
+          return null
+      }
+      const available =
+        action === 'retire'
+          ? enrolmentLifecycleAvailability('retire', detail.enrolment.state)
+              .available
+          : detail.actions.some(
+              (item) => item.action === action && item.available,
+            )
+      if (!available) return null
+      return {
+        ...result,
+        kind: 'enrolment',
+        id: enrolmentId,
+        label: `${deviceReviewActions[action].label} ${result.label}`,
+        description: 'Review MDM enrolment action',
+        href: agentId
+          ? deviceRecordHref('agent', agentId, 'overview')
+          : deviceRecordHref('enrolment', enrolmentId, 'overview'),
+        review: { action, enrolmentId },
+      } satisfies GlobalSearchResult
+    }),
+  )
+  signal?.throwIfAborted()
+  const failed = reads.some((item) => item.status === 'rejected')
+  const results = new Map<string, GlobalSearchResult>()
+  for (const item of reads) {
+    if (
+      item.status === 'fulfilled' &&
+      item.value &&
+      !results.has(item.value.id)
+    )
+      results.set(item.value.id, item.value)
+  }
+  return {
+    results: [...results.values()],
+    partial: failed || exact.length > limit,
+    failed,
   }
 }
 
@@ -604,6 +772,7 @@ export function createDefaultBrowserGlobalSearch() {
     sessionIdentity: object,
     onRefusal: () => void,
     deviceGroupScoped = false,
+    review?: DeviceReviewAction,
   ): ReturnType<ReturnType<typeof createBrowserGlobalSearch>> {
     const check = (headers?: Headers) => {
       signal.throwIfAborted()
@@ -629,6 +798,7 @@ export function createDefaultBrowserGlobalSearch() {
     const search = createBrowserGlobalSearch({
       devices: owner,
       mdm: owner,
+      actionReads: owner,
       ade: owner.ade,
       groups: createDeviceGroupsAPI({ fetch: request }),
       packages: owner,
@@ -654,7 +824,13 @@ export function createDefaultBrowserGlobalSearch() {
           }
 
     check()
-    const reply = await search(query, capabilities, signal, deviceGroupScoped)
+    const reply = await search(
+      query,
+      capabilities,
+      signal,
+      deviceGroupScoped,
+      review,
+    )
     check()
     return { ...reply, loadMoreDevices: bindPage(reply.loadMoreDevices) }
   }

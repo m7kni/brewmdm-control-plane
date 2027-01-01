@@ -10718,6 +10718,7 @@ async function installVerifiedMac(
     readonly ade?: boolean
     readonly inventoryAvailable?: boolean
     readonly shutdownAvailable?: boolean
+    readonly syncAvailable?: boolean
     readonly enrolmentId?: string
   } = {},
 ) {
@@ -10740,6 +10741,7 @@ async function installVerifiedMac(
     actions: mdmDetailFixture.actions.map((item) =>
       item.action === 'restart' ||
       (options.shutdownAvailable && item.action === 'shutdown') ||
+      (options.syncAvailable && item.action === 'declarative-sync') ||
       (options.inventoryAvailable && item.action === 'inventory')
         ? { ...item, available: true, reason: null }
         : item,
@@ -13635,6 +13637,231 @@ for (const width of [1440, 390]) {
     await expect(page).toHaveURL(`${localOrigin}/devices/enrolment/automated`)
   })
 }
+
+test('search action review requires a device choice and opens existing MDM confirmations', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await seedSearchProof(page)
+  const name = 'Atlas lab Mac'
+  const enrolment = {
+    ...mdmDetailFixture.enrolment,
+    enrolmentId: '90909090-9090-4090-8090-909090909090',
+    deviceName: name,
+    platform: 'macos',
+    modelFamily: 'Mac',
+  }
+  const unavailable = {
+    ...enrolment,
+    enrolmentId: '80808080-8080-4080-8080-808080808080',
+    deviceName: 'Atlas unsupported Mac',
+  }
+  const actions = mdmDetailFixture.actions
+    .filter(({ action }) => action !== 'clear-passcode')
+    .map((item) =>
+      ['lock', 'erase', 'restart', 'declarative-sync'].includes(item.action)
+        ? { ...item, available: true, reason: null }
+        : item,
+    )
+  let writes = 0
+  page.on('request', (request) => {
+    if (
+      request.method() !== 'GET' &&
+      new URL(request.url()).pathname.startsWith('/api/v1/mdm/')
+    )
+      writes++
+  })
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/enrolments',
+    (route) =>
+      route.fulfill({
+        json: { enrolments: [unavailable, enrolment], nextCursor: null },
+      }),
+  )
+  for (const item of [enrolment, unavailable]) {
+    await page.route(
+      (url) => url.pathname === `/api/v1/mdm/enrolments/${item.enrolmentId}`,
+      (route) => {
+        const eligible =
+          item === enrolment
+            ? actions
+            : actions.map((action) => ({
+                ...action,
+                available: false,
+                reason: 'Unsupported target.',
+              }))
+        const base = { enrolment: item, actions: eligible, lostMode: null }
+        return route.fulfill({
+          json:
+            new URL(route.request().url()).searchParams.get('view') ===
+            'eligibility'
+              ? base
+              : {
+                  ...mdmDetailFixture,
+                  ...base,
+                  installedApplications: null,
+                  settingsCommands: null,
+                },
+        })
+      },
+    )
+  }
+  await page.goto('/devices')
+  const trigger = page.getByRole('button', { name: /^Search/u })
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  const input = palette.getByRole('combobox')
+  for (const [word, title] of [
+    ['wipe', `Erase ${name}?`],
+    ['erase', `Erase ${name}?`],
+    ['lock', `Lock ${name}?`],
+    ['retire', `Retire ${name}?`],
+    ['restart', 'Restart device?'],
+    ['sync', 'Request declarative sync?'],
+  ]) {
+    await trigger.click()
+    await input.fill(word!)
+    await expect(palette.getByText('Which device?')).toBeVisible()
+    await input.press('Enter')
+    await expect(palette).toBeVisible()
+    await input.fill(`${word} ${word === 'wipe' ? 'Atlas' : name}`)
+    const result = palette.getByRole('option').filter({ hasText: name })
+    await expect(result).toBeVisible()
+    if (word !== 'retire')
+      await expect(
+        palette.getByRole('option').filter({ hasText: unavailable.deviceName }),
+      ).toHaveCount(0)
+    await expect(palette.getByRole('option', { selected: true })).toHaveCount(0)
+    await input.press('Enter')
+    await expect(palette).toBeVisible()
+    if (word === 'wipe') {
+      await input.press('ArrowDown')
+      await expect(result).toHaveAttribute('aria-selected', 'true')
+      await input.press('Enter')
+    } else {
+      await result.click()
+    }
+    const review = page.getByRole('dialog', { name: title! })
+    await expect(review).toBeVisible()
+    await review.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(review).toHaveCount(0)
+    expect(writes).toBe(0)
+  }
+})
+
+test('search action review offers the FileVault failures view only within fleet scope', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await seedSearchProof(page)
+  await page.goto('/devices')
+  const trigger = page.getByRole('button', { name: /^Search/u })
+  await trigger.click()
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  const input = palette.getByRole('combobox')
+  await input.fill('filevault')
+  const result = palette.getByRole('option', {
+    name: /Macs with FileVault off/u,
+  })
+  await expect(result).toBeVisible()
+  await result.click()
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === '/devices' &&
+      url.searchParams.get('platform') === 'macos' &&
+      url.searchParams.get('compliance') ===
+        'posture.storage-encryption:failing',
+  )
+
+  await installScopedLinkSession(page, true)
+  await page.goto('/devices')
+  await trigger.click()
+  await input.fill('filevault')
+  await expect(result).toHaveCount(0)
+  await input.fill('wipe Atlas')
+  await expect(palette.getByText('Which device?')).toHaveCount(0)
+  await expect(
+    palette.getByRole('option', { name: /Erase Atlas/u }),
+  ).toHaveCount(0)
+})
+
+test('search action review uses the MDM remote operations permission for declarative sync', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await seedSearchProof(page)
+  const { enrolmentId } = await installVerifiedMac(page, {
+    syncAvailable: true,
+  })
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/enrolments',
+    (route) => route.fulfill({ json: { enrolments: [], nextCursor: null } }),
+  )
+  let authority = 'mdm.remote-operations'
+  await page.route('**/api/v1/session', (route) => {
+    const capabilities = ['fleet.read', authority]
+    return route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: {
+        ...owner,
+        role: 'custom',
+        ownerAuthority: false,
+        capabilities,
+        assignments: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            customRoleId: '22222222-2222-4222-8222-222222222222',
+            limited: false,
+            capabilities,
+          },
+        ],
+      },
+    })
+  })
+  const sent: unknown[] = []
+  const commandUuid = '55555555-5555-4555-8555-555555555555'
+  await page.route(
+    `**/api/v1/mdm/enrolments/${enrolmentId}/declarative-management/sync`,
+    (route) => {
+      sent.push(route.request().postDataJSON())
+      return route.fulfill({
+        status: 202,
+        json: {
+          enrolmentId,
+          commandUuid,
+          requestedAt: activationAt,
+          declarationsToken: 'a'.repeat(64),
+          state: 'queued',
+        },
+      })
+    },
+  )
+  const chooseSync = async () => {
+    await page.goto('/devices')
+    await page.getByRole('button', { name: /^Search/u }).click()
+    const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+    await palette.getByRole('combobox').fill('sync ' + device.name)
+    return palette
+      .getByRole('option')
+      .filter({ hasText: 'Sync ' + device.name })
+  }
+  await (await chooseSync()).click()
+  const dialog = page.getByRole('dialog', { name: 'Request declarative sync?' })
+  await expect(dialog).toContainText(enrolmentId)
+  expect(sent).toEqual([])
+  await dialog
+    .getByRole('button', { name: 'Request declarative sync', exact: true })
+    .click()
+  await expect(page.getByText(/Request accepted into the queue/u)).toBeVisible()
+  expect(sent).toEqual([{}])
+
+  authority = 'operations.create'
+  const unavailable = await chooseSync()
+  await expect(
+    page.getByRole('dialog', { name: 'Search BrewMDM' }).getByRole('status'),
+  ).toHaveText(/^\d+ results?/u)
+  await expect(unavailable).toHaveCount(0)
+  expect(sent).toEqual([{}])
+})
 
 test('global search polish resolves operator terms and ranks visible names above history', async ({
   page,
@@ -22862,3 +23089,287 @@ for (const theme of ['light', 'dark'] as const) {
         .toHaveCount(1, { timeout: 1500 })
   })
 }
+
+test('search action review opens the verified Mac and rechecks the link before any command', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await seedSearchProof(page)
+  const { proof, enrolmentId } = await installVerifiedMac(page)
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/enrolments',
+    (route) => route.fulfill({ json: { enrolments: [], nextCursor: null } }),
+  )
+  const keys: string[] = []
+  const writes: string[] = []
+  await page.route(
+    (url) => url.pathname.startsWith('/api/v1/'),
+    (route) => {
+      const request = route.request()
+      if (request.method() === 'GET') return route.fallback()
+      writes.push(new URL(request.url()).pathname)
+      keys.push(request.headers()['idempotency-key'] ?? '')
+      return route.abort('failed')
+    },
+  )
+  await page.goto('/devices')
+  const search = async () => {
+    await page.getByRole('button', { name: /^Search/u }).click()
+    const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+    const input = palette.getByRole('combobox')
+    await input.fill('restart ' + device.name)
+    return {
+      palette,
+      input,
+      result: palette
+        .getByRole('option')
+        .filter({ hasText: 'Restart ' + device.name }),
+    }
+  }
+  const { palette, input, result } = await search()
+  await expect(result).toBeVisible()
+  await input.press('Enter')
+  await expect(palette).toBeVisible()
+  await result.click()
+  const dialog = page.getByRole('dialog', { name: 'Restart device?' })
+  await expect(dialog).toBeVisible()
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/devices/' + device.id,
+  )
+  await expect(
+    page.getByRole('list', { name: 'Connections' }).getByRole('listitem'),
+  ).toHaveCount(2)
+  await expect(dialog).toContainText(enrolmentId)
+  expect(writes).toEqual([])
+  const submit = dialog.getByRole('button', { name: 'Restart', exact: true })
+  proof.reverse = undefined
+  await submit.click()
+  await expect(dialog.getByRole('status')).toContainText(
+    'could not be verified',
+  )
+  expect(writes).toEqual([])
+  proof.reverse = device.id
+  await submit.click()
+  await expect(dialog.getByRole('status')).toContainText(
+    'The queue result is unknown.',
+  )
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page
+    .locator('header.device-record__summary')
+    .getByRole('button', { name: 'Actions', exact: true })
+    .click()
+  await page
+    .getByRole('button', { name: 'Refresh device', exact: true })
+    .click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('list', { name: 'Connections' })).toBeVisible()
+  await (await search()).result.click()
+  await expect(dialog.getByRole('status')).toContainText(
+    'The queue result is unknown. Retrying uses the same request.',
+  )
+  expect(keys).toHaveLength(1)
+  await submit.click()
+  await expect.poll(() => keys.length).toBe(2)
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+  expect(writes).toEqual(
+    Array(2).fill(
+      '/api/v1/mdm/enrolments/' + enrolmentId + '/remote-operations',
+    ),
+  )
+})
+
+for (const result of ['immediate reply', 'late reply', 'lost reply'] as const) {
+  test(`a search retirement review keeps its agent receipt and stays closed after pairing returns (${result})`, async ({
+    page,
+  }) => {
+    await installConsole(page, { signedInOwner: true })
+    await seedSearchProof(page)
+    const { proof, enrolmentId } = await installVerifiedMac(page)
+    await page.route(
+      (url) => url.pathname === '/api/v1/mdm/enrolments',
+      (route) => route.fulfill({ json: { enrolments: [], nextCursor: null } }),
+    )
+    const lostReply = result === 'lost reply'
+    let releaseReceipt: () => void = () => {}
+    const delayedReceipt = new Promise<void>((resolve) => {
+      releaseReceipt = resolve
+    })
+    const keys: string[] = []
+    await page.route('**/api/v1/mdm/enrolment-retirements', async (route) => {
+      expect(route.request().method()).toBe('POST')
+      const firstRequest = keys.length === 0
+      expect(route.request().postDataJSON()).toEqual(
+        firstRequest ? { enrolmentId } : { enrolmentId, receiptOnly: true },
+      )
+      keys.push(route.request().headers()['idempotency-key'] ?? '')
+      proof.enrolmentState = 'retired'
+      proof.reverse = undefined
+      if (lostReply && firstRequest) return route.abort('failed')
+      if (result === 'late reply') await delayedReceipt
+      return route.fulfill({
+        json: {
+          schemaVersion: 1,
+          receipt: {
+            retirementId: '55555555-5555-4555-8555-555555555555',
+            retiredByOwnerUserId: owner.userId,
+            retiredAt: '2026-10-25T09:00:00Z',
+            targetEnrolmentId: enrolmentId,
+            enrolmentIds: [enrolmentId],
+            publicState: 'retired',
+            identityDisposition: 'retired-enrolment-denied',
+            identityCount: 1,
+            lineageCount: 1,
+            parkedCommandCount: 0,
+          },
+        },
+      })
+    })
+    const chooseDevice = async () => {
+      await page.getByRole('button', { name: /^Search/u }).click()
+      const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+      await palette.getByRole('combobox').fill('retire ' + device.name)
+      await palette
+        .getByRole('option')
+        .filter({ hasText: 'Retire ' + device.name })
+        .click()
+    }
+    await page.goto('/devices')
+    await chooseDevice()
+    const dialog = page.getByRole('dialog', { name: /^Retire /u })
+    await expect(dialog).toContainText(enrolmentId)
+    await expect(page).toHaveURL(
+      (url) => url.pathname === '/devices/' + device.id,
+    )
+    expect(keys).toHaveLength(0)
+    try {
+      await dialog
+        .getByRole('button', { name: 'Retire enrolment', exact: true })
+        .click()
+      if (result === 'late reply') {
+        await expect.poll(() => keys.length).toBe(1)
+        await page.evaluate(() =>
+          document.dispatchEvent(new Event('visibilitychange')),
+        )
+        await expect(dialog).toBeHidden()
+        await expect(
+          page.getByRole('status', { name: 'MDM lifecycle receipt' }),
+        ).toHaveCount(0)
+      }
+    } finally {
+      releaseReceipt()
+    }
+    if (lostReply) {
+      await expect(dialog.getByRole('alert')).toContainText(/outcome.*unknown/u)
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event('visibilitychange')),
+      )
+      await expect(dialog).toBeHidden()
+      const recovery = page.getByRole('region', {
+        name: 'Check MDM retirement receipt',
+      })
+      await expect(recovery).toContainText(enrolmentId)
+      expect(keys).toHaveLength(1)
+      await recovery.getByRole('button', { name: 'Check receipt' }).click()
+    }
+    const receipt = page.getByRole('status', { name: 'MDM lifecycle receipt' })
+    await expect(receipt).toContainText(enrolmentId)
+    await expect(receipt).toContainText('Enrolment retired.')
+    await expect(
+      page.getByRole('region', { name: 'MDM record evidence' }),
+    ).toHaveCount(0)
+    await expect(dialog).toBeHidden()
+    const requestCount = lostReply ? 2 : 1
+    expect(keys).toHaveLength(requestCount)
+    expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/u)
+    if (lostReply) expect(keys[1]).toBe(keys[0])
+    const homebrewSummary = page
+      .getByRole('complementary', { name: 'Device summary' })
+      .filter({ hasText: 'Homebrew policy' })
+    await expect(
+      homebrewSummary.getByText('Homebrew inventory', { exact: true }),
+    ).toBeVisible()
+
+    proof.enrolmentState = 'active'
+    proof.reverse = device.id
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange')),
+    )
+    await expect(page.getByRole('list', { name: 'Connections' })).toBeVisible()
+    await expect(receipt).toContainText('Enrolment retired.')
+    await expect(dialog).toHaveCount(0)
+    await expect(
+      homebrewSummary.getByText('Homebrew policy', { exact: true }),
+    ).toBeVisible()
+    expect(keys).toHaveLength(requestCount)
+    await chooseDevice()
+    await expect(dialog).toContainText(enrolmentId)
+    expect(keys).toHaveLength(requestCount)
+  })
+}
+
+test('search action review refuses missing or changed Mac proof and a role without the action', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await seedSearchProof(page)
+  const { proof } = await installVerifiedMac(page)
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/enrolments',
+    (route) => route.fulfill({ json: { enrolments: [], nextCursor: null } }),
+  )
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (
+      request.method() !== 'GET' &&
+      new URL(request.url()).pathname.startsWith('/api/v1/')
+    )
+      writes.push(request.url())
+  })
+  const search = async () => {
+    await page.goto('/devices')
+    await page.getByRole('button', { name: /^Search/u }).click()
+    const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+    await palette.getByRole('combobox').fill('restart ' + device.name)
+    return palette
+  }
+  proof.reverse = undefined
+  let palette = await search()
+  await expect(palette.getByRole('status')).toHaveText(/^0 results/u)
+  await expect(palette.getByRole('option')).toHaveCount(0)
+  proof.reverse = device.id
+  palette = await search()
+  const result = palette
+    .getByRole('option')
+    .filter({ hasText: 'Restart ' + device.name })
+  await expect(result).toBeVisible()
+  proof.reverse = undefined
+  await result.click()
+  await expect(
+    page.getByText(/No unique verified MDM connection/u),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('dialog', { name: 'Restart device?' }),
+  ).toHaveCount(0)
+  proof.reverse = device.id
+  // A later successful poll restores the connection, never the stale choice.
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange')),
+  )
+  await expect(page.getByRole('list', { name: 'Connections' })).toBeVisible()
+  await expect(
+    page
+      .getByRole('region', { name: 'MDM record evidence' })
+      .getByRole('button', { name: 'MDM actions', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'false')
+  await expect(
+    page.getByRole('dialog', { name: 'Restart device?' }),
+  ).toHaveCount(0)
+  await installScopedLinkSession(page, true)
+  palette = await search()
+  await expect(palette.getByRole('status')).toHaveText(/\d+ results?/u)
+  await expect(
+    palette.getByRole('option').filter({ hasText: 'Restart ' + device.name }),
+  ).toHaveCount(0)
+  expect(writes).toEqual([])
+})
