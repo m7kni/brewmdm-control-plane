@@ -148,7 +148,7 @@ Review the current Homebrew breach and preview the clearance for this device. Re
     - `Sec-Fetch-Site` (header, required). Fixed value: `same-origin`
     - `X-CSRF-Token` (header, required)
     - `deviceId` (path, required)
-- Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Breach or device unavailable; 503 Unavailable.
+- Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Breach or device unavailable; 409 Conflict; 503 Unavailable.
 
 ## `POST /api/v1/devices/{deviceId}/compliance/homebrew/breach/clear`
 

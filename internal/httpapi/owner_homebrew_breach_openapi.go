@@ -36,13 +36,12 @@ func addHomebrewBreachOpenAPI(_ map[string]any, paths map[string]any) {
 	}
 	read["parameters"] = headers
 	write["parameters"] = append(append([]map[string]any{}, headers...), map[string]any{"name": "Origin", "in": "header", "required": true, "schema": text})
-	delete(read["responses"].(map[string]any), "409")
 	for _, op := range []map[string]any{read, write} {
 		op["responses"].(map[string]any)["404"] = map[string]any{"description": "Breach or device unavailable"}
 	}
 	errors := map[string]string{"400": "invalid-request", "401": "unauthorized", "403": "forbidden", "404": "not-found", "503": "unavailable"}
-	addOpenAPIErrorSchemas(read, errors)
 	errors["409"] = "invalid-state"
+	addOpenAPIErrorSchemas(read, errors)
 	addOpenAPIErrorSchemas(write, errors)
 	paths[string(obs.RouteOwnerHomebrewBreach)] = map[string]any{"get": read}
 	paths[string(obs.RouteOwnerHomebrewBreachClearance)] = map[string]any{"post": write}
