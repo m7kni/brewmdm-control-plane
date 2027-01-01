@@ -184,6 +184,12 @@ const sortedDisplayPageSize = 25
 const incrementalDisplayPageSize = 100
 const sourceDepthParameters = ['agentPages', 'mdmPages', 'adePages'] as const
 
+function withoutSourceDepth(current: URLSearchParams) {
+  const next = new URLSearchParams(current)
+  for (const key of sourceDepthParameters) next.delete(key)
+  return next
+}
+
 function sourceDepth(
   parameters: URLSearchParams,
   key: (typeof sourceDepthParameters)[number],
@@ -1016,19 +1022,31 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     link.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   })
   const triage = searchParameters.get('view') === 'triage'
-  const restoreAgentPages = sourceDepth(searchParameters, 'agentPages')
-  const restoreMDMPages = sourceDepth(searchParameters, 'mdmPages')
-  const restoreADEPages = sourceDepth(searchParameters, 'adePages')
+  // The new first pages can arrive before the router commits the replacement
+  // URL. Retire this entry's old depths in the same update as the refresh.
+  // A later navigation (including Back) still restores its own page depths.
+  const [{ secondaryRefresh, resetEntry }, setRefresh] = useState<{
+    secondaryRefresh: number
+    resetEntry?: string
+  }>({ secondaryRefresh: 0 })
+  const restoreDepth = (key: (typeof sourceDepthParameters)[number]) =>
+    resetEntry === location.key ? 1 : sourceDepth(searchParameters, key)
+  const restoreAgentPages = restoreDepth('agentPages')
+  const restoreMDMPages = restoreDepth('mdmPages')
+  const restoreADEPages = restoreDepth('adePages')
   // Store depth, never the server's opaque cursors or any device response.
   const rememberNextPage = (
     key: (typeof sourceDepthParameters)[number],
     currentPages: number,
   ) => {
     const pages = Math.min(currentPages + 1, agentPageLimit)
-    if (pages <= sourceDepth(searchParameters, key)) return
+    if (pages <= restoreDepth(key)) return
     setSearchParameters(
       (current) => {
-        const next = new URLSearchParams(current)
+        const next =
+          resetEntry === location.key
+            ? withoutSourceDepth(current)
+            : new URLSearchParams(current)
         next.set(key, String(pages))
         return next
       },
@@ -1123,7 +1141,6 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       hasCapability('device.destructive') ||
       hasCapability('device-groups.manage'))
   const showHidden = searchParameters.get('showHidden') === '1'
-  const [secondaryRefresh, setSecondaryRefresh] = useState(0)
   // Filters may hide checked rows. An authority change, group change, or
   // explicit refresh discards the selection and any open review.
   const selectionScope = JSON.stringify([
@@ -2107,18 +2124,14 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const reloadAll = async () => {
     if (!currentFleetRead()) return
     if (sourceDepthParameters.some((key) => searchParameters.has(key)))
-      setSearchParameters(
-        (current) => {
-          const next = new URLSearchParams(current)
-          for (const key of sourceDepthParameters) next.delete(key)
-          return next
-        },
-        { replace: true },
-      )
+      setSearchParameters(withoutSourceDepth, { replace: true })
     if (groupID !== null) groupScope.reload()
     // Older MDM reads may still be settling; they cannot populate the new cache.
     setMDMTargetCache(new Map())
-    setSecondaryRefresh((current) => current + 1)
+    setRefresh((current) => ({
+      secondaryRefresh: current.secondaryRefresh + 1,
+      resetEntry: location.key,
+    }))
     if (canShowFleetWideEvidence) postureQuery.reload()
     if (canShowFleetWideEvidence && !triage && !linuxOnly)
       waveTotalsQuery.reload()

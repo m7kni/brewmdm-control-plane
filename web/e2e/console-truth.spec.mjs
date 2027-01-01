@@ -2731,3 +2731,36 @@ test('scoped office operator opens Library > Scripts, sees approved revision wit
   expect(draftStatus).toBe(404)
   expect(createStatus).toBe(403)
 })
+
+for (const [href, name] of [
+  ['/software', 'Fleet packages'],
+  ['/compliance/os-updates', 'Enforce-latest cohorts'],
+]) {
+  for (const [width, height, theme] of [
+    [1280, 800, 'dark'],
+    [1440, 900, 'light'],
+  ]) {
+    test(`populated ${name} fits the laptop at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto(href)
+      const table = page.getByRole('table', { name, exact: true })
+      const row = table
+        .locator('tbody tr')
+        .filter({ has: page.locator('td:nth-child(2)') })
+        .first()
+      await expect(row).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      const layout = await row.evaluate((element) => {
+        const bounds = element.getBoundingClientRect()
+        const viewport = element.closest('[data-slot="table-container"]')
+        return {
+          first: bounds.top,
+          clipped: viewport.scrollWidth - viewport.clientWidth,
+        }
+      })
+      expect.soft(layout.first).toBeLessThanOrEqual(width === 1440 ? 200 : 220)
+      expect(layout.clipped).toBe(0)
+    })
+  }
+}
