@@ -16129,8 +16129,28 @@ test('Library shows an Operator layered profile counts and declaration evidence 
       true,
     )
   })
-  await test.step('the overflowing Configuration table shows the hint and right scroll cue', async () => {
+  await test.step('phone cards show all configuration details without scrolling sideways', async () => {
     await page.setViewportSize({ width: 320, height: desktop.height })
+    const cells = profileRow.getByRole('cell')
+    await expect(cells).toHaveCount(9)
+    for (const cell of await cells.all()) {
+      await expect(cell).toBeVisible()
+      const box = await cell.boundingBox()
+      expect(box!.x).toBeGreaterThanOrEqual(0)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(320)
+    }
+    const scroller = configurations.locator('..')
+    expect(
+      await scroller.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBe(0)
+    await expect(
+      profileRow.getByRole('link', {
+        name: 'Delivery evidence for Fixture layered profile',
+      }),
+    ).toBeVisible()
+  })
+  await test.step('the overflowing Configuration table shows the hint and right scroll cue', async () => {
+    await page.setViewportSize({ width: 640, height: desktop.height })
     const scroller = configurations.locator('..')
     await expect(scroller).toHaveAttribute('tabindex', '0')
     await expectHorizontalScrollHint(scroller)
