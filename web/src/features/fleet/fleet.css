@@ -1108,6 +1108,17 @@ html:is([data-density='compact'], [data-density='dense']) main:has(.fleet-invent
     padding-inline-start: 0;
   }
 
+  .fleet-inventory .fleet-table [data-label='Status'] .ui-badge {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding-inline: var(--space-1);
+  }
+
+  .fleet-inventory .fleet-table [data-label='Status'] .ui-badge__dot {
+    flex-shrink: 0;
+  }
+
   .fleet-inventory .fleet-table tr:has(.fleet-table__card-toggle[aria-expanded='false'])
     > td[data-label]:not(.console-table__primary, [data-label='select' i], [data-label='Status'], [data-label='Management'], [data-label='Last seen']) {
     display: none;

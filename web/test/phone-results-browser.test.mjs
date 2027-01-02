@@ -215,6 +215,14 @@ for (const colorScheme of ['light', 'dark'])
           table.getByText('MDM only', { exact: true }).first(),
         ).toBeVisible()
         await fits(t, table, 2)
+        const overlap = await table
+          .locator('td[data-label="Status"]')
+          .evaluateAll((cells) =>
+            cells
+              .filter((cell) => cell.scrollWidth > cell.clientWidth + 1)
+              .map((cell) => cell.textContent),
+          )
+        assert.deepEqual(overlap, [], 'status must fit before the next field')
         const first = table.getByRole('row').filter({ hasText: devices[0] })
         await first.getByRole('button', { name: 'Show details' }).click()
         await expect(first.getByText('Current facts')).toBeVisible()
