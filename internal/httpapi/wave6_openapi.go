@@ -239,6 +239,7 @@ func addOwnerDashboardOpenAPI(document map[string]any) {
 		"dailyHistory": map[string]any{"$ref": "#/components/schemas/FleetTrendHistoryV1", "description": "Daily UTC device liveness, plus open findings only with vulnerabilities.read. Omitted when history is unavailable."},
 	})
 	declaration := closedOpenAPIObject([]string{"enrolmentId", "device", "name", "class", "identifier", "observedAt"}, map[string]any{
+		"focusKey":    declarationFocusKeySchema(),
 		"enrolmentId": map[string]any{"type": "string", "format": "uuid"}, "device": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"},
 		"class": map[string]any{"enum": []string{"configuration", "activation", "asset", "management"}}, "identifier": map[string]any{"type": "string", "maxLength": statusfacts.DeclarationEvidenceIdentifierChars}, "observedAt": map[string]any{"type": "string", "format": "date-time"},
 	})

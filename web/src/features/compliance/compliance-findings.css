@@ -18,3 +18,8 @@
     grid-column: 1 / -1;
   }
 }
+
+.compliance-findings .compliance-failure-count {
+  color: var(--color-status-fail);
+  font-weight: var(--font-weight-semibold);
+}

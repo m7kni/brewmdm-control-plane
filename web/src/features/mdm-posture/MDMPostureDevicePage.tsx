@@ -355,6 +355,7 @@ function DevicePostureRead({
 }) {
   const location = useLocation()
   const section = useRef<HTMLElement>(null)
+  const missingObservation = useRef<HTMLDivElement>(null)
   const active = useRef(false)
   const canOpenPosture = consoleLinkVisible('mdm-posture', useCapabilities())
   const mayRunScripts = useCapability('scripts.run')
@@ -370,7 +371,10 @@ function DevicePostureRead({
   const candidateKey = fragment.startsWith(declarationFocusPrefix)
     ? fragment.slice(declarationFocusPrefix.length)
     : null
-  const focusKey = isDeclarationFocusKey(candidateKey) ? candidateKey : null
+  // Linked Macs also render an agent posture panel. Only the enrolment read
+  // can attest to an enrolment's declaration observation.
+  const focusKey =
+    nativeRecord && isDeclarationFocusKey(candidateKey) ? candidateKey : null
   const evidence =
     read === 'ready' && view?.device.enrolmentId === lookupId
       ? view.invalidDeclaration
@@ -386,11 +390,12 @@ function DevicePostureRead({
     } else if (
       id.startsWith('posture-result-') ||
       id === deviceExceptionsAnchor ||
-      focusedEvidence !== undefined
+      (focusKey !== null && read === 'ready')
     ) {
-      document.getElementById(id)?.scrollIntoView()
+      const target = document.getElementById(id) ?? missingObservation.current
+      target?.scrollIntoView()
     }
-  }, [location.hash, view, focusedEvidence])
+  }, [location.hash, view, focusKey, read])
 
   const load = useCallback(async () => {
     if (!active.current) return
@@ -564,9 +569,13 @@ function DevicePostureRead({
       ) : null}
       {read === 'ready' && focusKey !== null ? (
         focusedEvidence === undefined ? (
-          <p role="status">
-            This declaration observation is no longer available.
-          </p>
+          <div ref={missingObservation} role="status">
+            <p>This declaration observation is no longer available.</p>
+            <p>
+              The report may have changed or the issue may have cleared. Check
+              the current invalid items before acting.
+            </p>
+          </div>
         ) : (
           <section id={fragment}>
             <h3>Declaration evidence</h3>

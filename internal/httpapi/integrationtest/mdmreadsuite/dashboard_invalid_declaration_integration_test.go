@@ -218,6 +218,10 @@ VALUES($1,'long-declaration-fixture','long-declaration-fixture','device',true,1,
 	// The budget excludes the evidence but retains the rest of each response.
 	// Leave room for fractional-second timestamp lengths to change on readback.
 	originalRouter := f.router
+	var reportedPage ownerread.InvalidDeclarationPage
+	fullPage := read(reports+"1", &reportedPage)
+	f.router = mount(uint64(len(fullPage))-1, 0)
+	checkFocus(1, "")
 	f.router = mount(uint64(len(body))-32, uint64(len(strings.TrimSpace(detailBody)))-32)
 	for _, comparison := range []struct{ path, full, optional string }{
 		{dashboard, body, "firstInvalid"}, {postureDetail, detailBody, "invalidDeclaration"},

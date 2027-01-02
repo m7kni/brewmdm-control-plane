@@ -9402,7 +9402,7 @@ test('Dashboard opens only the matching declaration observation on the device re
   await page.getByRole('link', { name: 'Back to results' }).click()
   await expect(table).toContainText('Office certificate')
   await expect(table).not.toContainText('Office Wi-Fi')
-  await page.getByRole('link', { name: 'Back to Overview' }).click()
+  await page.getByRole('link', { name: 'Back to Home', exact: true }).click()
   const action = page.getByRole('link', {
     name: 'Open declaration evidence',
     exact: true,

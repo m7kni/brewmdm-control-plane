@@ -4,11 +4,13 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	mdminventory "github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
+	"github.com/m7kni/brewmdm-control-plane/internal/posture"
 )
 
 // The summary and its investigation count status items, not assignments or
@@ -53,6 +55,7 @@ type InvalidDeclarationRow struct {
 	Class       string    `json:"class"`
 	Identifier  string    `json:"identifier"`
 	ObservedAt  time.Time `json:"observedAt"`
+	FocusKey    string    `json:"focusKey,omitempty"`
 }
 type InvalidDeclarationPage struct {
 	Total int64                   `json:"total"`
@@ -67,10 +70,11 @@ func (service *Service) InvalidDeclarations(ctx context.Context, session auth.Se
 		}
 		rows, err := tx.Query(ctx, dashboardDeclarations+`,
    page AS (SELECT * FROM named `+declarationOrder+` LIMIT $1 OFFSET $2)
-   SELECT page.id::text,COALESCE(NULLIF(btrim(endpoint.name),''),
+   SELECT page.id,COALESCE(NULLIF(btrim(endpoint.name),''),
      CASE WHEN jsonb_typeof(fact.value)='string' THEN NULLIF(btrim(fact.value #>> '{}'),'') END,
      NULLIF(device.model_identifier,''),NULLIF(device.model_family,''),'Enrolled device'),
-     page.name,page.class,left(page.identifier,$3),page.observed_at, (SELECT count(*) FROM invalid)
+     page.name,page.class,left(page.identifier,$3),page.observed_at, (SELECT count(*) FROM invalid),
+     COALESCE(device.platform,''), char_length(page.identifier) <= $3
    FROM page
    JOIN mdm_devices device ON device.device_channel_id=page.device_channel_id
    LEFT JOIN managed_endpoints endpoint ON endpoint.id=page.agent_device_id
@@ -80,10 +84,22 @@ func (service *Service) InvalidDeclarations(ctx context.Context, session auth.Se
 			return err
 		}
 		defer rows.Close()
+		var ids []uuid.UUID
+		var positions []int
 		for rows.Next() {
 			var row InvalidDeclarationRow
-			if err := rows.Scan(&row.EnrolmentID, &row.Device, &row.Name, &row.Class, &row.Identifier, &row.ObservedAt, &page.Total); err != nil {
+			var platform string
+			var whole bool
+			var id uuid.UUID
+			if err := rows.Scan(&id, &row.Device, &row.Name, &row.Class, &row.Identifier, &row.ObservedAt, &page.Total, &platform, &whole); err != nil {
 				return err
+			}
+			row.EnrolmentID = id.String()
+			// active_mdm already restricts the list to enabled device channels.
+			// Posture also requires a supported platform. Never compare a clipped label.
+			if _, supported := posture.PolicyFor(platform); whole && supported {
+				ids = append(ids, id)
+				positions = append(positions, len(page.Items))
 			}
 			row.ObservedAt = row.ObservedAt.UTC()
 			page.Items = append(page.Items, row)
@@ -93,6 +109,16 @@ func (service *Service) InvalidDeclarations(ctx context.Context, session auth.Se
 		}
 		if len(page.Items) == 0 && offset > 0 {
 			return tx.QueryRow(ctx, dashboardDeclarations+" SELECT count(*) FROM invalid").Scan(&page.Total)
+		}
+		evidence, err := statusfacts.InvalidDeclarationRepresentatives(ctx, tx, ids)
+		if err != nil {
+			return err
+		}
+		for i, id := range ids {
+			row := &page.Items[positions[i]]
+			if item := evidence[id]; item != nil && item.Class == row.Class && item.Identifier == row.Identifier && item.ObservedAt.Equal(row.ObservedAt) {
+				row.FocusKey = item.FocusKey
+			}
 		}
 		return nil
 	})
