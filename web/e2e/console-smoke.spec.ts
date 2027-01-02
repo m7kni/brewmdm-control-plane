@@ -14930,6 +14930,41 @@ test('global search polish ranks the full group reply consistently before limiti
   await expect(groupRows.locator('strong')).toHaveText(expected)
 })
 
+test('global search keeps the offered page when a matching group arrives before Enter', async ({
+  page,
+}) => {
+  await installSearchOperator(page)
+  let resolve = () => {}
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/device-groups' &&
+      url.searchParams.get('search') === 'groups',
+    async (route) => {
+      await promise
+      return route.fulfill({ json: { items: [searchGroup], nextCursor: null } })
+    },
+  )
+  await page.goto('/activity')
+  await page.getByRole('button', { name: /^Search/u }).click()
+  const palette = page.getByRole('dialog', { name: 'Search BrewMDM' })
+  const input = palette.getByRole('combobox')
+  const selected = palette.getByRole('option', { selected: true })
+  try {
+    await input.fill('groups')
+    await expect(selected).toHaveText(/Groups.*Devices page/u)
+  } finally {
+    resolve()
+  }
+  await expect(
+    palette.getByRole('option', { name: /Groups group Device group/u }),
+  ).toBeVisible()
+  await input.press('Enter')
+  await expect(page).toHaveURL(`${localOrigin}/devices/groups`)
+})
+
 test('global search polish keeps the keyboard choice through a delayed reply and discards stale replies', async ({
   page,
 }) => {
