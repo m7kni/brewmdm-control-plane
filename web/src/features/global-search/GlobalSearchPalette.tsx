@@ -380,10 +380,21 @@ function SessionPalette({
     selectedKey === null
       ? -1
       : results.findIndex((result) => resultKey(result) === selectedKey)
-  if (selectedKey !== null && selectedIndex === -1) setSelectedKey(null)
-  const activeIndex =
-    review === undefined ? Math.max(selectedIndex, 0) : selectedIndex
+  // Bind Enter to the first result the operator sees for this query, even
+  // before the remote sources answer. Device actions still require a choice.
+  const first = results[0]
+  if (open && review === undefined && selectedKey === null && first) {
+    setSelectedKey(resultKey(first))
+  }
+  const activeIndex = selectedIndex
   const selectedResult = results[activeIndex]
+  const lostSelection = selectedKey !== null && selectedResult === undefined
+  useLayoutEffect(() => {
+    if (open && activeIndex >= 0)
+      document
+        .getElementById(`${listboxId}-option-${activeIndex}`)
+        ?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex, listboxId, open, selectedKey])
   const resultCount = `${results.length} result${results.length === 1 ? '' : 's'}`
   const partialCount =
     review === undefined || results.length > 0
@@ -503,6 +514,9 @@ function SessionPalette({
                   : partial
                     ? `${partialCount}. ${reviewPending ? 'More devices can be checked.' : 'Some results may be missing.'}`
                     : resultCount}
+            {lostSelection && results.length > 0
+              ? ' The previous match is no longer available. Choose another result.'
+              : null}
           </p>
           <div
             className="global-search__results"
