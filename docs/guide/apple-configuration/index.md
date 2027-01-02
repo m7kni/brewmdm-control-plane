@@ -131,6 +131,51 @@ accepted but the latest rollout counts cannot be read, choose **Refresh
 reconciliation** to check progress. If publication cannot be confirmed, check
 published assignments and preview the latest targets before retrying.
 
+### Roll out a configuration in stages
+
+Use **Configuration > Configuration rollouts** to assign an unassigned profile
+or declaration to a canary group first, then to the remaining eligible Macs.
+Both stages must contain eligible devices and have publishable previews with
+only new assignments. The same configuration revision is used for both stages.
+The rollout cannot take over an existing assignment of that configuration.
+It also cannot take over an existing setting or recompose existing privacy
+permission settings on a target. Such a conflict blocks delivery to that device.
+
+Viewing rollouts requires fleet-wide `fleet.read` and `operations.read`.
+Starting a rollout or approving expansion requires a fresh Owner or Admin
+sign-in and those permissions plus `operations.create`. An agent credential
+can read rollouts but cannot start or approve them.
+
+1. Choose **Plan a rollout**, the configuration and a canary group.
+2. Set **Minimum wait in minutes** from 1 to 10080. The default is 60.
+   Set **Maximum canary failure percentage** from 0 to 99. The default is 0.
+3. Leave **Expansion approval** at **Wait for approval**, or explicitly choose
+   **Authorise scheduled expansion**. Scheduled expansion can reach the
+   remaining Macs without another approval.
+4. Choose **Preview stages** and review both counts. Choose **Start canary**
+   to publish the canary assignment. If the previews cannot be published,
+   choose **Edit plan**, resolve the targets and preview again.
+
+The control plane halts the rollout if the percentage of failed canary devices
+exceeds the chosen threshold. Expansion also waits until the minimum time has
+passed, every canary has a terminal result and at least one has applied the
+configuration. A waiting device, or stale or missing evidence, does not count
+as applied. A profile needs current installation readback; a declaration
+needs a current report for the accepted revision. **Expansion started** means
+the expansion assignment was published, not that its devices applied it.
+
+Open a rollout and choose **Refresh progress** to see each device as **Waiting**,
+**Applied** or **Failed**. For manual progression, an Owner or Admin chooses
+**Approve expansion** when the rollout shows **Awaiting approval**. If approval
+fails, refresh progress and check that your sign-in is current.
+
+Use **Halted rollouts** to find stopped plans. A rollout can halt because
+canary failures exceed the threshold, the approved configuration revision or
+device scope changed, or the person who authorised scheduled expansion lost
+access. Review the device results, configuration, group membership and
+approver's access as appropriate before planning further work. Halting stops
+expansion; it does not undo the canary assignment.
+
 ### Download a dispatched profile
 
 Open the device's **Configuration** tab and find **Profile delivery history**.
