@@ -23,6 +23,18 @@ func TestCustomRoleCohortPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if preview.SourceRevisionID != "" {
+		t.Fatal("operations-only reader received a library revision")
+	}
+	choices, err := s.Choices(ctx, reader)
+	if err != nil || len(choices.Sources) == 0 {
+		t.Fatalf("read assignment sources: %v", err)
+	}
+	for _, source := range choices.Sources {
+		if source.RevisionID != "" || source.UpdatedAt != nil {
+			t.Fatal("operations-only reader received library revision details")
+		}
+	}
 	if _, err = s.Publish(ctx, reader, preview.ID, ""); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("publish without operations.create = %v, want forbidden", err)
 	}
