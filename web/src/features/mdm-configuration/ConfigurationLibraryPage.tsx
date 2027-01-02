@@ -165,6 +165,7 @@ function libraryColumns(
             title={deploymentText(item)}
             aria-label={`Delivery evidence for ${displayName(item)}`}
           >
+            <span className="sm:hidden">Delivery evidence · </span>
             {item.targets.total}
             <span className="sr-only">
               {' '}
@@ -219,6 +220,7 @@ function libraryColumns(
     {
       key: 'name',
       header: 'Name',
+      primary: true,
       sortKey: 'name',
       render: (item) => (
         <Link to={detailPath(item)} state={{ librarySearch }}>
@@ -522,7 +524,26 @@ function LibraryFilters({
         value={query}
         onChange={(event) => onChange({ search: event.target.value })}
       />
-      <div className="flex flex-wrap" role="group" aria-label="Kind">
+      <NativeSelect
+        aria-label="Configuration kind"
+        className="flex-1 sm:hidden"
+        value={view.kind}
+        onChange={(event) =>
+          onChange({
+            kind:
+              kindFilters.find(
+                (option) => option === event.currentTarget.value,
+              ) ?? 'All',
+          })
+        }
+      >
+        {kindFilters.map((option) => (
+          <option key={option} value={option}>
+            {option === 'All' ? 'All kinds' : option}
+          </option>
+        ))}
+      </NativeSelect>
+      <div className="hidden flex-wrap sm:flex" role="group" aria-label="Kind">
         {kindFilters.map((option) => (
           <PublishedButton
             key={option}
@@ -541,7 +562,7 @@ function LibraryFilters({
       </label>
       <NativeSelect
         id="configuration-state"
-        className="sm:w-40"
+        className="flex-1 sm:w-40 sm:flex-none"
         value={view.state ?? ''}
         onChange={(event) =>
           onChange({
@@ -557,7 +578,7 @@ function LibraryFilters({
           </option>
         ))}
       </NativeSelect>
-      <span className="ml-auto font-mono text-xs text-ink-muted">
+      <span className="ml-auto basis-full font-mono text-xs text-ink-muted sm:basis-auto">
         {total === undefined
           ? 'Loading…'
           : libraryCountText(shown, total, view.sort)}
@@ -593,6 +614,7 @@ function LoadedLibrary({
       ) : null}
       <Table
         caption="Configurations"
+        layout="cards"
         columns={libraryColumns(groups, librarySearch, platforms, detailed)}
         rows={rows}
         rowKey={(item) => `${item.kind}:${item.id}`}
