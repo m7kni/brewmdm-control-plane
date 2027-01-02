@@ -8187,6 +8187,92 @@ test('Mac agent setup and Pre-authorisations stay out of a non-Owner session', a
   expect(ownerReads).toEqual([])
 })
 
+test('Mac enrolment handoff keeps the platform and copies only the sign-in address', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: { 'Set-Cookie': csrfCookie },
+      json: {
+        ...owner,
+        capabilities: [
+          ...owner.capabilities,
+          'device.approve',
+          'mdm.enrolment-links.manage',
+        ],
+      },
+    }),
+  )
+  const writes: string[] = []
+  await page.route('**/api/v1/mdm/enrolment-links*', (route) => {
+    if (route.request().method() !== 'GET')
+      writes.push(route.request().method())
+    return route.fulfill({
+      json: { items: [], next: null, observedAt: activationAt },
+    })
+  })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/devices/enrolment')
+  const content = page.locator('#console-content')
+  await content
+    .getByRole('link', { name: 'Already in use', exact: true })
+    .click()
+  await content.getByRole('link', { name: 'Mac', exact: true }).click()
+  const copy = content.getByRole('button', { name: 'Copy address' })
+  await expect(copy).toBeInViewport({ ratio: 1 })
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error('Denied')
+        },
+      },
+    })
+  })
+  await copy.click()
+  await expect(
+    content.getByText(localOrigin + '/enrol', { exact: true }),
+  ).toBeVisible()
+  const values: string[] = []
+  await page.exposeFunction('captureAddress', (value: string) =>
+    values.push(value),
+  )
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: Reflect.get(window, 'captureAddress') },
+    })
+  })
+  await copy.click()
+  await expect(
+    content.getByText('Address copied.', { exact: true }),
+  ).toBeVisible()
+  expect(values).toEqual([localOrigin + '/enrol'])
+  await content
+    .getByRole('link', { name: 'Enrolment links', exact: true })
+    .click()
+  await expect(content.getByRole('combobox', { name: 'Platform' })).toHaveValue(
+    'macOS',
+  )
+  await page.reload()
+  await expect(content.getByRole('combobox', { name: 'Platform' })).toHaveValue(
+    'macOS',
+  )
+  await page.getByRole('link', { name: 'Back to Add a device' }).click()
+  await expect(copy).toBeInViewport({ ratio: 1 })
+  await content
+    .getByRole('link', { name: 'iPhone or iPad', exact: true })
+    .click()
+  await content
+    .getByRole('link', { name: 'Enrolment links', exact: true })
+    .click()
+  await expect(content.getByRole('combobox', { name: 'Platform' })).toHaveValue(
+    'iOS',
+  )
+  expect(writes).toEqual([])
+})
+
 test('Enrolment opens each enrolment work list without starting enrolment', async ({
   page,
 }) => {

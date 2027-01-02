@@ -10,6 +10,9 @@ import {
   type FormEvent,
 } from 'react'
 import { encode } from 'uqr'
+import { Link, useLocation } from 'react-router'
+import { useCapabilities } from '../../auth/CapabilityContext'
+import { addDeviceHref, addDeviceSelectionFromSetup } from './add-device'
 
 import { Button, PageHeader, Panel } from '../../components'
 import { consoleHref } from '../../lib/console-links'
@@ -70,6 +73,10 @@ function EnrolmentLinkQRCode({ url }: { readonly url: string }) {
 
 /** Issue, copy and withdraw links without exposing historic bearer values. */
 export function EnrolmentLinks() {
+  const { pathname, search } = useLocation()
+  const source = addDeviceSelectionFromSetup(pathname, search)
+  const { hasFleetCapability } = useCapabilities()
+  const platform = source?.platform === 'mac' ? 'macOS' : 'iOS'
   const [list, setList] = useState<List>({ status: 'loading' })
   const [cursor, setCursor] = useState<string | null>(null)
   const [expiryChoice, setExpiryChoice] = useState<EnrolmentExpiryChoice>(
@@ -200,9 +207,13 @@ export function EnrolmentLinks() {
       <PageHeader
         title="Enrolment links"
         eyebrow={
-          <Button variant="ghost" href={consoleHref('fleet')}>
-            All devices
-          </Button>
+          source && hasFleetCapability('device.approve') ? (
+            <Link to={addDeviceHref(source)}>Back to Add a device</Link>
+          ) : (
+            <Button variant="ghost" href={consoleHref('fleet')}>
+              All devices
+            </Button>
+          )
         }
         description="Create a link for someone to open in Safari on a Mac, iPhone or iPad. A link's limit counts profile downloads, not completed enrolments."
       />
@@ -216,7 +227,11 @@ export function EnrolmentLinks() {
         >
           <label>
             Platform{' '}
-            <NativeSelect name="platform" defaultValue="iOS">
+            <NativeSelect
+              key={platform}
+              name="platform"
+              defaultValue={platform}
+            >
               <option value="iOS">iPhone or iPad</option>
               <option value="macOS">Mac</option>
             </NativeSelect>

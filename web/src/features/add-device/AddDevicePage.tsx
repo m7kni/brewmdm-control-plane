@@ -4,7 +4,7 @@ import { Link, useLocation, useSearchParams } from 'react-router'
 import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities, useCapability } from '../../auth/CapabilityContext'
 import type { AuthClient } from '../../auth-client'
-import { PageHeader, Panel } from '../../components'
+import { Button, PageHeader, Panel } from '../../components'
 import { DocumentationLink } from '../../components/documentation-link'
 import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { useFragmentScroll } from '../../lib/use-fragment-scroll'
@@ -583,7 +583,22 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
 }
 
 function PortalMethod() {
-  const { appleMDMDisabled } = useCapabilities()
+  const { appleMDMDisabled, hasFleetCapability, hasCapability } =
+    useCapabilities()
+  const [copy, setCopy] = useState<string | null>(null)
+  const copyPage = async () => {
+    const address = new URL(enrolPagePath, window.location.origin).href
+    try {
+      await navigator.clipboard.writeText(address)
+      setCopy('copied')
+    } catch {
+      setCopy(address)
+    }
+  }
+  const offerLink =
+    !appleMDMDisabled &&
+    hasFleetCapability('mdm.enrolment-links.manage') &&
+    visibleEnrolmentHubTabs(hasCapability).some((tab) => tab.id === 'profiles')
   const mayReadSettings = consoleLinkVisible(
     'runtime-settings',
     useCapabilities(),
@@ -595,6 +610,39 @@ function PortalMethod() {
         aria-labelledby="add-device-portal"
       >
         <h2 id="add-device-portal">Let people enrol their own Mac</h2>
+        <p>
+          Share the sign-in page. The person opens it on their Mac and signs in
+          with their work account.
+        </p>
+        <div className="add-device__actions">
+          <Button type="button" onClick={() => void copyPage()}>
+            Copy address
+          </Button>
+          <a className="ui-inline-link" href={enrolPagePath}>
+            Open the Mac enrolment page
+          </a>
+        </div>
+        {copy && (
+          <p role="status">
+            {copy === 'copied' ? (
+              'Address copied.'
+            ) : (
+              <>
+                Copy this address manually.{' '}
+                <code className="break-all">{copy}</code>
+              </>
+            )}
+          </p>
+        )}
+        {offerLink && (
+          <p>
+            For a time-limited MDM profile download,{' '}
+            <EnrolmentWorkLink to={enrolmentLinksHref}>
+              create a Mac enrolment link
+            </EnrolmentWorkLink>
+            .
+          </p>
+        )}
         <p>
           <strong>
             {appleMDMDisabled ? 'Agent only.' : 'Agent, MDM or both.'}
@@ -613,16 +661,6 @@ function PortalMethod() {
           </p>
         ) : null}
         {!appleMDMDisabled && <AppleEnrolmentScope platform="mac" />}
-        <p>
-          Share the page address with the person enrolling the Mac. They open it
-          on that Mac, sign in with their work account and follow the steps for
-          the downloads available to them.
-        </p>
-        <p>
-          <a className="ui-inline-link" href={enrolPagePath}>
-            Open the Mac enrolment page
-          </a>
-        </p>
         {!appleMDMDisabled && (
           <p>
             <Link
