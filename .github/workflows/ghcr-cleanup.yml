@@ -25,7 +25,7 @@ jobs:
     permissions:
       contents: read
       packages: write # delete package versions
-    uses: rknightion/.github/.github/workflows/ghcr-cleanup.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+    uses: rknightion/.github/.github/workflows/ghcr-cleanup.yml@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
     with:
       packages: "brewmdm-control-plane"
       # Keep main-<sha7> edge images for 90 days (the shared default is 7 days).

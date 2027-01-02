@@ -39,7 +39,7 @@ jobs:
       # because the log of a public repository is public.
       - name: Mint a release token for this repository
         id: broker
-        uses: rknightion/.github/.github/actions/broker-token@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/broker-token@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
         with:
           permission-set: release-please-brewmdm-control-plane
           tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}

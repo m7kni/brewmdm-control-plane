@@ -29,12 +29,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/setup-uv@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
       - name: Set up the pinned observer runtime
         run: uv sync --locked --managed-python --no-dev </dev/null
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/setup-just@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
       - name: Exercise discovery, comparisons and issue deduplication offline
         env:
           UV_NO_DEV: '1'
@@ -61,7 +61,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/setup-uv@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
       - name: Set up the pinned observer runtime
         run: uv sync --locked --managed-python --no-dev </dev/null
       - name: Observe immutable revisions and publish review items

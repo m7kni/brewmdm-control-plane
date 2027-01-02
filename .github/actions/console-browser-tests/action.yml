@@ -58,7 +58,7 @@ runs:
         mode: plain
     - name: Install just
       if: ${{ runner.environment == 'github-hosted' }}
-      uses: rknightion/.github/.github/actions/setup-just@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+      uses: rknightion/.github/.github/actions/setup-just@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
     - name: Verify just comes from the runner image
       shell: bash
       run: |
