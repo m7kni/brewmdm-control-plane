@@ -258,10 +258,14 @@ function ExactAuditEvent({
     readonly event: AuditTimelineEvent | null
   } | null>(null)
   const [details, setDetails] = useState<AuditTimelineEvent | null>(null)
+  const fromHome =
+    useLocation().state?.reviewFromHome === 'emergency:' + eventId
   useEffect(() => {
     const controller = new AbortController()
     const settle = (event: AuditTimelineEvent | null) => {
-      if (!controller.signal.aborted) setResult({ sessionIdentity, event })
+      if (controller.signal.aborted) return
+      setResult({ sessionIdentity, event })
+      if (fromHome) setDetails(event)
     }
     void createAuditExportApiClient()
       .timeline(
@@ -284,7 +288,7 @@ function ExactAuditEvent({
         () => settle(null),
       )
     return () => controller.abort()
-  }, [eventId, from, until, sessionIdentity])
+  }, [eventId, from, until, sessionIdentity, fromHome])
   if (result?.sessionIdentity !== sessionIdentity)
     return <DataLoadingState label="Loading audit event" rows={1} />
   const { event } = result
@@ -300,6 +304,7 @@ function ExactAuditEvent({
         <AuditEventDetails
           event={event}
           close={() => setDetails(null)}
+          fromHome={fromHome}
           from={from}
           until={until}
           timelineQuery={timelineQuery}
@@ -430,6 +435,7 @@ function AuditSubject({
 
 function AuditEventDetails({
   event,
+  fromHome = false,
   close,
   timelineQuery,
   from,
@@ -442,6 +448,7 @@ function AuditEventDetails({
   readonly from: string
   readonly until: string
   readonly filterDevice?: (id: string) => void
+  readonly fromHome?: boolean
 }) {
   const canReadOperations = useCapability('operations.read')
   const exact = new URLSearchParams({ eventId: event.id })
@@ -453,16 +460,19 @@ function AuditEventDetails({
       : event.actorDeviceId
   return (
     <CreateDrawer open title="Audit event details" onClose={close}>
-      <dl>
+      <dl className="audit-event-facts">
         <dt>Source</dt>
         <dd>
           {event.localCommandOutcome
             ? 'Reported by the device'
             : 'Audit log record'}
         </dd>
-        <dt>Occurred</dt>
+        <dt>Local time</dt>
         <dd>
-          <Timestamp value={{ kind: 'rfc3339', value: event.occurredAt }} />{' '}
+          <Timestamp value={{ kind: 'rfc3339', value: event.occurredAt }} />
+        </dd>
+        <dt>{event.occurredAt.endsWith('Z') ? 'UTC time' : 'Recorded time'}</dt>
+        <dd>
           <code>{event.occurredAt}</code>
         </dd>
         <dt>Event ID</dt>
@@ -536,6 +546,11 @@ function AuditEventDetails({
         ) : null}
       </dl>
       <EmergencyEventReview eventId={event.id} />
+      {fromHome && (
+        <Link className="ui-inline-link mt-3 inline-block" to="/">
+          Back to Home
+        </Link>
+      )}
       {device ? (
         filterDevice ? (
           <Button

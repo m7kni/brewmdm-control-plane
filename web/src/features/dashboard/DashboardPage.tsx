@@ -1176,7 +1176,20 @@ function AttentionPanel({
     (item) => item.href === undefined && item.emergencyEventId === undefined,
   )
   const renderControl = (item: DashboardAttentionItem) => {
-    if (item.emergencyEventId !== undefined) return null
+    if (item.emergencyEventId !== undefined) {
+      return (
+        item.href && (
+          <Link
+            className="ui-inline-link whitespace-nowrap"
+            to={item.href}
+            state={{ reviewFromHome: item.emergencyEventId }}
+            aria-label={`Review event · ${item.title} · ${item.detail}`}
+          >
+            Review event
+          </Link>
+        )
+      )
+    }
     return snoozes.enabled ? (
       <SnoozeWork item={item} min={snoozes.min} hide={snoozes.hide} />
     ) : null
@@ -1221,7 +1234,12 @@ function AttentionPanel({
           <AttentionTable
             caption="Attention findings"
             items={open}
-            control={snoozes.enabled ? renderControl : undefined}
+            control={
+              snoozes.enabled ||
+              open.some((item) => item.emergencyEventId && item.href)
+                ? renderControl
+                : undefined
+            }
           />
         ) : coverage === null ? (
           <EmptyState
@@ -1758,7 +1776,9 @@ const attentionColumns: readonly TableColumn<DashboardAttentionItem>[] = [
     renderSecondary: (item) => (
       <span className="dashboard-attention__detail">
         {item.detail}
-        {item.actionLabel === undefined || item.href === undefined ? null : (
+        {item.actionLabel === undefined ||
+        item.href === undefined ||
+        item.emergencyEventId !== undefined ? null : (
           <>
             {' '}
             <DashboardLink href={item.href}>{item.actionLabel}</DashboardLink>
