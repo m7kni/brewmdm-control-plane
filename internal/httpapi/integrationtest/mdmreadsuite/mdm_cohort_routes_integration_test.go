@@ -118,7 +118,7 @@ func cohortHTTPCaller(t *testing.T, f agentRouteFixture, service *cohort.Service
 
 func TestCohortAuthenticatedHTTPPreviewPublishAndReconcile(t *testing.T) {
 	t.Parallel()
-	_, _, _, declaration, call := cohortHTTPFixture(t)
+	f, _, _, declaration, call := cohortHTTPFixture(t)
 	var err error
 	capture := func(name string, response *httptest.ResponseRecorder) {
 		t.Helper()
@@ -143,6 +143,16 @@ func TestCohortAuthenticatedHTTPPreviewPublishAndReconcile(t *testing.T) {
 		t.Fatalf("preview=%d body=%s", response.Code, response.Body.String())
 	}
 	capture("preview.fixture.json", response)
+	var wantRevision string
+	if err = f.h.ApplicationPool().QueryRow(f.ctx, `SELECT current_revision_id::text FROM mdm_declarations WHERE id=$1`, declaration).Scan(&wantRevision); err != nil {
+		t.Fatal(err)
+	}
+	var revision struct {
+		ID string `json:"sourceRevisionId"`
+	}
+	if err = json.Unmarshal(response.Body.Bytes(), &revision); err != nil || revision.ID != wantRevision {
+		t.Fatalf("declaration preview revision %q, want %q: %v", revision.ID, wantRevision, err)
+	}
 	var preview cohort.Preview
 	if err = json.Unmarshal(response.Body.Bytes(), &preview); err != nil || !preview.Publishable || preview.Counts.Included != 1 {
 		t.Fatalf("preview=%+v err=%v", preview, err)
@@ -184,6 +194,16 @@ func TestCohortAuthenticatedHTTPPreviewPublishAndReconcile(t *testing.T) {
 		t.Fatalf("sources=%d body=%s", response.Code, response.Body.String())
 	}
 	capture("choices.fixture.json", response)
+	var choices struct {
+		Sources []struct {
+			ID        string    `json:"id"`
+			Revision  string    `json:"revisionId"`
+			UpdatedAt time.Time `json:"updatedAt"`
+		} `json:"sources"`
+	}
+	if err = json.Unmarshal(response.Body.Bytes(), &choices); err != nil || len(choices.Sources) != 1 || choices.Sources[0].ID != declaration.String() || choices.Sources[0].Revision != wantRevision || choices.Sources[0].UpdatedAt.IsZero() {
+		t.Fatalf("source choice does not identify the current declaration revision: %+v, %v", choices, err)
+	}
 	// Keep a server-shaped receipt for browser fixtures; no credential is emitted.
 	t.Logf("real owner HTTP accepted publication: included=%d materialised=%d observed=%d", preview.Counts.Included, publication.Materialised, publication.Observed)
 	if response = call(http.MethodGet, fmt.Sprintf("/api/v1/mdm/cohorts/publications/%s", publication.ID), nil, false); response.Code != 401 {

@@ -18430,6 +18430,168 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+test('configuration rollout distinguishes duplicate choices and reviews frozen devices from the library', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const item = libraryFixture.items[3]
+  const profile = libraryFixture.items[0]
+  const [device] = cohortsChoicesFixture.devices
+  const other = '3194c562-b043-4463-8c38-c7979ca56d19'
+  const canary = '3625b0af-f9b6-4e4a-bbf8-328c150673a1'
+  const expansion = 'f3c6947c-2a68-4f11-b50b-333da4181419'
+  const firstGroup = '824130be-8efa-411a-bbba-19214cdb00ea'
+  const nextGroup = 'ac58bfda-e841-46f2-bcb0-e2cc472762f3'
+  const sources = [profile, libraryFixture.items[4], item].map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    name: 'Example policy',
+    updatedAt: row.updatedAt,
+    revisionId: row.revisionId,
+  }))
+  const groups = [firstGroup, nextGroup].map((id) => ({
+    id,
+    name: 'Pilot',
+    memberCount: 1,
+  }))
+  const cohorts = '/api/v1/mdm/cohorts'
+  await page.route('**/api/v1/mdm/builder/library', (route) =>
+    route.fulfill({ json: libraryFixture }),
+  )
+  await page.route(`**${cohorts}/sources`, (route) =>
+    route.fulfill({
+      json: {
+        ...cohortsChoicesFixture,
+        complete: false,
+        sources,
+        groups,
+        workloads: [],
+        devices: [
+          { ...device, name: 'Pilot Mac' },
+          { ...device, id: other, name: 'Office Mac' },
+        ],
+      },
+    }),
+  )
+  let changed = false
+  const selected: string[] = []
+  await page.route(`**${cohorts}/previews`, (route) => {
+    const [workload] = route.request().postDataJSON().workloads
+    selected.push(workload.sourceId)
+    const pilot = workload.includeGroups[0] === nextGroup
+    return route.fulfill({
+      json: {
+        id: pilot ? canary : expansion,
+        sourceRevisionId:
+          !pilot && changed ? profile.revisionId : item.revisionId,
+        asOf: cohortsPageFixture.asOf,
+        expiresAt: '2026-10-18T21:57:55Z',
+        total: 2,
+        publishable: true,
+        counts: {
+          included: 1,
+          excluded: 1,
+          add: 1,
+          unchanged: 1,
+          unknown: 0,
+          conflicting: 0,
+          change: 0,
+          withdraw: 0,
+        },
+      },
+    })
+  })
+  await page.route(`**${cohorts}/previews/**`, (route) => {
+    const url = new URL(route.request().url())
+    const pilot = url.pathname.endsWith(canary)
+    const more = url.searchParams.get('cursor') === 'next'
+    const enrolmentId = pilot !== more ? device.id : other
+    return route.fulfill({
+      json: {
+        ...cohortsPageFixture,
+        total: 2,
+        complete: more,
+        nextCursor: more ? '' : 'next',
+        items: [
+          {
+            ...cohortsPageFixture.items[0],
+            enrolmentId,
+            deviceId: enrolmentId,
+            class: more ? 'excluded' : 'included',
+            delta: more ? 'unchanged' : 'add',
+            reasons: more
+              ? [
+                  {
+                    code: 'excluded',
+                    sourceId: nextGroup,
+                    revision: '1',
+                    detail: 'Outside the selected stage.',
+                  },
+                ]
+              : [],
+          },
+        ],
+      },
+    })
+  })
+  await page.goto('/library')
+  await page
+    .getByRole('row', { name: /com.example.passcode.eng/u })
+    .getByRole('link', { name: /Plan a rollout/u })
+    .click()
+  const config = page.getByRole('combobox', {
+    name: 'Configuration',
+    exact: true,
+  })
+  await expect(config).toHaveValue(item.id)
+  const group = page.getByRole('combobox', { name: 'Canary group' })
+  for (const [picker, count] of [
+    [config, 3],
+    [group, 2],
+  ] as const) {
+    const options = await picker
+      .locator('option[value]:not([value=""])')
+      .allTextContents()
+    expect(new Set(options).size).toBe(count)
+  }
+  await group.selectOption(nextGroup)
+  await page
+    .getByRole('spinbutton', { name: 'Minimum wait in minutes' })
+    .fill('45')
+  await page.getByRole('button', { name: 'Preview stages' }).click()
+  const review = page.getByRole('region', { name: 'Review rollout' })
+  await expect(review).toContainText(item.revisionId)
+  await expect(review).toContainText('45 minutes')
+  expect(selected).toEqual([item.id, item.id])
+  for (const [name, member, excluded] of [
+    ['Canary devices', 'Pilot Mac', 'Office Mac'],
+    ['Expansion devices', 'Office Mac', 'Pilot Mac'],
+  ]) {
+    await review.getByText(name, { exact: true }).click()
+    const list = review.getByRole('list', { name })
+    await expect(
+      list.getByRole('listitem').filter({ hasText: member }),
+    ).toContainText('Included')
+    await expect(
+      list.getByRole('listitem').filter({ hasText: excluded }),
+    ).toHaveCount(0)
+    await review.getByRole('button', { name: 'Load more' }).click()
+    await expect(
+      list.getByRole('listitem').filter({ hasText: excluded }),
+    ).toContainText('Outside the selected stage.')
+  }
+  await expect(page.getByRole('button', { name: 'Start canary' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Edit plan' }).click()
+  await expect(config).toHaveValue(item.id)
+  await expect(group).toHaveValue(nextGroup)
+  changed = true
+  await page.getByRole('button', { name: 'Preview stages' }).click()
+  await expect(review.getByRole('alert')).toContainText(/revision/iu)
+  await expect(
+    page.getByRole('button', { name: 'Start canary' }),
+  ).toBeDisabled()
+})
+
 test('configuration rollout previews both stages before starting a canary', async ({
   page,
 }) => {
@@ -18478,6 +18640,7 @@ test('configuration rollout previews both stages before starting a canary', asyn
     return route.fulfill({
       json: {
         id: canary ? pilotPreviewId : finalPreviewId,
+        sourceRevisionId: libraryFixture.items[3].revisionId,
         asOf: '2026-10-18T21:42:55Z',
         expiresAt: '2026-10-18T21:57:55Z',
         total: count,
