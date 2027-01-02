@@ -31,6 +31,7 @@ import {
 import { commandStateLabels } from './MDMCommandHistory'
 
 export interface EnrolmentCheck {
+  readonly sourceLabel?: string
   readonly id: string
   readonly label: string
   readonly status: StatusWordStatus
@@ -225,6 +226,7 @@ export function enrolmentChecks(
 }
 
 export interface EnrolmentActivityRow {
+  readonly sourceLabel?: string
   readonly id: string
   readonly label: string
   readonly at: string
@@ -367,7 +369,8 @@ export function OverviewSummary({
             {checks.map((check) => (
               <li key={check.id}>
                 <span className="device-record__summary-label">
-                  {check.label}
+                  {check.sourceLabel && <small>{check.sourceLabel} · </small>}
+                  <span>{check.label}</span>
                 </span>
                 <StatusWord status={check.status} label={check.text} />
               </li>
@@ -390,7 +393,8 @@ export function OverviewSummary({
             {activity.map((row) => (
               <li key={row.id}>
                 <span className="device-record__summary-label">
-                  {row.label}
+                  {row.sourceLabel && <small>{row.sourceLabel} · </small>}
+                  <span>{row.label}</span>
                 </span>
                 <Timestamp value={{ kind: 'rfc3339', value: row.at }} />
               </li>
@@ -467,6 +471,6 @@ function fromSource<T extends EnrolmentCheck | EnrolmentActivityRow>(
   return rows.map((row) => ({
     ...row,
     id: source + ':' + row.id,
-    label: source + ' · ' + row.label,
+    sourceLabel: source,
   }))
 }
