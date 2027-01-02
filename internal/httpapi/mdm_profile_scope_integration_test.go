@@ -495,6 +495,40 @@ VALUES($1,$2,'com.example.delivery',$3,$3,true,'imperative','imperative','impera
 			!slices.Equal(scoped.Items[0].LayerAssignments.GroupIDs, []string{partialGroup.String()}) {
 			t.Fatalf("scoped delivery item=%+v", scoped.Items[0])
 		}
+		// None of these four enrolments has a delivery receipt for this profile.
+		// Read the same states as the roll-up, including scoped members only.
+		checkTargets := func(actor profileScopeActor, query string, want map[uuid.UUID]string) {
+			t.Helper()
+			rec := sendProfileScopeHTTP(router, actor, http.MethodGet, "/api/v1/mdm/profile-targets/"+deliveryRev.String()+"?"+query, "")
+			var page struct {
+				Items []struct {
+					EnrolmentID uuid.UUID `json:"enrolmentId"`
+					State       string    `json:"state"`
+				} `json:"items"`
+			}
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &page) != nil || len(page.Items) != len(want) {
+				t.Fatalf("current profile targets %s status=%d body=%s", query, rec.Code, rec.Body.String())
+			}
+			for _, row := range page.Items {
+				if state, ok := want[row.EnrolmentID]; !ok || state != row.State {
+					t.Fatalf("unexpected current target %+v, wanted %v", row, want)
+				}
+				delete(want, row.EnrolmentID)
+			}
+		}
+		checkTargets(owner, "state=all", map[uuid.UUID]string{macDirect: "deployed", macPartial: "failed", macWithdraw: "withdrawing", enrB: "pending"})
+		checkTargets(opA, "state=all", map[uuid.UUID]string{macDirect: "deployed", macPartial: "failed", macWithdraw: "withdrawing"})
+		checkTargets(owner, "state=pending", map[uuid.UUID]string{enrB: "pending"})
+		checkTargets(opA, "state=pending", map[uuid.UUID]string{})
+		checkTargets(owner, "state=pending&cursor="+enrB.String(), map[uuid.UUID]string{})
+		opsRole := seedProfileScopeCustomRole(ctx, t, pool, owner.session.UserID, "History only", authz.OperationsRead)
+		ops := seedProfileScopeActor(ctx, t, h, "custom", &opsRole)
+		basePath := "/api/v1/mdm/profile-targets/" + deliveryRev.String()
+		for query, want := range map[string]int{"": http.StatusOK, "?state=all": http.StatusForbidden, "?state=other": http.StatusBadRequest, "?state=all&state=pending": http.StatusBadRequest} {
+			if got := sendProfileScopeHTTP(router, ops, http.MethodGet, basePath+query, ""); got.Code != want {
+				t.Fatalf("history only %s = %d, want %d", query, got.Code, want)
+			}
+		}
 	})
 }
 

@@ -1067,6 +1067,66 @@ test(
 )
 
 test(
+  'current profile targets are independent of receipts and can be narrowed without losing history',
+  { timeout: 60_000 },
+  () =>
+    withEvidence('profile-current', async ({ page }) => {
+      const current = page.getByRole('region', {
+        name: 'Current profile targets',
+      })
+      const history = page.getByRole('table', {
+        name: 'Devices this profile was delivered to',
+      })
+      const pilot = current.getByRole('row').filter({ hasText: 'Pilot Mac' })
+      await expect(pilot).toContainText('Pending')
+      await expect(pilot.getByRole('link')).toHaveAttribute(
+        'href',
+        new RegExp(
+          '/devices/enrolments/' + id(1) + '[?]tab=configuration',
+          'u',
+        ),
+      )
+      await expect(
+        history.getByRole('row').filter({ hasText: 'Acknowledged' }),
+      ).toHaveCount(6)
+      await current.getByRole('button', { name: 'Load more targets' }).click()
+      await expect(
+        current.getByRole('row').filter({ hasText: 'Office Mac' }),
+      ).toContainText('Deployed')
+      const filter = current.getByLabel('Target state')
+      await filter.selectOption('pending')
+      await expect(current).not.toContainText('Office Mac')
+      await pilot.getByRole('button', { name: 'View receipts' }).click()
+      await expect(page.getByLabel('MDM enrolment ID')).toHaveValue(id(1))
+      await expect(
+        page.getByRole('table', { name: 'Profile delivery receipts' }),
+      ).toContainText(id(10))
+      await filter.selectOption('failed')
+      await expect(current.getByRole('alert')).toContainText('access')
+      await expect(pilot).toHaveCount(0)
+      await expect(
+        history.getByRole('row').filter({ hasText: 'Acknowledged' }),
+      ).toHaveCount(6)
+    }),
+)
+
+test(
+  'current profile with one recorded revision has a reinstall policy and no comparison controls',
+  { timeout: 60_000 },
+  () =>
+    withEvidence('profile-current', async ({ page }) => {
+      await page.getByRole('tab', { name: /Revisions/u }).click()
+      const files = page.getByRole('table', { name: 'Recorded profile files' })
+      await expect(files).toContainText('Fixture profile author')
+      await expect(files.getByRole('checkbox')).toHaveCount(0)
+      await expect(
+        files.getByRole('columnheader', { name: 'Reinstall policy' }),
+      ).toBeVisible()
+      await expect(page.getByText(/Select two revisions/u)).toHaveCount(0)
+    }),
+)
+
+test(
   'a profile lists every device it was delivered to from the server, page by page',
   { timeout: 60_000 },
   () =>

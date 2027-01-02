@@ -55,6 +55,10 @@ export function ProfileRevisionHistory({
       </div>
     )
   const { profile, identifier, revisions } = state.value
+  const canCompare =
+    revisions.length > 1 ||
+    historyPages.older !== undefined ||
+    historyPages.newer !== undefined
   const pair = [...selected].sort(
     (a, b) => a.page - b.page || a.index - b.index,
   )
@@ -81,18 +85,22 @@ export function ProfileRevisionHistory({
       <Table
         caption="Recorded profile files"
         columns={[
-          {
-            key: 'compare',
-            header: 'Compare',
-            render: (row) => (
-              <input
-                type="checkbox"
-                aria-label={'Compare revision ' + row.id}
-                checked={selected.some((choice) => choice.id === row.id)}
-                onChange={() => select(row)}
-              />
-            ),
-          },
+          ...(canCompare
+            ? [
+                {
+                  key: 'compare' as const,
+                  header: 'Compare',
+                  render: (row: ProfileChoice) => (
+                    <input
+                      type="checkbox"
+                      aria-label={'Compare revision ' + row.id}
+                      checked={selected.some((choice) => choice.id === row.id)}
+                      onChange={() => select(row)}
+                    />
+                  ),
+                },
+              ]
+            : []),
           {
             key: 'id',
             header: 'Revision',
@@ -122,7 +130,7 @@ export function ProfileRevisionHistory({
           },
           {
             key: 'reinstall',
-            header: 'Devices that have it',
+            header: 'Reinstall policy',
             render: (row) =>
               row.reinstall === null
                 ? 'Not a library revision'
@@ -162,9 +170,13 @@ export function ProfileRevisionHistory({
             />
           ) : null}
         </>
-      ) : (
+      ) : canCompare ? (
         <p className="m-0 text-sm">
           Select two revisions to compare their settings.
+        </p>
+      ) : (
+        <p className="m-0 text-sm text-ink-muted">
+          Only one revision is available.
         </p>
       )}
     </div>

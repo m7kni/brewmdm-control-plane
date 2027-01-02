@@ -341,18 +341,7 @@ func readLibrary(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupName
 
 	var profiles pgx.Rows
 	if !scope.Restricted {
-		profiles, err = tx.Query(ctx, `WITH heads AS (
-    SELECT DISTINCT ON (p.profile_identifier) p.id, p.profile_identifier, p.display_name, p.payload_types, p.created_at,
-      CASE p.source WHEN 'editor_pppc' THEN 'pppc' WHEN 'editor_filevault' THEN 'filevault' WHEN 'editor_sysext' THEN 'sysext' ELSE '' END AS editor_kind,
-      library.revision::bigint AS library_revision
-    FROM mdm_profiles p
-    LEFT JOIN mdm_profile_library_revisions library ON library.profile_id = p.id
-    WHERE p.source <> 'layer_compiled' AND p.archived_at IS NULL
-      AND (library.profile_id IS NOT NULL OR NOT EXISTS (
-        SELECT 1 FROM mdm_profile_library_revisions x WHERE x.profile_identifier = p.profile_identifier))
-      AND ($3::uuid IS NULL OR p.profile_identifier = (SELECT profile_identifier FROM mdm_profiles WHERE id = $3))
-    ORDER BY p.profile_identifier, library.revision DESC NULLS LAST, p.created_at DESC, p.id DESC
-  )`+profileTargetsSQL+`
+		profiles, err = tx.Query(ctx, profilesLibrarySQL+`
   SELECT id::text, profile_identifier, display_name, payload_types, created_at, editor_kind, revision_count, library_revision,
     total, ok, warn, fail, withdrawing, ever_assigned, layer_groups, layer_devices, group_names, group_ids, standing_platforms
   FROM projected ORDER BY `+profileRankSQL+`, profile_identifier, id LIMIT $1`, MaximumLibraryItems+1, includeGroupNames, entryID, standingMacPayloadExclusions, standingIOSPayloadExclusions)

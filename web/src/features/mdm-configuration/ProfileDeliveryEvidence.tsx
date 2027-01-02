@@ -17,7 +17,7 @@ import {
 import { ProfileDeliveryIssueControl } from '../mdm-profiles/ProfileDeliveryIssueControl'
 import { ProfileDownloadButton } from '../mdm-profiles/ProfileDownloadButton'
 import type { LibraryItem } from './builder-client'
-import { ProfileTargets } from './ProfileTargets'
+import { CurrentProfileTargets, ProfileTargets } from './ProfileTargets'
 
 const ownerApi = createOwnerApiClient()
 const enrolmentIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u
@@ -33,7 +33,11 @@ export function ProfileDeliveryEvidence({
     setScope({ sessionIdentity, key: scope.key + 1 })
   }
   if (!hasCapability('operations.read')) {
-    return <p>Profile delivery history requires Operations read access.</p>
+    return (
+      <p>
+        Current targets and delivery history require Operations read access.
+      </p>
+    )
   }
   return <ProfileReceiptLookup key={scope.key} item={item} />
 }
@@ -92,6 +96,10 @@ function ProfileReceiptLookup({ item }: { readonly item: LibraryItem }) {
   const draft = selection.draft.trim().toLowerCase()
   return (
     <div className="flex min-w-0 flex-col gap-3">
+      <CurrentProfileTargets item={item} onHistory={readHistory} />
+      <h3 className="m-0 border-t border-border pt-3 text-base font-medium">
+        Delivery history
+      </h3>
       <form
         ref={lookup}
         className="flex flex-wrap items-center gap-2"

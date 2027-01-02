@@ -313,14 +313,47 @@ export function consoleAnswer(path, url) {
         enrolmentId: path.split('/').at(-1),
       },
     }
-  if (path.startsWith('/api/v1/mdm/profile-targets/'))
+  if (path.startsWith('/api/v1/mdm/profile-targets/')) {
+    const profileId = path.split('/').at(-1)
+    const profile = libraryFixture.items.find(
+      (item) => item.kind === 'profile' && item.revisionId === profileId,
+    )
+    if (!profile) return undefined
+    const filter = url?.searchParams.get('state') ?? null
+    const cursor = url?.searchParams.get('cursor') ?? ''
+    // The walk has current assignments but no command receipts. Number the
+    // whole target set before filtering so each device keeps its identity.
+    const { fail, warn, ok, withdrawing } = profile.targets
+    const states = [
+      ...Array(fail).fill('failed'),
+      ...Array(warn).fill('pending'),
+      ...Array(ok).fill('deployed'),
+      ...Array(withdrawing).fill('withdrawing'),
+    ]
+    const matching =
+      filter === null
+        ? []
+        : states
+            .map((state, index) => ({
+              enrolmentId: `11111111-1111-4111-8111-${String(index + 1).padStart(12, '0')}`,
+              deviceName: `Studio Mac ${index + 1}`,
+              state,
+            }))
+            .filter(
+              (row) =>
+                row.enrolmentId > cursor &&
+                (filter === 'all' || row.state === filter),
+            )
+    const items = matching.slice(0, 20)
     return {
-      profileId: path.split('/').at(-1),
-      profileIdentifier: 'com.example.profile',
-      readAt: activationAt,
-      items: [],
-      nextCursor: null,
+      profileId,
+      profileIdentifier: profile.identifier,
+      readAt: libraryFixture.readAt,
+      items,
+      nextCursor:
+        items.length < matching.length ? items.at(-1).enrolmentId : null,
     }
+  }
   if (path.startsWith('/api/v1/mdm/ade-devices/')) {
     const detail = ownerReadResponseFixtures['ade.detail']
     // The record id is the serial number in base64url.

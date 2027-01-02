@@ -929,9 +929,9 @@ Requires an active Owner or Admin. No additional confirmation is needed because 
 
 ## `GET /api/v1/mdm/profile-targets/{profileId}`
 
-Page the enrolments a profile has been delivered to
+Read current profile targets or historical deliveries
 
-Requires the existing operations.read capability, reauthorized in the page transaction. Lists one row per enrolment that has a delivery of any revision of the profile's PayloadIdentifier, in ascending enrolment UUID order, pageItems at a time, each with its latest delivery: the revision, the time BrewMDM queued it (requestedAt), the time the queue dispatched it (sentAt), the queue state, and the device's own command result status and time. Each time is null until it has happened and none is inferred from another. The row is the latest receipt, not proof that the profile is currently installed. An unknown profile is a 404. The single optional cursor is the last returned canonical lowercase enrolment UUID, which is nextCursor; a null nextCursor is the last page. Unknown or duplicate query members, a malformed cursor, a body, Content-Type or Idempotency-Key are a 400. The read is value-free: no payload, command body or raw device result. No cross-page snapshot under concurrent delivery changes. The serialized page is bounded by responseBytes.
+Requires operations.read. Omit state for the latest delivery of any revision of this profile identifier to each enrolment. Requested, dispatched and reported times are independent. Specify state to read the configuration library workflow for the current profile record, including intended enrolments without a receipt. This also requires fleet.read on the same assignment. Use all to include pending removals (withdrawing) alongside deployed, pending and failed assignments. An earlier or compiled revision can be the intended version. Neither view proves current installation. Both page in ascending enrolment UUID order. Repeat the filter with nextCursor until null. Each page is a fresh read. Unknown profiles return 404. No profile payload or raw result is returned.
 
 - Agent credential: `operations.read`.
 - Parameters:
@@ -940,6 +940,7 @@ Requires the existing operations.read capability, reauthorized in the page trans
     - `X-CSRF-Token` (header)
     - `cursor` (query)
     - `profileId` (path, required)
+    - `state` (query). Select current targets instead of receipts. Requires fleet.read and operations.read together.
 - Responses: 200 One page of profile targets; no-store; 400 Invalid request; 401 Unauthenticated; 403 Forbidden; 404 Unknown profile; 409 Conflict; 429 Too Many Requests; 503 Unavailable or response bound exceeded; no empty page is substituted.
 
 ## `GET /api/v1/mdm/self-service/requests`
