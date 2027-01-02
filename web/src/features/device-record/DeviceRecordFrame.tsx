@@ -96,16 +96,24 @@ export function DeviceRecordReturnLink({
       : null)
   if (returnTo === null && !inventoryFallback) return null
   const destination = returnTo ?? '/devices'
-  const label = !inventoryFallback
-    ? 'Back to results'
-    : destination.split(/[?#]/u, 1)[0] === '/devices'
-      ? 'Back to devices'
-      : 'Return to results'
+  const group = destination.startsWith('/devices/groups/')
+  const label =
+    group && !inventoryFallback
+      ? 'Back to group members'
+      : !inventoryFallback
+        ? 'Back to results'
+        : destination.split(/[?#]/u, 1)[0] === '/devices'
+          ? 'Back to devices'
+          : 'Return to results'
   return (
     <Link
       className={className}
       to={destination}
-      state={activityOriginAfterDevice(destination, location.state)}
+      state={
+        group
+          ? { groupList: location.state?.groupList }
+          : activityOriginAfterDevice(destination, location.state)
+      }
     >
       {label}
     </Link>

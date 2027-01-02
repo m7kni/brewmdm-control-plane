@@ -701,6 +701,7 @@ function MembersTab({
   readonly onSaved: (result: DeviceGroupMutationResult) => void
 }) {
   const { group, revision } = detail
+  const origin = useLocation()
   const roster = useMemo(() => groupRosterKeys(revision), [revision])
   const { search, sort, setSort, order } = useGroupListView(memberSortValues)
   const [adding, setAdding] = useState(false)
@@ -795,7 +796,10 @@ function MembersTab({
       platform:
         platform === null ? 'Unknown' : deviceListPlatformLabels[platform],
       liveness: 'Not applicable',
-      source: 'MDM only',
+      source:
+        platform === 'macos' || platform === null
+          ? 'MDM enrolment'
+          : 'MDM only',
       disambiguator: info?.serialNumber ?? `Enrolment ${enrolmentId.slice(-8)}`,
       directory: evidence.get(mdmRosterKey(enrolmentId)),
     })
@@ -839,6 +843,10 @@ function MembersTab({
           <>
             <Link
               to={row.path}
+              state={{
+                fleetReturnTo: origin.pathname + origin.search,
+                groupList: origin.state?.groupList,
+              }}
               aria-describedby={context ? description : undefined}
             >
               {row.name}
@@ -943,18 +951,16 @@ function MembersTab({
       ) : null}
       {canOpenDevices && group.memberCount > 0 && !linuxOnlyGroup(detail) ? (
         <p>
-          <Link to={consoleHref('fleet', undefined, { groupId: group.id })}>
-            {group.memberCount === 1 ? (
-              'Run an action on the device in this group'
-            ) : (
-              <>
-                Run a bulk action on all {group.memberCount} devices in this
-                group
-              </>
-            )}
+          <Link
+            to={consoleHref('fleet', undefined, { groupId: group.id })}
+            state={{ groupRevision: revision.revision }}
+          >
+            Review devices for bulk actions
           </Link>{' '}
           <span className="ui-text-secondary">
-            (Restart, Shut down and Lost Mode, with a result for each device)
+            Across all {group.memberCount} membership{' '}
+            {group.memberCount === 1 ? 'record' : 'records'}. Linked records can
+            refer to one device. Check eligibility before sending.
           </span>
         </p>
       ) : null}

@@ -16759,6 +16759,9 @@ test.describe('Group member search', () => {
     ).toBeVisible()
     const summary = content.locator('.group-record__summary')
     await expect(
+      content.getByText(/Across all 2 membership records/),
+    ).toBeVisible()
+    await expect(
       summary.getByText('Members', { exact: true }).locator('..'),
     ).toHaveText('Members2')
     await expect(
@@ -16766,7 +16769,7 @@ test.describe('Group member search', () => {
     ).toHaveText('Revision1')
     await expect(
       content.getByRole('link', {
-        name: 'Run a bulk action on all 2 devices in this group',
+        name: 'Review devices for bulk actions',
       }),
     ).toHaveAttribute('href', new RegExp(groupId))
 

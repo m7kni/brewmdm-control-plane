@@ -405,7 +405,14 @@ export function OverviewSummary({
 export function EnrolmentOverviewSide({
   detail,
   api,
+  agent,
 }: {
+  readonly agent?: {
+    readonly id: string
+    readonly checks: readonly EnrolmentCheck[]
+    readonly activity: readonly EnrolmentActivityRow[]
+    readonly activityNotice: string | null
+  }
   readonly detail: MDMFleetEnrolmentDetail
   readonly api: Pick<OwnerApiClient, 'getMDMCommandHistory'>
 }) {
@@ -417,21 +424,49 @@ export function EnrolmentOverviewSide({
     [api],
   )
   const history = useOverviewRead(detail, enrolmentId, loadCommands)
+  const checks = [
+    ...(posture === null ? [] : postureChecks(posture)),
+    ...enrolmentChecks(detail),
+  ]
+  const activity = enrolmentActivity(
+    detail,
+    history?.status === 'ready' ? history.value.commands : [],
+  )
+  const notice =
+    history?.status === 'failed' ? 'MDM commands could not be read.' : null
   return (
     <OverviewSummary
-      source="enrolment"
-      id={enrolmentId}
-      checks={[
-        ...(posture === null ? [] : postureChecks(posture)),
-        ...enrolmentChecks(detail),
-      ]}
-      activity={enrolmentActivity(
-        detail,
-        history?.status === 'ready' ? history.value.commands : [],
-      )}
+      source={agent ? 'agent' : 'enrolment'}
+      id={agent?.id ?? enrolmentId}
+      checks={
+        agent
+          ? [...fromSource('Agent', agent.checks), ...fromSource('MDM', checks)]
+          : checks
+      }
+      activity={
+        agent
+          ? [
+              ...fromSource('Agent', agent.activity),
+              ...fromSource('MDM', activity),
+            ]
+              .sort((left, right) => Date.parse(right.at) - Date.parse(left.at))
+              .slice(0, overviewActivityLimit)
+          : activity
+      }
       activityNotice={
-        history?.status === 'failed' ? 'MDM commands could not be read.' : null
+        [agent?.activityNotice, notice].filter(Boolean).join(' ') || null
       }
     />
   )
+}
+
+function fromSource<T extends EnrolmentCheck | EnrolmentActivityRow>(
+  source: string,
+  rows: readonly T[],
+) {
+  return rows.map((row) => ({
+    ...row,
+    id: source + ':' + row.id,
+    label: source + ' · ' + row.label,
+  }))
 }

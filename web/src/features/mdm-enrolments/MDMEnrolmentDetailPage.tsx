@@ -340,7 +340,8 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
       )
     }
     const body = here.map(block)
-    if (tab !== 'overview') return body
+    // The verified workspace presents both sources and setup tasks together.
+    if (tab !== 'overview' || props.embeddedTab !== undefined) return body
     return (
       <div className="device-record__overview">
         <div className="device-record__overview-main">{body}</div>
@@ -555,6 +556,7 @@ function sectionBody(
         </>
       )
     case 'setup-progress':
+      if (props.embeddedTab !== undefined) return null
       return (
         <SetupProgressPanel
           key={`setup-progress-${enrolmentId}`}

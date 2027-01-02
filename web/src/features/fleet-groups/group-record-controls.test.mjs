@@ -692,8 +692,11 @@ test(
       members.getByRole('link', { name: 'Alpine Mac' }),
     ).toHaveAttribute('href', `/devices/${alpineId}`)
     await expect(
-      page.getByRole('link', { name: /bulk action on all 3 devices/u }),
+      page.getByRole('link', { name: /Review devices for bulk actions/u }),
     ).toHaveAttribute('href', `/devices?groupId=${groupId}`)
+    await expect(
+      page.getByText(/Across all 3 membership records/),
+    ).toBeVisible()
     const remove = members.getByRole('button', { name: 'Remove Alpine Mac' })
     await remove.click()
     const reload = page.getByRole('button', { name: 'Reload membership' })

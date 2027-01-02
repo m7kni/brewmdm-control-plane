@@ -391,15 +391,25 @@ export function DeviceGroupsPanel({
     {
       key: 'name',
       header: 'Group',
+      primary: true,
       render: (group) => (
-        <Link
-          className="console-row-name"
-          title={group.name}
-          to={groupDetailPath(group.id)}
-          state={listState}
-        >
-          {group.name}
-        </Link>
+        <>
+          <Link
+            className="console-row-name"
+            title={group.name}
+            to={groupDetailPath(group.id)}
+            state={listState}
+          >
+            {group.name}
+          </Link>
+          {group.description ? (
+            <div className="ui-text-secondary">
+              <span title={group.description} className="console-row-name">
+                {group.description}
+              </span>
+            </div>
+          ) : null}
+        </>
       ),
       sortKey: 'name',
     },
@@ -490,18 +500,6 @@ export function DeviceGroupsPanel({
           </IdentifierMenu>
         </div>
       ),
-    },
-    {
-      key: 'description',
-      header: 'Description',
-      render: (group) =>
-        group.description ? (
-          <span title={group.description} className="console-row-name">
-            {group.description}
-          </span>
-        ) : (
-          '—'
-        ),
     },
     {
       key: 'currentRevision',

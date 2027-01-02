@@ -36,7 +36,9 @@
   overflow-wrap: anywhere;
 }
 
-.group-record .console-table__primary a {
+.group-record .console-table__primary a,
+.group-record .ui-table-wrap th,
+.group-record .ui-table-wrap td[data-label='Current directory evidence'] {
   overflow-wrap: anywhere;
   white-space: normal;
 }

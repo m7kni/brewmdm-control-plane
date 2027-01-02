@@ -292,7 +292,7 @@ test(
     await page.goto(`${origin}/devices/groups/${id}`)
     await expect(page.getByRole('heading', { name: group.name })).toBeVisible()
     const action = page.getByRole('link', {
-      name: 'Run an action on the device in this group',
+      name: 'Review devices for bulk actions',
       exact: true,
     })
     await expect(action).toHaveAttribute('href', `/devices?groupId=${id}`)
