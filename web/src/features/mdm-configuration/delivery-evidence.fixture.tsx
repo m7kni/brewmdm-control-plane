@@ -49,6 +49,7 @@ const declarationVersionEditor =
   mode === 'declaration-values' || unassignedRestore
 const download = mode === 'profile-download'
 const sweep = mode === 'profile-sweep'
+const currentProfile = mode === 'profile-current'
 const targetRetry = mode === 'profile-target-retry'
 const profile = withheldProfile
   ? {
@@ -250,7 +251,8 @@ window.fetch = async (input, init) => {
           withheldProfile ||
           download ||
           sweep ||
-          targetRetry
+          targetRetry ||
+          currentProfile
             ? profileRestored
               ? {
                   ...profile,
@@ -261,7 +263,14 @@ window.fetch = async (input, init) => {
                 }
               : groupPin || mode === 'profile-restore'
                 ? { ...profile, libraryRevision: 2, worst: 'INFO' }
-                : profile
+                : currentProfile
+                  ? {
+                      ...profile,
+                      worst: 'WARN',
+                      revisionCount: 1,
+                      targets: { ...profile.targets, total: 2, ok: 1, warn: 1 },
+                    }
+                  : profile
             : television
               ? {
                   ...item,
@@ -406,12 +415,14 @@ window.fetch = async (input, init) => {
       const older =
         url.searchParams.get('beforeRevisionId') === profile.revisionId
       return Response.json({
-        status: older ? 'complete' : 'partial',
+        status: currentProfile || older ? 'complete' : 'partial',
         identifier: profile.identifier,
         profile: listedProfile,
-        revisions: pagedProfile
-          ? [older ? previousProfile : listedProfile]
-          : [listedProfile, previousProfile],
+        revisions: currentProfile
+          ? [listedProfile]
+          : pagedProfile
+            ? [older ? previousProfile : listedProfile]
+            : [listedProfile, previousProfile],
       })
     }
     case `/api/v1/mdm/builder/profiles/${previousProfile.id}/revisions`:
@@ -846,6 +857,27 @@ window.fetch = async (input, init) => {
         },
       })
     case `/api/v1/mdm/profile-targets/${profile.revisionId}`: {
+      const state = url.searchParams.get('state')
+      if (state !== null) {
+        if (state === 'failed') return new Response(null, { status: 403 })
+        const second = url.searchParams.get('cursor') === id(1)
+        const more = currentProfile && !second && state === 'all'
+        const current = [
+          { enrolmentId: id(1), deviceName: 'Pilot Mac', state: 'pending' },
+          { enrolmentId: id(2), deviceName: 'Office Mac', state: 'deployed' },
+        ]
+        return Response.json({
+          profileId: profile.revisionId,
+          profileIdentifier: profile.identifier,
+          readAt,
+          items: currentProfile
+            ? current
+                .filter((row) => state === 'all' || state === row.state)
+                .slice(second ? 1 : 0, second ? 2 : 1)
+            : [],
+          nextCursor: more ? id(1) : null,
+        })
+      }
       if (targetRetry && ++targetReads === 1)
         return new Response(null, { status: 503 })
       const second = url.searchParams.get('cursor') === id(1)
@@ -867,8 +899,12 @@ window.fetch = async (input, init) => {
         profileId: profile.revisionId,
         profileIdentifier: profile.identifier,
         readAt,
-        items: targetRetry ? [] : [second ? target(2, false) : target(1, true)],
-        nextCursor: second || targetRetry ? null : id(1),
+        items: currentProfile
+          ? [1, 2, 3, 4, 5, 6].map((n) => target(n, true))
+          : targetRetry
+            ? []
+            : [second ? target(2, false) : target(1, true)],
+        nextCursor: second || targetRetry || currentProfile ? null : id(1),
       })
     }
     case `/api/v1/mdm/profiles/library/${profile.revisionId}/revisions`:
