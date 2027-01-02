@@ -223,8 +223,11 @@ User Enrolment, see [account-driven enrolment](#account-driven-enrolment).
    to at least one listed group. An empty list allows every active user.
 2. Check the [portal routes](../self-hosting/network-and-tls.md#employee-enrolment-portal-routes)
    on the public origin. In **Devices > Add devices**, select **Already in use**,
-   then **Mac**. Use **Open the Mac enrolment page** to get the address
-   to share. People sign in at `/enrol` with their work account.
+   then **Mac**. Use **Copy address** to share the sign-in page, or **Open the Mac
+   enrolment page** to visit it. If copying fails, copy the address shown manually.
+   People sign in at `/enrol` with their work account. The separate **Enrolment links**
+   action creates a time-limited profile download and carries the Mac selection into
+   the link form.
 
 On the Mac, use **Download enrolment profile** if offered. Open the download
 and install it in **System Settings > General > Device Management**. Back on

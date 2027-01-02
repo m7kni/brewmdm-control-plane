@@ -28,6 +28,13 @@ index**. The [embedded index](../../embedded-availability-index.md#startup-publi
 can answer before any agent reports. The Packages list shows the packages
 your agents have reported.
 
+Use **Columns** to add **Version spread** or other fields to the package list.
+Under **Export CSV**, **Download visible CSV** uses loaded rows and visible
+columns. **Export all matching rows** prepares a fresh export with the supported
+filters and columns, up to the server limit. It is unavailable while a package
+category filter is selected. See [matching exports](../fleet-assurance/index.md#save-an-export)
+for the download steps.
+
 ## Decide what is allowed
 
 Open **Software > Rules** to review the active policy. Formulae and casks
@@ -115,7 +122,8 @@ to find finished operations with at least one failed device. Home
 also links to operations completed with failures in the 24 hours ending at the
 count's observation time. An operation's target outcomes group visible failures
 by cause and platform, including devices on other pages. Review the cause and
-any advice before retrying. The retry confirmation warns when the recorded
+any advice before retrying. Select the failed count on an operation to open its
+failed device outcomes. The retry confirmation warns when the recorded
 policy is unchanged for every device in a failure group.
 
 Target outcomes show a device's current name when it is available and your `fleet.read` access covers it;
