@@ -78,3 +78,27 @@
   align-items: flex-start;
   gap: var(--space-3);
 }
+
+@media (width < 40rem) {
+  .add-device__choices:has([aria-current='true']) .add-device__choice-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .add-device__choices:has([aria-current='true']) .add-device__choice-card {
+    padding: var(--space-2) var(--space-3);
+    align-content: center;
+  }
+
+  .add-device__choices:has([aria-current='true']) .add-device__choice-summary {
+    display: none;
+  }
+
+  .add-device__choice-card:has([aria-current='true']) {
+    background: var(--color-bg-selected);
+  }
+
+  .add-device__actions {
+    align-items: center;
+  }
+}
