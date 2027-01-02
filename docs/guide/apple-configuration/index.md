@@ -106,6 +106,15 @@ history shows the blocking key and claimants, including group priorities.
 Use those details to review the overlapping assignments and the
 [selection rule](../../mdm-profile-layering.md#selection-and-conflict-rule).
 
+For a profile in the configuration library, open **Delivery evidence** to review
+**Current targets** by state, including pending removals and targets without a
+delivery receipt. Use **Load more targets** to read further pages and **View
+receipts** for a device's history. Current targets require `fleet.read` and
+`operations.read` in the same role assignment. Delivery history shows the latest
+receipt for each enrolment, which may be for a different revision and does not
+establish its current assignment or installation. A target can also be assigned
+an earlier or compiled revision; open the device to inspect its configuration.
+
 A profile is still a profile when delivered through Declarative Device
 Management (DDM). The server chooses between the imperative command and a
 managed declaration pair from the target, DDM capability and profile host
@@ -147,15 +156,21 @@ Starting a rollout or approving expansion requires a fresh Owner or Admin
 sign-in and those permissions plus `operations.create`. An agent credential
 can read rollouts but cannot start or approve them.
 
-1. Choose **Plan a rollout**, the configuration and a canary group.
+1. Choose **Plan a rollout** on the rollouts page or an eligible library row,
+   then select the configuration and a canary group. Check the identifiers when
+   names are alike.
 2. Set **Minimum wait in minutes** from 1 to 10080. The default is 60.
    Set **Maximum canary failure percentage** from 0 to 99. The default is 0.
 3. Leave **Expansion approval** at **Wait for approval**, or explicitly choose
    **Authorise scheduled expansion**. Scheduled expansion can reach the
    remaining Macs without another approval.
-4. Choose **Preview stages** and review both counts. Choose **Start canary**
-   to publish the canary assignment. If the previews cannot be published,
-   choose **Edit plan**, resolve the targets and preview again.
+4. Choose **Preview stages** and review the revision, counts, wait and expansion
+   choice. Open **Canary devices** and **Expansion devices** to review the
+   captured decisions and exclusion reasons; use **Load more** for further
+   decisions. Choose **Start canary** to publish the canary assignment. If the
+   previews cannot be published, choose **Edit plan**, resolve the targets and
+   preview again. If the previews do not confirm the same revision as the plan,
+   refresh the choices and start a new plan.
 
 The control plane halts the rollout if the percentage of failed canary devices
 exceeds the chosen threshold. Expansion also waits until the minimum time has

@@ -31,6 +31,9 @@ Use **Next page** and **Previous page** to move through loaded devices. Loading 
 display page does not fetch more devices. Selections and matching exports can include
 authorised matches on other loaded pages.
 
+On a phone, use **Show details** on a device card to reveal its other selected columns.
+The sort controls above the cards select the field and direction.
+
 Use **Columns** to choose the fields in the list and its CSV export. Device names remain visible
 as record links even when **Name in CSV** is not selected. Under **Export**, **Download visible CSV** includes the
 rows on the current page and selected columns, so it omits names when **Name in CSV** is off. When **Last
@@ -43,6 +46,10 @@ If this browser has older local preferences, the menu offers **Upload browser pr
 ## Device details
 
 An active Mac with a unique verified link between its BrewMDM agent and Apple MDM enrolment opens a shared device record. You need access to both records. The record identifies the two connections separately and keeps the device ID and enrolment ID under **More device facts**. If the link cannot be confirmed, the record shows only the channel you opened. Review [suggested device links](guide/fleet-assurance/index.md#confirm-a-suggested-mac-link) when a link needs attention.
+
+The shared overview combines checks and activity from the two connections. If their
+reported OS versions differ, compare the report times before acting. When you open a
+device from group members, **Back to group members** returns to that list and its search.
 
 For a browser session, the [enrolment eligibility read](api/reference/mdm-enrolments.md) includes `verifiedAgentDeviceId` only when the active Mac's agent link is unique, verified and independently readable by that session. An absent field does not prevent reading the enrolment.
 
@@ -590,6 +597,18 @@ enrolling again, or once BrewMDM no longer counts the copy as its own and has wi
 assignments now say, until the Mac no longer reports the app or BrewMDM manages the Mac again. BrewMDM never removes the
 app. An installer that left for a Mac which then enrolled again without answering is not on record, so such a Mac is not
 marked.
+
+## Review group devices for bulk actions
+
+On a group's **Members** tab, choose **Review devices for bulk actions**. The
+inventory shows the group revision, membership records and matching devices.
+Linked agent and MDM records can count as one device. Open **Why the record and
+device counts differ** to inspect linked and excluded records. Load all matching
+inventory pages before reviewing the full result, and check the eligible and
+skipped enrolments before sending a command.
+
+If the group revision cannot be confirmed during review or before submission,
+no commands are sent. Refresh the inventory and review the group again.
 
 ## Delete a group
 

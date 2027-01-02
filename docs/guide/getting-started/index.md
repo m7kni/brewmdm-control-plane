@@ -42,6 +42,9 @@ open **Settings > People and roles**.
 
 Use **Search** or Ctrl-K to find devices, pages and settings. To start an MDM action, enter an action such as `lock` or `restart` followed by a device name, then select an eligible device and review the confirmation. Search also accepts `erase`, `wipe`, `retire` and `sync`. The action is not sent by selecting the search result. If results are incomplete, load more or retry the search before assuming a device is absent. Available actions depend on your permissions and the enrolment.
 
+For page and settings search, the first result stays selected as later matches arrive. If that
+result is no longer available, choose another result before pressing Enter.
+
 ## The stages at a glance
 
 | Stage | You have done it when | Detail |
@@ -178,9 +181,10 @@ Start on **Home**. Open a finding to see the affected devices or the page where 
 Use **Snooze** when you intend to check again on a particular date. This hides the item for you in
 this browser. It can return sooner if the problem gets worse.
 
-For **Emergency access used**, open the linked audit event and check the actor and time.
-Only an Owner can choose **Acknowledge**. That records the review and leaves the event in the
-audit log. Snoozing other work cannot dismiss emergency access.
+For **Emergency sign-in** or **Emergency privilege elevation**, choose **Review event** and
+check the actor and time. Only an Owner can choose **Acknowledge this event** in its audit
+details. That records the review and leaves the event in the audit log. Review and acknowledge
+each event separately. Snoozing other work cannot dismiss emergency access.
 
 For Linux, check **Last seen** and the latest inventory on the device record. On Ubuntu 24.04, you can also [check reported security updates](../fleet-assurance/index.md#check-ubuntu-security-updates). Apple MDM posture checks and declarations do not apply.
 
