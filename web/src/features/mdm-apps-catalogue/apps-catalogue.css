@@ -1,14 +1,12 @@
-/* Let populated asset tables scroll before their headings and values break
-   into narrow columns. Keep the shared empty table and mobile card styles. */
-@media (min-width: 40rem) {
-  .apps-catalogue__assets
-    [data-slot='table']:has([data-slot='table-cell']:not([colspan]))
-    .ui-table__sort-button {
-    white-space: nowrap;
-  }
+.apps-catalogue__asset-id {
+  display: block;
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-xs);
+}
 
-  .apps-catalogue__assets [data-slot='table-cell']:not([colspan]) {
-    overflow-wrap: normal;
+@media (min-width: 40rem) {
+  .apps-catalogue__assets [data-slot='table-cell'] [data-slot='button'] {
+    white-space: nowrap;
   }
 }
 

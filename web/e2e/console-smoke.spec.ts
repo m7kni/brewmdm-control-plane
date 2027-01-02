@@ -2094,6 +2094,7 @@ test('Library opens the wide Apps catalogue and keeps retained licence evidence 
 test('software surfaces show a known app name only on the matching App Store asset', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
   await installConsole(page, { signedInOwner: true })
   const app = {
     id: '13500000-0000-4000-8000-000000000011',
@@ -2144,6 +2145,12 @@ test('software surfaces show a known app name only on the matching App Store ass
     0,
   )
   await expect(bookRow.getByText(app.appStoreId, { exact: true })).toBeVisible()
+  for (const width of [1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(
+      appRow.getByRole('button', { name: /View details/u }),
+    ).toBeInViewport({ ratio: 1 })
+  }
   const search = page.getByRole('searchbox', { name: 'Search assets' })
   await search.fill(app.displayName)
   await expect(appRow).toBeVisible()
@@ -2310,7 +2317,7 @@ test('Apps catalogue opens both authoring actions in the initial 1440 × 900 vie
 
   const asset = content
     .getByRole('table', { name: /Recorded assets for Campus 1/u })
-    .getByRole('cell', { name: 'opaque-id', exact: true })
+    .getByText('opaque-id', { exact: true })
     .first()
   await expect(asset).toBeVisible()
   await expect(content.getByRole('heading', { name: 'Campus 2' })).toBeVisible()
@@ -22354,7 +22361,22 @@ test.describe('paged fleet lists', () => {
         table.getByRole('columnheader', { name: 'Version spread' }),
       ).toBeVisible()
       await page.keyboard.press('Escape')
-      await page.reload()
+      const savedViews = page
+        .locator('summary')
+        .filter({ hasText: /^Saved views$/u })
+      await savedViews.click()
+      await page
+        .getByLabel('Save current view as')
+        .fill('Package troubleshooting')
+      await page.getByRole('button', { name: 'Save view', exact: true }).click()
+      await page.goto('/software')
+      await expect(
+        table.getByRole('columnheader', { name: 'Version spread' }),
+      ).toHaveCount(0)
+      await savedViews.click()
+      await page
+        .getByRole('button', { name: 'Package troubleshooting', exact: true })
+        .click()
       await expect(
         table.getByRole('columnheader', { name: 'Version spread' }),
       ).toBeVisible()
@@ -22402,8 +22424,18 @@ test.describe('paged fleet lists', () => {
       route.fulfill({ status: 503 }),
     )
     await page.goto('/software')
-    const csv = page.getByRole('button', { name: 'Download visible CSV' })
+    const exportMenu = page.getByRole('button', {
+      name: 'Export CSV',
+      exact: true,
+    })
+    const csv = page.getByRole('menuitem', { name: /Download visible CSV/u })
+    const matching = page.getByRole('menuitem', {
+      name: /Export all matching rows/u,
+    })
+    await exportMenu.click()
     await expect(csv).toBeEnabled()
+    await expect(matching).toBeVisible()
+    await page.keyboard.press('Escape')
     await page
       .getByRole('button', { name: 'More filters', exact: true })
       .click()
@@ -22411,8 +22443,12 @@ test.describe('paged fleet lists', () => {
     await expect(
       page.getByText('The package category could not be loaded'),
     ).toBeVisible()
+    await exportMenu.click()
     await expect(csv).toBeDisabled()
+    await expect(matching).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await page.locator('#package-taxonomy-tag').selectOption('')
+    await exportMenu.click()
     await expect(csv).toBeEnabled()
   })
 

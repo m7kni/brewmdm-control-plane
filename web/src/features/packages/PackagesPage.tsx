@@ -1,6 +1,12 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
-import { Button as PublishedButton } from '@m7kni/ui'
+import {
+  Button as PublishedButton,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@m7kni/ui'
 import {
   createOwnerApiClient,
   fleetPackageParameters,
@@ -34,7 +40,7 @@ import { useCapability } from '../../auth/CapabilityContext'
 import { SoftwareSourceLinks } from './SoftwareSourceLinks'
 import { SoftwareWorkflows } from './SoftwareWorkflows'
 import { downloadVisibleCSV, visibleCSV } from './software-surface'
-import { MatchingExportButton } from '../export/MatchingExportPanel'
+import { MatchingExportMenuItem } from '../export/MatchingExportPanel'
 import {
   PackageTaxonomyFilter,
   taxonomyTagFromSearchParams,
@@ -101,7 +107,7 @@ type FleetPackageWithDependencyCounts = FleetPackage & {
   currentVersion?: unknown
 }
 
-const defaultPackageColumnKeys = [
+const packageColumnKeys = [
   'identity',
   'devicesInstalled',
   'versionSpread',
@@ -112,7 +118,14 @@ const defaultPackageColumnKeys = [
   'dependentCount',
   'asOf',
 ] as const
-type PackageColumnKey = (typeof defaultPackageColumnKeys)[number]
+type PackageColumnKey = (typeof packageColumnKeys)[number]
+const defaultPackageColumnKeys: readonly PackageColumnKey[] = [
+  'identity',
+  'devicesInstalled',
+  'currentVersion',
+  'outdatedDevices',
+  'asOf',
+]
 type PackageSortKey = PackageColumnKey
 const packageColumnLabels: Record<PackageColumnKey, string> = {
   identity: 'Package',
@@ -133,7 +146,7 @@ export function packageColumnsFromSearchParams(
   const columns = raw
     .split(',')
     .filter((key): key is PackageColumnKey =>
-      defaultPackageColumnKeys.includes(key as PackageColumnKey),
+      packageColumnKeys.includes(key as PackageColumnKey),
     )
   return columns.length === 0 ? defaultPackageColumnKeys : [...new Set(columns)]
 }
@@ -270,7 +283,7 @@ export function PackagesPage() {
   )
 
   const sortKey =
-    defaultPackageColumnKeys.find((key) => key === parameters.get('sort')) ??
+    packageColumnKeys.find((key) => key === parameters.get('sort')) ??
     'identity'
   const versionSummariesRequired = packageVersionSummariesRequired(
     visibleColumnKeys,
@@ -428,7 +441,7 @@ export function PackagesPage() {
     },
     {
       key: 'currentVersion',
-      header: 'Current',
+      header: 'Current version',
       sortKey: 'currentVersion',
       render: (item) => (
         <PackageVersionDistribution
@@ -517,7 +530,7 @@ export function PackagesPage() {
       visibleColumnKeys.includes(column.key as PackageColumnKey),
   )
   const columnOptions: readonly ColumnVisibilityOption[] =
-    defaultPackageColumnKeys.map((key) => ({
+    packageColumnKeys.map((key) => ({
       key,
       label: packageColumnLabels[key],
       visible: key === 'identity' || visibleColumnKeys.includes(key),
@@ -734,40 +747,58 @@ export function PackagesPage() {
                 )
               }
             />
-            <Button
-              variant="secondary"
-              disabled={displayedItems.length === 0}
-              onClick={() =>
-                downloadVisibleCSV(
-                  'packages-visible.csv',
-                  packagesVisibleCSV(
-                    displayedItems,
-                    csvColumnKeys,
-                    versionSpreads,
-                  ),
-                )
-              }
-            >
-              Download<span className="sr-only"> visible CSV</span>
-            </Button>
-            {canReadFleet && taxonomyTag === '' ? (
-              <MatchingExportButton
-                input={{
-                  model: 'packages',
-                  query: fleetPackageParameters(
-                    kind,
-                    search,
-                    outdatedOnly,
-                    license,
-                    hideDependencies,
-                  ).toString(),
-                  columns: csvColumnKeys.filter(
-                    (key) =>
-                      key !== 'versionSpread' && key !== 'currentVersion',
-                  ),
-                }}
-              />
-            ) : null}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<PublishedButton variant="outline" type="button" />}
+              >
+                Export CSV
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-72">
+                <DropdownMenuItem
+                  className="flex-col items-start gap-0"
+                  disabled={displayedItems.length === 0}
+                  onClick={() =>
+                    downloadVisibleCSV(
+                      'packages-visible.csv',
+                      packagesVisibleCSV(
+                        displayedItems,
+                        csvColumnKeys,
+                        versionSpreads,
+                      ),
+                    )
+                  }
+                >
+                  Download visible CSV
+                  <span className="ui-text-secondary">
+                    Loaded rows and visible columns.
+                  </span>
+                </DropdownMenuItem>
+                {canReadFleet && taxonomyTag === '' ? (
+                  <MatchingExportMenuItem
+                    className="flex-col items-start gap-0"
+                    input={{
+                      model: 'packages',
+                      query: fleetPackageParameters(
+                        kind,
+                        search,
+                        outdatedOnly,
+                        license,
+                        hideDependencies,
+                      ).toString(),
+                      columns: csvColumnKeys.filter(
+                        (key) =>
+                          key !== 'versionSpread' && key !== 'currentVersion',
+                      ),
+                    }}
+                  >
+                    Export all matching rows
+                    <span className="ui-text-secondary">
+                      Prepare a fresh CSV in Exports, up to the server limit.
+                    </span>
+                  </MatchingExportMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </PackageControls>
           <RefreshButton onClick={listQuery.reload} />
         </ListControls>

@@ -40,6 +40,10 @@
   min-width: 9rem;
 }
 
+.packages-page .ui-table-wrap[aria-label='Fleet packages'] .packages-page__version-status {
+  white-space: normal;
+}
+
 .software-workflows {
   display: grid;
   gap: var(--space-2);

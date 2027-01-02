@@ -149,7 +149,7 @@ test('Packages is a table-first list page: toolbar, then the collection, no stac
     'Saved views',
     'Save current view as',
     'Save view',
-    'Download visible CSV',
+    'Export CSV',
   ])
     assert.ok(
       toolbarMarkup.replaceAll(/<[^>]+>/gu, '').includes(control) ||
