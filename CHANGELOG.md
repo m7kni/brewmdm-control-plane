@@ -1,5 +1,56 @@
 # Changelog
 
+## [0.1.28](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.27...v0.1.28) (2027-01-02)
+
+
+### Features
+
+* **compliance:** explain and review the active Homebrew breach ([#694](https://github.com/m7kni/brewmdm-control-plane/issues/694)) ([b02c2a0](https://github.com/m7kni/brewmdm-control-plane/commit/b02c2a0db5d764cfe2184041e8efb30d68f52c28))
+* **compliance:** store immutable Homebrew clearance evidence ([#691](https://github.com/m7kni/brewmdm-control-plane/issues/691)) ([b9f7dd7](https://github.com/m7kni/brewmdm-control-plane/commit/b9f7dd79177a533c2d62a09977d872d395d49e8f))
+* **configuration:** compare revisions and explain effective settings ([#695](https://github.com/m7kni/brewmdm-control-plane/issues/695)) ([bcb46d0](https://github.com/m7kni/brewmdm-control-plane/commit/bcb46d0d6e5c765dd5e5a9d106f20bcf835e9258))
+* **configuration:** preview group impact before saving a draft ([#681](https://github.com/m7kni/brewmdm-control-plane/issues/681)) ([bb8a7cf](https://github.com/m7kni/brewmdm-control-plane/commit/bb8a7cfd27ee19e1b6e920493db0ea42bafa66a0))
+* **configuration:** stage a canary and stop expansion on failures ([#707](https://github.com/m7kni/brewmdm-control-plane/issues/707)) ([87a14b3](https://github.com/m7kni/brewmdm-control-plane/commit/87a14b3f37e92130475fe0610f692195923b07e8))
+* **console:** fit compact work lists on laptop screens ([#677](https://github.com/m7kni/brewmdm-control-plane/issues/677)) ([c469e5f](https://github.com/m7kni/brewmdm-control-plane/commit/c469e5fc28e49fbfb1bca885f16b1e43980833c4))
+* **console:** guide enrolment and explain form and configuration errors ([#683](https://github.com/m7kni/brewmdm-control-plane/issues/683)) ([ed7a4a4](https://github.com/m7kni/brewmdm-control-plane/commit/ed7a4a417ed219b96f79a07c6285c1186518a3ba))
+* **console:** organise the menu around seven operator tasks ([#684](https://github.com/m7kni/brewmdm-control-plane/issues/684)) ([c6f4281](https://github.com/m7kni/brewmdm-control-plane/commit/c6f428110edee2e348b9359062f0b1208734fb8a))
+* **console:** show authorised device names and local timestamps ([#685](https://github.com/m7kni/brewmdm-control-plane/issues/685)) ([46e104e](https://github.com/m7kni/brewmdm-control-plane/commit/46e104e468ab4eaff0b4705869e574a59de9b862))
+* **devices:** connect verified records and review linked actions ([#690](https://github.com/m7kni/brewmdm-control-plane/issues/690)) ([b461ca3](https://github.com/m7kni/brewmdm-control-plane/commit/b461ca3e5fe310957f9448f3541cbd0b907faeda))
+* **devices:** review the exact selection in one bulk action bar ([#688](https://github.com/m7kni/brewmdm-control-plane/issues/688)) ([046b19d](https://github.com/m7kni/brewmdm-control-plane/commit/046b19d8eecd462ab9babdc0d1a24618c5682364))
+* **home:** prioritise operator work and audit emergency acknowledgements ([#709](https://github.com/m7kni/brewmdm-control-plane/issues/709)) ([efd2b02](https://github.com/m7kni/brewmdm-control-plane/commit/efd2b0208e529fcb16fb32de258f157bae5a2268))
+* **search:** confirm a device before starting an action and recover uncertain replies ([#705](https://github.com/m7kni/brewmdm-control-plane/issues/705)) ([d269350](https://github.com/m7kni/brewmdm-control-plane/commit/d26935045e3bb572a3edf62ed1d58fdfda00f292))
+* **software:** bring pending requests into one queue ([#679](https://github.com/m7kni/brewmdm-control-plane/issues/679)) ([edc0761](https://github.com/m7kni/brewmdm-control-plane/commit/edc0761549eb525eb9098072819d80aa3df7a3f2))
+
+
+### Bug Fixes
+
+* **activity:** surface failed operations and explain retries ([#670](https://github.com/m7kni/brewmdm-control-plane/issues/670)) ([b238096](https://github.com/m7kni/brewmdm-control-plane/commit/b238096a8e4e5fb74ff9535edb73a60e89855d02))
+* **audit:** open event details alongside the selected row ([#673](https://github.com/m7kni/brewmdm-control-plane/issues/673)) ([1e1a8c8](https://github.com/m7kni/brewmdm-control-plane/commit/1e1a8c89fcc1abadd04d0be036ed85e506766658))
+* **audit:** resolve signed-in names for authorised console reads ([#675](https://github.com/m7kni/brewmdm-control-plane/issues/675)) ([2ba1fac](https://github.com/m7kni/brewmdm-control-plane/commit/2ba1facc939aaa3d7b952f69082281e772bd760e))
+* **console:** align status colours and give each page one primary action ([#689](https://github.com/m7kni/brewmdm-control-plane/issues/689)) ([f3138a5](https://github.com/m7kni/brewmdm-control-plane/commit/f3138a563acfd61b15f9346ebca2cc44f76466fe))
+* **console:** disclose partial assignment coverage in the group list ([#669](https://github.com/m7kni/brewmdm-control-plane/issues/669)) ([96912a3](https://github.com/m7kni/brewmdm-control-plane/commit/96912a3392f0ad2141b9f52969bc9bf003b9dd57))
+* **console:** distinguish an unset switch from an explicit choice ([#667](https://github.com/m7kni/brewmdm-control-plane/issues/667)) ([311d362](https://github.com/m7kni/brewmdm-control-plane/commit/311d362adf04b7479274597ad431de096bf1ab10))
+* **console:** distinguish background polls from operator activity ([#666](https://github.com/m7kni/brewmdm-control-plane/issues/666)) ([0f86a52](https://github.com/m7kni/brewmdm-control-plane/commit/0f86a52b6760829538192b489cf946848696ed53))
+* **console:** fit Comfortable lists without shrinking the rows ([#706](https://github.com/m7kni/brewmdm-control-plane/issues/706)) ([a84d0bb](https://github.com/m7kni/brewmdm-control-plane/commit/a84d0bb6f686d033a6b5b49e21536636993a2c25))
+* **console:** keep active devices first and preserve search selection ([#671](https://github.com/m7kni/brewmdm-control-plane/issues/671)) ([5e11187](https://github.com/m7kni/brewmdm-control-plane/commit/5e11187f2c52cb0edcd2e09f35e2517ad12a3997))
+* **console:** keep keyboard focus and dismiss toolbar menus ([#668](https://github.com/m7kni/brewmdm-control-plane/issues/668)) ([eb9983e](https://github.com/m7kni/brewmdm-control-plane/commit/eb9983e9258ac6542f231c5b582e99df725d5cf8))
+* **console:** keep one route to each page and align the remaining work lists ([#698](https://github.com/m7kni/brewmdm-control-plane/issues/698)) ([a4a06db](https://github.com/m7kni/brewmdm-control-plane/commit/a4a06db68e691cf258b93183dde98cb98490b68f))
+* **console:** keep refreshed inventory pages and fit OS and package lists ([#700](https://github.com/m7kni/brewmdm-control-plane/issues/700)) ([0522cf9](https://github.com/m7kni/brewmdm-control-plane/commit/0522cf94e2b196b785d105ac1de94e71b1a6548e))
+* **console:** open health alerts without moving the current row ([#687](https://github.com/m7kni/brewmdm-control-plane/issues/687)) ([ac82167](https://github.com/m7kni/brewmdm-control-plane/commit/ac82167f712dd1dd5c21c9582a040987405a36ae))
+* **console:** return to the selected row and reveal the active tab ([#674](https://github.com/m7kni/brewmdm-control-plane/issues/674)) ([dede4fe](https://github.com/m7kni/brewmdm-control-plane/commit/dede4fe1ba6a0d74973d79761bb873c16a62778e))
+* **console:** summarise OS targets and keep Review visible on phones ([#704](https://github.com/m7kni/brewmdm-control-plane/issues/704)) ([560540a](https://github.com/m7kni/brewmdm-control-plane/commit/560540a373c022c8a90ccf1a7a4ea4d9a3c6306e))
+* **dashboard:** match invalid declaration totals to active enrolments ([#686](https://github.com/m7kni/brewmdm-control-plane/issues/686)) ([3b90dca](https://github.com/m7kni/brewmdm-control-plane/commit/3b90dca9929b143a25b18814d5bf5258cd254b6e))
+* **deps:** update module github.com/dlclark/regexp2/v2 to v2.20.0 ([#665](https://github.com/m7kni/brewmdm-control-plane/issues/665)) ([6a09044](https://github.com/m7kni/brewmdm-control-plane/commit/6a09044b9c92f41b674c2b65f6fe78ce091ea218))
+* **deps:** update opentelemetry-js monorepo ([#610](https://github.com/m7kni/brewmdm-control-plane/issues/610)) ([a2ba72f](https://github.com/m7kni/brewmdm-control-plane/commit/a2ba72f3bc3660aaa4f9b691b09eea90aba1415f))
+* **deps:** update opentelemetry-js monorepo to v3 ([#611](https://github.com/m7kni/brewmdm-control-plane/issues/611)) ([0154b2f](https://github.com/m7kni/brewmdm-control-plane/commit/0154b2f1b471ed6ac31eee4477f95211c56cd747))
+* **devices:** keep mixed inventory rows compact on laptops ([#701](https://github.com/m7kni/brewmdm-control-plane/issues/701)) ([7a9d81c](https://github.com/m7kni/brewmdm-control-plane/commit/7a9d81c532cd57a7984947a1ac7d729ef6c8530a))
+* **groups:** keep Updated and role-aware actions in reach on laptops ([#697](https://github.com/m7kni/brewmdm-control-plane/issues/697)) ([00ae382](https://github.com/m7kni/brewmdm-control-plane/commit/00ae3825cff2671d7401c9b37c0b383a68dc4ab6))
+* **software:** carry the selected package into Upgrade ([#672](https://github.com/m7kni/brewmdm-control-plane/issues/672)) ([31c41c8](https://github.com/m7kni/brewmdm-control-plane/commit/31c41c85c34536e12344d31422ac81536d36cdce))
+
+
+### Performance Improvements
+
+* **console:** page large inventories and align work list controls ([#693](https://github.com/m7kni/brewmdm-control-plane/issues/693)) ([4426d44](https://github.com/m7kni/brewmdm-control-plane/commit/4426d4408cd3edd6827f3095cb60ed7cf879fa52))
+
 ## [0.1.27](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.26...v0.1.27) (2027-01-01)
 
 
