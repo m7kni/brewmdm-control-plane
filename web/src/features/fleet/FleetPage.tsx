@@ -2,7 +2,12 @@ import { IdentifierMenu } from '../../components/identifier-menu'
 import { consoleAction } from '../../lib/console-observation'
 import type { ConsoleReadOptions } from '../../lib/console-poll'
 import { useConsolePoll } from '../../lib/use-console-poll'
-import { NativeSelect, NativeSelectOption, Input } from '@m7kni/ui'
+import {
+  Button as PublishedButton,
+  NativeSelect,
+  NativeSelectOption,
+  Input,
+} from '@m7kni/ui'
 import { actionClassName } from '../../components/action-class-name'
 import { SavedViewsMenu } from '../../components/saved-views-menu'
 import {
@@ -3815,6 +3820,23 @@ function agentCell(
   return row.agent === null ? allDevicesCellText(row, key) : render(row.agent)
 }
 
+function DeviceCardToggle() {
+  const [open, setOpen] = useState(false)
+  return (
+    <PublishedButton
+      className="fleet-table__card-toggle sm:hidden"
+      type="button"
+      size="sm"
+      variant="ghost"
+      aria-expanded={open}
+      onClick={() => setOpen((value) => !value)}
+    >
+      {open ? 'Hide details' : 'Show details'}{' '}
+      <Icon name={open ? 'caret-up' : 'caret-down'} size={16} />
+    </PublishedButton>
+  )
+}
+
 function DeviceTable({
   canOpenGroup,
   fleetSearch,
@@ -3880,6 +3902,15 @@ function DeviceTable({
     const key = row.name.trim().toLocaleLowerCase()
     nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1)
   }
+  const hasDetails =
+    !triage &&
+    visibleColumnKeys.some(
+      (key) =>
+        key !== 'name' &&
+        key !== 'lastSeenAt' &&
+        key !== 'management' &&
+        (key !== 'updateRing' || canReadRing),
+    )
   const columnByKey: Record<FleetColumnKey, TableColumn<Row, FleetSort>> = {
     name: {
       key: 'name',
@@ -3946,6 +3977,7 @@ function DeviceTable({
                 {context}
               </small>
             ) : null}
+            {hasDetails ? <DeviceCardToggle /> : null}
           </>
         )
       },
@@ -4410,8 +4442,56 @@ function DeviceTable({
         )
       },
     })
+  const sortable = visibleColumns.filter(
+    (column) => column.sortKey !== undefined,
+  )
   return (
     <div className="fleet-table">
+      <div className="fleet-table__phone-sort flex items-center gap-2 sm:hidden">
+        <label className="flex min-w-0 flex-1 items-center gap-2">
+          Sort<span className="sr-only"> devices</span>
+          <NativeSelect
+            aria-label="Sort devices"
+            value={sort.key}
+            onChange={(event) => {
+              const column = sortable.find(
+                (candidate) => candidate.sortKey === event.currentTarget.value,
+              )
+              if (column?.sortKey)
+                onSortChange({
+                  key: column.sortKey,
+                  direction: column.initialDirection ?? 'ascending',
+                })
+            }}
+          >
+            {!sortable.some((column) => column.sortKey === sort.key) ? (
+              <NativeSelectOption value={sort.key} disabled>
+                {sort.key === 'osVersion'
+                  ? 'OS version'
+                  : fleetColumnLabels[sort.key]}
+              </NativeSelectOption>
+            ) : null}
+            {sortable.map((column) => (
+              <NativeSelectOption key={column.key} value={column.sortKey}>
+                {column.header}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </label>
+        <PublishedButton
+          variant="outline"
+          type="button"
+          onClick={() =>
+            onSortChange({
+              key: sort.key,
+              direction:
+                sort.direction === 'ascending' ? 'descending' : 'ascending',
+            })
+          }
+        >
+          {sort.direction === 'ascending' ? 'Ascending' : 'Descending'}
+        </PublishedButton>
+      </div>
       <Table<Row, FleetSort>
         caption={triage ? 'Devices by follow-up priority' : 'All devices'}
         layout="cards"

@@ -196,6 +196,50 @@ export function OperationNotFound({
   )
 }
 
+function OperationListProgress({
+  operation,
+  operationListQuery,
+}: {
+  readonly operation: OperationSummaryV1
+  readonly operationListQuery?: string
+}) {
+  const counts = operation.targetCounts
+  const pending =
+    counts.queued + counts.offered + counts.acknowledged + counts.running
+  const unrun =
+    counts.cancelled + counts.targetAuthorityRevoked + counts.expired
+  const summary = (
+    <>
+      {counts.succeeded} succeeded ·{' '}
+      {counts.failed === 0 ? (
+        '0 failed'
+      ) : (
+        <Link
+          className="ui-inline-link"
+          to={`/activity/operations/${encodeURIComponent(operation.operationId)}?state=failed`}
+          state={{ operationListQuery }}
+        >
+          {counts.failed} failed
+          <span className="sr-only">
+            {' '}
+            · View failed devices for {operation.operation.target.identity}
+          </span>
+        </Link>
+      )}{' '}
+      · {pending} pending{unrun > 0 ? ` · ${unrun} not run` : null}
+    </>
+  )
+  // Finished failures have no further progress breakdown. The link opens the
+  // existing filtered evidence, including each failed device and its cause.
+  if (!pending && !unrun && counts.failed > 0) return summary
+  return (
+    <details className="operation-list-progress">
+      <summary>{summary}</summary>
+      <OperationTargetProgress operation={operation} />
+    </details>
+  )
+}
+
 export function OperationsTable({
   items,
   mayCancel,
@@ -296,28 +340,10 @@ export function OperationsTable({
         key: 'targetCounts',
         header: 'Targets',
         render: (operation) => (
-          <details className="operation-list-progress">
-            <summary>
-              {operation.targetCounts.succeeded} succeeded ·{' '}
-              {operation.targetCounts.failed} failed ·{' '}
-              {operation.targetCounts.queued +
-                operation.targetCounts.offered +
-                operation.targetCounts.acknowledged +
-                operation.targetCounts.running}{' '}
-              pending
-              {operation.targetCounts.cancelled +
-                operation.targetCounts.targetAuthorityRevoked +
-                operation.targetCounts.expired >
-              0
-                ? ' · ' +
-                  (operation.targetCounts.cancelled +
-                    operation.targetCounts.targetAuthorityRevoked +
-                    operation.targetCounts.expired) +
-                  ' not run'
-                : null}
-            </summary>
-            <OperationTargetProgress operation={operation} />
-          </details>
+          <OperationListProgress
+            operation={operation}
+            operationListQuery={operationListQuery}
+          />
         ),
       },
       {
@@ -399,6 +425,7 @@ export function OperationFilters({
   readonly busy: boolean
   readonly onApply: (filters: OperationListFilters) => void
 }) {
+  const [showFilters, setShowFilters] = useState(false)
   const [state, setState] = useAppliedDraft(filters.state ?? '')
   const [endpointId, setEndpointID] = useAppliedDraft(filters.endpointId ?? '')
   const [from, setFrom] = useAppliedDraft(toLocalDateTime(filters.from))
@@ -470,7 +497,7 @@ export function OperationFilters({
         ? undefined
         : {
             key: 'from',
-            label: 'Created from',
+            label: 'Created from ' + from.replace('T', ' '),
             onRemove: () => {
               setFrom('')
               apply({ from: undefined })
@@ -480,7 +507,7 @@ export function OperationFilters({
         ? undefined
         : {
             key: 'to',
-            label: 'Created before',
+            label: 'Created before ' + to.replace('T', ' '),
             onRemove: () => {
               setTo('')
               apply({ to: undefined })
@@ -514,6 +541,17 @@ export function OperationFilters({
 
   return (
     <div className="operations-page__filters">
+      <PublishedButton
+        className="operations-page__toggle-filters"
+        variant="outline"
+        type="button"
+        aria-expanded={showFilters}
+        onClick={() => setShowFilters((open) => !open)}
+      >
+        Operation filters
+        {activeFilters.length ? ` (${activeFilters.length})` : ''}{' '}
+        <Icon name={showFilters ? 'caret-up' : 'caret-down'} size={16} />
+      </PublishedButton>
       <FilterBar
         label="Operation list controls"
         activeFilters={activeFilters}
@@ -546,7 +584,10 @@ export function OperationFilters({
               </NativeSelectOption>
             </NativeSelect>
           </Field>
-          <details className="operations-page__endpoint-filter">
+          <details
+            className="operations-page__endpoint-filter"
+            name="operation-list-filters"
+          >
             <summary>
               Target device{endpointId === '' ? '' : ' (1 selected)'}
             </summary>
@@ -564,36 +605,47 @@ export function OperationFilters({
               }}
             />
           </details>
-          <Field id="operation-filter-from" label="Created from">
-            <input
-              type="datetime-local"
-              value={from}
-              disabled={busy}
-              onChange={(event) => {
-                const next = event.target.value
-                setFrom(next)
-                apply({
-                  from: next === '' ? undefined : new Date(next).toISOString(),
-                })
-              }}
-              onKeyDown={leaveDateTimeField}
-            />
-          </Field>
-          <Field id="operation-filter-to" label="Created before">
-            <input
-              type="datetime-local"
-              value={to}
-              disabled={busy}
-              onChange={(event) => {
-                const next = event.target.value
-                setTo(next)
-                apply({
-                  to: next === '' ? undefined : new Date(next).toISOString(),
-                })
-              }}
-              onKeyDown={leaveDateTimeField}
-            />
-          </Field>
+          <details
+            data-console-menu
+            name="operation-list-filters"
+            className="operations-page__dates"
+          >
+            <summary>Date range</summary>
+            <div>
+              <Field id="operation-filter-from" label="Created from">
+                <input
+                  type="datetime-local"
+                  value={from}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const next = event.target.value
+                    setFrom(next)
+                    apply({
+                      from:
+                        next === '' ? undefined : new Date(next).toISOString(),
+                    })
+                  }}
+                  onKeyDown={leaveDateTimeField}
+                />
+              </Field>
+              <Field id="operation-filter-to" label="Created before">
+                <input
+                  type="datetime-local"
+                  value={to}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const next = event.target.value
+                    setTo(next)
+                    apply({
+                      to:
+                        next === '' ? undefined : new Date(next).toISOString(),
+                    })
+                  }}
+                  onKeyDown={leaveDateTimeField}
+                />
+              </Field>
+            </div>
+          </details>
           <Field id="operation-filter-package" label="Package identity">
             <input
               value={packageSearch}
