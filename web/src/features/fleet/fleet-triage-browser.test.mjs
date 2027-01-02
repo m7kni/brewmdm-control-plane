@@ -334,6 +334,7 @@ function serveInventory(
   {
     readDevices = () => ordinaryDevices.slice(0, 8),
     warning = true,
+    beforeWarning,
     groups = false,
     mdmDevices = [],
   } = {},
@@ -371,6 +372,7 @@ function serveInventory(
             },
           })
         case '/api/v1/mdm/credential-alarms':
+          await beforeWarning?.()
           return route.fulfill({
             json: {
               asOf: postureFixture.asOf,
@@ -668,6 +670,7 @@ test(
     })
     t.after(() => page.close())
     const at = '2026-10-13T11:00:00Z'
+    const emergencyEventId = '11111111-1111-4111-8111-111111111113'
     await page.clock.setFixedTime(new Date(at))
     const agents = ordinaryDevices.slice(0, 4).map((device, index) => ({
       ...device,
@@ -739,22 +742,16 @@ test(
         },
       ],
       [
-        '/api/v1/audit-events/timeline',
+        '/api/v1/audit-events/emergency',
         {
-          items: [
+          events: [
             {
-              id: '11111111-1111-4111-8111-111111111113',
-              eventType: 'oidc.emergency.elevated',
+              eventId: emergencyEventId,
+              kind: 'confirmation',
               occurredAt: at,
-              actorUserId: 'fixture-actor',
-              actorDeviceId: null,
-              subjectId: 'fixture-subject',
             },
           ],
           hasMore: false,
-          windowTruncated: false,
-          windowToken: 'fixture-window',
-          nextCursor: '',
         },
       ],
       ...groups.map(({ id, name }) => [
@@ -777,7 +774,15 @@ test(
     )
     await inspectAdvisory(page)
     await expect(page.getByText(/ADE server token expires/u)).toBeVisible()
-    await expect(page.getByText(/emergency access event/u)).toBeVisible()
+    const health = page.getByRole('region', {
+      name: 'Platform health needs attention',
+    })
+    await expect(health.getByText(/1 emergency access event/u)).toBeVisible()
+    const reviewEvent = health.getByRole('link', { name: 'Open Audit log' })
+    await expect(reviewEvent).toBeVisible()
+    const eventUrl = new URL(await reviewEvent.getAttribute('href'), origin)
+    assert.equal(eventUrl.pathname, '/activity/audit-export')
+    assert.equal(eventUrl.searchParams.get('eventId'), emergencyEventId)
     const table = page.getByRole('table', { name: 'All devices' })
     const rows = table.locator('tbody tr')
     await expect(rows).toHaveCount(6)
@@ -908,7 +913,11 @@ for (const colorScheme of ['light', 'dark']) {
         const check = expect.configure({ timeout: 10_000 })
         let long = false
         let empty = false
+        const warning = Promise.withResolvers()
+        t.after(() => warning.resolve())
+        if (size !== 'phone') warning.resolve()
         await serveInventory(page, {
+          beforeWarning: () => warning.promise,
           readDevices: () =>
             empty
               ? []
@@ -929,9 +938,7 @@ for (const colorScheme of ['light', 'dark']) {
           'data-density',
           'compact',
         )
-        await check(
-          page.getByText('ADE server token expires within 7 days.'),
-        ).toBeVisible()
+        const warningText = 'ADE server token expires within 7 days.'
         const table = page.getByRole('table', { name: 'All devices' })
         const first = table.getByRole('link', {
           name: 'Lab Mac 01',
@@ -941,6 +948,37 @@ for (const colorScheme of ['light', 'dark']) {
         const rows = table.locator('tbody tr')
         await check(first).toBeInViewport()
         await check(state).toBeInViewport()
+        if (size === 'phone') {
+          await page.evaluate(() => document.fonts.ready)
+          const firstRow = rows.first()
+          const firstRowTop = () =>
+            firstRow.evaluate((row) => row.getBoundingClientRect().top)
+          const beforeWarning = await firstRowTop()
+          warning.resolve()
+          const alerts = page.getByRole('button', {
+            name: /WARN .*open alerts/u,
+          })
+          await check(alerts).toBeInViewport({ ratio: 1 })
+          assert.equal(
+            await firstRowTop(),
+            beforeWarning,
+            'the late warning does not move the first row',
+          )
+          await alerts.click()
+          const platform = page.getByRole('dialog', { name: 'Platform alerts' })
+          const ade = platform
+            .getByRole('listitem')
+            .filter({ hasText: warningText })
+          await check(ade).toBeVisible()
+          await check(
+            ade.getByRole('link', { name: 'Renewal runbook' }),
+          ).toHaveAttribute('href', /\/runbooks\/ade-token-renewal\/$/u)
+          await page.keyboard.press('Escape')
+          await check(platform).toBeHidden()
+          await check(alerts).toBeInViewport({ ratio: 1 })
+        } else {
+          await check(page.getByText(warningText)).toBeVisible()
+        }
         const bounds = await rows.evaluateAll((nodes) =>
           nodes.map((row) => {
             const { top, bottom } = row.getBoundingClientRect()

@@ -9167,7 +9167,7 @@ test('home priority work queue wakes a snoozed push certificate as expiry approa
 
 test('home priority work queue sends an exact emergency acknowledgement only for the Owner', async ({
   page,
-  browser,
+  isolatedPage: other,
 }) => {
   const eventId = '90909090-9090-4090-8090-909090909090'
   const acknowledged: string[] = []
@@ -9260,24 +9260,19 @@ test('home priority work queue sends an exact emergency acknowledgement only for
   ).toBeVisible()
   await page.goBack()
   await expect(row).toBeVisible()
-  const other = await browser.newPage()
-  try {
-    await installEmergency(other, false)
-    const otherRow = other
-      .getByRole('region', { name: 'Priority work queue' })
-      .getByRole('row', { name: /Emergency access used/u })
-    await expect(otherRow).toBeVisible()
-    await expect(
-      otherRow.getByRole('button', { name: 'Acknowledge', exact: true }),
-    ).toHaveCount(0)
-    await row.getByRole('button', { name: 'Acknowledge', exact: true }).click()
-    await expect(row).toHaveCount(0)
-    expect(acknowledged).toEqual([eventId])
-    await other.reload()
-    await expect(otherRow).toHaveCount(0)
-  } finally {
-    await other.close()
-  }
+  await installEmergency(other, false)
+  const otherRow = other
+    .getByRole('region', { name: 'Priority work queue' })
+    .getByRole('row', { name: /Emergency access used/u })
+  await expect(otherRow).toBeVisible()
+  await expect(
+    otherRow.getByRole('button', { name: 'Acknowledge', exact: true }),
+  ).toHaveCount(0)
+  await row.getByRole('button', { name: 'Acknowledge', exact: true }).click()
+  await expect(row).toHaveCount(0)
+  expect(acknowledged).toEqual([eventId])
+  await other.reload()
+  await expect(otherRow).toHaveCount(0)
 })
 
 test('Dashboard opens only the matching declaration observation on the device record', async ({
