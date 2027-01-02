@@ -2091,6 +2091,78 @@ test('Library opens the wide Apps catalogue and keeps retained licence evidence 
   ).toHaveCount(0)
 })
 
+test('software surfaces show a known app name only on the matching App Store asset', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await installConsole(page, { signedInOwner: true })
+  const app = {
+    id: '13500000-0000-4000-8000-000000000011',
+    identifier: 'com.example.fixture.mobile',
+    displayName: 'Fixture Workplace Collaboration Suite',
+    source: 'app-store',
+    appStoreId: '123456',
+    bundleId: null,
+  }
+  const [library] = retainedAppsFixture.libraries
+  const snapshot = library!.asset.snapshot!
+  const sharedStoreId = snapshot.rows.map((row) => ({
+    ...row,
+    adamId: app.appStoreId,
+  }))
+  await page.route('**/api/v1/mdm/apps-catalogue', (route) =>
+    route.fulfill({
+      json: {
+        ...retainedAppsFixture,
+        iosApps: [app],
+        libraries: [
+          {
+            ...library,
+            displayName: 'Fixture Campus',
+            asset: {
+              ...library!.asset,
+              snapshot: { ...snapshot, rows: sharedStoreId },
+            },
+          },
+        ],
+      },
+    }),
+  )
+  await page.route('**/api/v1/mdm/apps-catalogue/assignments', (route) =>
+    route.fulfill({ json: { asOf: activationAt, items: [] } }),
+  )
+
+  await page.goto('/')
+  await openConsoleTab(page, 'Software', 'Catalogue')
+  const assets = page.getByRole('table', {
+    name: 'Recorded assets for Fixture Campus',
+  })
+  const appRow = assets.getByRole('row').filter({ hasText: 'STDQ' })
+  const bookRow = assets.getByRole('row').filter({ hasText: 'PLUS' })
+  await expect(appRow.getByText(app.displayName, { exact: true })).toBeVisible()
+  await expect(appRow.getByText(app.appStoreId, { exact: true })).toBeVisible()
+  await expect(bookRow.getByText(app.displayName, { exact: true })).toHaveCount(
+    0,
+  )
+  await expect(bookRow.getByText(app.appStoreId, { exact: true })).toBeVisible()
+  for (const width of [1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(
+      appRow.getByRole('button', { name: /View details/u }),
+    ).toBeInViewport({ ratio: 1 })
+  }
+  const search = page.getByRole('searchbox', { name: 'Search assets' })
+  await search.fill(app.displayName)
+  await expect(appRow).toBeVisible()
+  await expect(bookRow).toHaveCount(0)
+  await search.fill(app.appStoreId)
+  await expect(bookRow).toBeVisible()
+  await appRow.getByRole('button', { name: /View details/u }).click()
+  const detail = page.getByRole('dialog')
+  await expect(detail).toContainText(app.appStoreId)
+  await expect(detail).toContainText('Bundle ID')
+})
+
 test('Apps catalogue explains optional assignment blockers before group uninstall', async ({
   page,
 }) => {
@@ -2245,7 +2317,7 @@ test('Apps catalogue opens both authoring actions in the initial 1440 × 900 vie
 
   const asset = content
     .getByRole('table', { name: /Recorded assets for Campus 1/u })
-    .getByRole('cell', { name: 'opaque-id', exact: true })
+    .getByText('opaque-id', { exact: true })
     .first()
   await expect(asset).toBeVisible()
   await expect(content.getByRole('heading', { name: 'Campus 2' })).toBeVisible()
@@ -22780,6 +22852,151 @@ test.describe('paged fleet lists', () => {
     })
   }
 
+  for (const theme of ['light', 'dark'] as const) {
+    test(`software surfaces fit package decisions and name both export scopes in ${theme}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: theme })
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await installPackages(page)
+      const identity =
+        'fixture-workplace/productivity/managed-development-platform-kit'
+      const version = '4.32.105-20261221.2-universal'
+      await page.route(
+        '**/api/v1/inventory/homebrew/package-rollups?*',
+        (route) =>
+          route.fulfill({
+            json: {
+              items: [
+                {
+                  kind: 'formula',
+                  identity,
+                  devicesInstalled: 12345,
+                  outdatedDevices: 87,
+                  dependencyCount: 25,
+                  dependentCount: 103,
+                  installation: 'explicit',
+                  asOf: activationAt,
+                  versionSummary: {
+                    installed: [{ version: '4.30.901', endpointCount: 87 }],
+                    current: [{ version, endpointCount: 12300 }],
+                    unknownCurrentEndpoints: 45,
+                    truncated: true,
+                  },
+                },
+                {
+                  kind: 'formula',
+                  identity:
+                    'fixture-workplace/tools/dependency-with-no-catalogue-version',
+                  devicesInstalled: 32,
+                  outdatedDevices: 0,
+                  dependencyCount: 3,
+                  dependentCount: 764,
+                  installation: 'transitive',
+                  asOf: activationAt,
+                },
+              ],
+              truncated: true,
+            },
+          }),
+      )
+
+      await page.goto('/')
+      await openConsoleSection(page, 'Software')
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      const table = page.getByRole('table', { name: 'Fleet packages' })
+      const packageRow = table.getByRole('row').filter({ hasText: identity })
+      await expect(packageRow.getByText(version, { exact: true })).toBeVisible()
+      await expect(packageRow).toContainText('12345')
+      await expect(packageRow.locator('time')).toHaveAttribute(
+        'datetime',
+        new Date(activationAt).toISOString(),
+      )
+      for (const width of [1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 })
+        await expect
+          .poll(
+            () =>
+              table.evaluate((element) => {
+                const scroller = element.closest(
+                  '[data-slot="table-container"]',
+                )!
+                return scroller.scrollWidth - scroller.clientWidth
+              }),
+            { message: `default table fits at ${width}px` },
+          )
+          .toBeLessThanOrEqual(1)
+        await expect(
+          packageRow.getByRole('link', { name: '87 outdated' }),
+        ).toBeInViewport({ ratio: 1 })
+      }
+
+      // The full technical view remains available as a saved choice.
+      await page.getByRole('button', { name: 'Columns' }).click()
+      const versionSpread = page.getByRole('menuitemcheckbox', {
+        name: 'Version spread',
+      })
+      await expect(versionSpread).not.toBeChecked()
+      await versionSpread.click()
+      await expect(
+        table.getByRole('columnheader', { name: 'Version spread' }),
+      ).toBeVisible()
+      await page.keyboard.press('Escape')
+      const savedViews = page
+        .locator('summary')
+        .filter({ hasText: /^Saved views$/u })
+      await savedViews.click()
+      await page
+        .getByLabel('Save current view as')
+        .fill('Package troubleshooting')
+      await page.getByRole('button', { name: 'Save view', exact: true }).click()
+      await page.goto('/software')
+      await expect(
+        table.getByRole('columnheader', { name: 'Version spread' }),
+      ).toHaveCount(0)
+      await savedViews.click()
+      await page
+        .getByRole('button', { name: 'Package troubleshooting', exact: true })
+        .click()
+      await expect(
+        table.getByRole('columnheader', { name: 'Version spread' }),
+      ).toBeVisible()
+      await expect(
+        packageRow.getByText('4.30.901', { exact: true }),
+      ).toBeVisible()
+
+      const exportMenu = page.getByRole('button', {
+        name: 'Export CSV',
+        exact: true,
+      })
+      await exportMenu.click()
+      const visible = page.getByRole('menuitem', {
+        name: /Download visible CSV/u,
+      })
+      const matching = page.getByRole('menuitem', {
+        name: /Export all matching rows/u,
+      })
+      // Read the visible text as well as the accessible name. The old scope
+      // labels were visually hidden.
+      expect(await visible.innerText()).toContain('Download visible CSV')
+      expect(await matching.innerText()).toContain('Export all matching rows')
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        visible.click(),
+      ])
+      expect(download.suggestedFilename()).toBe('packages-visible.csv')
+      const chunks: Buffer[] = []
+      for await (const chunk of await download.createReadStream())
+        chunks.push(chunk)
+      expect(Buffer.concat(chunks).toString('utf8')).toContain(identity)
+      await exportMenu.click()
+      await matching.click()
+      await expect(
+        page.getByRole('dialog', { name: 'Matching rows CSV' }),
+      ).toBeVisible()
+    })
+  }
+
   test('the visible package CSV cannot include other categories when the category read fails', async ({
     page,
   }) => {
@@ -22788,8 +23005,18 @@ test.describe('paged fleet lists', () => {
       route.fulfill({ status: 503 }),
     )
     await page.goto('/software')
-    const csv = page.getByRole('button', { name: 'Download visible CSV' })
+    const exportMenu = page.getByRole('button', {
+      name: 'Export CSV',
+      exact: true,
+    })
+    const csv = page.getByRole('menuitem', { name: /Download visible CSV/u })
+    const matching = page.getByRole('menuitem', {
+      name: /Export all matching rows/u,
+    })
+    await exportMenu.click()
     await expect(csv).toBeEnabled()
+    await expect(matching).toBeVisible()
+    await page.keyboard.press('Escape')
     await page
       .getByRole('button', { name: 'More filters', exact: true })
       .click()
@@ -22797,8 +23024,12 @@ test.describe('paged fleet lists', () => {
     await expect(
       page.getByText('The package category could not be loaded'),
     ).toBeVisible()
+    await exportMenu.click()
     await expect(csv).toBeDisabled()
+    await expect(matching).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await page.locator('#package-taxonomy-tag').selectOption('')
+    await exportMenu.click()
     await expect(csv).toBeEnabled()
   })
 

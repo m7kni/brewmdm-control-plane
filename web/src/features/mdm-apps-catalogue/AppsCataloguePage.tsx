@@ -96,6 +96,7 @@ function flag(value: boolean | null) {
 // The assignment columns key off synthetic fields so the table can address them.
 type AssetRow = AppsCatalogueRow & {
   readonly unitId: string
+  readonly appName: string | null
   readonly groups: null
   readonly deployment: null
   readonly details: null
@@ -143,16 +144,19 @@ export interface AssetListView {
 }
 
 /** The recorded rows the search keeps, in the chosen order or as recorded. */
-export function visibleAssets(
-  rows: readonly AppsCatalogueRow[],
+export function visibleAssets<
+  Row extends AppsCatalogueRow & { readonly appName?: string | null },
+>(
+  rows: readonly Row[],
   { search, sort }: Pick<AssetListView, 'search' | 'sort'>,
-): readonly AppsCatalogueRow[] {
+): readonly Row[] {
   const needle = search.trim().toLocaleLowerCase()
   const kept =
     needle === ''
       ? rows
       : rows.filter((row) =>
           [
+            row.appName ?? '',
             row.adamId,
             row.bundleIdentifier ?? '',
             row.pricingParam,
@@ -221,10 +225,19 @@ const licenceNote =
 const baseColumns: readonly TableColumn<AssetRow, AssetSortKey>[] = [
   {
     key: 'adamId',
-    header: 'Adam ID',
+    header: 'App / Adam ID',
     sortKey: 'adamId',
     primary: true,
-    render: (r: AppsCatalogueRow) => r.adamId,
+    render: (row) => (
+      <>
+        <strong>
+          {row.appName ?? row.bundleIdentifier ?? row.productType ?? 'Asset'}
+        </strong>
+        <span className="apps-catalogue__asset-id ui-machine-value">
+          {row.adamId}
+        </span>
+      </>
+    ),
   },
   {
     key: 'bundleIdentifier',
@@ -344,11 +357,13 @@ function sourceText(source: AppsCatalogueSnapshot['source']): string {
 function AssetObservation({
   library,
   distinguishLibrary,
+  names,
   assignments,
   view = { search: '', sort: null },
 }: {
   readonly library: AppsCatalogueLibrary
   readonly distinguishLibrary: boolean
+  readonly names: ReadonlyMap<string, string | null>
   readonly assignments?: AssetAssignmentView
   readonly view?: AssetListView
 }) {
@@ -418,13 +433,19 @@ function AssetObservation({
         <Table
           caption={`Recorded assets for ${observationLabel}`}
           columns={view.columns ?? assetColumns(assignments)}
-          rows={visibleAssets(snapshot.rows, view).map((row): AssetRow => ({
-            ...row,
-            unitId: library.unitId,
-            groups: null,
-            deployment: null,
-            details: null,
-          }))}
+          rows={visibleAssets(
+            snapshot.rows.map((row): AssetRow => ({
+              ...row,
+              unitId: library.unitId,
+              appName: row.iosQualified
+                ? (names.get(row.adamId) ?? null)
+                : null,
+              groups: null,
+              deployment: null,
+              details: null,
+            })),
+            view,
+          )}
           density="dense"
           layout="cards"
           sort={view.sort}
@@ -673,6 +694,18 @@ export function AppsCatalogueObservation({
   )
 
   const configured = <IOSApps read={read} view={view} canBlock={canBlock} />
+  // A name belongs to a qualifying App Store asset only when its recorded
+  // declaration uses the same Store ID and known names agree.
+  const names = new Map<string, string | null>()
+  for (const app of read.iosApps) {
+    const name = app.displayName?.trim()
+    if (app.source !== 'app-store' || app.appStoreId === null || !name) continue
+    const prior = names.get(app.appStoreId)
+    names.set(
+      app.appStoreId,
+      prior === undefined || prior === name ? name : null,
+    )
+  }
   return (
     <>
       {read.iosApps.length > 0 ? configured : null}
@@ -681,6 +714,7 @@ export function AppsCatalogueObservation({
           <AssetObservation
             library={library}
             distinguishLibrary={libraries.length > 1}
+            names={names}
             assignments={assignments}
             view={view}
           />

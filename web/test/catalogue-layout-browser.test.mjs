@@ -168,6 +168,10 @@ test(
               name: 'Software workflows',
             })
             const columns = page.getByRole('button', { name: 'Columns' })
+            const exportCSV = page.getByRole('button', {
+              name: 'Export CSV',
+              exact: true,
+            })
             const moreFilters = page.getByRole('button', {
               name: 'More filters',
             })
@@ -175,6 +179,7 @@ test(
               await expect(dependencies).toBeHidden()
               await expect(workflows).toBeHidden()
               await expect(columns).toBeHidden()
+              await expect(exportCSV).toBeHidden()
               await moreFilters.click()
               await dependencies.click()
               await expect(page).toHaveURL(/hideDependencies=true/u)
@@ -210,12 +215,22 @@ test(
             await expect(
               page.getByText('Saved views', { exact: true }).first(),
             ).toBeVisible()
-            await expect(
-              page.getByRole('button', { name: 'Download visible CSV' }),
-            ).toBeVisible()
-            await expect(
-              page.getByRole('button', { name: 'Export all matching rows' }),
-            ).toBeVisible()
+            await expect(exportCSV).toBeInViewport({ ratio: 1 })
+            await exportCSV.click()
+            const exportOptions = page.getByRole('menu')
+            const visible = exportOptions.getByRole('menuitem', {
+              name: /^Download visible CSV/u,
+            })
+            const matching = exportOptions.getByRole('menuitem', {
+              name: /^Export all matching rows/u,
+            })
+            for (const option of [visible, matching]) {
+              await expect(option).toBeEnabled()
+              await expect(option).toBeInViewport({ ratio: 1 })
+            }
+            await page.keyboard.press('Escape')
+            await expect(exportOptions).toBeHidden()
+            await expect(exportCSV).toBeFocused()
             await expect(
               workflows.getByRole('link', { name: 'Updates', exact: true }),
             ).toHaveAttribute('href', '/software?outdated=true')

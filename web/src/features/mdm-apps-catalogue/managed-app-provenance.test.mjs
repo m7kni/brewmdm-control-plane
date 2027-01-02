@@ -1829,7 +1829,17 @@ testInBothThemes(
         await expect(
           page.getByText(asset.bundleIdentifier, { exact: true }),
         ).toBeVisible()
-        const row = page.getByRole('row').filter({ hasText: app.displayName })
+        const assetRow = page
+          .getByRole('row')
+          .filter({ hasText: asset.bundleIdentifier })
+        await expect(assetRow).toContainText(app.displayName)
+        await expect(
+          assetRow.getByRole('link', { name: /report history/i }),
+        ).toHaveCount(0)
+        const row = page
+          .getByRole('table', { name: 'Configured iPhone and iPad apps' })
+          .getByRole('row')
+          .filter({ hasText: app.displayName })
         await expect(row).toBeVisible()
         await row.getByRole('link', { name: /report history/i }).click()
         await expect(
