@@ -39,10 +39,16 @@
   border-radius: var(--radius-control);
 }
 
-.global-search__result:hover,
-.global-search__result--active {
+.global-search__result:hover {
   background: var(--color-bg-hover);
   border-color: var(--color-border-default);
+}
+
+.global-search__result--active,
+.global-search__result--active:hover {
+  background: var(--color-bg-selected);
+  border-color: var(--color-accent-hover);
+  box-shadow: inset var(--space-1) 0 var(--color-accent-hover);
 }
 
 .global-search__result-heading {
