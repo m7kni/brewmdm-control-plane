@@ -773,7 +773,15 @@ test(
       'compact',
     )
     await inspectAdvisory(page)
-    await expect(page.getByText(/ADE server token expires/u)).toBeVisible()
+    // Concurrent warnings live in the panel, leaving the emergency link in view.
+    await page.getByRole('button', { name: /^Platform health WARN/u }).click()
+    const alerts = page.getByRole('dialog', { name: 'Platform alerts' })
+    await expect(alerts.getByText(/ADE server token expires/u)).toBeVisible()
+    await expect(
+      alerts.getByRole('link', { name: 'Renewal runbook' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(alerts).toBeHidden()
     const health = page.getByRole('region', {
       name: 'Platform health needs attention',
     })

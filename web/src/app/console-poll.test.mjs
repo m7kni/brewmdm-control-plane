@@ -497,7 +497,30 @@ test(
       )
       await expect(strip).not.toContainText(signInEvent.id)
       await expect(strip).not.toContainText(elevatedEvent.id)
-      await summary.getByRole('button', { name: 'Acknowledge alerts' }).click()
+      await expect(
+        strip.getByRole('button', { name: /Acknowledge/u }),
+      ).toHaveCount(0)
+      for (const item of [elevatedEvent, signInEvent]) {
+        await expect(auditLink(strip)).toHaveAttribute('href', eventPath(item))
+        await auditLink(strip).click()
+        const timeline = page.getByRole('table', {
+          name: 'Audit event timeline',
+        })
+        await timeline.getByRole('button', { name: 'View' }).click()
+        const eventDetails = page.getByRole('dialog', {
+          name: 'Audit event details',
+        })
+        await expect(eventDetails).toContainText(item.id)
+        assert.ok(!acknowledged.has(item.id))
+        await eventDetails
+          .getByRole('button', { name: 'Acknowledge this event' })
+          .click()
+        await expect(eventDetails.getByRole('status')).toContainText(
+          'Acknowledged',
+        )
+        assert.ok(acknowledged.has(item.id))
+        await page.keyboard.press('Escape')
+      }
       await expect(strip).toHaveCount(0)
 
       await Promise.all([

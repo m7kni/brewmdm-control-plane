@@ -1,3 +1,4 @@
+import { EmergencyEventReview } from '../../app/HealthBanner'
 import { CreateDrawer } from '../../components/create-drawer'
 import { useUnsavedChanges } from '../../components/unsaved-changes'
 import { NativeSelect } from '@m7kni/ui'
@@ -534,6 +535,7 @@ function AuditEventDetails({
           </>
         ) : null}
       </dl>
+      <EmergencyEventReview eventId={event.id} />
       {device ? (
         filterDevice ? (
           <Button

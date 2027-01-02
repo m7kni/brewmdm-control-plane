@@ -1,3 +1,4 @@
+import { utcTimestamp } from '../../lib/timestamps'
 import { useConsolePoll } from '../../lib/use-console-poll'
 import { Button } from '@m7kni/ui'
 import {
@@ -279,9 +280,6 @@ export function DashboardContent({
     events: [],
     read: undefined,
     hasMore: false,
-    acknowledge: undefined,
-    busy: false,
-    error: false,
   },
   fallbackClock,
   fleet,
@@ -310,17 +308,19 @@ export function DashboardContent({
     (event): DashboardAttentionItem => ({
       emergencyEventId: event.id,
       count: 1,
-      detail: 'An Owner needs to review this emergency access event.',
+      detail: event.occurredAt
+        ? utcTimestamp(new Date(event.occurredAt))
+        : 'Time unavailable',
       ...(event.href === null
         ? {}
-        : { href: event.href, actionLabel: 'Open Audit log' }),
+        : { href: event.href, actionLabel: 'Review event' }),
       icon: 'shield-check',
       observedAt: event.occurredAt ?? null,
       priority: -1,
       source: 'Audit log',
       staticObservation: true,
       state: 'Awaiting acknowledgement',
-      title: 'Emergency access used',
+      title: event.message,
       tone: 'danger',
     }),
   )
@@ -409,7 +409,6 @@ export function DashboardContent({
             }
             retainedSources={retainedSources}
             snoozes={snoozes}
-            emergency={emergency}
             reportAt={latestEvidence([
               access.fleet ? (dashboard.liveness?.observedAt ?? null) : null,
               access.fleet
@@ -1156,14 +1155,12 @@ function AttentionPanel({
   retainedSources,
   reportAt,
   snoozes,
-  emergency,
 }: {
   readonly items: readonly DashboardAttentionItem[]
   readonly coverage: ReturnType<typeof dashboardAttentionCoverage>
   readonly retainedSources: readonly string[]
   readonly reportAt: string | null
   readonly snoozes: ReturnType<typeof useWorkQueueSnoozes>
-  readonly emergency: ReturnType<typeof useEmergencyWorkQueue>
 }) {
   const attention = items.filter((item) => item.priority < priority.routine)
   const hidden = attention.flatMap((item) => {
@@ -1179,20 +1176,7 @@ function AttentionPanel({
     (item) => item.href === undefined && item.emergencyEventId === undefined,
   )
   const renderControl = (item: DashboardAttentionItem) => {
-    if (item.emergencyEventId !== undefined) {
-      const eventId = item.emergencyEventId
-      return emergency.acknowledge === undefined ? null : (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          disabled={emergency.busy}
-          onClick={() => emergency.acknowledge?.([eventId])}
-        >
-          Acknowledge
-        </Button>
-      )
-    }
+    if (item.emergencyEventId !== undefined) return null
     return snoozes.enabled ? (
       <SnoozeWork item={item} min={snoozes.min} hide={snoozes.hide} />
     ) : null
@@ -1233,21 +1217,11 @@ function AttentionPanel({
             {source} could not be refreshed. The last read is retained.
           </p>
         ))}
-        {emergency.error && (
-          <p className="dashboard-attention__coverage" role="alert">
-            The emergency access acknowledgement could not be recorded. Try
-            again.
-          </p>
-        )}
         {open.length > 0 ? (
           <AttentionTable
             caption="Attention findings"
             items={open}
-            control={
-              snoozes.enabled || emergency.acknowledge !== undefined
-                ? renderControl
-                : undefined
-            }
+            control={snoozes.enabled ? renderControl : undefined}
           />
         ) : coverage === null ? (
           <EmptyState

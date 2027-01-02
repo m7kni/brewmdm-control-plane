@@ -9165,6 +9165,86 @@ test('home priority work queue wakes a snoozed push certificate as expiry approa
   ).toHaveCount(0)
 })
 
+test('concurrent platform alerts leave all header controls in view', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  await page.route('**/api/v1/audit-events/emergency', (route) =>
+    route.fulfill({
+      json: {
+        events: ['sign-in', 'confirmation'].map((kind, i) => ({
+          eventId: '90909090-9090-4090-8090-90909090909' + i,
+          kind,
+          occurredAt: '2026-08-08T12:0' + i + ':00Z',
+        })),
+        hasMore: false,
+      },
+    }),
+  )
+  await page.route('**/api/v1/mdm/credential-alarms', (route) =>
+    route.fulfill({
+      json: {
+        asOf: '2026-08-08T12:00:00Z',
+        alarms: [
+          {
+            kind: 'tls-chain',
+            window: '60d',
+            recordedAt: '2026-08-08T12:00:00Z',
+            expiresAt: '2026-09-28T12:00:00Z',
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto('/')
+  const chip = page.getByRole('button', {
+    name: /3 need attention, open alerts/,
+  })
+  await expect(chip).toBeVisible()
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-theme',
+      colorScheme,
+    )
+    for (const width of [1280, 1024, 1440, 640, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      const header = page.locator('[data-slot="app-shell-search"]')
+      const hidden = await header
+        .locator('a:visible,button:visible')
+        .evaluateAll((controls) =>
+          controls
+            .filter((e) => {
+              const b = e.getBoundingClientRect()
+              return (
+                [b.left + 2, b.right - 2].some(
+                  (x) =>
+                    !e.contains(
+                      document.elementFromPoint(x, b.top + b.height / 2),
+                    ),
+                ) ||
+                b.right > innerWidth ||
+                b.left < 0
+              )
+            })
+            .map((e) => e.textContent),
+        )
+      expect.soft(hidden, String(width)).toEqual([])
+      await chip.focus()
+      await page.keyboard.press('Shift+Tab')
+      await expect(page.locator(':focus')).toBeInViewport({ ratio: 1 })
+      await chip.click()
+      const sheet = page.getByRole('dialog', { name: 'Platform alerts' })
+      await expect(sheet.getByRole('listitem')).toHaveCount(3)
+      await expect(
+        sheet.getByRole('link', { name: 'Renew server certificates' }),
+      ).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(sheet).toBeHidden()
+    }
+  }
+})
+
 test('home priority work queue sends an exact emergency acknowledgement only for the Owner', async ({
   page,
   isolatedPage: other,
@@ -9175,6 +9255,11 @@ test('home priority work queue sends an exact emergency acknowledgement only for
     eventId,
     kind: 'sign-in',
     occurredAt: '2026-08-08T12:00:00.123456Z',
+  }
+  const elevation = {
+    eventId: '90909090-9090-4090-8090-909090909091',
+    kind: 'confirmation',
+    occurredAt: '2026-08-08T12:05:00Z',
   }
   const eventAt = Date.parse('2026-08-08T12:00:00.123Z') + 0.456
   const latestWindowStart = Date.parse('2026-08-09T00:00:00Z')
@@ -9196,7 +9281,8 @@ test('home priority work queue sends an exact emergency acknowledgement only for
     await target.route('**/api/v1/audit-events/emergency', (route) =>
       route.fulfill({
         json: {
-          events: acknowledged.length === 0 ? [emergency] : [],
+          events:
+            acknowledged.length === 0 ? [elevation, emergency] : [elevation],
           hasMore: false,
         },
       }),
@@ -9244,10 +9330,15 @@ test('home priority work queue sends an exact emergency acknowledgement only for
   }
   await installEmergency(page, true)
   const queue = page.getByRole('region', { name: 'Priority work queue' })
-  const row = queue.getByRole('row', { name: /Emergency access used/u })
+  const row = queue.getByRole('row', { name: /Emergency sign-in/u })
+  await expect(
+    queue.getByRole('row', { name: /Emergency privilege elevation/u }),
+  ).toBeVisible()
+  await expect(row).toContainText('12:00:00 UTC')
+  await expect(row.getByRole('button', { name: /Acknowledge/u })).toHaveCount(0)
   await expect(row).toBeVisible()
   await expect(row.getByRole('button', { name: /snooze/iu })).toHaveCount(0)
-  await row.getByRole('link', { name: 'Open Audit log' }).click()
+  await row.getByRole('link', { name: /Review event/u }).click()
   await expect(page).toHaveURL(/\/activity\/audit-export\?/u)
   await page
     .getByRole('table', { name: 'Audit event timeline' })
@@ -9258,20 +9349,39 @@ test('home priority work queue sends an exact emergency acknowledgement only for
   await expect(
     details.getByText(emergency.occurredAt, { exact: true }),
   ).toBeVisible()
-  await page.goBack()
-  await expect(row).toBeVisible()
   await installEmergency(other, false)
   const otherRow = other
     .getByRole('region', { name: 'Priority work queue' })
-    .getByRole('row', { name: /Emergency access used/u })
+    .getByRole('row', { name: /Emergency sign-in/u })
   await expect(otherRow).toBeVisible()
   await expect(
-    otherRow.getByRole('button', { name: 'Acknowledge', exact: true }),
+    otherRow.getByRole('button', { name: /Acknowledge/u }),
   ).toHaveCount(0)
-  await row.getByRole('button', { name: 'Acknowledge', exact: true }).click()
-  await expect(row).toHaveCount(0)
+  await otherRow.getByRole('link', { name: /Review event/u }).click()
+  await other
+    .getByRole('table', { name: 'Audit event timeline' })
+    .getByRole('button', { name: 'View' })
+    .click()
+  await expect(
+    other.getByRole('dialog', { name: 'Audit event details' }),
+  ).toBeVisible()
+  await expect(other.getByRole('button', { name: /Acknowledge/u })).toHaveCount(
+    0,
+  )
+  expect(acknowledged).toEqual([])
+  await details.getByRole('button', { name: 'Acknowledge this event' }).click()
+  await expect(details.getByRole('status')).toContainText('Acknowledged')
   expect(acknowledged).toEqual([eventId])
+  await page.goBack()
+  await expect(
+    queue.getByRole('row', { name: /Emergency privilege elevation/u }),
+  ).toBeVisible()
+  await expect(row).toHaveCount(0)
+  await other.goBack()
   await other.reload()
+  await expect(
+    other.getByRole('row', { name: /Emergency privilege elevation/u }),
+  ).toBeVisible()
   await expect(otherRow).toHaveCount(0)
 })
 
