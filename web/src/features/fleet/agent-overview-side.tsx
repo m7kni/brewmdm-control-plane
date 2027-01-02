@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import type { DeviceWorkspace } from '../../admin-api'
+import type { DeviceWorkspace, MDMFleetEnrolmentDetail } from '../../admin-api'
+import { SetupProgressPanel } from '../setup-progress/SetupProgressPanel'
 import {
   StatusWord,
   Table,
@@ -10,6 +11,7 @@ import {
   type EnrolmentCheck,
   type EnrolmentActivityRow,
   OverviewSummary,
+  EnrolmentOverviewSide,
   overviewActivityLimit,
   postureChecks,
   useOverviewRead,
@@ -25,7 +27,7 @@ import {
   ruleStateLabels,
 } from '../mdm-posture/presentation'
 import { HomebrewBreachExplanation } from './device-detail-compliance-panel'
-import { presentation } from './device-detail-shared'
+import { ownerApi, presentation } from './device-detail-shared'
 
 const inventoryCheck = {
   ready: ['ok', 'Reported'],
@@ -82,9 +84,11 @@ export function agentActivity(
 
 export function AgentOverview({
   workspace,
+  linked,
   children,
 }: {
   readonly workspace: DeviceWorkspace
+  readonly linked: MDMFleetEnrolmentDetail | null
   readonly children: ReactNode
 }) {
   const { id } = workspace.device
@@ -94,14 +98,45 @@ export function AgentOverview({
     id,
     workspace.device.platform === 'linux' ? noPosture : loadDevice,
   )
+  const agent = {
+    id,
+    checks: [
+      ...(posture === null || workspace.device.platform === 'linux'
+        ? []
+        : postureChecks(posture).slice(0, 1)),
+      ...agentChecks(workspace),
+    ],
+    activity: agentActivity(workspace),
+    activityNotice:
+      workspace.timelineState === 'failed'
+        ? 'Agent activity could not be read.'
+        : null,
+  }
+  const agentVersion = workspace.device.facts?.osVersion
+  const mdmVersion = linked?.enrolment.osVersion
   return (
     <div className="device-record__overview">
       <div className="device-record__overview-main">
+        {agentVersion && mdmVersion && agentVersion !== mdmVersion ? (
+          <p role="status">
+            OS versions differ. The agent reported {agentVersion} and MDM
+            reported {mdmVersion}. Check the report times before acting.
+          </p>
+        ) : null}
         {workspace.compliance?.status === 'non-compliant' ? (
           <HomebrewBreachExplanation />
         ) : null}
         {posture?.status === 'ready' ? (
           <FailingRules view={posture.value} />
+        ) : null}
+        {linked && !linked.personallyOwned ? (
+          <SetupProgressPanel
+            key={linked.enrolment.enrolmentId}
+            api={ownerApi.setupProgress}
+            source="enrolment"
+            id={linked.enrolment.enrolmentId}
+            recordSnapshot={linked}
+          />
         ) : null}
         {children}
       </div>
@@ -109,22 +144,11 @@ export function AgentOverview({
         className="device-record__overview-side"
         aria-label="Device summary"
       >
-        <OverviewSummary
-          source="agent"
-          id={id}
-          checks={[
-            ...(posture === null || workspace.device.platform === 'linux'
-              ? []
-              : postureChecks(posture).slice(0, 1)),
-            ...agentChecks(workspace),
-          ]}
-          activity={agentActivity(workspace)}
-          activityNotice={
-            workspace.timelineState === 'failed'
-              ? 'Device activity could not be read.'
-              : null
-          }
-        />
+        {linked ? (
+          <EnrolmentOverviewSide detail={linked} api={ownerApi} agent={agent} />
+        ) : (
+          <OverviewSummary source="agent" {...agent} />
+        )}
       </aside>
     </div>
   )

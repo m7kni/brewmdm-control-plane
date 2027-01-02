@@ -112,7 +112,7 @@ test('the group detail page links its whole membership to the fleet bulk actions
   )
   assert.match(
     page,
-    /consoleHref\('fleet', undefined, \{ groupId: group\.id \}\)[\s\S]*Run a bulk action on all \{group\.memberCount\} devices in this\s+group/,
+    /consoleHref\('fleet', undefined, \{ groupId: group\.id \}\)[\s\S]*Review devices for bulk actions[\s\S]*Across all \{group\.memberCount\} membership/,
   )
   assert.match(page, /canOpenDevices && group\.memberCount > 0/)
 })

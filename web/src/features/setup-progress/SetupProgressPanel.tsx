@@ -114,6 +114,9 @@ export function SetupProgressView({
     <Panel>
       <section aria-labelledby={headingId}>
         <h2 id={headingId}>Setup tasks</h2>
+        {read.kind === 'ready' ? (
+          <TaskSummary tasks={read.progress.tasks} />
+        ) : null}
         <p>
           What this Mac is expected to finish, from evidence of its current
           enrolment. Enrolment alone completes nothing else, and software is
@@ -169,6 +172,24 @@ export function SetupProgressView({
         )}
       </section>
     </Panel>
+  )
+}
+
+function TaskSummary({ tasks }: { readonly tasks: readonly SetupTask[] }) {
+  const outstanding = tasks.filter(
+    ({ state }) => state !== 'done' && state !== 'not-required',
+  )
+  if (!outstanding.length) return null
+  return (
+    <p>
+      <strong>Still to check</strong> ·{' '}
+      {outstanding
+        .map(
+          ({ task, state }) =>
+            taskLabels[task] + ' (' + stateLabels[state] + ')',
+        )
+        .join(' · ')}
+    </p>
   )
 }
 

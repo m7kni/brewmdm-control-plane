@@ -106,6 +106,9 @@ export function deviceRecordReturnTo(value: string | null): string | null {
     return null
   if (
     url.pathname !== '/devices' &&
+    !/^\/devices\/groups\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(
+      url.pathname,
+    ) &&
     url.pathname !== '/compliance/device-posture' &&
     url.pathname !== '/compliance' &&
     !(

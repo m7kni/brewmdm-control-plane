@@ -31,6 +31,7 @@ import {
 import { commandStateLabels } from './MDMCommandHistory'
 
 export interface EnrolmentCheck {
+  readonly sourceLabel?: string
   readonly id: string
   readonly label: string
   readonly status: StatusWordStatus
@@ -225,6 +226,7 @@ export function enrolmentChecks(
 }
 
 export interface EnrolmentActivityRow {
+  readonly sourceLabel?: string
   readonly id: string
   readonly label: string
   readonly at: string
@@ -367,7 +369,8 @@ export function OverviewSummary({
             {checks.map((check) => (
               <li key={check.id}>
                 <span className="device-record__summary-label">
-                  {check.label}
+                  {check.sourceLabel && <small>{check.sourceLabel} · </small>}
+                  <span>{check.label}</span>
                 </span>
                 <StatusWord status={check.status} label={check.text} />
               </li>
@@ -390,7 +393,8 @@ export function OverviewSummary({
             {activity.map((row) => (
               <li key={row.id}>
                 <span className="device-record__summary-label">
-                  {row.label}
+                  {row.sourceLabel && <small>{row.sourceLabel} · </small>}
+                  <span>{row.label}</span>
                 </span>
                 <Timestamp value={{ kind: 'rfc3339', value: row.at }} />
               </li>
@@ -405,7 +409,14 @@ export function OverviewSummary({
 export function EnrolmentOverviewSide({
   detail,
   api,
+  agent,
 }: {
+  readonly agent?: {
+    readonly id: string
+    readonly checks: readonly EnrolmentCheck[]
+    readonly activity: readonly EnrolmentActivityRow[]
+    readonly activityNotice: string | null
+  }
   readonly detail: MDMFleetEnrolmentDetail
   readonly api: Pick<OwnerApiClient, 'getMDMCommandHistory'>
 }) {
@@ -417,21 +428,49 @@ export function EnrolmentOverviewSide({
     [api],
   )
   const history = useOverviewRead(detail, enrolmentId, loadCommands)
+  const checks = [
+    ...(posture === null ? [] : postureChecks(posture)),
+    ...enrolmentChecks(detail),
+  ]
+  const activity = enrolmentActivity(
+    detail,
+    history?.status === 'ready' ? history.value.commands : [],
+  )
+  const notice =
+    history?.status === 'failed' ? 'MDM commands could not be read.' : null
   return (
     <OverviewSummary
-      source="enrolment"
-      id={enrolmentId}
-      checks={[
-        ...(posture === null ? [] : postureChecks(posture)),
-        ...enrolmentChecks(detail),
-      ]}
-      activity={enrolmentActivity(
-        detail,
-        history?.status === 'ready' ? history.value.commands : [],
-      )}
+      source={agent ? 'agent' : 'enrolment'}
+      id={agent?.id ?? enrolmentId}
+      checks={
+        agent
+          ? [...fromSource('Agent', agent.checks), ...fromSource('MDM', checks)]
+          : checks
+      }
+      activity={
+        agent
+          ? [
+              ...fromSource('Agent', agent.activity),
+              ...fromSource('MDM', activity),
+            ]
+              .sort((left, right) => Date.parse(right.at) - Date.parse(left.at))
+              .slice(0, overviewActivityLimit)
+          : activity
+      }
       activityNotice={
-        history?.status === 'failed' ? 'MDM commands could not be read.' : null
+        [agent?.activityNotice, notice].filter(Boolean).join(' ') || null
       }
     />
   )
+}
+
+function fromSource<T extends EnrolmentCheck | EnrolmentActivityRow>(
+  source: string,
+  rows: readonly T[],
+) {
+  return rows.map((row) => ({
+    ...row,
+    id: source + ':' + row.id,
+    sourceLabel: source,
+  }))
 }

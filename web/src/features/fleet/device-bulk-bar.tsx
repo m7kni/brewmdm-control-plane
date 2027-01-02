@@ -31,7 +31,11 @@ import {
   type MDMTargetCache,
 } from './all-devices-sources'
 import { queueRemoteOperation } from './device-actions-menu'
-import type { DeviceGroup, DeviceGroupsAPI } from './device-groups-api'
+import type {
+  DeviceGroup,
+  DeviceGroupsAPI,
+  DeviceGroupRevision,
+} from './device-groups-api'
 import { groupRevisionSaveFailureMessage } from './device-groups-panel'
 import { useAppRemovalReview } from './group-app-removals'
 import {
@@ -213,6 +217,7 @@ export function FleetMDMBulkActions({
   resultRows,
   resultLabel,
   resultComplete,
+  groupReview,
   reviewContext = '',
   permissions,
   api,
@@ -223,11 +228,17 @@ export function FleetMDMBulkActions({
   readonly resultRows: readonly AllDevicesRow[]
   readonly resultLabel: string | null
   readonly resultComplete: boolean
+  readonly groupReview?: {
+    readonly revision: DeviceGroupRevision
+    readonly summary: string
+    readonly read: DeviceGroupsAPI['read']
+  } | null
   readonly reviewContext?: string
   readonly permissions: Readonly<Record<FleetCommand['permission'], boolean>>
   readonly api: FleetMDMRead
   readonly isCurrentSession: () => boolean
 }) {
+  const [staleGroup, setStaleGroup] = useState<string | null>(null)
   const [reviewScope, setScope] = useState<{
     readonly kind: 'checked' | 'result'
     readonly context: string
@@ -282,13 +293,17 @@ export function FleetMDMBulkActions({
         ? checkedRows
         : []
   const scopeLabel = scope === 'result' ? resultLabel : 'Checked devices'
+  const group = scope === 'result' ? groupReview : null
   const signature = JSON.stringify([
     reviewContext,
+    group?.summary,
+    group?.revision.membershipDigest,
     scope,
     scopeLabel,
     hiddenRows.map(({ key }) => key),
-    rows.map(({ key, platformValue, managementValue, selectable }) => [
+    rows.map(({ key, platformValue, managementValue, selectable, agent }) => [
       key,
+      agent?.ddmFacts?.enrolmentId,
       platformValue,
       managementValue,
       selectable,
@@ -313,6 +328,25 @@ export function FleetMDMBulkActions({
     }
   }, [signature, reviewAllowed])
 
+  async function currentGroup() {
+    if (!group) return true
+    try {
+      const { revision } = await group.read(group.revision.groupId)
+      return (
+        revision.revision === group.revision.revision &&
+        revision.membershipDigest === group.revision.membershipDigest
+      )
+    } catch {
+      return false
+    }
+  }
+
+  function withdrawGroup() {
+    setStaleGroup(reviewContext)
+    setScope(null)
+    setChoice(null)
+  }
+
   async function prepare(command: FleetCommand) {
     if (running.current || !active.current || !isCurrentSession()) return
     const request = Symbol('bulk review')
@@ -323,6 +357,11 @@ export function FleetMDMBulkActions({
     setReviewedCount(0)
     const current = () =>
       active.current && reviewing.current === request && isCurrentSession()
+    if (group && !(await currentGroup())) {
+      if (current()) withdrawGroup()
+      return
+    }
+    if (!current()) return
     // A replacement review waits for the previous review's in-flight reads.
     const reads = reviewReads.current.then(() =>
       readMDMInBatches(
@@ -350,6 +389,14 @@ export function FleetMDMBulkActions({
     const seen = new Set<string>()
     const prepared = reviewed.map((target): ReviewedTarget => {
       if (target.kind === 'skipped') return target
+      const advertised = target.row.agent?.ddmFacts?.enrolmentId
+      if (group && advertised && advertised !== target.enrolmentId)
+        return {
+          row: target.row,
+          kind: 'skipped',
+          reason:
+            'The MDM enrolment differs from the inventory. Refresh before reviewing again.',
+        }
       if (seen.has(target.enrolmentId))
         return {
           row: target.row,
@@ -383,6 +430,8 @@ export function FleetMDMBulkActions({
     )
       return
     running.current = true
+    const submission = Symbol('bulk submission')
+    reviewing.current = submission
     setSendProgress({
       completed: 0,
       total: targets.length + (scope === 'checked' ? hiddenRows.length : 0),
@@ -423,6 +472,14 @@ export function FleetMDMBulkActions({
     }
     let stopped = false
     try {
+      if (group) {
+        const confirmed = await currentGroup()
+        if (!current() || reviewing.current !== submission) return
+        if (!confirmed) {
+          withdrawGroup()
+          return
+        }
+      }
       // Send one target at a time. A refused step-up stops the rest of the
       // batch rather than raising one confirmation prompt per device.
       for (const target of targets) {
@@ -482,7 +539,8 @@ export function FleetMDMBulkActions({
     } finally {
       running.current = false
       if (current()) {
-        setResults({ eligible, skipped, submitted, outcomes })
+        if (outcomes.length > 0)
+          setResults({ eligible, skipped, submitted, outcomes })
         setSendProgress(null)
         setMessage('')
       }
@@ -500,11 +558,17 @@ export function FleetMDMBulkActions({
     return null
   return (
     <>
+      {groupReview && staleGroup === reviewContext ? (
+        <p role="alert">
+          Could not confirm the reviewed group revision. No commands sent.
+          Refresh the inventory and review the group again.
+        </p>
+      ) : null}
       {resultLabel !== null ? (
         <Button
           variant="secondary"
           size="sm"
-          disabled={busy || !resultAllowed}
+          disabled={busy || !resultAllowed || staleGroup === reviewContext}
           disabledReason={
             !resultComplete
               ? 'Load or refresh all matching device pages before using the full result.'
@@ -570,7 +634,7 @@ export function FleetMDMBulkActions({
           title={`${command.label} on multiple devices?`}
           actionLabel={`Queue ${command.label}`}
           object={{ kind: 'Selection', name: scopeLabel ?? 'Devices' }}
-          blastRadius={`${targets.length + (scope === 'checked' ? hiddenRows.length : 0)} devices reviewed. Eligible: ${eligible}. Skipped: ${targets.length - eligible + (scope === 'checked' ? hiddenRows.length : 0)}. Only the listed eligible enrolments can be submitted.`}
+          blastRadius={`${group ? group.summary + '. ' : ''}${targets.length + (scope === 'checked' ? hiddenRows.length : 0)} devices reviewed. Eligible: ${eligible}. Skipped: ${targets.length - eligible + (scope === 'checked' ? hiddenRows.length : 0)}. Only the listed eligible enrolments can be submitted.`}
           impact={{
             kind: 'fleet-change',
             description:

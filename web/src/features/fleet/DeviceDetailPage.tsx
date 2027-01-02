@@ -718,7 +718,9 @@ export function DeviceDetailPage() {
             tab !== 'overview' ? (
               contents
             ) : (
-              <AgentOverview workspace={workspace}>{contents}</AgentOverview>
+              <AgentOverview workspace={workspace} linked={linkedMDM}>
+                {contents}
+              </AgentOverview>
             )
           if (mdmVisit === null) return agent
           return (
@@ -1325,7 +1327,7 @@ export function DeviceDetailTabContents({
       <div className="device-detail-page__name-editor">
         <LogicalNameEditor device={workspace.device} onSaved={onNameSaved} />
       </div>
-      {hasCapability('fleet.read') && offersAppleMDM ? (
+      {!unified && hasCapability('fleet.read') && offersAppleMDM ? (
         <SetupProgressPanel
           key={`setup-progress-${workspace.device.id}`}
           api={ownerApi.setupProgress}

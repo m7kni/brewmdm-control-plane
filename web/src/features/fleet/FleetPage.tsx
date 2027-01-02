@@ -130,6 +130,7 @@ import {
   type DeviceGroup,
 } from './device-groups-api'
 import { linuxOnlyGroup } from './group-roster'
+import { groupCoverage } from './group-coverage'
 import {
   DevicesBulkBar,
   FleetMDMBulkActions,
@@ -2151,7 +2152,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         : null
       : scopedGroup === null
         ? null
-        : `${hasNonGroupFleetFilters ? 'filtered ' : ''}group: ${scopedGroup.group.name}`
+        : `${hasNonGroupFleetFilters ? 'filtered ' : ''}group: ${scopedGroup.group.name} (matching devices only)`
   const bulkResultComplete =
     loadState === 'ready' &&
     showingFleetQuery &&
@@ -2163,6 +2164,16 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     !staleSecondary &&
     !otherChannelFailed &&
     complianceNotice === ''
+  const coverage =
+    scopedGroup && !triage
+      ? groupCoverage(
+          scopedGroup,
+          scopedRows,
+          displayedRows,
+          hasNonGroupFleetFilters,
+          bulkResultComplete,
+        )
+      : null
   // The empty state counts a group scope among the filters it names, so
   // clearing them clears that scope too.
   const clearFleetFilters = () => {
@@ -2605,21 +2616,45 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
                   : 'Group membership is unavailable. No unscoped devices are shown.'}
               </p>
             ) : (
-              <p>
-                Group:{' '}
-                {canOpenGroup ? (
-                  <Link
-                    to={consoleHref('fleet-group-detail', {
-                      groupId: scopedGroup.group.id,
-                    })}
-                  >
-                    {scopedGroup.group.name}
-                  </Link>
-                ) : (
-                  scopedGroup.group.name
-                )}
-                . Only loaded devices in this membership revision are shown.
-              </p>
+              <section aria-label="Group coverage">
+                <p>
+                  Group:{' '}
+                  {canOpenGroup ? (
+                    <Link
+                      to={consoleHref('fleet-group-detail', {
+                        groupId: scopedGroup.group.id,
+                      })}
+                    >
+                      {scopedGroup.group.name}
+                    </Link>
+                  ) : (
+                    scopedGroup.group.name
+                  )}
+                  {coverage ? (
+                    <> · {coverage.summary}</>
+                  ) : (
+                    '. Only loaded devices in this membership revision are shown.'
+                  )}
+                </p>
+                {typeof location.state?.groupRevision === 'number' &&
+                location.state.groupRevision !==
+                  scopedGroup.revision.revision ? (
+                  <p role="status">
+                    The group changed since you opened it. Review the current
+                    membership.
+                  </p>
+                ) : null}
+                {coverage && coverage.notes.length > 0 ? (
+                  <details>
+                    <summary>Why the record and device counts differ</summary>
+                    <ul className="fleet-bulk-targets">
+                      {coverage.notes.map((note, index) => (
+                        <li key={index}>{note}</li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </section>
             )}
             {groupScopeRetryable ? (
               <Button variant="secondary" onClick={groupScope.reload}>
@@ -2738,6 +2773,15 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
                 : bulkResultLabel
             }
             resultComplete={bulkResultComplete}
+            groupReview={
+              scopedGroup && coverage
+                ? {
+                    revision: scopedGroup.revision,
+                    summary: coverage.summary,
+                    read: deviceGroupsAPI.read,
+                  }
+                : null
+            }
             reviewContext={selectionReview}
             permissions={{
               restart: canBulkRestart,
