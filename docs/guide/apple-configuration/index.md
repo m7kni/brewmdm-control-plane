@@ -133,7 +133,8 @@ published assignments and preview the latest targets before retrying.
 
 ### Roll out a configuration in stages
 
-Use **Configuration > Configuration rollouts** to assign an unassigned profile
+Open **Configuration > Profiles and declarations > Configuration rollouts**
+to assign an unassigned profile
 or declaration to a canary group first, then to the remaining eligible Macs.
 Both stages must contain eligible devices and have publishable previews with
 only new assignments. The same configuration revision is used for both stages.
@@ -169,12 +170,13 @@ Open a rollout and choose **Refresh progress** to see each device as **Waiting**
 **Approve expansion** when the rollout shows **Awaiting approval**. If approval
 fails, refresh progress and check that your sign-in is current.
 
-Use **Halted rollouts** to find stopped plans. A rollout can halt because
+On **Home**, choose **Review halted rollouts** to see which plans stopped.
+You can also choose **Halted rollouts** on the rollouts page. A plan can halt because
 canary failures exceed the threshold, the approved configuration revision or
 device scope changed, or the person who authorised scheduled expansion lost
 access. Review the device results, configuration, group membership and
-approver's access as appropriate before planning further work. Halting stops
-expansion; it does not undo the canary assignment.
+approver's access before planning further work. The canary assignment stays
+in place when expansion stops.
 
 ### Download a dispatched profile
 
@@ -209,21 +211,6 @@ On a device, open **Configuration** and inspect **Required settings** in the eff
 configuration. Check the source configuration and group. Where assignments compete,
 read the precedence rule and the other requirements. **Not confirmed** means the evidence
 does not establish the applied value.
-
-## Try a configuration on a small group first
-
-Open **Configuration > Profiles and declarations > Configuration rollouts** and choose
-**Plan a rollout**. Select an unassigned configuration and a **Canary group**.
-The remaining eligible Macs form the expansion stage. Check both stages with **Preview stages**
-before choosing **Start canary**.
-
-Set the minimum wait and the highest failure percentage you will accept. Leave **Wait for approval**
-selected if you want an Owner or Admin to review the evidence before expansion.
-**Authorise scheduled expansion** gives that approval in advance. The minimum wait and evidence
-checks still apply.
-
-If the failure rate exceeds your limit, expansion stops. Open the halted rollout from **Home**
-to check the reason and each device’s stage. Halting expansion leaves existing assignments in place.
 
 ## Declarations: configured is not active
 

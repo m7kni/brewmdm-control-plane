@@ -1485,7 +1485,7 @@ function collectDashboardAttentionItems(
     items.push({
       count: rollouts.value,
       detail:
-        'A gate halted these configuration rollouts. Review the latest gate and receipt before deciding how to proceed.',
+        'Expansion stopped. Open a rollout to see why and check each device’s result.',
       href: '/library/configuration/rollouts?status=halted',
       actionLabel: 'Review halted rollouts',
       icon: 'triangle-alert',
