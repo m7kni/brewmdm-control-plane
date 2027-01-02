@@ -244,6 +244,7 @@
 /* Keep one line stable while independent checks settle. Routine alerts
    appear only in the header and never add a row. */
 .platform-health-slot {
+  container: alerts / inline-size;
   flex: 1 1 0;
   height: var(--space-8);
   min-width: 0;
@@ -378,23 +379,58 @@ button.platform-health-pill {
 }
 
 .platform-health-banner > div {
-  font-size: var(--font-size-sm);
+  flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  font-size: var(--font-size-sm);
 }
 
-.platform-health-banner ul {
+.platform-health-banner ul,
+.platform-health-banner li {
   display: flex;
   align-items: center;
-  gap: var(--space-5);
-  padding-inline-start: 0;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
   list-style: none;
   white-space: nowrap;
 }
 
-.platform-health-banner li {
+.platform-health-banner li > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.platform-health-banner li > a,
+.platform-health-banner li.platform-health-banner__emergency {
   flex: none;
+}
+
+/* When the header cannot fit the full text the alert panel keeps all
+   messages and actions. Never leave interactive items behind the clip. */
+@container alerts (width < 56rem) {
+  .platform-health-banner__latest,
+  .platform-health-banner .platform-health-banner__warning:has(+ li),
+  .platform-health-banner:has(.platform-health-banner__emergency) .platform-health-banner__dismiss {
+    display: none;
+  }
+}
+
+@container alerts (width < 36rem) {
+  .platform-health-banner .platform-health-banner__warning a { display: none; }
+}
+
+@container alerts (width < 22rem) {
+  .platform-health-banner .platform-health-banner__emergency a { display: none; }
+  .platform-health-banner li.platform-health-banner__emergency { flex: 1; }
+}
+
+@media (width < 90rem) {
+  .platform-health-pill__note { display: none; }
+}
+
+@container alerts (width < 20rem) {
+  .platform-health-banner { display: none; }
 }
 
 .platform-health-banner a {
@@ -550,31 +586,6 @@ html:is([data-density='compact'], [data-density='dense']) .console-page-header__
 .console-v2-shell__content[data-workspace='form'] {
   max-width: var(--console-form-measure);
   margin-inline-start: 0;
-}
-
-.console-v2-shell--dashboard .platform-health-banner {
-  /* Keep the text on the heading edge at every width. Only the icon
-     and border extend into the shared shell's existing side padding. */
-  min-width: 0;
-  margin-inline: calc(
-    max(0%, (100% - var(--console-content-max)) / 2) -
-      var(--console-content-gutter)
-  );
-  display: grid;
-  grid-template-columns:
-    calc(var(--console-content-gutter) - var(--console-hairline))
-    minmax(0, 1fr) auto;
-  column-gap: 0;
-  padding-inline-start: 0;
-}
-
-.console-v2-shell--dashboard .platform-health-banner > svg {
-  max-inline-size: 100%;
-  justify-self: center;
-}
-
-.console-v2-shell--dashboard .platform-health-banner__dismiss {
-  margin-inline-start: var(--space-3);
 }
 
 .console-v2-shell

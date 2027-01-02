@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { Children, createElement, Fragment, isValidElement } from 'react'
+import { createElement, Fragment } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { createServer } from 'vite'
@@ -984,16 +984,15 @@ test('routine notices stay in the header while blocking warnings and emergency a
         },
       ],
       onDismiss: () => {},
-      onDismissEvents: () => {},
     }),
   )
   assert.match(markup, /nodes:check-in-refused needs attention/u)
   assert.doesNotMatch(markup, /advisory:one|notification:two|more warning/u)
-  assert.match(markup, />Acknowledge alert</u)
+  assert.doesNotMatch(markup, /Acknowledge/u)
   assert.match(markup, />Hide strip</u)
 })
 
-test('many emergency alerts share one row and acknowledge only the events shown', () => {
+test('many emergency alerts share a read-only summary linked to the newest event', () => {
   const event = (index, occurredAt) => ({
     id: `emergency:${index.toString(16).padStart(64, '0')}`,
     message: 'Emergency access used to sign in.',
@@ -1008,22 +1007,12 @@ test('many emergency alerts share one row and acknowledge only the events shown'
       event(index + 1, '2026-01-01T01:02:02.000Z'),
     ),
   ]
-  const dismissed = new Set()
   const strip = (items) =>
-    HealthStrip({
-      conditions: [
-        condition('maintenance:a'),
-        ...items.filter(({ id }) => !dismissed.has(id)),
-      ],
-      onDismissEvents: (ids) => {
-        for (const id of ids) dismissed.add(id)
-      },
-    })
-
+    HealthStrip({ conditions: [condition('maintenance:a'), ...items] })
   const before = strip(events)
   const markup = renderInRouter(before)
   assert.equal(
-    [...markup.matchAll(/<li>/gu)].length,
+    [...markup.matchAll(/<li(?: [^>]*)?>/gu)].length,
     2,
     'one emergency row alongside the maintenance row',
   )
@@ -1041,24 +1030,15 @@ test('many emergency alerts share one row and acknowledge only the events shown'
   )
   assert.ok(markup.includes(`href="${latest.href}"`))
 
-  function* buttons(element) {
-    if (!isValidElement(element)) return
-    if (element.type === 'button') yield element
-    for (const child of Children.toArray(element.props.children))
-      yield* buttons(child)
-  }
-  const controls = [...buttons(before)]
-  assert.equal(controls.length, 1)
-  controls[0].props.onClick()
-  assert.deepEqual(dismissed, new Set(events.map(({ id }) => id)))
-  const after = renderInRouter(strip(events))
+  assert.doesNotMatch(markup, /Acknowledge/u)
+  const after = renderInRouter(strip([]))
   assert.doesNotMatch(after, /Open Audit log/u)
   assert.match(after, /maintenance:a needs attention/u)
   assert.doesNotMatch(after, /Open System settings/u)
 
-  // Same time, different event: the refresh does not inherit the dismissal.
+  // Same time, different event: the refreshed link follows the new identity.
   const next = event(64, latestTime)
-  const refreshed = renderInRouter(strip([next, ...events]))
+  const refreshed = renderInRouter(strip([next]))
   assert.match(refreshed, /1 emergency access event\./u)
   assert.ok(refreshed.includes(`href="${next.href}"`))
   assert.ok(!refreshed.includes(latest.href))
