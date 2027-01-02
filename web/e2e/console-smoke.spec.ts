@@ -9338,12 +9338,11 @@ test('home priority work queue sends an exact emergency acknowledgement only for
   await expect(row.getByRole('button', { name: /Acknowledge/u })).toHaveCount(0)
   await expect(row).toBeVisible()
   await expect(row.getByRole('button', { name: /snooze/iu })).toHaveCount(0)
-  await row.getByRole('link', { name: /Review event/u }).click()
+  const review = row.getByRole('link', { name: /Review event/u })
+  await expect(review).toBeVisible()
+  expect(await review.evaluate((link) => link.getClientRects().length)).toBe(1)
+  await review.click()
   await expect(page).toHaveURL(/\/activity\/audit-export\?/u)
-  await page
-    .getByRole('table', { name: 'Audit event timeline' })
-    .getByRole('button', { name: 'View' })
-    .click()
   const details = page.getByRole('dialog', { name: 'Audit event details' })
   await expect(details.getByRole('link', { name: eventId })).toBeVisible()
   await expect(
@@ -9358,10 +9357,6 @@ test('home priority work queue sends an exact emergency acknowledgement only for
     otherRow.getByRole('button', { name: /Acknowledge/u }),
   ).toHaveCount(0)
   await otherRow.getByRole('link', { name: /Review event/u }).click()
-  await other
-    .getByRole('table', { name: 'Audit event timeline' })
-    .getByRole('button', { name: 'View' })
-    .click()
   await expect(
     other.getByRole('dialog', { name: 'Audit event details' }),
   ).toBeVisible()
@@ -9372,7 +9367,7 @@ test('home priority work queue sends an exact emergency acknowledgement only for
   await details.getByRole('button', { name: 'Acknowledge this event' }).click()
   await expect(details.getByRole('status')).toContainText('Acknowledged')
   expect(acknowledged).toEqual([eventId])
-  await page.goBack()
+  await details.getByRole('link', { name: 'Back to Home' }).click()
   await expect(
     queue.getByRole('row', { name: /Emergency privilege elevation/u }),
   ).toBeVisible()
