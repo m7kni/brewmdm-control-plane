@@ -614,12 +614,12 @@ function LoadedLibrary({
       ) : null}
       <Table
         caption="Configurations"
-        layout="cards"
         columns={libraryColumns(groups, librarySearch, platforms, detailed)}
         rows={rows}
         rowKey={(item) => `${item.kind}:${item.id}`}
         sort={sort}
         onSortChange={onSortChange}
+        layout="cards"
       />
       <StatStrip
         stats={statCells(libraryStats(library.items))}
