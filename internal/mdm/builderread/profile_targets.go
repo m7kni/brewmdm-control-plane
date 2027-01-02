@@ -68,6 +68,19 @@ func visibleProfilesCTESQL(userParam, qualifiedParam, macExcl, iosExcl string) s
   )`
 }
 
+const profilesLibrarySQL = `WITH heads AS (
+    SELECT DISTINCT ON (p.profile_identifier) p.id, p.profile_identifier, p.display_name, p.payload_types, p.created_at,
+      CASE p.source WHEN 'editor_pppc' THEN 'pppc' WHEN 'editor_filevault' THEN 'filevault' WHEN 'editor_sysext' THEN 'sysext' ELSE '' END AS editor_kind,
+      library.revision::bigint AS library_revision
+    FROM mdm_profiles p
+    LEFT JOIN mdm_profile_library_revisions library ON library.profile_id = p.id
+    WHERE p.source <> 'layer_compiled' AND p.archived_at IS NULL
+      AND (library.profile_id IS NOT NULL OR NOT EXISTS (
+        SELECT 1 FROM mdm_profile_library_revisions x WHERE x.profile_identifier = p.profile_identifier))
+      AND ($3::uuid IS NULL OR p.profile_identifier = (SELECT profile_identifier FROM mdm_profiles WHERE id = $3))
+    ORDER BY p.profile_identifier, library.revision DESC NULLS LAST, p.created_at DESC, p.id DESC
+  )` + profileTargetsSQL
+
 var scopedProfilesLibrarySQL = visibleProfilesCTESQL("$6", "$7", "$4", "$5") + `, heads AS (
     SELECT DISTINCT ON (p.profile_identifier) p.id, p.profile_identifier, p.display_name, p.payload_types, p.created_at,
       CASE p.source WHEN 'editor_pppc' THEN 'pppc' WHEN 'editor_filevault' THEN 'filevault' WHEN 'editor_sysext' THEN 'sysext' ELSE '' END AS editor_kind,
@@ -196,10 +209,13 @@ const profileDeliveryCountsSQL = `, intended AS (
     SELECT profile_identifier, count(*) AS total, count(*) FILTER (WHERE state='deployed') AS ok,
       count(*) FILTER (WHERE state='pending') AS warn, count(*) FILTER (WHERE state='failed') AS fail
     FROM classified GROUP BY profile_identifier
+  ), prior_intent AS (
+    SELECT d.profile_identifier, d.enrolment_id,
+      NOT d.desired_present AND d.transition_state<>'absent' AND i.enrolment_id IS NULL AS withdrawing
+    FROM direct d LEFT JOIN intended i USING(profile_identifier,enrolment_id)
   ), history AS (
-    SELECT d.profile_identifier, count(*) AS ever_assigned,
-      count(*) FILTER (WHERE NOT d.desired_present AND d.transition_state<>'absent' AND i.enrolment_id IS NULL) AS withdrawing
-    FROM direct d LEFT JOIN intended i USING(profile_identifier,enrolment_id) GROUP BY d.profile_identifier
+    SELECT profile_identifier, count(*) AS ever_assigned, count(*) FILTER (WHERE withdrawing) AS withdrawing
+    FROM prior_intent GROUP BY profile_identifier
   )`
 
 // Keep the names and IDs in the same order, regardless of claim count.

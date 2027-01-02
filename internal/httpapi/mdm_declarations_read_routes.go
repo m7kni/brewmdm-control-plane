@@ -20,7 +20,6 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
-	mdminventory "github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -177,19 +176,6 @@ func (routes mdmDeclarationsReadRoutes) list(w http.ResponseWriter, r *http.Requ
 
 var errMDMDeclarationsReadForbidden = errors.New("MDM declarations read is forbidden")
 
-// Configuration evidence uses a name from a unique confirmed agent link
-// or the device channel's DeviceInformation result. The joins are at most one
-// row per enrolment and never replace its typed identity.
-const deliveryDeviceNameSQL = `COALESCE(NULLIF(btrim(endpoint.name), ''), CASE WHEN jsonb_typeof(name_fact.value) = 'string'
-  THEN NULLIF(btrim(name_fact.value #>> '{}'), '') END)`
-
-const deliveryDeviceNameJoinsSQL = `
-LEFT JOIN mdm_agent_device_correlations correlation ON correlation.device_channel_id = enrolment.device_channel_id
-LEFT JOIN managed_endpoints endpoint ON endpoint.id = correlation.agent_device_id AND correlation.status='verified'
-  AND (SELECT count(*) FROM mdm_agent_device_correlations other WHERE other.agent_device_id = correlation.agent_device_id) = 1
-LEFT JOIN mdm_enrolments device_enrolment ON device_enrolment.normalised_id = enrolment.device_channel_id AND device_enrolment.user_channel_id IS NULL
-LEFT JOIN mdm_inventory_facts name_fact ON name_fact.enrolment_id = device_enrolment.id AND name_fact.path = '` + mdminventory.DeviceNamePath + `'`
-
 func (routes mdmDeclarationsReadRoutes) read(ctx context.Context, session auth.Session, declarationID *uuid.UUID) (MDMDeclarationsRead, error) {
 	result := MDMDeclarationsRead{Status: "empty", Items: []MDMDeclarationRead{}}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -261,7 +247,7 @@ func (routes mdmDeclarationsReadRoutes) read(ctx context.Context, session auth.S
     CASE WHEN `+statusfacts.CurrentGenerationFullReportPredicate("ingest")+` THEN ingest.last_full_report_at END,
     CASE WHEN `+statusfacts.CurrentGenerationManifestFailurePredicate("ingest")+` THEN ingest.manifest_recompute_failed_at END,
     endpoint.id::text,
-    `+deliveryDeviceNameSQL+`,
+    `+builderread.DeliveryDeviceNameSQL+`,
     sent.sent_at, sent.revision_id::text,
     rep.item, rep.observed_at, `+builderread.DeclarationStateSQL(`h.report_key`)+`,
     (SELECT CASE WHEN count(*) = 1 THEN min(revision.id::text) END
@@ -279,7 +265,7 @@ func (routes mdmDeclarationsReadRoutes) read(ctx context.Context, session auth.S
     JOIN mdm_enrolments enrolment ON enrolment.id = assignment.enrolment_id
     JOIN mdm_devices device ON device.device_channel_id = enrolment.device_channel_id
     LEFT JOIN mdm_declaration_status_ingest ingest ON ingest.enrolment_id = enrolment.id
-    `+deliveryDeviceNameJoinsSQL+`
+    `+builderread.DeliveryDeviceNameJoinsSQL+`
     LEFT JOIN LATERAL (
       SELECT dispatch.sent_at, dispatch.revision_id
       FROM mdm_declaration_dispatches dispatch
