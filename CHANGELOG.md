@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.29](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.28...v0.1.29) (2027-01-02)
+
+
+### Features
+
+* **configuration:** review the exact revision and rollout devices ([#730](https://github.com/m7kni/brewmdm-control-plane/issues/730)) ([7293ad6](https://github.com/m7kni/brewmdm-control-plane/commit/7293ad6622e2cff8c8f81eca668962afc0a03d80))
+* **configuration:** show current profile targets before receipt history ([#729](https://github.com/m7kni/brewmdm-control-plane/issues/729)) ([92561ab](https://github.com/m7kni/brewmdm-control-plane/commit/92561abaef16787d43a90b02f40661763c8130e7))
+
+
+### Bug Fixes
+
+* **compliance:** preserve investigations and link exact evidence ([#735](https://github.com/m7kni/brewmdm-control-plane/issues/735)) ([cebbf89](https://github.com/m7kni/brewmdm-control-plane/commit/cebbf89e787823d65b305d3802e9f9732336c320))
+* **console:** fit mobile results and lead failures to device evidence ([#736](https://github.com/m7kni/brewmdm-control-plane/issues/736)) ([54a4a88](https://github.com/m7kni/brewmdm-control-plane/commit/54a4a8862dc5b9cc0e6fab7c17976f4f656fb3c9))
+* **console:** review emergency events individually and fit alerts ([#731](https://github.com/m7kni/brewmdm-control-plane/issues/731)) ([b360864](https://github.com/m7kni/brewmdm-control-plane/commit/b36086492fc432b860f76ed78c35fec69a0f8802))
+* **devices:** reconcile group targets and retain workspace context ([#728](https://github.com/m7kni/brewmdm-control-plane/issues/728)) ([774e5dc](https://github.com/m7kni/brewmdm-control-plane/commit/774e5dca672a1ba888b5b9d0ae5dc8b7cb8dbc24))
+* **enrolment:** carry the Mac choice into the sharing step ([#733](https://github.com/m7kni/brewmdm-control-plane/issues/733)) ([d2fc018](https://github.com/m7kni/brewmdm-control-plane/commit/d2fc018445e60988acd2a0a5c07f9d134b3dc1cc))
+* **home:** open emergency event details directly from the queue ([#737](https://github.com/m7kni/brewmdm-control-plane/issues/737)) ([ed93901](https://github.com/m7kni/brewmdm-control-plane/commit/ed939018b7a9a7085b1cd7650c611270ebc09c65))
+* **search:** keep Enter on the offered result as replies arrive ([#727](https://github.com/m7kni/brewmdm-control-plane/issues/727)) ([29dfe8e](https://github.com/m7kni/brewmdm-control-plane/commit/29dfe8ec8c16a58b7fe0f6f9a552503a2503ded8))
+* **software:** fit decision columns and distinguish export scopes ([#734](https://github.com/m7kni/brewmdm-control-plane/issues/734)) ([40cd6fa](https://github.com/m7kni/brewmdm-control-plane/commit/40cd6fa811fd9ec75e57c0b119198cec897c5cc2))
+
 ## [0.1.28](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.27...v0.1.28) (2027-01-02)
 
 
