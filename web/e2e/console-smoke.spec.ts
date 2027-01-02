@@ -16546,6 +16546,175 @@ test.describe('Group member search', () => {
     return page.getByRole('table', { name: 'Group members' })
   }
 
+  async function linkedGroup(page: Page) {
+    await installConsole(page, { signedInOwner: true })
+    const { enrolmentId, proof } = await installVerifiedMac(page, {
+      enrolmentId: device.ddmFacts!.enrolmentId,
+    })
+    const state = { revision: 1, proof }
+    await page.route(`**${apiPath}`, (route) => {
+      const base = groupResult([device.id, runnerId], state.revision)
+      return route.fulfill({
+        json: {
+          result: {
+            ...base,
+            group: { ...base.group, memberCount: 3 },
+            revision: {
+              ...base.revision,
+              mdmMembers: [{ enrolmentId, source: 'mdm' }],
+            },
+            endpointMembers: members,
+            mdmDisplay: {
+              [enrolmentId]: {
+                deviceName: 'Hidden laboratory Mac',
+                logicalName: null,
+                modelName: null,
+                serialNumber: null,
+                platform: 'macos',
+                modelFamily: 'Mac',
+              },
+            },
+          },
+        },
+      })
+    })
+    await page.goto(detailPath)
+    return { state, enrolmentId }
+  }
+
+  test('group review accounts for linked and unavailable records and stops on a new revision', async ({
+    page,
+  }) => {
+    const { state, enrolmentId } = await linkedGroup(page)
+    const sent: string[] = []
+    await page.route(
+      '**/api/v1/mdm/enrolments/*/remote-operations',
+      (route) => {
+        sent.push(route.request().url())
+        return route.abort()
+      },
+    )
+    await page.route(
+      (url) => url.pathname === '/api/v1/devices',
+      (route) => {
+        const next = new URL(route.request().url()).searchParams.has('cursor')
+        return route.fulfill({
+          json: {
+            ...ownerReadResponseFixtures.listDevices,
+            items: next
+              ? []
+              : [
+                  {
+                    ...device,
+                    mdmEnrolment: { status: 'enrolled', supervised: true },
+                  },
+                ],
+            nextCursor: next ? null : 'unused-next-page',
+          },
+        })
+      },
+    )
+    await page
+      .getByRole('link', { name: /Review devices for bulk actions/ })
+      .click()
+    const coverage = page.getByRole('region', { name: 'Group coverage' })
+    await expect(coverage).toContainText('Inventory incomplete')
+    await expect(
+      page.getByRole('button', { name: /Review full result for/ }),
+    ).toBeDisabled()
+    await page
+      .getByRole('button', { name: 'Load more devices', exact: true })
+      .click()
+    await expect(coverage).toContainText('3 membership records')
+    await expect(coverage).toContainText('1 matching device')
+    await expect(coverage).toContainText('1 linked')
+    await expect(coverage).toContainText('1 excluded')
+    await coverage.locator('summary').click()
+    await expect(coverage).toContainText(runnerId.slice(-8))
+    await expect(coverage).toContainText(enrolmentId.slice(-8))
+    await page.getByRole('button', { name: /Review 1 device in/ }).click()
+    await page
+      .getByRole('group', { name: /MDM commands for/ })
+      .getByRole('button', { name: 'Restart', exact: true })
+      .click()
+    const dialog = page.getByRole('dialog', {
+      name: 'Restart on multiple devices?',
+    })
+    await expect(dialog).toContainText(enrolmentId)
+    await expect(dialog).toContainText('1 excluded')
+    state.revision++
+    await dialog.getByRole('button', { name: 'Queue Restart' }).click()
+    await expect(
+      page.getByText(/Could not confirm the reviewed group revision/),
+    ).toBeVisible()
+    expect(sent).toEqual([])
+  })
+
+  test('group member return restores search and the verified overview distinguishes its sources', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const { state, enrolmentId } = await linkedGroup(page)
+    const membersTable = page.getByRole('table', { name: 'Group members' })
+    const field = page.getByRole('searchbox', { name: 'Search members' })
+    await field.fill('laboratory')
+    await expect(membersTable.getByRole('link')).toHaveCount(2)
+    await expect(membersTable.getByText('Office Linux')).toHaveCount(0)
+    await page.evaluate(() => document.fonts.ready)
+    expect(
+      await membersTable.evaluate(
+        (table) =>
+          table.parentElement!.scrollWidth - table.parentElement!.clientWidth,
+      ),
+    ).toBe(0)
+    const origin = page.url()
+    for (const route of [
+      setupProgressPath,
+      `/api/v1/mdm/enrolments/${enrolmentId}/setup-progress`,
+    ]) {
+      await page.route('**' + route, (r) =>
+        r.fulfill({ json: { ...setupProgress, enrolmentId } }),
+      )
+    }
+    await membersTable
+      .locator(`a[href="/devices/enrolments/${enrolmentId}"]`)
+      .click()
+    await expect(page.getByRole('list', { name: 'Connections' })).toBeVisible()
+    await expect(
+      page.getByRole('region', { name: 'MDM record evidence' }),
+    ).toBeVisible()
+    const checks = page.getByRole('region', { name: 'Device checks' })
+    await expect(checks).toHaveCount(1)
+    await expect(checks).toContainText('Homebrew policy')
+    await expect(checks).toContainText('Supervision')
+    await expect(
+      page.getByRole('region', { name: 'Recent activity' }),
+    ).toHaveCount(1)
+    await expect(page.getByRole('table', { name: 'Setup tasks' })).toHaveCount(
+      1,
+    )
+    await expect(page.getByText(/OS versions differ/)).toBeVisible()
+    const back = page.getByRole('link', { name: 'Back to group members' })
+    await expect(back).toBeInViewport()
+    await page
+      .getByRole('navigation', { name: 'Device record tabs' })
+      .getByRole('link', { name: 'Activity' })
+      .click()
+    await back.click()
+    await expect(page).toHaveURL(origin)
+    await expect(field).toHaveValue('laboratory')
+    state.proof.reverse = undefined
+    await membersTable.locator(`a[href="/devices/${device.id}"]`).click()
+    await expect(
+      page.getByText(/No unique verified MDM connection/),
+    ).toBeVisible()
+    await expect(checks).toContainText('Homebrew policy')
+    await expect(checks).not.toContainText('Supervision')
+    await expect(page.getByText(/OS versions differ/)).toHaveCount(0)
+    await back.click()
+    await expect(page).toHaveURL(origin)
+  })
+
   test('Members search keeps the full roster for the editor and row action', async ({
     page,
   }) => {

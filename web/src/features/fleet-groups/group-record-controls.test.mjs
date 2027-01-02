@@ -1102,7 +1102,8 @@ for (const theme of ['light', 'dark']) {
         const older = {
           ...group,
           id: zebraId,
-          name: 'Alpine lab',
+          name: 'Alpine laboratory and loan equipment',
+          description: 'Devices available to staff in the laboratory',
           updatedAt: '2026-11-27T10:00:00Z',
         }
         await page.route('**/*', (route) => {
