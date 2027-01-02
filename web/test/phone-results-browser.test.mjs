@@ -227,7 +227,9 @@ for (const colorScheme of ['light', 'dark'])
         await page.getByLabel('Sort devices').selectOption('lastSeenAt')
         await expect(page).toHaveURL(/sort=lastSeenAt/u)
         await page.getByText('Filters', { exact: true }).first().click()
-        await page.getByLabel('Platform', { exact: true }).selectOption('macos')
+        await page
+          .getByRole('combobox', { name: 'Platform', exact: true })
+          .selectOption('macos')
         await expect(page).toHaveURL(/platform=macos/u)
       },
     )
