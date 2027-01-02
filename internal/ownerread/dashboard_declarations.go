@@ -29,7 +29,8 @@ reports AS (
    OR jsonb_typeof(facts.value->'management')='array')
 ), invalid AS (
  SELECT reports.id, reports.agent_device_id, reports.device_channel_id, reports.observed_at,
-        category.class, category.rank, declaration.ordinal, declaration.item->>'identifier' AS identifier
+        category.class, category.rank, declaration.ordinal, declaration.item->>'identifier' AS identifier,
+        jsonb_typeof(declaration.item->'identifier')='string' AS string_identifier
  FROM reports
  CROSS JOIN LATERAL (VALUES
   (1,'activation',reports.value->'activations'),
@@ -74,7 +75,7 @@ func (service *Service) InvalidDeclarations(ctx context.Context, session auth.Se
      CASE WHEN jsonb_typeof(fact.value)='string' THEN NULLIF(btrim(fact.value #>> '{}'),'') END,
      NULLIF(device.model_identifier,''),NULLIF(device.model_family,''),'Enrolled device'),
      page.name,page.class,left(page.identifier,$3),page.observed_at, (SELECT count(*) FROM invalid),
-     COALESCE(device.platform,''), char_length(page.identifier) <= $3
+     COALESCE(device.platform,''), page.string_identifier AND char_length(page.identifier) <= $3
    FROM page
    JOIN mdm_devices device ON device.device_channel_id=page.device_channel_id
    LEFT JOIN managed_endpoints endpoint ON endpoint.id=page.agent_device_id
