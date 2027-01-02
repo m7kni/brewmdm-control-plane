@@ -1009,7 +1009,7 @@ export function ConfigurationDetail({
                   <DeclarationTargets key={withdrawalVersion} item={item} />
                 ) : (
                   <ProfileDeliveryEvidence
-                    key={withdrawalVersion}
+                    key={`${withdrawalVersion}:${readAt}`}
                     item={item}
                   />
                 )}

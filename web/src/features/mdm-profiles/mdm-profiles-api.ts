@@ -2417,11 +2417,19 @@ export interface ProfileTarget {
   readonly transitionState: string | null
 }
 
-export interface ProfileTargetsPage {
+export interface CurrentProfileTarget {
+  readonly enrolmentId: string
+  readonly deviceName: string | null
+  readonly state: 'pending' | 'deployed' | 'failed' | 'withdrawing'
+}
+
+export type ProfileTargetFilter = 'all' | CurrentProfileTarget['state']
+
+export interface ProfileTargetsPage<Row = ProfileTarget> {
   readonly profileId: string
   readonly profileIdentifier: string
   readonly readAt: string
-  readonly items: readonly ProfileTarget[]
+  readonly items: readonly Row[]
   readonly nextCursor: string | null
 }
 
@@ -2471,19 +2479,60 @@ function parseProfileTarget(value: unknown): ProfileTarget {
   }
 }
 
-// One keyset page of the enrolments a profile has been delivered to, each with
-// its latest delivery. The server pages by enrolment identifier, so a cursor
-// is the last enrolment identifier of the page before.
-export async function readProfileTargets(
+export function readCurrentProfileTargets(
+  profileId: string,
+  cursor: string | null,
+  signal: AbortSignal,
+  filter: ProfileTargetFilter,
+): Promise<ProfileTargetsPage<CurrentProfileTarget>> {
+  return readTargetPage<CurrentProfileTarget>(
+    profileId,
+    cursor,
+    signal,
+    filter,
+    (value) => {
+      const { enrolmentId, deviceName, state } = object(value, [
+        'enrolmentId',
+        'deviceName',
+        'state',
+      ])
+      if (
+        !isNonzeroUUID(enrolmentId) ||
+        (state !== 'pending' &&
+          state !== 'deployed' &&
+          state !== 'failed' &&
+          state !== 'withdrawing') ||
+        (filter !== 'all' && filter !== state)
+      )
+        throw ConsoleAPIError.invalidResponse()
+      return { enrolmentId, deviceName: nullableText(deviceName), state }
+    },
+  )
+}
+
+// With no state filter the server returns historical deliveries.
+export function readProfileTargets(
   profileId: string,
   cursor: string | null,
   signal?: AbortSignal,
 ): Promise<ProfileTargetsPage> {
+  return readTargetPage(profileId, cursor, signal, null, parseProfileTarget)
+}
+
+async function readTargetPage<Row extends { readonly enrolmentId: string }>(
+  profileId: string,
+  cursor: string | null,
+  signal: AbortSignal | undefined,
+  filter: ProfileTargetFilter | null,
+  parse: (value: unknown) => Row,
+): Promise<ProfileTargetsPage<Row>> {
   if (!isUUID(profileId) || (cursor !== null && !isUUID(cursor)))
     throw ConsoleAPIError.invalidResponse()
-  const query = cursor === null ? '' : `?cursor=${cursor}`
+  const query = new URLSearchParams()
+  if (filter !== null) query.set('state', filter)
+  if (cursor !== null) query.set('cursor', cursor)
   const response = await fetch(
-    `/api/v1/mdm/profile-targets/${profileId}${query}`,
+    `/api/v1/mdm/profile-targets/${profileId}${query.size === 0 ? '' : `?${query}`}`,
     {
       credentials: 'same-origin',
       redirect: 'error',
@@ -2493,7 +2542,7 @@ export async function readProfileTargets(
     },
   )
   if (!response.ok) throw ConsoleAPIError.fromHTTPStatus(response.status)
-  let page: ProfileTargetsPage
+  let page: ProfileTargetsPage<Row>
   try {
     const record = object(await response.json(), [
       'profileId',
@@ -2513,11 +2562,12 @@ export async function readProfileTargets(
       (nextCursor !== null && !isUUID(nextCursor))
     )
       throw ConsoleAPIError.invalidResponse()
-    const items = record.items.map(parseProfileTarget)
+    const items = record.items.map(parse)
     if (
-      items.some(
-        (item, index) =>
-          index > 0 && items[index - 1]!.enrolmentId >= item.enrolmentId,
+      items.some((item, index) =>
+        index === 0
+          ? cursor !== null && item.enrolmentId <= cursor
+          : items[index - 1]!.enrolmentId >= item.enrolmentId,
       ) ||
       (nextCursor !== null &&
         items[items.length - 1]?.enrolmentId !== nextCursor)
