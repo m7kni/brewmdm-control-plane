@@ -5,6 +5,10 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
+var ownerEmergencyAcknowledgement = routeAuthority{
+	kind: routeStructural, capabilities: []authz.Capability{authz.AuditRead},
+}
+
 // hostedPackageRouteAuthorityManifest covers the private server composition.
 // These signed fetches are outside the application router and its OpenAPI.
 var hostedPackageRouteAuthorityManifest = map[string]routeAuthority{
@@ -145,6 +149,8 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/audit-events/exports":                                                                    needs(authz.AuditExport),
 	"GET /api/v1/audit-events/exports/{artifactID}":                                                       needs(authz.AuditExport),
 	"GET /api/v1/audit-events/people":                                                                     needs(authz.AuditRead),
+	"GET /api/v1/audit-events/emergency":                                                                  needs(authz.AuditRead).forPersonOnly(personEmergencyAccess),
+	"POST /api/v1/audit-events/emergency/{eventID}/acknowledge":                                           ownerEmergencyAcknowledgement.forPersonOnly(personEmergencyAccess),
 	"GET /api/v1/audit-events/timeline":                                                                   needs(authz.AuditRead),
 	"GET /api/v1/audit-events/stream":                                                                     needs(authz.AuditExport),
 	"PUT /api/v1/audit-events/stream":                                                                     needs(authz.AuditExport),

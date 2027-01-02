@@ -150,6 +150,78 @@ for (const { width, height, firstRowLimit } of [
   })
 }
 
+for (const role of ['owner', 'auditor']) {
+  for (const theme of ['light', 'dark']) {
+    test(`Home findings fit the laptop queue (${role}, ${theme})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.route('**/api/v1/session', (route) =>
+        route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+          },
+          json: {
+            authenticated: true,
+            userId,
+            displayName: 'Fixture operator',
+            role,
+            ownerAuthority: role === 'owner',
+            scope: 'general',
+            capabilities: roles[role],
+            idleExpiresAt: '2099-12-10T12:00:00Z',
+            absoluteExpiresAt: '2099-12-10T12:00:00Z',
+          },
+        }),
+      )
+      await page.addInitScript(
+        ({ theme, userId }) => {
+          localStorage.setItem('brewmdm.appearance', theme)
+          localStorage.setItem(
+            `brewmdm.console.density.v1:${userId}`,
+            'compact',
+          )
+        },
+        { theme, userId },
+      )
+      await page.goto('/')
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-density',
+        'compact',
+      )
+      const findings = page.getByRole('table', { name: 'Attention findings' })
+      await expect(findings).toContainText('Older than 24 hours')
+      await page.evaluate(() => document.fonts.ready)
+      await expect(findings.locator('tbody tr').nth(3)).toBeInViewport({
+        ratio: 1,
+      })
+      await expect(
+        findings.getByRole('button', { name: /^Snooze /u }).first(),
+      ).toBeVisible()
+      const scroller = page
+        .locator('[data-slot="table-container"]')
+        .filter({ has: findings })
+      const overflow = () =>
+        scroller.evaluate((node) => node.scrollWidth - node.clientWidth)
+      await expect
+        .poll(overflow, {
+          message: 'the active queue fits without horizontal scrolling',
+        })
+        .toBe(0)
+      await findings
+        .getByRole('button', { name: /^Snooze /u })
+        .first()
+        .click()
+      await expect(findings.getByLabel('Hidden until')).toBeVisible()
+      await expect
+        .poll(overflow, { message: 'the snooze form fits in the queue' })
+        .toBe(0)
+    })
+  }
+}
+
 test('a failed Git comparison cannot predict an empty plan', async ({
   page,
 }) => {

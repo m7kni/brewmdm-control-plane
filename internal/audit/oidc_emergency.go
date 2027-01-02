@@ -16,6 +16,7 @@ const (
 	OIDCEmergencyBootstrapped FoundationEventName = "oidc.emergency.bootstrapped"
 	OIDCEmergencySignedIn     FoundationEventName = "oidc.emergency.signed-in"
 	OIDCEmergencyElevated     FoundationEventName = "oidc.emergency.elevated"
+	OIDCEmergencyAcknowledged FoundationEventName = "oidc.emergency.acknowledged"
 	OIDCEmergencyDenied       FoundationEventName = "oidc.emergency.denied"
 	OIDCBindingReplaced       FoundationEventName = "oidc.binding.replaced"
 )
@@ -106,6 +107,20 @@ func NewOIDCBindingReplaced(connectionID string, revision, generation int64, cha
 	return oidcEmergencyEntry{name: OIDCBindingReplaced, subject: connection, revision: revision, generation: generation, change: change}, nil
 }
 
+// NewOIDCEmergencyAcknowledgement identifies the Owner and the exact retained
+// emergency-use event they reviewed. It carries no assertion or account details.
+func NewOIDCEmergencyAcknowledgement(ownerID, eventID string) (Entry, error) {
+	owner, err := parseCanonicalAuditUUID(ownerID)
+	if err != nil {
+		return nil, errors.New("emergency acknowledgement actor is invalid")
+	}
+	event, err := parseCanonicalAuditUUID(eventID)
+	if err != nil {
+		return nil, errors.New("emergency acknowledgement subject is invalid")
+	}
+	return oidcEmergencyEntry{name: OIDCEmergencyAcknowledged, actor: owner, subject: event}, nil
+}
+
 func (entry oidcEmergencyEntry) record() (postgresAuditRecord, error) {
 	data := map[string]any{"generation": entry.generation}
 	switch entry.name {
@@ -113,6 +128,11 @@ func (entry oidcEmergencyEntry) record() (postgresAuditRecord, error) {
 		if entry.actor == uuid.Nil || entry.subject != entry.actor {
 			return postgresAuditRecord{}, errors.New("OIDC emergency use audit entry is invalid")
 		}
+	case OIDCEmergencyAcknowledged:
+		if entry.actor == uuid.Nil || entry.subject == uuid.Nil {
+			return postgresAuditRecord{}, errors.New("emergency acknowledgement audit entry is invalid")
+		}
+		delete(data, "generation")
 	case OIDCEmergencyDenied:
 		data["outcome"] = string(entry.outcome)
 	case OIDCBindingReplaced:

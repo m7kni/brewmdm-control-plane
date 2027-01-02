@@ -18,7 +18,10 @@ import {
   type FleetDashboard,
   type MaintenanceHealthDomain,
 } from '../../admin-api'
-import { maintenanceHealthConditions } from '../../app/HealthBanner'
+import {
+  maintenanceHealthConditions,
+  useEmergencyWorkQueue,
+} from '../../app/HealthBanner'
 import {
   useDashboardShellHealth,
   type ShellHealthReads,
@@ -60,6 +63,8 @@ import {
   useDashboardAttentionReads,
   type DashboardAttentionReads,
 } from './attention-reads'
+import { operatorPreferenceKey } from '../fleet/all-devices-model'
+import { SnoozeWork, useWorkQueueSnoozes } from './work-queue-snooze'
 import { FleetTrends } from './fleet-trends'
 import { decidePushExpiry, type PushExpiryDecision } from './push-expiry'
 import { nextSetupStep, SetupCardBody } from './SetupCard'
@@ -102,6 +107,9 @@ type FleetObservationRead =
 
 export interface DashboardAttentionItem {
   readonly count: number
+  readonly emergencyEventId?: string
+  readonly snoozeRevision?: string
+  readonly snoozeUrgency?: number
   readonly countIsLowerBound?: boolean
   readonly detail: string
   readonly href?: string
@@ -131,9 +139,10 @@ export const dashboardOutdatedPackageListDescription =
   'Showing the most widely needed updates from the current inventory.'
 
 export function DashboardPage() {
-  const { capabilities, hasCapability } = useCapabilities()
+  const { capabilities, hasCapability, sessionIdentity } = useCapabilities()
   const { rows: setupRows } = useConnectorStatus('dashboard')
   const attentionReads = useDashboardAttentionReads()
+  const emergency = useEmergencyWorkQueue()
   const {
     reads: healthReads,
     generation,
@@ -242,7 +251,9 @@ export function DashboardPage() {
   return (
     <DashboardContent
       access={access}
+      emergency={emergency}
       attentionReads={attentionReads}
+      snoozeOperator={operatorPreferenceKey(sessionIdentity)}
       fallbackClock={sampledAt}
       fleet={fleet}
       healthReads={healthReads}
@@ -264,17 +275,28 @@ export function DashboardPage() {
 export function DashboardContent({
   access,
   attentionReads,
+  emergency = {
+    events: [],
+    read: undefined,
+    hasMore: false,
+    acknowledge: undefined,
+    busy: false,
+    error: false,
+  },
   fallbackClock,
   fleet,
   healthReads,
   onRetry,
   pushDecision,
   setupRows,
+  snoozeOperator = null,
   showVulnerabilityTrends = false,
 }: {
   readonly showVulnerabilityTrends?: boolean
+  readonly snoozeOperator?: string | null
   readonly access: DashboardAccess
   readonly attentionReads?: DashboardAttentionReads
+  readonly emergency?: ReturnType<typeof useEmergencyWorkQueue>
   readonly fallbackClock: Date
   readonly fleet: FleetObservationRead | null
   readonly healthReads: ShellHealthReads
@@ -284,6 +306,24 @@ export function DashboardContent({
 }) {
   // A failed fleet read does not replace or hide independently recorded health.
   const dashboard = fleet?.status === 'loaded' ? fleet.dashboard : {}
+  const emergencyItems = emergency.events.map(
+    (event): DashboardAttentionItem => ({
+      emergencyEventId: event.id,
+      count: 1,
+      detail: 'An Owner needs to review this emergency access event.',
+      ...(event.href === null
+        ? {}
+        : { href: event.href, actionLabel: 'Open Audit log' }),
+      icon: 'shield-check',
+      observedAt: event.occurredAt ?? null,
+      priority: -1,
+      source: 'Audit log',
+      staticObservation: true,
+      state: 'Awaiting acknowledgement',
+      title: 'Emergency access used',
+      tone: 'danger',
+    }),
+  )
   // Only a complete fleet read can distinguish a Linux-only tenant from
   // an empty one or a Mac running the agent without Apple MDM.
   const linuxOnly = access.fleet && dashboard.liveness?.linuxOnly === true
@@ -310,6 +350,7 @@ export function DashboardContent({
     steps,
     attentionReads,
   )
+  const snoozes = useWorkQueueSnoozes(snoozeOperator, fallbackClock, items)
   const retainedSources = [
     ...(access.fleet && healthReads.alarms.retained === true
       ? ['Credential alarms']
@@ -344,11 +385,88 @@ export function DashboardContent({
         </header>
 
         <SetupCardBody rows={steps} />
-        <AttentionPanel
-          items={items}
-          coverage={coverage}
-          retainedSources={retainedSources}
-        />
+        <div className="dashboard-workspace">
+          <AttentionPanel
+            items={[...emergencyItems, ...items]}
+            coverage={
+              coverage ??
+              (emergency.read === 'pending'
+                ? {
+                    label: 'Checking',
+                    note: 'Waiting for the emergency access check.',
+                  }
+                : emergency.read === 'failed' || emergency.read === 'denied'
+                  ? {
+                      label: 'Partial evidence',
+                      note: 'Emergency access events could not be checked.',
+                    }
+                  : emergency.hasMore
+                    ? {
+                        label: 'More emergency events',
+                        note: 'More emergency access events await review.',
+                      }
+                    : null)
+            }
+            retainedSources={retainedSources}
+            snoozes={snoozes}
+            emergency={emergency}
+            reportAt={latestEvidence([
+              access.fleet ? (dashboard.liveness?.observedAt ?? null) : null,
+              access.fleet
+                ? (dashboard.outdatedPackages?.observedAt ?? null)
+                : null,
+              access.fleet
+                ? (dashboard.mdmDeclarations?.observedAt ?? null)
+                : null,
+              access.policy
+                ? (dashboard.policyDeviation?.observedAt ?? null)
+                : null,
+              access.updates
+                ? (dashboard.agentReleaseMismatch?.observedAt ?? null)
+                : null,
+              access.operations
+                ? (dashboard.operations?.observedAt ?? null)
+                : null,
+            ])}
+          />
+          {fleet === null ? null : (
+            <aside
+              className="dashboard-workspace__status"
+              aria-label="Fleet status"
+            >
+              <section aria-labelledby="dashboard-scorecards-title">
+                <h2
+                  className="dashboard-visually-hidden"
+                  id="dashboard-scorecards-title"
+                >
+                  Fleet health scorecards
+                </h2>
+                <div className="dashboard-scorecards">
+                  <CurrentEndpointsScorecard
+                    dashboard={dashboard}
+                    access={access}
+                  />
+                  <PolicyScorecard dashboard={dashboard} access={access} />
+                  <OutdatedScorecard dashboard={dashboard} access={access} />
+                  <OperationsScorecard dashboard={dashboard} access={access} />
+                  {linuxOnly && push.evidence === undefined ? null : (
+                    <MDMPushExpiryScorecard
+                      expiry={access.fleet ? push : undefined}
+                      now={now}
+                    />
+                  )}
+                </div>
+                {access.fleet ? (
+                  <p className="dashboard-panel__description">
+                    Dashboard counts include devices hidden from the Devices
+                    list for MDM inactivity where they meet the count’s
+                    criteria.
+                  </p>
+                ) : null}
+              </section>
+            </aside>
+          )}
+        </div>
         {maintenanceFailed ? (
           <p role="alert">
             Maintenance health could not be loaded.{' '}
@@ -374,36 +492,6 @@ export function DashboardContent({
           </section>
         ) : (
           <>
-            <section aria-labelledby="dashboard-scorecards-title">
-              <h2
-                className="dashboard-visually-hidden"
-                id="dashboard-scorecards-title"
-              >
-                Fleet health scorecards
-              </h2>
-              <div className="dashboard-scorecards">
-                <CurrentEndpointsScorecard
-                  dashboard={dashboard}
-                  access={access}
-                />
-                <PolicyScorecard dashboard={dashboard} access={access} />
-                <OutdatedScorecard dashboard={dashboard} access={access} />
-                <OperationsScorecard dashboard={dashboard} access={access} />
-                {linuxOnly && push.evidence === undefined ? null : (
-                  <MDMPushExpiryScorecard
-                    expiry={access.fleet ? push : undefined}
-                    now={now}
-                  />
-                )}
-              </div>
-              {access.fleet ? (
-                <p className="dashboard-panel__description">
-                  Dashboard counts include devices hidden from the Devices list
-                  for MDM inactivity where they meet the count’s criteria.
-                </p>
-              ) : null}
-            </section>
-
             <PolicyDeviationReview
               tile={
                 access.fleet && access.policy
@@ -960,6 +1048,7 @@ function dashboardAttentionCoverage(
     attentionReads?.catalogue,
     attentionReads?.managedApps,
     attentionReads?.remediation,
+    attentionReads?.rollouts,
   ]
   const liveness = access.fleet ? dashboard.liveness : undefined
   // Contact and declaration status come from separate device observations.
@@ -1065,52 +1154,161 @@ function AttentionPanel({
   items,
   coverage,
   retainedSources,
+  reportAt,
+  snoozes,
+  emergency,
 }: {
   readonly items: readonly DashboardAttentionItem[]
   readonly coverage: ReturnType<typeof dashboardAttentionCoverage>
   readonly retainedSources: readonly string[]
+  readonly reportAt: string | null
+  readonly snoozes: ReturnType<typeof useWorkQueueSnoozes>
+  readonly emergency: ReturnType<typeof useEmergencyWorkQueue>
 }) {
   const attention = items.filter((item) => item.priority < priority.routine)
+  const hidden = attention.flatMap((item) => {
+    const snooze = snoozes.hidden(item)
+    return snooze === undefined ? [] : [{ item, until: snooze.until }]
+  })
+  const open = attention.filter(
+    (item) =>
+      snoozes.hidden(item) === undefined &&
+      (item.href !== undefined || item.emergencyEventId !== undefined),
+  )
+  const observations = attention.filter(
+    (item) => item.href === undefined && item.emergencyEventId === undefined,
+  )
+  const renderControl = (item: DashboardAttentionItem) => {
+    if (item.emergencyEventId !== undefined) {
+      const eventId = item.emergencyEventId
+      return emergency.acknowledge === undefined ? null : (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={emergency.busy}
+          onClick={() => emergency.acknowledge?.([eventId])}
+        >
+          Acknowledge
+        </Button>
+      )
+    }
+    return snoozes.enabled ? (
+      <SnoozeWork item={item} min={snoozes.min} hide={snoozes.hide} />
+    ) : null
+  }
   return (
-    <Panel variant="flush">
-      <header className="dashboard-panel__header">
-        <div>
-          <h2 className="ui-panel__title">Needs attention</h2>
-          <p className="dashboard-panel__description">
-            Counts use the population and observation shown on each row.
+    <section aria-label="Priority work queue">
+      <Panel variant="flush">
+        <header className="dashboard-panel__header">
+          <div>
+            <h2 className="ui-panel__title">Needs attention</h2>
+          </div>
+          <Badge tone={coverage === null ? 'outline' : 'warn'}>
+            {coverage?.label ??
+              (open.length > 0
+                ? 'Review items'
+                : hidden.length > 0 || observations.length > 0
+                  ? 'Nothing due'
+                  : 'No issues recorded')}
+          </Badge>
+        </header>
+        {coverage === null ? null : (
+          <p className="dashboard-attention__coverage" role="status">
+            {coverage.note}
+            {coverage.action === undefined ? null : (
+              <>
+                {' '}
+                <Link to={coverage.action.href}>{coverage.action.label}</Link>
+              </>
+            )}
           </p>
-        </div>
-        <Badge tone={coverage === null ? 'outline' : 'warn'}>
-          {coverage?.label ??
-            (attention.length > 0 ? 'Review items' : 'No issues recorded')}
-        </Badge>
-      </header>
-      {coverage === null ? null : (
-        <p className="dashboard-attention__coverage" role="status">
-          {coverage.note}
-          {coverage.action === undefined ? null : (
-            <>
-              {' '}
-              <Link to={coverage.action.href}>{coverage.action.label}</Link>
-            </>
-          )}
-        </p>
-      )}
-      {retainedSources.map((source) => (
-        <p className="dashboard-attention__coverage" key={source} role="status">
-          {source} could not be refreshed. The last read is retained.
-        </p>
-      ))}
-      {attention.length > 0 ? (
-        <AttentionTable caption="Attention findings" items={attention} />
-      ) : coverage === null ? (
-        <EmptyState
-          icon="circle-check-big"
-          title="No direct attention items"
-          description="No issues were recorded in the available checks. See observation sources below for coverage."
-        />
-      ) : null}
-    </Panel>
+        )}
+        {retainedSources.map((source) => (
+          <p
+            className="dashboard-attention__coverage"
+            key={source}
+            role="status"
+          >
+            {source} could not be refreshed. The last read is retained.
+          </p>
+        ))}
+        {emergency.error && (
+          <p className="dashboard-attention__coverage" role="alert">
+            The emergency access acknowledgement could not be recorded. Try
+            again.
+          </p>
+        )}
+        {open.length > 0 ? (
+          <AttentionTable
+            caption="Attention findings"
+            items={open}
+            control={
+              snoozes.enabled || emergency.acknowledge !== undefined
+                ? renderControl
+                : undefined
+            }
+          />
+        ) : coverage === null ? (
+          <EmptyState
+            icon="circle-check-big"
+            title={
+              hidden.length > 0
+                ? 'No work due'
+                : observations.length > 0
+                  ? 'No available actions'
+                  : 'No direct attention items'
+            }
+            description={
+              hidden.length > 0
+                ? 'Snoozed work returns on its due date or when it worsens.'
+                : observations.length > 0
+                  ? 'The remaining observations have no action available in this session.'
+                  : 'Nothing needs action in the current checks.'
+            }
+          />
+        ) : null}
+        {open.length === 0 && reportAt !== null && (
+          <p className="dashboard-attention__coverage">
+            Last report{' '}
+            <Timestamp value={{ kind: 'rfc3339', value: reportAt }} />
+          </p>
+        )}
+        {observations.length > 0 && (
+          <details className="dashboard-snoozed">
+            <summary>Other observations ({observations.length})</summary>
+            <AttentionTable caption="Other observations" items={observations} />
+          </details>
+        )}
+        {hidden.length > 0 && (
+          <details className="dashboard-snoozed">
+            <summary>Snoozed work ({hidden.length})</summary>
+            <ul>
+              {hidden.map(({ item, until }) => (
+                <li key={item.title}>
+                  <span>
+                    {item.title} · Hidden until{' '}
+                    <time dateTime={until}>
+                      {new Intl.DateTimeFormat(undefined, {
+                        dateStyle: 'medium',
+                      }).format(new Date(`${until}T00:00`))}
+                    </time>
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => snoozes.show(item)}
+                  >
+                    Show again
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </Panel>
+    </section>
   )
 }
 
@@ -1166,6 +1364,17 @@ function dashboardPushExpiry(
   )
 }
 
+const pushExpiryUrgency: Record<
+  NonNullable<PushExpiryDecision['window']>,
+  number
+> = {
+  '60d': 1,
+  '30d': 2,
+  '14d': 3,
+  '7d': 4,
+  expired: 5,
+}
+
 function pushAttention(
   access: DashboardAccess,
   { evidence: expiry, window }: PushExpiryDecision,
@@ -1181,6 +1390,7 @@ function pushAttention(
     icon: 'shield-check',
     observedAt: expiry.observedAt,
     priority: expired ? priority.push : priority.connector,
+    snoozeUrgency: pushExpiryUrgency[window],
     source: expiry.source,
     staticObservation: true,
     state: expired ? 'Expired' : 'Expiring',
@@ -1269,6 +1479,23 @@ function collectDashboardAttentionItems(
       state: 'Awaiting approval',
       title: 'Software requests awaiting approval',
       tone: 'warn',
+    })
+  const rollouts = attentionReads?.rollouts
+  if (rollouts?.kind === 'ready' && rollouts.value > 0)
+    items.push({
+      count: rollouts.value,
+      detail:
+        'Expansion stopped. Open a rollout to see why and check each device’s result.',
+      href: '/library/configuration/rollouts?status=halted',
+      actionLabel: 'Review halted rollouts',
+      icon: 'triangle-alert',
+      observedAt: rollouts.readAt,
+      priority: priority.failed,
+      source: 'Configuration rollouts',
+      staticObservation: true,
+      state: 'Halted',
+      title: 'Halted configuration rollouts',
+      tone: 'danger',
     })
   const remediation = attentionReads?.remediation
   if (remediation?.kind === 'ready' && remediation.value)
@@ -1517,6 +1744,9 @@ function collectDashboardAttentionItems(
           : `/activity/operations/${encodeURIComponent(operationId)}?state=failed`,
       icon: 'triangle-alert',
       observedAt: failure?.observedAt ?? null,
+      ...(operationId === null || !failure?.observedAt
+        ? {}
+        : { snoozeRevision: failure.observedAt }),
       priority:
         operationId === null ? priority.aggregateFailure : priority.failed,
       source: 'Operation target records (latest failure)',
@@ -1551,26 +1781,7 @@ const attentionColumns: readonly TableColumn<DashboardAttentionItem>[] = [
         {item.title}
       </span>
     ),
-  },
-  {
-    key: 'state',
-    header: 'State',
-    render: (item) => <Badge tone={item.tone}>{item.state}</Badge>,
-  },
-  {
-    key: 'count',
-    header: 'Count',
-    render: (item) => (
-      <span className="ui-machine-value">
-        {item.count}
-        {item.countIsLowerBound ? '+' : ''}
-      </span>
-    ),
-  },
-  {
-    key: 'detail',
-    header: 'Why it is listed',
-    render: (item) => (
+    renderSecondary: (item) => (
       <span className="dashboard-attention__detail">
         {item.detail}
         {item.actionLabel === undefined || item.href === undefined ? null : (
@@ -1592,6 +1803,21 @@ const attentionColumns: readonly TableColumn<DashboardAttentionItem>[] = [
     ),
   },
   {
+    key: 'state',
+    header: 'State',
+    render: (item) => <Badge tone={item.tone}>{item.state}</Badge>,
+  },
+  {
+    key: 'count',
+    header: 'Count',
+    render: (item) => (
+      <span className="ui-machine-value">
+        {item.count}
+        {item.countIsLowerBound ? '+' : ''}
+      </span>
+    ),
+  },
+  {
     key: 'source',
     header: 'Observation',
     render: (item) => (
@@ -1607,16 +1833,25 @@ const attentionColumns: readonly TableColumn<DashboardAttentionItem>[] = [
 function AttentionTable({
   caption,
   items,
+  control,
 }: {
   readonly caption: string
   readonly items: readonly DashboardAttentionItem[]
+  readonly control?: ((item: DashboardAttentionItem) => ReactNode) | undefined
 }) {
   return (
     <Table
       caption={caption}
-      columns={attentionColumns}
+      columns={
+        control
+          ? [
+              ...attentionColumns,
+              { key: 'emergencyEventId', header: 'Action', render: control },
+            ]
+          : attentionColumns
+      }
       rows={items}
-      rowKey={(item) => item.title}
+      rowKey={(item) => item.emergencyEventId ?? item.title}
       rowHref={(item) =>
         item.actionLabel === undefined ? item.href : undefined
       }
@@ -1979,7 +2214,9 @@ function Observation({
         'Source observation unavailable'
       ) : (
         <>
-          Source observation as of{' '}
+          <span className="dashboard-visually-hidden">
+            Source observation as of{' '}
+          </span>
           <Timestamp
             now={now ?? undefined}
             value={{ kind: 'rfc3339', value }}

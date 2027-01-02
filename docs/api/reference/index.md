@@ -16,7 +16,7 @@ these credentials.
 | --- | --- |
 | [access](access.md) | 15 |
 | [agent](agent.md) | 68 |
-| [audit-events](audit-events.md) | 11 |
+| [audit-events](audit-events.md) | 13 |
 | [brewfiles](brewfiles.md) | 8 |
 | [catalogue](catalogue.md) | 12 |
 | [device-enrollment](device-enrollment.md) | 6 |

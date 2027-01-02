@@ -361,6 +361,7 @@ func KnownFoundationEventNames() []string {
 		string(MDMUpdateLatestResolutionCommitted),
 		"oidc.admission.changed",
 		string(OIDCBindingReplaced),
+		string(OIDCEmergencyAcknowledged),
 		string(OIDCEmergencyBootstrapped),
 		string(OIDCEmergencyDenied),
 		string(OIDCEmergencyElevated),

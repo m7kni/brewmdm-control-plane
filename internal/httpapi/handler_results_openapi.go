@@ -116,6 +116,7 @@ func addDownloadResults(paths operationPaths) {
 	ok("audit-events/exports", wireObject(map[string]any{"items": dtoSchema[[]auditexport.HistoryItem]()}))
 	ok("audit-events/people", wireObject(map[string]any{"items": dtoSchema[[]auditexport.PersonOption]()}))
 	ok("audit-events/timeline", dtoSchema[auditexport.TimelinePage]())
+	ok("audit-events/emergency", dtoSchema[auditexport.EmergencyAccessPage]())
 	ok("sbom-verifier-metadata", dtoSchema[sbom.VerifierMetadata]())
 	zip := responseContent("application/zip", map[string]any{"type": "string", "format": "binary"})
 	paths.content("GET /api/v1/sbom-artifacts/{artifactId}", "200", zip)

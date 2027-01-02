@@ -28,6 +28,8 @@ type AuditExportService interface {
 	EventTypes() []string
 	People(context.Context, string) ([]auditexport.PersonOption, error)
 	Timeline(context.Context, auditexport.TimelineQuery) (auditexport.TimelinePage, error)
+	OpenEmergencyAccess(context.Context, auth.Session) (auditexport.EmergencyAccessPage, error)
+	AcknowledgeEmergencyAccess(context.Context, auth.Session, string) error
 }
 
 type AuditExportRoutesConfig struct {
@@ -52,6 +54,8 @@ func MountAuditExportRoutes(router chi.Router, config *AuditExportRoutesConfig) 
 	router.Method(http.MethodGet, "/api/v1/audit-events/export-event-types", agentOperation{authz.AuditRead, routes.eventTypes})
 	router.Method(http.MethodGet, "/api/v1/audit-events/people", agentOperation{authz.AuditRead, routes.people})
 	router.Method(http.MethodGet, "/api/v1/audit-events/timeline", agentOperation{authz.AuditRead, routes.timeline})
+	router.Get("/api/v1/audit-events/emergency", routes.openEmergencyAccess)
+	router.Post("/api/v1/audit-events/emergency/{eventID}/acknowledge", routes.acknowledgeEmergencyAccess)
 	if config.Stream != nil {
 		mountAuditStreamRoutes(router, routes)
 	}

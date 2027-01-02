@@ -476,6 +476,12 @@ async function installConsole(
         headers: { Location: '/', 'Set-Cookie': csrfCookie },
       })
     }
+    if (path === '/api/v1/audit-events/emergency')
+      return route.fulfill({ json: { events: [], hasMore: false } })
+    if (path === '/api/v1/mdm/configuration-rollouts')
+      return route.fulfill({
+        json: { items: [], haltedCount: 0, truncated: false },
+      })
     if (path === '/api/v1/mdm/device-correlations/suggestions')
       return route.fulfill({ json: { items: [] } })
     if (path === '/api/v1/devices')
@@ -8797,6 +8803,476 @@ test('Dashboard returns to the same policy evidence for a current Mac with stale
   await expect(mac).toBeFocused()
   await expect(mac).toBeInViewport()
   await expect(review).toContainText('Homebrew')
+})
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 360, height: 800 },
+  ]) {
+    test(`phone starts with actionable Home, Devices and Security evidence (${viewport.width}, ${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport)
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+      await installRetirementCandidateHandlers(page)
+      const asOf = new Date().toISOString()
+      await page.route('**/api/v1/mdm/credential-alarms', (route) =>
+        route.fulfill({ json: { asOf, alarms: [] } }),
+      )
+      await page.route('**/api/v1/dashboard', (route) =>
+        route.fulfill({
+          json: {
+            ...ownerReadResponseFixtures.getFleetDashboard,
+            operations: {
+              running: 0,
+              queued: 0,
+              recentlyFailed: 1,
+              observedAt: asOf,
+              latestFailure: { operationId: null, observedAt: asOf },
+            },
+          },
+        }),
+      )
+      await page.route('**/api/v1/devices?*', (route) =>
+        route.fulfill({
+          json: {
+            ...ownerReadResponseFixtures.listDevices,
+            items: [
+              device,
+              ...['Office Mac', 'Design Mac', 'Review Mac'].map(
+                (name, index) => ({
+                  ...device,
+                  id: `9d09a4e0-8170-465c-a0e4-a49cecef329${index}`,
+                  name,
+                }),
+              ),
+            ],
+          },
+        }),
+      )
+      await page.route('**/api/v1/posture/devices?*', (route) =>
+        route.fulfill({ json: postureFleetFixture }),
+      )
+
+      await page.goto('/')
+      const findings = page.getByRole('table', {
+        name: 'Attention findings',
+        exact: true,
+      })
+      const finding = findings.locator('tbody tr').first()
+      await expect(finding).toBeVisible()
+      const home = await finding.boundingBox()
+      const health = await page.locator('.platform-health-slot').boundingBox()
+      stdout.write(
+        `phone ${viewport.width} ${colorScheme}: Home ${JSON.stringify(home)}, health ${health?.height ?? 0}\n`,
+      )
+      expect
+        .soft(
+          home?.y ?? viewport.height,
+          'first Home finding starts in the working area',
+        )
+        .toBeLessThan(viewport.height * 0.65)
+      expect
+        .soft(health?.height ?? 0, 'the quiet header uses no extra alert row')
+        .toBe(0)
+      await expect(finding.getByRole('link').first()).toBeInViewport({
+        ratio: 1,
+      })
+
+      let showWarning!: () => void
+      const warningReady = new Promise<void>((resolve) => {
+        showWarning = resolve
+      })
+      await page.route('**/api/v1/mdm/credential-alarms', async (route) => {
+        await warningReady
+        return route.fulfill({
+          json: {
+            asOf,
+            alarms: [
+              {
+                kind: 'tls-chain',
+                window: '7d',
+                recordedAt: asOf,
+                expiresAt: new Date(
+                  Date.parse(asOf) + 6 * 86_400_000,
+                ).toISOString(),
+              },
+            ],
+          },
+        })
+      })
+      await page.goto('/devices')
+      const rows = page.locator('.fleet-inventory .fleet-table tbody tr')
+      await expect(rows.filter({ hasText: 'Office Mac' })).toBeVisible()
+      const devices = await rows.evaluateAll((items) =>
+        items.map((row) => {
+          const bounds = row.getBoundingClientRect()
+          return { top: bounds.top, bottom: bounds.bottom }
+        }),
+      )
+      stdout.write(
+        `phone ${viewport.width} ${colorScheme}: Devices ${JSON.stringify(devices)}\n`,
+      )
+      expect
+        .soft(
+          devices.filter(
+            ({ top, bottom }) => top >= 0 && bottom <= viewport.height,
+          ).length,
+          'two complete device rows are visible',
+        )
+        .toBeGreaterThanOrEqual(2)
+      showWarning()
+      const alerts = page.getByRole('button', {
+        name: /needs attention, open alerts/,
+      })
+      await expect(alerts).toBeInViewport({ ratio: 1 })
+      const firstDevice = await rows.first().boundingBox()
+      expect(firstDevice?.y).toBe(devices[0]?.top)
+      await alerts.click()
+      const dialog = page.getByRole('dialog', { name: 'Platform alerts' })
+      await expect(dialog).toContainText('TLS certificate chain')
+      await expect(
+        dialog.getByRole('link', { name: 'Renew server certificates' }),
+      ).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(alerts).toBeFocused()
+
+      await page
+        .context()
+        .grantPermissions(['clipboard-read', 'clipboard-write'], {
+          origin: localOrigin,
+        })
+      const actions = rows
+        .filter({ hasText: 'iPhone · SYNTHETIC-SERIAL' })
+        .getByRole('button', { name: 'Device actions' })
+      await expect(actions).toBeInViewport({ ratio: 1 })
+      await actions.click()
+      await page.getByRole('menuitem', { name: 'Copy enrolment ID' }).click()
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(candidateEnrolmentId)
+
+      await page.goto('/compliance')
+      const evidence = page.getByRole('region', {
+        name: 'Compliance findings by rule',
+        exact: true,
+      })
+      await expect(evidence.getByRole('table')).toBeVisible()
+      const security = await evidence
+        .locator('[data-slot="table-container"]')
+        .evaluate((element) => element.scrollWidth - element.clientWidth)
+      stdout.write(
+        `phone ${viewport.width} ${colorScheme}: Security ${security}px horizontal scroll\n`,
+      )
+      expect
+        .soft(
+          security,
+          'rule findings and evidence fit without horizontal scrolling',
+        )
+        .toBe(0)
+      await expect(
+        evidence.getByRole('link', { name: /Inspect failing devices/ }).first(),
+      ).toBeVisible()
+    })
+  }
+}
+
+test('home priority work queue keeps snoozes until expiry or worsening', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  let failed = 1
+  const configuration = {
+    id: 'd09a4e00-8170-465c-a0e4-a49cecef3290',
+    configurationId: '78f98e29-2ce5-4697-9162-629ac54b83bc',
+    configurationName: 'Canary Wi-Fi',
+    kind: 'declaration',
+    status: 'halted',
+    progression: 'approval',
+    advanceAfter: '2026-10-18T22:42:55Z',
+    pilotPublicationId: '5aef106f-834d-452a-af1a-de500383cc12',
+    haltReason: 'failure-rate',
+  }
+  await page.route(
+    '**/api/v1/mdm/configuration-rollouts?status=halted',
+    (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            configuration,
+            {
+              ...configuration,
+              id: '94ec51fd-130d-4658-a507-e7a1b0bf5f43',
+              configurationName: 'Canary Restrictions',
+            },
+          ],
+          haltedCount: 2,
+          truncated: false,
+        },
+      }),
+  )
+  await page.route(
+    `**/api/v1/mdm/configuration-rollouts/${configuration.id}`,
+    (route) =>
+      route.fulfill({
+        json: {
+          ...configuration,
+          targets: [
+            {
+              deviceId: '7c55f5e4-425a-42b9-bf32-aa4950679dcd',
+              enrolmentId: '7c55f5e4-425a-42b9-bf32-aa4950679dcd',
+              name: 'Office canary',
+              stage: 'canary',
+              status: 'failed',
+            },
+          ],
+        },
+      }),
+  )
+  await page.route('**/api/v1/dashboard', (route) => {
+    const observedAt = new Date().toISOString()
+    return route.fulfill({
+      json: {
+        ...ownerReadResponseFixtures.getFleetDashboard,
+        operations: {
+          running: 0,
+          queued: 0,
+          recentlyFailed: failed,
+          observedAt,
+          latestFailure:
+            failed === 0 ? null : { operationId: null, observedAt },
+        },
+      },
+    })
+  })
+  await page.goto('/')
+  const queue = page.getByRole('region', { name: 'Priority work queue' })
+  const row = queue.getByRole('row', {
+    name: /Recently failed operation targets/u,
+  })
+  await expect(queue).toBeVisible()
+  const rollout = queue.getByRole('row', {
+    name: /Halted configuration rollouts/u,
+  })
+  await expect(
+    rollout.getByRole('link', { name: 'Review halted rollouts' }),
+  ).toHaveAttribute('href', '/library/configuration/rollouts?status=halted')
+  await expect(
+    rollout.getByRole('cell', { name: '2', exact: true }),
+  ).toBeVisible()
+  await expect(row.getByRole('link')).toHaveAttribute('href', '/activity')
+  await row
+    .getByRole('button', { name: /Snooze recently failed operation targets/iu })
+    .click()
+  const snooze = row.getByLabel('Hidden until')
+  const until = new Date()
+  until.setDate(until.getDate() + 3)
+  const dueDate = until.toISOString().slice(0, 10)
+  await snooze.fill(dueDate)
+  await row.getByRole('button', { name: 'Hide until date' }).click()
+  await expect(row).toHaveCount(0)
+  await page.reload()
+  await expect(
+    queue.getByText('Snoozed work (1)', { exact: true }),
+  ).toBeVisible()
+  await expect(row).toHaveCount(0)
+  failed = 2
+  await page.reload()
+  await expect(row).toBeVisible()
+  await expect(
+    queue.getByText('Snoozed work (1)', { exact: true }),
+  ).toHaveCount(0)
+  failed = 1
+  await page.reload()
+  await expect(row).toBeVisible()
+  await row
+    .getByRole('button', { name: /Snooze recently failed operation targets/iu })
+    .click()
+  await snooze.fill(dueDate)
+  await row.getByRole('button', { name: 'Hide until date' }).click()
+  await expect(row).toHaveCount(0)
+  await page.clock.setFixedTime(new Date(`${dueDate}T12:00:00`))
+  await page.reload()
+  await expect(row).toBeVisible()
+  await expect(
+    queue.getByText('Snoozed work (1)', { exact: true }),
+  ).toHaveCount(0)
+  await rollout.getByRole('link', { name: 'Review halted rollouts' }).click()
+  await expect(page).toHaveURL(
+    /\/library\/configuration\/rollouts\?status=halted$/u,
+  )
+  await page.getByRole('link', { name: 'Canary Wi-Fi' }).click()
+  await expect(
+    page.getByText('Halted. Canary failures exceeded the approved threshold.'),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('row', { name: /Office canary Canary Failed/u }),
+  ).toBeVisible()
+})
+
+test('home priority work queue wakes a snoozed push certificate as expiry approaches', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const expiresAt = '2026-10-30T12:00:00Z'
+  let observedAt = '2026-10-05T12:00:00Z'
+  let window: '30d' | '7d' = '30d'
+  await page.clock.setFixedTime(new Date(observedAt))
+  await page.route('**/api/v1/mdm/credential-alarms', (route) =>
+    route.fulfill({
+      json: {
+        asOf: observedAt,
+        alarms: [
+          {
+            kind: 'push-certificate',
+            window,
+            expiresAt,
+            recordedAt: observedAt,
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto('/')
+  const queue = page.getByRole('region', { name: 'Priority work queue' })
+  const certificate = queue.getByRole('row', {
+    name: /Apple push certificate/u,
+  })
+  await expect(certificate).toBeVisible()
+  await certificate
+    .getByRole('button', { name: 'Snooze Apple push certificate' })
+    .click()
+  await certificate.getByLabel('Hidden until').fill('2026-10-28')
+  await certificate.getByRole('button', { name: 'Hide until date' }).click()
+
+  observedAt = '2026-10-07T12:00:00Z'
+  await page.clock.setFixedTime(new Date(observedAt))
+  await page.reload()
+  await expect(
+    queue.getByText('Snoozed work (1)', { exact: true }),
+  ).toBeVisible()
+  await expect(certificate).toHaveCount(0)
+
+  observedAt = '2026-10-24T12:00:00Z'
+  window = '7d'
+  await page.clock.setFixedTime(new Date(observedAt))
+  await page.reload()
+  await expect(certificate).toBeVisible()
+  await expect(
+    queue.getByText('Snoozed work (1)', { exact: true }),
+  ).toHaveCount(0)
+})
+
+test('home priority work queue sends an exact emergency acknowledgement only for the Owner', async ({
+  page,
+  isolatedPage: other,
+}) => {
+  const eventId = '90909090-9090-4090-8090-909090909090'
+  const acknowledged: string[] = []
+  const emergency = {
+    eventId,
+    kind: 'sign-in',
+    occurredAt: '2026-08-08T12:00:00.123456Z',
+  }
+  const eventAt = Date.parse('2026-08-08T12:00:00.123Z') + 0.456
+  const latestWindowStart = Date.parse('2026-08-09T00:00:00Z')
+  async function installEmergency(target: Page, ownerSession: boolean) {
+    await installConsole(target, { signedInOwner: true })
+    if (!ownerSession) {
+      await target.route('**/api/v1/session', (route) =>
+        route.fulfill({
+          headers: { 'Set-Cookie': csrfCookie },
+          json: {
+            ...owner,
+            role: 'auditor',
+            ownerAuthority: false,
+            capabilities: ['audit.read', 'fleet.read'],
+          },
+        }),
+      )
+    }
+    await target.route('**/api/v1/audit-events/emergency', (route) =>
+      route.fulfill({
+        json: {
+          events: acknowledged.length === 0 ? [emergency] : [],
+          hasMore: false,
+        },
+      }),
+    )
+    await target.route('**/api/v1/audit-events/timeline*', (route) => {
+      const { searchParams } = new URL(route.request().url())
+      const from = Date.parse(searchParams.get('from') ?? '')
+      const until = Date.parse(searchParams.get('until') ?? '')
+      // An older event is available only if the request both includes it and
+      // excludes the newer rows that would otherwise fill the raw window.
+      const inWindow =
+        from <= eventAt && eventAt < until && until <= latestWindowStart
+      return route.fulfill({
+        json: {
+          items:
+            inWindow && searchParams.get('eventId') === eventId
+              ? [
+                  {
+                    id: eventId,
+                    eventType: 'oidc.emergency.signed-in',
+                    actorUserId: null,
+                    actorDeviceId: null,
+                    subjectId: null,
+                    occurredAt: emergency.occurredAt,
+                  },
+                ]
+              : [],
+          hasMore: false,
+          windowTruncated: !inWindow,
+          windowToken: '',
+          nextCursor: '',
+        },
+      })
+    })
+    await target.route(
+      `**/api/v1/audit-events/emergency/${eventId}/acknowledge`,
+      (route) => {
+        if (route.request().method() !== 'POST' || !ownerSession)
+          return route.fulfill({ status: 403 })
+        acknowledged.push(eventId)
+        return route.fulfill({ status: 204 })
+      },
+    )
+    await target.goto('/')
+  }
+  await installEmergency(page, true)
+  const queue = page.getByRole('region', { name: 'Priority work queue' })
+  const row = queue.getByRole('row', { name: /Emergency access used/u })
+  await expect(row).toBeVisible()
+  await expect(row.getByRole('button', { name: /snooze/iu })).toHaveCount(0)
+  await row.getByRole('link', { name: 'Open Audit log' }).click()
+  await expect(page).toHaveURL(/\/activity\/audit-export\?/u)
+  await page
+    .getByRole('table', { name: 'Audit event timeline' })
+    .getByRole('button', { name: 'View' })
+    .click()
+  const details = page.getByRole('dialog', { name: 'Audit event details' })
+  await expect(details.getByRole('link', { name: eventId })).toBeVisible()
+  await expect(
+    details.getByText(emergency.occurredAt, { exact: true }),
+  ).toBeVisible()
+  await page.goBack()
+  await expect(row).toBeVisible()
+  await installEmergency(other, false)
+  const otherRow = other
+    .getByRole('region', { name: 'Priority work queue' })
+    .getByRole('row', { name: /Emergency access used/u })
+  await expect(otherRow).toBeVisible()
+  await expect(
+    otherRow.getByRole('button', { name: 'Acknowledge', exact: true }),
+  ).toHaveCount(0)
+  await row.getByRole('button', { name: 'Acknowledge', exact: true }).click()
+  await expect(row).toHaveCount(0)
+  expect(acknowledged).toEqual([eventId])
+  await other.reload()
+  await expect(otherRow).toHaveCount(0)
 })
 
 test('Dashboard opens only the matching declaration observation on the device record', async ({

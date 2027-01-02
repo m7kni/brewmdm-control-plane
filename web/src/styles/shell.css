@@ -841,3 +841,20 @@ html:is([data-density='compact'], [data-density='dense']) .console-page-header__
 @media (max-width: 56rem) {
   #console-density-panel { display: none; }
 }
+
+@media (width < 40rem) {
+  /* The header alert list carries the same warnings on phones. Its fixed
+     space keeps a late warning from pushing down the current row. */
+  .platform-health-slot {
+    display: none;
+  }
+
+  .console-v2-shell [data-slot='app-shell-search']:has(.platform-health-slot) {
+    flex-basis: 0;
+  }
+
+  .console-v2-shell [data-slot='app-shell-search'] .platform-health-pill {
+    flex: 0 0 6.5rem;
+    justify-content: center;
+  }
+}

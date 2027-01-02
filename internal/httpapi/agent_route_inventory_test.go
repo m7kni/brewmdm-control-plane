@@ -44,6 +44,9 @@ var personOnlyRoutes = map[string]personOnlyReason{
 	"POST " + mdmRebindApprovalPath: personApprovesAgent,
 	// A person's approval of a credential's own request for a recovery key.
 	"POST " + mdmFileVaultRevealApprovalPath: personApprovesAgent,
+	// Emergency browser use and the Owner's acknowledgement.
+	"GET /api/v1/audit-events/emergency":                        personEmergencyAccess,
+	"POST /api/v1/audit-events/emergency/{eventID}/acknowledge": personEmergencyAccess,
 	// A person explicitly approves the stages and their exact scopes.
 	"POST " + configurationRolloutsPath:             personRolloutApproval,
 	"POST " + configurationRolloutPath + "/approve": personRolloutApproval,

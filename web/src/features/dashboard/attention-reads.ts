@@ -5,7 +5,14 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
-import type { ConsoleReadOptions } from '../../lib/console-poll'
+import { ConsoleAPIError } from '../../lib/console-api-error'
+import {
+  consolePollHeaders,
+  type ConsoleReadOptions,
+} from '../../lib/console-poll'
+import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { reportUnauthenticated } from '../../lib/session-signal'
+import { exactKeys } from '../../lib/wire-json'
 import { scheduleConsolePoll } from '../../lib/use-console-poll'
 import { getRemediationSettings } from '../remediation/remediation-api'
 import { createCatalogueRequestsApiClient } from '../requests/requests-api'
@@ -81,11 +88,48 @@ async function readRemediationHalt(options: ConsoleReadOptions) {
   return (await getRemediationSettings(options)).failureHalted
 }
 
+async function readHaltedRolloutCount(options: ConsoleReadOptions) {
+  const csrf = readCSRFCookie(document.cookie)
+  if (!csrf) {
+    reportUnauthenticated()
+    throw ConsoleAPIError.fromHTTPStatus(401)
+  }
+  const response = await fetch(
+    '/api/v1/mdm/configuration-rollouts?status=halted',
+    {
+      headers: {
+        Accept: 'application/json',
+        'X-CSRF-Token': csrf,
+        ...consolePollHeaders(options.background),
+      },
+      credentials: 'same-origin',
+      redirect: 'error',
+      cache: 'no-store',
+    },
+  )
+  if (!response.ok) {
+    if (response.status === 401) reportUnauthenticated()
+    throw await ConsoleAPIError.fromHTTPResponse(response)
+  }
+  const data: unknown = await response.json()
+  if (
+    !exactKeys(data, ['items', 'haltedCount', 'truncated']) ||
+    !Array.isArray(data.items) ||
+    typeof data.truncated !== 'boolean' ||
+    typeof data.haltedCount !== 'number' ||
+    !Number.isSafeInteger(data.haltedCount) ||
+    data.haltedCount < 0
+  )
+    throw ConsoleAPIError.invalidResponse()
+  return data.haltedCount
+}
+
 /** Independent page-local snapshots; each follows its destination's read authority. */
 export function useDashboardAttentionReads() {
   const {
     sessionIdentity,
     hasCapability,
+    hasFleetCapability,
     deviceGroupScoped,
     appleMDMDisabled,
   } = useCapabilities()
@@ -106,7 +150,14 @@ export function useDashboardAttentionReads() {
     !deviceGroupScoped && hasCapability('remediation.manage', 'fleet'),
     readRemediationHalt,
   )
-  return { catalogue, managedApps, remediation }
+  const rollouts = useAttentionRead(
+    sessionIdentity,
+    !deviceGroupScoped &&
+      !appleMDMDisabled &&
+      hasFleetCapability('fleet.read', 'operations.read'),
+    readHaltedRolloutCount,
+  )
+  return { catalogue, managedApps, remediation, rollouts }
 }
 
 export type DashboardAttentionReads = ReturnType<

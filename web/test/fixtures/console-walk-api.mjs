@@ -868,6 +868,10 @@ export function consoleAnswer(path, url) {
     path === '/api/v1/audit-events/export-event-types'
   )
     return { items: [] }
+  if (path === '/api/v1/audit-events/emergency')
+    return { events: [], hasMore: false }
+  if (path === '/api/v1/mdm/configuration-rollouts')
+    return { items: [], haltedCount: 0, truncated: false }
   if (path === '/api/v1/audit-events/timeline')
     return {
       items: [],

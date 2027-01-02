@@ -37,7 +37,8 @@ has the safe crosswalk between those views.
    collected after the breach. The review marks package presence as unknown
    until that inventory arrives. It also previews which smart groups the
    device would join or leave when membership is evaluated against the new
-   status.
+   status. If a directory snapshot is unavailable, the review names the groups
+   whose membership it cannot predict. You can still clear the breach.
 3. Enter a reason and choose **Clear reviewed breach**. If another breach or
    unknown result arrived during review, the console opens the latest run for
    review again and asks for a new reason.

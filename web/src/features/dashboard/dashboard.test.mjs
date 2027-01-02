@@ -439,7 +439,11 @@ function dashboardFindings(dashboard, grants, maintenanceDomains = []) {
         ([, cell]) => cell,
       )
       if (cells.length === 0) return []
-      const [title, state, count, detail, observation] = cells
+      const [finding, state, count, observation] = cells
+      const [title, detail] = finding.split(
+        '<span class="dashboard-attention__detail">',
+      )
+      assert.ok(detail, 'each finding includes its cause beneath the title')
       const action = renderedLinks(detail)[0]
       const time = observation.match(/\bdatetime="([^"]*)"/iu)?.[1]
       return [
@@ -770,6 +774,7 @@ test('the returning dashboard leads with reachable findings and keeps fleet chan
 
 test('quiet, empty, partial, stale and failed reads do not tell the same story', () => {
   assert.match(renderDashboard(), /No direct attention items/u)
+  assert.match(renderDashboard(), /Last report .*?<time/u)
   const empty = {
     ...quietDashboard,
     liveness: {
@@ -1540,7 +1545,7 @@ test('credential alarm read parser accepts only the closed projection', () => {
   }
 })
 
-test('credential alarm links resolve to canonical console bodies an Owner can open', () => {
+test('credential alarms link to the canonical console body or renewal instructions', async () => {
   const read = {
     asOf: '2026-10-25T00:00:00Z',
     alarms: [

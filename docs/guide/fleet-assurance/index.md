@@ -11,6 +11,20 @@ Use **Security > Compliance** to find which devices need attention, **Security >
 
 Owners and Admins can open **Devices > All devices > More actions > Review suggested device links** and select a Mac. Compare the serial number, model, macOS version, last contact and enrolment time on both records. If several agents match, the MDM enrolment shows each agent’s name, last report and enrolment time. Select **Confirm this link** for the agent that belongs to the Mac. The others stay separate. Select **Not the same Mac** if none matches. Group profiles and scripts cannot reach the Mac through a suggested link until you confirm it.
 
+After you confirm a unique link, both addresses open the same Mac. Check which channel supplied a
+fact before acting. The agent and the MDM enrolment still have separate identifiers. Use the
+identifier menu to copy the one that matches the evidence you are investigating.
+
+## Review a device action from search
+
+Enter the action, for example **restart**, and choose the device. Check its identity and the
+action in the confirmation. Selecting a search result opens the review without sending the command.
+If the link has changed, return to **Devices > All devices** and check the two records again.
+
+A lost reply leaves the outcome unknown. Check command history before repeating the action.
+If **Check receipt** appears after retirement or release, use it to look up the original request.
+A missing receipt does not prove that the device is still enrolled.
+
 ## Find the devices behind a compliance result
 
 1. Open **Security > Compliance**. Search rules or filter the findings table, then choose **Inspect** beside a failing or unknown count to see the matching devices and their evidence. A count also opens **All devices** filtered to that rule and result. The rule matters: a posture verdict, a Homebrew policy deviation and declaration drift answer different questions about the same device.

@@ -153,7 +153,7 @@ test('a fleet Audit reader with scoped operations can read events without export
   const exportReads = []
   await withConsole(
     ['fleet.read', 'audit.read', 'operations.read'],
-    (url) => {
+    (url, request) => {
       if (url.pathname === timelinePath)
         return {
           json: {
@@ -168,6 +168,13 @@ test('a fleet Audit reader with scoped operations can read events without export
         return { json: { items: [] } }
       if (url.pathname === '/api/v1/audit-events/export-event-types')
         return { json: { items: [event.eventType] } }
+      // The shell polls outstanding emergency events with fleet Audit read.
+      // Acknowledgement and other Audit requests still hit the guard below.
+      if (
+        url.pathname === '/api/v1/audit-events/emergency' &&
+        request.method() === 'GET'
+      )
+        return { json: { events: [], hasMore: false } }
       if (url.pathname.startsWith('/api/v1/audit-events/')) {
         exportReads.push(url.pathname)
         return { status: 403 }

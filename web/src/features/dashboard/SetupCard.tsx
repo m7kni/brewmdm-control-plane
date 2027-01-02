@@ -61,7 +61,11 @@ export function SetupCardBody({
         </header>
         <ol className="dashboard-onboarding">
           {steps.map((row) => (
-            <li key={row.id} data-complete={row.state === 'configured'}>
+            <li
+              key={row.id}
+              data-complete={row.state === 'configured'}
+              data-next={row.id === next.id}
+            >
               <span aria-hidden="true">
                 {row.state === 'configured' ? '✓' : '○'}
               </span>

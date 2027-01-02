@@ -112,6 +112,7 @@ assignment and lifecycle operations from the retired routes and later steps.
 | `approve_device_enrollment` | `PUT /device-groups/{groupId}/agent-rollout` |
 | `audit.export` | `DELETE /audit-events/stream`, `GET /audit-events/exports`, `GET /audit-events/exports/{artifactID}`, `GET /audit-events/stream`, `POST /audit-events/export`, `POST /audit-events/stream/pause` |
 | `audit.export` | `POST /audit-events/stream/resume`, `PUT /audit-events/stream` |
+| `audit.read` (browser only, acknowledgement requires an Owner) | `GET /audit-events/emergency`, `POST /audit-events/emergency/{eventID}/acknowledge` |
 | `audit.read` | `GET /audit-events/export-event-types`, `GET /audit-events/people`, `GET /audit-events/timeline`, `GET /settings/runtime/{key}/history` |
 | `brew-configuration.manage` | `POST /brew-configuration` |
 | `brew-configuration.read` | `GET /brew-configuration`, `GET /brew-configuration/effective` |

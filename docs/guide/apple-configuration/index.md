@@ -133,7 +133,8 @@ published assignments and preview the latest targets before retrying.
 
 ### Roll out a configuration in stages
 
-Use **Configuration > Configuration rollouts** to assign an unassigned profile
+Open **Configuration > Profiles and declarations > Configuration rollouts**
+to assign an unassigned profile
 or declaration to a canary group first, then to the remaining eligible Macs.
 Both stages must contain eligible devices and have publishable previews with
 only new assignments. The same configuration revision is used for both stages.
@@ -169,12 +170,13 @@ Open a rollout and choose **Refresh progress** to see each device as **Waiting**
 **Approve expansion** when the rollout shows **Awaiting approval**. If approval
 fails, refresh progress and check that your sign-in is current.
 
-Use **Halted rollouts** to find stopped plans. A rollout can halt because
+On **Home**, choose **Review halted rollouts** to see which plans stopped.
+You can also choose **Halted rollouts** on the rollouts page. A plan can halt because
 canary failures exceed the threshold, the approved configuration revision or
 device scope changed, or the person who authorised scheduled expansion lost
 access. Review the device results, configuration, group membership and
-approver's access as appropriate before planning further work. Halting stops
-expansion; it does not undo the canary assignment.
+approver's access before planning further work. The canary assignment stays
+in place when expansion stops.
 
 ### Download a dispatched profile
 
@@ -188,6 +190,27 @@ Download availability depends on the delivery record. Templates whose expanded
 bytes were never retained and declarative delivery references show
 **Download unavailable**. **Download saved .mobileconfig** in the library
 applies to eligible saved revisions under their own download rules.
+
+## Compare two revisions and restore an earlier one
+
+Open the record in **Configuration > Profiles and declarations** and choose the two revisions
+in its history. Check which setting names changed. If you need the values, an Owner or Admin
+can choose **Compare setting values** after a recent sign-in. This read is audited.
+The comparison marks changed secrets without displaying them.
+
+Choose **Review restore** on the earlier revision. Check the impact before selecting
+**Restore as new version**. Both revisions stay in history.
+
+- A profile restore creates a new record. Existing devices keep their installed profile and
+  existing group publications keep their selected revision.
+- A declaration restore updates its assigned devices. Check the names in the review.
+  If there are no assignments, the console can save the revision without delivering it.
+  If the scope changes during review, reopen the preview.
+
+On a device, open **Configuration** and inspect **Required settings** in the effective
+configuration. Check the source configuration and group. Where assignments compete,
+read the precedence rule and the other requirements. **Not confirmed** means the evidence
+does not establish the applied value.
 
 ## Declarations: configured is not active
 
