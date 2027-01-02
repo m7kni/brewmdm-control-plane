@@ -62,6 +62,12 @@ func TestCohortHTTPProfilePreviewRequiresIssuedInstallRight(t *testing.T) {
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &preview) != nil {
 		t.Fatalf("preview HTTP %d: %s", response.Code, response.Body.String())
 	}
+	var revision struct {
+		ID string `json:"sourceRevisionId"`
+	}
+	if err = json.Unmarshal(response.Body.Bytes(), &revision); err != nil || revision.ID != profileID.String() {
+		t.Fatalf("profile preview revision %q, want %q: %v", revision.ID, profileID, err)
+	}
 	request := httptest.NewRequest(http.MethodGet, path+"/"+preview.ID, nil)
 	request.Header.Set("Sec-Fetch-Site", "same-origin")
 	request.Header.Set("Sec-Fetch-Mode", "cors")

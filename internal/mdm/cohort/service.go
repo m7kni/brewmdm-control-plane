@@ -145,6 +145,15 @@ func (s *Service) preview(ctx context.Context, session auth.Session, request Req
 		// Time-dependent group predicates are re-evaluated against the original
 		// transcript at publication; changed target/reason transcripts refuse.
 		result = Preview{ID: uuid.NewString(), AsOf: now, ExpiresAt: expires, Total: len(captured.Decisions), Counts: countDecisions(captured.Decisions)}
+		if rollout == nil && len(captured.Bodies) == 1 {
+			source := captured.Bodies[0]
+			if (source.Proposal.Kind == ProfileWorkload || source.Proposal.Kind == DeclarationWorkload) && s.rolloutReadAuthority(ctx, tx, session) == nil {
+				result.SourceRevisionID = source.DeclarationRevisionID
+				if source.Proposal.Kind == ProfileWorkload {
+					result.SourceRevisionID = source.Proposal.SourceID
+				}
+			}
+		}
 		result.Publishable = result.Counts.Unknown == 0 && result.Counts.Conflicting == 0
 		result.DeadlineExtensions = captured.DeadlineExtensions
 		if len(result.DeadlineExtensions) > 0 {

@@ -47,6 +47,9 @@ type Counts struct {
 	Unchanged   int `json:"unchanged"`
 }
 type Preview struct {
+	// SourceRevisionID identifies the frozen library revision for a single
+	// configuration. A decision's desiredRevision includes the stage rules.
+	SourceRevisionID            string                        `json:"sourceRevisionId,omitempty"`
 	DeadlineExtensions          []updateenforcement.Extension `json:"deadlineExtensions,omitempty"`
 	DeadlineMutationFingerprint string                        `json:"deadlineMutationFingerprint,omitempty"`
 	ID                          string                        `json:"id"`

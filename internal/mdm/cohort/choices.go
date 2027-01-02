@@ -16,9 +16,11 @@ import (
 )
 
 type Choice struct {
-	ID   string `json:"id"`
-	Kind Kind   `json:"kind"`
-	Name string `json:"name"`
+	ID         string     `json:"id"`
+	Kind       Kind       `json:"kind"`
+	Name       string     `json:"name"`
+	RevisionID string     `json:"revisionId,omitempty"`
+	UpdatedAt  *time.Time `json:"updatedAt,omitempty"`
 }
 type DeviceChoice struct {
 	ID      string      `json:"id"`
@@ -52,19 +54,25 @@ func (s *Service) Choices(ctx context.Context, session auth.Session) (Choices, e
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id::text,kind,name FROM (
- SELECT id,'profile' kind,COALESCE(display_name,profile_identifier) name FROM mdm_profiles WHERE archived_at IS NULL
- UNION ALL SELECT id,CASE WHEN declaration_type LIKE 'com.apple.configuration.softwareupdate.%' THEN 'update-policy' ELSE 'declaration' END,identifier FROM mdm_declarations WHERE origin='operator' AND archived_at IS NULL
- UNION ALL SELECT id,'app',bundle_identifier||' '||expected_version FROM mdm_enterprise_application_deliveries WHERE definition_delivery_id IS NULL
+		// The general choices read also serves operators without library access.
+		showRevision := s.rolloutReadAuthority(ctx, tx, session) == nil
+		rows, err := tx.Query(ctx, `SELECT id::text,kind,name,revision,updated FROM (
+ SELECT id,'profile' kind,COALESCE(NULLIF(display_name,''),profile_identifier) name,id::text revision,created_at updated FROM mdm_profiles WHERE archived_at IS NULL
+ UNION ALL SELECT d.id,CASE WHEN d.declaration_type LIKE 'com.apple.configuration.softwareupdate.%' THEN 'update-policy' ELSE 'declaration' END,d.identifier,COALESCE(r.id::text,''),r.created_at
+ FROM mdm_declarations d LEFT JOIN mdm_declaration_revisions r ON r.id=d.current_revision_id AND r.declaration_id=d.id WHERE d.origin='operator' AND d.archived_at IS NULL
+ UNION ALL SELECT id,'app',bundle_identifier||' '||expected_version,'',NULL FROM mdm_enterprise_application_deliveries WHERE definition_delivery_id IS NULL
  ) choices ORDER BY kind,id LIMIT $1`, signedBound(s.limits.PageItems)+1)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var choice Choice
-			if err = rows.Scan(&choice.ID, &choice.Kind, &choice.Name); err != nil {
+			if err = rows.Scan(&choice.ID, &choice.Kind, &choice.Name, &choice.RevisionID, &choice.UpdatedAt); err != nil {
 				rows.Close()
 				return err
+			}
+			if !showRevision || choice.Kind == UpdateWorkload {
+				choice.RevisionID, choice.UpdatedAt = "", nil
 			}
 			result.Sources = append(result.Sources, choice)
 		}

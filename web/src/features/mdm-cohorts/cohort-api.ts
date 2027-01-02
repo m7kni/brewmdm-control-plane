@@ -17,7 +17,13 @@ export interface Workload {
   exceptions: Record<string, boolean>
 }
 export interface Choices {
-  sources: { id: string; kind: Kind; name: string }[]
+  sources: {
+    id: string
+    kind: Kind
+    name: string
+    revisionId?: string
+    updatedAt?: string
+  }[]
   devices: {
     id: string
     name: string
@@ -39,6 +45,7 @@ export interface Counts {
   unchanged: number
 }
 export interface Preview {
+  sourceRevisionId?: string
   id: string
   asOf: string
   expiresAt: string
@@ -166,6 +173,7 @@ export function parsePreview(value: unknown): Preview {
     c = object(p.counts)
   if (
     !text(p.id) ||
+    (p.sourceRevisionId !== undefined && !text(p.sourceRevisionId)) ||
     !timestamp(p.asOf) ||
     !timestamp(p.expiresAt) ||
     Date.parse(p.expiresAt) <= Date.parse(p.asOf) ||
@@ -195,7 +203,13 @@ export function parseChoices(value: unknown): Choices {
     return fail()
   for (const v of p.sources) {
     const s = object(v)
-    if (!text(s.id) || !text(s.name) || !kinds.includes(s.kind as string))
+    if (
+      !text(s.id) ||
+      !text(s.name) ||
+      !kinds.includes(s.kind as string) ||
+      (s.revisionId !== undefined && !text(s.revisionId)) ||
+      (s.updatedAt !== undefined && !timestamp(s.updatedAt))
+    )
       return fail()
   }
   for (const v of p.devices) {

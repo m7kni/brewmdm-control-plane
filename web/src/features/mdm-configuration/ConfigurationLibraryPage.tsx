@@ -114,7 +114,37 @@ function libraryColumns(
   librarySearch: string,
   platforms: ReadonlyMap<LibraryItem, string>,
   detailed: boolean,
+  canPlan: boolean,
 ): readonly TableColumn<LibraryItem, LibrarySortKey>[] {
+  const rolloutLink = (item: LibraryItem) => {
+    if (
+      !canPlan ||
+      item.targets.total ||
+      item.layerAssignments?.devices ||
+      item.layerAssignments?.groups ||
+      item.standingPlatforms?.length ||
+      groups.kind !== 'loaded' ||
+      !groups.choices.sources.some(
+        (entry) => entry.id === item.id && entry.kind === item.kind,
+      ) ||
+      groups.choices.workloads.some((workload) => workload.sourceId === item.id)
+    )
+      return null
+    const params = new URLSearchParams({
+      new: '1',
+      sourceId: item.id,
+      sourceRevisionId: item.revisionId,
+    })
+    return (
+      <Link
+        className="ui-inline-link block text-xs"
+        to={`/library/configuration/rollouts?${params}`}
+        aria-label={`Plan a rollout for ${displayName(item)}`}
+      >
+        Plan a rollout
+      </Link>
+    )
+  }
   if (!detailed)
     return [
       {
@@ -179,6 +209,7 @@ function libraryColumns(
       {
         key: 'layerAssignments',
         header: 'Assigned to',
+        renderSecondary: rolloutLink,
         render: (item) => (
           <Link
             to={detailPath(item) + '#assignments'}
@@ -291,6 +322,7 @@ function libraryColumns(
     {
       key: 'layerAssignments',
       header: 'Assigned to',
+      renderSecondary: rolloutLink,
       render: (item) => (
         <Link
           className="ui-inline-link"
@@ -327,12 +359,14 @@ export function ConfigurationLibraryView({
   onImported,
   canImport,
   canReadProfileTools,
+  canPlan = false,
 }: {
   readonly state: LoadState
   readonly onRetry: () => void
   readonly onImported?: () => void
   readonly canImport?: boolean
   readonly canReadProfileTools?: boolean
+  readonly canPlan?: boolean
 }) {
   const [parameters, setParameters] = useSearchParams()
   const view = libraryViewFromParameters(parameters)
@@ -460,6 +494,7 @@ export function ConfigurationLibraryView({
         </section>
       ) : (
         <LoadedLibrary
+          canPlan={canPlan}
           detailed={detailed}
           library={loaded}
           librarySearch={location.search}
@@ -567,6 +602,7 @@ function LibraryFilters({
 }
 
 function LoadedLibrary({
+  canPlan,
   detailed,
   library,
   librarySearch,
@@ -575,6 +611,7 @@ function LoadedLibrary({
   sort,
   onSortChange,
 }: {
+  readonly canPlan: boolean
   readonly detailed: boolean
   readonly library: Library
   readonly librarySearch: string
@@ -593,7 +630,13 @@ function LoadedLibrary({
       ) : null}
       <Table
         caption="Configurations"
-        columns={libraryColumns(groups, librarySearch, platforms, detailed)}
+        columns={libraryColumns(
+          groups,
+          librarySearch,
+          platforms,
+          detailed,
+          canPlan,
+        )}
         rows={rows}
         rowKey={(item) => `${item.kind}:${item.id}`}
         sort={sort}
@@ -652,8 +695,12 @@ export function ConfigurationLibraryPage() {
 }
 
 function LibraryRoute() {
-  const { hasCapability, administrativeAuthority, deviceGroupScoped } =
-    useCapabilities()
+  const {
+    hasCapability,
+    hasAdministrativeCapability,
+    administrativeAuthority,
+    deviceGroupScoped,
+  } = useCapabilities()
   const { state, retry, refresh } = useLibrary()
   return (
     <ConfigurationLibraryView
@@ -666,6 +713,11 @@ function LibraryRoute() {
         !deviceGroupScoped
       }
       canReadProfileTools={hasCapability('operations.read')}
+      canPlan={hasAdministrativeCapability(
+        'operations.create',
+        'operations.read',
+        'fleet.read',
+      )}
     />
   )
 }

@@ -3,9 +3,19 @@ import { Link, useLocation, useSearchParams } from 'react-router'
 import { Input, NativeSelect } from '@m7kni/ui'
 import limits from '../../../../api/cohort-limits.v1.json' with { type: 'json' }
 import { useCapabilities } from '../../auth/CapabilityContext'
-import { Button, PageHeader, Table, Timestamp } from '../../components'
+import {
+  Button,
+  IdentifierCopy,
+  PageHeader,
+  Table,
+  Timestamp,
+  validateUUIDIdentifier,
+} from '../../components'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import * as cohort from '../mdm-cohorts/cohort-api'
+import { kindLabel } from '../mdm-cohorts/cohort-view'
+import { localTimestamp } from '../../lib/timestamps'
+import { RolloutStage } from './RolloutStage'
 
 const path = '/library/configuration/rollouts'
 
@@ -122,7 +132,7 @@ function RolloutView({
           ) : undefined
         }
       />
-      <div className="flex flex-col gap-4 px-6 py-4">
+      <div className="flex flex-col gap-4 py-4">
         {!canRead ? (
           <p>
             You need fleet-wide configuration and operations access to view
@@ -131,6 +141,7 @@ function RolloutView({
         ) : planning ? (
           <PlanRollout
             sourceId={parameters.get('sourceId')}
+            sourceRevisionId={parameters.get('sourceRevisionId')}
             onStarted={(next) => setParameters({ rollout: next.id })}
           />
         ) : view.kind === 'loading' ? (
@@ -267,15 +278,26 @@ function RolloutView({
   )
 }
 
+// Keep a short reference unless the loaded choices share that prefix.
+function reference(id: string, items: readonly { id: string }[]) {
+  const prefix = id.slice(0, 8)
+  return items.some((item) => item.id !== id && item.id.startsWith(prefix))
+    ? id
+    : prefix
+}
+
 function PlanRollout({
   sourceId,
+  sourceRevisionId,
   onStarted,
 }: {
   readonly sourceId: string | null
+  readonly sourceRevisionId: string | null
   readonly onStarted: (rollout: cohort.Rollout) => void
 }) {
   const [choices, setChoices] = useState<cohort.Choices | 'failed' | null>(null)
-  const [source, setSource] = useState(sourceId ?? '')
+  const [source, setSource] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
   const [group, setGroup] = useState('')
   const [minutes, setMinutes] = useState('60')
   const [threshold, setThreshold] = useState(
@@ -314,13 +336,36 @@ function PlanRollout({
       (entry.kind === 'profile' || entry.kind === 'declaration') &&
       !choices.workloads.some((workload) => workload.sourceId === entry.id),
   )
-  const selected = sources.find((entry) => entry.id === source)
+  const requested = sources.find(
+    (entry) =>
+      entry.id === sourceId &&
+      (sourceRevisionId === null || entry.revisionId === sourceRevisionId),
+  )
+  const selected =
+    source === null ? requested : sources.find((entry) => entry.id === source)
+  const filtered = sources.filter((entry) =>
+    [entry.name, entry.id, entry.revisionId, kindLabel(entry.kind)]
+      .join(' ')
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  )
+  const devices = new Map(
+    choices.devices.map((device) => [device.id, device.name]),
+  )
   const groups = choices.groups.filter(
     (entry) => entry.id !== cohort.allMacOSDevices,
   )
   const pilotGroup = groups.find((entry) => entry.id === group)
+  const revision = review?.pilot.sourceRevisionId
+  const matchingRevision =
+    !!revision &&
+    !validateUUIDIdentifier(revision) &&
+    revision === review?.final.sourceRevisionId &&
+    (selected?.revisionId === undefined || selected.revisionId === revision) &&
+    (selected?.kind !== 'profile' || selected.id === revision)
   const canStart =
     review !== null &&
+    matchingRevision &&
     [review.pilot, review.final].every(
       (preview) =>
         preview.publishable &&
@@ -377,114 +422,221 @@ function PlanRollout({
 
   return (
     <form
-      className="flex max-w-xl flex-col gap-4"
+      className="flex min-w-0 max-w-3xl flex-col gap-4 [overflow-wrap:anywhere]"
       onSubmit={(event) => void submit(event)}
     >
-      <p>
-        Choose an unassigned configuration. It goes to the canary group first.
-        Expansion covers the remaining eligible Macs.
-      </p>
-      <fieldset
-        className="flex flex-col gap-3"
-        disabled={working || review !== null}
-      >
-        <label className="flex flex-col gap-2">
-          Configuration
-          <NativeSelect
-            value={selected?.id ?? ''}
-            onChange={(event) => setSource(event.currentTarget.value)}
-            required
-          >
-            <option value="">Select a configuration</option>
-            {sources.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
-        <label className="flex flex-col gap-2">
-          Canary group
-          <NativeSelect
-            value={group}
-            onChange={(event) => setGroup(event.currentTarget.value)}
-            required
-          >
-            <option value="">Select a group</option>
-            {groups.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
-        <label className="flex flex-col gap-2">
-          Minimum wait in minutes
-          <Input
-            type="number"
-            min={limits.rolloutWaitMinutesMinimum}
-            max={limits.rolloutWaitMinutesMaximum}
-            required
-            value={minutes}
-            onChange={(event) => setMinutes(event.currentTarget.value)}
-          />
-        </label>
-        <label className="flex flex-col gap-2">
-          Maximum canary failure percentage
-          <Input
-            type="number"
-            min={limits.rolloutFailurePercentMinimum}
-            max={limits.rolloutFailurePercentMaximum}
-            required
-            value={threshold}
-            onChange={(event) => setThreshold(event.currentTarget.value)}
-          />
-        </label>
-        <label className="flex flex-col gap-2">
-          Expansion approval
-          <NativeSelect
-            value={progression}
-            onChange={(event) =>
-              setProgression(
-                event.currentTarget.value === 'scheduled'
-                  ? 'scheduled'
-                  : 'approval',
-              )
-            }
-          >
-            <option value="approval">Wait for approval</option>
-            <option value="scheduled">Authorise scheduled expansion</option>
-          </NativeSelect>
-        </label>
-      </fieldset>
-      {!choices.complete ? (
-        <p>Some configurations or groups are omitted from the selection.</p>
-      ) : null}
-      {review !== null ? (
-        <section aria-label="Review rollout">
-          <p>
-            {review.pilot.counts.included} canary{' '}
-            {review.pilot.counts.included === 1 ? 'device' : 'devices'} in{' '}
-            {pilotGroup?.name}.
+      {review === null && (
+        <>
+          <p className="m-0">
+            Test an unassigned configuration on a canary group before expanding
+            to the remaining eligible Macs.
           </p>
-          <p>
-            {review.final.counts.included} additional{' '}
-            {review.final.counts.included === 1 ? 'device' : 'devices'} in
-            expansion.
-          </p>
-          <p>
-            {progression === 'scheduled'
-              ? 'Expansion is authorised after the minimum wait and sufficient canary evidence.'
-              : 'An Owner or Admin must approve expansion after the minimum wait and sufficient canary evidence.'}
-          </p>
-          {!canStart ? (
+          {sourceId && source === null && !requested && (
+            <p role="alert">
+              The requested configuration or revision is unavailable. Select a
+              current configuration to continue.
+            </p>
+          )}
+          <fieldset
+            className="grid min-w-0 gap-3 sm:grid-cols-2"
+            disabled={working}
+          >
+            <div className="grid min-w-0 gap-3 sm:grid-cols-3 sm:col-span-2">
+              <label className="flex min-w-0 flex-col gap-2">
+                Filter configurations
+                <Input
+                  type="search"
+                  value={query}
+                  placeholder="Name, kind or ID"
+                  onChange={(event) => {
+                    setQuery(event.currentTarget.value)
+                    setSource('')
+                  }}
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-2 sm:col-span-2">
+                Configuration
+                <NativeSelect
+                  value={selected?.id ?? ''}
+                  onChange={(event) => setSource(event.currentTarget.value)}
+                  required
+                >
+                  <option value="">
+                    {filtered.length
+                      ? 'Select a configuration'
+                      : 'No matching configurations'}
+                  </option>
+                  {filtered.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name} · {kindLabel(entry.kind)} ·{' '}
+                      {reference(entry.id, sources)}
+                      {entry.updatedAt
+                        ? ' · ' + localTimestamp(entry.updatedAt)
+                        : ''}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </label>
+            </div>
+            {selected && (
+              <div className="text-sm text-ink-muted sm:col-span-2">
+                <strong>{selected.name}</strong> · {kindLabel(selected.kind)}
+                {selected.updatedAt && (
+                  <>
+                    {' '}
+                    · Updated{' '}
+                    <Timestamp
+                      value={{ kind: 'rfc3339', value: selected.updatedAt }}
+                    />
+                  </>
+                )}
+                {selected.revisionId && (
+                  <div>
+                    Revision{' '}
+                    <IdentifierCopy
+                      value={selected.revisionId}
+                      label="revision"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+            <label className="flex min-w-0 flex-col gap-2 sm:col-span-2">
+              Canary group
+              <NativeSelect
+                value={group}
+                onChange={(event) => setGroup(event.currentTarget.value)}
+                required
+              >
+                <option value="">Select a group</option>
+                {groups.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name} · {reference(entry.id, groups)}
+                    {entry.memberCount === null
+                      ? ''
+                      : entry.memberCount === 1
+                        ? ' · 1 member'
+                        : ' · ' + entry.memberCount + ' members'}
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
+            <label className="flex flex-col gap-2">
+              Minimum wait in minutes
+              <Input
+                type="number"
+                min={limits.rolloutWaitMinutesMinimum}
+                max={limits.rolloutWaitMinutesMaximum}
+                required
+                value={minutes}
+                onChange={(event) => setMinutes(event.currentTarget.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-2">
+              Maximum canary failure percentage
+              <Input
+                type="number"
+                min={limits.rolloutFailurePercentMinimum}
+                max={limits.rolloutFailurePercentMaximum}
+                required
+                value={threshold}
+                onChange={(event) => setThreshold(event.currentTarget.value)}
+              />
+            </label>
+            <label className="flex min-w-0 flex-col gap-2 sm:col-span-2">
+              Expansion approval
+              <NativeSelect
+                value={progression}
+                onChange={(event) =>
+                  setProgression(
+                    event.currentTarget.value === 'scheduled'
+                      ? 'scheduled'
+                      : 'approval',
+                  )
+                }
+              >
+                <option value="approval">Wait for approval</option>
+                <option value="scheduled">Authorise scheduled expansion</option>
+              </NativeSelect>
+            </label>
+          </fieldset>
+          {!choices.complete ? (
+            <p role="status">
+              Only part of the configuration, group or device list was returned.
+              The previews determine the actual targets.
+            </p>
+          ) : null}
+        </>
+      )}
+      {review && selected && pilotGroup && (
+        <section className="flex flex-col gap-3" aria-label="Review rollout">
+          <h2 className="m-0 text-lg font-semibold">{selected.name}</h2>
+          <div className="text-sm">
+            {kindLabel(selected.kind)} · {reference(selected.id, sources)}
+            {selected.updatedAt && matchingRevision && (
+              <>
+                {' '}
+                · Updated{' '}
+                <Timestamp
+                  value={{ kind: 'rfc3339', value: selected.updatedAt }}
+                />
+              </>
+            )}
+            {matchingRevision && (
+              <div>
+                Revision <IdentifierCopy value={revision} label="revision" />
+              </div>
+            )}
+          </div>
+          {!matchingRevision ? (
+            <p role="alert">
+              The previews do not confirm the same configuration revision as the
+              plan.{' '}
+              <Link className="ui-inline-link" to={`${path}?new=1`}>
+                Refresh choices and start a new plan
+              </Link>
+              .
+            </p>
+          ) : !canStart ? (
             <p role="alert">
               Both stages need eligible devices and a publishable preview with
               only new assignments.
             </p>
           ) : null}
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <RolloutStage
+              title="Canary devices"
+              preview={review.pilot}
+              devices={devices}
+              summary={`${review.pilot.counts.included} canary ${review.pilot.counts.included === 1 ? 'device' : 'devices'} in ${pilotGroup.name}.`}
+            />
+            <RolloutStage
+              title="Expansion devices"
+              preview={review.final}
+              devices={devices}
+              summary={`${review.final.counts.included} additional ${review.final.counts.included === 1 ? 'device' : 'devices'} in expansion.`}
+            />
+          </div>
+          <div className="text-sm text-ink-muted">
+            Canary group · {pilotGroup.name} ·{' '}
+            {reference(pilotGroup.id, groups)}. Expansion covers eligible Macs
+            outside this group.
+          </div>
+          <div>
+            <strong>
+              {progression === 'scheduled'
+                ? 'Scheduled expansion without another approval'
+                : 'An Owner or Admin must approve expansion'}
+            </strong>
+            <p className="m-0">
+              Wait at least {minutes}{' '}
+              {Number(minutes) === 1 ? 'minute' : 'minutes'} for all canary
+              results and at least one confirmed application. Halt if more than{' '}
+              {threshold}% of canary devices fail.
+            </p>
+          </div>
         </section>
-      ) : null}
+      )}
       {error ? <p role="alert">{error}</p> : null}
       <div className="flex gap-3">
         {review !== null ? (
@@ -502,7 +654,12 @@ function PlanRollout({
         ) : null}
         <Button
           type="submit"
-          disabled={working || (review !== null && !canStart)}
+          disabled={
+            working ||
+            selected === undefined ||
+            pilotGroup === undefined ||
+            (review !== null && !canStart)
+          }
         >
           {review === null ? 'Preview stages' : 'Start canary'}
         </Button>
