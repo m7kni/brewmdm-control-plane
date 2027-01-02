@@ -165,6 +165,14 @@ VALUES($1,'long-declaration-fixture','long-declaration-fixture','device',true,1,
 	}
 	active := []string{longEnrolment + "/activation", target + "/configuration", target + "/asset", agentRouteEnrolment + "/configuration", agentRouteEnrolment + "/configuration"}
 	checkReports(active)
+	checkFocus := func(offset int, expected string) {
+		t.Helper()
+		var page struct{ Items []struct{ FocusKey string } }
+		read(reports+strconv.Itoa(offset), &page)
+		if len(page.Items) != 1 || page.Items[0].FocusKey != expected {
+			t.Fatalf("report page %d does not match the addressable observation", offset)
+		}
+	}
 	body, link, invalid, aggregateAt, identifier := readDashboard()
 	if invalid != 5 || !aggregateAt.Equal(later) || identifier != "test.invalid" {
 		t.Fatalf("legacy aggregate changed: %d, %s, %q", invalid, aggregateAt, identifier)
@@ -172,6 +180,9 @@ VALUES($1,'long-declaration-fixture','long-declaration-fixture','device',true,1,
 	if link == nil || link.EnrolmentID != target || !link.ObservedAt.Equal(at) || !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(link.FocusKey) {
 		t.Fatalf("missing or incorrect firstInvalid for the earlier addressable observation: %+v", link)
 	}
+	checkFocus(0, "") // The long identifier is a display label only.
+	checkFocus(1, link.FocusKey)
+	checkFocus(2, "") // Same identifier in a different class.
 	detailBody, item := readEvidence()
 	if item == nil || item.Class != "configuration" || item.Identifier != identifier || !item.ObservedAt.Equal(at) || item.FocusKey != link.FocusKey {
 		t.Fatalf("detail does not confirm Dashboard observation: %+v", item)
@@ -239,6 +250,7 @@ VALUES($1,'long-declaration-fixture','long-declaration-fixture','device',true,1,
 		t.Fatalf("same-time replacement did not change the paired key: %+v / %+v", replacement, replacementLink)
 	}
 
+	checkFocus(1, replacement.FocusKey)
 	for _, test := range []struct{ name, value string }{
 		{"duplicate within class", `{"configurations":[{"identifier":"test.invalid","valid":"valid"},{"identifier":"test.invalid","valid":"invalid"}]}`},
 		{"non-string identifier", `{"configurations":[{"identifier":123,"valid":"invalid"}]}`},
@@ -249,6 +261,7 @@ VALUES($1,'long-declaration-fixture','long-declaration-fixture','device',true,1,
 			if got != nil || strings.Contains(body, `"firstInvalid"`) || count != 4 {
 				t.Fatalf("unsafe representative promoted or legacy count changed: %s", body)
 			}
+			checkFocus(1, "")
 			body, gotItem := readEvidence()
 			if gotItem != nil || strings.Contains(body, `"invalidDeclaration"`) {
 				t.Fatalf("unqualified detail leaked: %s", body)
@@ -273,6 +286,7 @@ VALUES($1,'long-declaration-fixture','long-declaration-fixture','device',true,1,
 	exec(`UPDATE mdm_enrolments SET checked_out=false WHERE id=$1`, target)
 	exec(`UPDATE mdm_devices SET platform='tvos',model_family='Apple TV',operating_system='tvOS' WHERE device_channel_id=$1`, channel)
 	assertScope("unsupported platform", active, "")
+	checkFocus(1, "")
 	exec(`UPDATE mdm_devices SET platform='macos',model_family='Mac',operating_system='macOS' WHERE device_channel_id=$1`, channel)
 
 	userEnrolment := uuid.NewString()
