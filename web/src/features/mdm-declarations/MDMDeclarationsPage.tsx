@@ -18,6 +18,7 @@ import {
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
 import { useConsoleQuery } from '../../lib/use-console-query'
+import { declarationFocusPrefix } from '../../lib/ddm-declaration-evidence'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import {
   declarationEvidencePath,
@@ -491,8 +492,21 @@ export function MDMDeclarationsPage() {
 }
 
 function InvalidReports() {
-  const [pages, setPages] = useState([0])
-  const offset = pages.at(-1) ?? 0
+  const [params, setParams] = useSearchParams()
+  const start = Number(params.get('offset'))
+  const offset = Number.isSafeInteger(start) && start > 0 ? start : 0
+  const size = Number(params.get('step'))
+  const step =
+    Number.isSafeInteger(size) && size > 0 && size <= offset ? size : offset
+  const returnTo = '/library/declarations?' + params.toString()
+  function go(next: number, pageSize: number) {
+    const query = new URLSearchParams({ status: 'invalid' })
+    if (next > 0) {
+      query.set('offset', String(next))
+      query.set('step', String(pageSize))
+    }
+    setParams(query)
+  }
   const { state, reload } = useConsoleQuery({
     key: String(offset),
     load: (signal) =>
@@ -500,10 +514,10 @@ function InvalidReports() {
   })
   return (
     <ListPage
-      eyebrow="Library"
+      eyebrow="Configuration"
       title="Invalid MDM declarations"
       description="Current status reports from active device enrolments. Each row is a reported item. A device can report several items, including assets outside the configuration library."
-      actions={<Link to="/#invalid-declarations">Back to Overview</Link>}
+      actions={<Link to="/#invalid-declarations">Back to Home</Link>}
     >
       <QueryBoundary
         state={state}
@@ -531,14 +545,13 @@ function InvalidReports() {
                 {
                   key: 'device',
                   header: 'Device',
-                  primary: true,
                   render: (item) => (
                     <Link
                       to={deviceRecordHref(
                         'enrolment',
                         item.enrolmentId,
                         'compliance',
-                        { returnTo: '/library/declarations?status=invalid' },
+                        { returnTo },
                       )}
                     >
                       {item.device}
@@ -548,12 +561,26 @@ function InvalidReports() {
                 {
                   key: 'name',
                   header: 'Declaration',
+                  primary: true,
                   render: (item) => (
-                    <span className="wrap-anywhere">
-                      {item.name}
+                    <div className="wrap-anywhere">
+                      <strong>{item.name}</strong>
                       <br />
                       <code>{item.identifier}</code>
-                    </span>
+                      <br />
+                      {item.focusKey ? (
+                        <Link
+                          to={`${deviceRecordHref('enrolment', item.enrolmentId, 'compliance', { returnTo })}#${declarationFocusPrefix}${item.focusKey}`}
+                        >
+                          Open declaration evidence
+                        </Link>
+                      ) : (
+                        <span className="text-ink-muted">
+                          Exact evidence unavailable. Open the device to review
+                          its current status.
+                        </span>
+                      )}
+                    </div>
                   ),
                 },
                 { key: 'class', header: 'Class', render: (item) => item.class },
@@ -565,13 +592,15 @@ function InvalidReports() {
               ]}
             />
             {offset > 0 ? (
-              <Button onClick={() => setPages(pages.slice(0, -1))}>
+              <Button onClick={() => go(offset - step, step)}>
                 Previous page
               </Button>
             ) : null}
             {offset + page.items.length < page.total ? (
               <Button
-                onClick={() => setPages([...pages, offset + page.items.length])}
+                onClick={() =>
+                  go(offset + page.items.length, page.items.length)
+                }
               >
                 Next page
               </Button>

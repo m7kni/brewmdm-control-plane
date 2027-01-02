@@ -1800,6 +1800,8 @@ test('invalid declaration pages reject unknown fields and inconsistent counts', 
     { ...page, items: [] },
     { ...page, items: [{ ...page.items[0], extra: true }] },
     { ...page, items: [{ ...page.items[0], class: 'unknown' }] },
+    { ...page, items: [{ ...page.items[0], focusKey: 'incomplete' }] },
+    { ...page, items: [{ ...page.items[0], focusKey: null }] },
   ]) {
     await assert.rejects(
       createOwnerApiClient({

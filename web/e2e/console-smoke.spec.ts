@@ -9588,6 +9588,7 @@ test('Dashboard opens only the matching declaration observation on the device re
             name: offset === 0 ? 'Office Wi-Fi' : 'Office certificate',
             identifier: offset === 0 ? 'test.invalid' : 'test.asset',
             observedAt: factAt,
+            ...(offset === 0 ? { focusKey } : {}),
           },
         ],
       },
@@ -9641,10 +9642,30 @@ test('Dashboard opens only the matching declaration observation on the device re
   await expect(
     table.getByRole('link', { name: 'Fixture tablet' }),
   ).toHaveAttribute('href', new RegExp(enrolmentId))
+  const evidenceLink = table.getByRole('link', {
+    name: 'Open declaration evidence',
+  })
+  await expect(evidenceLink).toHaveAttribute(
+    'href',
+    new RegExp('#' + fragment + '$'),
+  )
+  await evidenceLink.click()
+  await expect(page.locator('#' + fragment)).toContainText(
+    'configuration: test.invalid',
+  )
+  await page.getByRole('link', { name: 'Back to results' }).click()
   await page.getByRole('button', { name: 'Next page' }).click()
   await expect(table).toContainText('Office certificate')
+  await expect(evidenceLink).toHaveCount(0)
+  await expect(table).toContainText('Exact evidence unavailable')
+  await table.getByRole('link', { name: 'Fixture tablet' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Declaration evidence' }),
+  ).toHaveCount(0)
+  await page.getByRole('link', { name: 'Back to results' }).click()
+  await expect(table).toContainText('Office certificate')
   await expect(table).not.toContainText('Office Wi-Fi')
-  await page.getByRole('link', { name: 'Back to Overview' }).click()
+  await page.getByRole('link', { name: 'Back to Home', exact: true }).click()
   const action = page.getByRole('link', {
     name: 'Open declaration evidence',
     exact: true,
@@ -9690,6 +9711,12 @@ test('Dashboard opens only the matching declaration observation on the device re
   await expect(
     posture.getByText('test.replacement', { exact: false }),
   ).toHaveCount(0)
+  status = 403
+  await page.reload()
+  await expect(
+    posture.getByText(/not permitted to read this device/),
+  ).toBeVisible()
+  await expect(evidence).toHaveCount(0)
   expect(detailReads.length).toBeGreaterThan(0)
   expect(new Set(detailReads)).toEqual(
     new Set([`/api/v1/posture/devices/${enrolmentId}`]),
@@ -24826,6 +24853,15 @@ test('compliance investigates evidence, returns to a finding and opens managemen
     'datetime',
     '2026-10-29T06:00:00.000Z',
   )
+  const affected = page.getByRole('searchbox', {
+    name: 'Search affected devices',
+  })
+  await affected.fill('unmatched')
+  await expect(drill).toContainText('No affected devices match')
+  await expect(findings).toHaveCount(0)
+  await affected.fill('stale Mac')
+  await expect(staleDevice).toBeVisible()
+  await expect(page).toHaveURL(/device=stale\+Mac/)
   const drillHref = page.url()
   await staleDevice.getByRole('link', { name: 'Fixture stale Mac' }).click()
   await expect(page).toHaveURL(
@@ -24836,11 +24872,28 @@ test('compliance investigates evidence, returns to a finding and opens managemen
   )
   await page.getByRole('link', { name: 'Back to results' }).click()
   await expect(page).toHaveURL(drillHref)
+  await expect(affected).toHaveValue('stale Mac')
   await expect(staleDevice).toBeVisible()
   await page.getByRole('link', { name: 'Back to findings' }).click()
   await expect(page).toHaveURL(filtered)
   await expect(search).toHaveValue('FileVault')
-
+  await search.fill('No policy deviation')
+  await page
+    .getByRole('link', {
+      name: 'Inspect failing devices for No policy deviation',
+    })
+    .click()
+  await expect(
+    page.getByRole('table', {
+      name: 'Failing devices for No policy deviation',
+    }),
+  ).toContainText('Homebrew')
+  await affected.fill('unmatched')
+  await expect(
+    page.getByRole('heading', { name: 'No policy deviation' }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Back to findings' }).click()
+  await expect(search).toHaveValue('No policy deviation')
   await openConsoleTab(page, 'Security', 'macOS baseline')
   await page.getByRole('link', { name: 'Published revisions' }).click()
   await page.getByRole('button', { name: 'Show diff' }).click()

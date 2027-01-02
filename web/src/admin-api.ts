@@ -1640,6 +1640,7 @@ export interface InvalidDeclarationPage {
     readonly class: string
     readonly identifier: string
     readonly observedAt: string
+    readonly focusKey?: string
   }[]
 }
 
@@ -5515,7 +5516,8 @@ function parseInvalidDeclarations(value: unknown, offset: number): InvalidDeclar
   if (!isCount(page.total) || !Array.isArray(page.items) || page.items.length > Math.max(0, page.total - offset) ||
     (offset < page.total && page.items.length === 0)) throw ConsoleAPIError.invalidResponse()
   for (const value of page.items) {
-    const item = exactResponseRecord(value, ['enrolmentId', 'device', 'name', 'class', 'identifier', 'observedAt'])
+    const item = responseRecord(value, ['enrolmentId', 'device', 'name', 'class', 'identifier', 'observedAt'], ['focusKey'])
+    if ('focusKey' in item && !isDeclarationFocusKey(item.focusKey)) throw ConsoleAPIError.invalidResponse()
     if (!isCanonicalUUID(item.enrolmentId) || !isDeclarationObservedAt(item.observedAt) ||
       typeof item.device !== 'string' || !item.device || typeof item.name !== 'string' || !item.name ||
       typeof item.class !== 'string' || !['configuration', 'activation', 'asset', 'management'].includes(item.class) ||

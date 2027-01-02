@@ -55,6 +55,9 @@ import {
   type RuleSetDefinition,
 } from './compliance-model'
 import {
+  evidenceText,
+  osVersionBoundsText,
+  ruleReasonText,
   postureResultAnchor,
   platformDelayIsUnset,
   platformLabel,
@@ -183,6 +186,13 @@ function CountLink({
   // Match the count's scope: MDM inactivity does not exclude a device here.
   return (
     <Link
+      className={
+        value === 0
+          ? 'text-ink-muted'
+          : outcome === 'failing'
+            ? 'compliance-failure-count'
+            : undefined
+      }
       to={`${complianceDevicesHref(rule.key, outcome)}&showHidden=1`}
       aria-label={`${rule.label}: ${value} ${complianceOutcomeLabels[outcome].toLowerCase()}, open these devices`}
     >
@@ -391,7 +401,10 @@ function ReadableCompliancePage() {
   const [termDraft, writeTerm] = useAddressDraft(term)
   const selected = parseComplianceSelection(parameters.get('finding'))
   const findHref = (finding: string) => {
-    const next = changedParameters(parameters, { finding })
+    const next = changedParameters(parameters, {
+      finding,
+      ...(finding !== parameters.get('finding') ? { device: '' } : {}),
+    })
     return `${pathname}${next.size === 0 ? '' : `?${next}`}${hash}`
   }
   const show = ruleFilter(parameters.get('rules'))
@@ -405,6 +418,7 @@ function ReadableCompliancePage() {
         search: changedParameters(parameters, {
           ...change,
           finding: '',
+          device: '',
         }).toString(),
         hash,
       },
@@ -420,35 +434,37 @@ function ReadableCompliancePage() {
       {...overviewHeader}
       actions={<RefreshButton disabled={refreshing} onClick={query.reload} />}
       filters={
-        <FilterBar label="Compliance rule filters">
-          <div className="min-w-0 md:whitespace-nowrap">
-            <Field id="compliance-search" label="Search rules">
-              <input
-                type="search"
-                value={termDraft}
+        selected === undefined ? (
+          <FilterBar label="Compliance rule filters">
+            <div className="min-w-0 md:whitespace-nowrap">
+              <Field id="compliance-search" label="Search rules">
+                <input
+                  type="search"
+                  value={termDraft}
+                  onChange={(event) => {
+                    const next = event.currentTarget.value
+                    changeFilters({ q: next }, writeTerm(next))
+                  }}
+                />
+              </Field>
+            </div>
+            <Field id="compliance-rules" label="Show rules">
+              <NativeSelect
+                value={show}
                 onChange={(event) => {
-                  const next = event.currentTarget.value
-                  changeFilters({ q: next }, writeTerm(next))
+                  const value = event.currentTarget.value
+                  changeFilters({ rules: value === 'all' ? '' : value })
                 }}
-              />
+              >
+                {Object.entries(ruleFilterLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </NativeSelect>
             </Field>
-          </div>
-          <Field id="compliance-rules" label="Show rules">
-            <NativeSelect
-              value={show}
-              onChange={(event) => {
-                const value = event.currentTarget.value
-                changeFilters({ rules: value === 'all' ? '' : value })
-              }}
-            >
-              {Object.entries(ruleFilterLabels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-        </FilterBar>
+          </FilterBar>
+        ) : null
       }
     >
       <QueryBoundary
@@ -526,10 +542,11 @@ export function ComplianceOverview({
     (rule) => rule.ruleSet === 'unsupported-posture',
   )
   const query = term.trim().toLowerCase()
-  const rows = ruleRows(sources, [
+  const available = ruleRows(sources, [
     ...rules.filter((rule) => rule.ruleSet !== 'unsupported-posture'),
     baselineDriftRule,
   ])
+  const rows = available
     .filter(
       ({ rule, ...counts }) =>
         (show === 'all' || counts[show] !== 0) &&
@@ -546,7 +563,7 @@ export function ComplianceOverview({
   const rule =
     selected === undefined
       ? undefined
-      : rows.find((row) => row.rule.key === selected.key)
+      : available.find((row) => row.rule.key === selected.key)
   return (
     <>
       {selected !== undefined && rule !== undefined ? (
@@ -557,6 +574,13 @@ export function ComplianceOverview({
           back={findHref('')}
           returnTo={findHref(complianceSelectionParameter(selected))}
         />
+      ) : selected !== undefined ? (
+        <Panel>
+          <Link to={findHref('')}>Back to findings</Link>
+          <p role="status">
+            The selected rule is no longer available in the loaded scope.
+          </p>
+        </Panel>
       ) : rows.length > 0 ? (
         <div className="compliance-findings">
           <RuleSetTable
@@ -613,6 +637,9 @@ function FindingDevices({
   readonly back: string
   readonly returnTo: string
 }) {
+  const [parameters, setParameters] = useSearchParams()
+  const [search, writeSearch] = useAddressDraft(parameters.get('device') ?? '')
+  const needle = search.trim().toLowerCase()
   const devices =
     row[selected.outcome] === null
       ? []
@@ -621,6 +648,20 @@ function FindingDevices({
           selected,
           sources.index,
           sources.evidence,
+        )
+  const matches =
+    needle === ''
+      ? devices
+      : devices.filter((device) =>
+          [
+            device.name,
+            device.agent?.logicalName,
+            device.mdm?.logicalName,
+            device.agent?.id,
+            device.enrolmentId,
+            device.agent?.facts?.serialNumber,
+            device.mdm?.serialNumber,
+          ].some((value) => value?.toLowerCase().includes(needle)),
         )
   const byEnrolment = new Map<string, Device>()
   const byAgent = new Map<string, Device>()
@@ -651,21 +692,54 @@ function FindingDevices({
       <Panel>
         <Link to={back}>Back to findings</Link>
         <h2 id="finding-devices">{row.rule.label}</h2>
-        <p>{complianceOutcomeLabels[selected.outcome]} devices</p>
-        <Link
-          to={`${complianceDevicesHref(selected.key, selected.outcome)}&showHidden=1`}
-        >
-          Open in Devices
-        </Link>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Search affected devices" id="affected-devices">
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => {
+                const value = event.currentTarget.value
+                setParameters(
+                  (current) => changedParameters(current, { device: value }),
+                  {
+                    replace: true,
+                    preventScrollReset: true,
+                    ...writeSearch(value),
+                  },
+                )
+              }}
+            />
+          </Field>
+          {row[selected.outcome] === null ? null : (
+            <p role="status">
+              {complianceOutcomeLabels[selected.outcome]} devices ·{' '}
+              {matches.length} of {devices.length} in the loaded result
+            </p>
+          )}
+          <Link
+            to={`${complianceDevicesHref(selected.key, selected.outcome)}&showHidden=1`}
+          >
+            {needle ? 'Open full result in Devices' : 'Open in Devices'}
+          </Link>
+        </div>
+        {sources.notes.length > 0 ? (
+          <p className="text-ink-soft">
+            Some sources are incomplete. Check the coverage notes below.
+          </p>
+        ) : null}
         {row[selected.outcome] === null ? (
           <ErrorState message="The source for this rule is unavailable." />
         ) : (
           <Table
             caption={`${complianceOutcomeLabels[selected.outcome]} devices for ${row.rule.label}`}
             rowKey={(device) => device.key}
-            rows={devices}
+            rows={matches}
             layout="cards"
-            empty="No devices have this result in the loaded scope."
+            empty={
+              devices.length && needle
+                ? 'No affected devices match this search.'
+                : 'No devices have this result in the loaded scope.'
+            }
             columns={[
               {
                 key: 'name',
@@ -738,6 +812,27 @@ function FindingDevices({
                           />
                         </>
                       ) : null}
+                      <div className="text-ink-soft">
+                        {result && sources.fleet ? (
+                          <>
+                            {ruleReasonText(
+                              result.ruleId,
+                              result.reason,
+                              sources.fleet,
+                            )}
+                            {osVersionBoundsText(result)
+                              ? ' ' + osVersionBoundsText(result) + '.'
+                              : null}
+                            {result.evidence.map((item, index) => (
+                              <div key={index}>
+                                {evidenceText(item, result.state)}
+                              </div>
+                            ))}
+                          </>
+                        ) : (
+                          findingReason(selected, device, sources)
+                        )}
+                      </div>
                     </>
                   )
                 },
@@ -748,6 +843,36 @@ function FindingDevices({
       </Panel>
     </section>
   )
+}
+
+function findingReason(
+  selected: ComplianceSelection,
+  device: AllDevicesRow,
+  sources: ComplianceSources,
+) {
+  if (selected.key === 'policy-deviations')
+    return selected.outcome === 'failing'
+      ? 'Homebrew state differs from policy. Open the device for its compliance history.'
+      : 'No Homebrew deviation in the loaded result.'
+  if (selected.key === baselineDriftRule.key) {
+    if (selected.outcome === 'unknown')
+      return 'No usable declaration report or confirmed enrolment link.'
+    return selected.outcome === 'failing'
+      ? 'Reported declarations differ from the assigned baseline.'
+      : 'Reported declarations match the assigned baseline.'
+  }
+  if (selected.key.startsWith('conformance.') && device.agent) {
+    if (!sources.evidence.assessed?.has(device.agent.id))
+      return 'No current Homebrew inventory.'
+    if (selected.outcome === 'unknown')
+      return sources.evidence.conformanceTruncated
+        ? 'The conformance read was incomplete or the finding was inconclusive.'
+        : 'The inventory does not establish a result.'
+    return selected.outcome === 'failing'
+      ? 'The current inventory contains a forbidden item.'
+      : 'No forbidden item found in the current inventory.'
+  }
+  return 'No rule evidence available.'
 }
 
 function baselineDefinition(): RuleSetDefinition {

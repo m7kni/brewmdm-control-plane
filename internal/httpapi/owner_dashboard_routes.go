@@ -74,6 +74,13 @@ func (routes ownerDashboardRoutes) dashboard(writer http.ResponseWriter, request
 	var encoded []byte
 	if offset != nil {
 		encoded, err = json.Marshal(page)
+		if err == nil && uint64(len(encoded)+1) > routes.config.ResponseBytes {
+			// The optional focus keys must never displace a row from the page.
+			for i := range page.Items {
+				page.Items[i].FocusKey = ""
+			}
+			encoded, err = json.Marshal(page)
+		}
 	} else {
 		encoded, err = json.Marshal(result)
 	}
