@@ -44,7 +44,7 @@ jobs:
           cache-dependency-path: workers/email-inbound/pnpm-lock.yaml
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/setup-just@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
       - name: Verify just comes from the runner image
         run: |
           command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
@@ -77,7 +77,7 @@ jobs:
           cache-dependency-path: workers/email-inbound/pnpm-lock.yaml
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/setup-just@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
       - name: Verify just comes from the runner image
         run: |
           command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
@@ -117,7 +117,7 @@ jobs:
       # The deploy credential is in the project's secret store, not in GitHub. Only this
       # repository's main branch can read it.
       - name: Read the deploy credential from the secret store
-        uses: rknightion/.github/.github/actions/bao-secret@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/bao-secret@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
         with:
           role: brewmdm-control-plane
           path: brewmdm/control-plane
