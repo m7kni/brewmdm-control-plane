@@ -273,6 +273,16 @@ VALUES($1,'long-declaration-fixture','long-declaration-fixture','device',true,1,
 		})
 	}
 
+	// The list includes malformed items for investigation. JSON text extraction
+	// gives these two different values the same display label.
+	seed(target, declarationPath, `{"configurations":[{"identifier":"123","valid":"invalid"},{"identifier":123,"valid":"invalid"}]}`, at)
+	_, exact := readEvidence()
+	if exact == nil {
+		t.Fatal("missing evidence for the string identifier")
+	}
+	checkFocus(1, exact.FocusKey)
+	checkFocus(2, "")
+
 	assertScope := func(reason string, expected []string, representative string) {
 		t.Helper()
 		checkReports(expected)
